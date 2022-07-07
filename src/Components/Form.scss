@@ -1,0 +1,133 @@
+@mixin ripple($theme: DarkGray) {
+  background-position: center;
+  transition: background 0.8s;
+
+  &:hover {
+    background: #47a7f5 radial-gradient(circle, transparent 1%, #47a7f5 1%) center/15000%;
+  }
+
+  &:active {
+    background-color: #6eb9f7;
+    background-size: 100%;
+    transition: background 0s;
+  }
+}
+
+@mixin inputStyle() {
+  & > a[href], & > input, & > select, & > button, & > textarea {
+    background-color: rgba(0, 0, 0, 0.5);
+    color: whitesmoke;
+    accent-color: whitesmoke;
+    outline: none;
+    border-color: lightslategray;
+    text-shadow: 0 0 3px black;
+    border-radius: 8px;
+    border-style: solid;
+    border-width: thin;
+    padding: 4px;
+    font-weight: 500;
+    font-family: system-ui;
+  }
+
+    & > a[href], & > input[type='button'], & > input[type='submit'], & > input[type='reset'], & > input[type='image'], & > select, & > button {
+      @include ripple;
+    }
+}
+
+.card {
+  /* Add some shadows to create a card effect */
+  box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.2);
+  font-family: "Segoe UI",Arial,sans-serif;
+  background-color: white;
+  width: 300px;
+  /* Some left and right padding inside the container */
+  .container {
+    padding: 0 16px;
+    /* Clear floats */
+    &::after {
+      content: "";
+      clear: both;
+      display: table;
+    }
+
+    h2 {
+      margin: 10px 0;
+      font-weight: 400;
+    }
+
+    .title {
+      color: grey;
+    }
+
+    .email {
+      font-style: italic;
+    }
+
+    .button {
+      border: none;
+      outline: 0;
+      display: inline-block;
+      padding: 8px;
+      color: white;
+      background-color: #000;
+      text-align: center;
+      cursor: pointer;
+      width: 100%;
+
+      &:hover {
+        background-color: #555;
+      }
+    }
+  }
+}
+
+.Form {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  backdrop-filter: blur(8px);
+  row-gap: 6px;
+  column-gap: 1em;
+  padding: 10px;
+  box-shadow: 0 0 8px black;
+  background: #ffffff45;
+  @include inputStyle;
+
+
+  &:before {
+    content: "";
+    inset: 0;
+    position: absolute;
+    background: steelblue;
+    z-index: -1;
+    opacity: 50%;
+    filter: blur(50px) brightness(1.5);
+  }
+
+  & > *:not(label) {
+    grid-column: 2;
+    inline-size: auto;
+  }
+
+  & > label {
+    grid-column: 1;
+    align-self: center;
+    text-align: right;
+    text-transform: capitalize;
+    font-family: monospace;
+    font-weight: bold;
+    text-shadow: 0 0 6px whitesmoke;
+    color: black;
+  }
+
+  & > span {
+    grid-column: 1 / span 2 !important;
+  }
+
+  & > textarea {
+    resize: vertical;
+  }
+
+  & .inputContainer {
+    @include inputStyle;
+  }
+}
