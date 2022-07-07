@@ -1,0 +1,13 @@
+.Dialog {
+  position: absolute;
+  transform: rotateY(4deg) translateZ(-161px);
+  transform-style: preserve-3d;
+  background-color: forestgreen;
+
+  &>header {
+    cursor: move;
+    display: grid;
+    justify-content: space-between;
+    grid-auto-flow: column;
+  }
+}

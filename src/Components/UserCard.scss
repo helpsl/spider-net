@@ -1,0 +1,51 @@
+.card {
+  /* Add some shadows to create a card effect */
+  box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.2);
+  font-family: "Segoe UI",Arial,sans-serif;
+  background-color: white;
+  width: 300px;
+
+  .avatar {
+    width: 100%;
+  }
+
+  /* Some left and right padding inside the container */
+  .container {
+    padding: 0 16px;
+    /* Clear floats */
+    &::after {
+      content: "";
+      clear: both;
+      display: table;
+    }
+
+    h2 {
+      margin: 10px 0;
+      font-weight: 400;
+    }
+
+    .title {
+      color: grey;
+    }
+
+    .email {
+      font-style: italic;
+    }
+
+    .button {
+      border: none;
+      outline: 0;
+      display: inline-block;
+      padding: 8px;
+      color: white;
+      background-color: #000;
+      text-align: center;
+      cursor: pointer;
+      width: 100%;
+
+      &:hover {
+        background-color: #555;
+      }
+    }
+  }
+}
