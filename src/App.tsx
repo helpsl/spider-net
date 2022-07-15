@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import './App.scss';
 import LHPic from './assets/images/LH.jpg';
+import Canvas from './Components/Canvas';
 import Dialog from './Components/Dialog';
 import UserCard from './Components/UserCard';
 import Controls from './Controls';
@@ -46,6 +47,17 @@ export default function App() {
         <section className={page === 1 ? 'active' : ''}>
           <Controls />
         </section>
+      </div>
+
+      <div style={{
+        position: 'fixed',
+        inset: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        pointerEvents: 'none'
+      }}>
+        <Canvas />
       </div>
     </>
   );
