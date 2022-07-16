@@ -1,12 +1,12 @@
 import React, { useEffect, useRef } from 'react';
-import { DrawCB, SetReference } from './UtilityFunctions';
+import { CanvasColor, DrawCB, SetReference } from './UtilityFunctions';
 
 interface BaseTextProps {
   text: string;
 }
 
-interface FillTextProps extends BaseTextProps { fillStyle?: string | CanvasGradient | CanvasPattern; }
-interface StrokeTextProps extends BaseTextProps { strokeStyle: string | CanvasGradient | CanvasPattern; }
+interface FillTextProps extends BaseTextProps { fillStyle?: CanvasColor; }
+interface StrokeTextProps extends BaseTextProps { strokeStyle: CanvasColor; }
 
 export type TextProps = Partial<Omit<CanvasTextDrawingStyles, 'textBaseline' | 'textAlign'>> & (FillTextProps | StrokeTextProps);
 

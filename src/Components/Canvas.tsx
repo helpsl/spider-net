@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import BasePanel, { BasePanelProps } from './GUI/BasePanel';
 import ImagePanel from './GUI/ImagePanel';
 import TextPanel from './GUI/TextPanel';
-import { DrawCB } from './GUI/UtilityFunctions';
+import { CanvasColor, DrawCB } from './GUI/UtilityFunctions';
 import VideoPanel from './GUI/VideoPanel';
 
 const GUI = React.forwardRef<CanvasRenderingContext2D, BasePanelProps>(({ children, ...props }, ref) => {
@@ -69,7 +69,7 @@ const GUI = React.forwardRef<CanvasRenderingContext2D, BasePanelProps>(({ childr
 
 export default function Canvas() {
   const ctxRef = useRef<CanvasRenderingContext2D>(null);
-  const [funkyBackground, setBackground] = useState<BasePanelProps['fillStyle']>('hsl(300, 100%, 50%)');
+  const [funkyBackground, setBackground] = useState<CanvasColor>('hsl(300, 100%, 50%)');
 
   useEffect(() => {
     const ctx = ctxRef.current;
@@ -105,9 +105,9 @@ export default function Canvas() {
 
   return (
     <GUI ref={ctxRef} fillStyle={funkyBackground}>
-      <BasePanel display='flex' padding={8} gap={8} flexDirection='column' alignItems='flex-end'>
+      <BasePanel display='flex' padding='8px 32px' gap={8} flexDirection='column' alignItems='flex-end'>
         <BasePanel fillStyle='#F0000090' padding={16}>
-          <TextPanel font="32px cursive" text='This is a GUI!' />
+          <TextPanel text='This is a GUI!' font="48px cursive" strokeStyle='goldenrod'/>
         </BasePanel>
         <BasePanel fillStyle='green' >
           <ImagePanel src='logo192.png' />
@@ -116,7 +116,7 @@ export default function Canvas() {
           <VideoPanel src='Big_Buck_Bunny_360_10s_30MB.mp4' autoplay muted loop />
         </BasePanel>
       </BasePanel>
-      <BasePanel fillStyle='rgba(127,127,0,0.8)' marginTop={-32} width='100%' height={20} />
+      <BasePanel fillStyle='rgba(127,127,0,0.8)' marginTop={-28} height={20} />
     </GUI>
   );
 }

@@ -1,15 +1,21 @@
 import React, { CSSProperties, useEffect, useRef } from 'react';
 import { ImageProps } from './ImagePanel';
 import { TextProps } from './TextPanel';
-import { ChildrenOfType, DrawCB, SetReference } from './UtilityFunctions';
+import { CanvasColor, ChildrenOfType, DrawCB, SetReference } from './UtilityFunctions';
 import { VideoProps } from './VideoPanel';
-import type { DataType } from 'csstype';
 
-type StyleProps = Pick<CSSProperties, 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'placeItems' | 'placeSelf' | 'placeContent' | 'flex' | 'flexBasis' | 'flexDirection' | 'flexFlow' | 'flexGrow' | 'flexShrink' | 'flexWrap' | 'alignContent' | 'alignItems' | 'alignSelf' | 'left' | 'top' | 'right' | 'bottom' | 'inset' | 'gap' | 'display' | 'padding' | 'margin' | 'width' | 'height'>;
+type StyleProps = Pick<CSSProperties,
+  'margin' | 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' |
+  'padding' | 'paddingTop' | 'paddingBottom' | 'paddingLeft' | 'paddingRight' |
+  'placeItems' | 'placeSelf' | 'placeContent' |
+  'alignContent' | 'alignItems' | 'alignSelf' |
+  'flex' | 'flexBasis' | 'flexDirection' | 'flexFlow' | 'flexGrow' | 'flexShrink' | 'flexWrap' |
+  'inset' | 'left' | 'top' | 'right' | 'bottom' |
+  'gap' | 'display' | 'width' | 'height'>;
 
 export type BasePanelProps = Partial<CanvasTextDrawingStyles> & Partial<CanvasShadowStyles> & StyleProps & {
-  fillStyle?: (string & {}) | DataType.NamedColor | CanvasGradient | CanvasPattern;
-  strokeStyle?: (string & {}) | DataType.NamedColor | CanvasGradient | CanvasPattern;
+  fillStyle?: CanvasColor;
+  strokeStyle?: CanvasColor;
   children?: ChildrenOfType<BasePanelProps | ImageProps | VideoProps | TextProps>;
 };
 
