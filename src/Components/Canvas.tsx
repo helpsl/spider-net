@@ -57,7 +57,8 @@ const GUI = React.forwardRef<CanvasRenderingContext2D, BasePanelProps>(({ childr
       position: 'absolute',
       width: 'max-content',
       height: 'max-content',
-      pointerEvents: 'none'
+      pointerEvents: 'none',
+      overflow: 'hidden'
     }}>
       <BasePanel ref={basePanelRef} {...props}>
         {children}
