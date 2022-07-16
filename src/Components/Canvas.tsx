@@ -47,12 +47,14 @@ const GUI = React.forwardRef<CanvasRenderingContext2D, BasePanelProps>(({ childr
   }, [ref, canvasRef, basePanelRef, props]);
 
   return <>
-    <canvas ref={canvasRef} />
+    <canvas ref={canvasRef} style={{
+      pointerEvents: 'all',
+      width: 'max-content',
+      height: 'max-content',
+    }} />
     <div ref={containerRef} style={{
       visibility: 'hidden',
-      position: 'fixed',
-      top: 0,
-      left: 0,
+      position: 'absolute',
       width: 'max-content',
       height: 'max-content',
       pointerEvents: 'none'
@@ -86,15 +88,15 @@ export default function Canvas() {
 
   return (
     <GUI ref={ctxRef} fillStyle={funkyBackground}>
-      <BasePanel display='flex' padding={32} gap={8}>
-        <BasePanel fillStyle='#F00' margin={32} padding={16}>
+      <BasePanel display='flex' padding={32} gap={8} flexDirection='column' alignItems='flex-end'>
+        <BasePanel fillStyle='#F00' padding={16}>
           <TextPanel font="32px Monospace" text={text} />
         </BasePanel>
         <BasePanel fillStyle='green' >
           <ImagePanel src='logo192.png' />
         </BasePanel>
         <BasePanel fillStyle='lightsteelblue'>
-          <VideoPanel src='Big_Buck_Bunny_360_10s_30MB.mp4' />
+          <VideoPanel src='Big_Buck_Bunny_360_10s_30MB.mp4' autoplay muted loop />
         </BasePanel>
       </BasePanel>
       <BasePanel fillStyle='rgba(127,127,0,0.8)' width='100%' height={20} />

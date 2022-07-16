@@ -3,9 +3,9 @@ import { DrawCB, SetReference } from './UtilityFunctions';
 
 export type VideoProps = {
   srcRect?: [number, number, number, number];
-} & Pick<HTMLVideoElement, 'src'> & Partial<Pick<HTMLVideoElement, 'width' | 'height'>>;
+} & Pick<HTMLVideoElement, 'src'> & Partial<Pick<HTMLVideoElement, 'width' | 'height' | 'autoplay' | 'muted' | 'loop'>>;
 
-export default React.forwardRef<DrawCB, VideoProps>(({ srcRect, ...props }, ref) => {
+export default React.forwardRef<DrawCB, VideoProps>(({ srcRect, autoplay, ...props }, ref) => {
   const imgRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -27,5 +27,5 @@ export default React.forwardRef<DrawCB, VideoProps>(({ srcRect, ...props }, ref)
     }
   }, [ref, srcRect, props]);
 
-  return <video ref={imgRef} autoPlay muted loop {...props} />
+  return <video ref={imgRef} autoPlay={autoplay} {...props} />
 });
