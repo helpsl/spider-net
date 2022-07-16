@@ -26,7 +26,7 @@ export default React.forwardRef<DrawCB, TextProps>((props, ref) => {
 
         ctx.font = font;
         ctx.direction = direction;
-        ctx.textBaseline = 'bottom';
+        ctx.textBaseline = 'ideographic';
 
         if ('strokeStyle' in props) {
           const prevStyle = ctx.strokeStyle;

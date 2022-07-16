@@ -3,12 +3,13 @@ import { ImageProps } from './ImagePanel';
 import { TextProps } from './TextPanel';
 import { ChildrenOfType, DrawCB, SetReference } from './UtilityFunctions';
 import { VideoProps } from './VideoPanel';
+import type { DataType } from 'csstype';
 
-type StyleProps = Pick<CSSProperties, 'placeItems' | 'placeSelf' | 'placeContent' | 'flex' | 'flexBasis' | 'flexDirection' | 'flexFlow' | 'flexGrow' | 'flexShrink' | 'flexWrap' | 'alignContent' | 'alignItems' | 'alignSelf' | 'left' | 'top' | 'right' | 'bottom' | 'inset' | 'gap' | 'display' | 'padding' | 'margin' | 'width' | 'height'>;
+type StyleProps = Pick<CSSProperties, 'marginTop' | 'marginBottom' | 'marginLeft' | 'marginRight' | 'placeItems' | 'placeSelf' | 'placeContent' | 'flex' | 'flexBasis' | 'flexDirection' | 'flexFlow' | 'flexGrow' | 'flexShrink' | 'flexWrap' | 'alignContent' | 'alignItems' | 'alignSelf' | 'left' | 'top' | 'right' | 'bottom' | 'inset' | 'gap' | 'display' | 'padding' | 'margin' | 'width' | 'height'>;
 
 export type BasePanelProps = Partial<CanvasTextDrawingStyles> & Partial<CanvasShadowStyles> & StyleProps & {
-  fillStyle?: string | CanvasGradient | CanvasPattern;
-  strokeStyle?: string | CanvasGradient | CanvasPattern;
+  fillStyle?: (string & {}) | DataType.NamedColor | CanvasGradient | CanvasPattern;
+  strokeStyle?: (string & {}) | DataType.NamedColor | CanvasGradient | CanvasPattern;
   children?: ChildrenOfType<BasePanelProps | ImageProps | VideoProps | TextProps>;
 };
 

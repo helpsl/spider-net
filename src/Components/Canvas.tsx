@@ -73,7 +73,7 @@ export default function Canvas() {
   useEffect(() => {
     const ctx = ctxRef.current;
     if (ctx) {
-      const grd = ctx.createRadialGradient(75, 50, 5, 90, 60, 100);
+      const grd = ctx.createRadialGradient(70, 50, 5, 90, 60, 100);
       grd.addColorStop(0, "black");
       grd.addColorStop(0.3, "magenta");
       grd.addColorStop(0.5, "blue");
@@ -84,22 +84,20 @@ export default function Canvas() {
     }
   }, [ctxRef]);
 
-  const text = "hi\n;thing;";
-
   return (
     <GUI ref={ctxRef} fillStyle={funkyBackground}>
-      <BasePanel display='flex' padding={32} gap={8} flexDirection='column' alignItems='flex-end'>
+      <BasePanel display='flex' padding={8} gap={8} flexDirection='column' alignItems='flex-end'>
         <BasePanel fillStyle='#F00' padding={16}>
-          <TextPanel font="32px Monospace" text={text} />
+          <TextPanel font="32px cursive" text='This is a GUI!' />
         </BasePanel>
         <BasePanel fillStyle='green' >
           <ImagePanel src='logo192.png' />
         </BasePanel>
-        <BasePanel fillStyle='lightsteelblue'>
+        <BasePanel fillStyle='saddlebrown'>
           <VideoPanel src='Big_Buck_Bunny_360_10s_30MB.mp4' autoplay muted loop />
         </BasePanel>
       </BasePanel>
-      <BasePanel fillStyle='rgba(127,127,0,0.8)' width='100%' height={20} />
+      <BasePanel fillStyle='rgba(127,127,0,0.8)' marginTop={-32} width='100%' height={20} />
     </GUI>
   );
 }
