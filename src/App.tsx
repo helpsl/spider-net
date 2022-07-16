@@ -54,8 +54,7 @@ export default function App() {
         inset: 0,
         display: 'flex',
         alignItems: 'center',
-        justifyContent: 'center',
-        pointerEvents: 'none'
+        justifyContent: 'center'
       }}>
         <Canvas />
       </div>
