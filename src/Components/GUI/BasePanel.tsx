@@ -58,7 +58,7 @@ export default React.forwardRef<DrawCB, BasePanelProps>(({ children, fillStyle, 
     }
   }, [ref, divRef, childrenRef, fillStyle, strokeStyle]);
 
-  return <div ref={divRef} style={{ ...styleProps, backgroundColor: typeof fillStyle === 'string' ? fillStyle : 'magenta'}}>
+  return <div ref={divRef} style={{ ...styleProps, backgroundColor: fillStyle ? (typeof fillStyle === 'string' ? fillStyle : 'magenta') : undefined}}>
     {children && React.Children.map(children, (Child, index) => (
       <Child.type
         {...Child.props}
