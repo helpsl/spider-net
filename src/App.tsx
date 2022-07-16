@@ -50,11 +50,12 @@ export default function App() {
       </div>
 
       <div style={{
-        position: 'fixed',
+        position: 'absolute',
         inset: 0,
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
+        margin: 'auto',
+        width: 'fit-content',
+        height: 'fit-content'
       }}>
         <Canvas />
       </div>

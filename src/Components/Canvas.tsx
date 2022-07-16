@@ -73,21 +73,39 @@ export default function Canvas() {
   useEffect(() => {
     const ctx = ctxRef.current;
     if (ctx) {
-      const grd = ctx.createRadialGradient(70, 50, 5, 90, 60, 100);
-      grd.addColorStop(0, "black");
-      grd.addColorStop(0.3, "magenta");
-      grd.addColorStop(0.5, "blue");
-      grd.addColorStop(0.6, "green");
-      grd.addColorStop(0.8, "yellow");
-      grd.addColorStop(1, "steelblue");
-      setBackground(grd);
+
+      let animFrameID = requestAnimationFrame((start) => {
+        const doTheThing = (currentTime: number) => {
+          const range = (((currentTime - start) % 2000) / 2000);
+
+          const grd = ctx.createRadialGradient(
+            200 + Math.cos(range) * 70,
+            Math.sin(range) * 50,
+            5,
+            200 + Math.sin(range) * 90,
+            20,
+            300
+          );
+          grd.addColorStop(0, "black");
+          grd.addColorStop(0.3, "magenta");
+          grd.addColorStop(0.5, "blue");
+          grd.addColorStop(0.6, "green");
+          grd.addColorStop(0.8, "yellow");
+          grd.addColorStop(1, "steelblue");
+          setBackground(grd);
+
+          animFrameID = requestAnimationFrame(doTheThing);
+        };
+        doTheThing(start);
+      });
+      return () => { cancelAnimationFrame(animFrameID); }
     }
   }, [ctxRef]);
 
   return (
     <GUI ref={ctxRef} fillStyle={funkyBackground}>
       <BasePanel display='flex' padding={8} gap={8} flexDirection='column' alignItems='flex-end'>
-        <BasePanel fillStyle='#F00' padding={16}>
+        <BasePanel fillStyle='#F0000090' padding={16}>
           <TextPanel font="32px cursive" text='This is a GUI!' />
         </BasePanel>
         <BasePanel fillStyle='green' >
