@@ -29,4 +29,6 @@ body::-webkit-scrollbar-thumb {
   position: fixed;
   overflow: auto;
   inset: 0;
+  display: flex;
+  flex-direction: column;
 }

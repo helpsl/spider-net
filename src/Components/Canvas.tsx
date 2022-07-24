@@ -1,122 +1,88 @@
-import React, { useEffect, useRef, useState } from 'react';
-import BasePanel, { BasePanelProps } from './GUI/BasePanel';
-import ImagePanel from './GUI/ImagePanel';
-import TextPanel from './GUI/TextPanel';
-import { CanvasColor, DrawCB } from './GUI/UtilityFunctions';
-import VideoPanel from './GUI/VideoPanel';
+import { forwardRef, useEffect, useRef } from 'react';
+import './Canvas.scss';
+import { SetReference } from './GUI/UtilityFunctions';
 
-const GUI = React.forwardRef<CanvasRenderingContext2D, BasePanelProps>(({ children, ...props }, ref) => {
+export interface TimingInfo {
+  elapsedTime: number;
+  currentTime: number;
+  deltaTime: number;
+}
+
+interface CanvasProps {
+  onDraw?: null | ((gl: WebGL2RenderingContext, timing: TimingInfo) => void);
+}
+
+const Canvas = forwardRef<WebGL2RenderingContext, CanvasProps>(({ onDraw, ...props }, ref) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const basePanelRef = useRef<DrawCB>(null);
+  const ctxRef = useRef<WebGL2RenderingContext | null>(null);
 
+  // Creates a simple draw loop and calls the desired draw
+  // function contained in props, providing the webGL context
+  // and relevant timings
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const basePanel = basePanelRef.current;
-    const container = containerRef.current;
-    if (canvas && basePanel && container) {
-      const ctx = canvas.getContext('2d');
-      if (!ctx)
-        throw new Error('Failed to acquire 2d canvas');
+    const ctx = ctxRef.current;
+    if (ctx && onDraw) {
+      let animID = requestAnimationFrame((initialTimeStamp) => {
+        let prevFrameTimeStamp = initialTimeStamp;
+        const drawLoop = (currentTime: number) => {
+          const timing: TimingInfo = {
+            currentTime,
+            elapsedTime: currentTime - initialTimeStamp,
+            deltaTime: currentTime - prevFrameTimeStamp,
+          };
+          prevFrameTimeStamp = currentTime;
 
-      if (ref) {
-        if (typeof ref === 'function')
-          ref(ctx);
-        else
-          ref.current = ctx;
-      }
+          onDraw(ctx, timing);
 
-      let animationFrame = requestAnimationFrame((begin) => {
-        const drawFunc = () => {
-          canvas.width = container.clientWidth;
-          canvas.height = container.clientHeight;
-
-          basePanel(ctx);
-
-          animationFrame = requestAnimationFrame(drawFunc);
+          animID = requestAnimationFrame(drawLoop);
         };
-
-        drawFunc();
+        drawLoop(initialTimeStamp);
       });
 
       return () => {
-        cancelAnimationFrame(animationFrame);
+        console.warn('TODO: clean up old canvas if one exists?');
+        cancelAnimationFrame(animID);
       };
     }
-
-  }, [ref, canvasRef, basePanelRef, props]);
-
-  return <>
-    <canvas ref={canvasRef} style={{
-      pointerEvents: 'all',
-      width: 'max-content',
-      height: 'max-content',
-    }} />
-    <div ref={containerRef} style={{
-      visibility: 'hidden',
-      position: 'absolute',
-      width: 'max-content',
-      height: 'max-content',
-      pointerEvents: 'none',
-      overflow: 'hidden'
-    }}>
-      <BasePanel ref={basePanelRef} {...props}>
-        {children}
-      </BasePanel>
-    </div>
-  </>;
-});
-
-export default function Canvas() {
-  const ctxRef = useRef<CanvasRenderingContext2D>(null);
-  const [funkyBackground, setBackground] = useState<CanvasColor>('hsl(300, 100%, 50%)');
+  }, [ctxRef, onDraw]);
 
   useEffect(() => {
-    const ctx = ctxRef.current;
-    if (ctx) {
-
-      let animFrameID = requestAnimationFrame((start) => {
-        const doTheThing = (currentTime: number) => {
-          const range = (((currentTime - start) % 2000) / 2000);
-
-          const grd = ctx.createRadialGradient(
-            200 + Math.cos(range) * 70,
-            Math.sin(range) * 50,
-            5,
-            200 + Math.sin(range) * 90,
-            20,
-            300
-          );
-          grd.addColorStop(0, "black");
-          grd.addColorStop(0.3, "magenta");
-          grd.addColorStop(0.5, "blue");
-          grd.addColorStop(0.6, "green");
-          grd.addColorStop(0.8, "yellow");
-          grd.addColorStop(1, "steelblue");
-          setBackground(grd);
-
-          animFrameID = requestAnimationFrame(doTheThing);
-        };
-        doTheThing(start);
-      });
-      return () => { cancelAnimationFrame(animFrameID); }
+    const gl = ctxRef.current;
+    if (gl && ref) {
+      SetReference(ref, gl);
     }
-  }, [ctxRef]);
+  }, [ref, ctxRef]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (canvas) {
+      const gl = canvas.getContext('webgl2');
+      if (!gl)
+        throw new Error('failed to create webgl context');
+      SetReference(ctxRef, gl);
+
+      const onresize = () => {
+        const dpr = window.devicePixelRatio;
+        const displayWidth = Math.round(canvas.clientWidth * dpr);
+        const displayHeight = Math.round(canvas.clientHeight * dpr);
+
+        // Check if the canvas is not the same size.
+        if (canvas.width !== displayWidth ||
+          canvas.height !== displayHeight) {
+          // Make the canvas the same size
+          canvas.width = displayWidth;
+          canvas.height = displayHeight;
+        }
+      }
+      window.onresize = onresize;
+    }
+  }, [canvasRef]);
 
   return (
-    <GUI ref={ctxRef} fillStyle={funkyBackground}>
-      <BasePanel display='flex' padding='8px 32px' gap={8} flexDirection='column' alignItems='flex-end'>
-        <BasePanel fillStyle='#F0000090' padding={16}>
-          <TextPanel text='This is a GUI!' font="48px cursive" strokeStyle='goldenrod'/>
-        </BasePanel>
-        <BasePanel fillStyle='green' >
-          <ImagePanel src='logo192.png' />
-        </BasePanel>
-        <BasePanel fillStyle='saddlebrown'>
-          <VideoPanel src='Big_Buck_Bunny_360_10s_30MB.mp4' autoplay muted loop />
-        </BasePanel>
-      </BasePanel>
-      <BasePanel fillStyle='rgba(127,127,0,0.8)' marginTop={-28} height={20} />
-    </GUI>
+    <div className="Canvas">
+      <canvas ref={canvasRef} />
+    </div>
   );
-}
+});
+
+export default Canvas;

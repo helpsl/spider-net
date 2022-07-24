@@ -1,8 +1,11 @@
 .Canvas {
   position: relative;
+  flex-grow: 1;
 
-  &canvas {
+  canvas {
     position: absolute;
     inset: 0;
+    width: 100%;
+    height: 100%;
   }
 }
