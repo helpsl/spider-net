@@ -64,9 +64,8 @@ void main() {
       const viewUniform = GetUniformLocation(gl, shader, 'u_view');
       const projUniform = GetUniformLocation(gl, shader, 'u_proj');
 
-      gl.clearColor(0.0, 0.0, 0.0, 0.0);
       gl.enable(gl.DEPTH_TEST);
-      gl.enable(gl.CULL_FACE);
+      //gl.enable(gl.CULL_FACE);
 
       let w = 0, h = 0;
       const proj = mat4.create();
@@ -79,6 +78,7 @@ void main() {
           h = gl.drawingBufferHeight;
           mat4.perspectiveNO(proj, Math.PI / 180 * 45.0, w / h, 1, null as any);
           gl.viewport(0, 0, w, h);
+          gl.clearColor(0.0, 0.0, 0.0, 0.0);
         }
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.useProgram(shader);

@@ -38,24 +38,26 @@ export default function ExampleGUI() {
         };
         doTheThing(start);
       });
-      return () => { cancelAnimationFrame(animFrameID); }
+      return () => { cancelAnimationFrame(animFrameID); };
     }
   }, [ctxRef]);
 
   return (
-    <GUI ref={ctxRef} fillStyle={funkyBackground}>
-      <BasePanel display='flex' padding='8px 32px' gap={8} flexDirection='column' alignItems='flex-end'>
-        <BasePanel fillStyle='#F0000090' padding={16}>
-          <TextPanel text='This is a GUI!' font="48px cursive" strokeStyle='goldenrod'/>
+    <div style={{ position: 'relative', margin: 'auto' }}>
+      <GUI ref={ctxRef} fillStyle={funkyBackground}>
+        <BasePanel display='flex' padding='8px 32px' gap={8} flexDirection='column' alignItems='flex-end'>
+          <BasePanel fillStyle='#F0000090' padding={16}>
+            <TextPanel text='This is a GUI!' font="48px cursive" strokeStyle='goldenrod' />
+          </BasePanel>
+          <BasePanel fillStyle='green' >
+            <ImagePanel src='logo192.png' />
+          </BasePanel>
+          <BasePanel fillStyle='saddlebrown'>
+            <VideoPanel src='Big_Buck_Bunny_360_10s_30MB.mp4' autoplay muted loop />
+          </BasePanel>
         </BasePanel>
-        <BasePanel fillStyle='green' >
-          <ImagePanel src='logo192.png' />
-        </BasePanel>
-        <BasePanel fillStyle='saddlebrown'>
-          <VideoPanel src='Big_Buck_Bunny_360_10s_30MB.mp4' autoplay muted loop />
-        </BasePanel>
-      </BasePanel>
-      <BasePanel fillStyle='rgba(127,127,0,0.8)' marginTop={-28} height={20} />
-    </GUI>
+        <BasePanel fillStyle='rgba(127,127,0,0.8)' marginTop={-28} height={20} />
+      </GUI>
+    </div>
   );
 }

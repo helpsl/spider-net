@@ -4,7 +4,7 @@ import Form from './Components/Form';
 
 export default function Controls() {
   return (
-    <Form style={{ width: 660 }}>
+    <Form style={{ width: 660, margin: 'auto' }}>
       <span className="App-header">
         <img src={logo} className="App-logo" alt="logo" />
         <p>
