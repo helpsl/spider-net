@@ -86,13 +86,13 @@ export default class BezierPrimitive extends GeometricPrimitive<'pos' | 'nrm'> {
       for (let j = 0; j < tessellation; j++) {
         // Make a list of six index values (two triangles).
         const indices = [
-          i * stride + j,
-          (i + 1) * stride + j,
-          (i + 1) * stride + j + 1,
-
-          i * stride + j,
-          (i + 1) * stride + j + 1,
           i * stride + j + 1,
+          (i + 1) * stride + j + 1,
+          i * stride + j,
+
+          (i + 1) * stride + j + 1,
+          (i + 1) * stride + j,
+          i * stride + j,
         ];
 
         // If this patch is mirrored, reverse the
@@ -110,7 +110,7 @@ export default class BezierPrimitive extends GeometricPrimitive<'pos' | 'nrm'> {
   /// <summary>
   /// Creates vertices for a patch that is tessellated at the specified level.
   /// </summary>
-  CreatePatchVertices(patch: BezierPatch, tessellation: number, isMirrored: boolean) {
+  CreatePatchVertices(patch: BezierPatch, tessellation: number, isMirrored: [boolean, boolean, boolean]) {
     for (let i = 0; i <= tessellation; i++) {
       const ti = i / tessellation;
 
@@ -147,8 +147,9 @@ export default class BezierPrimitive extends GeometricPrimitive<'pos' | 'nrm'> {
           vec3.normalize(normal, normal);
 
           // If this patch is mirrored, we must invert the normal.
-          if (isMirrored)
-            vec3.inverse(normal, normal);
+          if (isMirrored[0]) normal[0] = -normal[0];
+          if (isMirrored[1]) normal[1] = -normal[1];
+          if (isMirrored[2]) normal[2] = -normal[2];
         }
         else {
           // In a tidy and well constructed bezier patch, the preceding

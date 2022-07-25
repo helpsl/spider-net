@@ -5,7 +5,7 @@ import GeometricPrimitive from './GeometricPrimitive';
 /// Constructs a new sphere primitive,
 /// with the specified size and tessellation level.
 /// </summary>
-export default function SpherePrimitive(diameter = 1.0, tessellation = 16) {
+export default function SpherePrimitive(diameter = 1.0, tessellation = 32) {
   if (tessellation < 3)
     throw RangeError("SpherePrimitive: tessellation");
 
@@ -49,9 +49,9 @@ export default function SpherePrimitive(diameter = 1.0, tessellation = 16) {
 
   // Create a fan connecting the bottom vertex to the bottom latitude ring.
   for (let i = 0; i < horizontalSegments; i++) {
-    prim.AddIndex(0);
-    prim.AddIndex(1 + (i + 1) % horizontalSegments);
     prim.AddIndex(1 + i);
+    prim.AddIndex(1 + (i + 1) % horizontalSegments);
+    prim.AddIndex(0);
   }
 
   // Fill the sphere body with triangles joining each pair of latitude rings.
@@ -59,22 +59,21 @@ export default function SpherePrimitive(diameter = 1.0, tessellation = 16) {
     for (let j = 0; j < horizontalSegments; j++) {
       const nextI = i + 1;
       const nextJ = (j + 1) % horizontalSegments;
-
-      prim.AddIndex(1 + i * horizontalSegments + j);
-      prim.AddIndex(1 + i * horizontalSegments + nextJ);
       prim.AddIndex(1 + nextI * horizontalSegments + j);
-
-      prim.AddIndex(1 + i * horizontalSegments + nextJ);
       prim.AddIndex(1 + nextI * horizontalSegments + nextJ);
+      prim.AddIndex(1 + i * horizontalSegments + nextJ);
+
       prim.AddIndex(1 + nextI * horizontalSegments + j);
+      prim.AddIndex(1 + i * horizontalSegments + nextJ);
+      prim.AddIndex(1 + i * horizontalSegments + j);
     }
   }
 
   // Create a fan connecting the top vertex to the top latitude ring.
   for (let i = 0; i < horizontalSegments; i++) {
-    prim.AddIndex(prim.CurrentVertex - 1);
-    prim.AddIndex(prim.CurrentVertex - 2 - (i + 1) % horizontalSegments);
     prim.AddIndex(prim.CurrentVertex - 2 - i);
+    prim.AddIndex(prim.CurrentVertex - 2 - (i + 1) % horizontalSegments);
+    prim.AddIndex(prim.CurrentVertex - 1);
   }
 
   return prim.InitializePrimitive();

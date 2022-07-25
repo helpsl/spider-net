@@ -40,7 +40,7 @@ function signbit(x: number) {
 /// graphics programmers have come to think of it as a standard geometric
 /// primitive, right up there with cubes and spheres!
 /// </summary>
-export default function TeapotPrimitive(size = 1, tessellation = 6) {
+export default function TeapotPrimitive(size = 1, tessellation = 12) {
   const prim = new BezierPrimitive();
 
   if (tessellation < 1)
@@ -62,11 +62,18 @@ export default function TeapotPrimitive(size = 1, tessellation = 6) {
     }
 
     // Is this patch being mirrored?
-    const isMirrored = signbit(scale[0]) !== signbit(scale[2]);
+    const flipX = signbit(scale[0]) ? 1 : 0;
+    const flipY = signbit(scale[1]) ? 1 : 0;
+    const flipZ = signbit(scale[2]) ? 1 : 0;
+    const flippedComponents = flipX + flipY + flipZ;
 
     // Create the index and vertex data.
-    prim.CreatePatchIndices(tessellation, isMirrored);
-    prim.CreatePatchVertices(controlPoints, tessellation, isMirrored);
+    prim.CreatePatchIndices(tessellation, flippedComponents === 1 || flippedComponents === 3);
+    prim.CreatePatchVertices(controlPoints, tessellation, [
+      flippedComponents !== 0  && (flippedComponents === 3 || (flippedComponents === 1 && !!flipX) || !(flippedComponents === 2 ? 1 : 0 * flipX)),
+      flippedComponents !== 0  && (flippedComponents === 3 || (flippedComponents === 1 && !!flipY) || !(flippedComponents === 2 ? 1 : 0 * flipY)),
+      flippedComponents !== 0  && (flippedComponents === 3 || (flippedComponents === 1 && !!flipZ) || !(flippedComponents === 2 ? 1 : 0 * flipZ)),
+    ]);
   };
 
   for (const patch of TeapotPatches) {

@@ -56,7 +56,7 @@ const Canvas = forwardRef<WebGL2RenderingContext, CanvasProps>(({ onDraw, ...pro
   useEffect(() => {
     const canvas = canvasRef.current;
     if (canvas) {
-      const gl = canvas.getContext('webgl2');
+      const gl = canvas.getContext('webgl2', { premultipliedAlpha: false });
       if (!gl)
         throw new Error('failed to create webgl context');
       SetReference(ctxRef, gl);
@@ -74,6 +74,7 @@ const Canvas = forwardRef<WebGL2RenderingContext, CanvasProps>(({ onDraw, ...pro
           canvas.height = displayHeight;
         }
       }
+      onresize();
       window.onresize = onresize;
     }
   }, [canvasRef]);

@@ -16,7 +16,7 @@ export default function CubePrimitive(size = 1.0) {
     [0, 0, 1],
     [0, 0, -1],
     [1, 0, 0],
-    [1, 0, 0],
+    [-1, 0, 0],
     [0, 1, 0],
     [0, -1, 0],
   ];
@@ -28,13 +28,13 @@ export default function CubePrimitive(size = 1.0) {
     const side2: ReadonlyVec3 = vec3.cross(vec3.create(), normal, side1);
 
     // Six indices (two triangles) per face.
-    prim.AddIndex(prim.CurrentVertex + 0);
-    prim.AddIndex(prim.CurrentVertex + 1);
-    prim.AddIndex(prim.CurrentVertex + 2);
-
-    prim.AddIndex(prim.CurrentVertex + 0);
-    prim.AddIndex(prim.CurrentVertex + 2);
     prim.AddIndex(prim.CurrentVertex + 3);
+    prim.AddIndex(prim.CurrentVertex + 2);
+    prim.AddIndex(prim.CurrentVertex + 0);
+
+    prim.AddIndex(prim.CurrentVertex + 2);
+    prim.AddIndex(prim.CurrentVertex + 1);
+    prim.AddIndex(prim.CurrentVertex + 0);
 
     // Four vertices per face.
     const pos: vec3 = [0, 0, 0];
