@@ -1,0 +1,27 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.4.33213.308
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{54A90642-561A-4BB1-A94E-469ADEE60C69}") = "web", "web.esproj", "{C2D4FCE7-0F8B-494E-A97E-B5A18A2403C5}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{C2D4FCE7-0F8B-494E-A97E-B5A18A2403C5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C2D4FCE7-0F8B-494E-A97E-B5A18A2403C5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C2D4FCE7-0F8B-494E-A97E-B5A18A2403C5}.Debug|Any CPU.Deploy.0 = Debug|Any CPU
+		{C2D4FCE7-0F8B-494E-A97E-B5A18A2403C5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C2D4FCE7-0F8B-494E-A97E-B5A18A2403C5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C2D4FCE7-0F8B-494E-A97E-B5A18A2403C5}.Release|Any CPU.Deploy.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {1A4EF9CB-6B90-4789-B6DD-DF20BAA5FAC5}
+	EndGlobalSection
+EndGlobal

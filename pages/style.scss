@@ -1,0 +1,214 @@
+:root {
+    /* brand foundation */
+    --brand-chroma: 86.22;
+    --brand-hue: 135.84;
+    /* colour theory */
+    --distance: 50;
+    --secondary-hue: calc(var(--brand-hue) + var(--distance));
+    --tertiary-hue: calc(var(--brand-hue) - var(--distance));
+    --complementary-hue: calc(var(--brand-hue) + 180);
+    /* dark theme */
+    --surface1-light: 10%;
+    --surface2-light: 15%;
+    --surface3-light: 20%;
+    --surface4-light: 25%;
+    --text1-light: 85%;
+    --text2-light: 65%;
+    color-scheme: dark;
+
+    @media (prefers-color-scheme: light) {
+        & {
+            /* light theme */
+            --surface1-light: 90%;
+            --surface2-light: 99%;
+            --surface3-light: 92%;
+            --surface4-light: 85%;
+            --text1-light: 10%;
+            --text2-light: 30%;
+            color-scheme: light;
+        }
+    }
+}
+
+/* colours */
+@mixin theme-overrides {
+    & {
+        accent-color: lch(var(--text2-light) var(--surface-chroma) var(--surface-hue));
+    }
+
+    a {
+        color: lch(var(--text2-light) var(--surface-chroma) var(--surface-hue));
+
+        &:hover {
+            color: lch(var(--text1-light) var(--surface-chroma) var(--surface-hue));
+        }
+    }
+
+    button,
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    input[type="file"],
+    input[type="file"]::file-selector-button {
+        color: lch(var(--text1-light) var(--surface-chroma) var(--surface-hue));
+        background-color: lch(var(--surface1-light) var(--surface-chroma) var(--surface-hue));
+        border-color: transparent;
+        border-style: solid;
+        //transition: border-color 0.25s;
+
+        &:hover {
+            &:not(:active) {
+                background-color: lch(var(--surface3-light) var(--surface-chroma) var(--surface-hue));
+                border-color: lch(var(--surface2-light) var(--surface-chroma) var(--surface-hue));
+            }
+        }
+    }
+
+    * {
+        outline-color: transparent;
+    }
+    /* surface types */
+    .text1, .surface3, .surface4 {
+        color: lch(var(--text1-light) var(--surface-chroma) var(--surface-hue));
+
+        &.surface3 {
+            background-color: lch(var(--surface3-light) var(--surface-chroma) var(--surface-hue));
+        }
+
+        &.surface4 {
+            background-color: lch(var(--surface4-light) var(--surface-chroma) var(--surface-hue));
+        }
+    }
+
+    .text2, .surface1, .surface2 {
+        color: lch(var(--text2-light) var(--surface-chroma) var(--surface-hue));
+
+        &.surface1 {
+            background-color: lch(var(--surface1-light) var(--surface-chroma) var(--surface-hue));
+        }
+
+        &.surface2 {
+            background-color: lch(var(--surface2-light) var(--surface-chroma) var(--surface-hue));
+        }
+    }
+}
+
+:root {
+    --surface-hue: 0;
+    --surface-chroma: 0;
+    @include theme-overrides;
+    accent-color: lch(var(--text2-light) var(--brand-chroma) var(--brand-hue));
+    scrollbar-color: lch(var(--text2-light) var(--brand-chroma) var(--brand-hue)) transparent;
+    background-color: lch(var(--surface1-light) var(--surface-chroma) var(--surface-hue));
+
+    a {
+        color: lch(var(--text2-light) var(--brand-chroma) var(--brand-hue));
+
+        &:hover {
+            color: lch(var(--text1-light) var(--brand-chroma) var(--brand-hue));
+        }
+    }
+
+    ::selection {
+        background-color: lch(var(--surface4-light) var(--brand-chroma) var(--brand-hue));
+    }
+
+    ::marker {
+        color: lch(var(--text2-light) var(--brand-chroma) var(--brand-hue));
+    }
+
+    ::-webkit-scrollbar {
+        background-color: transparent;
+    }
+
+    ::-webkit-scrollbar-corner {
+        background-color: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+        background-color: lch(var(--text2-light) var(--brand-chroma) var(--brand-hue));
+    }
+
+    mark {
+        background-color: lch(var(--surface1-light) var(--brand-chroma) var(--brand-hue));
+    }
+
+    table {
+        border-color: lch(var(--surface2-light) var(--brand-chroma) var(--brand-hue));
+    }
+}
+
+.brand {
+    --surface-hue: var(--brand-hue);
+    --surface-chroma: var(--brand-chroma);
+    @include theme-overrides;
+}
+
+.secondary {
+    --surface-hue: var(--secondary-hue);
+    --surface-chroma: var(--brand-chroma);
+    @include theme-overrides;
+}
+
+.tertiary {
+    --surface-hue: var(--tertiary-hue);
+    --surface-chroma: var(--brand-chroma);
+    @include theme-overrides;
+}
+
+.complementary {
+    --surface-hue: var(--complementary-hue);
+    --surface-chroma: var(--brand-chroma);
+    @include theme-overrides;
+}
+
+
+
+// keep webpage sane
+:root {
+    font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
+    line-height: 1.5em;
+    min-height: 100vh;
+    min-width: 320px;
+    box-sizing: border-box;
+}
+
+*, *:before, *:after {
+    box-sizing: inherit;
+}
+
+body {
+    margin: 0;
+}
+
+// start layout
+nav {
+    position: relative;
+
+    &::after {
+        content: "";
+        width: calc(100% + 4em);
+        height: calc(100% + 2em);
+        position: absolute;
+        top: -1em;
+        right: -2em;
+        z-index: -1;
+        transform: skewX(-32deg);
+        background-color: inherit;
+    }
+}
+
+::-webkit-scrollbar {
+    height: 12px;
+    width: 12px;
+}
+
+::-webkit-scrollbar-thumb {
+    border-radius: 6px;
+}
+
+button {
+    border-radius: .5em;
+    padding: 0.5em 1.0em;
+    cursor: pointer;
+}

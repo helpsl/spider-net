@@ -1,0 +1,11 @@
+.grid {
+  display: grid;
+  gap: 3em;
+  justify-content: center;
+  grid-template-columns: repeat(auto-fill, 350px);
+}
+
+.title {
+  margin-top: 2rem;
+  margin-bottom: 2rem;
+}

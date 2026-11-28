@@ -1,0 +1,170 @@
+// Page transitions and animations, in CSS only.
+//
+// Everything here is decoration: content is fully visible without it, and
+// all of it switches off for people who ask for reduced motion.
+
+$ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+// ---------------------------------------------------------------------------
+// Page transitions: cross-document view transitions between pages of the
+// site. The page cross-fades under a still header, and elements that share
+// a view-transition-name (a project card's cover and that project's page)
+// morph from one into the other.
+
+@view-transition {
+  navigation: auto;
+}
+
+// The header is the same on every page, so it doesn't animate: it's lifted
+// out of the page snapshot and swapped instantly.
+.site-header {
+  view-transition-name: site-header;
+}
+
+::view-transition-group(site-header),
+::view-transition-old(site-header),
+::view-transition-new(site-header) {
+  animation: none;
+}
+
+::view-transition-old(site-header) {
+  display: none;
+}
+
+::view-transition-old(root) {
+  animation: 160ms ease-in both page-out;
+}
+
+::view-transition-new(root) {
+  animation: 260ms $ease-out both page-in;
+}
+
+::view-transition-group(*) {
+  animation-duration: 420ms;
+  animation-timing-function: $ease-out;
+}
+
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Entrances: each section of the page rises in, one after another.
+
+main > section {
+  animation: rise-in 600ms $ease-out backwards;
+  animation-delay: calc(min(var(--i, 0), 6) * 70ms);
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+}
+
+// Navigation: an underline that draws in on hover.
+.site-header nav a:not(:first-child) {
+  text-decoration: none;
+  background: linear-gradient(currentColor, currentColor) no-repeat 0 100% / 0 2px;
+  transition: background-size 200ms $ease-out;
+
+  &:hover,
+  &:focus-visible {
+    background-size: 100% 2px;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Home page hero: the image settles from a slow zoom, then the title and
+// roles arrive.
+
+.hero {
+  overflow: hidden;
+
+  .img {
+    animation: settle 1800ms $ease-out backwards;
+  }
+
+  .overlay > * {
+    animation: rise-in 700ms $ease-out backwards;
+  }
+
+  .overlay > :nth-child(1) { animation-delay: 250ms; }
+  .overlay > :nth-child(2) { animation-delay: 400ms; }
+  .overlay > :nth-child(3) { animation-delay: 550ms; }
+
+  .role {
+    animation: pop-in 450ms $ease-out backwards;
+  }
+
+  .role:nth-child(1) { animation-delay: 500ms; }
+  .role:nth-child(2) { animation-delay: 600ms; }
+  .role:nth-child(3) { animation-delay: 700ms; }
+}
+
+@keyframes settle {
+  from {
+    scale: 1.08;
+    opacity: 0.6;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.85;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Portfolio cards: arrive one after another, lift on hover.
+
+.grid > .card {
+  animation: rise-in 600ms $ease-out backwards;
+  transition: translate 250ms $ease-out, box-shadow 250ms $ease-out;
+
+  &:nth-child(1) { animation-delay: 150ms; }
+  &:nth-child(2) { animation-delay: 230ms; }
+  &:nth-child(3) { animation-delay: 310ms; }
+  &:nth-child(4) { animation-delay: 390ms; }
+  &:nth-child(n + 5) { animation-delay: 470ms; }
+
+  &:hover,
+  &:focus-within {
+    translate: 0 -4px;
+    box-shadow: 0 10px 24px rgb(0 0 0 / 18%);
+  }
+
+  .title {
+    transition: letter-spacing 300ms $ease-out;
+  }
+
+  &:hover .title,
+  &:focus-within .title {
+    letter-spacing: 0.12em;
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
+
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

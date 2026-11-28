@@ -2,12 +2,7 @@
 <Project ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
     <DebuggerFlavor>LaunchJsonDebugger</DebuggerFlavor>
-    <LaunchJsonTarget>{
-  "type": "chrome",
-  "request": "launch",
-  "name": "localhost (Chrome)",
-  "url": "http://localhost:3000",
-  "webRoot": "D:\\Projects\\spider-net"
-}</LaunchJsonTarget>
+    <LaunchJsonTarget>
+    </LaunchJsonTarget>
   </PropertyGroup>
 </Project>
