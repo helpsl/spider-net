@@ -1,0 +1,249 @@
+// Halloween 2022: a header with contents beside the lead photo, then one
+// "chapter" per puzzle, text beside its photos/video. Colours come from the
+// site theme (light or dark), like every other page.
+
+$ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+.halloween {
+  // Rules and secondary text are derived from the theme's text colour.
+  --hw-rule: color-mix(in srgb, currentColor 18%, transparent);
+  --hw-muted: color-mix(in srgb, currentColor 72%, transparent);
+
+  margin: 0 auto 3rem;
+  max-width: 1200px;
+
+  figure {
+    margin: 0;
+    min-width: 0;
+  }
+
+  img,
+  video {
+    display: block;
+    width: 100%;
+    border-radius: 6px;
+  }
+
+  video {
+    background: #000;
+  }
+
+  img {
+    height: 100%;
+    object-fit: cover;
+  }
+
+  // Some videos were filmed in portrait: cap their height and show them
+  // centred, rather than letting them run the full width and far down.
+  video {
+    max-height: min(70vh, 640px);
+    object-fit: contain;
+  }
+
+  figcaption {
+    font-size: 0.85rem;
+    color: var(--hw-muted);
+    padding-top: 0.4rem;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Header band: title and contents beside the "Tour of Terror" sign.
+
+.hw-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(1.5rem, 4vw, 3rem);
+  padding: clamp(1rem, 3vw, 2rem) 0 clamp(1.5rem, 4vw, 3rem);
+
+  h1 {
+    font-size: clamp(2.2rem, 6vw, 4rem);
+    line-height: 1.02;
+    letter-spacing: -0.02em;
+    margin: 0.2rem 0 1rem;
+  }
+}
+
+.hw-kicker {
+  margin: 0;
+  color: var(--hw-muted);
+  font-weight: 700;
+}
+
+.hw-lede {
+  font-size: 1.2rem;
+  color: var(--hw-muted);
+  max-width: 34ch;
+  margin: 0 0 1.5rem;
+}
+
+.halloween .hw-contents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+
+  a {
+    display: inline-block;
+    padding: 0.35rem 0.8rem;
+    border: 1px solid var(--hw-rule);
+    border-radius: 999px;
+    text-decoration: none;
+    transition: border-color 200ms;
+
+    &:hover,
+    &:focus-visible {
+      border-color: currentColor;
+    }
+  }
+}
+
+.hw-hero-photo img {
+  aspect-ratio: 3 / 4;
+  max-height: 520px;
+  box-shadow: 0 14px 32px rgb(0 0 0 / 28%);
+  rotate: 2deg;
+}
+
+// ---------------------------------------------------------------------------
+// Chapters: text on one side, media on the other, alternating sides.
+
+.hw-chapter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: clamp(1rem, 3vw, 2.5rem);
+  align-items: start;
+  padding: clamp(1.5rem, 4vw, 3rem) 0;
+  border-top: 1px solid var(--hw-rule);
+  scroll-margin-top: 1rem;
+
+  &:nth-of-type(even) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+
+    > .hw-text {
+      order: 2;
+    }
+  }
+
+  h2 {
+    margin: 0 0 0.5rem;
+    font-size: clamp(1.4rem, 3vw, 2rem);
+    line-height: 1.1;
+  }
+
+  p {
+    margin: 0;
+    color: var(--hw-muted);
+  }
+}
+
+// Wide chapters put the text above full-width media.
+.hw-chapter.hw-wide,
+.hw-chapter.hw-wide:nth-of-type(even) {
+  grid-template-columns: minmax(0, 1fr);
+
+  > .hw-text {
+    order: 0;
+  }
+}
+
+.hw-text {
+  position: sticky;
+  top: 1rem;
+}
+
+// Laser puzzle: the landscape shot above the portrait "being played",
+// with the tall internals shot beside both.
+.hw-mosaic {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  grid-template-areas:
+    "a b"
+    "c b";
+  gap: 0.75rem;
+
+  .hw-a { grid-area: a; }
+  .hw-b { grid-area: b; }
+  .hw-c { grid-area: c; }
+
+  .hw-a img { aspect-ratio: 4 / 3; }
+  .hw-c img { aspect-ratio: 4 / 3; object-position: center 35%; }
+  .hw-b { display: flex; flex-direction: column; }
+  .hw-b img { flex: 1; min-height: 0; }
+}
+
+.hw-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.hw-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
+  gap: 0.75rem;
+
+  img {
+    aspect-ratio: 3 / 4;
+    transition: scale 300ms $ease-out, filter 300ms $ease-out;
+  }
+
+  figure:hover img {
+    scale: 1.03;
+    filter: brightness(1.1);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Phones and narrow panes: one column, text first.
+
+@media (max-width: 760px) {
+  .hw-hero,
+  .hw-chapter,
+  .hw-chapter:nth-of-type(even) {
+    grid-template-columns: minmax(0, 1fr);
+
+    > .hw-text {
+      order: 0;
+      position: static;
+    }
+  }
+
+  .hw-hero-photo img {
+    max-height: 360px;
+    rotate: 0deg;
+  }
+
+  .hw-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Chapters fade and rise in as they scroll into view, where the browser
+// supports scroll-driven animations; elsewhere they're simply shown.
+
+@supports (animation-timeline: view()) {
+  .hw-chapter {
+    animation: hw-reveal linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 35%;
+  }
+}
+
+@keyframes hw-reveal {
+  from {
+    opacity: 0;
+    translate: 0 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hw-chapter {
+    animation: none;
+  }
+}

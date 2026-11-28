@@ -1,0 +1,7 @@
+{
+  "description": "Cubes, spheres, a torus and the Utah teapot, built in code and drawn with WebGL.",
+  "img": "/primitives.webp",
+  "tags": [ "programming", "graphics" ],
+  "title": "3D primitives",
+  "url": "/primitives/"
+}

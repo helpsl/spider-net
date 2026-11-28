@@ -1,0 +1,128 @@
+
+.card {
+  position: relative;
+  border-width: 1px;
+  border-style: solid;
+  display: flex;
+  flex-direction: column;
+  width: 350px;
+
+  .title {
+    position: absolute;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    color: white;
+    flex-direction: column;
+    font-size: x-large;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.0625em;
+    text-shadow: 2px 2px 10px black;
+  }
+
+  .titleCard {
+    position: relative;
+    background-size: cover;
+    background-position: center;
+    padding-top: 37.5%;
+    flex-grow: 1;
+  }
+
+  .descCard {
+    padding: 1.5em;
+  }
+
+  .desc {
+    font-size: large;
+    line-height: 1.4;
+    margin-top: 0em;
+    margin-bottom: 1em;
+  }
+
+  .link {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    background: rgba(0, 0, 0, 0.25);
+    opacity: 0;
+    text-decoration: none;
+    text-transform: uppercase;
+    transition: opacity 150ms linear;
+
+    &:focus,
+    &:hover {
+      opacity: 1;
+    }
+
+      &:focus,
+      &:hover &.linkInner {
+        transform: translateY(0);
+        border-color: rgba(255, 255, 255, 0.625);
+      }
+
+    &.linkInner {
+      padding: 0.375em 1em;
+      border: 2px solid rgba(255, 255, 255, 0);
+      transition: transform 300ms cubic-bezier(0, 0.4, 0.6, 1), border-color 1s linear;
+      transform: translateY(25%);
+    }
+  }
+
+  .nav {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .tags {
+    font-size: small;
+    text-transform: uppercase;
+    background-color: lightgrey;
+    border-color: currentColor;
+    border-width: thin;
+    border-radius: 8px;
+    border-style: solid;
+  }
+
+  .tag {
+    display: inline-block;
+    color: yellow;
+    text-transform: uppercase;
+    margin: 0 0.25em;
+
+    &[data-tag="electronics"] {
+      color: darkgreen;
+    }
+
+    &[data-tag="halloween"] {
+      color: darkorchid;
+    }
+
+    &[data-tag="programming"] {
+      color: steelblue;
+    }
+
+    &[data-tag="design"] {
+      color: deeppink;
+    }
+
+    &[data-tag="networking"] {
+      color: sienna;
+    }
+
+    &[data-tag="graphics"] {
+      color: teal;
+    }
+  }
+}

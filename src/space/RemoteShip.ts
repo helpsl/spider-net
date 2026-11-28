@@ -1,0 +1,135 @@
+import { mat4, quat, vec3 } from "gl-matrix";
+import type PacketReader from "../core/PacketReader";
+import type Color from "../types/Color";
+import Ship from "./Ship";
+import { AngleBetween, PredictedShip, ReadShipSnapshot } from "./ShipSync";
+
+/** How quickly a correction fades out, per second (about 1/10 s to mostly settle). */
+const CorrectionRate = 10;
+/** Corrections bigger than this (a reset, or a teleport) jump instead of fading, in metres. */
+const SnapDistance = 30;
+/**
+ * How fast the estimate of the clock difference may loosen, in ms per
+ * second, so it follows clocks that drift apart over a long session.
+ */
+const ClockDriftAllowance = 0.05;
+
+/** Hull colours for other players' ships, by join order. */
+const PlayerColors: Color[] = [
+  [0.95, 0.75, 0.2, 1],
+  [0.3, 0.65, 0.95, 1],
+  [0.45, 0.85, 0.4, 1],
+  [0.9, 0.4, 0.75, 1],
+  [0.6, 0.45, 0.95, 1],
+  [0.3, 0.85, 0.8, 1],
+];
+
+/**
+ * Another player's ship, as seen on this machine.
+ *
+ * Packets are snapshots: the ship's state, the controls being held, and
+ * when (see ShipSync). This machine flies its own copy of the ship from
+ * the latest snapshot with those controls, so the ship moves exactly as
+ * it would for its owner, however rarely packets come.
+ *
+ * A snapshot is first flown forward by its age, so it's current. Ages need
+ * the two machines' clocks compared: a packet's (arrival time - send time)
+ * is the clock difference plus how long it took, so the smallest seen is
+ * the clock difference plus the fastest delivery, and anything above that
+ * is how much this packet was delayed.
+ *
+ * When a snapshot corrects the copy, the gap between where the ship was
+ * drawn and where it should be becomes an offset that fades away over a
+ * fraction of a second, so the ship never jumps.
+ */
+export default class RemoteShip {
+  /** Where the ship is drawn, and its angles. */
+  readonly Position = vec3.create();
+  Yaw = 0;
+  Pitch = 0;
+  Bank = 0;
+  /** Hull colour for this player. */
+  readonly Color: Color;
+  /** False until the first packet arrives (nothing to draw yet). */
+  HasState = false;
+
+  /** This machine's copy of the ship, flown with the owner's controls. */
+  private readonly simulated = new PredictedShip();
+  /** Where packets are read into. */
+  private readonly received = new Ship();
+  /** Smallest (arrival - send) time seen, in ms; see the class notes. */
+  private fastestDelivery = Infinity;
+  private lastPacketAt = 0;
+
+  // What's left of the last correction: drawn = simulated + offset.
+  private readonly positionOffset = vec3.create();
+  private yawOffset = 0;
+  private pitchOffset = 0;
+  private bankOffset = 0;
+
+  private readonly orientation = quat.create();
+
+  constructor(joinOrder: number) {
+    this.Color = PlayerColors[Math.max(0, joinOrder) % PlayerColors.length];
+  }
+
+  get Speed() {
+    return this.simulated.Ship.Speed;
+  }
+
+  /** Reads a ship packet and catches the copy up to now. */
+  ReadShipPacket(reader: PacketReader) {
+    const now = performance.now();
+    const snapshot = ReadShipSnapshot(reader, this.received);
+    this.simulated.Start(snapshot.Ship, snapshot.Input);
+
+    const delivery = now - snapshot.Time;
+    this.fastestDelivery = Math.min(this.fastestDelivery + (now - this.lastPacketAt) / 1000 * ClockDriftAllowance, delivery);
+    this.lastPacketAt = now;
+    this.simulated.Advance((delivery - this.fastestDelivery) / 1000);
+
+    if (this.HasState && vec3.distance(this.Position, this.simulated.Position) < SnapDistance) {
+      // Keep the ship where it's drawn for now; the offset fades in Update.
+      vec3.subtract(this.positionOffset, this.Position, this.simulated.Position);
+      this.yawOffset = AngleBetween(this.Yaw, this.simulated.Ship.Yaw);
+      this.pitchOffset = this.Pitch - this.simulated.Ship.Pitch;
+      this.bankOffset = this.Bank - this.simulated.Ship.Bank;
+    } else {
+      // First sighting, or a jump: appear exactly where it is.
+      vec3.zero(this.positionOffset);
+      this.yawOffset = this.pitchOffset = this.bankOffset = 0;
+    }
+    this.HasState = true;
+    this.placeAtSimulatedShip();
+  }
+
+  /** Flies the ship on with its owner's controls; call every update. */
+  Update(deltaTime: number) {
+    if (!this.HasState)
+      return;
+    this.simulated.Advance(deltaTime);
+    const fade = Math.exp(-CorrectionRate * deltaTime);
+    vec3.scale(this.positionOffset, this.positionOffset, fade);
+    this.yawOffset *= fade;
+    this.pitchOffset *= fade;
+    this.bankOffset *= fade;
+    this.placeAtSimulatedShip();
+  }
+
+  /** Sets the drawn state to the simulated ship plus what's left of the offsets. */
+  private placeAtSimulatedShip() {
+    vec3.add(this.Position, this.simulated.Position, this.positionOffset);
+    this.Yaw = this.simulated.Ship.Yaw + this.yawOffset;
+    this.Pitch = this.simulated.Ship.Pitch + this.pitchOffset;
+    this.Bank = this.simulated.Ship.Bank + this.bankOffset;
+  }
+
+  /** The ship's model matrix, built the same way as Ship's. */
+  GetWorldMatrix(out: mat4) {
+    quat.identity(this.orientation);
+    quat.rotateY(this.orientation, this.orientation, this.Yaw);
+    quat.rotateX(this.orientation, this.orientation, this.Pitch);
+    quat.rotateZ(this.orientation, this.orientation, this.Bank);
+    return mat4.fromRotationTranslation(out, this.orientation, this.Position);
+  }
+}
