@@ -1,27 +1,21 @@
 {
   "scripts": {
-    "build": "vite build",
-    "start": "vite",
-    "preview": "vite preview"
+    "build": "npm run check && node scripts/build.ts",
+    "check": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "start": "node scripts/build.ts --dev",
+    "preview": "node scripts/build.ts --preview"
   },
   "dependencies": {
-    "gl-matrix": "^3.4.3",
-    "react": "^18.1.0",
-    "react-dom": "^18.1.0"
+    "gl-matrix": "^3.4.3"
   },
   "type": "module",
   "devDependencies": {
-    "@types/react": "^18.0.8",
-    "@types/react-dom": "^18.0.3",
+    "@types/node": "^24.19.4",
     "@typescript-eslint/eslint-plugin": "^5.57.0",
     "@typescript-eslint/parser": "^5.57.0",
-    "@vitejs/plugin-react": "^3.0.0",
+    "esbuild": "^0.28.2",
     "eslint": "^8.47.0",
-    "eslint-plugin-react": "^7.33.1",
-    "sass": "^1.65.1",
-    "typescript": "^5.0.4",
-    "vite": "^4.4.9",
-    "vite-plugin-checker": "^0.6.1",
-    "vite-plugin-ssr": "^0.4.135"
+    "sass": "^1.108.2",
+    "typescript": "^5.0.4"
   }
 }

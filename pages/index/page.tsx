@@ -6,8 +6,8 @@ export function Page() {
     <>
       <header className="hero">
         <img
-          width="2048"
-          height="2048"
+          width={2048}
+          height={2048}
           className="img"
           src={withBasePath("/hero2.webp")}
           alt=""

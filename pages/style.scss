@@ -96,10 +96,11 @@
 :root {
     --surface-hue: 0;
     --surface-chroma: 0;
-    @include theme-overrides;
+    // Before the theme overrides, which take precedence over them.
     accent-color: lch(var(--text2-light) var(--brand-chroma) var(--brand-hue));
     scrollbar-color: lch(var(--text2-light) var(--brand-chroma) var(--brand-hue)) transparent;
     background-color: lch(var(--surface1-light) var(--surface-chroma) var(--surface-hue));
+    @include theme-overrides;
 
     a {
         color: lch(var(--text2-light) var(--brand-chroma) var(--brand-hue));

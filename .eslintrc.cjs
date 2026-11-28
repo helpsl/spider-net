@@ -6,8 +6,6 @@ module.exports = {
   },
   extends: [
     'eslint:recommended',
-    'plugin:react/recommended',
-    'plugin:react/jsx-runtime',
     'plugin:@typescript-eslint/recommended',
   ],
   ignorePatterns: ['dist'],
@@ -19,7 +17,6 @@ module.exports = {
     tsconfigRootDir: __dirname
   },
   plugins: [
-    'react',
     '@typescript-eslint'
   ],
   rules: {
@@ -27,9 +24,4 @@ module.exports = {
     // signatures) but not used are prefixed with an underscore.
     '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
   },
-  settings: {
-    react: {
-      version: "detect"
-    }
-  }
 }

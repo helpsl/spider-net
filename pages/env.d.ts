@@ -1,0 +1,17 @@
+// Types for what the build (scripts/build.ts) provides to pages and games.
+
+/** The site's base path, e.g. '/' or '/spider-net/', set at build time from BASE_PATH. */
+declare const SITE_BASE_PATH: string;
+
+// Media imported by pages becomes the URL of a hashed copy in the build.
+declare module '*.jpg' { const url: string; export default url; }
+declare module '*.png' { const url: string; export default url; }
+declare module '*.webp' { const url: string; export default url; }
+declare module '*.mp4' { const url: string; export default url; }
+
+// Stylesheets imported by pages are linked from that page's HTML.
+declare module '*.scss';
+declare module '*.css';
+
+// `?raw` imports (e.g. shaders) are the file's text.
+declare module '*?raw' { const text: string; export default text; }

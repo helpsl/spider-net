@@ -63,7 +63,7 @@ export default class TankGame extends Game {
   /// </summary>
   protected override async LoadContent() {
     this.spriteBatch = new SpriteBatch(this.gl);
-    this.Content.RootDirectory = import.meta.env.BASE_URL;
+    this.Content.RootDirectory = SITE_BASE_PATH;
     await Promise.all([this.Content.Load("Tank"), this.Content.Load("Turret")]);
     this.controls = new OnScreenControls(this.Content, this.font, TankGame.screenWidth, TankGame.screenHeight);
 

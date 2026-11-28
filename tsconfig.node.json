@@ -1,11 +1,18 @@
 {
+  // The build script (scripts/build.ts), which Node.js runs directly.
   "compilerOptions": {
-    "composite": true,
+    "target": "ES2022",
+    "lib": [ "ES2023" ],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": [ "node" ],
     "skipLibCheck": true,
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "strictNullChecks": true,
-    "allowSyntheticDefaultImports": true
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
   },
-  "include": ["vite.config.ts"]
+  "include": [ "scripts" ]
 }
