@@ -1,4 +1,4 @@
-import { mat4, vec2, vec3, vec4 } from "gl-matrix";
+import { mat4, vec2, vec3 } from "gl-matrix";
 import BasicEffect from "./core/BasicEffect";
 import Game from "./core/Game";
 import type NetworkSession from "./core/NetworkSession";
@@ -12,6 +12,8 @@ import SpriteFont from "./core/SpriteFont";
 import TouchPanel from "./core/TouchPanel";
 import RemoteShip from "./space/RemoteShip";
 import Ship, { type ShipInput } from "./space/Ship";
+import TargetingHud from "./space/TargetingHud";
+import TargetingSystem, { type Contact } from "./space/TargetingSystem";
 import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipPart } from "./space/ShipModel";
 import TerrainRenderer, { TerrainProjection } from "./space/TerrainRenderer";
@@ -32,6 +34,10 @@ import type GameTime from "./types/GameTime";
  * plus a heartbeat. Packets go with SendLatest, so a slow connection only
  * ever carries the newest, and are read the moment they arrive
  * (PacketReceived) rather than at the next update.
+ *
+ * Other players show on a fighter-style targeting HUD (TargetingHud): T,
+ * gamepad Y or the Next target button picks which one to track; keep it
+ * near the nose to lock on.
  */
 export default class SpaceGame extends Game {
   static readonly screenWidth = 1280;
@@ -44,6 +50,8 @@ export default class SpaceGame extends Game {
   private shipParts: ShipPart[] = [];
   private controls!: OnScreenControls;
   private readonly ship = new Ship();
+  private readonly targeting = new TargetingSystem();
+  private targetingHud!: TargetingHud;
 
   static readonly maxGamers = 8;
   /** Creating, joining and inviting: shared with the other networked games. */
@@ -65,7 +73,6 @@ export default class SpaceGame extends Game {
   private readonly projection = mat4.create();
   private readonly viewProjection = mat4.create();
   private readonly world = mat4.create();
-  private readonly clipPosition = vec4.create();
 
   constructor(gl: WebGL2RenderingContext) {
     super(gl, SpaceGame.screenWidth, SpaceGame.screenHeight);
@@ -81,6 +88,7 @@ export default class SpaceGame extends Game {
     this.terrain = new TerrainRenderer(gl);
     this.shipParts = ShipModel(gl);
     this.controls = new OnScreenControls(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
+    this.targetingHud = new TargetingHud(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
     // Sunlight for the ship matches the terrain's.
     this.effect.DirectionalLights[0].Direction = vec3.clone(this.terrain.SunDirection);
 
@@ -116,6 +124,14 @@ export default class SpaceGame extends Game {
     this.shipInput = this.ReadShipInput();
     this.ship.Update(this.shipInput, gameTime.deltaTime);
     this.UpdateNetworkSession(gameTime.deltaTime);
+
+    if (input.IsNewPress('KeyT', Buttons.Y))
+      this.targeting.CycleTarget();
+    const { ship } = this;
+    this.targeting.Update(
+      { Position: ship.Position, Forward: ship.Forward, Velocity: vec3.scale(vec3.create(), ship.Forward, ship.Speed) },
+      this.Contacts(),
+      gameTime.deltaTime);
   }
 
   /** Reset, plus hosting and joining when alone or the session's buttons when not. */
@@ -123,8 +139,13 @@ export default class SpaceGame extends Game {
     const { lobby } = this;
     const shortcutHint = (key: string) => TouchPanel.IsTouchActive ? '' : ` (${key})`;
     const reset: OnScreenButton = { label: `Reset${shortcutHint('R')}`, onPress: () => this.ResetShip() };
-    if (lobby.Session)
-      return [reset, ...lobby.SessionButtons(shortcutHint)];
+    if (lobby.Session) {
+      // With several players, a button to step through them as targets.
+      const nextTarget: OnScreenButton[] = this.targeting.Contacts.length > 1
+        ? [{ label: `Next target${shortcutHint('T')}`, onPress: () => this.targeting.CycleTarget() }]
+        : [];
+      return [reset, ...nextTarget, ...lobby.SessionButtons(shortcutHint)];
+    }
     if (lobby.BusyMessage)
       return [reset];
     return [
@@ -271,13 +292,24 @@ export default class SpaceGame extends Game {
   /** Other players' ships that have reported where they are, with their gamertags. */
   VisibleRemoteShips() {
     const session = this.lobby.Session;
-    const result: { ship: RemoteShip, name: string }[] = [];
+    const result: { ship: RemoteShip, name: string, id: string }[] = [];
     for (const gamer of session?.RemoteGamers ?? []) {
       const remote = gamer.Tag as RemoteShip | null;
       if (remote?.HasState && !gamer.HasLeftSession)
-        result.push({ ship: remote, name: gamer.Gamertag });
+        result.push({ ship: remote, name: gamer.Gamertag, id: gamer.Id });
     }
     return result;
+  }
+
+  /** The other players' ships, as contacts for the targeting system. */
+  Contacts(): Contact[] {
+    return this.VisibleRemoteShips().map(({ ship, name, id }) => ({
+      Id: id,
+      Name: name,
+      Position: ship.Position,
+      Velocity: ship.Velocity,
+      Forward: ship.Forward,
+    }));
   }
 
   /**
@@ -297,55 +329,20 @@ export default class SpaceGame extends Game {
     }
   }
 
-  /**
-   * Names and distances of other ships, above each ship, or at the edge of
-   * the screen in its direction when it's out of view.
-   */
-  DrawRemoteShipLabels() {
-    const width = SpaceGame.screenWidth, height = SpaceGame.screenHeight, margin = 40;
-    for (const { ship: remote, name } of this.VisibleRemoteShips()) {
-      const clip = vec4.transformMat4(this.clipPosition, [remote.Position[0], remote.Position[1], remote.Position[2], 1], this.viewProjection);
-      const distance = vec3.distance(remote.Position, this.ship.Position);
-      const text = `${name}  ${distance < 1000 ? `${Math.round(distance)} m` : `${(distance / 1000).toFixed(1)} km`}`;
-      const size = this.font.MeasureString(text);
-      const scale = 0.55;
-
-      // Screen position, measured from the centre.
-      let x: number, y: number;
-      if (clip[3] > 0) {
-        x = clip[0] / clip[3] * width / 2;
-        y = -clip[1] / clip[3] * height / 2 - 28;
-      } else {
-        // Behind the camera: point the way to turn.
-        x = -clip[0] * 1e4;
-        y = height;
-      }
-      const limitX = width / 2 - margin - size[0] * scale / 2, limitY = height / 2 - margin;
-      const outOfView = clip[3] <= 0 || Math.abs(x) > limitX || Math.abs(y) > limitY;
-      if (outOfView) {
-        // Slide to the edge along the line from the centre.
-        const shrink = Math.min(limitX / Math.max(Math.abs(x), 1e-6), limitY / Math.max(Math.abs(y), 1e-6), 1);
-        x *= shrink;
-        y *= shrink;
-      }
-      this.DrawShadowedString(text, [width / 2 + x - size[0] * scale / 2, height / 2 + y - size[1] * scale / 2], scale);
-    }
-  }
-
   /** Speed and altitude, plus controls help until the player has used touch. */
   DrawHud() {
     const { spriteBatch, ship } = this;
     spriteBatch.Begin();
     const readout = `${Math.round(ship.Speed * 3.6)} km/h    ${Math.round(ship.Altitude)} m`;
     this.DrawShadowedString(readout, [24, 20], 0.9);
-    this.DrawRemoteShipLabels();
+    this.targetingHud.Draw(spriteBatch, this.targeting, this.viewProjection, this.projection, ship.Position, ship.Forward);
     const sessionLine = this.SessionSummary();
     if (sessionLine)
       this.DrawShadowedString(sessionLine, [24, 62], 0.6);
     if (this.lobby.StatusMessage)
       this.DrawShadowedString(this.lobby.StatusMessage, [24, SpaceGame.screenHeight - 90], 0.6);
     if (!TouchPanel.IsTouchActive)
-      this.DrawShadowedString('W A S D / arrows: steer    Space: faster    Shift: slower    R: reset', [24, SpaceGame.screenHeight - 44], 0.65);
+      this.DrawShadowedString(`W A S D / arrows: steer    Space: faster    Shift: slower    R: reset${this.targeting.Contacts.length > 1 ? '    T: next target' : ''}`, [24, SpaceGame.screenHeight - 44], 0.65);
     if (!this.IsActive && !TouchPanel.IsTouchActive) {
       const text = "Click to fly";
       const size = this.font.MeasureString(text);

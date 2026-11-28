@@ -36,7 +36,17 @@ export function Page() {
         <li>W A S D, arrow keys, left gamepad stick, or drag on the left half: steer and climb</li>
         <li>Space and Shift, gamepad triggers, or drag up and down on the right half: speed up and slow down</li>
         <li>R, Start, or the Reset button: back to the start</li>
+        <li>T, gamepad Y, or the Next target button: track the next player</li>
       </ul>
+
+      <h2>Targeting</h2>
+      <p>
+        Playing with others, a fighter-style head-up display tracks them. The cross shows where
+        your nose points. The nearest player to it is your target, boxed with their name and range,
+        or shown by an arrow at the edge of the screen when they&apos;re out of view. Hold them
+        inside the circle, within 3 km, and the lock box closes in until it turns red: locked.
+        The panel at the lower right shows their range, closure speed, aspect and altitude.
+      </p>
       <p>On a phone, turn it sideways for a bigger view.</p>
     </section>
   </>;
