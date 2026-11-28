@@ -2,6 +2,7 @@ import PortfolioPreview from './PortfolioPreview';
 import game from './game.json';
 import h22 from './halloween.json';
 import primitives from './primitives.json';
+import solarSystem from './solar-system.json';
 import tanks from './tanks.json';
 import './page.css';
 
@@ -9,6 +10,7 @@ const projects = [
   game,
   tanks,
   primitives,
+  solarSystem,
   h22,
 ];
 
