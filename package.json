@@ -1,6 +1,7 @@
 {
   "scripts": {
     "build": "vite build",
+    "postbuild": "node scripts/remove-build-metadata.js",
     "start": "vite",
     "preview": "vite preview"
   },

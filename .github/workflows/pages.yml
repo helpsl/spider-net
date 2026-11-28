@@ -1,5 +1,9 @@
 name: Deploy site to GitHub Pages
 
+# Builds the site into plain static files (HTML, CSS, images, and the
+# script modules for the canvas pages) and publishes them with GitHub
+# Pages. Nothing runs on a server: Pages only serves the files.
+
 on:
   push:
     branches: [master]
@@ -19,14 +23,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Images and videos are stored in Git LFS. Cache the LFS objects so each
       # deploy doesn't re-download ~230 MB against the LFS bandwidth quota.
       - name: List LFS objects
         run: git lfs ls-files --long | cut -d ' ' -f1 | sort > .lfs-assets-id
       - name: Restore LFS cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .git/lfs
           key: lfs-${{ hashFiles('.lfs-assets-id') }}
@@ -34,20 +38,26 @@ jobs:
       - name: Pull LFS objects
         run: git lfs pull
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
 
       # Reports the site's base path: '/spider-net' on helpsl.github.io,
       # '' once a custom domain is set in Settings > Pages.
       - id: pages
-        uses: actions/configure-pages@v5
-      - run: npm run build
+        uses: actions/configure-pages@v6
+
+      # Pre-renders every page to static HTML in dist/client.
+      - name: Build static site
+        run: npm run build
         env:
           BASE_PATH: ${{ steps.pages.outputs.base_path }}/
-      - uses: actions/upload-pages-artifact@v3
+
+      # Uploads only that folder: the static files Pages will serve.
+      - name: Upload static files
+        uses: actions/upload-pages-artifact@v5
         with:
           path: dist/client
 
@@ -59,4 +69,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
