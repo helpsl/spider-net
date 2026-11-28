@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react';
 import './halloween.scss';
 
 import laserPuzzleUnfinished from './images/IMG_20220917_130020.jpg';
@@ -51,7 +50,7 @@ const misc: Photo[] = [
 
 export function Page() {
   return <div className="halloween">
-    <header className="hw-hero" style={{ viewTransitionName: 'project-halloween' } as CSSProperties}>
+    <header className="hw-hero" style={{ viewTransitionName: 'project-halloween' }}>
       <div className="hw-hero-text">
         <p className="hw-kicker">October 2022</p>
         <h1>Halloween 2022</h1>
@@ -112,7 +111,7 @@ export function Page() {
         <p>Other images I&apos;ve taken.</p>
       </div>
       <div className="hw-gallery">
-        {misc.map((photo) => <PhotoFigure key={photo.src} {...photo} />)}
+        {misc.map((photo) => <PhotoFigure {...photo} />)}
       </div>
     </section>
   </div>;

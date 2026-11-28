@@ -17,7 +17,7 @@ export function Page() {
     <h1 className="title">All Projects</h1>
     <p>{"Stuff which I've been working on"}</p>
     <div className="grid surface" >
-      {projects.map((project) => <PortfolioPreview key={project.title} {...project} />)}
+      {projects.map((project) => <PortfolioPreview {...project} />)}
     </div>
   </>;
 }

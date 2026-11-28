@@ -9,7 +9,12 @@
     /* Bundler mode */
     "moduleResolution": "Bundler",
     "resolveJsonModule": true,
+    /* Pages: TSX rendered to HTML by the site's own runtime (pages/jsx). */
     "jsx": "react-jsx",
+    "jsxImportSource": "@site/jsx",
+    "paths": { "@site/jsx/jsx-runtime": [ "./pages/jsx/jsx-runtime.ts" ] },
+    /* Browser and page code: no Node.js globals. */
+    "types": [],
     "noEmit": true,
     "isolatedModules": true,
 
@@ -21,6 +26,5 @@
     "preserveConstEnums": true,
     "verbatimModuleSyntax": true
   },
-  "include": [ "src", "pages" ],
-  "references": [ { "path": "./tsconfig.node.json" } ]
+  "include": [ "src", "pages" ]
 }

@@ -1,5 +1,5 @@
 import { withBasePath } from './url';
-import { Children, type CSSProperties, type PropsWithChildren, StrictMode } from 'react';
+import type { CSSProperties, PropsWithChildren } from './jsx/jsx-runtime';
 import './style.scss';
 import './motion.scss';
 
@@ -47,7 +47,7 @@ const NavStyle: CSSProperties = {
 
 function PageShell({ children }: PropsWithChildren) {
   return (
-    <StrictMode>
+    <>
       <header className="site-header" style={HeaderStyle}>
         <nav className="brand surface1" style={NavStyle} aria-label="Site navigation">
           <a href={withBasePath("/")} style={{ textDecoration: 'none' }}>
@@ -75,11 +75,9 @@ function PageShell({ children }: PropsWithChildren) {
         </div>
       </header>
       <main style={{ margin: '2em 0 0' }} >
-        {Children.map(children, (child, index) => {
-          // --i staggers each section's entrance animation (motion.scss).
-          return <section style={{ padding: '0 20px', '--i': index } as CSSProperties}>{child}</section>
-        })}
+        {/* --i staggers sections' entrance animation (motion.scss); the page is the first. */}
+        <section style={{ padding: '0 20px', '--i': 0 }}>{children}</section>
       </main>
-    </StrictMode>
+    </>
   );
 }

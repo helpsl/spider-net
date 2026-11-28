@@ -6,7 +6,7 @@ import CreateTexture from "../utils/CreateTexture";
  * once loaded. Load asynchronously in LoadContent, then Get anywhere.
  */
 export default class ContentManager {
-  /** URL prefix for assets, e.g. import.meta.env.BASE_URL. */
+  /** URL prefix for assets, e.g. SITE_BASE_PATH. */
   RootDirectory = "";
 
   private readonly resources = new Map<string, Texture2D>();

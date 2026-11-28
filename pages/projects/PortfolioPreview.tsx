@@ -1,5 +1,4 @@
-﻿import { withBasePath } from '../url';
-import type { CSSProperties } from 'react';
+import { withBasePath } from '../url';
 import './PortfolioPreview.scss';
 
 interface Props {
@@ -14,14 +13,14 @@ export default function PortfolioPreview({ img, title, description, url, tags }:
   return <div className="card container">
     {/* Shares its view-transition-name with the project page's main visual,
         so the cover morphs into it when the page opens (motion.scss). */}
-    <div className="titleCard" style={{ backgroundImage: `url(${withBasePath(img)})`, viewTransitionName: `project-${url.replace(/\//g, '')}` } as CSSProperties}>
+    <div className="titleCard" style={{ backgroundImage: `url(${withBasePath(img)})`, viewTransitionName: `project-${url.replace(/\//g, '')}` }}>
       <h1 className="title">{title}</h1>
     </div>
     <div className="descCard">
       <p className="desc">{description}</p>
       <span>Tagged:</span><div className="tags" style={{ display: 'inline', margin: 8, padding: '8px 2px' }} >
         {tags.map((t) => (
-          <div key={t} className="tag" data-tag={t}>
+          <div className="tag" data-tag={t}>
             {t}
           </div>
         ))}
