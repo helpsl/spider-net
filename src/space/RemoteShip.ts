@@ -77,6 +77,16 @@ export default class RemoteShip {
     return this.simulated.Ship.Speed;
   }
 
+  /** Direction the ship is flying (unit length), from its owner's latest state. */
+  get Forward(): vec3 {
+    return this.simulated.Ship.Forward;
+  }
+
+  /** Metres per second. */
+  get Velocity(): vec3 {
+    return vec3.scale(vec3.create(), this.Forward, this.Speed);
+  }
+
   /** Reads a ship packet and catches the copy up to now. */
   ReadShipPacket(reader: PacketReader) {
     const now = performance.now();

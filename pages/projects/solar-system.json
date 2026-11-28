@@ -1,0 +1,10 @@
+{
+  "description": "Planets, orbits and a cockpit HUD, all in one Shadertoy fragment shader.",
+  "img": "/solar-system.webp",
+  "tags": [
+    "graphics",
+    "shaders"
+  ],
+  "title": "Solar system explorer",
+  "url": "/solar-system/"
+}

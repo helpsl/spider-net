@@ -3,12 +3,12 @@ import type Texture2D from "../types/Texture2D";
 import type Glyph from "../types/Glyph";
 import CreateTexture from "../utils/CreateTexture";
 
-/** Printable ASCII, plus £ and the replacement glyph used for anything missing. */
+/** Printable ASCII, plus £, ° and the replacement glyph used for anything missing. */
 const DefaultCharacters = (() => {
   let result = "";
   for (let c = 0x20; c <= 0x7e; ++c)
     result += String.fromCharCode(c);
-  return result + "£\u{FFFD}";
+  return result + "£°\u{FFFD}";
 })();
 
 /** Transparent border around each glyph so linear filtering doesn't bleed. */
