@@ -591,16 +591,19 @@ export default class SpaceGame extends Game {
 
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
-    this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar);
-    // Grass round whoever the player is; flattened below the ship while it flies.
-    this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
-      ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta);
-
+    // Roughly front to back, so the depth test discards hidden pixels before
+    // they're shaded: the ships (nearest, in front of the chase camera), then
+    // the grass (itself nearest first), then the terrain behind it all.
     if (!this.Mode.IsShipHidden?.(this.modeContext.MyId))
       this.DrawShip(ship.GetWorldMatrix(this.world, eye), null);
     for (const remote of this.VisibleRemoteShips())
       if (!this.Mode.IsShipHidden?.(remote.id))
         this.DrawShip(remote.ship.GetWorldMatrix(this.world, eye), remote.ship.Color);
+    // Grass round whoever the player is; flattened below the ship while it flies.
+    this.terrain.UpdateChart(eye);
+    this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
+      ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta);
+    this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar);
     this.Mode.Draw3D(this.modeContext);
     // The sky last, only where nothing else has been drawn.
     this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);
