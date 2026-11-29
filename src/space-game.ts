@@ -603,7 +603,12 @@ export default class SpaceGame extends Game {
     this.terrain.UpdateChart(eye);
     this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
       ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta);
-    this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar);
+    // On foot, among the grass, the ground between the tussocks is soil. (Not
+    // from the chase camera: from there they're too small to hide it, and
+    // it shows as a bare patch round the ship.)
+    const soilReach = walker && this.grass.SoilReach;
+    this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar,
+      walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null);
     this.Mode.Draw3D(this.modeContext);
     // The sky last, only where nothing else has been drawn.
     this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);

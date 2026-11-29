@@ -7,7 +7,7 @@ import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "./Atmosphere";
 import type DayNight from "./DayNight";
 import { Centre, DistanceFromCentre, HeightAboveGround, LocalFrame, Position, Radius, UpAt } from "./Planet";
 import { TerrainNoiseGLSL } from "./TerrainNoise";
-import CreateGrassTexture, { CreateMeadowTexture, MeadowTileMetres, TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
+import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileMetres, SoilTileMetres, TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
 
 /**
  * The planet's land and sea, with level of detail that doesn't pop
@@ -107,6 +107,8 @@ const float MeadowTile = ${MeadowTileMetres.toFixed(1)};
 uniform sampler2D u_grassTexture;   // blades, close up
 uniform vec3 u_grassMean;           // its average colour: dividing by it gives a tint about 1
 uniform sampler2D u_meadowTexture;  // the field of tussocks, further off
+uniform sampler2D u_soilTexture;    // the ground between the 3D tussocks, close to the player
+const float SoilTile = ${SoilTileMetres.toFixed(1)};
 uniform vec3 u_meadowMean;
 // The meadow's colour overall, against the field drawn all in 3D (matched to renders of it).
 const vec3 GrassTint = vec3(${GrassTint.map((c) => c.toFixed(3)).join(', ')});
@@ -133,6 +135,28 @@ float grassNoise(vec3 p, float size, int seed) {
   #undef CORNER
 }
 
+// The textures are 2D, on whichever axis plane the ground faces most (the
+// planet is big: the plane changes thousands of kilometres apart): the
+// point p, and how it changes across a pixel, on that plane.
+void groundPlane(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up, out vec2 q, out vec2 dx, out vec2 dy) {
+  vec3 a = abs(up);
+  bool alongY = a.y >= a.x && a.y >= a.z, alongX = !alongY && a.x >= a.z;
+  q = alongY ? p.xz : alongX ? p.yz : p.xy;
+  dx = alongY ? dpdx.xz : alongX ? dpdx.yz : dpdx.xy;
+  dy = alongY ? dpdy.xz : alongX ? dpdy.yz : dpdy.xy;
+}
+
+// The soil under the 3D tussocks (a colour): sampled twice, turned and
+// shifted, so its 1 m tile doesn't show as a repeat.
+vec3 soilDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
+  vec2 q, dx, dy;
+  groundPlane(p, dpdx, dpdy, up, q, dx, dy);
+  mat2 turn = mat2(1.0, 1.0, -1.0, 1.0);
+  vec3 first = textureGrad(u_soilTexture, q / SoilTile, dx / SoilTile, dy / SoilTile).rgb;
+  vec3 second = textureGrad(u_soilTexture, (turn * q + 0.29) / (SoilTile * 2.0), turn * dx / (SoilTile * 2.0), turn * dy / (SoilTile * 2.0)).rgb;
+  return mix(first, second, 0.5);
+}
+
 // The grass texture at ground point q (2D, metres), as a tint about 1;
 // dx, dy: how q changes across a pixel (it's sampled inside branches).
 vec3 grassSample(vec2 q, vec2 dx, vec2 dy, float scale) {
@@ -147,13 +171,8 @@ vec3 meadowSample(vec2 q, vec2 dx, vec2 dy, float scale) {
 // sit in a branch); up: the ground's.
 vec3 grassDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
   float pixel = max(length(dpdx), length(dpdy));
-  // The blades are 2D, on whichever axis plane the ground faces most (the
-  // planet is big: the plane changes thousands of kilometres apart).
-  vec3 a = abs(up);
-  bool alongY = a.y >= a.x && a.y >= a.z, alongX = !alongY && a.x >= a.z;
-  vec2 q = alongY ? p.xz : alongX ? p.yz : p.xy;
-  vec2 dx = alongY ? dpdx.xz : alongX ? dpdx.yz : dpdx.xy;
-  vec2 dy = alongY ? dpdy.xz : alongX ? dpdy.yz : dpdy.xy;
+  vec2 q, dx, dy;
+  groundPlane(p, dpdx, dpdy, up, q, dx, dy);
 
   vec3 blades = vec3(1.0);
   float shows = 1.0 - smoothstep(4.0, 12.0, pixel);
@@ -310,6 +329,10 @@ uniform vec3 u_toSun;
 uniform vec2 u_holeCentre;
 uniform float u_holeHalfSize;
 uniform float u_holeMargin;
+// Soil under the 3D tussocks: round the player (relative to the camera),
+// fully within u_soilReach.x, none past u_soilReach.y (0: no soil).
+uniform vec3 u_soilCentre;
+uniform vec2 u_soilReach;
 
 out vec4 outColor;
 
@@ -328,7 +351,8 @@ void main() {
   vec3 n = normalize(v_normal);
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint));
+  float soil = u_soilReach.y > 0.0 ? 1.0 - smoothstep(u_soilReach.x, u_soilReach.y, length(v_fromCamera - u_soilCentre)) : 0.0;
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil);
   // Seen through the air: dimmed, and with the air's own light added.
   outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
@@ -341,7 +365,8 @@ ${GrassDetailGLSL}
 // sunLight: the sun's light reaching this point, after the air (per colour).
 // detail, grassPoint, dpdx, dpdy: whether to draw the grass detail
 // (GrassDetailGLSL), where the point is for it, and how that changes across a pixel.
-vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy) {
+// soil: how much the ground shows soil instead of grass (under the 3D tussocks, near the player).
+vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil) {
   float slope = 1.0 - dot(n, up);
 
   // Water: deeper is darker.
@@ -359,6 +384,9 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
     meadow *= mix(vec3(1.0), grassDetail(grassPoint, dpdx, dpdy, up), grassy);
   vec3 land = mix(sand, meadow, smoothstep(0.6, 2.5, h));
   land = mix(land, forest, smoothstep(40.0, 90.0, h) * 0.8);
+  // Close to the player, the 3D tussocks are the grass: between them, soil and thatch.
+  if (soil > 0.0 && grassy > 0.0)
+    land = mix(land, soilDetail(grassPoint, dpdx, dpdy, up), soil * grassy);
   land = mix(land, rock, smoothstep(0.25, 0.45, slope));
   land = mix(land, snow, smoothstep(190.0, 240.0, h) * (1.0 - smoothstep(0.35, 0.6, slope)));
 
@@ -430,7 +458,7 @@ ${ToneMapGLSL}
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0));
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0);
   outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 
@@ -445,6 +473,7 @@ export default class TerrainRenderer {
   /** Blades for the grassy ground (see GrassDetailGLSL). */
   private readonly grassTexture: GrassTexture;
   private readonly meadowTexture: GrassTexture;
+  private readonly soilTexture: GrassTexture;
   private readonly vao;
   private readonly indexCount;
   private readonly uniforms;
@@ -471,12 +500,14 @@ export default class TerrainRenderer {
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.grassTexture = CreateGrassTexture(gl);
     this.meadowTexture = CreateMeadowTexture(gl);
+    this.soilTexture = CreateSoilTexture(gl);
     const uniformLocation = (name: string) => GetUniformLocation(gl, this.program, name);
     this.uniforms = Object.fromEntries([
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
       'u_holeCentre', 'u_holeHalfSize', 'u_holeMargin', 'u_toSun', 'u_logDepthFar', 'u_exposure',
-      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_meadowTexture', 'u_meadowMean',
+      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
+      'u_soilCentre', 'u_soilReach',
     ].map((name) => [name, uniformLocation(name)]));
 
     // One grid shared by every ring: integer indices, positioned per ring.
@@ -565,8 +596,11 @@ export default class TerrainRenderer {
    * Draws the planet's surface for a camera at `eye` (world position, doubles).
    * @param viewProjection Camera-relative: the camera at the origin.
    * @param logDepthFar Farthest distance drawn, for logarithmic depth.
+   * @param soil Where the ground shows soil instead of grass (under the 3D
+   *   tussocks round the player: see GrassRenderer.SoilReach), if anywhere.
    */
-  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number) {
+  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number,
+    soil: { Centre: ReadonlyVec3, Reach: readonly [number, number] } | null = null) {
     const { gl, uniforms: u } = this;
     this.updateAnchor(eye);
     const height = Math.max(0, HeightAboveGround(eye));
@@ -610,7 +644,15 @@ export default class TerrainRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.meadowTexture.Texture);
     gl.uniform1i(u.u_meadowTexture, 1);
     gl.uniform3fv(u.u_meadowMean, this.meadowTexture.Mean);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.soilTexture.Texture);
+    gl.uniform1i(u.u_soilTexture, 2);
     gl.activeTexture(gl.TEXTURE0);
+    if (soil) {
+      gl.uniform3f(u.u_soilCentre, soil.Centre[0] - eye[0], soil.Centre[1] - eye[1], soil.Centre[2] - eye[2]);
+      gl.uniform2f(u.u_soilReach, soil.Reach[0], soil.Reach[1]);
+    } else
+      gl.uniform2f(u.u_soilReach, 0, 0);
     gl.bindVertexArray(this.vao);
 
     // Centre, half size and spacing of the ring just drawn (the hole in the next).
