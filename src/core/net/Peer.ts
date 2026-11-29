@@ -37,10 +37,13 @@ function DescribeCandidate(protocol: string, address: string, type: string) {
   else if (v6)
     kind = address.toLowerCase().startsWith('fe80') ? 'link-local v6' : 'local v6';
   else {
-    const [a, b] = address.split('.').map(Number);
-    kind = a === 192 && b === 168 ? 'home 192.168'
-      : a === 10 ? 'local 10.x'
-        : a === 172 && b >= 16 && b < 32 ? 'local 172.x'
+    // Private ranges with their network part (not the device's), so two
+    // players can see whether they're on the same part of a network: an
+    // extender or mesh node can put them on separate ones.
+    const [a, b, c] = address.split('.').map(Number);
+    kind = a === 192 && b === 168 ? `home 192.168.${c}`
+      : a === 10 ? `local 10.${b}.${c}`
+        : a === 172 && b >= 16 && b < 32 ? `local 172.${b}.${c}`
           : a === 100 && b >= 64 && b < 128 ? 'mobile carrier 100.x'
             : a === 169 && b === 254 ? 'link-local'
               : `local ${a}.x`;
