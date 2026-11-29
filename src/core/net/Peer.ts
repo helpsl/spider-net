@@ -19,6 +19,35 @@ const GatherTimeoutMs = 10000;
 /** Once a public address is found, how much longer to wait for others (e.g. IPv6 as well as IPv4). */
 const GatherGraceMs = 1500;
 
+/**
+ * What kind of address a candidate is, for Peer.Diagnostics, without
+ * giving away the address: hidden (behind a ".local" name), a home network
+ * range, a mobile carrier's shared range, IPv6, or public (from STUN); and
+ * TCP where it isn't UDP.
+ */
+function DescribeCandidate(protocol: string, address: string, type: string) {
+  const v6 = address.includes(':');
+  let kind: string;
+  if (type === 'srflx' || type === 'prflx')
+    kind = v6 ? 'public v6' : 'public';
+  else if (type !== 'host')
+    kind = type;
+  else if (address.endsWith('.local'))
+    kind = 'hidden local';
+  else if (v6)
+    kind = address.toLowerCase().startsWith('fe80') ? 'link-local v6' : 'local v6';
+  else {
+    const [a, b] = address.split('.').map(Number);
+    kind = a === 192 && b === 168 ? 'home 192.168'
+      : a === 10 ? 'local 10.x'
+        : a === 172 && b >= 16 && b < 32 ? 'local 172.x'
+          : a === 100 && b >= 64 && b < 128 ? 'mobile carrier 100.x'
+            : a === 169 && b === 254 ? 'link-local'
+              : `local ${a}.x`;
+  }
+  return protocol === 'tcp' ? `${kind} (tcp)` : kind;
+}
+
 /** Data channel per delivery guarantee; negotiated, so both ends create them by id. */
 const channelConfigs: Record<SendDataOptions, RTCDataChannelInit> = {
   [SendDataOptions.None]: { ordered: false, maxRetransmits: 0 },
@@ -159,8 +188,8 @@ export default class Peer {
   get Diagnostics() {
     const kinds = (sdp: string | undefined) => {
       const found = new Set<string>();
-      for (const match of (sdp ?? '').matchAll(/a=candidate:\S+ \d+ \S+ \d+ (\S+) \d+ typ (\w+)/g))
-        found.add(match[2] === 'host' ? (match[1].endsWith('.local') ? 'hidden local' : 'local') : match[2] === 'srflx' || match[2] === 'prflx' ? 'public' : match[2]);
+      for (const match of (sdp ?? '').matchAll(/a=candidate:\S+ \d+ (\S+) \d+ (\S+) \d+ typ (\w+)/g))
+        found.add(DescribeCandidate(match[1].toLowerCase(), match[2], match[3]));
       return found.size ? [...found].join(' + ') : 'none';
     };
     return `you: ${kinds(this.pc.localDescription?.sdp)}; them: ${this.pc.remoteDescription ? kinds(this.pc.remoteDescription.sdp) : '(not yet)'}; ${this.pc.iceConnectionState}`;
