@@ -19,6 +19,7 @@ function start() {
   } catch (e) {
     message.textContent = e instanceof UnsupportedError ? e.message : 'The shader could not start here.';
     message.hidden = false;
+    message.style.display = 'grid';
     playButton.disabled = fullscreenButton.disabled = true;
     if (!(e instanceof UnsupportedError))
       console.error(e);

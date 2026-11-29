@@ -99,6 +99,10 @@ export default class ShadertoyPlayer {
   /** Shadertoy's iMouse: xy while pressed; zw the click, z negated on release, w after its first frame. */
   private readonly mouse = [0, 0, 0, 0];
   private pointerId: number | null = null;
+  private touchId: number | null = null;
+  /** Whether a frame has drawn the current press; a release before then waits for one. */
+  private pressDrawn = false;
+  private releasePending = false;
   private readonly detach: (() => void)[] = [];
 
   constructor(private readonly canvas: HTMLCanvasElement, project: ShaderProject, options: PlayerOptions = {}) {
@@ -244,6 +248,10 @@ export default class ShadertoyPlayer {
     // only; "pressed this frame" lasts one frame.
     if (this.mouse[3] > 0)
       this.mouse[3] = -this.mouse[3];
+    if (this.mouse[2] > 0)
+      this.pressDrawn = true;
+    if (this.releasePending && this.pressDrawn)
+      this.endPress();
     this.keyboard.fill(0, 256, 512);
   }
 
@@ -337,7 +345,36 @@ export default class ShadertoyPlayer {
     return texture;
   }
 
-  /** Pointer and keyboard input, in Shadertoy's forms. */
+  // Shadertoy's iMouse: a press sets xy and zw to the point; while held, xy
+  // follows it; on release z and w go negative.
+  private press(x: number, y: number) {
+    this.mouse.splice(0, 4, x, y, x, y);
+    this.pressDrawn = false;
+    this.releasePending = false;
+  }
+
+  private move(x: number, y: number) {
+    if (this.mouse[2] <= 0)
+      return;
+    this.mouse[0] = x;
+    this.mouse[1] = y;
+  }
+
+  /** Ends the press, after at least one frame has seen it, so a quick tap between frames still registers. */
+  private release() {
+    if (this.pressDrawn)
+      this.endPress();
+    else
+      this.releasePending = true;
+  }
+
+  private endPress() {
+    this.releasePending = false;
+    this.mouse[2] = -Math.abs(this.mouse[2]);
+    this.mouse[3] = -Math.abs(this.mouse[3]);
+  }
+
+  /** Mouse, touch and keyboard input, in Shadertoy's forms. */
   private listen() {
     const canvas = this.canvas;
     const on = <K extends keyof HTMLElementEventMap>(target: HTMLElement | Window, type: K, handler: (e: HTMLElementEventMap[K]) => void) => {
@@ -345,39 +382,75 @@ export default class ShadertoyPlayer {
       this.detach.push(() => target.removeEventListener(type, handler as EventListener));
     };
     // Canvas pixels, from the bottom left.
-    const position = (e: PointerEvent) => {
+    const position = (clientX: number, clientY: number) => {
       const rect = canvas.getBoundingClientRect();
       return [
-        (e.clientX - rect.left) / rect.width * this.width,
-        (1 - (e.clientY - rect.top) / rect.height) * this.height,
-      ];
+        (clientX - rect.left) / rect.width * this.width,
+        (1 - (clientY - rect.top) / rect.height) * this.height,
+      ] as const;
     };
+
+    // The mouse, and pens: pointer events.
     on(canvas, 'pointerdown', (e) => {
-      if (this.pointerId !== null)
+      // Touches come through the touch events below.
+      if (e.pointerType === 'touch' || this.pointerId !== null)
         return;
       this.pointerId = e.pointerId;
       canvas.setPointerCapture(e.pointerId);
       canvas.focus();
-      const [x, y] = position(e);
-      this.mouse.splice(0, 4, x, y, x, y);
+      this.press(...position(e.clientX, e.clientY));
       e.preventDefault();
     });
     on(canvas, 'pointermove', (e) => {
-      if (e.pointerId !== this.pointerId)
-        return;
-      const [x, y] = position(e);
-      this.mouse[0] = x;
-      this.mouse[1] = y;
+      if (e.pointerId === this.pointerId)
+        this.move(...position(e.clientX, e.clientY));
     });
-    const release = (e: PointerEvent) => {
+    const pointerUp = (e: PointerEvent) => {
       if (e.pointerId !== this.pointerId)
         return;
       this.pointerId = null;
-      this.mouse[2] = -Math.abs(this.mouse[2]);
-      this.mouse[3] = -Math.abs(this.mouse[3]);
+      this.release();
     };
-    on(canvas, 'pointerup', release);
-    on(canvas, 'pointercancel', release);
+    on(canvas, 'pointerup', pointerUp);
+    on(canvas, 'pointercancel', pointerUp);
+
+    // Touchscreens: the first finger down acts as the mouse, pressed while it
+    // touches. Handling the touch events themselves (not passive) keeps the
+    // browser from scrolling, zooming or sending its own mouse events.
+    const finger = (list: TouchList) => Array.from(list).find((t) => t.identifier === this.touchId);
+    const onTouch = (type: 'touchstart' | 'touchmove' | 'touchend' | 'touchcancel', handler: (e: TouchEvent) => void) => {
+      const listener = (e: Event) => handler(e as TouchEvent);
+      canvas.addEventListener(type, listener, { passive: false });
+      this.detach.push(() => canvas.removeEventListener(type, listener));
+    };
+    onTouch('touchstart', (e) => {
+      e.preventDefault();
+      if (this.touchId !== null)
+        return;
+      const touch = e.changedTouches[0];
+      this.touchId = touch.identifier;
+      canvas.focus();
+      this.press(...position(touch.clientX, touch.clientY));
+    });
+    onTouch('touchmove', (e) => {
+      e.preventDefault();
+      const touch = finger(e.changedTouches);
+      if (touch)
+        this.move(...position(touch.clientX, touch.clientY));
+    });
+    const touchEnd = (e: TouchEvent) => {
+      const touch = finger(e.changedTouches);
+      if (!touch)
+        return;
+      e.preventDefault();
+      this.touchId = null;
+      this.move(...position(touch.clientX, touch.clientY));
+      this.release();
+    };
+    onTouch('touchend', touchEnd);
+    onTouch('touchcancel', touchEnd);
+    // A long press would otherwise open the browser's menu over the canvas.
+    on(canvas, 'contextmenu', (e) => e.preventDefault());
 
     // Keys reach the shader only while the canvas has focus, so the page's own keys keep working.
     on(canvas, 'keydown', (e) => {
