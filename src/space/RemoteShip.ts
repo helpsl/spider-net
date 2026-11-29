@@ -2,7 +2,7 @@ import { mat4, quat, vec3 } from "gl-matrix";
 import type PacketReader from "../core/PacketReader";
 import type Color from "../types/Color";
 import Ship from "./Ship";
-import { AngleBetween, PredictedShip, ReadShipSnapshot } from "./ShipSync";
+import { PredictedShip, ReadShipSnapshot } from "./ShipSync";
 
 /** How quickly a correction fades out, per second (about 1/10 s to mostly settle). */
 const CorrectionRate = 10;
@@ -13,6 +13,7 @@ const SnapDistance = 30;
  * second, so it follows clocks that drift apart over a long session.
  */
 const ClockDriftAllowance = 0.05;
+const Identity = quat.create();
 
 /** Hull colours for other players' ships, by join order. */
 const PlayerColors: Color[] = [
@@ -43,10 +44,9 @@ const PlayerColors: Color[] = [
  * fraction of a second, so the ship never jumps.
  */
 export default class RemoteShip {
-  /** Where the ship is drawn, and its angles. */
+  /** Where the ship is drawn, and its attitude and lean. */
   readonly Position = vec3.create();
-  Yaw = 0;
-  Pitch = 0;
+  readonly Attitude = quat.create();
   Bank = 0;
   /** Hull colour for this player. */
   readonly Color: Color;
@@ -63,14 +63,19 @@ export default class RemoteShip {
 
   // What's left of the last correction: drawn = simulated + offset.
   private readonly positionOffset = vec3.create();
-  private yawOffset = 0;
-  private pitchOffset = 0;
+  /** Rotation from the simulated attitude to the drawn one. */
+  private readonly attitudeOffset = quat.create();
   private bankOffset = 0;
 
   private readonly orientation = quat.create();
 
   constructor(joinOrder: number) {
     this.Color = PlayerColors[Math.max(0, joinOrder) % PlayerColors.length];
+  }
+
+  /** Compass heading, radians (0 towards -z). */
+  get Yaw() {
+    return this.simulated.Ship.Yaw;
   }
 
   get Speed() {
@@ -101,13 +106,13 @@ export default class RemoteShip {
     if (this.HasState && vec3.distance(this.Position, this.simulated.Position) < SnapDistance) {
       // Keep the ship where it's drawn for now; the offset fades in Update.
       vec3.subtract(this.positionOffset, this.Position, this.simulated.Position);
-      this.yawOffset = AngleBetween(this.Yaw, this.simulated.Ship.Yaw);
-      this.pitchOffset = this.Pitch - this.simulated.Ship.Pitch;
+      quat.multiply(this.attitudeOffset, this.Attitude, quat.invert(quat.create(), this.simulated.Ship.Attitude));
       this.bankOffset = this.Bank - this.simulated.Ship.Bank;
     } else {
       // First sighting, or a jump: appear exactly where it is.
       vec3.zero(this.positionOffset);
-      this.yawOffset = this.pitchOffset = this.bankOffset = 0;
+      quat.identity(this.attitudeOffset);
+      this.bankOffset = 0;
     }
     this.HasState = true;
     this.placeAtSimulatedShip();
@@ -120,8 +125,7 @@ export default class RemoteShip {
     this.simulated.Advance(deltaTime);
     const fade = Math.exp(-CorrectionRate * deltaTime);
     vec3.scale(this.positionOffset, this.positionOffset, fade);
-    this.yawOffset *= fade;
-    this.pitchOffset *= fade;
+    quat.slerp(this.attitudeOffset, Identity, this.attitudeOffset, fade);
     this.bankOffset *= fade;
     this.placeAtSimulatedShip();
   }
@@ -129,17 +133,13 @@ export default class RemoteShip {
   /** Sets the drawn state to the simulated ship plus what's left of the offsets. */
   private placeAtSimulatedShip() {
     vec3.add(this.Position, this.simulated.Position, this.positionOffset);
-    this.Yaw = this.simulated.Ship.Yaw + this.yawOffset;
-    this.Pitch = this.simulated.Ship.Pitch + this.pitchOffset;
+    quat.multiply(this.Attitude, this.attitudeOffset, this.simulated.Ship.Attitude);
     this.Bank = this.simulated.Ship.Bank + this.bankOffset;
   }
 
   /** The ship's model matrix, built the same way as Ship's. */
   GetWorldMatrix(out: mat4) {
-    quat.identity(this.orientation);
-    quat.rotateY(this.orientation, this.orientation, this.Yaw);
-    quat.rotateX(this.orientation, this.orientation, this.Pitch);
-    quat.rotateZ(this.orientation, this.orientation, this.Bank);
+    quat.rotateZ(this.orientation, this.Attitude, this.Bank);
     return mat4.fromRotationTranslation(out, this.orientation, this.Position);
   }
 }

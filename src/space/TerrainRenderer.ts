@@ -27,15 +27,29 @@ import { TerrainNoiseGLSL } from "./TerrainNoise";
 const RingCells = 64;
 /** Grid spacing of the innermost ring, in metres. */
 const FinestSpacing = 2;
-/** Number of rings; the outermost reaches RingHalfSize(Rings - 1) from the camera. */
+/**
+ * Rings near the ground; the outermost reaches RingHalfSize(Rings - 1) from
+ * the camera. Higher up, more (coarser) rings are added so the land reaches
+ * further, up to MaxRings, and the finest are skipped (see RingsFor).
+ */
 const Rings = 7;
+const MaxRings = 14;
 /** Fraction of each ring, at its outside, over which it blends into the next. */
 const BlendFraction = 0.3;
 
 /** Half the width of ring L, in metres. */
 const RingHalfSize = (ring: number) => (RingCells / 2) * FinestSpacing * 2 ** ring;
-/** Distance at which the terrain has fully faded into the fog. */
-export const ViewDistance = RingHalfSize(Rings - 1) * 0.88;
+/** The rings to draw for a camera `height` metres above the ground: [first, last]. */
+function RingsFor(height: number): [number, number] {
+  const last = Math.min(MaxRings - 1, Rings - 1 + Math.max(0, Math.ceil(Math.log2(Math.max(1, height / 400)))));
+  const first = Math.max(0, Math.min(last - 3, Math.floor(Math.log2(Math.max(1, height / 64))) - 1));
+  return [first, last];
+}
+
+/** Distance at which the terrain has fully faded into the fog, from `height` metres up. */
+export function ViewDistance(height = 0) {
+  return RingHalfSize(RingsFor(height)[1]) * 0.88;
+}
 
 const vertexShader = `#version 300 es
 precision highp float;
@@ -180,6 +194,7 @@ export default class TerrainRenderer {
       ambient: uniformLocation('u_ambient'),
       toSun: uniformLocation('u_toSun'),
       daylight: uniformLocation('u_daylight'),
+      space: uniformLocation('u_space'),
       viewDistance: uniformLocation('u_viewDistance'),
       holeCentre: uniformLocation('u_holeCentre'),
       holeHalfSize: uniformLocation('u_holeHalfSize'),
@@ -215,8 +230,15 @@ export default class TerrainRenderer {
     gl.bindVertexArray(null);
   }
 
-  /** Draws the terrain, with detail centred on `centre` (usually the camera), lit for the time of day. */
-  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, centre: ReadonlyVec3, dayNight: DayNight) {
+  /**
+   * Draws the terrain, with detail centred on `centre` (usually the camera),
+   * lit for the time of day. `height` is the camera's height above the
+   * ground: higher up, the land reaches further and less of the fine detail
+   * is drawn.
+   */
+  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, centre: ReadonlyVec3, dayNight: DayNight, height: number) {
+    const [firstRing, lastRing] = RingsFor(height);
+    const viewDistance = ViewDistance(height);
     const { gl, uniforms: u } = this;
     gl.useProgram(this.program);
     gl.uniformMatrix4fv(u.viewProjection, false, viewProjection);
@@ -227,12 +249,13 @@ export default class TerrainRenderer {
     gl.uniform3fv(u.ambient, dayNight.Ambient);
     gl.uniform3fv(u.toSun, dayNight.ToSun);
     gl.uniform1f(u.daylight, dayNight.Daylight);
-    gl.uniform1f(u.viewDistance, ViewDistance);
+    gl.uniform1f(u.viewDistance, viewDistance);
+    gl.uniform1f(u.space, 0);
     gl.bindVertexArray(this.vao);
 
     // Centre, half size and spacing of the ring just drawn (the hole in the next).
     let hole: [number, number, number, number] = [0, 0, 0, 0];
-    for (let ring = 0; ring < Rings; ring++) {
+    for (let ring = firstRing; ring <= lastRing; ring++) {
       const spacing = FinestSpacing * 2 ** ring;
       const halfSize = RingHalfSize(ring);
       // Snap to twice the spacing, so even indices sit on the coarser
@@ -244,11 +267,11 @@ export default class TerrainRenderer {
       // Blend into the next ring before this ring's edge, wherever the
       // snapping has put it (the edge is at least halfSize - spacing away).
       const blendEnd = halfSize - spacing * 1.5;
-      const blendStart = ring < Rings - 1 ? blendEnd - halfSize * BlendFraction : 1e9;
+      const blendStart = ring < lastRing ? blendEnd - halfSize * BlendFraction : 1e9;
       gl.uniform2f(u.ringOrigin, cx - halfSize, cz - halfSize);
       gl.uniform1f(u.ringSpacing, spacing);
       gl.uniform1f(u.blendStart, blendStart);
-      gl.uniform1f(u.blendEnd, ring < Rings - 1 ? blendEnd : 2e9);
+      gl.uniform1f(u.blendEnd, ring < lastRing ? blendEnd : 2e9);
       gl.uniform2f(u.holeCentre, hole[0], hole[1]);
       gl.uniform1f(u.holeHalfSize, hole[2]);
       // Inside the inner ring's fully blended band (it blends 1.5 of its
@@ -265,7 +288,12 @@ export default class TerrainRenderer {
 /** Vertical field of view, radians. */
 export const FieldOfView = Math.PI / 3.2;
 
-/** A perspective projection whose far plane reaches the edge of the terrain. */
-export function TerrainProjection(out: mat4, aspect: number) {
-  return mat4.perspective(out, FieldOfView, aspect, 0.5, ViewDistance * 1.2);
+/**
+ * A perspective projection whose far plane reaches the edge of the terrain
+ * seen from `height` metres up; the near plane moves out a little with
+ * height, to keep depth precision for the far-off land.
+ */
+export function TerrainProjection(out: mat4, aspect: number, height = 0) {
+  const near = Math.min(5, Math.max(0.5, height * 0.002));
+  return mat4.perspective(out, FieldOfView, aspect, near, ViewDistance(height) * 1.2);
 }

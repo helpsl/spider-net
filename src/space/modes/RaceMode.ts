@@ -65,6 +65,18 @@ function BuildCourse(seed: string): Ring[] {
   });
 }
 
+interface Result { Score: number; Time: number }
+
+/** Higher score wins; on equal scores, the faster time. */
+function IsBetter(a: Result, b: Result) {
+  return a.Score > b.Score || (a.Score === b.Score && a.Time < b.Time);
+}
+
+/** Points for passing a ring this far from its centre: 100 dead centre, 50 at the rim, none outside. */
+function RingPoints(distance: number) {
+  return distance > RingRadius ? 0 : Math.round(100 - 50 * distance / RingRadius);
+}
+
 function FormatTime(seconds: number) {
   const m = Math.floor(seconds / 60);
   const s = seconds - m * 60;
@@ -79,7 +91,7 @@ function FormatTime(seconds: number) {
  */
 export default class RaceMode implements GameMode {
   readonly Id = ModeId.Race;
-  readonly HelpText = 'Fly through the rings    R: restart';
+  readonly HelpText = 'Fly through the rings: the closer to the middle, the more points    R: restart';
 
   private seed = '';
   private rings: Ring[] = [];
@@ -87,10 +99,13 @@ export default class RaceMode implements GameMode {
   private startedAt = 0;
   private time = 0;
   private finishedTime: number | null = null;
-  private best: number | null = null;
+  /** Points from the rings so far, and the whole result once finished. */
+  private ringPoints = 0;
+  private score = 0;
+  private best: Result | null = null;
   private readonly lastPosition = vec3.create();
-  /** Finishing times in this session, by player name. */
-  private readonly results = new Map<string, number>();
+  /** Results in this session, by player name. */
+  private readonly results = new Map<string, Result>();
   private message = '';
   private messageUntil = 0;
 
@@ -101,15 +116,20 @@ export default class RaceMode implements GameMode {
     if (this.next > 0 && this.finishedTime === null)
       this.time = (performance.now() - this.startedAt) / 1000;
 
+    // Crossing the next ring's plane anywhere moves on to the ring after:
+    // through the middle earns the most, a miss earns nothing.
     const ring = this.rings[this.next];
-    if (ring && this.passedThrough(ring, this.lastPosition, ship.Position)) {
+    const miss = ring ? this.crossing(ring, this.lastPosition, ship.Position) : null;
+    if (ring && miss !== null) {
       if (this.next === 0)
         this.startedAt = performance.now();
+      const points = RingPoints(miss);
+      this.ringPoints += points;
       this.next++;
       if (this.next === this.rings.length)
         this.finish(ctx);
       else
-        this.flash(this.next === 1 ? 'Go!' : `${this.next} / ${this.rings.length}`);
+        this.flash(points === 0 ? 'Missed' : points >= 95 ? `Perfect +${points}` : `+${points}`);
     }
     vec3.copy(this.lastPosition, ship.Position);
     void deltaTime;
@@ -141,14 +161,14 @@ export default class RaceMode implements GameMode {
         `${Math.round(vec3.distance(ring.Centre, ctx.Ship.Position))} m`, last ? FinishColor : NextColor);
     }
     const right = ctx.ScreenWidth - 330;
-    const progress = this.finishedTime !== null ? 'Finished' : `Ring ${Math.min(this.next + 1, this.rings.length)} / ${this.rings.length}`;
+    const progress = this.finishedTime !== null ? `Finished: ${this.score} points` : `Ring ${Math.min(this.next + 1, this.rings.length)} / ${this.rings.length}    ${this.ringPoints} pts`;
     ctx.DrawText(progress, [right, 100], 0.7);
     ctx.DrawText(FormatTime(this.finishedTime ?? this.time), [right, 132], 1.1);
     if (this.best !== null)
-      ctx.DrawText(`Best ${FormatTime(this.best)}`, [right, 182], 0.6);
+      ctx.DrawText(`Best ${this.best.Score} pts, ${FormatTime(this.best.Time)}`, [right, 182], 0.6);
     let y = 214;
-    for (const [name, time] of [...this.results].sort((a, b) => a[1] - b[1])) {
-      ctx.DrawText(`${FormatTime(time)}  ${name}`, [right, y], 0.5);
+    for (const [name, result] of [...this.results].sort((a, b) => b[1].Score - a[1].Score)) {
+      ctx.DrawText(`${result.Score}  ${FormatTime(result.Time)}  ${name}`, [right, y], 0.5);
       y += 24;
     }
     if (performance.now() < this.messageUntil) {
@@ -162,12 +182,12 @@ export default class RaceMode implements GameMode {
   }
 
   OnMessage(_ctx: ModeContext, reader: PacketReader, sender: NetworkGamer) {
-    // The only message: someone finished, in this many seconds.
-    const time = reader.ReadSingle();
+    // The only message: someone finished, with this score and time.
+    const result: Result = { Score: reader.ReadSingle(), Time: reader.ReadSingle() };
     const previous = this.results.get(sender.Gamertag);
-    if (previous === undefined || time < previous)
-      this.results.set(sender.Gamertag, time);
-    this.flash(`${sender.Gamertag}: ${FormatTime(time)}`);
+    if (!previous || IsBetter(result, previous))
+      this.results.set(sender.Gamertag, result);
+    this.flash(`${sender.Gamertag}: ${result.Score} points`);
   }
 
   private setCourse(seed: string, ctx: ModeContext) {
@@ -175,8 +195,8 @@ export default class RaceMode implements GameMode {
     this.rings = BuildCourse(seed);
     this.results.clear();
     try {
-      const saved = Number(localStorage.getItem(this.bestKey()));
-      this.best = saved > 0 ? saved : null;
+      const saved = JSON.parse(localStorage.getItem(this.bestKey()) ?? 'null') as Result | null;
+      this.best = saved && typeof saved.Score === 'number' && typeof saved.Time === 'number' ? saved : null;
     } catch {
       this.best = null;
     }
@@ -188,6 +208,8 @@ export default class RaceMode implements GameMode {
     this.next = 0;
     this.time = 0;
     this.finishedTime = null;
+    this.ringPoints = 0;
+    this.score = 0;
     vec3.copy(this.lastPosition, ctx.Ship.Position);
     this.flash('Fly through the first ring to start');
   }
@@ -195,27 +217,39 @@ export default class RaceMode implements GameMode {
   private finish(ctx: ModeContext) {
     const time = (performance.now() - this.startedAt) / 1000;
     this.finishedTime = time;
-    const record = this.best === null || time < this.best;
+    // A bonus for beating the par time (the course at a brisk 130 m/s).
+    const timeBonus = Math.max(0, Math.round((this.parTime() - time) * 20));
+    this.score = this.ringPoints + timeBonus;
+    const result: Result = { Score: this.score, Time: time };
+    const record = !this.best || IsBetter(result, this.best);
     if (record) {
-      this.best = time;
+      this.best = result;
       try {
-        localStorage.setItem(this.bestKey(), String(time));
+        localStorage.setItem(this.bestKey(), JSON.stringify(result));
       } catch {
-        // Private browsing: the best time lasts this visit only.
+        // Private browsing: the best lasts this visit only.
       }
     }
-    this.flash(record ? `New best: ${FormatTime(time)}!` : `Finished: ${FormatTime(time)}`);
+    this.flash(`${record ? 'New best: ' : ''}${this.score} points (time bonus ${timeBonus})`);
     const me = ctx.Session?.LocalGamers[0];
     if (me) {
       const previous = this.results.get(me.Gamertag);
-      if (previous === undefined || time < previous)
-        this.results.set(me.Gamertag, time);
-      ctx.Send((writer) => writer.WriteSingle(time));
+      if (!previous || IsBetter(result, previous))
+        this.results.set(me.Gamertag, result);
+      ctx.Send((writer) => { writer.WriteSingle(result.Score); writer.WriteSingle(result.Time); });
     }
   }
 
   private bestKey() {
-    return `space-race-best-${HashString(this.seed)}`;
+    return `space-race-best-v2-${HashString(this.seed)}`;
+  }
+
+  /** Seconds to fly the course at 130 m/s. */
+  private parTime() {
+    let length = 0;
+    for (let i = 1; i < this.rings.length; i++)
+      length += vec3.distance(this.rings[i - 1].Centre, this.rings[i].Centre);
+    return length / 130;
   }
 
   private flash(message: string) {
@@ -223,13 +257,15 @@ export default class RaceMode implements GameMode {
     this.messageUntil = performance.now() + 2500;
   }
 
-  /** Whether the ship crossed the ring's plane, going the right way, inside it, between two positions. */
-  private passedThrough(ring: Ring, from: ReadonlyVec3, to: ReadonlyVec3) {
+  /**
+   * If the ship crossed the ring's plane (going the right way) between two
+   * positions: how far from the ring's centre, in metres; else null.
+   */
+  private crossing(ring: Ring, from: ReadonlyVec3, to: ReadonlyVec3) {
     const before = vec3.dot(vec3.sub(vec3.create(), from, ring.Centre), ring.Direction);
     const after = vec3.dot(vec3.sub(vec3.create(), to, ring.Centre), ring.Direction);
     if (!(before < 0 && after >= 0))
-      return false;
-    const crossing = vec3.lerp(vec3.create(), from, to, before / (before - after));
-    return vec3.distance(crossing, ring.Centre) <= RingRadius;
+      return null;
+    return vec3.distance(vec3.lerp(vec3.create(), from, to, before / (before - after)), ring.Centre);
   }
 }

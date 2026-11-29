@@ -116,7 +116,7 @@ export default class SkyRenderer {
     const s = (name: string) => GetUniformLocation(gl, this.sky, name);
     this.skyUniforms = {
       inverseViewProjection: s('u_inverseViewProjection'), eye: s('u_eye'), stars: s('u_stars'),
-      skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), daylight: s('u_daylight'),
+      skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), daylight: s('u_daylight'), space: s('u_space'),
     };
     const g = (name: string) => GetUniformLocation(gl, this.glare, name);
     this.glareUniforms = { centre: g('u_centre'), size: g('u_size'), color: g('u_color') };
@@ -148,7 +148,10 @@ export default class SkyRenderer {
     gl.uniform3fv(u.eye, eye);
     gl.uniform3fv(u.toSun, dayNight.ToSun);
     gl.uniform1f(u.daylight, dayNight.Daylight);
-    gl.uniform1f(u.stars, dayNight.Stars);
+    // Above the air the sky is black and the stars are out, day or night.
+    const space = SpaceFactor(eye[1]);
+    gl.uniform1f(u.space, space);
+    gl.uniform1f(u.stars, Math.max(dayNight.Stars, space));
     gl.uniform1f(u.skyAngle, dayNight.SkyAngle);
     gl.uniform1f(u.pixelAngle, fieldOfView / gl.drawingBufferHeight);
     gl.depthFunc(gl.LEQUAL);
@@ -189,6 +192,11 @@ export default class SkyRenderer {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.BLEND);
   }
+}
+
+/** 0 in the atmosphere, rising to 1 by 40 km up: how much of the sky is space. */
+export function SpaceFactor(height: number) {
+  return smoothstep(4000, 40000, height);
 }
 
 function smoothstep(edge0: number, edge1: number, x: number) {

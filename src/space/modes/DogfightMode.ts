@@ -6,7 +6,6 @@ import type PacketReader from "../../core/PacketReader";
 import Buttons from "../../types/Buttons";
 import type Color from "../../types/Color";
 import Ship from "../Ship";
-import { AngleBetween } from "../ShipSync";
 import type { Contact } from "../TargetingSystem";
 import { GroundHeight } from "../TerrainNoise";
 import { ModeId, type GameMode, type ModeContext } from "./GameMode";
@@ -439,7 +438,7 @@ export default class DogfightMode implements GameMode {
     const x = player.Position[0] - Math.sin(angle) * distance;
     const z = player.Position[2] - Math.cos(angle) * distance;
     const y = Math.max(player.Position[1], GroundHeight(x, z) + 80);
-    drone.Ship.SetFlightState([x, y, z], angle + Math.PI + (Math.random() - 0.5), 0, 0, 90, vec2.create());
+    drone.Ship.SetLevelFlight([x, y, z], angle + Math.PI + (Math.random() - 0.5), 90);
     drone.Health = DroneHealth;
     drone.GunCooldown = 4;
   }
@@ -459,15 +458,19 @@ export default class DogfightMode implements GameMode {
       const toPlayer = vec3.sub(vec3.create(), player.Position, ship.Position);
       const distance = vec3.length(toPlayer);
       const aim = vec3.scaleAndAdd(vec3.create(), player.Position, playerVelocity, distance / (GunSpeed + ship.Speed));
-      const toAim = vec3.sub(vec3.create(), aim, ship.Position);
-      const wantedYaw = Math.atan2(-toAim[0], -toAim[2]);
-      const wantedPitch = Math.atan2(toAim[1], Math.hypot(toAim[0], toAim[2]));
+      const toAim = vec3.normalize(vec3.create(), vec3.sub(vec3.create(), aim, ship.Position));
+      // Steer in the drone's own frame (it can be upside down): turn towards
+      // the aim point's side, pitch towards its height.
+      const sideways = vec3.dot(toAim, ship.ShipRight), upwards = vec3.dot(toAim, ship.ShipUp);
+      const behind = vec3.dot(toAim, ship.Forward) < 0;
       const steer = vec2.fromValues(
-        Math.max(-1, Math.min(1, -AngleBetween(wantedYaw, ship.Yaw) * 2)),
-        Math.max(-1, Math.min(1, (wantedPitch - ship.Pitch) * 2)));
-      // Don't fly into hills.
-      if (ship.Altitude < 50)
-        steer[1] = 1;
+        Math.max(-1, Math.min(1, (behind ? Math.sign(sideways) || 1 : sideways * 3))),
+        Math.max(-1, Math.min(1, upwards * 3)));
+      // Don't fly into hills: climb.
+      if (ship.Altitude < 50) {
+        steer[1] = ship.ShipUp[1] >= 0 ? 1 : -1;
+        steer[0] = 0;
+      }
       const throttle = distance > 600 ? 1 : distance < 200 ? -0.5 : 0.2;
       ship.Update({ Steer: steer, Throttle: throttle }, dt, false);
 

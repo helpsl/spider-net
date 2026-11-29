@@ -35,7 +35,12 @@ export function Page() {
 
       <h2>Controls</h2>
       <ul>
-        <li>W A S D, arrow keys, left gamepad stick, or drag on the left half: steer and climb</li>
+        <li>
+          W A S D, arrow keys, left gamepad stick, or drag on the left half: turn and pitch. There
+          are no limits: loop, fly upside down or straight up; let go and the ship rolls upright.
+        </li>
+        <li>No ceiling either: keep climbing and the sky turns black. The air thins as you go, so
+          top speed rises, to about 8 km/s in space.</li>
         <li>Space and Shift, gamepad triggers, or drag up and down on the right half: speed up and slow down</li>
         <li>R, Start, or the Reset button: back to the start</li>
         <li>T, gamepad Y, or the Next target button: track the next player</li>
@@ -46,9 +51,10 @@ export function Page() {
       <ul>
         <li>Free flight: just fly.</li>
         <li>
-          Ring race: fly through a course of twelve rings against the clock, which starts at the
-          first ring; R starts again. Your best time is kept, and in a game with others everyone
-          races the same course and sees each other&apos;s times.
+          Ring race: a course of twelve rings, timed from the first. Passing a ring earns up to 100
+          points, the closer to its middle the more; a miss earns none, but you carry on to the
+          next. Finishing quickly adds a time bonus. R starts again. Your best is kept, and in a
+          game with others everyone races the same course and sees each other&apos;s scores.
         </li>
         <li>
           Dogfight: guns with F or gamepad A, and homing missiles with G, gamepad B or the Missile

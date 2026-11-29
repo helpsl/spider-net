@@ -11,7 +11,7 @@ export interface OnScreenButton {
 }
 
 /** Where a set of buttons is laid out. */
-export type ButtonLayout = 'top-right' | 'center';
+export type ButtonLayout = 'top-right' | 'center' | 'bottom-center';
 
 interface Rect { x: number, y: number, w: number, h: number }
 
@@ -83,10 +83,13 @@ export default class OnScreenControls {
   /**
    * Lays out `buttons`, fires any pressed by a new touch or click, and moves
    * the sticks. Touches that start on a button don't move a stick.
+   * @param actionButtons A second row, along the bottom between the sticks:
+   * for actions in play (fire, restart), kept apart from menu buttons so a
+   * tap meant for one can't land on the other.
    */
-  Update(buttons: OnScreenButton[], layout: ButtonLayout, input: InputState, sticksEnabled: boolean) {
+  Update(buttons: OnScreenButton[], layout: ButtonLayout, input: InputState, sticksEnabled: boolean, actionButtons: OnScreenButton[] = []) {
     const { Touches: touches, Mouse: mouse, LastMouse: lastMouse } = input;
-    this.layOutButtons(buttons, layout);
+    this.buttons = [...this.layOutButtons(buttons, layout), ...this.layOutButtons(actionButtons, 'bottom-center')];
     this.sticksVisible = sticksEnabled;
 
     const findButtonAt = (x: number, y: number) => this.buttons.find(({ rect: r }) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
@@ -140,27 +143,28 @@ export default class OnScreenControls {
       button.onPress();
   }
 
-  private layOutButtons(buttons: OnScreenButton[], layout: ButtonLayout) {
+  private layOutButtons(buttons: OnScreenButton[], layout: ButtonLayout): { button: OnScreenButton, rect: Rect }[] {
     const sizes = buttons.map((b) => this.font.MeasureString(b.label)[0] * ButtonTextScale + ButtonPadding * 2);
-    if (layout === 'top-right') {
-      // A row against the right edge, reading left to right in the given order.
+    if (layout === 'top-right' || layout === 'bottom-center') {
+      // A row, reading left to right in the given order: against the right
+      // edge at the top, or centred at the bottom.
       const total = sizes.reduce((sum, w) => sum + w, 0) + Math.max(buttons.length - 1, 0) * ButtonGap;
-      let x = this.width - 16 - total;
-      this.buttons = buttons.map((button, i) => {
-        const rect = { x, y: 16, w: sizes[i], h: ButtonHeight };
+      let x = layout === 'top-right' ? this.width - 16 - total : (this.width - total) / 2;
+      const y = layout === 'top-right' ? 16 : this.height - 16 - ButtonHeight - 70;
+      return buttons.map((button, i) => {
+        const rect = { x, y, w: sizes[i], h: ButtonHeight };
         x += sizes[i] + ButtonGap;
         return { button, rect };
       });
-    } else {
-      const w = Math.max(...sizes, 0);
-      const total = buttons.length * ButtonHeight + (buttons.length - 1) * ButtonGap;
-      let y = (this.height - total) / 2 + 40;
-      this.buttons = buttons.map((button) => {
-        const rect = { x: (this.width - w) / 2, y, w, h: ButtonHeight };
-        y += ButtonHeight + ButtonGap;
-        return { button, rect };
-      });
     }
+    const w = Math.max(...sizes, 0);
+    const total = buttons.length * ButtonHeight + (buttons.length - 1) * ButtonGap;
+    let y = (this.height - total) / 2 + 40;
+    return buttons.map((button) => {
+      const rect = { x: (this.width - w) / 2, y, w, h: ButtonHeight };
+      y += ButtonHeight + ButtonGap;
+      return { button, rect };
+    });
   }
 
   Draw(spriteBatch: SpriteBatch) {
