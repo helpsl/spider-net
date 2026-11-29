@@ -77,7 +77,12 @@ export default class SpriteBatch {
   private readonly matrix = mat4.create();
   private cullFaceWasEnabled = false;
 
-  constructor(gl: WebGL2RenderingContext) {
+  /**
+   * @param width,height The screen coordinates sprites are drawn in
+   * (Game.BackBufferWidth/Height); they're scaled to the drawing buffer.
+   * Without them, drawing-buffer pixels.
+   */
+  constructor(gl: WebGL2RenderingContext, private readonly width?: number, private readonly height?: number) {
     this.gl = gl;
     this.quad = new Quad(gl);
     this.shader = CreateSpriteShader(gl, {
@@ -92,7 +97,7 @@ export default class SpriteBatch {
 
   Begin() {
     const { gl } = this;
-    mat4.ortho(this.projection, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, 0, -1, 1);
+    mat4.ortho(this.projection, 0, this.width ?? gl.drawingBufferWidth, this.height ?? gl.drawingBufferHeight, 0, -1, 1);
     // Flipping Y for screen space reverses triangle winding, so sprites
     // would be culled; turn culling off for the batch.
     this.cullFaceWasEnabled = gl.isEnabled(gl.CULL_FACE);

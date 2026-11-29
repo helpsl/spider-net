@@ -119,7 +119,7 @@ export default class SpaceGame extends Game {
 
   protected override async LoadContent() {
     const { gl } = this;
-    this.spriteBatch = new SpriteBatch(gl);
+    this.spriteBatch = new SpriteBatch(gl, SpaceGame.screenWidth, SpaceGame.screenHeight);
     this.effect = new BasicEffect(gl);
     this.terrain = new TerrainRenderer(gl);
     this.sky = new SkyRenderer(gl);

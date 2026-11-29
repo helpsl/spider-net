@@ -64,7 +64,7 @@ export default class Primitives3DGame extends Game {
   /// </summary>
   protected override async LoadContent() {
     const { gl } = this;
-    this.spriteBatch = new SpriteBatch(gl);
+    this.spriteBatch = new SpriteBatch(gl, this.BackBufferWidth, this.BackBufferHeight);
     this.effect = new BasicEffect(gl);
 
     this.primitives.push({ mesh: new PrimitiveMesh(gl, CubePrimitive()), twoSided: false });

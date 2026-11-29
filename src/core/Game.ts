@@ -10,10 +10,23 @@ const MaxCatchUpMs = 250;
  * update clock runs one itself (frames stop in background tabs).
  */
 const IdleUpdateMs = 100;
+/**
+ * Most pixels the drawing buffer gets, width × height: a 1080p monitor or a
+ * phone held sideways in full screen has more, and drawing them all would
+ * cost phones their frame rate. Beyond this the canvas is scaled up a little.
+ */
+const DefaultMaxPixels = 1600 * 900;
 
 /**
- * Base class for a game: owns the WebGL context, a fixed-size back buffer,
- * the content manager, input, and the update/draw loop.
+ * Base class for a game: owns the WebGL context, the back buffer, the
+ * content manager, input, and the update/draw loop.
+ *
+ * Screen coordinates (sprites, text, mouse and touch) are in a fixed
+ * virtual size, BackBufferWidth × BackBufferHeight, whatever the canvas's
+ * size on the page. The drawing buffer itself follows the canvas's size in
+ * device pixels (CSS size × devicePixelRatio, up to MaxPixels), so it's
+ * sharp on high-density screens and in full screen, and not overdrawn when
+ * the canvas is small.
  *
  * Like XNA, Update and Draw are separate, and IsFixedTimeStep picks how
  * Update is timed:
@@ -39,30 +52,57 @@ export default abstract class Game {
   /** Seconds per Update call when IsFixedTimeStep is true. */
   TargetElapsedTime = 1 / 60;
 
+  /** Most drawing-buffer pixels (width × height). */
+  MaxPixels = DefaultMaxPixels;
+  private readonly screenWidth: number;
+  private readonly screenHeight: number;
   private startedAt = 0;
   private lastUpdateAt = 0;
   private running = false;
 
   /**
-   * @param width,height Size of the drawing surface in pixels. The canvas is
-   * stretched to fit the page by CSS; game coordinates stay in these pixels.
+   * @param width,height The game's screen size: the coordinates sprites,
+   * text and input use. The canvas should have this shape on the page.
    */
   constructor(gl: WebGL2RenderingContext, width: number, height: number) {
     this.gl = gl;
+    this.screenWidth = width;
+    this.screenHeight = height;
     gl.canvas.width = width;
     gl.canvas.height = height;
+    // For Mouse and TouchPanel, which map pointer events into these coordinates.
+    const canvas = gl.canvas as HTMLCanvasElement;
+    canvas.dataset.screenWidth = String(width);
+    canvas.dataset.screenHeight = String(height);
     gl.clearColor(...Color.CornflowerBlue);
     gl.enable(gl.CULL_FACE);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.Content = new ContentManager(gl);
   }
 
+  /** The game's screen width in its own coordinates (not the drawing buffer's pixels). */
   get BackBufferWidth() {
-    return this.gl.drawingBufferWidth;
+    return this.screenWidth;
   }
 
   get BackBufferHeight() {
-    return this.gl.drawingBufferHeight;
+    return this.screenHeight;
+  }
+
+  /** Sizes the drawing buffer to the canvas in device pixels, within MaxPixels. */
+  private resizeDrawingBuffer() {
+    const canvas = this.gl.canvas as HTMLCanvasElement;
+    const dpr = window.devicePixelRatio || 1;
+    let width = canvas.clientWidth * dpr, height = canvas.clientHeight * dpr;
+    if (width <= 0 || height <= 0)
+      return;
+    const fit = Math.min(1, Math.sqrt(this.MaxPixels / (width * height)));
+    width = Math.round(width * fit);
+    height = Math.round(height * fit);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
   }
 
   /** Whether the canvas has keyboard focus. */
@@ -166,6 +206,7 @@ export default abstract class Game {
         return;
       const previousUpdateAt = this.lastUpdateAt;
       updateBeforeDraw();
+      this.resizeDrawingBuffer();
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       this.Draw({ elapsedTime: (now - this.startedAt) / 1000, deltaTime: (this.lastUpdateAt - previousUpdateAt) / 1000 });

@@ -1,5 +1,5 @@
 export interface MouseState {
-  /** Position in canvas pixels (the drawing buffer, not CSS pixels). */
+  /** Position in the game's screen coordinates (Game.BackBufferWidth/Height), not CSS pixels. */
   X: number;
   Y: number;
   LeftButton: boolean;
@@ -14,8 +14,8 @@ const Mouse = {
   UpdateFromPointerEvent(canvas: HTMLCanvasElement, e: PointerEvent) {
     const rect = canvas.getBoundingClientRect();
     current = {
-      X: (e.clientX - rect.left) * canvas.width / rect.width,
-      Y: (e.clientY - rect.top) * canvas.height / rect.height,
+      X: (e.clientX - rect.left) * (Number(canvas.dataset.screenWidth) || canvas.width) / rect.width,
+      Y: (e.clientY - rect.top) * (Number(canvas.dataset.screenHeight) || canvas.height) / rect.height,
       LeftButton: (e.buttons & 1) !== 0,
     };
     if (current.LeftButton)
