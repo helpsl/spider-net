@@ -16,6 +16,7 @@ const EndReasonMessages: Record<NetworkSessionEndReason, string> = {
 
 /** How long a status message such as "Invite link copied" stays up, in ms. */
 const StatusMessageMs = 6000;
+const NoPublicAddress = "Send it to the other player. This device's public address couldn't be found, so only players on your own network can connect.";
 
 export interface SessionLobbyOptions {
   MaxGamers: number;
@@ -53,6 +54,8 @@ export default class SessionLobby {
   private statusUntil = 0;
   /** Host: the next invite, prepared in advance so copying it is instant. */
   private nextInvite: string | null = null;
+  /** Whether nextInvite carries this device's public address. */
+  private nextInviteIsPublic = false;
   private preparingInvite = false;
 
   constructor(options: SessionLobbyOptions) {
@@ -154,8 +157,10 @@ export default class SessionLobby {
     this.preparingInvite = true;
     session.CreateInvite()
       .then((code) => {
-        if (this.Session === session)
+        if (this.Session === session) {
           this.nextInvite = code;
+          this.nextInviteIsPublic = session.HasPublicAddress;
+        }
       })
       .catch((e) => { this.ErrorMessage = ExceptionToString(e); })
       .finally(() => { this.preparingInvite = false; });
@@ -168,7 +173,9 @@ export default class SessionLobby {
       return;
     }
     const link = `${location.origin}${location.pathname}#join=${this.nextInvite}`;
-    this.CopyToClipboard(link, "Invite link");
+    this.CopyToClipboard(link, "Invite link", this.nextInviteIsPublic
+      ? "Send it to the other player, then paste their reply as soon as it arrives."
+      : NoPublicAddress);
     // Each invite admits one player; get the next one ready.
     this.nextInvite = null;
     this.prepareInvite();
@@ -177,7 +184,9 @@ export default class SessionLobby {
   /** Joining: copies the reply code for the host to paste. */
   CopyReplyCode() {
     if (this.Session?.ReplyCode)
-      this.CopyToClipboard(this.Session.ReplyCode, "Reply code");
+      this.CopyToClipboard(this.Session.ReplyCode, "Reply code", this.Session.HasPublicAddress
+        ? "Send it to the host now, and ask them to paste it straight away."
+        : NoPublicAddress);
   }
 
   /** The paste buttons: reads the clipboard (the browser may ask first). */
@@ -207,14 +216,21 @@ export default class SessionLobby {
       return;
     }
     session.AcceptReply(text)
-      .then(() => this.ShowStatusMessage("Reply accepted, connecting..."))
+      .then(({ connected }) => {
+        this.ShowStatusMessage("Reply accepted, connecting...");
+        return connected.then((open) => {
+          if (!open && this.Session === session)
+            this.ShowStatusMessage("Couldn't connect to that player. Send a new invite and paste the reply as soon as it arrives; "
+              + "if it still fails, your two networks don't allow direct connections.");
+        });
+      })
       .catch((e) => this.ShowStatusMessage(ExceptionToString(e)));
   }
 
   /** Copies text for the player to send to someone else. */
-  CopyToClipboard(text: string, what: string) {
+  CopyToClipboard(text: string, what: string, advice = "Send it to the other player.") {
     navigator.clipboard.writeText(text).then(() => {
-      this.ShowStatusMessage(`${what} copied. Send it to the other player.`);
+      this.ShowStatusMessage(`${what} copied. ${advice}`);
     }).catch(() => {
       this.ShowStatusMessage(`Couldn't copy the ${what.toLowerCase()}: clipboard access was blocked.`);
     });

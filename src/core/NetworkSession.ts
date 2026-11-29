@@ -90,6 +90,8 @@ type LocalMessage =
   | { t: 'reply', s: string, code: string };
 
 const AnnounceIntervalMs = 1000;
+/** How long the host waits, after accepting a reply, for the connection to open. */
+const ReplyConnectTimeoutMs = 30000;
 const local = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('network-sessions');
 const announced = new Map<string, AvailableNetworkSession & { seen: number }>();
 const localListeners = new Set<(message: LocalMessage) => void>();
@@ -152,6 +154,12 @@ export default class NetworkSession implements PacketSender {
 
   /** Joining only: the code the host needs to admit this player. */
   ReplyCode: string | null = null;
+  /**
+   * Whether the latest invite (host) or the reply code (joining) carries
+   * this device's public address. Without it, only players on the same
+   * network can connect.
+   */
+  HasPublicAddress = false;
 
   GamerJoined?: (e: GamerJoinedEventArgs) => void;
   GamerLeft?: (e: GamerLeftEventArgs) => void;
@@ -243,6 +251,8 @@ export default class NetworkSession implements PacketSender {
         throw new Error("That isn't an invite code. Ask the host for a new invite link.");
       const session = new NetworkSession(false, invite.session, invite.host, Infinity);
       const answer = await session.createPeerFor(invite.host).AcceptOffer(invite.sdp);
+      const peer = session.peers.get(invite.host);
+      session.HasPublicAddress = !!peer?.HasPublicAddress;
       session.ReplyCode = await EncodeSignal({ kind: 'reply', session: invite.session, invite: invite.invite, sdp: answer });
       return session;
     }
@@ -290,11 +300,16 @@ export default class NetworkSession implements PacketSender {
     }
 
     const sdp = await peer.CreateOffer();
+    this.HasPublicAddress = peer.HasPublicAddress;
     return EncodeSignal({ kind: 'invite', session: this.Id, host: this.hostId, hostTag: this.LocalGamers[0].Gamertag, invite: inviteId, sdp });
   }
 
-  /** Host: admits the player who sent this reply code. */
-  async AcceptReply(text: string) {
+  /**
+   * Host: admits the player who sent this reply code. Resolves once the
+   * reply is applied, with `connected`: whether the connection opened
+   * within ReplyConnectTimeoutMs.
+   */
+  async AcceptReply(text: string): Promise<{ connected: Promise<boolean> }> {
     const reply = await DecodeSignal(text);
     if (reply?.kind !== 'reply')
       throw new Error("That isn't a reply code.");
@@ -305,6 +320,10 @@ export default class NetworkSession implements PacketSender {
       throw new Error("That reply's invite was already used. Send a new invite.");
     this.pendingInvites.delete(reply.invite);
     await peer.AcceptAnswer(reply.sdp);
+    const connected = peer.WhenOpen(ReplyConnectTimeoutMs);
+    // A connection that never opened is no use to anyone.
+    void connected.then((open) => { if (!open) peer.Close(); });
+    return { connected };
   }
 
   /** Raises queued events. Call once per game update. */

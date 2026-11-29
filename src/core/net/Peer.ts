@@ -1,13 +1,23 @@
 import SendDataOptions from "./SendDataOptions";
 
 /**
- * Public STUN server, used so peers on different networks can discover the
- * addresses to reach each other. It sees each player's IP address.
+ * Public STUN servers, which tell each player the public address (and port)
+ * their network gives them, so players on different networks can punch
+ * through to each other directly. They see each player's IP address.
  */
-const iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+const iceServers: RTCIceServer[] = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+];
 
-/** Longest we wait for ICE candidates before sending connection details anyway. */
-const GatherTimeoutMs = 3000;
+/**
+ * Longest we wait for ICE candidates before sending connection details
+ * anyway. Mobile networks can take seconds to answer STUN; without the
+ * public address in the code, nobody outside this network can connect.
+ */
+const GatherTimeoutMs = 10000;
+/** Once a public address is found, how much longer to wait for others (e.g. IPv6 as well as IPv4). */
+const GatherGraceMs = 1500;
 
 /** Data channel per delivery guarantee; negotiated, so both ends create them by id. */
 const channelConfigs: Record<SendDataOptions, RTCDataChannelInit> = {
@@ -37,6 +47,12 @@ export default class Peer {
 
   OnOpen?: () => void;
   OnClose?: () => void;
+  /**
+   * The connection attempt failed before ever opening. The peer stays
+   * open: if the other player's side starts checking later (the host
+   * pasting a reply code), the browser can still connect.
+   */
+  OnFailed?: () => void;
   OnControl?: (message: Record<string, unknown>) => void;
   OnData?: (data: ArrayBuffer) => void;
   /** A SendLatest message (still with its key and sequence header). */
@@ -89,7 +105,14 @@ export default class Peer {
     }
 
     this.pc.onconnectionstatechange = () => {
-      if (this.pc.connectionState === 'failed' || this.pc.connectionState === 'closed')
+      const state = this.pc.connectionState;
+      // Before it has ever opened, "failed" isn't final. With codes swapped
+      // by hand, the joiner starts checking as soon as it has the invite,
+      // but the host can only answer once the reply is pasted, which may
+      // be after the browser has given up; the host's checks then revive it.
+      if (state === 'failed' && !this.opened)
+        this.OnFailed?.();
+      else if (state === 'failed' || state === 'closed')
         this.Close();
     };
   }
@@ -98,23 +121,66 @@ export default class Peer {
     return this.opened && !this.closed;
   }
 
-  /** Resolves once candidates are gathered (or the timeout passes). */
+  /**
+   * Whether this side's connection details include a public address from
+   * STUN. Without one, only players on the same network can connect.
+   */
+  get HasPublicAddress() {
+    return / typ (srflx|prflx|relay)/.test(this.pc.localDescription?.sdp ?? '');
+  }
+
+  /** Resolves true once open, or false if it isn't open after `timeoutMs` or closes. */
+  WhenOpen(timeoutMs: number): Promise<boolean> {
+    if (this.opened || this.closed)
+      return Promise.resolve(this.IsOpen);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      const previousOpen = this.OnOpen, previousClose = this.OnClose;
+      const finish = (open: boolean) => {
+        clearTimeout(timer);
+        if (this.OnOpen === onOpen) this.OnOpen = previousOpen;
+        if (this.OnClose === onClose) this.OnClose = previousClose;
+        resolve(open);
+      };
+      const onOpen = () => { previousOpen?.(); finish(true); };
+      const onClose = () => { previousClose?.(); finish(false); };
+      this.OnOpen = onOpen;
+      this.OnClose = onClose;
+    });
+  }
+
+  /**
+   * Resolves once candidates are gathered: when the browser says it's done,
+   * shortly after the first public address arrives, or at the timeout.
+   */
   private waitForIceGathering() {
     const { pc } = this;
     if (pc.iceGatheringState === 'complete')
       return Promise.resolve();
     return new Promise<void>((resolve) => {
-      const timer = setTimeout(stopWaiting, GatherTimeoutMs);
+      let timer = setTimeout(stopWaiting, GatherTimeoutMs);
+      let graceStarted = false;
       function stopWaiting() {
         clearTimeout(timer);
         pc.removeEventListener('icegatheringstatechange', stopWaitingIfComplete);
+        pc.removeEventListener('icecandidate', onCandidate);
         resolve();
       }
       function stopWaitingIfComplete() {
         if (pc.iceGatheringState === 'complete')
           stopWaiting();
       }
+      function onCandidate(e: RTCPeerConnectionIceEvent) {
+        if (!e.candidate)
+          return stopWaiting();
+        if (!graceStarted && e.candidate.type === 'srflx') {
+          graceStarted = true;
+          clearTimeout(timer);
+          timer = setTimeout(stopWaiting, GatherGraceMs);
+        }
+      }
       pc.addEventListener('icegatheringstatechange', stopWaitingIfComplete);
+      pc.addEventListener('icecandidate', onCandidate);
     });
   }
 
