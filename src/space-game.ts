@@ -359,7 +359,7 @@ export default class SpaceGame extends Game {
     if (!session)
       return lobby.BusyMessage;
     if (!session.IsConnected)
-      return "Waiting for the host to accept you.\nCopy your reply code and send it to the host.";
+      return "Connecting to the host...\nIf nothing happens, copy your reply code and send it to the host.";
     const count = session.AllGamers.length;
     const others = count - 1;
     const players = others === 0 ? "No one else here yet" : `${others} other ${others === 1 ? "player" : "players"}`;
