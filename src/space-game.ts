@@ -19,6 +19,7 @@ import TorusPrimitive from "./core/primitives/TorusPrimitive";
 import HudMarkers from "./space/HudMarkers";
 import FreeFlightMode from "./space/modes/FreeFlightMode";
 import { ModeCount, ModeId, ModeNames, type GameMode, type ModeContext } from "./space/modes/GameMode";
+import DogfightMode from "./space/modes/DogfightMode";
 import RaceMode from "./space/modes/RaceMode";
 import RemoteShip from "./space/RemoteShip";
 import Ship, { type ShipInput } from "./space/Ship";
@@ -78,7 +79,7 @@ export default class SpaceGame extends Game {
   private lastDrawDelta = 1 / 60;
   private markers!: HudMarkers;
   /** One of each mode, kept so switching back keeps e.g. best times. */
-  private readonly modes: GameMode[] = [new FreeFlightMode(), new RaceMode()];
+  private readonly modes: GameMode[] = [new FreeFlightMode(), new RaceMode(), new DogfightMode()];
   private modeId = ModeId.Free;
   private modeContext!: ModeContext;
   private shipParts: ShipPart[] = [];
@@ -161,6 +162,9 @@ export default class SpaceGame extends Game {
       get Session() { return game.lobby.Session; },
       get Seed() { return game.lobby.Session?.Id ?? 'solo'; },
       get IsTouch() { return TouchPanel.IsTouchActive; },
+      Targeting: this.targeting,
+      get MyId() { return game.lobby.Session?.LocalGamers[0]?.Id ?? 'me'; },
+      PlayerContacts: () => this.Contacts(),
       DrawMesh: (mesh, world, color, emissive) => {
         const { effect, gl } = this;
         effect.World = world;
@@ -172,6 +176,7 @@ export default class SpaceGame extends Game {
         mesh.Draw(gl);
       },
       DrawText: (text, position, scale, color) => this.DrawShadowedString(text, position, scale, color),
+      DrawShip: (world, paint) => this.DrawShip(world, paint),
       Send: (write, recipient) => {
         const session = this.lobby.Session;
         const me = session?.LocalGamers[0];
@@ -243,7 +248,7 @@ export default class SpaceGame extends Game {
     const { ship } = this;
     this.targeting.Update(
       { Position: ship.Position, Forward: ship.Forward, Velocity: vec3.scale(vec3.create(), ship.Forward, ship.Speed) },
-      this.Contacts(),
+      [...this.Contacts(), ...this.Mode.ExtraContacts?.(this.modeContext) ?? []],
       gameTime.deltaTime);
   }
 
@@ -442,9 +447,11 @@ export default class SpaceGame extends Game {
     gl.enable(gl.CULL_FACE);
     this.terrain.Draw(this.viewProjection, ship.CameraPosition, ship.CameraPosition, dayNight);
 
-    this.DrawShip(ship.GetWorldMatrix(this.world), null);
+    if (!this.Mode.IsShipHidden?.(this.modeContext.MyId))
+      this.DrawShip(ship.GetWorldMatrix(this.world), null);
     for (const remote of this.VisibleRemoteShips())
-      this.DrawShip(remote.ship.GetWorldMatrix(this.world), remote.ship.Color);
+      if (!this.Mode.IsShipHidden?.(remote.id))
+        this.DrawShip(remote.ship.GetWorldMatrix(this.world), remote.ship.Color);
     this.Mode.Draw3D(this.modeContext);
     // The sky last, only where nothing else has been drawn.
     this.sky.DrawSky(this.viewProjection, ship.CameraPosition, dayNight, FieldOfView);

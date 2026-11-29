@@ -11,6 +11,8 @@ import type SpriteBatch from "../../core/SpriteBatch";
 import type SpriteFont from "../../core/SpriteFont";
 import type Color from "../../types/Color";
 import type HudMarkers from "../HudMarkers";
+import type TargetingSystem from "../TargetingSystem";
+import type { Contact } from "../TargetingSystem";
 import type Ship from "../Ship";
 import type { ShipInput } from "../Ship";
 
@@ -43,9 +45,16 @@ export interface ModeContext {
   readonly Seed: string;
   /** Whether the player is using a touch screen (no keys to hold). */
   readonly IsTouch: boolean;
+  readonly Targeting: TargetingSystem;
+  /** This player's gamer id ('me' when alone). */
+  readonly MyId: string;
+  /** The other players' ships, as contacts. */
+  PlayerContacts(): Contact[];
   /** Draws a mesh with the effect: lit, or glowing (emissive) in `color`. */
   DrawMesh(mesh: PrimitiveMesh, world: mat4, color: Color, emissive: boolean): void;
   DrawText(text: string, position: [number, number], scale: number, color?: Color): void;
+  /** Draws a ship model at `world`, its hull painted `paint`. */
+  DrawShip(world: mat4, paint: Color): void;
   /** Sends a mode message to everyone else in the session, reliably and in order. */
   Send(write: (writer: PacketWriter) => void, recipient?: NetworkGamer): void;
   /** Back to the start (this player's place in the session). */
@@ -76,4 +85,8 @@ export interface GameMode {
   OnReset?(ctx: ModeContext): void;
   /** Someone joined: tell them what they need to know (e.g. scores). */
   OnGamerJoined?(ctx: ModeContext, gamer: NetworkGamer): void;
+  /** More things to target besides other players (e.g. drones). */
+  ExtraContacts?(ctx: ModeContext): Contact[];
+  /** Ships not to draw, by gamer id (MyId for ours): e.g. destroyed, waiting to respawn. */
+  IsShipHidden?(id: string): boolean;
 }
