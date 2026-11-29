@@ -11,10 +11,13 @@ self.onmessage = (event: MessageEvent<GrassRequest>) => {
   const tussocks: GrassTussock[] = event.data.variants.map((variant) => {
     const plant = generatePlant({
       ...DEFAULTS, ...PRESETS.grass,
-      // A lawn grass: short, a small crown, no seed heads.
+      // A meadow grass: a small crown, no seed heads, blades wider and more
+      // upright than Verdant's, so tussocks read from the chase camera.
       seed: variant.seed,
       leafSize: variant.bladeLength,
       leafDensity: variant.density,
+      laminaAspect: variant.aspect,
+      bladeArch: variant.arch,
       crownRadius: 0.08,
       inflorescenceType: 'none',
       bladeLod: variant.lod,

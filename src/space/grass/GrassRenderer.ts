@@ -40,16 +40,19 @@ interface Tier {
   budget: number;
   /** Tussock scale range. */
   scale: [number, number];
-  /** Verdant settings for this tier's variants. */
+  /** Verdant settings for this tier's variants (see GrassVariant). */
   density: number;
   lod: number;
+  aspect: number;
+  arch: number;
 }
 
 // Round the ship, which is what the chase camera looks at: close, detailed
 // meadow tussocks; then sparser, bigger, simpler ones.
 const Tiers: Tier[] = [
-  { spacing: 0.9, inner: 0, outer: 12, budget: 60, scale: [1.1, 1.6], density: 0.5, lod: 2 },
-  { spacing: 1.8, inner: 10, outer: 40, budget: 90, scale: [1.5, 2.3], density: 0.35, lod: 3 },
+  { spacing: 0.9, inner: 0, outer: 12, budget: 60, scale: [1.6, 2.4], density: 0.5, lod: 2, aspect: 0.035, arch: 0.45 },
+  // Broad blades: they're 10 m or more away, where thin ones would vanish between pixels.
+  { spacing: 1.8, inner: 10, outer: 40, budget: 90, scale: [2.2, 3.2], density: 0.35, lod: 3, aspect: 0.08, arch: 0.45 },
 ];
 /** Blade length, metres: meadow grass, so it reads from the chase camera. */
 const BladeLength = 0.55;
@@ -85,6 +88,8 @@ out vec3 v_normal;
 out vec3 v_color;
 out float v_ao;
 out vec3 v_fromCamera;
+out float v_height;   // up the blade: 0 at the root, 1 at a tall blade's tip
+out float v_hue;      // this tussock's own: greener (0) to yellower (1)
 
 ${LogDepthGLSL}
 
@@ -116,12 +121,13 @@ void main() {
   vec3 world = base + (tx * p.x + up * p.y + tz * p.z) * scale;
   vec3 normal = tx * a_normal.x + up * a_normal.y + tz * a_normal.z;
 
-  // The ship's downdraft: flattened and pushed away below it when it flies low.
+  // The ship's downdraft: flattened and pushed away right below it, when
+  // it flies very low (a gentle wash: the grass round it stays standing).
   vec3 fromShip = world - u_shipFromCamera;
   float below = -dot(fromShip, up);
   vec3 across = fromShip + up * below;
-  float reach = 12.0;
-  float push = clamp(1.0 - length(across) / reach, 0.0, 1.0) * clamp(1.0 - (below - 3.0) / 25.0, 0.0, 1.0) * step(0.0, below) * u_downdraft;
+  float reach = 7.0;
+  float push = clamp(1.0 - length(across) / reach, 0.0, 1.0) * clamp(1.0 - (below - 3.0) / 7.0, 0.0, 1.0) * step(0.0, below) * u_downdraft;
   float height = dot(world - base, up);
   world += normalize(across + 1e-4) * push * height * 1.6 * (0.8 + 0.2 * sin(u_time * 9.0 + a_wind.z));
   world -= up * push * height * 0.6;
@@ -129,6 +135,8 @@ void main() {
   v_normal = normal;
   v_color = a_color * a_yawScaleTint.z;
   v_ao = a_ao;
+  v_height = clamp(a_position.y / ${(BladeLength * 0.8).toFixed(3)}, 0.0, 1.0);
+  v_hue = fract(a_yawScaleTint.z * 37.0);
   v_fromCamera = world;
   gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
 }`;
@@ -139,6 +147,8 @@ in vec3 v_normal;
 in vec3 v_color;
 in float v_ao;
 in vec3 v_fromCamera;
+in float v_height;
+in float v_hue;
 uniform vec3 u_toSun;
 uniform vec3 u_sunColor;     // the sunlight here, after the air (DayNight.SunColor)
 uniform vec3 u_ambient;
@@ -152,7 +162,11 @@ void main() {
   float direct = max(dot(n, u_toSun), 0.0);
   float through = pow(max(dot(-toEye, u_toSun), 0.0), 4.0) * 0.6;
   vec3 light = u_ambient * (0.45 + 0.55 * v_ao) + u_sunColor * (0.78 * direct + through) + u_moonColor * max(dot(n, -u_moonDirection), 0.0) * 0.5;
-  outColor = vec4(v_color * light, 1.0);
+  // Dark, shaded roots; light tips, from fresh green to straw, so tussocks
+  // stand out against the ground they grow from.
+  vec3 tip = mix(vec3(0.42, 0.62, 0.22), vec3(0.68, 0.66, 0.30), v_hue);
+  vec3 color = mix(v_color * 0.55, mix(v_color * 1.15, tip, 0.55), smoothstep(0.0, 0.85, v_height));
+  outColor = vec4(color * light, 1.0);
 }`;
 
 interface Instance { offset: [number, number, number]; up: [number, number, number]; yaw: number; scale: number; tint: number }
@@ -202,7 +216,7 @@ export default class GrassRenderer {
     this.worker = new Worker(GrassWorkerUrl);
     const request: GrassRequest = {
       variants: Tiers.flatMap((tier, t) => Array.from({ length: VariantsPerTier }, (_, v) => ({
-        seed: 1000 + t * 100 + v * 17, bladeLength: BladeLength, density: tier.density, lod: tier.lod,
+        seed: 1000 + t * 100 + v * 17, bladeLength: BladeLength, density: tier.density, lod: tier.lod, aspect: tier.aspect, arch: tier.arch,
       }))),
     };
     this.worker.onmessage = (event: MessageEvent<GrassReply>) => {
