@@ -376,7 +376,10 @@ export default class SpaceGame extends Game {
         const id = reader.ReadByte();
         if (sender.IsHost && id < ModeCount && id !== this.modeId) {
           this.modeId = id;
-          this.Mode.OnReset?.(this.modeContext);
+          // Just joined: we're about to be placed beside the host, so don't
+          // send the ship back to the start as a change of mode would.
+          if (!this.meetHostOnFirstPacket)
+            this.Mode.OnReset?.(this.modeContext);
         }
         continue;
       }
