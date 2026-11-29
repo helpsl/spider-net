@@ -54,19 +54,20 @@ void main() {
   color = mix(color, sunColor * 1.2, disc * smoothstep(-0.03, 0.02, u_toSun.y));
 
   // Stars: one possible star per cell of a grid over directions, turning
-  // with the sky. Only a few cells hold one; each is a dot about a pixel wide.
+  // with the sky. A few cells in a hundred hold one; each is a dot a few
+  // pixels wide, so it survives the canvas being scaled down to fit a page.
   if (u_stars > 0.0 && dir.y > -0.05) {
     float c = cos(u_skyAngle), s = sin(u_skyAngle);
     vec3 d = vec3(c * dir.x + s * dir.y, -s * dir.x + c * dir.y, dir.z);
-    float scale = 1.0 / (u_pixelAngle * 4.0);
+    float scale = 1.0 / (u_pixelAngle * 8.0);
     vec3 p = d * scale;
     vec3 cell = floor(p);
     float h = hash(cell);
-    if (h > 0.985) {
+    if (h > 0.955) {
       vec3 centre = cell + 0.5 + (vec3(hash(cell + 1.7), hash(cell + 3.1), hash(cell + 5.3)) - 0.5) * 0.5;
       float dist = length(p - centre);
-      float brightness = (h - 0.985) / 0.015;
-      float star = (1.0 - smoothstep(0.08, 0.3, dist)) * (0.35 + 0.65 * brightness * brightness);
+      float brightness = (h - 0.955) / 0.045;
+      float star = (1.0 - smoothstep(0.06 + 0.1 * brightness, 0.2 + 0.12 * brightness, dist)) * (0.55 + 0.75 * brightness * brightness);
       color += vec3(0.9, 0.93, 1.0) * star * u_stars * smoothstep(-0.05, 0.15, dir.y);
     }
   }

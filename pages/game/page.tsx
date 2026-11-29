@@ -39,6 +39,27 @@ export function Page() {
         <li>Space and Shift, gamepad triggers, or drag up and down on the right half: speed up and slow down</li>
         <li>R, Start, or the Reset button: back to the start</li>
         <li>T, gamepad Y, or the Next target button: track the next player</li>
+        <li>M or the mode button: change game mode (when playing alone, or hosting)</li>
+      </ul>
+
+      <h2>Game modes</h2>
+      <ul>
+        <li>Free flight: just fly.</li>
+        <li>
+          Ring race: fly through a course of twelve rings against the clock, which starts at the
+          first ring; R starts again. Your best time is kept, and in a game with others everyone
+          races the same course and sees each other&apos;s times.
+        </li>
+        <li>
+          Dogfight: guns with F or gamepad A, and homing missiles with G, gamepad B or the Missile
+          button once you have a lock. On a touch screen the guns fire by themselves when a target
+          is right in front of you. Alone you fight AI drones; with others, each other.
+        </li>
+        <li>
+          Landing: fuel burns as you fly, faster at full throttle. Find landing pads by their
+          beacons and land on one gently (under 144 km/h, on flat ground) to refuel; open the
+          throttle to take off. Too fast, too steep or in the sea and the ship is lost.
+        </li>
       </ul>
 
       <h2>Targeting</h2>

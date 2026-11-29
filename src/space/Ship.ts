@@ -31,6 +31,14 @@ export default class Ship {
   /** Visual lean into turns. */
   Bank = 0;
   Speed = 60;
+  /**
+   * On the ground, stopped (landing mode): stays put until the throttle
+   * opens, then takes off. Part of the flight state, so other players'
+   * predictions of a landed ship keep it still too.
+   */
+  Landed = false;
+  /** Whether the last Update had to hold the ship up off the ground (it touched down). */
+  TouchedGround = false;
 
   readonly CameraPosition = vec3.create();
   readonly CameraTarget = vec3.create();
@@ -57,8 +65,27 @@ export default class Ship {
     this.Pitch = 0;
     this.Bank = 0;
     this.Speed = 60;
+    this.Landed = false;
     this.updateOrientation();
     this.moveChaseCamera(1);
+  }
+
+  /** Moves the ship to `position` and sets it down there, the camera with it. */
+  LandAt(position: ReadonlyVec3) {
+    vec3.copy(this.Position, position);
+    this.Land();
+    this.moveChaseCamera(1);
+  }
+
+  /** Sets the ship down where it is: stopped, level, on the ground. */
+  Land() {
+    this.Landed = true;
+    this.Speed = 0;
+    this.Pitch = 0;
+    this.Bank = 0;
+    vec2.zero(this.SmoothedSteer);
+    this.Position[1] = GroundHeight(this.Position[0], this.Position[2]) + Clearance;
+    this.updateOrientation();
   }
 
   /**
@@ -77,6 +104,7 @@ export default class Ship {
     this.Pitch = 0;
     this.Bank = 0;
     this.Speed = speed;
+    this.Landed = false;
     vec2.zero(this.SmoothedSteer);
     this.updateOrientation();
     this.moveChaseCamera(1);
@@ -114,6 +142,20 @@ export default class Ship {
    * only simulated (other players', network predictions) don't need it.
    */
   Update(input: ShipInput, dt: number, followCamera = true) {
+    this.TouchedGround = false;
+    if (this.Landed) {
+      // Sitting on the ground; open the throttle to lift off, nose up.
+      if (input.Throttle > 0.3) {
+        this.Landed = false;
+        this.Speed = MinSpeed + 10;
+        this.Pitch = 0.35;
+        this.Position[1] += 1;
+      } else {
+        if (followCamera)
+          this.moveChaseCamera(Math.min(dt * 4, 1));
+        return;
+      }
+    }
     // Ease the stick a little so digital keys don't jerk the ship.
     vec2.lerp(this.SmoothedSteer, this.SmoothedSteer, input.Steer, Math.min(dt * 8, 1));
     const [turn, climb] = this.SmoothedSteer;
@@ -134,6 +176,7 @@ export default class Ship {
     const floor = GroundHeight(this.Position[0], this.Position[2]) + Clearance;
     if (this.Position[1] < floor) {
       this.Position[1] = floor;
+      this.TouchedGround = true;
       if (this.Pitch < 0.1)
         this.Pitch = 0.1;
     }
@@ -148,12 +191,13 @@ export default class Ship {
 
   /** Copies another ship's flight state (not its camera). */
   CopyFlightStateFrom(other: Ship) {
-    this.SetFlightState(other.Position, other.Yaw, other.Pitch, other.Bank, other.Speed, other.SmoothedSteer);
+    this.SetFlightState(other.Position, other.Yaw, other.Pitch, other.Bank, other.Speed, other.SmoothedSteer, other.Landed);
   }
 
   /** Sets everything Update depends on, e.g. from a network packet. */
-  SetFlightState(position: ReadonlyVec3, yaw: number, pitch: number, bank: number, speed: number, smoothedSteer: ReadonlyVec2) {
+  SetFlightState(position: ReadonlyVec3, yaw: number, pitch: number, bank: number, speed: number, smoothedSteer: ReadonlyVec2, landed = false) {
     vec3.copy(this.Position, position);
+    this.Landed = landed;
     this.Yaw = yaw;
     this.Pitch = pitch;
     this.Bank = bank;

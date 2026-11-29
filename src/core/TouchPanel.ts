@@ -16,8 +16,8 @@ let everTouched = typeof matchMedia === 'function' && matchMedia('(pointer: coar
 function toCanvasPixels(canvas: HTMLCanvasElement, e: PointerEvent) {
   const rect = canvas.getBoundingClientRect();
   return {
-    X: (e.clientX - rect.left) * canvas.width / rect.width,
-    Y: (e.clientY - rect.top) * canvas.height / rect.height,
+    X: (e.clientX - rect.left) * (Number(canvas.dataset.screenWidth) || canvas.width) / rect.width,
+    Y: (e.clientY - rect.top) * (Number(canvas.dataset.screenHeight) || canvas.height) / rect.height,
   };
 }
 
