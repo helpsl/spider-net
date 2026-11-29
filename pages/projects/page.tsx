@@ -4,6 +4,7 @@ import h22 from './halloween.json';
 import primitives from './primitives.json';
 import solarSystem from './solar-system.json';
 import tanks from './tanks.json';
+import verdant from './verdant.json';
 import './page.css';
 
 const projects = [
@@ -11,6 +12,7 @@ const projects = [
   tanks,
   primitives,
   solarSystem,
+  verdant,
   h22,
 ];
 
