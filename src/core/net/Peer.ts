@@ -104,6 +104,7 @@ export default class Peer {
       channel.onclose = () => this.Close();
     }
 
+    this.pc.oniceconnectionstatechange = () => console.info(`Peer: ${this.Diagnostics}`);
     this.pc.onconnectionstatechange = () => {
       const state = this.pc.connectionState;
       // Before it has ever opened, "failed" isn't final. With codes swapped
@@ -127,6 +128,22 @@ export default class Peer {
    */
   get HasPublicAddress() {
     return / typ (srflx|prflx|relay)/.test(this.pc.localDescription?.sdp ?? '');
+  }
+
+  /**
+   * How far connecting has got, for showing players when it fails: the
+   * kinds of address each side offered (local; local hidden behind a
+   * random ".local" name, which the other device has to look up on the
+   * network; public, from STUN), and the browser's connection state.
+   */
+  get Diagnostics() {
+    const kinds = (sdp: string | undefined) => {
+      const found = new Set<string>();
+      for (const match of (sdp ?? '').matchAll(/a=candidate:\S+ \d+ \S+ \d+ (\S+) \d+ typ (\w+)/g))
+        found.add(match[2] === 'host' ? (match[1].endsWith('.local') ? 'hidden local' : 'local') : match[2] === 'srflx' || match[2] === 'prflx' ? 'public' : match[2]);
+      return found.size ? [...found].join(' + ') : 'none';
+    };
+    return `you: ${kinds(this.pc.localDescription?.sdp)}; them: ${this.pc.remoteDescription ? kinds(this.pc.remoteDescription.sdp) : '(not yet)'}; ${this.pc.iceConnectionState}`;
   }
 
   /** Resolves true once open, or false if it isn't open after `timeoutMs` or closes. */

@@ -1,7 +1,7 @@
 import type NetworkSessionType from "../types/NetworkSessionType";
 import { LocalNetworkGamer, NetworkGamer, type PacketSender } from "./net/NetworkGamer";
 import Peer from "./net/Peer";
-import Relay, { CreateRelayChannel, type RelayChannel } from "./net/Relay";
+import Relay, { CreateRelayChannel, RelayBrokers, type RelayChannel } from "./net/Relay";
 import type SendDataOptions from "./net/SendDataOptions";
 import { DecodeSignal, EncodeSignal, type InviteCode } from "./net/SignalCode";
 
@@ -95,6 +95,7 @@ const AnnounceIntervalMs = 1000;
 const MaxEarlyPackets = 64;
 /** How long the host waits, after accepting a reply, for the connection to open. */
 const ReplyConnectTimeoutMs = 30000;
+const RelayBrokerCount = RelayBrokers.length;
 /** Joining through the relays: attempts, each with fresh connection details, before giving up. */
 const JoinAttempts = 3;
 /** How long a joiner waits for the host's answer through the relays (else: the reply code, by hand). */
@@ -214,6 +215,11 @@ export default class NetworkSession implements PacketSender {
   private readonly peers = new Map<string, Peer>();
   /** Host only: invites handed out and waiting for a reply, by invite id; and joins through the relays being connected, by "join:" and their id. */
   private readonly pendingInvites = new Map<string, Peer>();
+  /** Joining through the relays: which attempt this is (1-based), and what it's waiting for. */
+  private joinAttempt = 0;
+  private joinPhase = '';
+  /** Host: the last player connecting through the relays (for Diagnostics). */
+  private lastJoin: Peer | null = null;
   /** Host only: joins through the relays already answered, by id. */
   private readonly relayedJoins = new Set<string>();
   private readonly events: (() => void)[] = [];
@@ -362,6 +368,8 @@ export default class NetworkSession implements PacketSender {
         waiting.answered(message.sdp);
     });
     for (let attempt = 0; attempt < JoinAttempts && !this.ended; attempt++) {
+      this.joinAttempt = attempt + 1;
+      this.joinPhase = 'finding addresses';
       // A new connection, replacing the last (which then closes unnoticed).
       const previous = this.peers.get(invite.host);
       const peer = this.createPeerFor(invite.host);
@@ -373,6 +381,7 @@ export default class NetworkSession implements PacketSender {
         waiting = { id, answered: resolve };
         setTimeout(() => resolve(null), JoinAnswerTimeoutMs);
       });
+      this.joinPhase = "waiting for the host's answer";
       void relays.Send(invite.relay, JSON.stringify({ t: 'join', id, sdp: offer } satisfies RelayJoinMessage), answer, 2000, JoinAnswerTimeoutMs);
       const sdp = await answer;
       waiting = null;
@@ -389,6 +398,7 @@ export default class NetworkSession implements PacketSender {
         await this.acceptInvite(invite, invite.relay);
         return;
       }
+      this.joinPhase = 'connecting';
       await peer.AcceptAnswer(sdp);
       if (await peer.WhenOpen(JoinConnectTimeoutMs))
         break;
@@ -409,6 +419,7 @@ export default class NetworkSession implements PacketSender {
     this.relayedJoins.add(message.id);
     const peer = this.attachPeerHandlers(new Peer());
     this.pendingInvites.set(`join:${message.id}`, peer);
+    this.lastJoin = peer;
     const answer = await peer.AcceptOffer(message.sdp);
     const connected = peer.WhenOpen(JoinConnectTimeoutMs + 5000);
     void relays.Send(channel, JSON.stringify({ t: 'answer', id: message.id, sdp: answer } satisfies RelayJoinMessage), connected, 2000, JoinConnectTimeoutMs);
@@ -487,6 +498,25 @@ export default class NetworkSession implements PacketSender {
     // A connection that never opened is no use to anyone.
     void connected.then((open) => { if (!open) peer.Close(); });
     return { connected };
+  }
+
+  /**
+   * A line on how connecting is going, to show players (and for them to
+   * report when it fails); null when there's nothing to show. Joining: the
+   * attempt, what it's waiting for, how many relays are reachable, and the
+   * connection's details (Peer.Diagnostics). Hosting: the last player
+   * connecting through the relays.
+   */
+  get Diagnostics(): string | null {
+    const relays = this.relay ? `relays ${this.relay.ConnectedCount}/${RelayBrokerCount}` : 'no relays';
+    if (!this.IsHost) {
+      if (this.IsConnected)
+        return null;
+      const peer = this.peers.get(this.hostId);
+      const attempt = this.joinAttempt ? `attempt ${this.joinAttempt} of ${JoinAttempts}, ${this.joinPhase}; ` : '';
+      return `${attempt}${relays}; ${peer?.Diagnostics ?? 'no connection'}`;
+    }
+    return this.lastJoin && !this.lastJoin.IsOpen ? `Last player connecting: ${this.lastJoin.Diagnostics}; ${relays}` : null;
   }
 
   /** Raises queued events. Call once per game update. */
