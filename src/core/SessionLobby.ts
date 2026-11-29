@@ -10,7 +10,7 @@ import ExceptionToString from "../utils/ExceptionToString";
 
 const EndReasonMessages: Record<NetworkSessionEndReason, string> = {
   HostEndedSession: "The host ended the session.",
-  Disconnected: "Couldn't connect to the host. The invite may have expired, or a network is blocking the connection.",
+  Disconnected: "Couldn't connect to the host after a few tries: your two networks may not allow direct connections.",
   SessionFull: "That session is full.",
 };
 
@@ -145,7 +145,7 @@ export default class SessionLobby {
     this.Session = session;
     session.ReplyArrived = (connected) => this.watchConnection(session, connected);
     if (session.SendsReplyAutomatically)
-      this.ShowStatusMessage("Connecting to the host... If nothing happens, copy the reply code and send it to them.");
+      this.ShowStatusMessage("Connecting to the host...");
     session.SessionEnded = (e: NetworkSessionEndedEventArgs) => {
       this.ErrorMessage = EndReasonMessages[e.EndReason];
       this.LeaveSession();
@@ -229,8 +229,8 @@ export default class SessionLobby {
     this.ShowStatusMessage("A player is connecting...");
     void connected.then((open) => {
       if (!open && this.Session === session)
-        this.ShowStatusMessage("Couldn't connect to that player. Send them a new invite; "
-          + "if it fails again, your two networks don't allow direct connections.");
+        this.ShowStatusMessage("Couldn't connect to that player yet. They'll try again by themselves; "
+          + "if it keeps failing, your two networks don't allow direct connections.");
     });
   }
 
@@ -260,7 +260,8 @@ export default class SessionLobby {
       ];
     if (!session.IsConnected)
       return [
-        { label: `Copy reply code${shortcutHint('C')}`, onPress: () => this.CopyReplyCode() },
+        // Only when there's one to copy: joining through the relays, there isn't, unless they can't reach the host.
+        ...(session.ReplyCode ? [{ label: `Copy reply code${shortcutHint('C')}`, onPress: () => this.CopyReplyCode() }] : []),
         { label: `Cancel${shortcutHint('Esc')}`, onPress: () => this.LeaveSession() },
       ];
     return [{ label: `Leave${shortcutHint('Esc')}`, onPress: () => this.LeaveSession() }];
