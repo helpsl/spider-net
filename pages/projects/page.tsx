@@ -7,12 +7,13 @@ import tanks from './tanks.json';
 import verdant from './verdant.json';
 import './page.css';
 
+// Newest first.
 const projects = [
+  verdant,
   game,
   tanks,
   primitives,
   solarSystem,
-  verdant,
   h22,
 ];
 
