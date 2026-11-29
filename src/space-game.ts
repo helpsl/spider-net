@@ -16,6 +16,7 @@ import CubePrimitive from "./core/primitives/CubePrimitive";
 import CylinderPrimitive from "./core/primitives/CylinderPrimitive";
 import SpherePrimitive from "./core/primitives/SpherePrimitive";
 import TorusPrimitive from "./core/primitives/TorusPrimitive";
+import GrassRenderer from "./space/grass/GrassRenderer";
 import HudMarkers from "./space/HudMarkers";
 import FreeFlightMode from "./space/modes/FreeFlightMode";
 import { ModeCount, ModeId, ModeNames, type GameMode, type ModeContext } from "./space/modes/GameMode";
@@ -76,6 +77,7 @@ export default class SpaceGame extends Game {
   private effect!: BasicEffect;
   private terrain!: TerrainRenderer;
   private sky!: SkyRenderer;
+  private grass!: GrassRenderer;
   /** Time of day: from the real clock, so everyone in a session shares it. */
   private readonly dayNight = new DayNight();
   private lastDrawDelta = 1 / 60;
@@ -131,6 +133,7 @@ export default class SpaceGame extends Game {
     this.effect = new BasicEffect(gl);
     this.terrain = new TerrainRenderer(gl);
     this.sky = new SkyRenderer(gl);
+    this.grass = new GrassRenderer(gl);
     this.markers = new HudMarkers(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
     this.modeContext = this.CreateModeContext();
     this.shipParts = ShipModel(gl);
@@ -484,6 +487,7 @@ export default class SpaceGame extends Game {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar);
+    this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, ship.Position, dayNight, logDepthFar, this.lastDrawDelta);
 
     if (!this.Mode.IsShipHidden?.(this.modeContext.MyId))
       this.DrawShip(ship.GetWorldMatrix(this.world, eye), null);

@@ -107,6 +107,46 @@ const rawTextPlugin: esbuild.Plugin = {
 };
 
 /**
+ * `import url from './x.ts?worker'`: x.ts bundled on its own (with what it
+ * imports) as a classic worker script, written to assets/workers/ under a
+ * hashed name; the import is its URL, for `new Worker(url)`. A separate file,
+ * so a big worker (e.g. Verdant's plant generator) only downloads when it's
+ * started, not with the page's script.
+ */
+const workerPlugin: esbuild.Plugin = {
+  name: 'worker',
+  setup(build) {
+    build.onResolve({ filter: /\?worker$/ }, (args) => ({
+      path: resolve(args.resolveDir, args.path.slice(0, -'?worker'.length)),
+      namespace: 'worker',
+    }));
+    build.onLoad({ filter: /.*/, namespace: 'worker' }, async (args) => {
+      const result = await esbuild.build({
+        entryPoints: [args.path],
+        bundle: true,
+        format: 'iife',
+        platform: 'browser',
+        target: 'es2020',
+        minify: true,
+        write: false,
+        metafile: true,
+        logLevel: 'warning',
+        plugins: [rawTextPlugin],
+      });
+      const code = result.outputFiles[0].contents;
+      const name = `assets/workers/${basename(args.path, extname(args.path))}.${contentHash(code)}.js`;
+      mkdirSync(join(outDir, 'assets/workers'), { recursive: true });
+      writeFileSync(join(outDir, name), code);
+      return {
+        contents: `export default ${JSON.stringify(basePath + name)};`,
+        loader: 'js',
+        watchFiles: Object.keys(result.metafile.inputs).map((input) => resolve(root, input)),
+      };
+    });
+  },
+};
+
+/**
  * Stylesheet imports (`import './style.scss'`) in pages: kept in the build's
  * import graph as empty modules, so each page's stylesheets can be found
  * from the metafile and linked from its HTML.
@@ -205,7 +245,7 @@ async function buildClientScripts(pages: SitePage[]) {
     outdir: outDir,
     entryNames: 'assets/entries/[name].[hash]',
     chunkNames: 'assets/chunks/chunk.[hash]',
-    plugins: [rawTextPlugin],
+    plugins: [rawTextPlugin, workerPlugin],
   });
   const metafile = metafileOf(result);
   const scripts = new Map<string, string>();
