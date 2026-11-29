@@ -72,6 +72,8 @@ const TopElevation = 80 * Math.PI / 180;
 const AtlasColumns = 2 * Azimuths, AtlasRows = 2 * Elevations;
 /** Round the trees (transparent): dark foliage, so edges blend to it. */
 const Background: [number, number, number] = [0.14, 0.24, 0.1];
+/** How far smaller (further) pictures close the gaps between leaves (see UploadCardAtlas). */
+const TreeFill = 0.85;
 /** Round the trees in the normals' picture: facing the camera. */
 const NormalBackground: [number, number, number] = [0.5, 0.5, 1];
 
@@ -353,7 +355,7 @@ void main() {
   // at the level drawn, and should be about a pixel wide on screen, for
   // smooth (antialiased, by coverage) silhouettes against the sky.
   float texels = max(length(dx * u_atlasSize), length(dy * u_atlasSize));
-  float edge = max(min(texels, 1.0) * 0.5, 1e-3);
+  float edge = max(min(texels, 1.0) * 0.3, 1e-3);
 
   // The pictures nearest the direction it's seen from (round, and up),
   // crossfaded over a band round each switch: the outline is the union of
@@ -586,8 +588,8 @@ export default class TreeCards {
     targets.forEach((texture) => gl.deleteTexture(texture));
     gl.deleteProgram(program);
     this.atlasSize = [width, height];
-    this.atlas = UploadCardAtlas(gl, pixels[0], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, Background);
-    this.normals = UploadCardAtlas(gl, pixels[1], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, NormalBackground);
+    this.atlas = UploadCardAtlas(gl, pixels[0], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, Background, TreeFill);
+    this.normals = UploadCardAtlas(gl, pixels[1], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, NormalBackground, TreeFill);
   }
 
   /**
