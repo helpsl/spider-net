@@ -20,9 +20,10 @@ export function SectorOf(i: number, j: number) {
  * against the view, with a margin for the grass's size and the ground's ups
  * and downs. Writes 1 or 0 per wedge into `visible`.
  * @param viewProjection Camera-relative (the camera at `eye`).
+ * @param top How high what's drawn reaches above the ground, metres (trees: tens).
  */
 export function FindVisibleSectors(visible: Uint8Array, viewProjection: ReadonlyMat4, inner: number, outer: number,
-  around: ReadonlyVec3, eye: ReadonlyVec3, chart: { AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }) {
+  around: ReadonlyVec3, eye: ReadonlyVec3, chart: { AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }, top = 4) {
   const up = UpAt(around);
   const drop = HeightAboveGround(around);
   const ground = [0, 1, 2].map((k) => around[k] - eye[k] - up[k] * drop);
@@ -34,7 +35,7 @@ export function FindVisibleSectors(visible: Uint8Array, viewProjection: Readonly
       const angle = ((sector + a / 2) / Sectors - 0.5) * Math.PI * 2;
       const c = Math.cos(angle), s = Math.sin(angle);
       for (const r of radii) {
-        for (const lift of [-10, 4]) {
+        for (const lift of [-10, top]) {
           const x = ground[0] + (chart.AxisX[0] * c + chart.AxisZ[0] * s) * r + up[0] * lift;
           const y = ground[1] + (chart.AxisX[1] * c + chart.AxisZ[1] * s) * r + up[1] * lift;
           const z = ground[2] + (chart.AxisX[2] * c + chart.AxisZ[2] * s) * r + up[2] * lift;
