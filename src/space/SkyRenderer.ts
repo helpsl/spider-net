@@ -44,8 +44,11 @@ float hash(vec3 p) {
 }
 
 void main() {
-  vec4 far = u_inverseViewProjection * vec4(v_ndc, 1.0, 1.0);
-  vec3 dir = normalize(far.xyz / far.w);
+  // The ray through this pixel, from the camera (at the origin) through the
+  // near plane: the far plane's point is lost to rounding when far / near is
+  // huge (on foot, with a close near plane).
+  vec4 near = u_inverseViewProjection * vec4(v_ndc, -1.0, 1.0);
+  vec3 dir = normalize(near.xyz / near.w);
 
   // The air's light along this direction, and what gets through from beyond it.
   vec3 transmittance;

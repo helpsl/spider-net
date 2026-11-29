@@ -1,8 +1,9 @@
 import { mat4, quat, vec2, vec3, type ReadonlyQuat, type ReadonlyVec2, type ReadonlyVec3 } from "gl-matrix";
 import {
   Attitude, AttitudeFrom, HeadingAt, HeightAboveGround, HeightAboveSea, LandHeightBelow, LevelAttitude, LocalFrame,
-  MoveOverPlanet, PointOnMap, Position, SetHeightAboveGround, TurnBetween, UpAt,
+  LandHeightBelow as LandBelow, MoveOverPlanet, PointOnMap, Position, SetHeightAboveGround, SlopeAt, TurnBetween, UpAt,
 } from "./Planet";
+import { SeaLevel } from "./TerrainNoise";
 
 export const MinSpeed = 15;
 /** Top speed near the ground; thinner air higher up allows more (see TopSpeedAt). */
@@ -15,6 +16,17 @@ const MaxBank = 0.75;
 const Acceleration = 70;    // metres per second², with full throttle, near the ground
 /** How quickly the ship rolls back upright when the stick is let go, radians per second. */
 const LevelRate = 1.2;
+/** Touching down at or below this speed (m/s) lands; faster is a bounce (or, landing for fuel, a crash). */
+export const SafeLandingSpeed = 40;
+/** Steepest ground (1 - normal's up part) a ship can land on. */
+export const MaxLandingSlope = 0.12;
+/** Nose further below the horizon than this (sine) at touchdown is a dive, not a landing. */
+const MaxTouchdownDive = 0.3;
+/** Slowing down after touchdown, metres per second²: rolling, and with the brakes (throttle back). */
+const RollingBrake = 5;
+const WheelBrake = 14;
+/** Steering while rolling, radians per second at full stick. */
+const TaxiTurnRate = 0.6;
 
 /** Top speed out in space: about orbital speed, metres per second. */
 const SpaceSpeed = 8000;
@@ -53,9 +65,9 @@ export default class Ship {
   Bank = 0;
   Speed = 60;
   /**
-   * On the ground, stopped (landing mode): stays put until the throttle
-   * opens, then takes off. Part of the flight state, so other players'
-   * predictions of a landed ship keep it still too.
+   * On the ground: rolling to a stop after touching down (Speed falls to 0),
+   * then staying put until the throttle opens to take off. Part of the
+   * flight state, so other players' predictions of a landed ship match.
    */
   Landed = false;
   /** Whether the last Update had to hold the ship up off the ground (it touched down). */
@@ -199,13 +211,14 @@ export default class Ship {
   Update(input: ShipInput, dt: number, followCamera = true) {
     this.TouchedGround = false;
     if (this.Landed) {
-      // Sitting on the ground; open the throttle to lift off, nose up.
+      // On the ground; open the throttle to lift off, nose up.
       if (input.Throttle > 0.3) {
         this.Landed = false;
-        this.Speed = MinSpeed + 10;
+        this.Speed = Math.max(this.Speed, MinSpeed + 10);
         quat.rotateX(this.Attitude, this.Attitude, 0.35);
         SetHeightAboveGround(this.Position, Clearance + 1);
       } else {
+        this.rollOn(input, dt);
         if (followCamera)
           this.moveChaseCamera(Math.min(dt * 4, 1));
         return;
@@ -237,15 +250,56 @@ export default class Ship {
     quat.normalize(this.Attitude, this.Attitude);
     this.updateOrientation();
 
-    // Stay above the ground: pull up instead of crashing.
+    // Stay above the ground: land if this is a gentle touchdown on level,
+    // dry ground; otherwise pull up instead of crashing.
     if (HeightAboveGround(this.Position) < Clearance) {
       SetHeightAboveGround(this.Position, Clearance);
       this.TouchedGround = true;
-      this.pullUpTo(0.1);
+      if (this.CanLandHere())
+        this.touchDown();
+      else
+        this.pullUpTo(0.1);
     }
 
     if (followCamera)
       this.moveChaseCamera(Math.min(dt * 4, 1));
+  }
+
+  /** Whether touching down now would be a landing: slow, not diving, on level, dry ground. */
+  CanLandHere() {
+    return this.Speed <= SafeLandingSpeed
+      && vec3.dot(this.Forward, UpAt(this.Position)) > -MaxTouchdownDive
+      && LandBelow(this.Position) > SeaLevel + 0.5
+      && SlopeAt(this.Position) <= MaxLandingSlope;
+  }
+
+  /** On the ground at speed: level on its heading, rolling on (see rollOn). */
+  private touchDown() {
+    this.Landed = true;
+    LevelAttitude(this.Position, this.Yaw, this.Attitude);
+    this.Bank = 0;
+    vec2.zero(this.SmoothedSteer);
+    this.updateOrientation();
+  }
+
+  /** Landed: rolls on along the ground, slowing to a stop (faster with the throttle back), steered by the stick. */
+  private rollOn(input: ShipInput, dt: number) {
+    if (this.Speed <= 0)
+      return;
+    const brake = RollingBrake + (input.Throttle < -0.3 ? WheelBrake : 0);
+    this.Speed = Math.max(0, this.Speed - brake * dt);
+    // Steering bites less as the ship slows.
+    const heading = this.Yaw - input.Steer[0] * TaxiTurnRate * Math.min(1, this.Speed / MinSpeed) * dt;
+    const before = vec3.clone(this.Position);
+    MoveOverPlanet(this.Position, this.Forward, this.Speed * dt);
+    // Stop at the water's edge.
+    if (LandBelow(this.Position) < SeaLevel + 0.5) {
+      vec3.copy(this.Position, before);
+      this.Speed = 0;
+    }
+    SetHeightAboveGround(this.Position, Clearance);
+    LevelAttitude(this.Position, heading, this.Attitude);
+    this.updateOrientation();
   }
 
   /** Rolls about the nose by up to `maxAngle` towards the ship's up being the sky's. */
