@@ -60,6 +60,12 @@ export default class Ship {
   readonly CameraTarget = vec3.create();
   /** The camera's up direction: the ship's, eased, so it rolls with loops. */
   readonly CameraUp = vec3.fromValues(0, 1, 0);
+  /**
+   * Where the camera sits relative to the ship, eased: easing the offset,
+   * not the camera's position, keeps it the same distance behind at any
+   * speed (easing the position left it kilometres behind at orbital speed).
+   */
+  private readonly cameraOffset = vec3.fromValues(0, 6, 20);
   private readonly orientation = quat.create();
   /** The stick after easing (see Update): part of the ship's state, as it lags the input. */
   readonly SmoothedSteer = vec2.create();
@@ -299,9 +305,10 @@ export default class Ship {
     const forward = this.Forward;
     vec3.lerp(this.CameraUp, this.CameraUp, this.ShipUp, blend);
     vec3.normalize(this.CameraUp, this.CameraUp);
-    const desired = vec3.scaleAndAdd(vec3.create(), this.Position, forward, -20);
+    const desired = vec3.scale(vec3.create(), forward, -20);
     vec3.scaleAndAdd(desired, desired, this.CameraUp, 6);
-    vec3.lerp(this.CameraPosition, this.CameraPosition, desired, blend);
+    vec3.lerp(this.cameraOffset, this.cameraOffset, desired, blend);
+    vec3.add(this.CameraPosition, this.Position, this.cameraOffset);
     // Never below the ground.
     const ground = GroundHeight(this.CameraPosition[0], this.CameraPosition[2]) + 2;
     this.CameraPosition[1] = Math.max(this.CameraPosition[1], ground);
