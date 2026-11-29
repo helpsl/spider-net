@@ -48,8 +48,8 @@ interface Tier {
 // Round the ship, which is what the chase camera looks at: close, detailed
 // meadow tussocks; then sparser, bigger, simpler ones.
 const Tiers: Tier[] = [
-  { spacing: 0.8, inner: 0, outer: 14, budget: 60, scale: [1.1, 1.6], density: 0.5, lod: 2 },
-  { spacing: 1.5, inner: 12, outer: 48, budget: 90, scale: [1.5, 2.3], density: 0.35, lod: 3 },
+  { spacing: 0.9, inner: 0, outer: 12, budget: 60, scale: [1.1, 1.6], density: 0.5, lod: 2 },
+  { spacing: 1.8, inner: 10, outer: 40, budget: 90, scale: [1.5, 2.3], density: 0.35, lod: 3 },
 ];
 /** Blade length, metres: meadow grass, so it reads from the chase camera. */
 const BladeLength = 0.55;
@@ -176,6 +176,11 @@ export default class GrassRenderer {
   private readonly cells = Tiers.map(() => new Map<number, Instance | null>());
   /** Per tier: the camera's cell when the instances were last gathered. */
   private readonly gatheredAt = Tiers.map(() => NaN);
+  /** Per tier, per variant: instance data being gathered, preallocated for every cell in reach. */
+  private readonly gathering = Tiers.map((tier) => {
+    const reach = Math.ceil(tier.outer / tier.spacing);
+    return Array.from({ length: VariantsPerTier }, () => new Float32Array((2 * reach + 1) ** 2 * FloatsPerInstance));
+  });
   private chartVersion = -1;
   private worker: Worker | null = null;
   private time = 0;
@@ -304,7 +309,8 @@ export default class GrassRenderer {
         return;
       // Gather the instances in reach (working out new cells within the budget),
       // and forget cells well out of reach.
-      const lists: number[][] = Array.from({ length: VariantsPerTier }, () => []);
+      const lists = this.gathering[t];
+      const lengths = new Array<number>(VariantsPerTier).fill(0);
       let complete = true;
       for (let j = cj - reach; j <= cj + reach; j++)
         for (let i = ci - reach; i <= ci + reach; i++) {
@@ -319,8 +325,15 @@ export default class GrassRenderer {
             instance = this.cellInstance(tier, t, i, j, a, chart.AxisX, chart.AxisZ);
             cells.set(cellKey, instance);
           }
-          if (instance)
-            lists[Math.floor(hash(i, j, t * 7 + 6) * VariantsPerTier)].push(...instance.offset, ...instance.up, instance.yaw, instance.scale, instance.tint);
+          if (instance) {
+            const v = Math.floor(hash(i, j, t * 7 + 6) * VariantsPerTier);
+            const list = lists[v];
+            let n = lengths[v];
+            list[n++] = instance.offset[0]; list[n++] = instance.offset[1]; list[n++] = instance.offset[2];
+            list[n++] = instance.up[0]; list[n++] = instance.up[1]; list[n++] = instance.up[2];
+            list[n++] = instance.yaw; list[n++] = instance.scale; list[n++] = instance.tint;
+            lengths[v] = n;
+          }
         }
       if (cells.size > (2 * reach + 3) ** 2 * 2)
         for (const cellKey of cells.keys()) {
@@ -330,8 +343,8 @@ export default class GrassRenderer {
         }
       this.meshes[t].forEach((mesh, v) => {
         gl.bindBuffer(gl.ARRAY_BUFFER, mesh.instances);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lists[v]), gl.DYNAMIC_DRAW);
-        mesh.count = lists[v].length / FloatsPerInstance;
+        gl.bufferData(gl.ARRAY_BUFFER, lists[v], gl.DYNAMIC_DRAW, 0, lengths[v]);
+        mesh.count = lengths[v] / FloatsPerInstance;
       });
       // Finished only once every cell in reach is known; otherwise gather again next frame.
       this.gatheredAt[t] = complete ? key : NaN;
