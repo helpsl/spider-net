@@ -29,8 +29,10 @@ export function Page() {
     <section style={sectionStyle}>
       <h1>Space, the game</h1>
       <p>
-        Early days: a small spaceship flying over an endless landscape that&apos;s generated as you
-        go. Hills, ridged mountains, sea, beaches and snowy peaks, all computed on the graphics card.
+        A small spaceship over an Earth-sized planet, 6,371 km across like the real thing, generated
+        as you go: continents and oceans, hills, ridged mountains, beaches and snowy peaks, all
+        computed on the graphics card. Fly round it, or climb until the sky turns black and you can
+        see the whole globe. The sun stays put while the planet turns, so it&apos;s night on the far side.
       </p>
 
       <h2>Controls</h2>
