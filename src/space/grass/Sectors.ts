@@ -16,14 +16,15 @@ export function SectorOf(i: number, j: number) {
 /**
  * Which wedges, between `inner` and `outer` metres from the player
  * (`around`), can be on screen: points across each (at a few distances and
- * angles, on the ground below the player and a few metres up) tested
- * against the view, with a margin for the grass's size and the ground's ups
- * and downs. Writes 1 or 0 per wedge into `visible`.
+ * angles, and heights from `bottom` to `top` metres from the ground below
+ * the player) tested against the view, with a margin. The heights have to
+ * cover the ground's ups and downs out there too, not just what's drawn on
+ * it: a forest on a ridge 150 m above the player is still on screen when
+ * the player's own ground isn't. Writes 1 or 0 per wedge into `visible`.
  * @param viewProjection Camera-relative (the camera at `eye`).
- * @param top How high what's drawn reaches above the ground, metres (trees: tens).
  */
 export function FindVisibleSectors(visible: Uint8Array, viewProjection: ReadonlyMat4, inner: number, outer: number,
-  around: ReadonlyVec3, eye: ReadonlyVec3, chart: { AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }, top = 4) {
+  around: ReadonlyVec3, eye: ReadonlyVec3, chart: { AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }, bottom = -10, top = 4) {
   const up = UpAt(around);
   const drop = HeightAboveGround(around);
   const ground = [0, 1, 2].map((k) => around[k] - eye[k] - up[k] * drop);
@@ -35,7 +36,7 @@ export function FindVisibleSectors(visible: Uint8Array, viewProjection: Readonly
       const angle = ((sector + a / 2) / Sectors - 0.5) * Math.PI * 2;
       const c = Math.cos(angle), s = Math.sin(angle);
       for (const r of radii) {
-        for (const lift of [-10, top]) {
+        for (const lift of [bottom, (bottom + top) / 2, top]) {
           const x = ground[0] + (chart.AxisX[0] * c + chart.AxisZ[0] * s) * r + up[0] * lift;
           const y = ground[1] + (chart.AxisX[1] * c + chart.AxisZ[1] * s) * r + up[1] * lift;
           const z = ground[2] + (chart.AxisX[2] * c + chart.AxisZ[2] * s) * r + up[2] * lift;
