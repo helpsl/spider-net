@@ -99,7 +99,7 @@ const RelayBrokerCount = RelayBrokers.length;
 /** Joining through the relays: attempts, each with fresh connection details, before giving up. */
 const JoinAttempts = 3;
 /** How long a joiner waits for the host's answer through the relays (else: the reply code, by hand). */
-const JoinAnswerTimeoutMs = 12000;
+const JoinAnswerTimeoutMs = 25000;
 /** How long a joiner waits, once answered, for the connection to open before trying again. */
 const JoinConnectTimeoutMs = 20000;
 
@@ -110,14 +110,20 @@ const JoinConnectTimeoutMs = 20000;
  */
 type RelayJoinMessage =
   | { t: 'join', id: string, sdp: string }
-  | { t: 'answer', id: string, sdp: string };
+  | { t: 'answer', id: string, sdp: string }
+  /** An address found after the details were sent (Peer.OnLateCandidate), from the joiner (`from` 'j') or host ('h'). */
+  | { t: 'candidate', id: string, from: 'j' | 'h', c: RTCIceCandidateInit };
 
 function ParseRelayJoinMessage(text: string): RelayJoinMessage | null {
   if (!text.startsWith('{'))
     return null;
   try {
     const message = JSON.parse(text) as RelayJoinMessage;
-    return (message.t === 'join' || message.t === 'answer') && typeof message.id === 'string' && typeof message.sdp === 'string' ? message : null;
+    if (typeof message.id !== 'string')
+      return null;
+    if (message.t === 'candidate')
+      return (message.from === 'j' || message.from === 'h') && typeof message.c === 'object' && message.c !== null ? message : null;
+    return (message.t === 'join' || message.t === 'answer') && typeof message.sdp === 'string' ? message : null;
   } catch {
     return null;
   }
@@ -220,8 +226,9 @@ export default class NetworkSession implements PacketSender {
   private joinPhase = '';
   /** Host: the last player connecting through the relays (for Diagnostics). */
   private lastJoin: Peer | null = null;
-  /** Host only: joins through the relays already answered, by id. */
+  /** Host only: joins through the relays already answered, by id; and those still connecting, for their late candidates. */
   private readonly relayedJoins = new Set<string>();
+  private readonly relayedJoinPeers = new Map<string, Peer>();
   private readonly events: (() => void)[] = [];
   /** SendLatest: the last sequence number sent, per key hash. */
   private readonly latestSent = new Map<number, number>();
@@ -362,10 +369,13 @@ export default class NetworkSession implements PacketSender {
   private async joinThroughRelays(invite: InviteCode & { relay: RelayChannel }) {
     const relays = this.relay ??= new Relay();
     let waiting: { id: string, answered: (sdp: string) => void } | null = null;
+    let current: { id: string, peer: Peer } | null = null;
     relays.Listen(invite.relay, (text) => {
       const message = ParseRelayJoinMessage(text);
       if (message?.t === 'answer' && message.id === waiting?.id)
         waiting.answered(message.sdp);
+      else if (message?.t === 'candidate' && message.from === 'h' && message.id === current?.id)
+        current.peer.AddCandidate(message.c);
     });
     for (let attempt = 0; attempt < JoinAttempts && !this.ended; attempt++) {
       this.joinAttempt = attempt + 1;
@@ -374,9 +384,13 @@ export default class NetworkSession implements PacketSender {
       const previous = this.peers.get(invite.host);
       const peer = this.createPeerFor(invite.host);
       previous?.Close();
+      const id = CreateRandomId();
+      current = { id, peer };
+      // Addresses found after the offer went, sent on as they come, until connected.
+      peer.OnLateCandidate = (c) => void relays.Send(invite.relay, JSON.stringify({ t: 'candidate', id, from: 'j', c } satisfies RelayJoinMessage),
+        peer.WhenOpen(JoinAnswerTimeoutMs + JoinConnectTimeoutMs), 2000, JoinAnswerTimeoutMs + JoinConnectTimeoutMs);
       const offer = await peer.CreateOffer();
       this.HasPublicAddress = peer.HasPublicAddress;
-      const id = CreateRandomId();
       const answer = new Promise<string | null>((resolve) => {
         waiting = { id, answered: resolve };
         setTimeout(() => resolve(null), JoinAnswerTimeoutMs);
@@ -419,12 +433,17 @@ export default class NetworkSession implements PacketSender {
     this.relayedJoins.add(message.id);
     const peer = this.attachPeerHandlers(new Peer());
     this.pendingInvites.set(`join:${message.id}`, peer);
+    this.relayedJoinPeers.set(message.id, peer);
     this.lastJoin = peer;
+    const connected = peer.WhenOpen(JoinConnectTimeoutMs + 10000);
+    // Addresses found after the answer went, sent on as they come, until connected.
+    peer.OnLateCandidate = (c) => void relays.Send(channel, JSON.stringify({ t: 'candidate', id: message.id, from: 'h', c } satisfies RelayJoinMessage),
+      connected, 2000, JoinConnectTimeoutMs + 10000);
     const answer = await peer.AcceptOffer(message.sdp);
-    const connected = peer.WhenOpen(JoinConnectTimeoutMs + 5000);
     void relays.Send(channel, JSON.stringify({ t: 'answer', id: message.id, sdp: answer } satisfies RelayJoinMessage), connected, 2000, JoinConnectTimeoutMs);
     // A connection that never opened is no use to anyone (the joiner tries again with a new one).
     void connected.then((open) => {
+      this.relayedJoinPeers.delete(message.id);
       if (!open)
         peer.Close();
     });
@@ -466,6 +485,8 @@ export default class NetworkSession implements PacketSender {
       if (message) {
         if (message.t === 'join')
           void this.answerRelayedJoin(relays, channel, message).catch((e) => console.warn('Relayed join:', e));
+        else if (message.t === 'candidate' && message.from === 'j')
+          this.relayedJoinPeers.get(message.id)?.AddCandidate(message.c);
         return;
       }
       // A reply code: the same one arrives once per broker, and repeatedly until connected.

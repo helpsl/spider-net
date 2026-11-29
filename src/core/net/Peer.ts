@@ -66,6 +66,22 @@ export default class Peer {
   private readonly pendingLatest = new Map<number, ArrayBuffer>();
   private opened = false;
   private closed = false;
+  /** Whether connection details have been handed out (so addresses found later go to OnLateCandidate). */
+  private detailsTaken = false;
+  /** Candidates from the other side that arrived before its connection details. */
+  private readonly earlyCandidates: RTCIceCandidateInit[] = [];
+  /** Candidates from the other side already added. */
+  private readonly addedCandidates = new Set<string>();
+
+  /**
+   * An address found after the connection details were handed out (for
+   * sending on, "trickle ICE"): phones often find their local address
+   * seconds after their public one, and the details are sealed once the
+   * public one is in; without it, players on the same network have to
+   * reach each other through the router's public address, which many
+   * routers don't allow.
+   */
+  OnLateCandidate?: (candidate: RTCIceCandidateInit) => void;
 
   constructor() {
     this.control = this.pc.createDataChannel('control', { negotiated: true, id: ControlChannelId, ordered: true });
@@ -105,6 +121,10 @@ export default class Peer {
     }
 
     this.pc.oniceconnectionstatechange = () => console.info(`Peer: ${this.Diagnostics}`);
+    this.pc.addEventListener('icecandidate', (e) => {
+      if (e.candidate && this.detailsTaken)
+        this.OnLateCandidate?.(e.candidate.toJSON());
+    });
     this.pc.onconnectionstatechange = () => {
       const state = this.pc.connectionState;
       // Before it has ever opened, "failed" isn't final. With codes swapped
@@ -205,7 +225,29 @@ export default class Peer {
     const description = this.pc.localDescription;
     if (!description)
       throw new Error("Peer: no local description after negotiating");
+    this.detailsTaken = true;
     return description.sdp;
+  }
+
+  /** An address from the other side, found after its connection details (see OnLateCandidate). */
+  AddCandidate(candidate: RTCIceCandidateInit) {
+    // The same one arrives once per relay, and repeatedly until connected.
+    const key = candidate.candidate ?? '';
+    if (this.addedCandidates.has(key))
+      return;
+    if (!this.pc.remoteDescription) {
+      if (!this.earlyCandidates.some((c) => c.candidate === key))
+        this.earlyCandidates.push(candidate);
+      return;
+    }
+    this.addedCandidates.add(key);
+    this.pc.addIceCandidate(candidate).catch((e) => console.warn('Peer: candidate', e));
+  }
+
+  /** Applies candidates that came before the other side's details. */
+  private addEarlyCandidates() {
+    for (const candidate of this.earlyCandidates.splice(0))
+      this.AddCandidate(candidate);
   }
 
   /** Creates an offer, with candidates included, to hand to the other player. */
@@ -218,6 +260,7 @@ export default class Peer {
   /** Accepts another player's offer and returns the answer to send back. */
   async AcceptOffer(sdp: string): Promise<string> {
     await this.pc.setRemoteDescription({ type: 'offer', sdp });
+    this.addEarlyCandidates();
     await this.pc.setLocalDescription(await this.pc.createAnswer());
     await this.waitForIceGathering();
     return this.getLocalSdp();
@@ -226,6 +269,7 @@ export default class Peer {
   /** Completes a connection we offered. */
   async AcceptAnswer(sdp: string) {
     await this.pc.setRemoteDescription({ type: 'answer', sdp });
+    this.addEarlyCandidates();
   }
 
   SendControl(message: Record<string, unknown>) {
