@@ -83,6 +83,65 @@ vec4 logDepth(vec4 clip) {
   return clip;
 }`;
 
+/**
+ * The grass detail repeats every this many metres (a power of two, so every
+ * octave's cells fit it exactly): too far to notice, small enough for floats.
+ */
+const GrassPeriod = 256;
+
+/**
+ * Grass seen from above, in the terrain's own shading: clumps, tufts and
+ * patches of lighter and drier grass (value noise at 0.5, 2, 8 and 32 m).
+ * Each octave fades
+ * out as its cells shrink below a pixel, so it never shimmers. Close up, the
+ * 3D tussocks (GrassRenderer) grow on top of it.
+ */
+const GrassDetailGLSL = `
+const float GrassPeriod = ${GrassPeriod.toFixed(1)};
+
+float grassHash(ivec3 c, int seed) {
+  uvec3 u = uvec3(c);
+  uint h = u.x * 73856093u ^ u.y * 19349663u ^ u.z * 83492791u ^ uint(seed) * 2654435761u;
+  h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+  return float(h & 0xffffu) / 65535.0;
+}
+
+// Value noise with cells 'size' metres across, repeating every GrassPeriod.
+float grassNoise(vec3 p, float size, int seed) {
+  vec3 q = p / size;
+  vec3 i = floor(q);
+  vec3 f = q - i;
+  f = f * f * (3.0 - 2.0 * f);
+  int cells = int(GrassPeriod / size);
+  ivec3 c = ivec3(i);
+  #define CORNER(x, y, z) grassHash((c + ivec3(x, y, z)) & (cells - 1), seed)
+  return mix(
+    mix(mix(CORNER(0, 0, 0), CORNER(1, 0, 0), f.x), mix(CORNER(0, 1, 0), CORNER(1, 1, 0), f.x), f.y),
+    mix(mix(CORNER(0, 0, 1), CORNER(1, 0, 1), f.x), mix(CORNER(0, 1, 1), CORNER(1, 1, 1), f.x), f.y), f.z);
+  #undef CORNER
+}
+
+// The tint for grass at p (from the centre, wrapped by GrassPeriod), with
+// pixels 'pixel' metres across there (worked out by the caller, so this can
+// sit in a branch: no derivatives in here).
+vec3 grassDetail(vec3 p, float pixel) {
+  // How much each octave shows: none once its cells are a pixel or two
+  // across (and those aren't worked out at all).
+  float clumps = 1.0 - smoothstep(0.25, 0.5, pixel);
+  float tufts = 1.0 - smoothstep(1.0, 2.0, pixel);
+  float patches = 1.0 - smoothstep(4.0, 8.0, pixel);
+  // Each octave's lattice is skewed differently (whole-number mixes of the
+  // axes, which keep the GrassPeriod repeat), so their cells don't line up
+  // into squares.
+  float shade = (grassNoise(vec3(p.x + p.y, p.y + p.z, p.z + p.x), 32.0, 4) - 0.5) * 0.3;
+  if (patches > 0.0) shade += (grassNoise(vec3(p.x + p.z, p.y - p.x, p.z + p.y), 8.0, 3) - 0.5) * 0.4 * patches;
+  if (tufts > 0.0) shade += (grassNoise(vec3(p.x - p.z, p.y + p.x, p.z - p.y), 2.0, 2) - 0.5) * 0.45 * tufts;
+  if (clumps > 0.0) shade += (grassNoise(p, 0.5, 1) - 0.5) * 0.55 * clumps;
+  // Drier, yellower grass in some patches.
+  float dry = smoothstep(0.55, 0.85, grassNoise(vec3(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5));
+  return (1.0 + shade) * mix(vec3(1.0), vec3(1.18, 1.08, 0.72), dry * 0.7);
+}`;
+
 const vertexShader = `#version 300 es
 precision highp float;
 precision highp int;
@@ -113,10 +172,15 @@ out float v_land;
 out vec3 v_inscatter;
 out vec3 v_transmittance;
 out vec3 v_sunLight;
+// The point from the planet's centre, less a whole number of GrassPeriods:
+// the grass detail repeats every GrassPeriod, so it's the same pattern
+// whichever anchor the chart has (and small enough for floats).
+out vec3 v_grassPoint;
 
 ${TerrainNoiseGLSL}
 ${LogDepthGLSL}
 ${AtmosphereGLSL}
+const float GrassPeriod = ${GrassPeriod.toFixed(1)};
 
 // The sphere's surface point under chart point w, relative to the anchor's
 // surface point (in the chart's axes), and the up direction there. Worked
@@ -169,6 +233,7 @@ void main() {
   v_up = up;
   v_normal = water ? up : normal;
   v_chart = w;
+  v_grassPoint = mod(u_anchorBase, GrassPeriod) + u_anchorFraction + position;
   v_fromCamera = u_anchorFromCamera + position;
   // Per vertex, not per pixel: the air changes slowly across the land.
   float distance = length(v_fromCamera);
@@ -179,6 +244,7 @@ void main() {
 
 const fragmentShader = `#version 300 es
 precision highp float;
+precision highp int;   // the grass detail's hash needs 32-bit integers
 
 in vec3 v_fromCamera;
 in vec3 v_normal;
@@ -188,6 +254,7 @@ in float v_land;
 in vec3 v_inscatter;
 in vec3 v_transmittance;
 in vec3 v_sunLight;
+in vec3 v_grassPoint;
 
 uniform vec3 u_toSun;
 // The square the next ring in draws (none for the innermost: half size 0),
@@ -213,7 +280,7 @@ void main() {
   vec3 n = normalize(v_normal);
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight);
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, v_grassPoint, max(length(fwidth(v_grassPoint)), 1e-3));
   // Seen through the air: dimmed, and with the air's own light added.
   outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
@@ -221,19 +288,27 @@ void main() {
 /** Colours and lighting of the land and sea, shared by the rings and the globe. */
 function LandColourGLSL() {
   return `
+${GrassDetailGLSL}
+
 // sunLight: the sun's light reaching this point, after the air (per colour).
-vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight) {
+// grassPoint, pixel: where the point is for the grass detail (GrassDetailGLSL),
+// and the pixel's size there; a pixel of 0 for no detail.
+vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, vec3 grassPoint, float pixel) {
   float slope = 1.0 - dot(n, up);
 
   // Water: deeper is darker.
   vec3 water = mix(vec3(0.10, 0.36, 0.48), vec3(0.03, 0.12, 0.25), clamp(-h / 40.0, 0.0, 1.0));
 
   vec3 sand = vec3(0.76, 0.70, 0.50);
-  vec3 grass = vec3(0.27, 0.45, 0.20);
+  vec3 meadow = vec3(0.27, 0.45, 0.20);
   vec3 forest = vec3(0.16, 0.30, 0.14);
   vec3 rock = vec3(0.42, 0.38, 0.35);
   vec3 snow = vec3(0.94, 0.95, 0.98);
-  vec3 land = mix(sand, grass, smoothstep(0.6, 2.5, h));
+  // Where GrassRenderer grows tussocks: above the beach, below the forest, not steep.
+  float grassy = smoothstep(1.5, 3.0, h) * (1.0 - smoothstep(55.0, 70.0, h)) * (1.0 - smoothstep(0.3, 0.42, slope));
+  if (grassy > 0.0 && pixel > 0.0)
+    meadow *= mix(vec3(1.0), grassDetail(grassPoint, pixel), grassy);
+  vec3 land = mix(sand, meadow, smoothstep(0.6, 2.5, h));
   land = mix(land, forest, smoothstep(40.0, 90.0, h) * 0.8);
   land = mix(land, rock, smoothstep(0.25, 0.45, slope));
   land = mix(land, snow, smoothstep(190.0, 240.0, h) * (1.0 - smoothstep(0.35, 0.6, slope)));
@@ -306,7 +381,7 @@ ${ToneMapGLSL}
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight);
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, vec3(0.0), 0.0);
   outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 
