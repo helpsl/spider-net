@@ -7,6 +7,7 @@ import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "./Atmosphere";
 import type DayNight from "./DayNight";
 import { Centre, DistanceFromCentre, HeightAboveGround, LocalFrame, Position, Radius, UpAt } from "./Planet";
 import { TerrainNoiseGLSL } from "./TerrainNoise";
+import CreateGrassTexture, { TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
 
 /**
  * The planet's land and sea, with level of detail that doesn't pop
@@ -85,19 +86,23 @@ vec4 logDepth(vec4 clip) {
 
 /**
  * The grass detail repeats every this many metres (a power of two, so every
- * octave's cells fit it exactly): too far to notice, small enough for floats.
+ * layer's tile fits it exactly): too far to notice, small enough for floats.
  */
 const GrassPeriod = 256;
 
 /**
- * Grass seen from above, in the terrain's own shading: clumps, tufts and
- * patches of lighter and drier grass (value noise at 0.5, 2, 8 and 32 m).
- * Each octave fades
- * out as its cells shrink below a pixel, so it never shimmers. Close up, the
- * 3D tussocks (GrassRenderer) grow on top of it.
+ * Grass seen from above, in the terrain's own shading: the blades of
+ * GrassTexture, sampled twice at different angles and blended by a slow
+ * noise so the 1 m tile doesn't show as a repeat, with a coarser sample
+ * for clumps; then patches of lighter and drier grass (value noise at 8 to
+ * 32 m). The texture's mipmaps fade it to its average colour with distance,
+ * so it never shimmers. Close up, the 3D tussocks (GrassRenderer) grow on top.
  */
 const GrassDetailGLSL = `
 const float GrassPeriod = ${GrassPeriod.toFixed(1)};
+const float GrassTile = ${GrassTileMetres.toFixed(1)};
+uniform sampler2D u_grassTexture;
+uniform vec3 u_grassMean;   // the texture's average colour: dividing by it gives a tint about 1
 
 float grassHash(ivec3 c, int seed) {
   uvec3 u = uvec3(c);
@@ -121,25 +126,46 @@ float grassNoise(vec3 p, float size, int seed) {
   #undef CORNER
 }
 
-// The tint for grass at p (from the centre, wrapped by GrassPeriod), with
-// pixels 'pixel' metres across there (worked out by the caller, so this can
-// sit in a branch: no derivatives in here).
-vec3 grassDetail(vec3 p, float pixel) {
-  // How much each octave shows: none once its cells are a pixel or two
-  // across (and those aren't worked out at all).
-  float clumps = 1.0 - smoothstep(0.25, 0.5, pixel);
-  float tufts = 1.0 - smoothstep(1.0, 2.0, pixel);
-  float patches = 1.0 - smoothstep(4.0, 8.0, pixel);
+// The grass texture at ground point q (2D, metres), as a tint about 1;
+// dx, dy: how q changes across a pixel (it's sampled inside branches).
+vec3 grassSample(vec2 q, vec2 dx, vec2 dy, float scale) {
+  return textureGrad(u_grassTexture, q / scale, dx / scale, dy / scale).rgb / u_grassMean;
+}
+
+// The tint for grass at p (from the centre, wrapped by GrassPeriod); dpdx,
+// dpdy: how p changes across a pixel, worked out by the caller (so this can
+// sit in a branch); up: the ground's.
+vec3 grassDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
+  float pixel = max(length(dpdx), length(dpdy));
+  // The blades are 2D, on whichever axis plane the ground faces most (the
+  // planet is big: the plane changes thousands of kilometres apart).
+  vec3 a = abs(up);
+  bool alongY = a.y >= a.x && a.y >= a.z, alongX = !alongY && a.x >= a.z;
+  vec2 q = alongY ? p.xz : alongX ? p.yz : p.xy;
+  vec2 dx = alongY ? dpdx.xz : alongX ? dpdx.yz : dpdx.xy;
+  vec2 dy = alongY ? dpdy.xz : alongX ? dpdy.yz : dpdy.xy;
+
+  vec3 blades = vec3(1.0);
+  float shows = 1.0 - smoothstep(1.0, 3.0, pixel);
+  if (shows > 0.0) {
+    // Turned (a whole-number mix of the axes, which keeps the repeat) and shifted.
+    mat2 turn = mat2(1.0, 1.0, -1.0, 1.0);
+    vec3 first = grassSample(q, dx, dy, GrassTile);
+    vec3 second = grassSample(turn * q + 0.37, turn * dx, turn * dy, GrassTile * 2.0);
+    float blend = smoothstep(0.3, 0.7, grassNoise(p, 4.0, 6));
+    vec3 clumps = grassSample(q.yx + 0.61, dx.yx, dy.yx, GrassTile * 4.0);
+    blades = mix(vec3(1.0), mix(first, second, blend) * mix(vec3(1.0), clumps, 0.45), shows);
+  }
+
   // Each octave's lattice is skewed differently (whole-number mixes of the
   // axes, which keep the GrassPeriod repeat), so their cells don't line up
   // into squares.
+  float patches = 1.0 - smoothstep(4.0, 8.0, pixel);
   float shade = (grassNoise(vec3(p.x + p.y, p.y + p.z, p.z + p.x), 32.0, 4) - 0.5) * 0.3;
-  if (patches > 0.0) shade += (grassNoise(vec3(p.x + p.z, p.y - p.x, p.z + p.y), 8.0, 3) - 0.5) * 0.4 * patches;
-  if (tufts > 0.0) shade += (grassNoise(vec3(p.x - p.z, p.y + p.x, p.z - p.y), 2.0, 2) - 0.5) * 0.45 * tufts;
-  if (clumps > 0.0) shade += (grassNoise(p, 0.5, 1) - 0.5) * 0.55 * clumps;
+  if (patches > 0.0) shade += (grassNoise(vec3(p.x + p.z, p.y - p.x, p.z + p.y), 8.0, 3) - 0.5) * 0.35 * patches;
   // Drier, yellower grass in some patches.
   float dry = smoothstep(0.55, 0.85, grassNoise(vec3(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5));
-  return (1.0 + shade) * mix(vec3(1.0), vec3(1.18, 1.08, 0.72), dry * 0.7);
+  return blades * (1.0 + shade) * mix(vec3(1.0), vec3(1.2, 1.08, 0.7), dry * 0.7);
 }`;
 
 const vertexShader = `#version 300 es
@@ -158,6 +184,7 @@ uniform float u_blendEnd;        // ... and where it's complete
 uniform mat3 u_chart;            // columns: the chart's two axes, and up at the anchor
 uniform vec3 u_anchorFromCamera; // the anchor's surface point, relative to the camera
 uniform vec3 u_anchorBase;       // the anchor's surface point from the planet's centre: whole metres...
+uniform vec3 u_eyeGrassPoint;    // the camera from the planet's centre, less whole GrassPeriods (see v_grassPoint)
 uniform vec3 u_anchorFraction;   // ... and the rest
 uniform float u_radius;
 
@@ -174,6 +201,8 @@ out vec3 v_transmittance;
 out vec3 v_sunLight;
 // The point from the planet's centre, less a whole number of GrassPeriods:
 // the grass detail repeats every GrassPeriod, so it's the same pattern
+// whichever anchor the chart has; and it's measured from the camera's own
+// (u_eyeGrassPoint), so it's precise close up, where the blades show.
 // whichever anchor the chart has (and small enough for floats).
 out vec3 v_grassPoint;
 
@@ -233,7 +262,7 @@ void main() {
   v_up = up;
   v_normal = water ? up : normal;
   v_chart = w;
-  v_grassPoint = mod(u_anchorBase, GrassPeriod) + u_anchorFraction + position;
+  v_grassPoint = u_eyeGrassPoint + u_anchorFromCamera + position;
   v_fromCamera = u_anchorFromCamera + position;
   // Per vertex, not per pixel: the air changes slowly across the land.
   float distance = length(v_fromCamera);
@@ -280,7 +309,7 @@ void main() {
   vec3 n = normalize(v_normal);
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, v_grassPoint, max(length(fwidth(v_grassPoint)), 1e-3));
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint));
   // Seen through the air: dimmed, and with the air's own light added.
   outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
@@ -291,9 +320,9 @@ function LandColourGLSL() {
 ${GrassDetailGLSL}
 
 // sunLight: the sun's light reaching this point, after the air (per colour).
-// grassPoint, pixel: where the point is for the grass detail (GrassDetailGLSL),
-// and the pixel's size there; a pixel of 0 for no detail.
-vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, vec3 grassPoint, float pixel) {
+// detail, grassPoint, dpdx, dpdy: whether to draw the grass detail
+// (GrassDetailGLSL), where the point is for it, and how that changes across a pixel.
+vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy) {
   float slope = 1.0 - dot(n, up);
 
   // Water: deeper is darker.
@@ -306,8 +335,8 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, vec3 grassP
   vec3 snow = vec3(0.94, 0.95, 0.98);
   // Where GrassRenderer grows tussocks: above the beach, below the forest, not steep.
   float grassy = smoothstep(1.5, 3.0, h) * (1.0 - smoothstep(55.0, 70.0, h)) * (1.0 - smoothstep(0.3, 0.42, slope));
-  if (grassy > 0.0 && pixel > 0.0)
-    meadow *= mix(vec3(1.0), grassDetail(grassPoint, pixel), grassy);
+  if (grassy > 0.0 && detail)
+    meadow *= mix(vec3(1.0), grassDetail(grassPoint, dpdx, dpdy, up), grassy);
   vec3 land = mix(sand, meadow, smoothstep(0.6, 2.5, h));
   land = mix(land, forest, smoothstep(40.0, 90.0, h) * 0.8);
   land = mix(land, rock, smoothstep(0.25, 0.45, slope));
@@ -381,7 +410,7 @@ ${ToneMapGLSL}
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, vec3(0.0), 0.0);
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0));
   outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 
@@ -393,6 +422,8 @@ void main() {
 export default class TerrainRenderer {
   private readonly gl;
   private readonly program;
+  /** Blades for the grassy ground (see GrassDetailGLSL). */
+  private readonly grassTexture: GrassTexture;
   private readonly vao;
   private readonly indexCount;
   private readonly uniforms;
@@ -417,11 +448,13 @@ export default class TerrainRenderer {
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
+    this.grassTexture = CreateGrassTexture(gl);
     const uniformLocation = (name: string) => GetUniformLocation(gl, this.program, name);
     this.uniforms = Object.fromEntries([
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
       'u_holeCentre', 'u_holeHalfSize', 'u_holeMargin', 'u_toSun', 'u_logDepthFar', 'u_exposure',
+      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean',
     ].map((name) => [name, uniformLocation(name)]));
 
     // One grid shared by every ring: integer indices, positioned per ring.
@@ -535,6 +568,13 @@ export default class TerrainRenderer {
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
     gl.uniform1f(u.u_exposure, Exposure(dayNight.SunColor));
+    // The camera from the centre, less whole GrassPeriods (in doubles, so exact).
+    const wrap = (x: number) => ((x % GrassPeriod) + GrassPeriod) % GrassPeriod;
+    gl.uniform3f(u.u_eyeGrassPoint, wrap(eye[0] - Centre[0]), wrap(eye[1] - Centre[1]), wrap(eye[2] - Centre[2]));
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.grassTexture.Texture);
+    gl.uniform1i(u.u_grassTexture, 0);
+    gl.uniform3fv(u.u_grassMean, this.grassTexture.Mean);
     gl.bindVertexArray(this.vao);
 
     // Centre, half size and spacing of the ring just drawn (the hole in the next).

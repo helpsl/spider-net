@@ -8,6 +8,10 @@ export interface GrassVariant {
   density: number;
   /** Blade level of detail: 0 full, 2 (14 triangles a blade), 3 (6). */
   lod: number;
+  /** Blade width as a fraction of its length (Verdant's laminaAspect; real grass about 0.012). */
+  aspect: number;
+  /** How far blades arch over (Verdant's bladeArch: its grass is 0.78, low and spreading). */
+  arch: number;
 }
 
 export interface GrassRequest {
