@@ -296,48 +296,18 @@ float snowSparkle(vec3 p, vec3 n, vec3 toEye, float pixel) {
   return pow(max(dot(reflect(-u_toSun, facet), toEye), 0.0), 300.0) * 4.0 * shows;
 }`;
 
-const vertexShader = `#version 300 es
-precision highp float;
-precision highp int;
-
-// Grid index of this vertex within a ring, 0..RingCells on each axis.
-layout (location = 0) in vec2 a_index;
-
-uniform mat4 u_viewProjection;   // camera-relative
-uniform vec2 u_camera;           // the camera's position on the chart
-uniform vec2 u_ringOrigin;       // chart position of grid index (0, 0)
-uniform float u_ringSpacing;
-uniform float u_blendStart;      // chart distance from the camera where blending into the next ring begins
-uniform float u_blendEnd;        // ... and where it's complete
+/**
+ * The chart in GLSL: a plane tangent to the planet at the anchor, where
+ * the terrain (and things laid out on it, like grass cards) are placed;
+ * land heights on it. Set its uniforms with SetChartUniforms.
+ */
+export const ChartGLSL = `
 uniform mat3 u_chart;            // columns: the chart's two axes, and up at the anchor
 uniform vec3 u_anchorFromCamera; // the anchor's surface point, relative to the camera
 uniform vec3 u_anchorBase;       // the anchor's surface point from the planet's centre: whole metres...
-uniform vec3 u_eyeGrassPoint;    // the camera from the planet's centre, less whole GrassPeriods (see v_grassPoint)
 uniform vec3 u_anchorFraction;   // ... and the rest
 uniform float u_radius;
-
-out vec3 v_fromCamera;
-out vec3 v_normal;
-out vec3 v_up;
-out vec2 v_chart;
-out float v_land;
-// The air between the camera and this point: light it scatters towards the
-// camera, and how much of the point's own light gets through; and the
-// sunlight reaching the point (reddened by the air it came through).
-out vec3 v_inscatter;
-out vec3 v_transmittance;
-out vec3 v_sunLight;
-// The point from the planet's centre, less a whole number of GrassPeriods:
-// the grass detail repeats every GrassPeriod, so it's the same pattern
-// whichever anchor the chart has; and it's measured from the camera's own
-// (u_eyeGrassPoint), so it's precise close up, where the blades show.
-// whichever anchor the chart has (and small enough for floats).
-out vec3 v_grassPoint;
-
 ${TerrainNoiseGLSL}
-${LogDepthGLSL}
-${AtmosphereGLSL}
-const float GrassPeriod = ${GrassPeriod.toFixed(1)};
 
 // The sphere's surface point under chart point w, relative to the anchor's
 // surface point (in the chart's axes), and the up direction there. Worked
@@ -355,7 +325,62 @@ void surfaceFromChart(vec2 w, out vec3 offset, out vec3 up) {
 float landAt(vec2 w, float detail, out vec3 offset, out vec3 up) {
   surfaceFromChart(w, offset, up);
   return terrainHeight(u_anchorBase, u_anchorFraction + offset, detail);
+}`;
+
+/** ChartGLSL's uniforms. */
+export const ChartUniformNames = ['u_chart', 'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius'] as const;
+
+/** Sets ChartGLSL's uniforms (in the current program) for a camera at `eye` (world position, doubles). */
+export function SetChartUniforms(gl: WebGL2RenderingContext, u: Record<string, WebGLUniformLocation>, eye: ReadonlyVec3,
+  chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }) {
+  const a = chart.Anchor;
+  // The anchor's surface point: from the centre (split into whole metres
+  // and the rest, for exact noise) and from the camera (doubles, then small).
+  const anchorFromCentre = [a[0] * Radius, a[1] * Radius, a[2] * Radius];
+  const base = anchorFromCentre.map(Math.round);
+  gl.uniformMatrix3fv(u.u_chart, false, [...chart.AxisX, ...chart.AxisZ, ...a]);
+  gl.uniform3f(u.u_anchorFromCamera, Centre[0] + anchorFromCentre[0] - eye[0], Centre[1] + anchorFromCentre[1] - eye[1], Centre[2] + anchorFromCentre[2] - eye[2]);
+  gl.uniform3f(u.u_anchorBase, base[0], base[1], base[2]);
+  gl.uniform3f(u.u_anchorFraction, anchorFromCentre[0] - base[0], anchorFromCentre[1] - base[1], anchorFromCentre[2] - base[2]);
+  gl.uniform1f(u.u_radius, Radius);
 }
+
+const vertexShader = `#version 300 es
+precision highp float;
+precision highp int;
+
+// Grid index of this vertex within a ring, 0..RingCells on each axis.
+layout (location = 0) in vec2 a_index;
+
+uniform mat4 u_viewProjection;   // camera-relative
+uniform vec2 u_camera;           // the camera's position on the chart
+uniform vec2 u_ringOrigin;       // chart position of grid index (0, 0)
+uniform float u_ringSpacing;
+uniform float u_blendStart;      // chart distance from the camera where blending into the next ring begins
+uniform float u_blendEnd;        // ... and where it's complete
+uniform vec3 u_eyeGrassPoint;    // the camera from the planet's centre, less whole GrassPeriods (see v_grassPoint)
+
+out vec3 v_fromCamera;
+out vec3 v_normal;
+out vec3 v_up;
+out vec2 v_chart;
+out float v_land;
+// The air between the camera and this point: light it scatters towards the
+// camera, and how much of the point's own light gets through; and the
+// sunlight reaching the point (reddened by the air it came through).
+out vec3 v_inscatter;
+out vec3 v_transmittance;
+out vec3 v_sunLight;
+// The point from the planet's centre, less a whole number of GrassPeriods:
+// the grass detail repeats every GrassPeriod, so it's the same pattern
+// whichever anchor the chart has; and it's measured from the camera's own
+// (u_eyeGrassPoint), so it's precise close up, where the blades show.
+out vec3 v_grassPoint;
+
+${ChartGLSL}
+${LogDepthGLSL}
+${AtmosphereGLSL}
+const float GrassPeriod = ${GrassPeriod.toFixed(1)};
 
 void main() {
   vec2 w = u_ringOrigin + a_index * u_ringSpacing;
@@ -737,10 +762,6 @@ export default class TerrainRenderer {
     const along = vec3.dot(cameraUp, a);
     const camera = [Radius * vec3.dot(cameraUp, this.axisX) / along, Radius * vec3.dot(cameraUp, this.axisZ) / along];
 
-    // The anchor's surface point: from the centre (split into whole metres
-    // and the rest, for exact noise) and from the camera (doubles, then small).
-    const anchorFromCentre = [a[0] * Radius, a[1] * Radius, a[2] * Radius];
-    const base = anchorFromCentre.map(Math.round);
 
     // Draw the globe first when far out; the rings go over it.
     if (height > GlobeHeight)
@@ -749,11 +770,7 @@ export default class TerrainRenderer {
     gl.useProgram(this.program);
     gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
     gl.uniform2f(u.u_camera, camera[0], camera[1]);
-    gl.uniformMatrix3fv(u.u_chart, false, [...this.axisX, ...this.axisZ, ...a]);
-    gl.uniform3f(u.u_anchorFromCamera, Centre[0] + anchorFromCentre[0] - eye[0], Centre[1] + anchorFromCentre[1] - eye[1], Centre[2] + anchorFromCentre[2] - eye[2]);
-    gl.uniform3f(u.u_anchorBase, base[0], base[1], base[2]);
-    gl.uniform3f(u.u_anchorFraction, anchorFromCentre[0] - base[0], anchorFromCentre[1] - base[1], anchorFromCentre[2] - base[2]);
-    gl.uniform1f(u.u_radius, Radius);
+    SetChartUniforms(gl, u, eye, this.Chart);
     gl.uniform3f(u.u_centreFromCamera, Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]);
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);

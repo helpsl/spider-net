@@ -1,10 +1,12 @@
 import { vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateBuffer from "../../utils/CreateBuffer";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
+import GrassCards from "./GrassCards";
 import CreateVertexArray from "../../utils/CreateVertexArray";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import type DayNight from "../DayNight";
-import { Centre, HeightAboveGround, Position, Radius, UpAt } from "../Planet";
+import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
+import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
 import { SeaLevel, TerrainHeight } from "../TerrainNoise";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { FloatsPerVertex, type GrassReply, type GrassRequest, type GrassTussock } from "./GrassTypes";
@@ -62,13 +64,12 @@ interface Tier {
 }
 
 // Round the player (the ship, which the chase camera looks at, or the
-// walker): close, detailed meadow tussocks; then sparser, bigger, simpler
-// ones, twice. Each tier's inner band is the previous one's outer band.
+// walker): close, detailed meadow tussocks, handing over across their outer
+// band to cards (GrassCards: pictures of clumps of these same tussocks)
+// out to a couple of hundred metres. (More tiers of 3D tussocks work too,
+// each's inner band the previous one's outer band; the cards replaced them.)
 const Tiers: Tier[] = [
   { spacing: 0.9, inner: 0, innerBand: 0, outer: 12, outerBand: 4, budget: 60, scale: [1.6, 2.4], density: 0.5, lod: 2, aspect: 0.035, arch: 0.45 },
-  // Broad blades: they're 10 m or more away, where thin ones would vanish between pixels.
-  { spacing: 2.4, inner: 8, innerBand: 4, outer: 48, outerBand: 12, budget: 90, scale: [2.2, 3.2], density: 0.35, lod: 3, aspect: 0.08, arch: 0.45 },
-  { spacing: 5.0, inner: 36, innerBand: 12, outer: 120, outerBand: 45, budget: 120, scale: [3.2, 4.4], density: 0.22, lod: 3, aspect: 0.11, arch: 0.45 },
 ];
 /** Blade length, metres: meadow grass, so it reads from the chase camera. */
 const BladeLength = 0.55;
@@ -76,7 +77,7 @@ const BladeLength = 0.55;
 const FadeWidth = 1.5;
 const VariantsPerTier = 4;
 /** No grass is drawn (or worked out) with the player higher than this above the ground: it would all be past the last tier. */
-const MaxHeight = 120;
+const MaxHeight = GrassCards.Reach;
 /** Floats per instance: offset from the anchor (3), up (3), yaw, scale, tint. */
 const FloatsPerInstance = 9;
 
@@ -195,13 +196,6 @@ void main() {
 
 interface Instance { offset: [number, number, number]; up: [number, number, number]; yaw: number; scale: number; tint: number }
 
-/** Wedges round the player: each tier's tussocks are kept wedge by wedge, and only those on screen are drawn. */
-const Sectors = 16;
-/** The wedge an offset (i, j) from the player's cell points into. */
-function SectorOf(i: number, j: number) {
-  return Math.floor((Math.atan2(j, i) / (Math.PI * 2) + 0.5) * Sectors) % Sectors;
-}
-
 /** A number for cell (i, j): cells on a chart are well within ±KeyRange / 2 of its anchor. */
 const KeyRange = 2 ** 24;
 const CellKey = (i: number, j: number) => i * KeyRange + j;
@@ -228,16 +222,7 @@ export default class GrassRenderer {
    * wedge by wedge round the player (see Sectors), nearest first in each;
    * and each one's wedge.
    */
-  private readonly offsets = Tiers.map((tier) => {
-    const reach = Math.ceil(tier.outer / tier.spacing);
-    const cells: [number, number, number][] = [];
-    for (let j = -reach; j <= reach; j++)
-      for (let i = -reach; i <= reach; i++)
-        if (Math.hypot(i, j) <= reach + 1 && Math.hypot(i, j) >= tier.inner / tier.spacing - 2)
-          cells.push([i, j, SectorOf(i, j)]);
-    cells.sort((a, b) => a[2] - b[2] || Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
-    return { cells: Int16Array.from(cells.flatMap(([i, j]) => [i, j])), sectors: Uint8Array.from(cells.map((c) => c[2])) };
-  });
+  private readonly offsets = Tiers.map((tier) => SectorOffsets(tier.spacing, tier.inner, tier.outer));
   /** Per tier, per variant: how many of its instances are in each wedge (they're gathered wedge by wedge). */
   private readonly sectorCounts = Tiers.map(() => Array.from({ length: VariantsPerTier }, () => new Int32Array(Sectors)));
   /** Scratch: which wedges are on screen, for the tier being drawn. */
@@ -264,11 +249,18 @@ export default class GrassRenderer {
   /** Triangles drawn last frame (for checking the cost). */
   TrianglesDrawn = 0;
   private worker: Worker | null = null;
+  /** The meadow further off, as pictures. */
+  private readonly cards: GrassCards;
+  /** Cards drawn last frame (2 triangles each). */
+  get CardsDrawn() {
+    return this.cards.CardsDrawn;
+  }
   private time = 0;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
+    this.cards = new GrassCards(gl);
     this.uniforms = Object.fromEntries(['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
       'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
@@ -290,6 +282,8 @@ export default class GrassRenderer {
         this.meshes[t] = tussocks.slice(t * VariantsPerTier, (t + 1) * VariantsPerTier).map((mesh) => this.upload(mesh));
       });
       this.worker?.terminate();
+      // The cards' pictures, of clumps of the near tier's tussocks.
+      this.cards.Bake(this.meshes[0], BladeLength * 0.8, Tiers[0].scale);
       this.gatheredAt.fill(NaN);
     };
     this.worker.postMessage(request);
@@ -467,7 +461,7 @@ export default class GrassRenderer {
       if (height > tier.outer)
         return;
       gl.uniform4f(u.u_fade, tier.inner, tier.innerBand, tier.outer, tier.outerBand);
-      const visible = this.findVisibleSectors(viewProjection, tier, around, eye, chart);
+      const visible = FindVisibleSectors(this.visibleSectors, viewProjection, tier.inner, tier.outer, around, eye, chart);
       this.meshes[t].forEach((mesh, v) => {
         if (!mesh.count)
           return;
@@ -497,45 +491,7 @@ export default class GrassRenderer {
     });
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
-  }
-
-  /**
-   * Which of a tier's wedges round the player can be on screen: points
-   * across each (at a few distances and angles, on the ground below the
-   * player and a few metres up) tested against the view, with a margin
-   * for tussocks' size and the ground's ups and downs.
-   */
-  private findVisibleSectors(viewProjection: ReadonlyMat4, tier: Tier, around: ReadonlyVec3, eye: ReadonlyVec3,
-    chart: { AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }) {
-    const visible = this.visibleSectors;
-    const up = UpAt(around);
-    const drop = HeightAboveGround(around);
-    const ground = [0, 1, 2].map((k) => around[k] - eye[k] - up[k] * drop);
-    const radii = [Math.max(tier.inner, 1), (tier.inner + tier.outer) / 2, tier.outer];
-    const m = viewProjection;
-    for (let sector = 0; sector < Sectors; sector++) {
-      let seen = false;
-      for (let a = 0; a <= 2 && !seen; a++) {
-        const angle = ((sector + a / 2) / Sectors - 0.5) * Math.PI * 2;
-        const c = Math.cos(angle), s = Math.sin(angle);
-        for (const r of radii) {
-          for (const lift of [-10, 4]) {
-            const x = ground[0] + (chart.AxisX[0] * c + chart.AxisZ[0] * s) * r + up[0] * lift;
-            const y = ground[1] + (chart.AxisX[1] * c + chart.AxisZ[1] * s) * r + up[1] * lift;
-            const z = ground[2] + (chart.AxisX[2] * c + chart.AxisZ[2] * s) * r + up[2] * lift;
-            const cx = m[0] * x + m[4] * y + m[8] * z + m[12];
-            const cy = m[1] * x + m[5] * y + m[9] * z + m[13];
-            const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
-            if (cw > -2 && Math.abs(cx) <= 1.5 * Math.abs(cw) + 2 && Math.abs(cy) <= 1.5 * Math.abs(cw) + 2) {
-              seen = true;
-              break;
-            }
-          }
-          if (seen) break;
-        }
-      }
-      visible[sector] = seen ? 1 : 0;
-    }
-    return visible;
+    // Then the cards: behind the near tussocks, so drawn after them.
+    this.cards.Draw(viewProjection, eye, chart, around, dayNight, logDepthFar, deltaTime, 0.6);
   }
 }
