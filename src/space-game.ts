@@ -260,7 +260,7 @@ export default class SpaceGame extends Game {
       lobby.ErrorMessage = "";
     }
 
-    this.dayNight.Update(UpAt(this.ship.CameraPosition));
+    this.dayNight.Update(UpAt(this.ship.CameraPosition), HeightAboveSea(this.ship.CameraPosition));
     this.lastDrawDelta = gameTime.deltaTime;
     this.shipInput = this.ReadShipInput();
     this.shipInput = this.Mode.FilterInput?.(this.modeContext, this.shipInput) ?? this.shipInput;
@@ -483,7 +483,7 @@ export default class SpaceGame extends Game {
 
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
-    this.terrain.Draw(this.viewProjection, eye, dayNight, space, logDepthFar);
+    this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar);
 
     if (!this.Mode.IsShipHidden?.(this.modeContext.MyId))
       this.DrawShip(ship.GetWorldMatrix(this.world, eye), null);
@@ -492,7 +492,7 @@ export default class SpaceGame extends Game {
         this.DrawShip(remote.ship.GetWorldMatrix(this.world, eye), remote.ship.Color);
     this.Mode.Draw3D(this.modeContext);
     // The sky last, only where nothing else has been drawn.
-    this.sky.DrawSky(this.viewProjection, up, dayNight, space, FieldOfView);
+    this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);
     gl.disable(gl.DEPTH_TEST);
     this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.IsSunVisibleFrom(eye), this.lastDrawDelta);
 

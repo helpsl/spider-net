@@ -1,4 +1,5 @@
 import { vec3, type ReadonlyVec3 } from "gl-matrix";
+import { SunTransmittance } from "./Atmosphere";
 
 /** Real seconds per day: a whole turn of the planet. */
 export const DaySeconds = 12 * 60;
@@ -13,46 +14,6 @@ const StartLatitude = 30 * Math.PI / 180;
 export const PlanetAxis: ReadonlyVec3 = [0, Math.sin(StartLatitude), -Math.cos(StartLatitude)];
 
 /**
- * The sky's colour by direction as seen from a place whose up is `up`,
- * shared by the sky itself and the terrain's haze (so distant hills fade
- * into the sky behind them, orange at sunset). A cheap stand-in for
- * atmospheric scattering: a zenith-to-horizon gradient for day and for
- * night, blended by the sun's height there, plus a warm band around the sun
- * when it's low; thinning to black with height (u_space).
- */
-export const SkyGLSL = `
-uniform vec3 u_toSun;      // unit vector towards the sun (the same everywhere: it's far away)
-uniform float u_space;     // 0 in the atmosphere .. 1 above it: the sky goes black
-
-float daylightAt(vec3 up) {
-  return smoothstep(-0.12, 0.12, dot(up, u_toSun));
-}
-
-vec3 skyColor(vec3 dir, vec3 up) {
-  float height = dot(dir, up);
-  float above = clamp(height, 0.0, 1.0);
-  vec3 dayHorizon = vec3(0.62, 0.74, 0.88), dayZenith = vec3(0.24, 0.45, 0.84);
-  vec3 nightHorizon = vec3(0.07, 0.09, 0.16), nightZenith = vec3(0.01, 0.015, 0.045);
-  float gradient = pow(above, 0.45);
-  vec3 day = mix(dayHorizon, dayZenith, gradient);
-  vec3 night = mix(nightHorizon, nightZenith, gradient);
-  float sunHeight = dot(u_toSun, up);
-  vec3 sky = mix(night, day, daylightAt(up));
-
-  // Sunrise and sunset: warm light low in the sky, strongest towards the sun.
-  float low = 1.0 - smoothstep(0.0, 0.35, abs(sunHeight + 0.04));
-  vec3 flatDir = normalize(dir - up * height + 1e-5);
-  vec3 flatSun = normalize(u_toSun - up * sunHeight + 1e-5);
-  float towardsSun = max(dot(flatDir, flatSun), 0.0);
-  float band = (1.0 - smoothstep(0.0, 0.4, above)) * low * (0.35 + 0.65 * towardsSun * towardsSun);
-  sky = mix(sky, vec3(1.0, 0.48, 0.2), band * 0.8 * (1.0 - u_space));
-  // Leaving the atmosphere: black overhead first, a thin glow at the horizon last.
-  float thin = u_space * (1.0 - 0.6 * (1.0 - smoothstep(-0.05, 0.25, height)) * (1.0 - u_space));
-  return mix(sky, vec3(0.0, 0.0, 0.004), thin);
-}
-`;
-
-/**
  * The time of day: the planet turning under a sun fixed in space, so the
  * sun's direction is the same everywhere but its height in the sky depends
  * on where you are. Night falls on one side of the planet while it's day on
@@ -60,8 +21,9 @@ vec3 skyColor(vec3 dir, vec3 up) {
  * session is sent the host's time of day once (SyncTo), so a phone whose
  * clock is off still shares the host's sky.
  *
- * Update(up) also works out the light where the camera is, for things lit
- * as a whole (ships): the sun, or a faint moon at night, and sky ambient.
+ * Update(up, height) also works out the light where the camera is, for
+ * things lit as a whole (ships): the sun (its colour after the air, see
+ * Atmosphere), or a faint moon at night, and sky ambient.
  */
 export default class DayNight {
   /** Unit vector towards the sun. */
@@ -71,6 +33,8 @@ export default class DayNight {
   /** Direction the main light travels where the camera is: the sun's, or the moon's at night. */
   readonly LightDirection = vec3.create();
   readonly LightColor = vec3.create();
+  /** The sunlight reaching the camera, per colour, after the air above it (0 when the sun is down). */
+  readonly SunColor = vec3.create();
   /** Light from the whole sky, where the camera is. */
   readonly Ambient = vec3.create();
   /** 0..1: how strongly stars show, where the camera is. */
@@ -82,7 +46,7 @@ export default class DayNight {
   Offset = 0;
 
   constructor() {
-    this.Update([0, 1, 0]);
+    this.Update([0, 1, 0], 0);
   }
 
   /** Time of day at the start, 0..1: 0.25 sunrise, 0.5 noon, 0.75 sunset. */
@@ -100,8 +64,8 @@ export default class DayNight {
     this.Offset += ((timeOfDay - this.TimeOfDay) % 1 + 1.5) % 1 - 0.5;
   }
 
-  /** Moves the sun on, and works out the light for a place whose up is `up` (the camera's). */
-  Update(up: ReadonlyVec3) {
+  /** Moves the sun on, and works out the light for a place whose up is `up`, `height` metres above the sea (the camera's). */
+  Update(up: ReadonlyVec3, height: number) {
     const angle = (this.TimeOfDay - 0.25) * Math.PI * 2;
     this.SkyAngle = angle;
     // The sun goes round the axis: east (+x) at sunrise, high in the south at noon.
@@ -116,8 +80,7 @@ export default class DayNight {
     // At night a moon opposite it does, faint and blue, so things stay
     // readable (there's always some light: this is a game).
     const sunLight = smoothstep(-0.05, 0.1, sunUp);
-    const warm = 1 - smoothstep(0.05, 0.45, sunUp);
-    const sunColor: ReadonlyVec3 = [1.0 * sunLight, (0.95 - 0.35 * warm) * sunLight, (0.85 - 0.6 * warm) * sunLight];
+    const sunColor = vec3.scale(this.SunColor, SunTransmittance(height, sunUp), 1.15);
     const moonLight = 1 - sunLight;
     if (sunLight > 0.25) {
       vec3.negate(this.LightDirection, this.ToSun);
