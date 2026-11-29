@@ -217,7 +217,11 @@ export default class SpaceGame extends Game {
   protected override Update(gameTime: GameTime) {
     const { Input: input, lobby } = this;
 
-    this.controls.Update(this.ButtonsForCurrentState(), 'top-right', input, TouchPanel.IsTouchActive);
+    const shortcutHint = (key: string) => TouchPanel.IsTouchActive ? '' : ` (${key})`;
+    // The mode's buttons (Missile, Restart race) go along the bottom, away
+    // from the menu row and its mode switch.
+    this.controls.Update(this.ButtonsForCurrentState(), 'top-right', input, TouchPanel.IsTouchActive,
+      this.Mode.Buttons(this.modeContext, shortcutHint));
     if (input.IsNewPress('KeyR', Buttons.Start))
       this.Reset();
     if (input.IsNewKeyPress('KeyM') && this.ChoosesMode)
@@ -258,10 +262,9 @@ export default class SpaceGame extends Game {
     const { lobby } = this;
     const shortcutHint = (key: string) => TouchPanel.IsTouchActive ? '' : ` (${key})`;
     const reset: OnScreenButton = { label: `Reset${shortcutHint('R')}`, onPress: () => this.Reset() };
-    const modeButtons: OnScreenButton[] = [
-      ...(this.ChoosesMode ? [{ label: `${ModeNames[this.modeId]}${shortcutHint('M')}`, onPress: () => this.SetMode((this.modeId + 1) % ModeCount) }] : []),
-      ...this.Mode.Buttons(this.modeContext, shortcutHint),
-    ];
+    const modeButtons: OnScreenButton[] = this.ChoosesMode
+      ? [{ label: `${ModeNames[this.modeId]}${shortcutHint('M')}`, onPress: () => this.SetMode((this.modeId + 1) % ModeCount) }]
+      : [];
     if (lobby.Session) {
       // With several players, a button to step through them as targets.
       const nextTarget: OnScreenButton[] = this.targeting.Contacts.length > 1
@@ -443,13 +446,14 @@ export default class SpaceGame extends Game {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.LightShips();
 
-    TerrainProjection(this.projection, this.BackBufferWidth / this.BackBufferHeight);
-    mat4.lookAt(this.view, ship.CameraPosition, ship.CameraTarget, [0, 1, 0]);
+    const cameraHeight = ship.CameraPosition[1] - GroundHeight(ship.CameraPosition[0], ship.CameraPosition[2]);
+    TerrainProjection(this.projection, this.BackBufferWidth / this.BackBufferHeight, cameraHeight);
+    mat4.lookAt(this.view, ship.CameraPosition, ship.CameraTarget, ship.CameraUp);
     mat4.multiply(this.viewProjection, this.projection, this.view);
 
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
-    this.terrain.Draw(this.viewProjection, ship.CameraPosition, ship.CameraPosition, dayNight);
+    this.terrain.Draw(this.viewProjection, ship.CameraPosition, ship.CameraPosition, dayNight, cameraHeight);
 
     if (!this.Mode.IsShipHidden?.(this.modeContext.MyId))
       this.DrawShip(ship.GetWorldMatrix(this.world), null);

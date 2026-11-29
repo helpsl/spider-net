@@ -13,6 +13,7 @@ export const DaySeconds = 12 * 60;
 export const SkyGLSL = `
 uniform vec3 u_toSun;      // unit vector towards the sun
 uniform float u_daylight;  // 0 at night .. 1 by day
+uniform float u_space;     // 0 in the atmosphere .. 1 above it: the sky goes black
 
 vec3 skyColor(vec3 dir) {
   float up = clamp(dir.y, 0.0, 1.0);
@@ -27,7 +28,10 @@ vec3 skyColor(vec3 dir) {
   float low = 1.0 - smoothstep(0.0, 0.35, abs(u_toSun.y + 0.04));
   float towardsSun = max(dot(normalize(vec3(dir.x, 0.0, dir.z) + 1e-5), normalize(vec3(u_toSun.x, 0.0, u_toSun.z) + 1e-5)), 0.0);
   float band = (1.0 - smoothstep(0.0, 0.4, up)) * low * (0.35 + 0.65 * towardsSun * towardsSun);
-  return mix(sky, vec3(1.0, 0.48, 0.2), band * 0.8);
+  sky = mix(sky, vec3(1.0, 0.48, 0.2), band * 0.8 * (1.0 - u_space));
+  // Leaving the atmosphere: black overhead first, a thin glow at the horizon last.
+  float thin = u_space * (1.0 - 0.6 * (1.0 - smoothstep(-0.05, 0.25, dir.y)) * (1.0 - u_space));
+  return mix(sky, vec3(0.0, 0.0, 0.004), thin);
 }
 `;
 

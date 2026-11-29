@@ -1,4 +1,4 @@
-import { vec2, vec3 } from "gl-matrix";
+import { quat, vec2, vec3 } from "gl-matrix";
 import type PacketReader from "../core/PacketReader";
 import type PacketWriter from "../core/PacketWriter";
 import Ship, { type ShipInput } from "./Ship";
@@ -48,12 +48,12 @@ export interface ShipSnapshot {
   Input: ShipInput;
 }
 
-/** Writes a snapshot: 8 + 48 + 1 bytes. */
+/** Writes a snapshot: 8 + 52 + 1 bytes. */
 export function WriteShipSnapshot(writer: PacketWriter, time: number, ship: Ship, input: ShipInput) {
   writer.WriteDouble(time);
   for (const value of [
     ship.Position[0], ship.Position[1], ship.Position[2],
-    ship.Yaw, ship.Pitch, ship.Bank, ship.Speed,
+    ship.Attitude[0], ship.Attitude[1], ship.Attitude[2], ship.Attitude[3], ship.Bank, ship.Speed,
     ship.SmoothedSteer[0], ship.SmoothedSteer[1],
     input.Steer[0], input.Steer[1], input.Throttle,
   ])
@@ -65,12 +65,13 @@ export function WriteShipSnapshot(writer: PacketWriter, time: number, ship: Ship
 export function ReadShipSnapshot(reader: PacketReader, into: Ship): ShipSnapshot {
   const time = reader.ReadDouble();
   const position = vec3.fromValues(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
-  const yaw = reader.ReadSingle(), pitch = reader.ReadSingle(), bank = reader.ReadSingle(), speed = reader.ReadSingle();
+  const attitude = quat.fromValues(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+  const bank = reader.ReadSingle(), speed = reader.ReadSingle();
   const smoothedSteer = vec2.fromValues(reader.ReadSingle(), reader.ReadSingle());
   const steer = vec2.fromValues(reader.ReadSingle(), reader.ReadSingle());
   const throttle = reader.ReadSingle();
   const landed = reader.ReadBoolean();
-  into.SetFlightState(position, yaw, pitch, bank, speed, smoothedSteer, landed);
+  into.SetFlightState(position, attitude, bank, speed, smoothedSteer, landed);
   return { Time: time, Ship: into, Input: { Steer: steer, Throttle: throttle } };
 }
 
@@ -148,8 +149,7 @@ export class ShipSender {
       || now - this.lastSentAt >= HeartbeatSeconds * 1000
       || inputsDiffer(input, this.predicted.Input)
       || vec3.distance(ship.Position, this.predicted.Position) > PositionErrorThreshold
-      || Math.abs(AngleBetween(ship.Yaw, this.predicted.Ship.Yaw)) > AngleErrorThreshold
-      || Math.abs(ship.Pitch - this.predicted.Ship.Pitch) > AngleErrorThreshold
+      || quat.getAngle(ship.Attitude, this.predicted.Ship.Attitude) > AngleErrorThreshold
       || ship.Landed !== this.predicted.Ship.Landed;
   }
 
