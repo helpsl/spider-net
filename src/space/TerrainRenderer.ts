@@ -352,8 +352,9 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   vec3 forest = vec3(0.16, 0.30, 0.14);
   vec3 rock = vec3(0.42, 0.38, 0.35);
   vec3 snow = vec3(0.94, 0.95, 0.98);
-  // Where GrassRenderer grows tussocks: above the beach, below the forest, not steep.
-  float grassy = smoothstep(1.5, 3.0, h) * (1.0 - smoothstep(55.0, 70.0, h)) * (1.0 - smoothstep(0.3, 0.42, slope));
+  // Grass wherever the land is green, as GrassRenderer grows tussocks:
+  // above the beach, below the snow, not so steep it's rock.
+  float grassy = smoothstep(1.5, 3.0, h) * (1.0 - smoothstep(185.0, 215.0, h)) * (1.0 - smoothstep(0.3, 0.42, slope));
   if (grassy > 0.0 && detail)
     meadow *= mix(vec3(1.0), grassDetail(grassPoint, dpdx, dpdy, up), grassy);
   vec3 land = mix(sand, meadow, smoothstep(0.6, 2.5, h));
@@ -535,6 +536,15 @@ export default class TerrainRenderer {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, CreateBuffer(gl));
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, globeTriangles, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
+  }
+
+  /**
+   * Keeps the chart (see Chart) up to date for a camera at `eye`. Draw does
+   * this too; call it first to draw things laid out on the chart (grass)
+   * before the terrain.
+   */
+  UpdateChart(eye: ReadonlyVec3) {
+    this.updateAnchor(eye);
   }
 
   /** Moves the chart's anchor to the point below `eye` if it's strayed too far (or not set yet). */

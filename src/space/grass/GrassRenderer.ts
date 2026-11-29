@@ -4,7 +4,7 @@ import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import CreateVertexArray from "../../utils/CreateVertexArray";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import type DayNight from "../DayNight";
-import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
+import { Centre, HeightAboveGround, Position, Radius, UpAt } from "../Planet";
 import { SeaLevel, TerrainHeight } from "../TerrainNoise";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { FloatsPerVertex, type GrassReply, type GrassRequest, type GrassTussock } from "./GrassTypes";
@@ -13,8 +13,15 @@ import GrassWorkerUrl from "./GrassWorker.ts?worker";
 /**
  * Grass on the planet's grassy ground: tussocks grown by Verdant's
  * generator (on a worker, see GrassWorker), drawn instanced round the
- * ship in two tiers: close, detailed tussocks; then sparser, simpler
- * ones further out; then just the terrain's grass colour.
+ * player (the ship, or the walker) in three tiers out to 120 m: close,
+ * detailed tussocks; then sparser, bigger, simpler ones, twice; then the
+ * terrain's own grass (GrassDetailGLSL, matched to the 3D field).
+ *
+ * - Only what's on screen is drawn: each tier keeps its tussocks in 16
+ *   wedges round the player, and draws the runs of wedges in view (as
+ *   ranges of its instance buffers). Within each wedge they're nearest
+ *   first, and the grass is drawn before the terrain, so the depth test
+ *   discards hidden pixels before they're shaded.
  *
  * - Tussocks sit on a fixed grid on the terrain's chart (see
  *   TerrainRenderer), jittered per cell, so they stay put as the camera
@@ -22,7 +29,12 @@ import GrassWorkerUrl from "./GrassWorker.ts?worker";
  *   own colour rules: above the beach, below the forest, not steep) is
  *   worked out once on the CPU, a few hundred cells a frame as they come
  *   into range.
- * - They shrink into the ground at each tier's edge, so none pop.
+ * - Tiers hand over gradually: across a wide band at each tier's edge its
+ *   tussocks leave one by one, each at its own random distance (shrinking
+ *   into the ground over a metre or so), while the next tier's arrive the
+ *   same way, so the density stays even and there's no line where one
+ *   ends; the last tier thins out over tens of metres into the terrain's
+ *   own grass (matched to the 3D field: see GrassDetailGLSL).
  * - Wind sways them as in Verdant (its per-vertex sway, flutter and phase);
  *   the ship's downdraft flattens them when it flies low.
  * - Nothing is drawn, or worked out, with the player (ship or walker) more than MaxHeight
@@ -32,10 +44,12 @@ import GrassWorkerUrl from "./GrassWorker.ts?worker";
 interface Tier {
   /** Grid spacing on the chart, metres. */
   spacing: number;
-  /** Drawn out to this distance from the ship (shrinking in over the last FadeWidth). */
+  /** Drawn out to this distance from the player; tussocks leave one by one over the last `outerBand` metres. */
   outer: number;
-  /** ...and from this distance (growing in over the first FadeWidth). */
+  outerBand: number;
+  /** ...and from this distance, arriving one by one over the first `innerBand` metres (the previous tier's outer band). */
   inner: number;
+  innerBand: number;
   /** New cells this tier may work out per frame (each needs three terrain heights: a few microseconds each). */
   budget: number;
   /** Tussock scale range. */
@@ -47,19 +61,22 @@ interface Tier {
   arch: number;
 }
 
-// Round the ship, which is what the chase camera looks at: close, detailed
-// meadow tussocks; then sparser, bigger, simpler ones.
+// Round the player (the ship, which the chase camera looks at, or the
+// walker): close, detailed meadow tussocks; then sparser, bigger, simpler
+// ones, twice. Each tier's inner band is the previous one's outer band.
 const Tiers: Tier[] = [
-  { spacing: 0.9, inner: 0, outer: 12, budget: 60, scale: [1.6, 2.4], density: 0.5, lod: 2, aspect: 0.035, arch: 0.45 },
+  { spacing: 0.9, inner: 0, innerBand: 0, outer: 12, outerBand: 4, budget: 60, scale: [1.6, 2.4], density: 0.5, lod: 2, aspect: 0.035, arch: 0.45 },
   // Broad blades: they're 10 m or more away, where thin ones would vanish between pixels.
-  { spacing: 1.8, inner: 10, outer: 40, budget: 90, scale: [2.2, 3.2], density: 0.35, lod: 3, aspect: 0.08, arch: 0.45 },
+  { spacing: 2.4, inner: 8, innerBand: 4, outer: 48, outerBand: 12, budget: 90, scale: [2.2, 3.2], density: 0.35, lod: 3, aspect: 0.08, arch: 0.45 },
+  { spacing: 5.0, inner: 36, innerBand: 12, outer: 120, outerBand: 45, budget: 120, scale: [3.2, 4.4], density: 0.22, lod: 3, aspect: 0.11, arch: 0.45 },
 ];
 /** Blade length, metres: meadow grass, so it reads from the chase camera. */
 const BladeLength = 0.55;
-const FadeWidth = 2;
+/** Each tussock shrinks into the ground over this many metres, at its own place in its tier's band. */
+const FadeWidth = 1.5;
 const VariantsPerTier = 4;
-/** No grass is drawn (or worked out) with the ship higher than this above the ground. */
-const MaxHeight = 40;
+/** No grass is drawn (or worked out) with the player higher than this above the ground: it would all be past the last tier. */
+const MaxHeight = 120;
 /** Floats per instance: offset from the anchor (3), up (3), yaw, scale, tint. */
 const FloatsPerInstance = 9;
 
@@ -82,7 +99,7 @@ uniform vec3 u_shipFromCamera;      // the player's ship: its downdraft flattens
 uniform float u_downdraft;          // ... while it flies (0 or 1)
 uniform float u_time;
 uniform float u_wind;
-uniform vec2 u_fade;                // this tier's inner and outer distances
+uniform vec4 u_fade;                // this tier's inner distance and band, outer distance and band
 
 out vec3 v_normal;
 out vec3 v_color;
@@ -101,9 +118,16 @@ void main() {
 
   // Shrink into the ground near the tier's edges, so tussocks never pop.
   float distance = length(base - u_aroundFromCamera);
-  float fade = smoothstep(u_fade.y, u_fade.y - ${FadeWidth.toFixed(1)}, distance);
-  if (u_fade.x > 0.0)
-    fade *= smoothstep(u_fade.x, u_fade.x + ${FadeWidth.toFixed(1)}, distance);
+  // Leaving (and arriving) one by one, each at its own place in the band:
+  // a number from the tussock's yaw, so the next tier's arrive where this
+  // one's leave.
+  float order = fract(yaw * 0.1591549 * 13.0);
+  float leaves = u_fade.z - u_fade.w * order;
+  float fade = smoothstep(leaves, leaves - ${FadeWidth.toFixed(1)}, distance);
+  if (u_fade.x > 0.0) {
+    float arrives = u_fade.x + u_fade.y * order;
+    fade *= smoothstep(arrives, arrives + ${FadeWidth.toFixed(1)}, distance);
+  }
   scale *= fade;
 
   // The tussock's frame: up, and the chart's X turned by its yaw about up.
@@ -171,6 +195,13 @@ void main() {
 
 interface Instance { offset: [number, number, number]; up: [number, number, number]; yaw: number; scale: number; tint: number }
 
+/** Wedges round the player: each tier's tussocks are kept wedge by wedge, and only those on screen are drawn. */
+const Sectors = 16;
+/** The wedge an offset (i, j) from the player's cell points into. */
+function SectorOf(i: number, j: number) {
+  return Math.floor((Math.atan2(j, i) / (Math.PI * 2) + 0.5) * Sectors) % Sectors;
+}
+
 /** A number for cell (i, j): cells on a chart are well within ±KeyRange / 2 of its anchor. */
 const KeyRange = 2 ** 24;
 const CellKey = (i: number, j: number) => i * KeyRange + j;
@@ -180,16 +211,6 @@ function hash(i: number, j: number, salt: number) {
   let h = Math.imul(i | 0, 0x27d4eb2d) ^ Math.imul(j | 0, 0x165667b1) ^ Math.imul(salt, 0x9e3779b9);
   h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
-}
-
-/** Value noise (0..1) on cells of 1, smoothly interpolated between hashed corners. */
-function smoothNoise(x: number, y: number, salt: number) {
-  const i = Math.floor(x), j = Math.floor(y);
-  let fx = x - i, fy = y - j;
-  fx = fx * fx * (3 - 2 * fx);
-  fy = fy * fy * (3 - 2 * fy);
-  const a = hash(i, j, salt), b = hash(i + 1, j, salt), c = hash(i, j + 1, salt), d = hash(i + 1, j + 1, salt);
-  return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy;
 }
 
 export default class GrassRenderer {
@@ -202,12 +223,33 @@ export default class GrassRenderer {
   private readonly cells = Tiers.map(() => new Map<number, Instance | null>());
   /** Per tier: the camera's cell when the instances were last gathered. */
   private readonly gatheredAt = Tiers.map(() => NaN);
+  /**
+   * Per tier: cell offsets (i, j pairs) within reach of the player's cell,
+   * wedge by wedge round the player (see Sectors), nearest first in each;
+   * and each one's wedge.
+   */
+  private readonly offsets = Tiers.map((tier) => {
+    const reach = Math.ceil(tier.outer / tier.spacing);
+    const cells: [number, number, number][] = [];
+    for (let j = -reach; j <= reach; j++)
+      for (let i = -reach; i <= reach; i++)
+        if (Math.hypot(i, j) <= reach + 1 && Math.hypot(i, j) >= tier.inner / tier.spacing - 2)
+          cells.push([i, j, SectorOf(i, j)]);
+    cells.sort((a, b) => a[2] - b[2] || Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+    return { cells: Int16Array.from(cells.flatMap(([i, j]) => [i, j])), sectors: Uint8Array.from(cells.map((c) => c[2])) };
+  });
+  /** Per tier, per variant: how many of its instances are in each wedge (they're gathered wedge by wedge). */
+  private readonly sectorCounts = Tiers.map(() => Array.from({ length: VariantsPerTier }, () => new Int32Array(Sectors)));
+  /** Scratch: which wedges are on screen, for the tier being drawn. */
+  private readonly visibleSectors = new Uint8Array(Sectors);
   /** Per tier, per variant: instance data being gathered, preallocated for every cell in reach. */
   private readonly gathering = Tiers.map((tier) => {
     const reach = Math.ceil(tier.outer / tier.spacing);
     return Array.from({ length: VariantsPerTier }, () => new Float32Array((2 * reach + 1) ** 2 * FloatsPerInstance));
   });
   private chartVersion = -1;
+  /** Triangles drawn last frame (for checking the cost). */
+  TrianglesDrawn = 0;
   private worker: Worker | null = null;
   private time = 0;
 
@@ -279,14 +321,14 @@ export default class GrassRenderer {
       return { up: d.map((x) => x / length) as [number, number, number], land: TerrainHeight(d[0] / length * Radius, d[1] / length * Radius, d[2] / length * Radius) };
     };
     const here = height(0, 0);
-    // The terrain's grass: above the beach, below the forest, not steep; in patches.
-    if (here.land < SeaLevel + 2.5 || here.land > 60)
+    // Wherever the terrain is green (see GrassDetailGLSL's grassy): above
+    // the beach, below the snow, not so steep it's rock: the same limits
+    // as the shader's.
+    if (here.land < SeaLevel + 2.5 || here.land > 200)
       return null;
     const slope = Math.hypot(height(1, 0).land - here.land, height(0, 1).land - here.land);
-    if (slope > 0.35)
-      return null;
-    // The odd bare patch: rounded (smooth noise, 8 m cells, the same for both tiers).
-    if (smoothNoise(u / 8, v / 8, 99) < 0.22)
+    // A rise of 1.1 m per metre is where the shader's grass gives way to rock (1 - normal's up part about 0.36).
+    if (slope > 1.1)
       return null;
     const r = Radius + here.land;
     const anchorPoint = [0, 1, 2].map((k) => anchor[k] * Radius);
@@ -326,7 +368,11 @@ export default class GrassRenderer {
     const cameraU = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const cameraV = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
 
+    // A tier the player is higher above than its reach is all faded out: skipped.
+    const height = HeightAboveGround(around);
     Tiers.forEach((tier, t) => {
+      if (height > tier.outer)
+        return;
       let budget = tier.budget;
       const ci = Math.round(cameraU / tier.spacing), cj = Math.round(cameraV / tier.spacing);
       const key = CellKey(ci, cj);
@@ -339,29 +385,37 @@ export default class GrassRenderer {
       const lists = this.gathering[t];
       const lengths = new Array<number>(VariantsPerTier).fill(0);
       let complete = true;
-      for (let j = cj - reach; j <= cj + reach; j++)
-        for (let i = ci - reach; i <= ci + reach; i++) {
-          const distance = Math.hypot(i - cameraU / tier.spacing, j - cameraV / tier.spacing) * tier.spacing;
-          if (distance > tier.outer + tier.spacing || distance < tier.inner - tier.spacing)
-            continue;
-          const cellKey = CellKey(i, j);
-          let instance = cells.get(cellKey);
-          if (instance === undefined) {
-            if (budget <= 0) { complete = false; continue; }
-            budget--;
-            instance = this.cellInstance(tier, t, i, j, a, chart.AxisX, chart.AxisZ);
-            cells.set(cellKey, instance);
-          }
-          if (instance) {
-            const v = Math.floor(hash(i, j, t * 7 + 6) * VariantsPerTier);
-            const list = lists[v];
-            let n = lengths[v];
-            list[n++] = instance.offset[0]; list[n++] = instance.offset[1]; list[n++] = instance.offset[2];
-            list[n++] = instance.up[0]; list[n++] = instance.up[1]; list[n++] = instance.up[2];
-            list[n++] = instance.yaw; list[n++] = instance.scale; list[n++] = instance.tint;
-            lengths[v] = n;
-          }
+      // Wedge by wedge (so only those on screen need drawing: see Draw), and
+      // nearest first in each: new cells near the player are worked out
+      // first, and tussocks are drawn front to back, so nearer ones hide
+      // farther ones before their pixels are shaded (less overdraw).
+      const { cells: offsets, sectors } = this.offsets[t];
+      const sectorCounts = this.sectorCounts[t];
+      sectorCounts.forEach((counts) => counts.fill(0));
+      for (let k = 0; k < offsets.length; k += 2) {
+        const i = ci + offsets[k], j = cj + offsets[k + 1];
+        const distance = Math.hypot(i - cameraU / tier.spacing, j - cameraV / tier.spacing) * tier.spacing;
+        if (distance > tier.outer + tier.spacing || distance < tier.inner - tier.spacing)
+          continue;
+        const cellKey = CellKey(i, j);
+        let instance = cells.get(cellKey);
+        if (instance === undefined) {
+          if (budget <= 0) { complete = false; continue; }
+          budget--;
+          instance = this.cellInstance(tier, t, i, j, a, chart.AxisX, chart.AxisZ);
+          cells.set(cellKey, instance);
         }
+        if (instance) {
+          const v = Math.floor(hash(i, j, t * 7 + 6) * VariantsPerTier);
+          const list = lists[v];
+          let n = lengths[v];
+          list[n++] = instance.offset[0]; list[n++] = instance.offset[1]; list[n++] = instance.offset[2];
+          list[n++] = instance.up[0]; list[n++] = instance.up[1]; list[n++] = instance.up[2];
+          list[n++] = instance.yaw; list[n++] = instance.scale; list[n++] = instance.tint;
+          lengths[v] = n;
+          sectorCounts[v][sectors[k >> 1]]++;
+        }
+      }
       if (cells.size > (2 * reach + 3) ** 2 * 2)
         for (const cellKey of cells.keys()) {
           const i = Math.round(cellKey / KeyRange), j = cellKey - i * KeyRange;
@@ -395,16 +449,80 @@ export default class GrassRenderer {
     const moon = dayNight.Daylight < 0.5;
     gl.uniform3fv(u.u_moonDirection, dayNight.LightDirection);
     gl.uniform3fv(u.u_moonColor, moon ? dayNight.LightColor : [0, 0, 0]);
+    this.TrianglesDrawn = 0;
     Tiers.forEach((tier, t) => {
-      gl.uniform2f(u.u_fade, tier.inner, tier.outer);
-      for (const mesh of this.meshes[t]) {
+      if (height > tier.outer)
+        return;
+      gl.uniform4f(u.u_fade, tier.inner, tier.innerBand, tier.outer, tier.outerBand);
+      const visible = this.findVisibleSectors(viewProjection, tier, around, eye, chart);
+      this.meshes[t].forEach((mesh, v) => {
         if (!mesh.count)
-          continue;
+          return;
         gl.bindVertexArray(mesh.vao);
-        gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, mesh.count);
-      }
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.instances);
+        // Runs of wedges on screen, each drawn from its place in the instance buffer.
+        const counts = this.sectorCounts[t][v];
+        let first = 0;
+        for (let sector = 0; sector < Sectors;) {
+          if (!visible[sector]) {
+            first += counts[sector++];
+            continue;
+          }
+          let count = 0;
+          while (sector < Sectors && visible[sector])
+            count += counts[sector++];
+          if (count) {
+            const stride = FloatsPerInstance * 4;
+            [[5, 0], [6, 3], [7, 6]].forEach(([location, offset]) =>
+              gl.vertexAttribPointer(location, 3, gl.FLOAT, false, stride, (first * FloatsPerInstance + offset) * 4));
+            gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, count);
+            this.TrianglesDrawn += count * mesh.indexCount / 3;
+          }
+          first += count;
+        }
+      });
     });
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
+  }
+
+  /**
+   * Which of a tier's wedges round the player can be on screen: points
+   * across each (at a few distances and angles, on the ground below the
+   * player and a few metres up) tested against the view, with a margin
+   * for tussocks' size and the ground's ups and downs.
+   */
+  private findVisibleSectors(viewProjection: ReadonlyMat4, tier: Tier, around: ReadonlyVec3, eye: ReadonlyVec3,
+    chart: { AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }) {
+    const visible = this.visibleSectors;
+    const up = UpAt(around);
+    const drop = HeightAboveGround(around);
+    const ground = [0, 1, 2].map((k) => around[k] - eye[k] - up[k] * drop);
+    const radii = [Math.max(tier.inner, 1), (tier.inner + tier.outer) / 2, tier.outer];
+    const m = viewProjection;
+    for (let sector = 0; sector < Sectors; sector++) {
+      let seen = false;
+      for (let a = 0; a <= 2 && !seen; a++) {
+        const angle = ((sector + a / 2) / Sectors - 0.5) * Math.PI * 2;
+        const c = Math.cos(angle), s = Math.sin(angle);
+        for (const r of radii) {
+          for (const lift of [-10, 4]) {
+            const x = ground[0] + (chart.AxisX[0] * c + chart.AxisZ[0] * s) * r + up[0] * lift;
+            const y = ground[1] + (chart.AxisX[1] * c + chart.AxisZ[1] * s) * r + up[1] * lift;
+            const z = ground[2] + (chart.AxisX[2] * c + chart.AxisZ[2] * s) * r + up[2] * lift;
+            const cx = m[0] * x + m[4] * y + m[8] * z + m[12];
+            const cy = m[1] * x + m[5] * y + m[9] * z + m[13];
+            const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+            if (cw > -2 && Math.abs(cx) <= 1.5 * Math.abs(cw) + 2 && Math.abs(cy) <= 1.5 * Math.abs(cw) + 2) {
+              seen = true;
+              break;
+            }
+          }
+          if (seen) break;
+        }
+      }
+      visible[sector] = seen ? 1 : 0;
+    }
+    return visible;
   }
 }
