@@ -15,10 +15,24 @@ export interface VerdantMesh {
   count: number;
 }
 
+/**
+ * Leaves drawn as instances of one template: `inst` holds LeafInstanceStride
+ * (22) floats each (see TreeWorker), `n` of them; `lods` are coarser
+ * versions of the template (the last coarsest).
+ */
+export interface VerdantLeafSet {
+  tmpl: VerdantMesh;
+  lods?: VerdantMesh[];
+  inst: number[];
+  n: number;
+}
+
 export interface VerdantPlant {
   wood: VerdantMesh;
   leaves: VerdantMesh;
   repro: VerdantMesh;
+  /** Trees' leaves, as instances of templates (not in `leaves`). */
+  leafSets?: VerdantLeafSet[];
   stats: { tris: number; branches: number; leaves: number; ms: number };
 }
 
@@ -26,5 +40,7 @@ export interface VerdantPlant {
 export type VerdantConfig = Record<string, unknown>;
 
 export function generatePlant(cfg: VerdantConfig): VerdantPlant;
+/** The full foliage: `leaves` plus every leaf set instance, at full detail (can be millions of triangles). */
+export function expandLeafInstances(plant: VerdantPlant): VerdantMesh;
 export const DEFAULTS: VerdantConfig;
 export const PRESETS: Record<string, VerdantConfig>;

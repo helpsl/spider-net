@@ -17,6 +17,7 @@ import CylinderPrimitive from "./core/primitives/CylinderPrimitive";
 import SpherePrimitive from "./core/primitives/SpherePrimitive";
 import TorusPrimitive from "./core/primitives/TorusPrimitive";
 import GrassRenderer from "./space/grass/GrassRenderer";
+import TreeCards from "./space/trees/TreeCards";
 import HudMarkers from "./space/HudMarkers";
 import FreeFlightMode from "./space/modes/FreeFlightMode";
 import { ModeCount, ModeId, ModeNames, type GameMode, type ModeContext } from "./space/modes/GameMode";
@@ -81,6 +82,7 @@ export default class SpaceGame extends Game {
   private terrain!: TerrainRenderer;
   private sky!: SkyRenderer;
   private grass!: GrassRenderer;
+  private trees!: TreeCards;
   /** Time of day: from the real clock, so everyone in a session shares it. */
   private readonly dayNight = new DayNight();
   private lastDrawDelta = 1 / 60;
@@ -142,6 +144,7 @@ export default class SpaceGame extends Game {
     this.terrain = new TerrainRenderer(gl);
     this.sky = new SkyRenderer(gl);
     this.grass = new GrassRenderer(gl);
+    this.trees = new TreeCards(gl);
     this.markers = new HudMarkers(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
     this.modeContext = this.CreateModeContext();
     this.shipParts = ShipModel(gl);
@@ -593,7 +596,7 @@ export default class SpaceGame extends Game {
     gl.enable(gl.CULL_FACE);
     // Roughly front to back, so the depth test discards hidden pixels before
     // they're shaded: the ships (nearest, in front of the chase camera), then
-    // the grass (itself nearest first), then the terrain behind it all.
+    // the grass (itself nearest first) and trees, then the terrain behind it all.
     if (!this.Mode.IsShipHidden?.(this.modeContext.MyId))
       this.DrawShip(ship.GetWorldMatrix(this.world, eye), null);
     for (const remote of this.VisibleRemoteShips())
@@ -603,6 +606,7 @@ export default class SpaceGame extends Game {
     this.terrain.UpdateChart(eye);
     this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
       ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta);
+    this.trees.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position, dayNight, logDepthFar, this.lastDrawDelta);
     // On foot, among the grass, the ground between the tussocks is soil. (Not
     // from the chase camera: from there they're too small to hide it, and
     // it shows as a bare patch round the ship.)

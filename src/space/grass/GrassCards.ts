@@ -5,6 +5,7 @@ import type DayNight from "../DayNight";
 import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
 import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
+import UploadCardAtlas from "../CardAtlas";
 
 /**
  * The meadow further off, as cards: each a single quad (2 triangles) facing
@@ -14,7 +15,7 @@ import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
  *
  * - The pictures (an atlas: Columns clumps, each seen from Rows heights,
  *   from the side to nearly overhead) are rendered once at load from the
- *   near tier's tussock meshes (Bake). Their mipmaps are made here, with
+ *   near tier's tussock meshes (Bake). Their mipmaps are made here (UploadCardAtlas), with
  *   each level's alpha scaled so the clump covers as much as it did at full
  *   size (cut-out grass otherwise thins away with distance).
  * - Everything about where a card goes is worked out on the GPU, in its
@@ -44,6 +45,8 @@ const TopElevation = 80 * Math.PI / 180;
 const ClumpSize = 6;
 /** Most mip levels made (cells 256 pixels down to 4). */
 const MaxLevel = 6;
+/** The colour round the clumps (transparent), so their edges blend to green, not black. */
+const Background: [number, number, number] = [0.2, 0.32, 0.12];
 
 const bakeVertexShader = `#version 300 es
 precision highp float;
@@ -111,7 +114,8 @@ float cellHash(ivec2 c, int salt) {
 void main() {
   vec2 cell = u_playerCell + a_cell;
   ivec2 c = ivec2(cell);
-  vec2 w = (cell + 0.15 + 0.7 * vec2(cellHash(c, 1), cellHash(c, 2))) * ${Spacing.toFixed(1)};
+  // Anywhere in its cell, so from afar they don't line up into a grid.
+  vec2 w = (cell + vec2(cellHash(c, 1), cellHash(c, 2))) * ${Spacing.toFixed(1)};
 
   // The ground there, at about the detail the terrain's mesh shows at that
   // distance (so cards sit on it, and far ones cost less); grassy as the
@@ -190,7 +194,9 @@ void main() {
   float direct = 0.25 + 0.5 * max(dot(up, u_toSun), 0.0);
   float through = pow(max(dot(-toEye, u_toSun), 0.0), 4.0) * 0.5;
   vec3 light = u_ambient * 0.85 + u_sunColor * (0.78 * direct + through) + u_moonColor * 0.35;
-  outColor = vec4(picture.rgb * light, 1.0);
+  // A little darker and less yellow than the pictures: from afar a clump is
+  // mostly its shaded inside, not the lit tips the pictures show.
+  outColor = vec4(picture.rgb * vec3(0.8, 0.85, 0.8) * light, 1.0);
 }`;
 
 /** A tussock mesh as GrassRenderer keeps them: its vertex array (instance attributes at 5-7, from `instances`). */
@@ -264,7 +270,7 @@ export default class GrassCards {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
 
     // Transparent, but the grass's own colour, so edges blend to green, not black.
-    gl.clearColor(0.2, 0.32, 0.12, 0);
+    gl.clearColor(Background[0], Background[1], Background[2], 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
@@ -317,89 +323,9 @@ export default class GrassCards {
     gl.deleteTexture(target);
     gl.deleteProgram(program);
 
-    this.atlas = this.upload(pixels, size, height);
+    this.atlas = UploadCardAtlas(gl, pixels, size, height, Columns, Rows, CellPixels, MaxLevel, Background);
   }
 
-  /**
-   * Uploads the atlas with mipmaps made here: each level averaged from the
-   * one above (colour weighted by coverage), then each cell's alpha scaled
-   * so that as much of it passes the cut-out test (0.5) as at full size.
-   */
-  private upload(pixels: Uint8Array, width: number, height: number) {
-    const { gl } = this;
-    const texture = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, MaxLevel);
-
-    // Premultiplied colour and alpha, 0..1, for averaging.
-    let w = width, h = height;
-    let level = new Float32Array(w * h * 4);
-    for (let i = 0; i < w * h; i++) {
-      const a = pixels[i * 4 + 3] / 255;
-      for (let c = 0; c < 3; c++)
-        level[i * 4 + c] = pixels[i * 4 + c] / 255 * a;
-      level[i * 4 + 3] = a;
-    }
-    // Each cell's coverage at full size: the share of it the cut-out keeps.
-    const coverage = (data: Float32Array, lw: number, cell: number, cx: number, cy: number, scale: number) => {
-      let kept = 0;
-      for (let y = 0; y < cell; y++)
-        for (let x = 0; x < cell; x++)
-          if (data[((cy * cell + y) * lw + cx * cell + x) * 4 + 3] * scale >= 0.5)
-            kept++;
-      return kept / (cell * cell);
-    };
-    const target: number[] = [];
-    for (let cy = 0; cy < Rows; cy++)
-      for (let cx = 0; cx < Columns; cx++)
-        target.push(coverage(level, w, CellPixels, cx, cy, 1));
-
-    for (let l = 0; l <= MaxLevel; l++) {
-      const cell = CellPixels >> l;
-      // Each cell's alpha scale: found by bisection to keep its coverage.
-      const scales = target.map((wanted, k) => {
-        if (l === 0)
-          return 1;
-        const cx = k % Columns, cy = Math.floor(k / Columns);
-        let lo = 0.5, hi = 8;
-        for (let step = 0; step < 14; step++) {
-          const mid = (lo + hi) / 2;
-          if (coverage(level, w, cell, cx, cy, mid) < wanted) lo = mid; else hi = mid;
-        }
-        return (lo + hi) / 2;
-      });
-      const out = new Uint8Array(w * h * 4);
-      for (let y = 0; y < h; y++)
-        for (let x = 0; x < w; x++) {
-          const i = (y * w + x) * 4;
-          const a = level[i + 3];
-          const scale = scales[Math.floor(y / cell) * Columns + Math.floor(x / cell)];
-          for (let c = 0; c < 3; c++)
-            out[i + c] = a > 1e-4 ? Math.min(255, Math.round(level[i + c] / a * 255)) : Math.round([0.2, 0.32, 0.12][c] * 255);
-          out[i + 3] = Math.min(255, Math.round(a * scale * 255));
-        }
-      gl.texImage2D(gl.TEXTURE_2D, l, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, out);
-      if (l === MaxLevel)
-        break;
-      // The next level: 2x2 averages (of premultiplied values).
-      const nw = w >> 1, nh = h >> 1;
-      const next = new Float32Array(nw * nh * 4);
-      for (let y = 0; y < nh; y++)
-        for (let x = 0; x < nw; x++)
-          for (let c = 0; c < 4; c++)
-            next[(y * nw + x) * 4 + c] = (level[((2 * y) * w + 2 * x) * 4 + c] + level[((2 * y) * w + 2 * x + 1) * 4 + c]
-              + level[((2 * y + 1) * w + 2 * x) * 4 + c] + level[((2 * y + 1) * w + 2 * x + 1) * 4 + c]) / 4;
-      level = next;
-      w = nw;
-      h = nh;
-    }
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    return texture;
-  }
 
   /**
    * Draws the cards round `around` (the player; world position, doubles).

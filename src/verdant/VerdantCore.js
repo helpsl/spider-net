@@ -4391,4 +4391,4 @@
     }
 
 
-export { generatePlant, DEFAULTS, PRESETS, MeshBuf };
+export { generatePlant, expandLeafInstances, DEFAULTS, PRESETS, MeshBuf };

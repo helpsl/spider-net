@@ -53,5 +53,5 @@ const header = `// Verdant's plant generator, copied from ${PageUrl}
 // script. Fetched ${new Date().toISOString().slice(0, 10)}.
 // @ts-nocheck
 `;
-await writeFile(Output, `${header}\n${core}\n\nexport { generatePlant, DEFAULTS, PRESETS, MeshBuf };\n`);
+await writeFile(Output, `${header}\n${core}\n\nexport { generatePlant, expandLeafInstances, DEFAULTS, PRESETS, MeshBuf };\n`);
 console.log(`Wrote ${Output.pathname}: ${core.split('\n').length} lines`);
