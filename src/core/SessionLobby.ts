@@ -33,8 +33,9 @@ export interface SessionLobbyOptions {
 /**
  * Hosting and joining a NetworkSession, shared by every networked game:
  * creating a session, joining one in this browser or from an invite link,
- * the host's invites and the joiner's reply code (copied and pasted by the
- * players), and the error and status messages that go with them.
+ * the host's invites and the joiner's reply (sent back automatically through
+ * public relays, or as a reply code the players copy and paste), and the
+ * error and status messages that go with them.
  *
  * A game owns one lobby, reads lobby.Session for the current session, adds
  * SessionButtons to its on-screen buttons, calls UpdateSessionShortcuts in
@@ -142,6 +143,9 @@ export default class SessionLobby {
 
   private startSession(session: NetworkSession) {
     this.Session = session;
+    session.ReplyArrived = (connected) => this.watchConnection(session, connected);
+    if (session.SendsReplyAutomatically)
+      this.ShowStatusMessage("Connecting to the host... If nothing happens, copy the reply code and send it to them.");
     session.SessionEnded = (e: NetworkSessionEndedEventArgs) => {
       this.ErrorMessage = EndReasonMessages[e.EndReason];
       this.LeaveSession();
@@ -174,7 +178,7 @@ export default class SessionLobby {
     }
     const link = `${location.origin}${location.pathname}#join=${this.nextInvite}`;
     this.CopyToClipboard(link, "Invite link", this.nextInviteIsPublic
-      ? "Send it to the other player, then paste their reply as soon as it arrives."
+      ? "Send it to the other player: they'll connect when they open it."
       : NoPublicAddress);
     // Each invite admits one player; get the next one ready.
     this.nextInvite = null;
@@ -216,15 +220,18 @@ export default class SessionLobby {
       return;
     }
     session.AcceptReply(text)
-      .then(({ connected }) => {
-        this.ShowStatusMessage("Reply accepted, connecting...");
-        return connected.then((open) => {
-          if (!open && this.Session === session)
-            this.ShowStatusMessage("Couldn't connect to that player. Send a new invite and paste the reply as soon as it arrives; "
-              + "if it still fails, your two networks don't allow direct connections.");
-        });
-      })
+      .then(({ connected }) => this.watchConnection(session, connected))
       .catch((e) => this.ShowStatusMessage(ExceptionToString(e)));
+  }
+
+  /** Host: reports on a player connecting, from a pasted or relayed reply. */
+  private watchConnection(session: NetworkSession, connected: Promise<boolean>) {
+    this.ShowStatusMessage("A player is connecting...");
+    void connected.then((open) => {
+      if (!open && this.Session === session)
+        this.ShowStatusMessage("Couldn't connect to that player. Send them a new invite; "
+          + "if it fails again, your two networks don't allow direct connections.");
+    });
   }
 
   /** Copies text for the player to send to someone else. */

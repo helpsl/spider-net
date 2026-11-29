@@ -5,6 +5,7 @@ import type NetworkSession from "./core/NetworkSession";
 import type { LocalNetworkGamer } from "./core/NetworkSession";
 import OnScreenControls, { type OnScreenButton } from "./core/OnScreenControls";
 import PacketReader from "./core/PacketReader";
+import SendDataOptions from "./core/net/SendDataOptions";
 import PacketWriter from "./core/PacketWriter";
 import SessionLobby from "./core/SessionLobby";
 import SpriteBatch from "./core/SpriteBatch";
@@ -16,10 +17,21 @@ import TargetingHud from "./space/TargetingHud";
 import TargetingSystem, { type Contact } from "./space/TargetingSystem";
 import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipPart } from "./space/ShipModel";
-import TerrainRenderer, { TerrainProjection } from "./space/TerrainRenderer";
+import DayNight from "./space/DayNight";
+import SkyRenderer from "./space/SkyRenderer";
+import { GroundHeight } from "./space/TerrainNoise";
+import TerrainRenderer, { FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
 import Buttons from "./types/Buttons";
 import Color from "./types/Color";
 import type GameTime from "./types/GameTime";
+
+/** The first byte of every packet: what it carries. */
+const enum PacketKind {
+  /** A ship snapshot (ShipSync). */
+  Ship = 0,
+  /** The host's time of day, sent once to each player who joins, so everyone shares the host's sky. */
+  TimeOfDay = 1,
+}
 
 /**
  * Fly a small spaceship over endless procedural terrain.
@@ -47,6 +59,10 @@ export default class SpaceGame extends Game {
   private readonly font: SpriteFont;
   private effect!: BasicEffect;
   private terrain!: TerrainRenderer;
+  private sky!: SkyRenderer;
+  /** Time of day: from the real clock, so everyone in a session shares it. */
+  private readonly dayNight = new DayNight();
+  private lastDrawDelta = 1 / 60;
   private shipParts: ShipPart[] = [];
   private controls!: OnScreenControls;
   private readonly ship = new Ship();
@@ -86,11 +102,10 @@ export default class SpaceGame extends Game {
     this.spriteBatch = new SpriteBatch(gl);
     this.effect = new BasicEffect(gl);
     this.terrain = new TerrainRenderer(gl);
+    this.sky = new SkyRenderer(gl);
     this.shipParts = ShipModel(gl);
     this.controls = new OnScreenControls(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
     this.targetingHud = new TargetingHud(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
-    // Sunlight for the ship matches the terrain's.
-    this.effect.DirectionalLights[0].Direction = vec3.clone(this.terrain.SunDirection);
 
     // Opened from an invite link: join straight away.
     if (this.lobby.JoinFromInviteInAddress())
@@ -121,6 +136,8 @@ export default class SpaceGame extends Game {
       lobby.ErrorMessage = "";
     }
 
+    this.dayNight.Update();
+    this.lastDrawDelta = gameTime.deltaTime;
     this.shipInput = this.ReadShipInput();
     this.ship.Update(this.shipInput, gameTime.deltaTime);
     this.UpdateNetworkSession(gameTime.deltaTime);
@@ -176,8 +193,16 @@ export default class SpaceGame extends Game {
     session.PacketReceived = (e) => this.ReadIncomingPackets(e.Gamer);
     // Someone new needs to know where we are now, not at the next heartbeat.
     session.GamerJoined = (e) => {
-      if (!e.Gamer.IsLocal)
-        this.shipSender.RequestSend();
+      if (e.Gamer.IsLocal)
+        return;
+      this.shipSender.RequestSend();
+      // The host tells each newcomer its time of day, once.
+      const me = session.LocalGamers[0];
+      if (session.IsHost && me) {
+        this.packetWriter.WriteByte(PacketKind.TimeOfDay);
+        this.packetWriter.WriteDouble(this.dayNight.TimeOfDay);
+        me.SendData(this.packetWriter, SendDataOptions.ReliableInOrder, e.Gamer);
+      }
     };
     this.meetHostOnFirstPacket = !session.IsHost;
     this.shipSender = new ShipSender();
@@ -195,6 +220,7 @@ export default class SpaceGame extends Game {
     const gamer = session.LocalGamers[0];
     const now = performance.now();
     if (this.shipSender.Update(this.ship, this.shipInput, deltaTime, now) && session.IsConnected && gamer) {
+      this.packetWriter.WriteByte(PacketKind.Ship);
       WriteShipSnapshot(this.packetWriter, now, this.ship, this.shipInput);
       gamer.SendLatest(this.packetWriter, 'ship');
       this.shipSender.Sent(this.ship, this.shipInput, now);
@@ -220,6 +246,15 @@ export default class SpaceGame extends Game {
       const sender = gamer.ReceiveData(reader);
       // We already know where our own ship is.
       if (sender.IsLocal || sender.HasLeftSession)
+        continue;
+      const kind = reader.ReadByte();
+      if (kind === PacketKind.TimeOfDay) {
+        const timeOfDay = reader.ReadDouble();
+        if (sender.IsHost)
+          this.dayNight.SyncTo(timeOfDay);
+        continue;
+      }
+      if (kind !== PacketKind.Ship)
         continue;
       let remote = sender.Tag as RemoteShip | null;
       if (!remote)
@@ -268,10 +303,10 @@ export default class SpaceGame extends Game {
   }
 
   protected override Draw() {
-    const { gl, ship } = this;
-    const [r, g, b] = this.terrain.FogColor;
-    gl.clearColor(r, g, b, 1);
+    const { gl, ship, dayNight } = this;
+    gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    this.LightShips();
 
     TerrainProjection(this.projection, this.BackBufferWidth / this.BackBufferHeight);
     mat4.lookAt(this.view, ship.CameraPosition, ship.CameraTarget, [0, 1, 0]);
@@ -279,14 +314,43 @@ export default class SpaceGame extends Game {
 
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
-    this.terrain.Draw(this.viewProjection, ship.CameraPosition, ship.CameraPosition);
+    this.terrain.Draw(this.viewProjection, ship.CameraPosition, ship.CameraPosition, dayNight);
 
     this.DrawShip(ship.GetWorldMatrix(this.world), null);
     for (const remote of this.VisibleRemoteShips())
       this.DrawShip(remote.ship.GetWorldMatrix(this.world), remote.ship.Color);
+    // The sky last, only where nothing else has been drawn.
+    this.sky.DrawSky(this.viewProjection, ship.CameraPosition, dayNight, FieldOfView);
     gl.disable(gl.DEPTH_TEST);
+    this.sky.DrawGlare(this.viewProjection, ship.CameraPosition, dayNight, this.IsSunVisibleFrom(ship.CameraPosition), this.lastDrawDelta);
 
     this.DrawHud();
+  }
+
+  /** Lights the ships like the terrain: the sun (or moon), a fill light from the sky, and ambient. */
+  LightShips() {
+    const { effect, dayNight } = this;
+    const [key, fill, back] = effect.DirectionalLights;
+    vec3.copy(key.Direction, dayNight.LightDirection);
+    vec3.scale(key.DiffuseColor, dayNight.LightColor, 0.85);
+    vec3.copy(key.SpecularColor, dayNight.LightColor);
+    vec3.scale(fill.DiffuseColor, [0.35, 0.4, 0.5], 0.3 + 0.7 * dayNight.Daylight);
+    vec3.scale(back.DiffuseColor, [0.25, 0.27, 0.3], 0.3 + 0.7 * dayNight.Daylight);
+    // Less than the terrain gets: the ship's three lights already light it from all round.
+    vec3.scale(effect.AmbientLightColor, dayNight.Ambient, 0.35);
+  }
+
+  /** Whether the sun is up and no hill is in the way, stepping along the line to it. */
+  IsSunVisibleFrom(eye: vec3) {
+    const toSun = this.dayNight.ToSun;
+    if (toSun[1] < -0.03)
+      return false;
+    for (let distance = 20; distance < 6000; distance *= 1.35) {
+      const x = eye[0] + toSun[0] * distance, z = eye[2] + toSun[2] * distance;
+      if (eye[1] + toSun[1] * distance < GroundHeight(x, z))
+        return false;
+    }
+    return true;
   }
 
   /** Other players' ships that have reported where they are, with their gamertags. */
@@ -359,7 +423,7 @@ export default class SpaceGame extends Game {
     if (!session)
       return lobby.BusyMessage;
     if (!session.IsConnected)
-      return "Waiting for the host to accept you.\nCopy your reply code and send it to the host.";
+      return "Connecting to the host...\nIf nothing happens, copy your reply code and send it to the host.";
     const count = session.AllGamers.length;
     const others = count - 1;
     const players = others === 0 ? "No one else here yet" : `${others} other ${others === 1 ? "player" : "players"}`;

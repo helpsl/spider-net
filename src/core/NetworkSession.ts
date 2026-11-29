@@ -1,6 +1,7 @@
 import type NetworkSessionType from "../types/NetworkSessionType";
 import { LocalNetworkGamer, NetworkGamer, type PacketSender } from "./net/NetworkGamer";
 import Peer from "./net/Peer";
+import Relay, { CreateRelayChannel } from "./net/Relay";
 import type SendDataOptions from "./net/SendDataOptions";
 import { DecodeSignal, EncodeSignal } from "./net/SignalCode";
 
@@ -90,6 +91,8 @@ type LocalMessage =
   | { t: 'reply', s: string, code: string };
 
 const AnnounceIntervalMs = 1000;
+/** Most packets kept from a peer before its 'hello' introduces it. */
+const MaxEarlyPackets = 64;
 /** How long the host waits, after accepting a reply, for the connection to open. */
 const ReplyConnectTimeoutMs = 30000;
 const local = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('network-sessions');
@@ -160,6 +163,13 @@ export default class NetworkSession implements PacketSender {
    * network can connect.
    */
   HasPublicAddress = false;
+  /** Joining: whether the reply is being sent to the host automatically, through the relays. */
+  SendsReplyAutomatically = false;
+  /**
+   * Host: a reply arrived through the relays and is being connected;
+   * `connected` resolves to whether the connection opened.
+   */
+  ReplyArrived?: (connected: Promise<boolean>) => void;
 
   GamerJoined?: (e: GamerJoinedEventArgs) => void;
   GamerLeft?: (e: GamerLeftEventArgs) => void;
@@ -185,6 +195,10 @@ export default class NetworkSession implements PacketSender {
   private readonly latestReceived = new Map<string, number>();
   private readonly sameBrowserMessageHandler = (message: LocalMessage) => { void this.handleSameBrowserMessage(message); };
   private announceTimer = 0;
+  /** Packets from a peer whose 'hello' hasn't arrived yet. */
+  private readonly earlyData = new Map<Peer, ArrayBuffer[]>();
+  /** Passes reply codes automatically: the host listens for them, a joiner sends one. */
+  private relay: Relay | null = null;
   /** Host: join order for the next player admitted. */
   private nextJoinOrder = 1;
   private ended = false;
@@ -254,6 +268,16 @@ export default class NetworkSession implements PacketSender {
       const peer = session.peers.get(invite.host);
       session.HasPublicAddress = !!peer?.HasPublicAddress;
       session.ReplyCode = await EncodeSignal({ kind: 'reply', session: invite.session, invite: invite.invite, sdp: answer });
+      if (invite.relay && peer) {
+        // Send the reply straight to the host, until connected (a minute at most).
+        session.SendsReplyAutomatically = true;
+        const relay = session.relay = new Relay();
+        void relay.Send(invite.relay, session.ReplyCode, peer.WhenOpen(60000)).finally(() => {
+          relay.Close();
+          if (session.relay === relay)
+            session.relay = null;
+        });
+      }
       return session;
     }
 
@@ -282,10 +306,11 @@ export default class NetworkSession implements PacketSender {
   }
 
   /**
-   * Host: prepares a single-use invite. Share it as a link; the joiner sends
-   * back a reply code for AcceptReply.
+   * Host: prepares a single-use invite. Share it as a link. With `relay`,
+   * the joiner's reply comes back automatically through the relays;
+   * either way, a reply code pasted into AcceptReply works too.
    */
-  async CreateInvite(): Promise<string> {
+  async CreateInvite(relay = true): Promise<string> {
     if (!this.IsHost)
       throw new Error("Only the host can invite players.");
     const inviteId = CreateRandomId();
@@ -301,7 +326,23 @@ export default class NetworkSession implements PacketSender {
 
     const sdp = await peer.CreateOffer();
     this.HasPublicAddress = peer.HasPublicAddress;
-    return EncodeSignal({ kind: 'invite', session: this.Id, host: this.hostId, hostTag: this.LocalGamers[0].Gamertag, invite: inviteId, sdp });
+
+    if (!relay)
+      return EncodeSignal({ kind: 'invite', session: this.Id, host: this.hostId, hostTag: this.LocalGamers[0].Gamertag, invite: inviteId, sdp });
+
+    // Listen for the reply on a fresh relay channel, so the joiner needn't send it back by hand.
+    const relays = this.relay ??= new Relay();
+    const channel = CreateRelayChannel();
+    relays.Listen(channel, (text) => {
+      // The same reply arrives once per broker, and repeatedly until connected.
+      if (!this.pendingInvites.has(inviteId))
+        return;
+      relays.Forget(channel);
+      this.AcceptReply(text)
+        .then(({ connected }) => this.ReplyArrived?.(connected))
+        .catch((e) => console.warn('Relayed reply:', e));
+    });
+    return EncodeSignal({ kind: 'invite', session: this.Id, host: this.hostId, hostTag: this.LocalGamers[0].Gamertag, invite: inviteId, sdp, relay: channel });
   }
 
   /**
@@ -343,6 +384,8 @@ export default class NetworkSession implements PacketSender {
     this.disposed = true;
     this.ended = true;
     clearInterval(this.announceTimer);
+    this.relay?.Close();
+    this.relay = null;
     localListeners.delete(this.sameBrowserMessageHandler);
     if (this.IsHost)
       postToSameBrowserTabs({ t: 'gone', s: this.Id });
@@ -436,7 +479,7 @@ export default class NetworkSession implements PacketSender {
       return;
     try {
       if (message.t === 'join' && message.s === this.Id)
-        postToSameBrowserTabs({ t: 'invite', to: message.from, code: await this.CreateInvite() });
+        postToSameBrowserTabs({ t: 'invite', to: message.from, code: await this.CreateInvite(false) });
       else if (message.t === 'reply' && message.s === this.Id)
         await this.AcceptReply(message.code);
     } catch (error) {
@@ -476,12 +519,16 @@ export default class NetworkSession implements PacketSender {
     peer.OnControl = (message) => { void this.handleControlMessage(peer, message); };
     peer.OnData = (data) => {
       const sender = this.AllGamers.find((g) => g.Id === peer.RemoteId);
-      if (!sender)
+      if (!sender) {
+        // Data can overtake the 'hello' that introduces its sender (they go
+        // on different channels): keep it until the sender is known.
+        const early = this.earlyData.get(peer) ?? [];
+        if (early.length < MaxEarlyPackets)
+          early.push(data);
+        this.earlyData.set(peer, early);
         return;
-      for (const gamer of this.LocalGamers) {
-        gamer.DeliverPacket(sender, data);
-        this.raisePacketReceived(gamer);
       }
+      this.deliverData(sender, data);
     };
     peer.OnLatestData = (data) => {
       const sender = this.AllGamers.find((g) => g.Id === peer.RemoteId);
@@ -490,6 +537,13 @@ export default class NetworkSession implements PacketSender {
     };
     peer.OnClose = () => this.handlePeerClosed(peer);
     return peer;
+  }
+
+  private deliverData(sender: NetworkGamer, data: ArrayBuffer) {
+    for (const gamer of this.LocalGamers) {
+      gamer.DeliverPacket(sender, data);
+      this.raisePacketReceived(gamer);
+    }
   }
 
   private async handleControlMessage(peer: Peer, message: Record<string, unknown>) {
@@ -522,6 +576,11 @@ export default class NetworkSession implements PacketSender {
           peer.SendControl({ t: 'welcome', order: gamer.JoinOrder, gamers: others });
         }
         this.addGamerInJoinOrder(gamer);
+        // Anything that arrived before this introduction.
+        const early = this.earlyData.get(peer);
+        this.earlyData.delete(peer);
+        for (const data of early ?? [])
+          this.deliverData(gamer, data);
         return;
       }
 
@@ -570,6 +629,7 @@ export default class NetworkSession implements PacketSender {
   }
 
   private handlePeerClosed(peer: Peer) {
+    this.earlyData.delete(peer);
     for (const [inviteId, pending] of this.pendingInvites)
       if (pending === peer)
         this.pendingInvites.delete(inviteId);

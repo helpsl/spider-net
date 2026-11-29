@@ -1,8 +1,10 @@
-import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
+import { mat4, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateBuffer from "../utils/CreateBuffer";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import CreateVertexArray from "../utils/CreateVertexArray";
 import GetUniformLocation from "../utils/GetUniformLocation";
+import { SkyGLSL } from "./DayNight";
+import type DayNight from "./DayNight";
 import { TerrainNoiseGLSL } from "./TerrainNoise";
 
 /**
@@ -89,8 +91,9 @@ in vec3 v_normal;
 in float v_land;
 
 uniform vec3 u_eye;
-uniform vec3 u_sunDirection;
-uniform vec3 u_fogColor;
+uniform vec3 u_lightDirection;   // the sun's light, or the moon's at night
+uniform vec3 u_lightColor;
+uniform vec3 u_ambient;
 uniform float u_viewDistance;
 // The square the next ring in draws (none for the innermost: half size 0),
 // and how far inside its edge to start leaving pixels to it.
@@ -99,6 +102,7 @@ uniform float u_holeHalfSize;
 uniform float u_holeMargin;
 
 out vec4 outColor;
+${SkyGLSL}
 
 void main() {
   // Leave the middle to the finer ring inside this one. Stop a little inside
@@ -126,21 +130,24 @@ void main() {
   land = mix(land, rock, smoothstep(0.25, 0.45, slope));
   land = mix(land, snow, smoothstep(190.0, 240.0, h) * (1.0 - smoothstep(0.35, 0.6, slope)));
 
-  float diffuse = max(dot(n, -u_sunDirection), 0.0);
-  vec3 litLand = land * (0.32 + 0.78 * diffuse);
+  float diffuse = max(dot(n, -u_lightDirection), 0.0);
+  vec3 litLand = land * (u_ambient + 0.78 * u_lightColor * diffuse);
   vec3 toEye = normalize(u_eye - v_world);
-  float glint = pow(max(dot(reflect(u_sunDirection, vec3(0.0, 1.0, 0.0)), toEye), 0.0), 60.0);
-  vec3 litWater = water * (0.32 + 0.78 * max(-u_sunDirection.y, 0.0)) + vec3(0.9) * glint;
+  float glint = pow(max(dot(reflect(u_lightDirection, vec3(0.0, 1.0, 0.0)), toEye), 0.0), 60.0);
+  vec3 litWater = water * (u_ambient + 0.78 * u_lightColor * max(-u_lightDirection.y, 0.0)) + 0.9 * u_lightColor * glint;
 
   // A soft shoreline over a fraction of a metre, so the coast doesn't
   // flicker between water and land colours as it shifts by part of a pixel.
   vec3 lit = mix(litWater, litLand, smoothstep(-0.4, 0.4, h));
 
-  // Distance fog into the sky colour, complete before the outermost edge.
+  // Haze into the sky behind, complete before the outermost edge; its
+  // colour is the sky's near the horizon that way (orange towards a low sun).
   float distance = length(u_eye - v_world);
   float fog = clamp(1.0 - exp(-distance * 3.0 / u_viewDistance), 0.0, 1.0);
   fog = max(fog, smoothstep(u_viewDistance * 0.7, u_viewDistance * 0.95, distance));
-  outColor = vec4(mix(lit, u_fogColor, fog), 1.0);
+  vec3 away = -toEye;
+  vec3 haze = skyColor(normalize(vec3(away.x, max(away.y, 0.0) * 0.3, away.z)));
+  outColor = vec4(mix(lit, haze, fog), 1.0);
 }`;
 
 /**
@@ -149,10 +156,6 @@ void main() {
  * colours are computed on the GPU from TerrainNoise.
  */
 export default class TerrainRenderer {
-  /** Colour the terrain fades to in the distance; clear to this too. */
-  readonly FogColor = vec3.fromValues(0.62, 0.74, 0.88);
-  /** Direction sunlight travels. */
-  readonly SunDirection = vec3.normalize(vec3.create(), [-0.4, -0.8, -0.35]);
 
   private readonly gl;
   private readonly program;
@@ -172,8 +175,11 @@ export default class TerrainRenderer {
       blendStart: uniformLocation('u_blendStart'),
       blendEnd: uniformLocation('u_blendEnd'),
       eye: uniformLocation('u_eye'),
-      sunDirection: uniformLocation('u_sunDirection'),
-      fogColor: uniformLocation('u_fogColor'),
+      lightDirection: uniformLocation('u_lightDirection'),
+      lightColor: uniformLocation('u_lightColor'),
+      ambient: uniformLocation('u_ambient'),
+      toSun: uniformLocation('u_toSun'),
+      daylight: uniformLocation('u_daylight'),
       viewDistance: uniformLocation('u_viewDistance'),
       holeCentre: uniformLocation('u_holeCentre'),
       holeHalfSize: uniformLocation('u_holeHalfSize'),
@@ -209,15 +215,18 @@ export default class TerrainRenderer {
     gl.bindVertexArray(null);
   }
 
-  /** Draws the terrain, with detail centred on `centre` (usually the camera). */
-  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, centre: ReadonlyVec3) {
+  /** Draws the terrain, with detail centred on `centre` (usually the camera), lit for the time of day. */
+  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, centre: ReadonlyVec3, dayNight: DayNight) {
     const { gl, uniforms: u } = this;
     gl.useProgram(this.program);
     gl.uniformMatrix4fv(u.viewProjection, false, viewProjection);
     gl.uniform2f(u.camera, centre[0], centre[2]);
     gl.uniform3fv(u.eye, eye);
-    gl.uniform3fv(u.sunDirection, this.SunDirection);
-    gl.uniform3fv(u.fogColor, this.FogColor);
+    gl.uniform3fv(u.lightDirection, dayNight.LightDirection);
+    gl.uniform3fv(u.lightColor, dayNight.LightColor);
+    gl.uniform3fv(u.ambient, dayNight.Ambient);
+    gl.uniform3fv(u.toSun, dayNight.ToSun);
+    gl.uniform1f(u.daylight, dayNight.Daylight);
     gl.uniform1f(u.viewDistance, ViewDistance);
     gl.bindVertexArray(this.vao);
 
@@ -253,7 +262,10 @@ export default class TerrainRenderer {
   }
 }
 
+/** Vertical field of view, radians. */
+export const FieldOfView = Math.PI / 3.2;
+
 /** A perspective projection whose far plane reaches the edge of the terrain. */
 export function TerrainProjection(out: mat4, aspect: number) {
-  return mat4.perspective(out, Math.PI / 3.2, aspect, 0.5, ViewDistance * 1.2);
+  return mat4.perspective(out, FieldOfView, aspect, 0.5, ViewDistance * 1.2);
 }

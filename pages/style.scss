@@ -213,3 +213,18 @@ button {
     padding: 0.5em 1.0em;
     cursor: pointer;
 }
+
+/*
+ * A fixed-size game canvas in full screen: as large as fits at 16:9,
+ * centred on black, so it isn't stretched to the screen's shape.
+ */
+.game-frame:fullscreen {
+    background: black;
+
+    > canvas {
+        inset: 0 !important;
+        margin: auto;
+        width: min(100vw, 100vh * 16 / 9) !important;
+        height: min(100vh, 100vw * 9 / 16) !important;
+    }
+}

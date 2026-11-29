@@ -319,7 +319,7 @@ export default class TankGame extends Game {
     // Session help along the top.
     let help = `${session.AllGamers.length} of ${session.MaxGamers} players`;
     if (!session.IsHost && !session.IsConnected)
-      help = "Waiting for the host to accept you.\nCopy your reply code and send it to the host.";
+      help = "Connecting to the host...\nIf nothing happens, copy your reply code and send it to the host.";
     this.DrawShadowedString(help, [16, 12], 0.6);
 
     spriteBatch.End();

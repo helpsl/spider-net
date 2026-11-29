@@ -1,8 +1,9 @@
+import { CanvasControls } from '../CanvasControls';
 const sectionStyle = { maxWidth: 800, margin: '0 auto' } as const;
 
 export function Page() {
   return <>
-    <article style={{
+    <article id="game-frame" className="game-frame" style={{
       position: 'relative',
       aspectRatio: '16 / 9',
     // Matches the project card's cover on the portfolio page (motion.scss).
@@ -23,6 +24,7 @@ export function Page() {
         userSelect: 'none',
       }} />
     </article>
+    <CanvasControls />
 
     <section style={sectionStyle}>
       <h1>Tanks</h1>
@@ -44,8 +46,8 @@ export function Page() {
       <h2>Playing with someone else</h2>
       <ol>
         <li>Host a game (<kbd>A</kbd>), then copy an invite link (<kbd>I</kbd>).</li>
-        <li>Send the link to the other player. When they open it, they copy a reply code (<kbd>C</kbd>) and send it back.</li>
-        <li>Paste the reply code into the game (<kbd>Ctrl</kbd>+<kbd>V</kbd>, or the Paste button). Their tank appears once you&apos;re connected.</li>
+        <li>Send the link to the other player. When they open it, their game connects to yours automatically and their tank appears.</li>
+        <li>If it doesn&apos;t connect, they can copy a reply code (<kbd>C</kbd>) and send it back for you to paste (<kbd>Ctrl</kbd>+<kbd>V</kbd>, or the Paste button).</li>
       </ol>
       <p>
         Each invite link works once; copy a new one for the next player. Up to 16 players can join,

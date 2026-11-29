@@ -1,10 +1,11 @@
+import { CanvasControls } from '../CanvasControls';
 import { withBasePath } from '../url';
 
 const sectionStyle = { maxWidth: 800, margin: '0 auto' } as const;
 
 export function Page() {
   return <>
-    <article style={{
+    <article id="game-frame" className="game-frame" style={{
       position: 'relative',
       aspectRatio: '16 / 9',
     // Matches the project card's cover on the portfolio page (motion.scss).
@@ -25,6 +26,7 @@ export function Page() {
         touchAction: 'none',
       }} />
     </article>
+    <CanvasControls />
 
     <section style={sectionStyle}>
       <h1>3D primitives</h1>

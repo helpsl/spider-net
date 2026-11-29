@@ -3,6 +3,8 @@
  * text: JSON, deflated, then base64url.
  */
 
+import type { RelayChannel } from "./Relay";
+
 export interface InviteCode {
   kind: 'invite';
   /** Session id, host gamer id and gamertag. */
@@ -12,6 +14,8 @@ export interface InviteCode {
   /** Which of the host's pending invites this is. */
   invite: string;
   sdp: string;
+  /** Where to send the reply automatically, instead of the player copying it back. */
+  relay?: RelayChannel;
 }
 
 export interface ReplyCode {
