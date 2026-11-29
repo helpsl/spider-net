@@ -366,7 +366,7 @@ export default class GrassCards {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.cellBuffer);
 
     // Runs of wedges on screen, each drawn from its place in the cell buffer.
-    const visible = FindVisibleSectors(this.visible, viewProjection, Inner, Outer, around, eye, chart);
+    const visible = FindVisibleSectors(this.visible, viewProjection, Inner, Outer, around, eye, chart, -60, 60);
     const counts = this.offsets.counts;
     let first = 0;
     for (let sector = 0; sector < Sectors;) {
