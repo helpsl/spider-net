@@ -10,10 +10,10 @@ import './page.css';
 // Newest first.
 const projects = [
   verdant,
+  solarSystem,
   game,
   tanks,
   primitives,
-  solarSystem,
   h22,
 ];
 

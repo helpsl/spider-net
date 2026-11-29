@@ -41,13 +41,7 @@ export default function CreateGrassTexture(gl: WebGL2RenderingContext): GrassTex
   ctx.fillRect(0, 0, Size, Size);
   ctx.lineCap = 'round';
 
-  let seed = 0x9e3779b9;
-  const random = () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  const random = SeededRandom(0x9e3779b9);
   const totalWeight = Palette.reduce((sum, [, , , w]) => sum + w, 0);
   const pickColour = () => {
     let r = random() * totalWeight;
@@ -95,8 +89,13 @@ export default function CreateGrassTexture(gl: WebGL2RenderingContext): GrassTex
     }
   }
 
-  // The average colour, for normalising.
-  const pixels = ctx.getImageData(0, 0, Size, Size).data;
+  return Upload(gl, canvas);
+}
+
+/** Uploads a tile drawn on `canvas` as a repeating, mipmapped texture, with its average colour. */
+function Upload(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): GrassTexture {
+  const ctx = canvas.getContext('2d')!;
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   const sum = [0, 0, 0];
   for (let i = 0; i < pixels.length; i += 4)
     for (let c = 0; c < 3; c++)
@@ -117,4 +116,97 @@ export default function CreateGrassTexture(gl: WebGL2RenderingContext): GrassTex
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.bindTexture(gl.TEXTURE_2D, null);
   return { Texture: texture, Mean: mean };
+}
+
+/** A seeded random number generator (mulberry32), 0..1. */
+function SeededRandom(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** The ground the meadow tile covers, metres (a power of two: see GrassPeriod). */
+export const MeadowTileMetres = 4;
+const MeadowSize = 1024;
+/** Tussocks per side of the meadow tile: on a jittered grid, as GrassRenderer places them (about 0.9 m apart). */
+const MeadowCells = 5;
+
+/**
+ * The meadow from further off: what the field of 3D tussocks (GrassRenderer)
+ * looks like when its blades are too small to see one by one, matched
+ * against renders of the field drawn entirely in 3D. Overlapping tussocks
+ * on the same jittered grid, each a crown of blades leaning out from its
+ * centre: dark at the base and in the gaps, lightest where the blades
+ * arch over, each tussock its own shade from fresh green to straw (as the
+ * 3D tussocks' tips are).
+ */
+export function CreateMeadowTexture(gl: WebGL2RenderingContext): GrassTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = MeadowSize;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = 'rgb(40, 58, 24)';
+  ctx.fillRect(0, 0, MeadowSize, MeadowSize);
+  ctx.lineCap = 'round';
+  const random = SeededRandom(0x51ed27);
+  const metre = MeadowSize / MeadowTileMetres;
+  const cell = MeadowSize / MeadowCells;
+
+  // The tussocks, in a random order so none is always on top.
+  const tussocks: { x: number, y: number, radius: number, hue: number }[] = [];
+  for (let j = 0; j < MeadowCells; j++)
+    for (let i = 0; i < MeadowCells; i++) {
+      if (random() < 0.12)
+        continue;   // the odd gap, as on the terrain's patchy grass
+      tussocks.push({
+        x: (i + 0.15 + 0.7 * random()) * cell,
+        y: (j + 0.15 + 0.7 * random()) * cell,
+        radius: (0.42 + 0.18 * random()) * metre,
+        hue: random(),
+      });
+    }
+  tussocks.sort(() => random() - 0.5);
+
+  const green: [number, number, number] = [72, 116, 38], tipGreen: [number, number, number] = [108, 158, 56], straw: [number, number, number] = [174, 168, 78];
+  const rgb = (c: number[], k: number) => `rgb(${Math.min(255, c[0] * k)}, ${Math.min(255, c[1] * k)}, ${Math.min(255, c[2] * k)})`;
+  for (const t of tussocks) {
+    const tip = tipGreen.map((c, k) => c + (straw[k] - c) * t.hue * 0.6);
+    // Blades from the crown, the lower (darker) ones first.
+    const blades = 120;
+    for (let b = 0; b < blades; b++) {
+      const layer = b / blades;
+      const angle = random() * Math.PI * 2;
+      // From anywhere in the crown, so the tussock is a mound, not a star.
+      const crown = t.radius * 0.3 * Math.sqrt(random()), crownAngle = random() * Math.PI * 2;
+      const cx = t.x + Math.cos(crownAngle) * crown, cy = t.y + Math.sin(crownAngle) * crown;
+      const reach = t.radius * (0.35 + 0.6 * random());
+      const bend = (random() - 0.5) * 0.9;
+      const width = (0.006 + 0.008 * random()) * metre;
+      const shade = 0.7 + 0.4 * layer;
+      const point = (f: number) => [cx + Math.cos(angle + bend * f) * reach * f, cy + Math.sin(angle + bend * f) * reach * f];
+      const [p0, p1, p2, p3] = [point(0.05), point(0.4), point(0.75), point(1)];
+      const span = reach + width;
+      const xs = [0, ...(t.x < span ? [MeadowSize] : []), ...(t.x > MeadowSize - span ? [-MeadowSize] : [])];
+      const ys = [0, ...(t.y < span ? [MeadowSize] : []), ...(t.y > MeadowSize - span ? [-MeadowSize] : [])];
+      // Base (in the crown's shade), the arch (lit), the tip.
+      const segments: [number[], number[], string, number][] = [
+        [p0, p1, rgb(green, shade * 0.75), width],
+        [p1, p2, rgb(tip, shade * 0.95), width],
+        [p2, p3, rgb(tip, shade * 0.85), width * 0.7],
+      ];
+      for (const dx of xs)
+        for (const dy of ys)
+          for (const [a, z, colour, w] of segments) {
+            ctx.strokeStyle = colour;
+            ctx.lineWidth = w;
+            ctx.beginPath();
+            ctx.moveTo(a[0] + dx, a[1] + dy);
+            ctx.lineTo(z[0] + dx, z[1] + dy);
+            ctx.stroke();
+          }
+    }
+  }
+  return Upload(gl, canvas);
 }

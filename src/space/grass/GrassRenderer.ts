@@ -182,6 +182,16 @@ function hash(i: number, j: number, salt: number) {
   return (h >>> 0) / 4294967296;
 }
 
+/** Value noise (0..1) on cells of 1, smoothly interpolated between hashed corners. */
+function smoothNoise(x: number, y: number, salt: number) {
+  const i = Math.floor(x), j = Math.floor(y);
+  let fx = x - i, fy = y - j;
+  fx = fx * fx * (3 - 2 * fx);
+  fy = fy * fy * (3 - 2 * fy);
+  const a = hash(i, j, salt), b = hash(i + 1, j, salt), c = hash(i, j + 1, salt), d = hash(i + 1, j + 1, salt);
+  return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy;
+}
+
 export default class GrassRenderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
@@ -275,7 +285,8 @@ export default class GrassRenderer {
     const slope = Math.hypot(height(1, 0).land - here.land, height(0, 1).land - here.land);
     if (slope > 0.35)
       return null;
-    if (hash(Math.floor(i * tier.spacing / 6), Math.floor(j * tier.spacing / 6), 99) < 0.15)
+    // The odd bare patch: rounded (smooth noise, 8 m cells, the same for both tiers).
+    if (smoothNoise(u / 8, v / 8, 99) < 0.22)
       return null;
     const r = Radius + here.land;
     const anchorPoint = [0, 1, 2].map((k) => anchor[k] * Radius);
