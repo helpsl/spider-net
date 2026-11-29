@@ -88,7 +88,7 @@ export default class Walker {
     if (amount > 0.01) {
       vec3.normalize(move, move);
       const distance = amount * (input.Run ? RunSpeed : WalkSpeed) * dt;
-      const before = vec3.clone(this.Position);
+      const before = vec3.copy(Position(), this.Position);  // doubles: vec3.clone would round to floats
       MoveOverPlanet(this.Position, move, distance);
       // Not into deep water: stay at the edge.
       if (LandHeightBelow(this.Position) < SeaLevel - MaxWadeDepth)

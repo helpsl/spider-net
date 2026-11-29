@@ -31,7 +31,8 @@ import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipPart } from "./space/ShipModel";
 import DayNight from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
-import { Centre, HeightAboveGround, HeightAboveSea, Radius, UpAt } from "./space/Planet";
+import { Centre, HeightAboveGround, HeightAboveSea, LandHeightBelow, Position, Radius, UpAt } from "./space/Planet";
+import { SeaLevel } from "./space/TerrainNoise";
 import TerrainRenderer, { FarDistance, FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
 import { SpaceFactor } from "./space/SkyRenderer";
 import Walker, { BoardingReach, type WalkInput } from "./space/Walker";
@@ -347,11 +348,13 @@ export default class SpaceGame extends Game {
     return !!this.walker && this.walker.DistanceAcross(this.ship.Position) < BoardingReach;
   }
 
-  /** Out of the ship, onto the ground beside its left wing, facing the way it points. */
+  /** Out of the ship, onto dry ground by its left wing (else its right, else behind), facing the way it points. */
   LeaveShip() {
     const ship = this.ship;
-    const beside = vec3.scaleAndAdd(vec3.clone(ship.Position), ship.Position, ship.ShipRight, -5.5);
-    this.onFoot.Place(beside, ship.Yaw);
+    const spots = [vec3.scale(vec3.create(), ship.ShipRight, -5.5), vec3.scale(vec3.create(), ship.ShipRight, 5.5), vec3.scale(vec3.create(), ship.Forward, -6)]
+      .map((offset) => vec3.add(Position(), ship.Position, offset));
+    const spot = spots.find((p) => LandHeightBelow(p) > SeaLevel) ?? spots[0];
+    this.onFoot.Place(spot, ship.Yaw);
     this.walker = this.onFoot;
   }
 

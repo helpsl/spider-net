@@ -70,6 +70,8 @@ export default class Ship {
    * flight state, so other players' predictions of a landed ship match.
    */
   Landed = false;
+  /** Whether a gentle touchdown lands it (see CanLandHere); drones don't. */
+  CanLand = true;
   /** Whether the last Update had to hold the ship up off the ground (it touched down). */
   TouchedGround = false;
 
@@ -267,7 +269,7 @@ export default class Ship {
 
   /** Whether touching down now would be a landing: slow, not diving, on level, dry ground. */
   CanLandHere() {
-    return this.Speed <= SafeLandingSpeed
+    return this.CanLand && this.Speed <= SafeLandingSpeed
       && vec3.dot(this.Forward, UpAt(this.Position)) > -MaxTouchdownDive
       && LandBelow(this.Position) > SeaLevel + 0.5
       && SlopeAt(this.Position) <= MaxLandingSlope;
@@ -290,7 +292,7 @@ export default class Ship {
     this.Speed = Math.max(0, this.Speed - brake * dt);
     // Steering bites less as the ship slows.
     const heading = this.Yaw - input.Steer[0] * TaxiTurnRate * Math.min(1, this.Speed / MinSpeed) * dt;
-    const before = vec3.clone(this.Position);
+    const before = vec3.copy(Position(), this.Position);  // doubles: vec3.clone would round to floats
     MoveOverPlanet(this.Position, this.Forward, this.Speed * dt);
     // Stop at the water's edge.
     if (LandBelow(this.Position) < SeaLevel + 0.5) {

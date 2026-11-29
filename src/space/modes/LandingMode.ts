@@ -91,6 +91,12 @@ export default class LandingMode implements GameMode {
       return;
     }
 
+    // Touching down: here, a landing stops dead (no rolling off the pad), or it's a crash.
+    if (ship.TouchedGround) {
+      this.touchDown(ctx);
+      return;
+    }
+
     if (ship.Landed) {
       const pad = this.padUnder(ship.Position);
       if (pad) {
@@ -109,9 +115,6 @@ export default class LandingMode implements GameMode {
     this.fuel = Math.max(0, this.fuel - (CruiseBurn + (FullBurn - CruiseBurn) * throttle) * dt);
     if (this.fuel === 0 && performance.now() > this.messageUntil)
       this.flash('Out of fuel: glide down and land');
-
-    if (ship.TouchedGround)
-      this.touchDown(ctx);
   }
 
   /** The ship met the ground: land if slow, level ground and dry, else crash. */
