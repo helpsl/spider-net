@@ -93,7 +93,7 @@ export default function CreateGrassTexture(gl: WebGL2RenderingContext): GrassTex
 }
 
 /** Uploads a tile drawn on `canvas` as a repeating, mipmapped texture, with its average colour. */
-function Upload(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): GrassTexture {
+export function Upload(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): GrassTexture {
   const ctx = canvas.getContext('2d')!;
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   const sum = [0, 0, 0];
@@ -119,7 +119,7 @@ function Upload(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): GrassTex
 }
 
 /** A seeded random number generator (mulberry32), 0..1. */
-function SeededRandom(seed: number) {
+export function SeededRandom(seed: number) {
   return () => {
     seed = (seed + 0x6d2b79f5) | 0;
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
