@@ -26,12 +26,13 @@ export function Page() {
           background: 'black',
           // Drags steer the camera; don't let them scroll or zoom the page.
           touchAction: 'none',
+          userSelect: 'none',
         }} />
       <p id="shader-message" hidden style={{
         position: 'absolute',
         inset: 0,
         margin: 0,
-        display: 'grid',
+        // display: grid is set when it's shown; here it would override `hidden`.
         placeItems: 'center',
         padding: 16,
         textAlign: 'center',
