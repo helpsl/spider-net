@@ -10,6 +10,7 @@ layout (location = 1) in vec3 a_normal;
 uniform mat4 u_world;
 uniform mat4 u_viewProjection;
 uniform mat3 u_normalMatrix;
+uniform float u_logDepthFar;   // > 0: logarithmic depth out to this distance (see LogDepthFar)
 
 out vec3 v_worldPosition;
 out vec3 v_normal;
@@ -19,6 +20,8 @@ void main() {
   v_worldPosition = world.xyz;
   v_normal = u_normalMatrix * a_normal;
   gl_Position = u_viewProjection * world;
+  if (u_logDepthFar > 0.0)
+    gl_Position.z = (2.0 * log2(max(1e-6, 1.0 + gl_Position.w)) / log2(1.0 + u_logDepthFar) - 1.0) * gl_Position.w;
 }`;
 
 const fragmentShader = `#version 300 es
@@ -71,6 +74,11 @@ export default class BasicEffect {
   LightingEnabled = true;
   SpecularPower = 16;
   AmbientLightColor = vec3.fromValues(0.05333332, 0.09882354, 0.1819608);
+  /**
+   * Logarithmic depth out to this distance, for scenes from metres to
+   * thousands of kilometres (with shaders that do the same); 0 for ordinary depth.
+   */
+  LogDepthFar = 0;
   /** Key, fill and back light, matching XNA's default lighting rig. */
   readonly DirectionalLights = [
     { Direction: vec3.fromValues(-0.5265408, -0.5735765, -0.6275069), DiffuseColor: vec3.fromValues(1, 0.9607844, 0.8078432), SpecularColor: vec3.fromValues(1, 0.9607844, 0.8078432) },
@@ -101,6 +109,7 @@ export default class BasicEffect {
       lightDiffuse: uniformLocation('u_lightDiffuse'),
       lightSpecular: uniformLocation('u_lightSpecular'),
       specularPower: uniformLocation('u_specularPower'),
+      logDepthFar: uniformLocation('u_logDepthFar'),
     };
   }
 
@@ -121,6 +130,7 @@ export default class BasicEffect {
     gl.uniform3f(u.eyePosition, this.inverseView[12], this.inverseView[13], this.inverseView[14]);
     gl.uniform1i(u.lightingEnabled, this.LightingEnabled ? 1 : 0);
     gl.uniform1f(u.specularPower, this.SpecularPower);
+    gl.uniform1f(u.logDepthFar, this.LogDepthFar);
 
     const directions: number[] = [], diffuse: number[] = [], specular: number[] = [];
     for (const light of this.DirectionalLights) {

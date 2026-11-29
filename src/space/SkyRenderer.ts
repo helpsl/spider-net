@@ -1,7 +1,7 @@
 import { mat4, vec3, vec4, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import GetUniformLocation from "../utils/GetUniformLocation";
-import { SkyGLSL } from "./DayNight";
+import { PlanetAxis, SkyGLSL } from "./DayNight";
 import type DayNight from "./DayNight";
 
 /**
@@ -27,8 +27,9 @@ void main() {
 const skyFragmentShader = `#version 300 es
 precision highp float;
 in vec2 v_ndc;
-uniform mat4 u_inverseViewProjection;
-uniform vec3 u_eye;
+uniform mat4 u_inverseViewProjection;   // camera-relative: the camera at the origin
+uniform vec3 u_up;                       // up where the camera is
+uniform vec3 u_axis;                     // the planet's axis: the stars turn about it
 uniform float u_stars;
 uniform float u_skyAngle;
 uniform float u_pixelAngle;   // radians per pixel, for star and sun edges
@@ -43,22 +44,25 @@ float hash(vec3 p) {
 
 void main() {
   vec4 far = u_inverseViewProjection * vec4(v_ndc, 1.0, 1.0);
-  vec3 dir = normalize(far.xyz / far.w - u_eye);
-  vec3 color = skyColor(dir);
+  vec3 dir = normalize(far.xyz / far.w);
+  float height = dot(dir, u_up);
+  float sunHeight = dot(u_toSun, u_up);
+  vec3 color = skyColor(dir, u_up);
 
   // Sun disc, about 2 degrees across, with a soft edge one pixel wide.
   float cosSun = dot(dir, u_toSun);
   float sunAngle = acos(clamp(cosSun, -1.0, 1.0));
   float disc = 1.0 - smoothstep(0.017, 0.017 + u_pixelAngle, sunAngle);
-  vec3 sunColor = mix(vec3(1.0, 0.55, 0.25), vec3(1.0, 0.97, 0.9), smoothstep(0.0, 0.3, u_toSun.y));
-  color = mix(color, sunColor * 1.2, disc * smoothstep(-0.03, 0.02, u_toSun.y));
+  vec3 sunColor = mix(vec3(1.0, 0.55, 0.25), vec3(1.0, 0.97, 0.9), max(smoothstep(0.0, 0.3, sunHeight), u_space));
+  color = mix(color, sunColor * 1.2, disc * max(smoothstep(-0.03, 0.02, sunHeight), u_space));
 
   // Stars: one possible star per cell of a grid over directions, turning
   // with the sky. A few cells in a hundred hold one; each is a dot a few
   // pixels wide, so it survives the canvas being scaled down to fit a page.
-  if (u_stars > 0.0 && dir.y > -0.05) {
+  if (u_stars > 0.0) {
+    // Turned back by the planet's turn about its axis, so the stars stay fixed in space.
     float c = cos(u_skyAngle), s = sin(u_skyAngle);
-    vec3 d = vec3(c * dir.x + s * dir.y, -s * dir.x + c * dir.y, dir.z);
+    vec3 d = dir * c + cross(u_axis, dir) * s + u_axis * dot(u_axis, dir) * (1.0 - c);
     float scale = 1.0 / (u_pixelAngle * 8.0);
     vec3 p = d * scale;
     vec3 cell = floor(p);
@@ -68,7 +72,7 @@ void main() {
       float dist = length(p - centre);
       float brightness = (h - 0.955) / 0.045;
       float star = (1.0 - smoothstep(0.06 + 0.1 * brightness, 0.2 + 0.12 * brightness, dist)) * (0.55 + 0.75 * brightness * brightness);
-      color += vec3(0.9, 0.93, 1.0) * star * u_stars * smoothstep(-0.05, 0.15, dir.y);
+      color += vec3(0.9, 0.93, 1.0) * star * u_stars * max(smoothstep(-0.05, 0.15, height), u_space);
     }
   }
   outColor = vec4(color, 1.0);
@@ -115,8 +119,8 @@ export default class SkyRenderer {
     this.glare = CreateShaderProgram(gl, glareVertexShader, glareFragmentShader);
     const s = (name: string) => GetUniformLocation(gl, this.sky, name);
     this.skyUniforms = {
-      inverseViewProjection: s('u_inverseViewProjection'), eye: s('u_eye'), stars: s('u_stars'),
-      skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), daylight: s('u_daylight'), space: s('u_space'),
+      inverseViewProjection: s('u_inverseViewProjection'), up: s('u_up'), axis: s('u_axis'), stars: s('u_stars'),
+      skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), space: s('u_space'),
     };
     const g = (name: string) => GetUniformLocation(gl, this.glare, name);
     this.glareUniforms = { centre: g('u_centre'), size: g('u_size'), color: g('u_color') };
@@ -138,18 +142,20 @@ export default class SkyRenderer {
   /**
    * Draws the sky where the depth buffer is still clear. Call after the
    * opaque scene, with the depth test on.
+   * @param viewProjection Camera-relative (the camera at the origin).
+   * @param up Up where the camera is.
+   * @param space How far into space the camera is (SpaceFactor).
    * @param fieldOfView Vertical field of view, radians.
    */
-  DrawSky(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, fieldOfView: number) {
+  DrawSky(viewProjection: ReadonlyMat4, up: ReadonlyVec3, dayNight: DayNight, space: number, fieldOfView: number) {
     const { gl, skyUniforms: u } = this;
     mat4.invert(this.inverseViewProjection, viewProjection);
     gl.useProgram(this.sky);
     gl.uniformMatrix4fv(u.inverseViewProjection, false, this.inverseViewProjection);
-    gl.uniform3fv(u.eye, eye);
+    gl.uniform3fv(u.up, up);
+    gl.uniform3fv(u.axis, PlanetAxis);
     gl.uniform3fv(u.toSun, dayNight.ToSun);
-    gl.uniform1f(u.daylight, dayNight.Daylight);
     // Above the air the sky is black and the stars are out, day or night.
-    const space = SpaceFactor(eye[1]);
     gl.uniform1f(u.space, space);
     gl.uniform1f(u.stars, Math.max(dayNight.Stars, space));
     gl.uniform1f(u.skyAngle, dayNight.SkyAngle);
@@ -167,19 +173,20 @@ export default class SkyRenderer {
    * Adds the sun's glare over the scene. `sunVisible` says whether the sun
    * can be seen from the eye (not behind terrain); the glare eases towards it.
    */
-  DrawGlare(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, sunVisible: boolean, deltaTime: number) {
+  DrawGlare(viewProjection: ReadonlyMat4, up: ReadonlyVec3, dayNight: DayNight, space: number, sunVisible: boolean, deltaTime: number) {
     const { gl, glareUniforms: u } = this;
     this.sunVisibility += ((sunVisible ? 1 : 0) - this.sunVisibility) * Math.min(deltaTime * 8, 1);
-    const strength = this.sunVisibility * smoothstep(-0.04, 0.05, dayNight.ToSun[1]);
+    const sunHeight = vec3.dot(dayNight.ToSun, up);
+    const strength = this.sunVisibility * Math.max(smoothstep(-0.04, 0.05, sunHeight), space);
     if (strength < 0.01)
       return;
-    // The sun's position on screen: a point far away in its direction.
-    const far = vec3.scaleAndAdd(vec3.create(), eye, dayNight.ToSun, 10000);
+    // The sun's position on screen (camera-relative): a point far away in its direction.
+    const far = vec3.scale(vec3.create(), dayNight.ToSun, 10000);
     const clip = vec4.transformMat4(vec4.create(), [far[0], far[1], far[2], 1], viewProjection);
     if (clip[3] <= 0)
       return;
     const aspect = gl.drawingBufferWidth / gl.drawingBufferHeight;
-    const warm = 1 - smoothstep(0.05, 0.4, dayNight.ToSun[1]);
+    const warm = (1 - smoothstep(0.05, 0.4, sunHeight)) * (1 - space);
     gl.useProgram(this.glare);
     gl.uniform2f(u.centre, clip[0] / clip[3], clip[1] / clip[3]);
     gl.uniform2f(u.size, 0.9 / aspect, 0.9);
@@ -194,7 +201,7 @@ export default class SkyRenderer {
   }
 }
 
-/** 0 in the atmosphere, rising to 1 by 40 km up: how much of the sky is space. */
+/** 0 in the atmosphere, rising to 1 by 40 km above the sea: how much of the sky is space. */
 export function SpaceFactor(height: number) {
   return smoothstep(4000, 40000, height);
 }

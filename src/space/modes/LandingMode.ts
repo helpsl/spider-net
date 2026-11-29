@@ -5,7 +5,8 @@ import type { OnScreenButton } from "../../core/OnScreenControls";
 import type PacketReader from "../../core/PacketReader";
 import type Color from "../../types/Color";
 import type { ShipInput } from "../Ship";
-import { GroundHeight, SeaLevel, TerrainHeight } from "../TerrainNoise";
+import { Centre, LandHeightBelow, LocalFrame, Position, Radius, UpAt } from "../Planet";
+import { SeaLevel } from "../TerrainNoise";
 import { ModeId, type GameMode, type ModeContext } from "./GameMode";
 import { HashString, SeededRandom } from "./Random";
 
@@ -20,7 +21,7 @@ const SafeLandingSpeed = 40;
 const MaxLandingSlope = 0.12;
 const CrashRespawnSeconds = 2.5;
 
-/** Pads are looked for once per cell of this grid, metres. */
+/** Pads are looked for once per cell of this grid (a 3D grid through the planet), metres. */
 const PadCell = 1100;
 const PadHalfSize = 14;
 /** Landed within this distance of a pad's centre counts as on it. */
@@ -120,9 +121,8 @@ export default class LandingMode implements GameMode {
   /** The ship met the ground: land if slow, level ground and dry, else crash. */
   private touchDown(ctx: ModeContext) {
     const ship = ctx.Ship;
-    const [x, , z] = ship.Position;
-    const inSea = TerrainHeight(x, z) < SeaLevel + 0.5;
-    const slope = this.slopeAt(x, z);
+    const inSea = LandHeightBelow(ship.Position) < SeaLevel + 0.5;
+    const slope = this.slopeAt(ship.Position);
     const onPad = this.padUnder(ship.Position);
     if (!inSea && ship.Speed <= SafeLandingSpeed && (slope <= MaxLandingSlope || onPad)) {
       ship.Land();
@@ -157,52 +157,90 @@ export default class LandingMode implements GameMode {
     this.respawn(ctx);
   }
 
-  /** How steep the ground is at (x, z): 0 flat, 1 a cliff. */
-  private slopeAt(x: number, z: number) {
+  /** How steep the ground is below `p`: 0 flat, 1 a cliff. */
+  private slopeAt(p: vec3) {
     const d = 3;
-    const hx = GroundHeight(x + d, z) - GroundHeight(x - d, z);
-    const hz = GroundHeight(x, z + d) - GroundHeight(x, z - d);
-    const normal = vec3.normalize(vec3.create(), [-hx, 2 * d, -hz]);
-    return 1 - normal[1];
+    const { north, east } = LocalFrame(p);
+    const height = (de: number, dn: number) => LandHeightBelow(vec3.scaleAndAdd(Position(), vec3.scaleAndAdd(Position(), p, east, de), north, dn));
+    const he = height(d, 0) - height(-d, 0), hn = height(0, d) - height(0, -d);
+    // The normal in the local frame is (-he, 2d, -hn); one minus its up part, normalised:
+    return 1 - 2 * d / Math.hypot(he, 2 * d, hn);
   }
 
+  /** The pad `position` is over (within PadReach along the ground), if any. */
   private padUnder(position: vec3) {
-    for (const pad of this.pads.values())
-      if (pad && Math.hypot(pad.Centre[0] - position[0], pad.Centre[2] - position[2]) < PadReach)
+    for (const pad of this.pads.values()) {
+      if (!pad)
+        continue;
+      const offset = vec3.sub(Position(), position, pad.Centre);
+      const up = UpAt(pad.Centre);
+      vec3.scaleAndAdd(offset, offset, up, -vec3.dot(offset, up));
+      if (vec3.length(offset) < PadReach)
         return pad;
+    }
     return null;
   }
 
-  /** Works out (once each) whether the cells round the ship hold a pad. */
+  /** Works out (once each) whether the grid cells round the ship's point on the surface hold a pad. */
   private findPadsAround(position: vec3) {
-    const ci = Math.floor(position[0] / PadCell), cj = Math.floor(position[2] / PadCell);
+    const up = UpAt(position);
+    const cell = up.map((u) => Math.floor(u * Radius / PadCell));
     // Forget pads far behind (they're found again, the same, if we come back).
     for (const key of this.pads.keys()) {
-      const [i, j] = key.split(',').map(Number);
-      if (Math.abs(i - ci) > PadSearchCells + 1 || Math.abs(j - cj) > PadSearchCells + 1)
+      const index = key.split(',').map(Number);
+      if (index.some((v, axis) => Math.abs(v - cell[axis]) > PadSearchCells + 1))
         this.pads.delete(key);
     }
-    for (let j = cj - PadSearchCells; j <= cj + PadSearchCells; j++)
-      for (let i = ci - PadSearchCells; i <= ci + PadSearchCells; i++) {
-        const key = `${i},${j}`;
-        if (!this.pads.has(key))
-          this.pads.set(key, this.padInCell(i, j, key));
-      }
+    for (let k = cell[2] - PadSearchCells; k <= cell[2] + PadSearchCells; k++)
+      for (let j = cell[1] - PadSearchCells; j <= cell[1] + PadSearchCells; j++)
+        for (let i = cell[0] - PadSearchCells; i <= cell[0] + PadSearchCells; i++) {
+          const key = `${i},${j},${k}`;
+          if (this.pads.has(key))
+            continue;
+          // Only cells the planet's surface passes through can hold a pad.
+          const distance = Math.hypot((i + 0.5) * PadCell, (j + 0.5) * PadCell, (k + 0.5) * PadCell);
+          this.pads.set(key, Math.abs(distance - Radius) < PadCell ? this.padInCell([i, j, k], key) : null);
+        }
   }
 
-  /** A pad somewhere in the cell, if a few tries find flat dry land. */
-  private padInCell(i: number, j: number, key: string): Pad | null {
+  /** A pad where the surface crosses the cell, if a few tries find flat dry land. */
+  private padInCell(index: number[], key: string): Pad | null {
     const random = SeededRandom(HashString(`${this.seed}:${key}`));
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const x = (i + 0.15 + random() * 0.7) * PadCell, z = (j + 0.15 + random() * 0.7) * PadCell;
-      const heights = [[0, 0], [PadHalfSize, 0], [-PadHalfSize, 0], [0, PadHalfSize], [0, -PadHalfSize]].map(([dx, dz]) => TerrainHeight(x + dx, z + dz));
+    for (let attempt = 0; attempt < 8; attempt++) {
+      // A random point in the cell, taken to the surface; it must still be in the cell.
+      const point = index.map((v) => (v + 0.1 + random() * 0.8) * PadCell);
+      const length = Math.hypot(point[0], point[1], point[2]);
+      const surface = point.map((v) => v / length * Radius);
+      if (surface.some((v, axis) => Math.floor(v / PadCell) !== index[axis]))
+        continue;
+      const world = Position(Centre[0] + surface[0], Centre[1] + surface[1], Centre[2] + surface[2]);
+      const { up, north, east } = LocalFrame(world);
+      const heights = [[0, 0], [PadHalfSize, 0], [-PadHalfSize, 0], [0, PadHalfSize], [0, -PadHalfSize]]
+        .map(([de, dn]) => LandHeightBelow(vec3.scaleAndAdd(Position(), vec3.scaleAndAdd(Position(), world, east, de), north, dn)));
       const low = Math.min(...heights), high = Math.max(...heights);
       if (low < SeaLevel + 2 || high - low > 2.5 || high > 260)
         continue;
-      const centre = vec3.fromValues(x, high, z);
-      const world = mat4.fromRotationTranslationScale(mat4.create(), [0, 0, 0, 1], [x, high + 0.2, z], [PadHalfSize * 2, 1, PadHalfSize * 2]);
-      const beacon = mat4.fromRotationTranslationScale(mat4.create(), [0, 0, 0, 1], [x + PadHalfSize, high + 20, z + PadHalfSize], [1.2, 40, 1.2]);
-      return { Key: key, Centre: centre, World: world, Beacon: beacon };
+      const centre = vec3.scaleAndAdd(Position(), world, up, high);
+      // Lying flat on the planet: x east, y up, z south.
+      const south = vec3.negate(Position(), north);
+      const matrix = (position: vec3, size: [number, number, number]) => {
+        const m = new Float64Array(16);
+        m.set([
+          east[0] * size[0], east[1] * size[0], east[2] * size[0], 0,
+          up[0] * size[1], up[1] * size[1], up[2] * size[1], 0,
+          south[0] * size[2], south[1] * size[2], south[2] * size[2], 0,
+          position[0], position[1], position[2], 1]);
+        return m as unknown as mat4;
+      };
+      const padTop = vec3.scaleAndAdd(Position(), centre, up, 0.2);
+      const beaconAt = vec3.scaleAndAdd(Position(), centre, up, 20);
+      vec3.scaleAndAdd(beaconAt, beaconAt, east, PadHalfSize);
+      vec3.scaleAndAdd(beaconAt, beaconAt, south, PadHalfSize);
+      return {
+        Key: key, Centre: centre,
+        World: matrix(padTop, [PadHalfSize * 2, 1, PadHalfSize * 2]),
+        Beacon: matrix(beaconAt, [1.2, 40, 1.2]),
+      };
     }
     return null;
   }

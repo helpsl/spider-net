@@ -7,7 +7,7 @@ import Buttons from "../../types/Buttons";
 import type Color from "../../types/Color";
 import Ship from "../Ship";
 import type { Contact } from "../TargetingSystem";
-import { GroundHeight } from "../TerrainNoise";
+import { HeightAboveGround, LocalFrame, Position, SetHeightAboveGround, UpAt } from "../Planet";
 import { ModeId, type GameMode, type ModeContext } from "./GameMode";
 
 const MaxHealth = 100;
@@ -125,7 +125,8 @@ export default class DogfightMode implements GameMode {
   private message = '';
   private messageUntil = 0;
   private hitFlash = 0;
-  private readonly matrix = mat4.create();
+  /** Doubles: world positions are millions of metres (see Planet). */
+  private readonly matrix = new Float64Array(16) as unknown as mat4;
 
   Update(ctx: ModeContext, input: InputState, dt: number) {
     const ship = ctx.Ship;
@@ -246,7 +247,7 @@ export default class DogfightMode implements GameMode {
     this.missiles--;
     const ship = ctx.Ship;
     this.missileList.push({
-      Position: vec3.scaleAndAdd(vec3.create(), ship.Position, [0, -1, 0], 1.5),
+      Position: vec3.scaleAndAdd(Position(), ship.Position, ship.ShipUp, -1.5),
       Velocity: vec3.scale(vec3.create(), ship.Forward, ship.Speed + 40),
       Life: MissileLife, Owner: ctx.MyId, TargetId: target.contact.Id, Visual: false,
     });
@@ -257,7 +258,7 @@ export default class DogfightMode implements GameMode {
 
   private addBullet(position: ReadonlyVec3, forward: ReadonlyVec3, shipVelocity: ReadonlyVec3, owner: string) {
     const velocity = vec3.scaleAndAdd(vec3.create(), shipVelocity, forward, GunSpeed);
-    this.bullets.push({ Position: vec3.scaleAndAdd(vec3.create(), position, forward, 6), Velocity: velocity, Life: GunLife, Owner: owner });
+    this.bullets.push({ Position: vec3.scaleAndAdd(Position(), position, forward, 6), Velocity: velocity, Life: GunLife, Owner: owner });
   }
 
   /** Where everything that can be hit is: other players and drones (not destroyed ones). */
@@ -277,10 +278,10 @@ export default class DogfightMode implements GameMode {
     const targets = this.targets(ctx);
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
-      const from = vec3.clone(b.Position);
+      const from = Position(b.Position[0], b.Position[1], b.Position[2]);
       vec3.scaleAndAdd(b.Position, b.Position, b.Velocity, dt);
       b.Life -= dt;
-      let gone = b.Life <= 0 || b.Position[1] < GroundHeight(b.Position[0], b.Position[2]);
+      let gone = b.Life <= 0 || HeightAboveGround(b.Position) < 0;
       if (!gone && b.Owner === myId) {
         // Our own rounds: check them against everyone else.
         const hit = targets.find((t) => SegmentDistance(from, b.Position, t.Position) < HitRadius);
@@ -315,14 +316,14 @@ export default class DogfightMode implements GameMode {
         vec3.normalize(heading, vec3.lerp(heading, heading, wanted, t));
       }
       vec3.scale(m.Velocity, heading, speed);
-      const from = vec3.clone(m.Position);
+      const from = Position(m.Position[0], m.Position[1], m.Position[2]);
       vec3.scaleAndAdd(m.Position, m.Position, m.Velocity, dt);
       m.Life -= dt;
       // Smoke trail.
       if (Math.random() < 0.35)
-        this.sparks.push({ Position: vec3.clone(m.Position), Velocity: vec3.create(), Age: 0, Life: 1.2, Size: 1.4, Color: [0.75, 0.75, 0.78, 1] });
+        this.sparks.push({ Position: Position(m.Position[0], m.Position[1], m.Position[2]), Velocity: vec3.create(), Age: 0, Life: 1.2, Size: 1.4, Color: [0.75, 0.75, 0.78, 1] });
 
-      let gone = m.Life <= 0 || m.Position[1] < GroundHeight(m.Position[0], m.Position[2]);
+      let gone = m.Life <= 0 || HeightAboveGround(m.Position) < 0;
       if (!gone && targetPosition && SegmentDistance(from, m.Position, targetPosition) < MissileHitRadius) {
         gone = true;
         if (!m.Visual)
@@ -388,7 +389,7 @@ export default class DogfightMode implements GameMode {
         if (!shooter)
           break;
         this.missileList.push({
-          Position: vec3.clone(shooter.Position),
+          Position: Position(shooter.Position[0], shooter.Position[1], shooter.Position[2]),
           Velocity: vec3.scaleAndAdd(vec3.create(), shooter.Velocity, shooter.Forward, 40),
           Life: MissileLife, Owner: sender.Id, TargetId: targetId, Visual: true,
         });
@@ -433,12 +434,15 @@ export default class DogfightMode implements GameMode {
 
   /** Somewhere ahead of the player, at a distance, heading back across its path. */
   private placeDrone(drone: Drone, player: Ship, index: number) {
+    // Ahead of the player, on headings spread either side, at its height or 80 m up.
     const angle = player.Yaw + (index - 1) * 0.7 + (Math.random() - 0.5) * 0.4;
     const distance = 2000 + Math.random() * 800;
-    const x = player.Position[0] - Math.sin(angle) * distance;
-    const z = player.Position[2] - Math.cos(angle) * distance;
-    const y = Math.max(player.Position[1], GroundHeight(x, z) + 80);
-    drone.Ship.SetLevelFlight([x, y, z], angle + Math.PI + (Math.random() - 0.5), 90);
+    const { north, east } = LocalFrame(player.Position);
+    const position = Position(player.Position[0], player.Position[1], player.Position[2]);
+    vec3.scaleAndAdd(position, position, north, Math.cos(angle) * distance);
+    vec3.scaleAndAdd(position, position, east, -Math.sin(angle) * distance);
+    SetHeightAboveGround(position, Math.max(player.Altitude, 80));
+    drone.Ship.SetLevelFlight(position, angle + Math.PI + (Math.random() - 0.5), 90);
     drone.Health = DroneHealth;
     drone.GunCooldown = 4;
   }
@@ -457,7 +461,7 @@ export default class DogfightMode implements GameMode {
       // Aim where the player will be when the drone's rounds get there.
       const toPlayer = vec3.sub(vec3.create(), player.Position, ship.Position);
       const distance = vec3.length(toPlayer);
-      const aim = vec3.scaleAndAdd(vec3.create(), player.Position, playerVelocity, distance / (GunSpeed + ship.Speed));
+      const aim = vec3.scaleAndAdd(Position(), player.Position, playerVelocity, distance / (GunSpeed + ship.Speed));
       const toAim = vec3.normalize(vec3.create(), vec3.sub(vec3.create(), aim, ship.Position));
       // Steer in the drone's own frame (it can be upside down): turn towards
       // the aim point's side, pitch towards its height.
@@ -468,7 +472,7 @@ export default class DogfightMode implements GameMode {
         Math.max(-1, Math.min(1, upwards * 3)));
       // Don't fly into hills: climb.
       if (ship.Altitude < 50) {
-        steer[1] = ship.ShipUp[1] >= 0 ? 1 : -1;
+        steer[1] = vec3.dot(ship.ShipUp, UpAt(ship.Position)) >= 0 ? 1 : -1;
         steer[0] = 0;
       }
       const throttle = distance > 600 ? 1 : distance < 200 ? -0.5 : 0.2;
@@ -494,7 +498,7 @@ export default class DogfightMode implements GameMode {
       const direction = vec3.normalize(vec3.create(), [Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]);
       const hot = Math.random();
       this.sparks.push({
-        Position: vec3.clone(at),
+        Position: Position(at[0], at[1], at[2]),
         Velocity: vec3.scale(direction, direction, (10 + Math.random() * 30) * size),
         Age: 0, Life: 0.5 + Math.random() * size,
         Size: (1 + Math.random() * 2) * size,
@@ -530,12 +534,12 @@ export default class DogfightMode implements GameMode {
     const m = this.matrix;
     for (const drone of this.drones)
       if (drone.Respawn <= 0)
-        ctx.DrawShip(drone.Ship.GetWorldMatrix(m), [0.75, 0.2, 0.2, 1]);
+        ctx.DrawShip(drone.Ship.GetWorldMatrix(m, [0, 0, 0]), [0.75, 0.2, 0.2, 1]);
     for (const b of this.bullets)
       ctx.DrawMesh(ctx.Meshes.Cube, Stretched(m, b.Position, b.Velocity, 0.35, 9), [1, 0.9, 0.45, 1], true);
     for (const missile of this.missileList) {
       ctx.DrawMesh(ctx.Meshes.Cube, Stretched(m, missile.Position, missile.Velocity, 0.5, 3), [0.9, 0.9, 0.92, 1], false);
-      const tail = vec3.scaleAndAdd(vec3.create(), missile.Position, vec3.normalize(vec3.create(), missile.Velocity), -1.8);
+      const tail = vec3.scaleAndAdd(Position(), missile.Position, vec3.normalize(vec3.create(), missile.Velocity), -1.8);
       ctx.DrawMesh(ctx.Meshes.Sphere, mat4.fromRotationTranslationScale(m, [0, 0, 0, 1], tail, [0.9, 0.9, 0.9]), [1, 0.7, 0.3, 1], true);
     }
     for (const s of this.sparks) {
@@ -587,5 +591,5 @@ function SegmentDistance(a: ReadonlyVec3, b: ReadonlyVec3, point: ReadonlyVec3) 
   const ab = vec3.sub(vec3.create(), b, a);
   const lengthSquared = vec3.dot(ab, ab);
   const t = lengthSquared > 0 ? Math.max(0, Math.min(1, vec3.dot(vec3.sub(vec3.create(), point, a), ab) / lengthSquared)) : 0;
-  return vec3.distance(vec3.scaleAndAdd(vec3.create(), a, ab, t), point);
+  return vec3.distance(vec3.scaleAndAdd(Position(), a, ab, t), point);
 }

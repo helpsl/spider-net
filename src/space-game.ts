@@ -30,8 +30,9 @@ import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipPart } from "./space/ShipModel";
 import DayNight from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
-import { GroundHeight } from "./space/TerrainNoise";
-import TerrainRenderer, { FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
+import { Centre, HeightAboveGround, HeightAboveSea, Radius, UpAt } from "./space/Planet";
+import TerrainRenderer, { FarDistance, FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
+import { SpaceFactor } from "./space/SkyRenderer";
 import Buttons from "./types/Buttons";
 import Color from "./types/Color";
 import type GameTime from "./types/GameTime";
@@ -107,8 +108,15 @@ export default class SpaceGame extends Game {
 
   private readonly view = mat4.create();
   private readonly projection = mat4.create();
+  /** Camera-relative (the camera at the origin): what's sent to the GPU. */
   private readonly viewProjection = mat4.create();
+  /**
+   * The same for world positions (doubles), including the camera offset:
+   * for projecting things onto the HUD. Doubles, as world positions are millions of metres.
+   */
+  private readonly worldViewProjection = new Float64Array(16) as unknown as mat4;
   private readonly world = mat4.create();
+  private readonly meshMatrix = mat4.create();
 
   constructor(gl: WebGL2RenderingContext) {
     super(gl, SpaceGame.screenWidth, SpaceGame.screenHeight);
@@ -154,7 +162,7 @@ export default class SpaceGame extends Game {
       Meshes: meshes,
       View: this.view,
       Projection: this.projection,
-      ViewProjection: this.viewProjection,
+      ViewProjection: this.worldViewProjection,
       SpriteBatch: this.spriteBatch,
       Font: this.font,
       Markers: this.markers,
@@ -168,7 +176,7 @@ export default class SpaceGame extends Game {
       PlayerContacts: () => this.Contacts(),
       DrawMesh: (mesh, world, color, emissive) => {
         const { effect, gl } = this;
-        effect.World = world;
+        effect.World = this.RelativeToCamera(world);
         effect.View = this.view;
         effect.Projection = this.projection;
         effect.DiffuseColor = color;
@@ -177,7 +185,7 @@ export default class SpaceGame extends Game {
         mesh.Draw(gl);
       },
       DrawText: (text, position, scale, color) => this.DrawShadowedString(text, position, scale, color),
-      DrawShip: (world, paint) => this.DrawShip(world, paint),
+      DrawShip: (world, paint) => this.DrawShip(this.RelativeToCamera(world), paint),
       Send: (write, recipient) => {
         const session = this.lobby.Session;
         const me = session?.LocalGamers[0];
@@ -190,6 +198,18 @@ export default class SpaceGame extends Game {
       },
       ResetShip: () => this.ResetShip(),
     };
+  }
+
+  /** A world matrix (world positions, doubles) made relative to the camera, for drawing. */
+  RelativeToCamera(world: mat4) {
+    const eye = this.ship.CameraPosition;
+    const relative = this.meshMatrix;
+    for (let i = 0; i < 16; i++)
+      relative[i] = world[i];
+    relative[12] = world[12] - eye[0];
+    relative[13] = world[13] - eye[1];
+    relative[14] = world[14] - eye[2];
+    return relative;
   }
 
   /** Changes the game mode; the host's change goes to everyone. */
@@ -240,7 +260,7 @@ export default class SpaceGame extends Game {
       lobby.ErrorMessage = "";
     }
 
-    this.dayNight.Update();
+    this.dayNight.Update(UpAt(this.ship.CameraPosition));
     this.lastDrawDelta = gameTime.deltaTime;
     this.shipInput = this.ReadShipInput();
     this.shipInput = this.Mode.FilterInput?.(this.modeContext, this.shipInput) ?? this.shipInput;
@@ -446,25 +466,35 @@ export default class SpaceGame extends Game {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.LightShips();
 
-    const cameraHeight = ship.CameraPosition[1] - GroundHeight(ship.CameraPosition[0], ship.CameraPosition[2]);
-    TerrainProjection(this.projection, this.BackBufferWidth / this.BackBufferHeight, cameraHeight);
-    mat4.lookAt(this.view, ship.CameraPosition, ship.CameraTarget, ship.CameraUp);
+    // Everything is drawn relative to the camera, so the GPU only sees small
+    // numbers (world positions are millions of metres: see Planet).
+    const eye = ship.CameraPosition;
+    const up = UpAt(eye);
+    const space = SpaceFactor(HeightAboveSea(eye));
+    const logDepthFar = FarDistance(eye);
+    TerrainProjection(this.projection, this.BackBufferWidth / this.BackBufferHeight, eye);
+    const target = vec3.sub(vec3.create(), ship.CameraTarget, eye);
+    mat4.lookAt(this.view, [0, 0, 0], target, ship.CameraUp);
     mat4.multiply(this.viewProjection, this.projection, this.view);
+    const toCamera = new Float64Array(16) as unknown as mat4;
+    mat4.fromTranslation(toCamera, [-eye[0], -eye[1], -eye[2]]);
+    mat4.multiply(this.worldViewProjection, this.viewProjection, toCamera);
+    this.effect.LogDepthFar = logDepthFar;
 
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
-    this.terrain.Draw(this.viewProjection, ship.CameraPosition, ship.CameraPosition, dayNight, cameraHeight);
+    this.terrain.Draw(this.viewProjection, eye, dayNight, space, logDepthFar);
 
     if (!this.Mode.IsShipHidden?.(this.modeContext.MyId))
-      this.DrawShip(ship.GetWorldMatrix(this.world), null);
+      this.DrawShip(ship.GetWorldMatrix(this.world, eye), null);
     for (const remote of this.VisibleRemoteShips())
       if (!this.Mode.IsShipHidden?.(remote.id))
-        this.DrawShip(remote.ship.GetWorldMatrix(this.world), remote.ship.Color);
+        this.DrawShip(remote.ship.GetWorldMatrix(this.world, eye), remote.ship.Color);
     this.Mode.Draw3D(this.modeContext);
     // The sky last, only where nothing else has been drawn.
-    this.sky.DrawSky(this.viewProjection, ship.CameraPosition, dayNight, FieldOfView);
+    this.sky.DrawSky(this.viewProjection, up, dayNight, space, FieldOfView);
     gl.disable(gl.DEPTH_TEST);
-    this.sky.DrawGlare(this.viewProjection, ship.CameraPosition, dayNight, this.IsSunVisibleFrom(ship.CameraPosition), this.lastDrawDelta);
+    this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.IsSunVisibleFrom(eye), this.lastDrawDelta);
 
     this.DrawHud();
   }
@@ -482,14 +512,20 @@ export default class SpaceGame extends Game {
     vec3.scale(effect.AmbientLightColor, dayNight.Ambient, 0.35);
   }
 
-  /** Whether the sun is up and no hill is in the way, stepping along the line to it. */
+  /** Whether the sun can be seen from `eye`: not behind the planet, nor a nearby hill. */
   IsSunVisibleFrom(eye: vec3) {
     const toSun = this.dayNight.ToSun;
-    if (toSun[1] < -0.03)
+    // Behind the planet: the line to the sun meets the sphere at sea level.
+    const fromCentre = vec3.sub(vec3.create(), eye, Centre);
+    const along = vec3.dot(fromCentre, toSun);
+    const closest = vec3.dot(fromCentre, fromCentre) - along * along;
+    if (along < 0 && closest < Radius * Radius)
       return false;
+    // A hill in the way: step along the line to the sun, a few kilometres.
+    const point = new Float64Array(3) as unknown as vec3;
     for (let distance = 20; distance < 6000; distance *= 1.35) {
-      const x = eye[0] + toSun[0] * distance, z = eye[2] + toSun[2] * distance;
-      if (eye[1] + toSun[1] * distance < GroundHeight(x, z))
+      vec3.scaleAndAdd(point, eye, toSun, distance);
+      if (HeightAboveGround(point) < 0)
         return false;
     }
     return true;
@@ -542,7 +578,7 @@ export default class SpaceGame extends Game {
     const readout = `${Math.round(ship.Speed * 3.6)} km/h    ${Math.round(ship.Altitude)} m`;
     this.DrawShadowedString(readout, [24, 92], 0.9);
     this.Mode.DrawHud(this.modeContext);
-    this.targetingHud.Draw(spriteBatch, this.targeting, this.viewProjection, this.projection, ship.Position, ship.Forward);
+    this.targetingHud.Draw(spriteBatch, this.targeting, this.worldViewProjection, this.projection, ship.Position, ship.Forward);
     const sessionLine = this.SessionSummary();
     if (sessionLine)
       this.DrawShadowedString(sessionLine, [24, 134], 0.6);

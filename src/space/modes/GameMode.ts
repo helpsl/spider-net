@@ -50,10 +50,10 @@ export interface ModeContext {
   readonly MyId: string;
   /** The other players' ships, as contacts. */
   PlayerContacts(): Contact[];
-  /** Draws a mesh with the effect: lit, or glowing (emissive) in `color`. */
+  /** Draws a mesh at `world` (world positions, doubles) with the effect: lit, or glowing (emissive) in `color`. */
   DrawMesh(mesh: PrimitiveMesh, world: mat4, color: Color, emissive: boolean): void;
   DrawText(text: string, position: [number, number], scale: number, color?: Color): void;
-  /** Draws a ship model at `world`, its hull painted `paint`. */
+  /** Draws a ship model at `world` (world positions, doubles), its hull painted `paint`. */
   DrawShip(world: mat4, paint: Color): void;
   /** Sends a mode message to everyone else in the session, reliably and in order. */
   Send(write: (writer: PacketWriter) => void, recipient?: NetworkGamer): void;

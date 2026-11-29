@@ -1,21 +1,33 @@
 /**
- * Terrain height, defined twice with the same maths: as GLSL for the GPU,
- * which draws the landscape, and as TypeScript for the CPU, which needs the
- * ground height under the ship. Both hash integer lattice points with a
- * 32-bit integer hash (identical in GLSL's uint and JavaScript's Math.imul),
- * so they agree apart from float rounding.
+ * Terrain height on the planet, defined twice with the same maths: as
+ * TypeScript for the CPU (the ground under the ship) and as GLSL for the GPU
+ * (which draws the land). Both hash integer lattice points with a 32-bit
+ * integer hash (identical in GLSL's uint and JavaScript's Math.imul).
  *
- * The landscape: broad rolling hills, ridged mountain ranges that rise where
- * a low-frequency "continent" mask is high, and a sea level at height 0.
+ * Height is a function of the point on the planet's surface, in metres from
+ * the planet's centre: 3D noise, so it wraps the sphere with no seams.
+ *
+ * Precision: the surface is millions of metres from the centre, beyond what
+ * a GPU float can hold to the metre. So every noise scale is a power of two
+ * metres, and the GLSL takes the point as a whole number of metres (`base`,
+ * exact in a float below 2^24) plus a small `offset`: scaling the whole
+ * metres by a power of two is exact, so lattice cells and the position
+ * within them come out exact too, on any part of the planet.
+ *
+ * The landscape: continents and oceans at the planet's scale; broad rolling
+ * hills; ridged mountain ranges where the land is high; sea level at 0.
  */
 
 /** Height of the sea surface. Terrain below it is drawn as water. */
 export const SeaLevel = 0;
 
-/** World size of the largest features, in metres. */
-const ContinentScale = 2600;
-const HillScale = 420;
-const RidgeScale = 900;
+/** Cell sizes of the noise layers' first octaves, in metres (powers of two; see above). */
+const PlanetScale = 2 ** 21;    // continents and oceans, ~2,000 km
+/** Seed of the continents: chosen so the start (the origin) is on land, near a coast. */
+const PlanetSeed = 17;
+const RegionScale = 2 ** 11;    // ~2 km: lowlands and highlands
+const HillScale = 2 ** 9;
+const RidgeScale = 2 ** 10;
 
 // lowbias32 integer hash by Chris Wellons (public domain).
 function hash32(x: number) {
@@ -28,63 +40,66 @@ function hash32(x: number) {
 }
 
 /** Pseudo-random value in [0, 1) for an integer lattice point and seed. */
-function latticeValue(ix: number, iy: number, seed: number) {
-  return hash32((ix | 0) + Math.imul(hash32((iy | 0) + Math.imul(seed, 0x9e3779b9)), 0x27d4eb2d)) / 4294967296;
+function latticeValue(ix: number, iy: number, iz: number, seed: number) {
+  const h = hash32((iz | 0) + Math.imul(seed, 0x9e3779b9));
+  return hash32((ix | 0) + Math.imul(hash32((iy | 0) + Math.imul(h, 0x85ebca6b)), 0x27d4eb2d)) / 4294967296;
 }
 
-/** Smooth value noise in [0, 1), quintic-interpolated between lattice points. */
-function valueNoise(x: number, y: number, seed: number) {
-  const ix = Math.floor(x), iy = Math.floor(y);
-  const fx = x - ix, fy = y - iy;
-  const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
-  const uy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
-  const a = latticeValue(ix, iy, seed), b = latticeValue(ix + 1, iy, seed);
-  const c = latticeValue(ix, iy + 1, seed), d = latticeValue(ix + 1, iy + 1, seed);
-  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** Smooth 3D value noise in [0, 1), quintic-interpolated between lattice points. */
+function valueNoise(x: number, y: number, z: number, seed: number) {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+  const u = fade(x - ix), v = fade(y - iy), w = fade(z - iz);
+  const c = (dx: number, dy: number, dz: number) => latticeValue(ix + dx, iy + dy, iz + dz, seed);
+  return lerp(
+    lerp(lerp(c(0, 0, 0), c(1, 0, 0), u), lerp(c(0, 1, 0), c(1, 1, 0), u), v),
+    lerp(lerp(c(0, 0, 1), c(1, 0, 1), u), lerp(c(0, 1, 1), c(1, 1, 1), u), v), w);
 }
 
-/** Fractal sum of value noise, roughly in [-1, 1]. */
-function fractalNoise(x: number, y: number, octaves: number, seed: number) {
-  let sum = 0, amplitude = 0.5, total = 0;
+/** Each octave's lattice is shifted by this many cells times its index, so octaves don't line up. */
+const OctaveShift = [0.37, 0.61, 0.13];
+
+/** Fractal sum of value noise at surface point (x, y, z), roughly in [-1, 1]. */
+function fractalNoise(x: number, y: number, z: number, scale: number, octaves: number, seed: number) {
+  let sum = 0, amplitude = 0.5, total = 0, f = 1 / scale;
   for (let i = 0; i < octaves; i++) {
-    sum += (valueNoise(x, y, seed + i) * 2 - 1) * amplitude;
+    sum += (valueNoise(x * f + OctaveShift[0] * i, y * f + OctaveShift[1] * i, z * f + OctaveShift[2] * i, seed + i) * 2 - 1) * amplitude;
     total += amplitude;
-    // Rotate and scale each octave so lattice artefacts don't line up.
-    const nx = x * 1.6 - y * 1.2, ny = x * 1.2 + y * 1.6;
-    x = nx; y = ny;
     amplitude *= 0.5;
+    f *= 2;
   }
   return sum / total;
 }
 
 /** Ridged noise in [0, 1]: sharp crests where the noise crosses zero. */
-function ridgedNoise(x: number, y: number, octaves: number, seed: number) {
-  let sum = 0, amplitude = 0.5, total = 0, weight = 1;
+function ridgedNoise(x: number, y: number, z: number, scale: number, octaves: number, seed: number) {
+  let sum = 0, amplitude = 0.5, total = 0, weight = 1, f = 1 / scale;
   for (let i = 0; i < octaves; i++) {
-    let n = 1 - Math.abs(valueNoise(x, y, seed + i) * 2 - 1);
+    let n = 1 - Math.abs(valueNoise(x * f + OctaveShift[0] * i, y * f + OctaveShift[1] * i, z * f + OctaveShift[2] * i, seed + i) * 2 - 1);
     n *= n * weight;
     weight = Math.min(Math.max(n * 1.5, 0), 1);
     sum += n * amplitude;
     total += amplitude;
-    const nx = x * 1.6 - y * 1.2, ny = x * 1.2 + y * 1.6;
-    x = nx; y = ny;
     amplitude *= 0.5;
+    f *= 2;
   }
   return sum / total;
 }
 
-/** Height of the land (before sea level) at world position (x, z), in metres. */
-export function TerrainHeight(x: number, z: number): number {
-  const continent = fractalNoise(x / ContinentScale, z / ContinentScale, 3, 11);
-  const hills = fractalNoise(x / HillScale, z / HillScale, 6, 23);
-  const mountainMask = Math.min(Math.max((continent - 0.05) * 3, 0), 1);
-  const mountains = ridgedNoise(x / RidgeScale, z / RidgeScale, 6, 41);
-  return continent * 90 + hills * 28 + mountainMask * mountainMask * mountains * 340 - 12;
-}
-
-/** Height of the surface (land, or the sea above sunken land) at (x, z). */
-export function GroundHeight(x: number, z: number): number {
-  return Math.max(TerrainHeight(x, z), SeaLevel);
+/**
+ * Height of the land (before sea level), in metres, at a point on the
+ * planet's surface given in metres from the planet's centre.
+ */
+export function TerrainHeight(x: number, y: number, z: number): number {
+  const planet = fractalNoise(x, y, z, PlanetScale, 6, PlanetSeed);
+  const region = fractalNoise(x, y, z, RegionScale, 3, 11);
+  const hills = fractalNoise(x, y, z, HillScale, 6, 23);
+  const land = planet * 2.2 + region * 0.5;
+  const mountainMask = Math.min(Math.max((land - 0.05) * 3, 0), 1);
+  const mountains = ridgedNoise(x, y, z, RidgeScale, 6, 41);
+  return land * 120 + hills * 28 + mountainMask * mountainMask * mountains * 340 - 12;
 }
 
 /** The same functions in GLSL ES 3.0, for shaders that include this text. */
@@ -100,20 +115,36 @@ uint hash32(uint x) {
   return x;
 }
 
-float latticeValue(int ix, int iy, int seed) {
-  uint h = hash32(uint(iy) + uint(seed) * 0x9e3779b9u);
-  return float(hash32(uint(ix) + h * 0x27d4eb2du)) / 4294967296.0;
+float latticeValue(ivec3 i, int seed) {
+  uint h = hash32(uint(i.z) + uint(seed) * 0x9e3779b9u);
+  return float(hash32(uint(i.x) + hash32(uint(i.y) + h * 0x85ebca6bu) * 0x27d4eb2du)) / 4294967296.0;
 }
 
-float valueNoise(vec2 p, int seed) {
-  vec2 i = floor(p);
-  vec2 f = p - i;
-  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  int ix = int(i.x), iy = int(i.y);
-  float a = latticeValue(ix, iy, seed), b = latticeValue(ix + 1, iy, seed);
-  float c = latticeValue(ix, iy + 1, seed), d = latticeValue(ix + 1, iy + 1, seed);
-  return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
+// Value noise at lattice cell \`cell\` (whole numbers), position \`f\` (0..1) within it.
+float valueNoise(vec3 cell, vec3 f, int seed) {
+  ivec3 i = ivec3(cell);
+  vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float c000 = latticeValue(i, seed), c100 = latticeValue(i + ivec3(1, 0, 0), seed);
+  float c010 = latticeValue(i + ivec3(0, 1, 0), seed), c110 = latticeValue(i + ivec3(1, 1, 0), seed);
+  float c001 = latticeValue(i + ivec3(0, 0, 1), seed), c101 = latticeValue(i + ivec3(1, 0, 1), seed);
+  float c011 = latticeValue(i + ivec3(0, 1, 1), seed), c111 = latticeValue(i + ivec3(1, 1, 1), seed);
+  return mix(mix(mix(c000, c100, u.x), mix(c010, c110, u.x), u.y),
+             mix(mix(c001, c101, u.x), mix(c011, c111, u.x), u.y), u.z);
 }
+
+// The lattice position of (base + offset) metres at \`frequency\` (a power of
+// two) cells per metre, shifted by \`shift\` cells, split exactly into a
+// whole cell and the position within it (see the notes in TerrainNoise.ts).
+void latticePoint(vec3 base, vec3 offset, float frequency, vec3 shift, out vec3 cell, out vec3 f) {
+  vec3 a = base * frequency;         // exact: whole metres times a power of two
+  vec3 whole = floor(a);
+  vec3 t = (a - whole) + offset * frequency + shift;
+  vec3 more = floor(t);
+  cell = whole + more;
+  f = t - more;
+}
+
+const vec3 OctaveShift = vec3(${OctaveShiftGLSL()});
 
 // Fade for an octave whose lattice cells are \`cell\` metres, sampled every
 // \`spacing\` metres: 1 when well sampled, 0 when cells are smaller than two
@@ -122,40 +153,58 @@ float octaveFade(float cell, float spacing) {
   return 1.0 - smoothstep(0.25, 0.5, spacing / cell);
 }
 
-float fractalNoise(vec2 p, int octaves, int seed, float cell, float spacing) {
-  float sum = 0.0, amplitude = 0.5, total = 0.0;
+// Octaves come coarse to fine, so once one is too fine to show (faded to
+// nothing), so are all the rest: stop there. The normalising total is the
+// sum of every octave's amplitude (0.5 + 0.25 + ...), as if all had run.
+float fractalNoise(vec3 base, vec3 offset, float scale, int octaves, int seed, float spacing) {
+  float sum = 0.0, amplitude = 0.5, frequency = 1.0 / scale, cellSize = scale;
+  float total = 1.0 - exp2(-float(octaves));
   for (int i = 0; i < octaves; i++) {
-    sum += (valueNoise(p, seed + i) * 2.0 - 1.0) * amplitude * octaveFade(cell, spacing);
-    total += amplitude;
-    p = vec2(p.x * 1.6 - p.y * 1.2, p.x * 1.2 + p.y * 1.6);
+    if (spacing >= cellSize * 0.5)
+      break;
+    vec3 cell, f;
+    latticePoint(base, offset, frequency, OctaveShift * float(i), cell, f);
+    sum += (valueNoise(cell, f, seed + i) * 2.0 - 1.0) * amplitude * octaveFade(cellSize, spacing);
     amplitude *= 0.5;
-    cell *= 0.5;
+    frequency *= 2.0;
+    cellSize *= 0.5;
   }
   return sum / total;
 }
 
-float ridgedNoise(vec2 p, int octaves, int seed, float cell, float spacing) {
-  float sum = 0.0, amplitude = 0.5, total = 0.0, weight = 1.0;
+float ridgedNoise(vec3 base, vec3 offset, float scale, int octaves, int seed, float spacing) {
+  float sum = 0.0, amplitude = 0.5, weight = 1.0, frequency = 1.0 / scale, cellSize = scale;
+  float total = 1.0 - exp2(-float(octaves));
   for (int i = 0; i < octaves; i++) {
-    float n = 1.0 - abs(valueNoise(p, seed + i) * 2.0 - 1.0);
+    if (spacing >= cellSize * 0.5)
+      break;
+    vec3 cell, f;
+    latticePoint(base, offset, frequency, OctaveShift * float(i), cell, f);
+    float n = 1.0 - abs(valueNoise(cell, f, seed + i) * 2.0 - 1.0);
     n *= n * weight;
     weight = clamp(n * 1.5, 0.0, 1.0);
-    sum += n * amplitude * octaveFade(cell, spacing);
-    total += amplitude;
-    p = vec2(p.x * 1.6 - p.y * 1.2, p.x * 1.2 + p.y * 1.6);
+    sum += n * amplitude * octaveFade(cellSize, spacing);
     amplitude *= 0.5;
-    cell *= 0.5;
+    frequency *= 2.0;
+    cellSize *= 0.5;
   }
   return sum / total;
 }
 
-// Terrain height at p, without detail finer than \`spacing\` metres can show.
-// With spacing 0 this equals TerrainHeight in TypeScript.
-float terrainHeight(vec2 p, float spacing) {
-  float continent = fractalNoise(p / ${ContinentScale.toFixed(1)}, 3, 11, ${ContinentScale.toFixed(1)}, spacing);
-  float hills = fractalNoise(p / ${HillScale.toFixed(1)}, 6, 23, ${HillScale.toFixed(1)}, spacing);
-  float mountainMask = clamp((continent - 0.05) * 3.0, 0.0, 1.0);
-  float mountains = ridgedNoise(p / ${RidgeScale.toFixed(1)}, 6, 41, ${RidgeScale.toFixed(1)}, spacing);
-  return continent * 90.0 + hills * 28.0 + mountainMask * mountainMask * mountains * 340.0 - 12.0;
+// Land height at the surface point (base + offset) metres from the planet's
+// centre, \`base\` whole metres; without detail finer than \`spacing\` metres
+// can show. With spacing 0 this equals TerrainHeight in TypeScript.
+float terrainHeight(vec3 base, vec3 offset, float spacing) {
+  float planet = fractalNoise(base, offset, ${PlanetScale.toFixed(1)}, 6, ${PlanetSeed}, spacing);
+  float region = fractalNoise(base, offset, ${RegionScale.toFixed(1)}, 3, 11, spacing);
+  float hills = fractalNoise(base, offset, ${HillScale.toFixed(1)}, 6, 23, spacing);
+  float land = planet * 2.2 + region * 0.5;
+  float mountainMask = clamp((land - 0.05) * 3.0, 0.0, 1.0);
+  float mountains = ridgedNoise(base, offset, ${RidgeScale.toFixed(1)}, 6, 41, spacing);
+  return land * 120.0 + hills * 28.0 + mountainMask * mountainMask * mountains * 340.0 - 12.0;
 }
 `;
+
+function OctaveShiftGLSL() {
+  return OctaveShift.map((v) => v.toFixed(2)).join(', ');
+}
