@@ -11,6 +11,15 @@ import SessionLobby from "./core/SessionLobby";
 import SpriteBatch from "./core/SpriteBatch";
 import SpriteFont from "./core/SpriteFont";
 import TouchPanel from "./core/TouchPanel";
+import PrimitiveMesh from "./core/PrimitiveMesh";
+import CubePrimitive from "./core/primitives/CubePrimitive";
+import CylinderPrimitive from "./core/primitives/CylinderPrimitive";
+import SpherePrimitive from "./core/primitives/SpherePrimitive";
+import TorusPrimitive from "./core/primitives/TorusPrimitive";
+import HudMarkers from "./space/HudMarkers";
+import FreeFlightMode from "./space/modes/FreeFlightMode";
+import { ModeCount, ModeId, ModeNames, type GameMode, type ModeContext } from "./space/modes/GameMode";
+import RaceMode from "./space/modes/RaceMode";
 import RemoteShip from "./space/RemoteShip";
 import Ship, { type ShipInput } from "./space/Ship";
 import TargetingHud from "./space/TargetingHud";
@@ -31,6 +40,10 @@ const enum PacketKind {
   Ship = 0,
   /** The host's time of day, sent once to each player who joins, so everyone shares the host's sky. */
   TimeOfDay = 1,
+  /** The host's game mode: sent to each player who joins, and to everyone when it changes. */
+  Mode = 2,
+  /** A message for the current game mode: the mode's id, then whatever it wrote. */
+  ModeMessage = 3,
 }
 
 /**
@@ -63,6 +76,11 @@ export default class SpaceGame extends Game {
   /** Time of day: from the real clock, so everyone in a session shares it. */
   private readonly dayNight = new DayNight();
   private lastDrawDelta = 1 / 60;
+  private markers!: HudMarkers;
+  /** One of each mode, kept so switching back keeps e.g. best times. */
+  private readonly modes: GameMode[] = [new FreeFlightMode(), new RaceMode()];
+  private modeId = ModeId.Free;
+  private modeContext!: ModeContext;
   private shipParts: ShipPart[] = [];
   private controls!: OnScreenControls;
   private readonly ship = new Ship();
@@ -103,6 +121,8 @@ export default class SpaceGame extends Game {
     this.effect = new BasicEffect(gl);
     this.terrain = new TerrainRenderer(gl);
     this.sky = new SkyRenderer(gl);
+    this.markers = new HudMarkers(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
+    this.modeContext = this.CreateModeContext();
     this.shipParts = ShipModel(gl);
     this.controls = new OnScreenControls(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
     this.targetingHud = new TargetingHud(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
@@ -110,6 +130,78 @@ export default class SpaceGame extends Game {
     // Opened from an invite link: join straight away.
     if (this.lobby.JoinFromInviteInAddress())
       this.Canvas.focus();
+  }
+
+  get Mode(): GameMode {
+    return this.modes[this.modeId] ?? this.modes[ModeId.Free];
+  }
+
+  /** What modes get to work with: the ship, drawing, the session and messages. */
+  CreateModeContext(): ModeContext {
+    const game = this;
+    const meshes = {
+      Torus: new PrimitiveMesh(this.gl, TorusPrimitive(1, 0.07, 48)),
+      Cube: new PrimitiveMesh(this.gl, CubePrimitive()),
+      Sphere: new PrimitiveMesh(this.gl, SpherePrimitive(1, 16)),
+      Cylinder: new PrimitiveMesh(this.gl, CylinderPrimitive(1, 1, 16)),
+    };
+    return {
+      gl: this.gl,
+      Ship: this.ship,
+      Effect: this.effect,
+      Meshes: meshes,
+      View: this.view,
+      Projection: this.projection,
+      ViewProjection: this.viewProjection,
+      SpriteBatch: this.spriteBatch,
+      Font: this.font,
+      Markers: this.markers,
+      ScreenWidth: SpaceGame.screenWidth,
+      ScreenHeight: SpaceGame.screenHeight,
+      get Session() { return game.lobby.Session; },
+      get Seed() { return game.lobby.Session?.Id ?? 'solo'; },
+      get IsTouch() { return TouchPanel.IsTouchActive; },
+      DrawMesh: (mesh, world, color, emissive) => {
+        const { effect, gl } = this;
+        effect.World = world;
+        effect.View = this.view;
+        effect.Projection = this.projection;
+        effect.DiffuseColor = color;
+        effect.LightingEnabled = !emissive;
+        effect.Apply();
+        mesh.Draw(gl);
+      },
+      DrawText: (text, position, scale, color) => this.DrawShadowedString(text, position, scale, color),
+      Send: (write, recipient) => {
+        const session = this.lobby.Session;
+        const me = session?.LocalGamers[0];
+        if (!session?.IsConnected || !me)
+          return;
+        this.packetWriter.WriteByte(PacketKind.ModeMessage);
+        this.packetWriter.WriteByte(this.modeId);
+        write(this.packetWriter);
+        me.SendData(this.packetWriter, SendDataOptions.ReliableInOrder, recipient);
+      },
+      ResetShip: () => this.ResetShip(),
+    };
+  }
+
+  /** Changes the game mode; the host's change goes to everyone. */
+  SetMode(id: ModeId) {
+    this.modeId = id;
+    this.Mode.OnReset?.(this.modeContext);
+    const session = this.lobby.Session;
+    const me = session?.LocalGamers[0];
+    if (session?.IsHost && me) {
+      this.packetWriter.WriteByte(PacketKind.Mode);
+      this.packetWriter.WriteByte(id);
+      me.SendData(this.packetWriter, SendDataOptions.ReliableInOrder);
+    }
+  }
+
+  /** Whether this player chooses the mode: alone, or hosting. */
+  get ChoosesMode() {
+    return !this.lobby.Session || this.lobby.Session.IsHost;
   }
 
   protected override UnloadContent() {
@@ -121,7 +213,9 @@ export default class SpaceGame extends Game {
 
     this.controls.Update(this.ButtonsForCurrentState(), 'top-right', input, TouchPanel.IsTouchActive);
     if (input.IsNewPress('KeyR', Buttons.Start))
-      this.ResetShip();
+      this.Reset();
+    if (input.IsNewKeyPress('KeyM') && this.ChoosesMode)
+      this.SetMode((this.modeId + 1) % ModeCount);
     if (lobby.Session)
       lobby.UpdateSessionShortcuts(input);
     else if (!lobby.BusyMessage) {
@@ -139,7 +233,9 @@ export default class SpaceGame extends Game {
     this.dayNight.Update();
     this.lastDrawDelta = gameTime.deltaTime;
     this.shipInput = this.ReadShipInput();
+    this.shipInput = this.Mode.FilterInput?.(this.modeContext, this.shipInput) ?? this.shipInput;
     this.ship.Update(this.shipInput, gameTime.deltaTime);
+    this.Mode.Update(this.modeContext, input, gameTime.deltaTime);
     this.UpdateNetworkSession(gameTime.deltaTime);
 
     if (input.IsNewPress('KeyT', Buttons.Y))
@@ -155,22 +251,35 @@ export default class SpaceGame extends Game {
   ButtonsForCurrentState(): OnScreenButton[] {
     const { lobby } = this;
     const shortcutHint = (key: string) => TouchPanel.IsTouchActive ? '' : ` (${key})`;
-    const reset: OnScreenButton = { label: `Reset${shortcutHint('R')}`, onPress: () => this.ResetShip() };
+    const reset: OnScreenButton = { label: `Reset${shortcutHint('R')}`, onPress: () => this.Reset() };
+    const modeButtons: OnScreenButton[] = [
+      ...(this.ChoosesMode ? [{ label: `${ModeNames[this.modeId]}${shortcutHint('M')}`, onPress: () => this.SetMode((this.modeId + 1) % ModeCount) }] : []),
+      ...this.Mode.Buttons(this.modeContext, shortcutHint),
+    ];
     if (lobby.Session) {
       // With several players, a button to step through them as targets.
       const nextTarget: OnScreenButton[] = this.targeting.Contacts.length > 1
         ? [{ label: `Next target${shortcutHint('T')}`, onPress: () => this.targeting.CycleTarget() }]
         : [];
-      return [reset, ...nextTarget, ...lobby.SessionButtons(shortcutHint)];
+      return [reset, ...modeButtons, ...nextTarget, ...lobby.SessionButtons(shortcutHint)];
     }
     if (lobby.BusyMessage)
-      return [reset];
+      return [reset, ...modeButtons];
     return [
       reset,
+      ...modeButtons,
       { label: `Host a game${shortcutHint('H')}`, onPress: () => lobby.CreateSession() },
       { label: `Join in this browser${shortcutHint('J')}`, onPress: () => lobby.JoinSession() },
       { label: `Paste an invite link${shortcutHint('Ctrl+V')}`, onPress: () => lobby.PasteFromClipboard() },
     ];
+  }
+
+  /** R: the mode's restart if it has one, else back to the start. */
+  Reset() {
+    if (this.Mode.OnReset)
+      this.Mode.OnReset(this.modeContext);
+    else
+      this.ResetShip();
   }
 
   /** Back to the start; in a session, each player has their own starting place. */
@@ -196,13 +305,17 @@ export default class SpaceGame extends Game {
       if (e.Gamer.IsLocal)
         return;
       this.shipSender.RequestSend();
-      // The host tells each newcomer its time of day, once.
+      // The host tells each newcomer its time of day and game mode, once.
       const me = session.LocalGamers[0];
       if (session.IsHost && me) {
         this.packetWriter.WriteByte(PacketKind.TimeOfDay);
         this.packetWriter.WriteDouble(this.dayNight.TimeOfDay);
         me.SendData(this.packetWriter, SendDataOptions.ReliableInOrder, e.Gamer);
+        this.packetWriter.WriteByte(PacketKind.Mode);
+        this.packetWriter.WriteByte(this.modeId);
+        me.SendData(this.packetWriter, SendDataOptions.ReliableInOrder, e.Gamer);
       }
+      this.Mode.OnGamerJoined?.(this.modeContext, e.Gamer);
     };
     this.meetHostOnFirstPacket = !session.IsHost;
     this.shipSender = new ShipSender();
@@ -252,6 +365,19 @@ export default class SpaceGame extends Game {
         const timeOfDay = reader.ReadDouble();
         if (sender.IsHost)
           this.dayNight.SyncTo(timeOfDay);
+        continue;
+      }
+      if (kind === PacketKind.Mode) {
+        const id = reader.ReadByte();
+        if (sender.IsHost && id < ModeCount && id !== this.modeId) {
+          this.modeId = id;
+          this.Mode.OnReset?.(this.modeContext);
+        }
+        continue;
+      }
+      if (kind === PacketKind.ModeMessage) {
+        if (reader.ReadByte() === this.modeId)
+          this.Mode.OnMessage(this.modeContext, reader, sender);
         continue;
       }
       if (kind !== PacketKind.Ship)
@@ -319,6 +445,7 @@ export default class SpaceGame extends Game {
     this.DrawShip(ship.GetWorldMatrix(this.world), null);
     for (const remote of this.VisibleRemoteShips())
       this.DrawShip(remote.ship.GetWorldMatrix(this.world), remote.ship.Color);
+    this.Mode.Draw3D(this.modeContext);
     // The sky last, only where nothing else has been drawn.
     this.sky.DrawSky(this.viewProjection, ship.CameraPosition, dayNight, FieldOfView);
     gl.disable(gl.DEPTH_TEST);
@@ -398,15 +525,16 @@ export default class SpaceGame extends Game {
     const { spriteBatch, ship } = this;
     spriteBatch.Begin();
     const readout = `${Math.round(ship.Speed * 3.6)} km/h    ${Math.round(ship.Altitude)} m`;
-    this.DrawShadowedString(readout, [24, 20], 0.9);
+    this.DrawShadowedString(readout, [24, 92], 0.9);
+    this.Mode.DrawHud(this.modeContext);
     this.targetingHud.Draw(spriteBatch, this.targeting, this.viewProjection, this.projection, ship.Position, ship.Forward);
     const sessionLine = this.SessionSummary();
     if (sessionLine)
-      this.DrawShadowedString(sessionLine, [24, 62], 0.6);
+      this.DrawShadowedString(sessionLine, [24, 134], 0.6);
     if (this.lobby.StatusMessage)
       this.DrawShadowedString(this.lobby.StatusMessage, [24, SpaceGame.screenHeight - 90], 0.6);
     if (!TouchPanel.IsTouchActive)
-      this.DrawShadowedString(`W A S D / arrows: steer    Space: faster    Shift: slower    R: reset${this.targeting.Contacts.length > 1 ? '    T: next target' : ''}`, [24, SpaceGame.screenHeight - 44], 0.65);
+      this.DrawShadowedString(`W A S D / arrows: steer    Space / Shift: faster / slower    ${this.Mode.HelpText || 'R: reset'}${this.ChoosesMode ? '    M: mode' : ''}${this.targeting.Contacts.length > 1 ? '    T: next target' : ''}`, [24, SpaceGame.screenHeight - 44], 0.65);
     if (!this.IsActive && !TouchPanel.IsTouchActive) {
       const text = "Click to fly";
       const size = this.font.MeasureString(text);
@@ -430,8 +558,8 @@ export default class SpaceGame extends Game {
     return session.IsHost ? `Hosting: ${players}` : players;
   }
 
-  DrawShadowedString(text: string, position: vec2, scale: number) {
+  DrawShadowedString(text: string, position: vec2 | [number, number], scale: number, color: Color = Color.White) {
     this.spriteBatch.DrawString(this.font, text, [position[0] + 1, position[1] + 1], Color.Black, 0, [0, 0], scale);
-    this.spriteBatch.DrawString(this.font, text, position, Color.White, 0, [0, 0], scale);
+    this.spriteBatch.DrawString(this.font, text, position, color, 0, [0, 0], scale);
   }
 }
