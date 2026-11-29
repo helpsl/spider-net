@@ -248,6 +248,19 @@ export default class GrassRenderer {
     return Array.from({ length: VariantsPerTier }, () => new Float32Array((2 * reach + 1) ** 2 * FloatsPerInstance));
   });
   private chartVersion = -1;
+  /**
+   * Distances from the player within which the ground under the grass
+   * should be soil (fully, then fading out), as the first tier's dense
+   * tussocks are the grass there; null until they're grown. Past it, they
+   * thin out and the terrain's own grass takes over.
+   */
+  get SoilReach(): [number, number] | null {
+    if (this.meshes.length < Tiers.length)
+      return null;
+    const near = Tiers[0];
+    return [near.outer - near.outerBand - 1, near.outer - 1];
+  }
+
   /** Triangles drawn last frame (for checking the cost). */
   TrianglesDrawn = 0;
   private worker: Worker | null = null;

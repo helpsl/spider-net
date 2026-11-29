@@ -210,3 +210,61 @@ export function CreateMeadowTexture(gl: WebGL2RenderingContext): GrassTexture {
   }
   return Upload(gl, canvas);
 }
+
+/** The ground the soil tile covers, metres (a power of two: see GrassPeriod). */
+export const SoilTileMetres = 1;
+const SoilSize = 512;
+
+/**
+ * The ground under the 3D tussocks, close to the player, where they hide
+ * most of it and the gaps between them should show what's really there:
+ * earth in blotchy browns, small stones, and a thatch of dead, flattened
+ * grass, with the odd green shoot. Colours, not a tint (see GrassDetailGLSL).
+ */
+export function CreateSoilTexture(gl: WebGL2RenderingContext): GrassTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = SoilSize;
+  const ctx = canvas.getContext('2d')!;
+  const random = SeededRandom(0x5011);
+  ctx.fillStyle = 'rgb(72, 56, 38)';
+  ctx.fillRect(0, 0, SoilSize, SoilSize);
+  // Draws `draw` at (x, y) and again across each edge it's within `reach` of, so the tile repeats seamlessly.
+  const wrapped = (x: number, y: number, reach: number, draw: (x: number, y: number) => void) => {
+    const xs = [0, ...(x < reach ? [SoilSize] : []), ...(x > SoilSize - reach ? [-SoilSize] : [])];
+    const ys = [0, ...(y < reach ? [SoilSize] : []), ...(y > SoilSize - reach ? [-SoilSize] : [])];
+    for (const dx of xs)
+      for (const dy of ys)
+        draw(x + dx, y + dy);
+  };
+
+  // Earth: soft blotches, darker and lighter.
+  for (let i = 0; i < 500; i++) {
+    const x = random() * SoilSize, y = random() * SoilSize, r = 4 + 26 * random() * random();
+    const k = random();
+    ctx.fillStyle = `rgba(${48 + 54 * k}, ${36 + 44 * k}, ${24 + 32 * k}, 0.35)`;
+    wrapped(x, y, r, (px, py) => { ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill(); });
+  }
+  // Small stones.
+  for (let i = 0; i < 140; i++) {
+    const x = random() * SoilSize, y = random() * SoilSize, r = 1.2 + 2.8 * random();
+    const k = 0.8 + 0.4 * random();
+    ctx.fillStyle = `rgb(${108 * k}, ${100 * k}, ${88 * k})`;
+    wrapped(x, y, r * 1.5, (px, py) => { ctx.beginPath(); ctx.ellipse(px, py, r * 1.4, r, random() * Math.PI, 0, Math.PI * 2); ctx.fill(); });
+  }
+  // Thatch: dead blades lying every which way, straw to dark brown, and a few green shoots.
+  ctx.lineCap = 'round';
+  const blades: [number, number, number, number, number][] = [
+    [1400, 150, 132, 82], [900, 118, 98, 60], [700, 84, 68, 44], [260, 88, 128, 44],
+  ].map(([n, r, g, b]) => [n, r, g, b, 0]);
+  for (const [count, r, g, b] of blades)
+    for (let i = 0; i < count; i++) {
+      const x = random() * SoilSize, y = random() * SoilSize;
+      const angle = random() * Math.PI * 2, length = 12 + 40 * random();
+      const k = 0.8 + 0.4 * random();
+      ctx.strokeStyle = `rgb(${r * k}, ${g * k}, ${b * k})`;
+      ctx.lineWidth = 1 + 1.4 * random();
+      const ex = Math.cos(angle) * length, ey = Math.sin(angle) * length;
+      wrapped(x, y, length + 2, (px, py) => { ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + ex, py + ey); ctx.stroke(); });
+    }
+  return Upload(gl, canvas);
+}
