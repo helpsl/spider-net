@@ -353,12 +353,13 @@ void main() {
   // at the level drawn, and should be about a pixel wide on screen, for
   // smooth (antialiased, by coverage) silhouettes against the sky.
   float texels = max(length(dx * u_atlasSize), length(dy * u_atlasSize));
-  float edge = max(min(texels, 1.0) * 0.7, 1e-3);
+  float edge = max(min(texels, 1.0) * 0.5, 1e-3);
 
   // The pictures nearest the direction it's seen from (round, and up),
-  // crossfaded over a band round each switch: each picture's cut-out kept
-  // sharp, and their coverage blended, so two outlines overlap and fade
-  // rather than leaving holes where they differ.
+  // crossfaded over a band round each switch: the outline is the union of
+  // the two (each fading in or out over half the band), never their
+  // average, which would leave the tree see-through wherever the outlines
+  // differ; the colour is blended.
   float a0 = floor(v_azimuth), e0 = floor(v_elevation);
   float wa = smoothstep(0.3, 0.7, v_azimuth - a0), we = smoothstep(0.3, 0.7, v_elevation - e0);
   float a1 = mod(a0 + 1.0, ${Azimuths.toFixed(1)}), e1 = min(e0 + 1.0, ${(Elevations - 1).toFixed(1)});
@@ -372,7 +373,7 @@ void main() {
     float cut = clamp((p.a - 0.5) / edge + 0.5, 0.0, 1.0);
     colour += p.rgb * w * cut;
     total += w * cut;
-    alpha += w * cut;
+    alpha = max(alpha, cut * smoothstep(0.0, 0.5, w));
   }
   alpha *= v_fade;
   // Without multisampling, a fixed dither stands in for coverage.
