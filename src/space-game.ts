@@ -730,14 +730,16 @@ export default class SpaceGame extends Game {
     const session = lobby.Session;
     if (!session)
       return lobby.BusyMessage;
+    // How connecting is going, small, for reporting when it fails.
+    const details = session.Diagnostics ? `\n${session.Diagnostics}` : '';
     if (!session.IsConnected)
-      return session.ReplyCode
+      return (session.ReplyCode
         ? "Connecting to the host...\nIf nothing happens, copy your reply code and send it to the host."
-        : "Connecting to the host...";
+        : "Connecting to the host...") + details;
     const count = session.AllGamers.length;
     const others = count - 1;
     const players = others === 0 ? "No one else here yet" : `${others} other ${others === 1 ? "player" : "players"}`;
-    return session.IsHost ? `Hosting: ${players}` : players;
+    return (session.IsHost ? `Hosting: ${players}` : players) + details;
   }
 
   DrawShadowedString(text: string, position: vec2 | [number, number], scale: number, color: Color = Color.White) {
