@@ -1,3 +1,4 @@
+import AttachFrameRateReadout from '../../src/core/FrameRateReadout';
 import AttachFullscreenButton from '../../src/core/FullscreenButton';
 import StartGame from '../../src/core/StartGame';
 import TankGame from '../../src/tank-game';
@@ -7,3 +8,4 @@ import TankGame from '../../src/tank-game';
 const game = StartGame((gl) => new TankGame(gl));
 AttachFullscreenButton(document.getElementById('canvas-fullscreen') as HTMLButtonElement,
   document.getElementById('game-frame') as HTMLElement, game.Canvas);
+AttachFrameRateReadout(document.getElementById('canvas-fps') as HTMLElement);

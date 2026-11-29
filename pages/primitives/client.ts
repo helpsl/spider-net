@@ -1,3 +1,4 @@
+import AttachFrameRateReadout from '../../src/core/FrameRateReadout';
 import AttachFullscreenButton from '../../src/core/FullscreenButton';
 import StartGame from '../../src/core/StartGame';
 import Primitives3DGame from '../../src/primitives-game';
@@ -7,3 +8,4 @@ import Primitives3DGame from '../../src/primitives-game';
 const game = StartGame((gl) => new Primitives3DGame(gl));
 AttachFullscreenButton(document.getElementById('canvas-fullscreen') as HTMLButtonElement,
   document.getElementById('game-frame') as HTMLElement, game.Canvas);
+AttachFrameRateReadout(document.getElementById('canvas-fps') as HTMLElement);
