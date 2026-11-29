@@ -4,9 +4,12 @@ import h22 from './halloween.json';
 import primitives from './primitives.json';
 import solarSystem from './solar-system.json';
 import tanks from './tanks.json';
+import verdant from './verdant.json';
 import './page.css';
 
+// Newest first.
 const projects = [
+  verdant,
   game,
   tanks,
   primitives,
