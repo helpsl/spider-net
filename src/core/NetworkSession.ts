@@ -1,9 +1,9 @@
 import type NetworkSessionType from "../types/NetworkSessionType";
 import { LocalNetworkGamer, NetworkGamer, type PacketSender } from "./net/NetworkGamer";
 import Peer from "./net/Peer";
-import Relay, { CreateRelayChannel } from "./net/Relay";
+import Relay, { CreateRelayChannel, type RelayChannel } from "./net/Relay";
 import type SendDataOptions from "./net/SendDataOptions";
-import { DecodeSignal, EncodeSignal } from "./net/SignalCode";
+import { DecodeSignal, EncodeSignal, type InviteCode } from "./net/SignalCode";
 
 export { LocalNetworkGamer, NetworkGamer };
 
@@ -95,6 +95,32 @@ const AnnounceIntervalMs = 1000;
 const MaxEarlyPackets = 64;
 /** How long the host waits, after accepting a reply, for the connection to open. */
 const ReplyConnectTimeoutMs = 30000;
+/** Joining through the relays: attempts, each with fresh connection details, before giving up. */
+const JoinAttempts = 3;
+/** How long a joiner waits for the host's answer through the relays (else: the reply code, by hand). */
+const JoinAnswerTimeoutMs = 12000;
+/** How long a joiner waits, once answered, for the connection to open before trying again. */
+const JoinConnectTimeoutMs = 20000;
+
+/**
+ * Messages on an invite's relay channel, for joining with fresh connection
+ * details: the joiner's offer, made when it opens the link, and the host's
+ * answer to it. (Text that isn't one of these is a reply code.)
+ */
+type RelayJoinMessage =
+  | { t: 'join', id: string, sdp: string }
+  | { t: 'answer', id: string, sdp: string };
+
+function ParseRelayJoinMessage(text: string): RelayJoinMessage | null {
+  if (!text.startsWith('{'))
+    return null;
+  try {
+    const message = JSON.parse(text) as RelayJoinMessage;
+    return (message.t === 'join' || message.t === 'answer') && typeof message.id === 'string' && typeof message.sdp === 'string' ? message : null;
+  } catch {
+    return null;
+  }
+}
 const local = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('network-sessions');
 const announced = new Map<string, AvailableNetworkSession & { seen: number }>();
 const localListeners = new Set<(message: LocalMessage) => void>();
@@ -186,8 +212,10 @@ export default class NetworkSession implements PacketSender {
   private readonly hostId: string;
   /** Open (or opening) connections, by the remote gamer's id. */
   private readonly peers = new Map<string, Peer>();
-  /** Host only: invites handed out and waiting for a reply, by invite id. */
+  /** Host only: invites handed out and waiting for a reply, by invite id; and joins through the relays being connected, by "join:" and their id. */
   private readonly pendingInvites = new Map<string, Peer>();
+  /** Host only: joins through the relays already answered, by id. */
+  private readonly relayedJoins = new Set<string>();
   private readonly events: (() => void)[] = [];
   /** SendLatest: the last sequence number sent, per key hash. */
   private readonly latestSent = new Map<number, number>();
@@ -264,20 +292,12 @@ export default class NetworkSession implements PacketSender {
       if (invite?.kind !== 'invite')
         throw new Error("That isn't an invite code. Ask the host for a new invite link.");
       const session = new NetworkSession(false, invite.session, invite.host, Infinity);
-      const answer = await session.createPeerFor(invite.host).AcceptOffer(invite.sdp);
-      const peer = session.peers.get(invite.host);
-      session.HasPublicAddress = !!peer?.HasPublicAddress;
-      session.ReplyCode = await EncodeSignal({ kind: 'reply', session: invite.session, invite: invite.invite, sdp: answer });
-      if (invite.relay && peer) {
-        // Send the reply straight to the host, until connected (a minute at most).
+      if (invite.relay) {
+        // Fresh connection details, swapped through the relays now (see joinThroughRelays).
         session.SendsReplyAutomatically = true;
-        const relay = session.relay = new Relay();
-        void relay.Send(invite.relay, session.ReplyCode, peer.WhenOpen(60000)).finally(() => {
-          relay.Close();
-          if (session.relay === relay)
-            session.relay = null;
-        });
-      }
+        void session.joinThroughRelays(invite as InviteCode & { relay: RelayChannel });
+      } else
+        await session.acceptInvite(invite);
       return session;
     }
 
@@ -303,6 +323,101 @@ export default class NetworkSession implements PacketSender {
     if (joined.ReplyCode)
       postToSameBrowserTabs({ t: 'reply', s: joined.Id, code: joined.ReplyCode });
     return joined;
+  }
+
+  /**
+   * Joining: answers the offer in the invite itself, for the host to accept
+   * as a reply code (ReplyCode, copied back by hand; or sent through the
+   * relays, `relay`). The offer may be minutes old by now.
+   */
+  private async acceptInvite(invite: InviteCode, relay?: RelayChannel) {
+    const peer = this.createPeerFor(invite.host);
+    const answer = await peer.AcceptOffer(invite.sdp);
+    this.HasPublicAddress = peer.HasPublicAddress;
+    this.ReplyCode = await EncodeSignal({ kind: 'reply', session: invite.session, invite: invite.invite, sdp: answer });
+    if (!relay)
+      return;
+    // Send the reply straight to the host, until connected (a minute at most).
+    const relays = this.relay ??= new Relay();
+    void relays.Send(relay, this.ReplyCode, peer.WhenOpen(60000));
+  }
+
+  /**
+   * Joining through an invite's relay channel, with fresh connection
+   * details: this side makes an offer now, the host answers it straight
+   * away, and both start connecting at once. The invite's own offer was
+   * made when the host copied the link (or before), and routers forget the
+   * openings it relies on within a minute or two, so a link opened later
+   * would often fail. If the connection doesn't open, it tries again with
+   * new details (JoinAttempts in all); if no answer comes back at all (the
+   * relays can't reach the host), it falls back to the invite's own offer
+   * and a reply code to copy back by hand.
+   */
+  private async joinThroughRelays(invite: InviteCode & { relay: RelayChannel }) {
+    const relays = this.relay ??= new Relay();
+    let waiting: { id: string, answered: (sdp: string) => void } | null = null;
+    relays.Listen(invite.relay, (text) => {
+      const message = ParseRelayJoinMessage(text);
+      if (message?.t === 'answer' && message.id === waiting?.id)
+        waiting.answered(message.sdp);
+    });
+    for (let attempt = 0; attempt < JoinAttempts && !this.ended; attempt++) {
+      // A new connection, replacing the last (which then closes unnoticed).
+      const previous = this.peers.get(invite.host);
+      const peer = this.createPeerFor(invite.host);
+      previous?.Close();
+      const offer = await peer.CreateOffer();
+      this.HasPublicAddress = peer.HasPublicAddress;
+      const id = CreateRandomId();
+      const answer = new Promise<string | null>((resolve) => {
+        waiting = { id, answered: resolve };
+        setTimeout(() => resolve(null), JoinAnswerTimeoutMs);
+      });
+      void relays.Send(invite.relay, JSON.stringify({ t: 'join', id, sdp: offer } satisfies RelayJoinMessage), answer, 2000, JoinAnswerTimeoutMs);
+      const sdp = await answer;
+      waiting = null;
+      if (this.ended)
+        return;
+      if (sdp === null) {
+        if (attempt > 0)
+          break;
+        // The host never answered: perhaps it can't reach the relays. The
+        // invite's own offer, and a reply code to copy back by hand.
+        relays.Forget(invite.relay);
+        this.peers.delete(invite.host);
+        peer.Close();
+        await this.acceptInvite(invite, invite.relay);
+        return;
+      }
+      await peer.AcceptAnswer(sdp);
+      if (await peer.WhenOpen(JoinConnectTimeoutMs))
+        break;
+    }
+    relays.Forget(invite.relay);
+    if (!this.ended && !this.peers.get(invite.host)?.IsOpen)
+      this.endSession('Disconnected');
+  }
+
+  /**
+   * Host: someone opened an invite link and sent a fresh offer through its
+   * relay channel (see joinThroughRelays): answer it, through the relays.
+   */
+  private async answerRelayedJoin(relays: Relay, channel: RelayChannel, message: RelayJoinMessage & { t: 'join' }) {
+    // The same offer arrives once per broker, and repeatedly until answered.
+    if (this.relayedJoins.has(message.id))
+      return;
+    this.relayedJoins.add(message.id);
+    const peer = this.attachPeerHandlers(new Peer());
+    this.pendingInvites.set(`join:${message.id}`, peer);
+    const answer = await peer.AcceptOffer(message.sdp);
+    const connected = peer.WhenOpen(JoinConnectTimeoutMs + 5000);
+    void relays.Send(channel, JSON.stringify({ t: 'answer', id: message.id, sdp: answer } satisfies RelayJoinMessage), connected, 2000, JoinConnectTimeoutMs);
+    // A connection that never opened is no use to anyone (the joiner tries again with a new one).
+    void connected.then((open) => {
+      if (!open)
+        peer.Close();
+    });
+    this.ReplyArrived?.(connected);
   }
 
   /**
@@ -333,11 +448,18 @@ export default class NetworkSession implements PacketSender {
     // Listen for the reply on a fresh relay channel, so the joiner needn't send it back by hand.
     const relays = this.relay ??= new Relay();
     const channel = CreateRelayChannel();
+    // Kept listening while hosting: the link stays good for joining with
+    // fresh details (see joinThroughRelays), as many times as it's opened.
     relays.Listen(channel, (text) => {
-      // The same reply arrives once per broker, and repeatedly until connected.
+      const message = ParseRelayJoinMessage(text);
+      if (message) {
+        if (message.t === 'join')
+          void this.answerRelayedJoin(relays, channel, message).catch((e) => console.warn('Relayed join:', e));
+        return;
+      }
+      // A reply code: the same one arrives once per broker, and repeatedly until connected.
       if (!this.pendingInvites.has(inviteId))
         return;
-      relays.Forget(channel);
       this.AcceptReply(text)
         .then(({ connected }) => this.ReplyArrived?.(connected))
         .catch((e) => console.warn('Relayed reply:', e));
