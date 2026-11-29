@@ -25,7 +25,7 @@ import GrassWorkerUrl from "./GrassWorker.ts?worker";
  * - They shrink into the ground at each tier's edge, so none pop.
  * - Wind sways them as in Verdant (its per-vertex sway, flutter and phase);
  *   the ship's downdraft flattens them when it flies low.
- * - Nothing is drawn, or worked out, with the ship more than MaxHeight
+ * - Nothing is drawn, or worked out, with the player (ship or walker) more than MaxHeight
  *   above the ground.
  */
 
@@ -74,7 +74,9 @@ layout (location = 7) in vec3 a_yawScaleTint;
 uniform mat4 u_viewProjection;      // camera-relative
 uniform vec3 u_anchorFromCamera;
 uniform vec3 u_chartX;              // the chart's X axis (for each tussock's heading)
-uniform vec3 u_shipFromCamera;      // the player's ship: the grass is round it, and its downdraft flattens it
+uniform vec3 u_aroundFromCamera;    // the player (ship or on foot): the grass is round them
+uniform vec3 u_shipFromCamera;      // the player's ship: its downdraft flattens the grass...
+uniform float u_downdraft;          // ... while it flies (0 or 1)
 uniform float u_time;
 uniform float u_wind;
 uniform vec2 u_fade;                // this tier's inner and outer distances
@@ -93,7 +95,7 @@ void main() {
   vec3 base = u_anchorFromCamera + a_offset;
 
   // Shrink into the ground near the tier's edges, so tussocks never pop.
-  float distance = length(base - u_shipFromCamera);
+  float distance = length(base - u_aroundFromCamera);
   float fade = smoothstep(u_fade.y, u_fade.y - ${FadeWidth.toFixed(1)}, distance);
   if (u_fade.x > 0.0)
     fade *= smoothstep(u_fade.x, u_fade.x + ${FadeWidth.toFixed(1)}, distance);
@@ -119,7 +121,7 @@ void main() {
   float below = -dot(fromShip, up);
   vec3 across = fromShip + up * below;
   float reach = 12.0;
-  float push = clamp(1.0 - length(across) / reach, 0.0, 1.0) * clamp(1.0 - (below - 3.0) / 25.0, 0.0, 1.0) * step(0.0, below);
+  float push = clamp(1.0 - length(across) / reach, 0.0, 1.0) * clamp(1.0 - (below - 3.0) / 25.0, 0.0, 1.0) * step(0.0, below) * u_downdraft;
   float height = dot(world - base, up);
   world += normalize(across + 1e-4) * push * height * 1.6 * (0.8 + 0.2 * sin(u_time * 9.0 + a_wind.z));
   world -= up * push * height * 0.6;
@@ -188,7 +190,7 @@ export default class GrassRenderer {
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
-    this.uniforms = Object.fromEntries(['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_shipFromCamera', 'u_time', 'u_wind', 'u_fade',
+    this.uniforms = Object.fromEntries(['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
       'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
   }
@@ -273,12 +275,12 @@ export default class GrassRenderer {
   }
 
   /**
-   * Draws the grass round `eye` (world position, doubles). Call after the
+   * Draws the grass round `around` (the player: world position, doubles). Call after the
    * terrain (which keeps the chart up to date), with the depth test on.
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
-    shipPosition: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number) {
-    if (HeightAboveGround(shipPosition) > MaxHeight)
+    around: ReadonlyVec3, shipPosition: ReadonlyVec3, downdraft: number, dayNight: DayNight, logDepthFar: number, deltaTime: number) {
+    if (HeightAboveGround(around) > MaxHeight)
       return;
     this.startGrowing();
     if (this.meshes.length < Tiers.length)
@@ -292,9 +294,9 @@ export default class GrassRenderer {
       this.gatheredAt.fill(NaN);
     }
 
-    // The ship on the chart.
+    // The player on the chart.
     const a = chart.Anchor;
-    const fromCentre = vec3.sub(Position(), shipPosition, Centre);
+    const fromCentre = vec3.sub(Position(), around, Centre);
     const along = vec3.dot(fromCentre, a);
     const cameraU = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const cameraV = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
@@ -356,7 +358,9 @@ export default class GrassRenderer {
     const anchorPoint = [0, 1, 2].map((k) => Centre[k] + a[k] * Radius - eye[k]);
     gl.uniform3f(u.u_anchorFromCamera, anchorPoint[0], anchorPoint[1], anchorPoint[2]);
     gl.uniform3fv(u.u_chartX, chart.AxisX);
+    gl.uniform3f(u.u_aroundFromCamera, around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]);
     gl.uniform3f(u.u_shipFromCamera, shipPosition[0] - eye[0], shipPosition[1] - eye[1], shipPosition[2] - eye[2]);
+    gl.uniform1f(u.u_downdraft, downdraft);
     gl.uniform1f(u.u_time, this.time);
     gl.uniform1f(u.u_wind, 0.6);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);

@@ -4,8 +4,8 @@ import type { NetworkGamer } from "../../core/NetworkSession";
 import type { OnScreenButton } from "../../core/OnScreenControls";
 import type PacketReader from "../../core/PacketReader";
 import type Color from "../../types/Color";
-import type { ShipInput } from "../Ship";
-import { Centre, LandHeightBelow, LocalFrame, Position, Radius, UpAt } from "../Planet";
+import { MaxLandingSlope, SafeLandingSpeed, type ShipInput } from "../Ship";
+import { Centre, LandHeightBelow, LocalFrame, Position, Radius, SlopeAt, UpAt } from "../Planet";
 import { SeaLevel } from "../TerrainNoise";
 import { ModeId, type GameMode, type ModeContext } from "./GameMode";
 import { HashString, SeededRandom } from "./Random";
@@ -15,10 +15,6 @@ const MaxFuel = 100;
 const CruiseBurn = 0.45;
 const FullBurn = 1.6;
 const RefuelRate = 25;
-/** Touching down faster than this (m/s) is a crash. */
-const SafeLandingSpeed = 40;
-/** Steepest ground (1 - normal.y) a ship can land on. */
-const MaxLandingSlope = 0.12;
 const CrashRespawnSeconds = 2.5;
 
 /** Pads are looked for once per cell of this grid (a 3D grid through the planet), metres. */
@@ -95,6 +91,12 @@ export default class LandingMode implements GameMode {
       return;
     }
 
+    // Touching down: here, a landing stops dead (no rolling off the pad), or it's a crash.
+    if (ship.TouchedGround) {
+      this.touchDown(ctx);
+      return;
+    }
+
     if (ship.Landed) {
       const pad = this.padUnder(ship.Position);
       if (pad) {
@@ -113,16 +115,13 @@ export default class LandingMode implements GameMode {
     this.fuel = Math.max(0, this.fuel - (CruiseBurn + (FullBurn - CruiseBurn) * throttle) * dt);
     if (this.fuel === 0 && performance.now() > this.messageUntil)
       this.flash('Out of fuel: glide down and land');
-
-    if (ship.TouchedGround)
-      this.touchDown(ctx);
   }
 
   /** The ship met the ground: land if slow, level ground and dry, else crash. */
   private touchDown(ctx: ModeContext) {
     const ship = ctx.Ship;
     const inSea = LandHeightBelow(ship.Position) < SeaLevel + 0.5;
-    const slope = this.slopeAt(ship.Position);
+    const slope = SlopeAt(ship.Position);
     const onPad = this.padUnder(ship.Position);
     if (!inSea && ship.Speed <= SafeLandingSpeed && (slope <= MaxLandingSlope || onPad)) {
       ship.Land();
@@ -158,14 +157,6 @@ export default class LandingMode implements GameMode {
   }
 
   /** How steep the ground is below `p`: 0 flat, 1 a cliff. */
-  private slopeAt(p: vec3) {
-    const d = 3;
-    const { north, east } = LocalFrame(p);
-    const height = (de: number, dn: number) => LandHeightBelow(vec3.scaleAndAdd(Position(), vec3.scaleAndAdd(Position(), p, east, de), north, dn));
-    const he = height(d, 0) - height(-d, 0), hn = height(0, d) - height(0, -d);
-    // The normal in the local frame is (-he, 2d, -hn); one minus its up part, normalised:
-    return 1 - 2 * d / Math.hypot(he, 2 * d, hn);
-  }
 
   /** The pad `position` is over (within PadReach along the ground), if any. */
   private padUnder(position: vec3) {

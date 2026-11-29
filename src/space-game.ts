@@ -31,9 +31,12 @@ import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipPart } from "./space/ShipModel";
 import DayNight from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
-import { Centre, HeightAboveGround, HeightAboveSea, Radius, UpAt } from "./space/Planet";
+import { Centre, HeightAboveGround, HeightAboveSea, LandHeightBelow, Position, Radius, UpAt } from "./space/Planet";
+import { SeaLevel } from "./space/TerrainNoise";
 import TerrainRenderer, { FarDistance, FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
 import { SpaceFactor } from "./space/SkyRenderer";
+import Walker, { BoardingReach, type WalkInput } from "./space/Walker";
+import InputState from "./core/InputState";
 import Buttons from "./types/Buttons";
 import Color from "./types/Color";
 import type GameTime from "./types/GameTime";
@@ -89,6 +92,11 @@ export default class SpaceGame extends Game {
   private shipParts: ShipPart[] = [];
   private controls!: OnScreenControls;
   private readonly ship = new Ship();
+  /** The pilot on foot, out of the landed ship (see LeaveShip); null when aboard. */
+  private walker: Walker | null = null;
+  private readonly onFoot = new Walker();
+  /** What modes see while the pilot is out walking: no controls held, so the parked ship doesn't fire. */
+  private readonly idleInput = new InputState();
   private readonly targeting = new TargetingSystem();
   private targetingHud!: TargetingHud;
 
@@ -203,9 +211,14 @@ export default class SpaceGame extends Game {
     };
   }
 
+  /** Where the camera is: behind the ship, or the walker's eyes (world positions, doubles). */
+  get Eye(): vec3 {
+    return this.walker?.Eye ?? this.ship.CameraPosition;
+  }
+
   /** A world matrix (world positions, doubles) made relative to the camera, for drawing. */
   RelativeToCamera(world: mat4) {
-    const eye = this.ship.CameraPosition;
+    const eye = this.Eye;
     const relative = this.meshMatrix;
     for (let i = 0; i < 16; i++)
       relative[i] = world[i];
@@ -244,7 +257,13 @@ export default class SpaceGame extends Game {
     // The mode's buttons (Missile, Restart race) go along the bottom, away
     // from the menu row and its mode switch.
     this.controls.Update(this.ButtonsForCurrentState(), 'top-right', input, TouchPanel.IsTouchActive,
-      this.Mode.Buttons(this.modeContext, shortcutHint));
+      [...this.FootButtons(shortcutHint), ...(this.walker ? [] : this.Mode.Buttons(this.modeContext, shortcutHint))]);
+    if (input.IsNewPress('KeyE', Buttons.X)) {
+      if (this.CanBoard)
+        this.Board();
+      else if (this.CanLeaveShip)
+        this.LeaveShip();
+    }
     if (input.IsNewPress('KeyR', Buttons.Start))
       this.Reset();
     if (input.IsNewKeyPress('KeyM') && this.ChoosesMode)
@@ -263,12 +282,17 @@ export default class SpaceGame extends Game {
       lobby.ErrorMessage = "";
     }
 
-    this.dayNight.Update(UpAt(this.ship.CameraPosition), HeightAboveSea(this.ship.CameraPosition));
+    this.dayNight.Update(UpAt(this.Eye), HeightAboveSea(this.Eye));
     this.lastDrawDelta = gameTime.deltaTime;
-    this.shipInput = this.ReadShipInput();
+    // On foot, the parked ship gets no controls; the walker does.
+    this.shipInput = this.walker ? { Steer: [0, 0], Throttle: 0 } : this.ReadShipInput();
     this.shipInput = this.Mode.FilterInput?.(this.modeContext, this.shipInput) ?? this.shipInput;
     this.ship.Update(this.shipInput, gameTime.deltaTime);
-    this.Mode.Update(this.modeContext, input, gameTime.deltaTime);
+    // Anything that moves the ship (a reset, a respawn, joining a session) puts the pilot back aboard.
+    if (this.walker && !this.ship.Landed)
+      this.walker = null;
+    this.walker?.Update(this.ReadWalkInput(gameTime.deltaTime), gameTime.deltaTime, this.ship.Position);
+    this.Mode.Update(this.modeContext, this.walker ? this.idleInput : input, gameTime.deltaTime);
     this.UpdateNetworkSession(gameTime.deltaTime);
 
     if (input.IsNewPress('KeyT', Buttons.Y))
@@ -314,8 +338,44 @@ export default class SpaceGame extends Game {
       this.ResetShip();
   }
 
+  /** Whether the pilot can climb out: landed and stopped (and the ship not wrecked). */
+  get CanLeaveShip() {
+    return !this.walker && this.ship.Landed && this.ship.Speed === 0 && !this.Mode.IsShipHidden?.(this.modeContext.MyId);
+  }
+
+  /** Whether the pilot, on foot, is close enough to the ship to climb back in. */
+  get CanBoard() {
+    return !!this.walker && this.walker.DistanceAcross(this.ship.Position) < BoardingReach;
+  }
+
+  /** Out of the ship, onto dry ground by its left wing (else its right, else behind), facing the way it points. */
+  LeaveShip() {
+    const ship = this.ship;
+    const spots = [vec3.scale(vec3.create(), ship.ShipRight, -5.5), vec3.scale(vec3.create(), ship.ShipRight, 5.5), vec3.scale(vec3.create(), ship.Forward, -6)]
+      .map((offset) => vec3.add(Position(), ship.Position, offset));
+    const spot = spots.find((p) => LandHeightBelow(p) > SeaLevel) ?? spots[0];
+    this.onFoot.Place(spot, ship.Yaw);
+    this.walker = this.onFoot;
+  }
+
+  Board() {
+    this.walker = null;
+  }
+
+  /** Leave ship / Board ship (and Jump, on touch screens). */
+  FootButtons(shortcutHint: (key: string) => string): OnScreenButton[] {
+    if (this.walker) {
+      const buttons: OnScreenButton[] = TouchPanel.IsTouchActive ? [{ label: 'Jump', onPress: () => { this.jumpPressed = true; } }] : [];
+      if (this.CanBoard)
+        buttons.push({ label: `Board ship${shortcutHint('E')}`, onPress: () => this.Board() });
+      return buttons;
+    }
+    return this.CanLeaveShip ? [{ label: `Leave ship${shortcutHint('E')}`, onPress: () => this.LeaveShip() }] : [];
+  }
+
   /** Back to the start; in a session, each player has their own starting place. */
   ResetShip() {
+    this.walker = null;
     this.ship.Reset(this.LocalJoinOrder());
   }
 
@@ -432,6 +492,49 @@ export default class SpaceGame extends Game {
     }
   }
 
+  /** The on-screen Jump button was pressed since the last update. */
+  private jumpPressed = false;
+
+  /**
+   * Walking: W A S D, the left stick or the on-screen left stick move;
+   * arrows, the right stick, the on-screen right stick or dragging with
+   * the mouse look; Shift (or the left stick pressed) runs; Space or A jumps.
+   */
+  ReadWalkInput(dt: number): WalkInput {
+    const input = this.Input;
+    const move = input.ThumbStick('Left');
+    if (input.IsKeyDown('KeyA')) move[0] = -1;
+    else if (input.IsKeyDown('KeyD')) move[0] = 1;
+    if (input.IsKeyDown('KeyW')) move[1] = 1;
+    else if (input.IsKeyDown('KeyS')) move[1] = -1;
+    if (this.controls.LeftStick.touchId !== null)
+      vec2.copy(move, this.controls.LeftStick.Value);
+
+    // Turning rates in radians per second.
+    const look = vec2.scale(vec2.create(), input.ThumbStick('Right'), 2.6);
+    if (input.IsKeyDown('ArrowLeft')) look[0] = -2;
+    else if (input.IsKeyDown('ArrowRight')) look[0] = 2;
+    if (input.IsKeyDown('ArrowUp')) look[1] = 1.5;
+    else if (input.IsKeyDown('ArrowDown')) look[1] = -1.5;
+    if (this.controls.RightStick.touchId !== null)
+      vec2.scale(look, this.controls.RightStick.Value, 2.4);
+    vec2.scale(look, look, dt);
+    // Dragging with the mouse turns by how far it moved (screen pixels).
+    if (input.Mouse.LeftButton && input.LastMouse.LeftButton && !TouchPanel.IsTouchActive) {
+      look[0] += (input.Mouse.X - input.LastMouse.X) * 0.004;
+      look[1] -= (input.Mouse.Y - input.LastMouse.Y) * 0.004;
+    }
+
+    const jump = input.IsNewPress('Space', Buttons.A) || this.jumpPressed;
+    this.jumpPressed = false;
+    return {
+      Move: move,
+      Look: look,
+      Run: input.IsKeyDown('ShiftLeft') || input.IsKeyDown('ShiftRight') || input.IsButtonDown(Buttons.LeftStick),
+      Jump: jump,
+    };
+  }
+
   /** Combines keyboard, gamepad and on-screen sticks into one set of controls. */
   ReadShipInput(): ShipInput {
     const input = this.Input;
@@ -471,13 +574,15 @@ export default class SpaceGame extends Game {
 
     // Everything is drawn relative to the camera, so the GPU only sees small
     // numbers (world positions are millions of metres: see Planet).
-    const eye = ship.CameraPosition;
+    const walker = this.walker;
+    const eye = this.Eye;
     const up = UpAt(eye);
     const space = SpaceFactor(HeightAboveSea(eye));
     const logDepthFar = FarDistance(eye);
-    TerrainProjection(this.projection, this.BackBufferWidth / this.BackBufferHeight, eye);
-    const target = vec3.sub(vec3.create(), ship.CameraTarget, eye);
-    mat4.lookAt(this.view, [0, 0, 0], target, ship.CameraUp);
+    // On foot, grass is right in front of the eyes: a nearer near plane.
+    TerrainProjection(this.projection, this.BackBufferWidth / this.BackBufferHeight, eye, walker ? 0.05 : 0.5);
+    const target = vec3.sub(vec3.create(), walker?.Target ?? ship.CameraTarget, eye);
+    mat4.lookAt(this.view, [0, 0, 0], target, walker?.Up ?? ship.CameraUp);
     mat4.multiply(this.viewProjection, this.projection, this.view);
     const toCamera = new Float64Array(16) as unknown as mat4;
     mat4.fromTranslation(toCamera, [-eye[0], -eye[1], -eye[2]]);
@@ -487,7 +592,9 @@ export default class SpaceGame extends Game {
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar);
-    this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, ship.Position, dayNight, logDepthFar, this.lastDrawDelta);
+    // Grass round whoever the player is; flattened below the ship while it flies.
+    this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
+      ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta);
 
     if (!this.Mode.IsShipHidden?.(this.modeContext.MyId))
       this.DrawShip(ship.GetWorldMatrix(this.world, eye), null);
@@ -579,17 +686,23 @@ export default class SpaceGame extends Game {
   DrawHud() {
     const { spriteBatch, ship } = this;
     spriteBatch.Begin();
-    const readout = `${Math.round(ship.Speed * 3.6)} km/h    ${Math.round(ship.Altitude)} m`;
+    const walker = this.walker;
+    const readout = walker ? 'On foot' : `${Math.round(ship.Speed * 3.6)} km/h    ${Math.round(ship.Altitude)} m`;
     this.DrawShadowedString(readout, [24, 92], 0.9);
-    this.Mode.DrawHud(this.modeContext);
-    this.targetingHud.Draw(spriteBatch, this.targeting, this.worldViewProjection, this.projection, ship.Position, ship.Forward);
+    if (!walker) {
+      this.Mode.DrawHud(this.modeContext);
+      this.targetingHud.Draw(spriteBatch, this.targeting, this.worldViewProjection, this.projection, ship.Position, ship.Forward);
+    } else if (!this.CanBoard)
+      this.markers.DrawMarker(spriteBatch, ship.Position, this.worldViewProjection, 'Your ship', Color.White);
     const sessionLine = this.SessionSummary();
     if (sessionLine)
       this.DrawShadowedString(sessionLine, [24, 134], 0.6);
     if (this.lobby.StatusMessage)
       this.DrawShadowedString(this.lobby.StatusMessage, [24, SpaceGame.screenHeight - 90], 0.6);
-    if (!TouchPanel.IsTouchActive)
-      this.DrawShadowedString(`W A S D / arrows: steer    Space / Shift: faster / slower    ${this.Mode.HelpText || 'R: reset'}${this.ChoosesMode ? '    M: mode' : ''}${this.targeting.Contacts.length > 1 ? '    T: next target' : ''}`, [24, SpaceGame.screenHeight - 44], 0.65);
+    if (!TouchPanel.IsTouchActive && walker)
+      this.DrawShadowedString(`W A S D: walk    Arrows / drag: look    Shift: run    Space: jump    ${this.CanBoard ? 'E: board ship' : 'Walk back to the ship to board'}    R: reset`, [24, SpaceGame.screenHeight - 44], 0.65);
+    else if (!TouchPanel.IsTouchActive)
+      this.DrawShadowedString(`${this.CanLeaveShip ? 'E: leave ship    ' : ''}W A S D / arrows: steer    Space / Shift: faster / slower    ${this.Mode.HelpText || 'R: reset'}${this.ChoosesMode ? '    M: mode' : ''}${this.targeting.Contacts.length > 1 ? '    T: next target' : ''}`, [24, SpaceGame.screenHeight - 44], 0.65);
     if (!this.IsActive && !TouchPanel.IsTouchActive) {
       const text = "Click to fly";
       const size = this.font.MeasureString(text);

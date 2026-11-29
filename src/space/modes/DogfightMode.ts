@@ -454,6 +454,8 @@ export default class DogfightMode implements GameMode {
   private spawnDrones(player: Ship) {
     for (let i = 0; i < DroneCount; i++) {
       const drone: Drone = { Id: `drone-${i}`, Ship: new Ship(), Health: DroneHealth, Respawn: 0, GunCooldown: 4, Attacking: 0, Extending: 0 };
+      // Drones never land: a slow pass over flat ground just skims it.
+      drone.Ship.CanLand = false;
       this.placeDrone(drone, player, i);
       this.drones.push(drone);
     }

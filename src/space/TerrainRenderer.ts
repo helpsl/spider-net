@@ -588,10 +588,10 @@ export function FarDistance(eye: ReadonlyVec3) {
 /**
  * A camera-relative perspective projection. Depth is logarithmic in the
  * shaders (LogDepthGLSL), so the near and far planes only bound what's
- * drawn: near is small enough for the ship 20 m away, far reaches past
- * the planet.
+ * drawn: near is small enough for the ship 20 m away (closer on foot),
+ * far reaches past the planet.
  */
-export function TerrainProjection(out: mat4, aspect: number, eye: ReadonlyVec3) {
-  return mat4.perspective(out, FieldOfView, aspect, 0.5, FarDistance(eye));
+export function TerrainProjection(out: mat4, aspect: number, eye: ReadonlyVec3, near = 0.5) {
+  return mat4.perspective(out, FieldOfView, aspect, near, FarDistance(eye));
 }
 
