@@ -331,6 +331,13 @@ export default class TerrainRenderer {
   private readonly axisX = Position(1, 0, 0);
   private readonly axisZ = Position(0, 0, 1);
   private anchored = false;
+  /** Goes up by one each time the anchor moves (so anything laid out on the chart knows to start again). */
+  ChartVersion = 0;
+
+  /** The chart (see the notes at the top): its anchor (a unit vector from the planet's centre) and axes, doubles. */
+  get Chart() {
+    return { Anchor: this.anchor as ReadonlyVec3, AxisX: this.axisX as ReadonlyVec3, AxisZ: this.axisZ as ReadonlyVec3, Version: this.ChartVersion };
+  }
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -407,6 +414,7 @@ export default class TerrainRenderer {
     if (this.anchored && vec3.dot(below, this.anchor) > Math.cos(MaxAnchorAngle))
       return;
     this.anchored = true;
+    this.ChartVersion++;
     vec3.copy(this.anchor, below);
     // Axes: east and south at the anchor, so the grid's winding matches the old flat world.
     const { east, north } = LocalFrame(vec3.scaleAndAdd(Position(), Centre, below, Radius));

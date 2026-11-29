@@ -15,3 +15,6 @@ declare module '*.css';
 
 // `?raw` imports (e.g. shaders) are the file's text.
 declare module '*?raw' { const text: string; export default text; }
+
+// `?worker` imports are the URL of the file bundled as a worker script (see scripts/build.ts).
+declare module '*?worker' { const url: string; export default url; }
