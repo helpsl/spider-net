@@ -1,6 +1,7 @@
-import { mat4, quat, vec3 } from "gl-matrix";
+import { mat4, quat, vec3, type ReadonlyVec3 } from "gl-matrix";
 import type PacketReader from "../core/PacketReader";
 import type Color from "../types/Color";
+import { Position } from "./Planet";
 import Ship from "./Ship";
 import { PredictedShip, ReadShipSnapshot } from "./ShipSync";
 
@@ -45,7 +46,7 @@ const PlayerColors: Color[] = [
  */
 export default class RemoteShip {
   /** Where the ship is drawn, and its attitude and lean. */
-  readonly Position = vec3.create();
+  readonly Position = Position();
   readonly Attitude = quat.create();
   Bank = 0;
   /** Hull colour for this player. */
@@ -62,7 +63,7 @@ export default class RemoteShip {
   private lastPacketAt = 0;
 
   // What's left of the last correction: drawn = simulated + offset.
-  private readonly positionOffset = vec3.create();
+  private readonly positionOffset = Position();
   /** Rotation from the simulated attitude to the drawn one. */
   private readonly attitudeOffset = quat.create();
   private bankOffset = 0;
@@ -137,9 +138,13 @@ export default class RemoteShip {
     this.Bank = this.simulated.Ship.Bank + this.bankOffset;
   }
 
-  /** The ship's model matrix, built the same way as Ship's. */
-  GetWorldMatrix(out: mat4) {
+  /** The ship's model matrix relative to `eye` (the camera), built the same way as Ship's. */
+  GetWorldMatrix(out: mat4, eye: ReadonlyVec3) {
     quat.rotateZ(this.orientation, this.Attitude, this.Bank);
-    return mat4.fromRotationTranslation(out, this.orientation, this.Position);
+    mat4.fromQuat(out, this.orientation);
+    out[12] = this.Position[0] - eye[0];
+    out[13] = this.Position[1] - eye[1];
+    out[14] = this.Position[2] - eye[2];
+    return out;
   }
 }

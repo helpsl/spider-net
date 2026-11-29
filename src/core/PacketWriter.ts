@@ -8,15 +8,32 @@ const textEncoder = new TextEncoder();
  * Sending a packet resets the writer for the next one.
  */
 export default class PacketWriter {
-  private buffer = new ArrayBuffer(64);
-  private view = new DataView(this.buffer);
+  private buffer: ArrayBuffer;
+  private view: DataView;
   private length = 0;
+
+  /**
+   * @param capacity Bytes to set aside up front. The writer is reused for
+   * every packet, so this is allocated once; the default (about one network
+   * datagram) holds any packet the games send. A bigger packet still works:
+   * the buffer grows, once.
+   */
+  constructor(capacity = 1200) {
+    this.buffer = new ArrayBuffer(capacity);
+    this.view = new DataView(this.buffer);
+  }
 
   /** Bytes written so far. */
   get Length() {
     return this.length;
   }
 
+  /**
+   * Grows the buffer if `bytes` more won't fit (rare: see the constructor); returns where to write them.
+   * Call it before reading this.view: growing replaces the view (in
+   * `this.view.setX(this.ensureCapacityFor(n), ...)` the old view would
+   * already have been read, and the write would land outside it).
+   */
   private ensureCapacityFor(bytes: number) {
     const needed = this.length + bytes;
     if (needed <= this.buffer.byteLength)
@@ -32,22 +49,26 @@ export default class PacketWriter {
   }
 
   WriteSingle(value: number) {
-    this.view.setFloat32(this.ensureCapacityFor(4), value, true);
+    const offset = this.ensureCapacityFor(4);
+    this.view.setFloat32(offset, value, true);
     this.length += 4;
   }
 
   WriteDouble(value: number) {
-    this.view.setFloat64(this.ensureCapacityFor(8), value, true);
+    const offset = this.ensureCapacityFor(8);
+    this.view.setFloat64(offset, value, true);
     this.length += 8;
   }
 
   WriteInt32(value: number) {
-    this.view.setInt32(this.ensureCapacityFor(4), value, true);
+    const offset = this.ensureCapacityFor(4);
+    this.view.setInt32(offset, value, true);
     this.length += 4;
   }
 
   WriteByte(value: number) {
-    this.view.setUint8(this.ensureCapacityFor(1), value);
+    const offset = this.ensureCapacityFor(1);
+    this.view.setUint8(offset, value);
     this.length += 1;
   }
 
@@ -59,7 +80,8 @@ export default class PacketWriter {
   WriteString(value: string) {
     const bytes = textEncoder.encode(value);
     this.WriteInt32(bytes.length);
-    new Uint8Array(this.buffer, this.ensureCapacityFor(bytes.length), bytes.length).set(bytes);
+    const offset = this.ensureCapacityFor(bytes.length);
+    new Uint8Array(this.buffer, offset, bytes.length).set(bytes);
     this.length += bytes.length;
   }
 

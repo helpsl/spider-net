@@ -4,7 +4,7 @@ import ScreenLines from "../core/ScreenLines";
 import type SpriteBatch from "../core/SpriteBatch";
 import type SpriteFont from "../core/SpriteFont";
 import type Color from "../types/Color";
-import { GroundHeight } from "./TerrainNoise";
+import { HeightAboveGround } from "./Planet";
 import TargetingSystem, { LockConeRadians, type TargetData } from "./TargetingSystem";
 
 const HudGreen: Color = [0.45, 1, 0.55, 1];
@@ -238,7 +238,7 @@ export default class TargetingHud {
       ['RNG', formatRange(target.range)],
       ['CLS', formatClosure(target.closureRate)],
       ['ASP', `${formatDegrees(target.aspect)} ${target.aspectSide < 0 ? 'L' : 'R'}`],
-      ['ALT', `${Math.round(p[1] - GroundHeight(p[0], p[2]))} m`],
+      ['ALT', `${Math.round(HeightAboveGround(p))} m`],
     ];
     const scale = 0.5, lineHeight = 22;
     const left = this.width - 250, top = this.height - 64 - (rows.length + 1) * lineHeight;

@@ -1,5 +1,8 @@
 import { mat4, quat, vec2, vec3, type ReadonlyQuat, type ReadonlyVec2, type ReadonlyVec3 } from "gl-matrix";
-import { GroundHeight } from "./TerrainNoise";
+import {
+  Attitude, AttitudeFrom, HeadingAt, HeightAboveGround, HeightAboveSea, LandHeightBelow, LevelAttitude, LocalFrame,
+  MoveOverPlanet, PointOnMap, Position, SetHeightAboveGround, TurnBetween, UpAt,
+} from "./Planet";
 
 export const MinSpeed = 15;
 /** Top speed near the ground; thinner air higher up allows more (see TopSpeedAt). */
@@ -17,8 +20,8 @@ const LevelRate = 1.2;
 const SpaceSpeed = 8000;
 
 /**
- * Top speed at a height: thinner air, so faster, the higher the ship
- * flies, from MaxSpeed near the ground up to SpaceSpeed (by about 55 km).
+ * Top speed at a height above the sea: thinner air, so faster, the higher
+ * the ship flies, from MaxSpeed near the ground up to SpaceSpeed (by about 55 km).
  */
 export function TopSpeedAt(height: number) {
   return Math.min(SpaceSpeed, MaxSpeed * (1 + Math.max(0, height - 1500) / 1500));
@@ -31,19 +34,21 @@ export interface ShipInput {
   Throttle: number;
 }
 
-const Up: ReadonlyVec3 = [0, 1, 0];
-
 /**
- * An arcade flight model: the ship flies where it points. The stick turns
- * it about its own axes, so there are no angle limits: loops, rolls over the
- * top and straight up are all possible, and there's no ceiling. Let go and
- * it rolls back upright. It can't go below the ground. The camera follows
- * from behind and above, turning with the ship.
+ * An arcade flight model on the planet: the ship flies where it points. The
+ * stick turns it about its own axes, so there are no angle limits: loops,
+ * rolls over the top and straight up are all possible, and there's no
+ * ceiling. "Up" is away from the planet's centre, and the ship's attitude is
+ * carried round with it as it travels, so level flight follows the curve of
+ * the planet. Let go and it rolls back upright. It can't go below the ground.
+ * The camera follows from behind and above, turning with the ship.
+ *
+ * Positions are doubles (see Planet).
  */
 export default class Ship {
-  readonly Position = vec3.create();
+  readonly Position = Position();
   /** Which way the ship points, without the visual lean (Bank). */
-  readonly Attitude = quat.create();
+  readonly Attitude = Attitude();
   /** Visual lean into turns, about the ship's own forward axis. */
   Bank = 0;
   Speed = 60;
@@ -56,8 +61,8 @@ export default class Ship {
   /** Whether the last Update had to hold the ship up off the ground (it touched down). */
   TouchedGround = false;
 
-  readonly CameraPosition = vec3.create();
-  readonly CameraTarget = vec3.create();
+  readonly CameraPosition = Position();
+  readonly CameraTarget = Position();
   /** The camera's up direction: the ship's, eased, so it rolls with loops. */
   readonly CameraUp = vec3.fromValues(0, 1, 0);
   /**
@@ -74,13 +79,8 @@ export default class Ship {
     this.Reset();
   }
 
-  /** Points the ship level along a compass heading (radians; 0 flies towards -z). */
-  private setHeading(yaw: number) {
-    quat.setAxisAngle(this.Attitude, Up, yaw);
-  }
-
   /**
-   * Back to the start, flying level above land near the origin.
+   * Back to the start, flying level above land near the origin, heading north.
    * @param slot Which starting place: players in a session each get their
    * own (their join order), side by side, so they don't start inside each other.
    */
@@ -88,32 +88,35 @@ export default class Ship {
     const [landX, z] = Ship.FindLandNear(0, 0);
     // Slots alternate right and left of the first: 0, +40 m, -40 m, +80 m...
     const x = landX + Math.ceil(slot / 2) * (slot % 2 ? 40 : -40);
-    // Start a little behind the land, heading towards it.
-    vec3.set(this.Position, x, Math.max(GroundHeight(x, z + 300), GroundHeight(x, z)) + 70, z + 300);
-    this.setHeading(0);
+    // Start a little south of the land, heading towards it, 70 m above the higher of the two.
+    const start = PointOnMap(x, z + 300, 0);
+    const climb = Math.max(0, LandHeightBelow(PointOnMap(x, z, 0)) - LandHeightBelow(start));
+    SetHeightAboveGround(start, 70 + climb);
+    vec3.copy(this.Position, start);
+    LevelAttitude(this.Position, 0, this.Attitude);
     this.Bank = 0;
     this.Speed = 60;
     this.Landed = false;
     vec2.zero(this.SmoothedSteer);
     this.updateOrientation();
-    this.moveChaseCamera(1);
+    this.snapCamera();
   }
 
   /** Moves the ship to `position` and sets it down there, the camera with it. */
   LandAt(position: ReadonlyVec3) {
     vec3.copy(this.Position, position);
     this.Land();
-    this.moveChaseCamera(1);
+    this.snapCamera();
   }
 
   /** Sets the ship down where it is: stopped, level on its heading, on the ground. */
   Land() {
     this.Landed = true;
     this.Speed = 0;
-    this.setHeading(this.Yaw);
+    SetHeightAboveGround(this.Position, Clearance);
+    LevelAttitude(this.Position, this.Yaw, this.Attitude);
     this.Bank = 0;
     vec2.zero(this.SmoothedSteer);
-    this.Position[1] = GroundHeight(this.Position[0], this.Position[2]) + Clearance;
     this.updateOrientation();
   }
 
@@ -123,32 +126,37 @@ export default class Ship {
    * behind, where the camera shows the other ship ahead. Used to bring a
    * player who joins a session to the host.
    */
-  PlaceBeside(position: ReadonlyVec3, yaw: number, speed: number, side: number) {
-    const right = vec3.fromValues(Math.cos(yaw), 0, -Math.sin(yaw));
-    const back = vec3.fromValues(Math.sin(yaw), 0, Math.cos(yaw));
-    vec3.scaleAndAdd(this.Position, position, right, side);
-    vec3.scaleAndAdd(this.Position, this.Position, back, 60);
-    this.Position[1] = Math.max(this.Position[1], GroundHeight(this.Position[0], this.Position[2]) + 20);
-    this.setHeading(yaw);
+  PlaceBeside(position: ReadonlyVec3, heading: number, speed: number, side: number) {
+    const { up, north, east } = LocalFrame(position);
+    const forward = vec3.scale(vec3.create(), north, Math.cos(heading));
+    vec3.scaleAndAdd(forward, forward, east, -Math.sin(heading));
+    const right = vec3.cross(vec3.create(), forward, up);
+    vec3.copy(this.Position, position);
+    vec3.scaleAndAdd(this.Position, this.Position, right, side);
+    vec3.scaleAndAdd(this.Position, this.Position, forward, -60);
+    if (HeightAboveGround(this.Position) < 20)
+      SetHeightAboveGround(this.Position, 20);
+    LevelAttitude(this.Position, heading, this.Attitude);
     this.Bank = 0;
     this.Speed = speed;
     this.Landed = false;
     vec2.zero(this.SmoothedSteer);
     this.updateOrientation();
-    this.moveChaseCamera(1);
+    this.snapCamera();
   }
 
   /**
-   * The closest point to (x, z) that's land with some height to it, found by
-   * walking outwards in a spiral; (x, z) itself if none is near.
+   * The closest map point (see Planet.PointOnMap) to (x, z) that's land with
+   * some height to it, found by walking outwards in a spiral; (x, z) itself
+   * if none is near.
    */
   static FindLandNear(x: number, z: number): [number, number] {
-    for (let radius = 0; radius < 8000; radius += 150) {
+    for (let radius = 0; radius < 20000; radius += 150) {
       const steps = Math.max(1, Math.round(radius / 100));
       for (let i = 0; i < steps; i++) {
         const angle = (i / steps) * Math.PI * 2;
         const px = x + Math.cos(angle) * radius, pz = z + Math.sin(angle) * radius;
-        if (GroundHeight(px, pz) > 60)
+        if (LandHeightBelow(PointOnMap(px, pz, 0)) > 60)
           return [px, pz];
       }
     }
@@ -156,32 +164,31 @@ export default class Ship {
   }
 
   get Forward(): vec3 {
-    return vec3.transformQuat(vec3.create(), [0, 0, -1], this.Attitude);
+    return vec3.transformQuat(Position(), [0, 0, -1], this.Attitude);
   }
 
   /** The ship's own up direction (not counting the visual lean). */
   get ShipUp(): vec3 {
-    return vec3.transformQuat(vec3.create(), Up, this.Attitude);
+    return vec3.transformQuat(Position(), [0, 1, 0], this.Attitude);
   }
 
   get ShipRight(): vec3 {
-    return vec3.transformQuat(vec3.create(), [1, 0, 0], this.Attitude);
+    return vec3.transformQuat(Position(), [1, 0, 0], this.Attitude);
   }
 
-  /** Compass heading of the nose, radians (0 towards -z). */
+  /** Compass heading of the nose, radians (0 north, positive towards west). */
   get Yaw() {
-    const f = this.Forward;
-    return Math.atan2(-f[0], -f[2]);
+    return HeadingAt(this.Position, this.Forward);
   }
 
   /** Nose above (+) or below (-) the horizon, radians. */
   get Pitch() {
-    return Math.asin(Math.max(-1, Math.min(1, this.Forward[1])));
+    return Math.asin(Math.max(-1, Math.min(1, vec3.dot(this.Forward, UpAt(this.Position)))));
   }
 
   /** Height of the ship above the ground (or sea) below it. */
   get Altitude() {
-    return this.Position[1] - GroundHeight(this.Position[0], this.Position[2]);
+    return HeightAboveGround(this.Position);
   }
 
   /**
@@ -197,7 +204,7 @@ export default class Ship {
         this.Landed = false;
         this.Speed = MinSpeed + 10;
         quat.rotateX(this.Attitude, this.Attitude, 0.35);
-        this.Position[1] += 1;
+        SetHeightAboveGround(this.Position, Clearance + 1);
       } else {
         if (followCamera)
           this.moveChaseCamera(Math.min(dt * 4, 1));
@@ -217,18 +224,22 @@ export default class Ship {
     quat.normalize(this.Attitude, this.Attitude);
     this.Bank += (-turn * MaxBank - this.Bank) * Math.min(dt * 4, 1);
 
-    const top = TopSpeedAt(this.Position[1]);
+    const top = TopSpeedAt(HeightAboveSea(this.Position));
     // Quicker in thin air, but less so than top speed grows: about 20 s to full speed in space.
     const acceleration = Acceleration * Math.sqrt(top / MaxSpeed);
     this.Speed = Math.max(MinSpeed, Math.min(top, this.Speed + input.Throttle * acceleration * dt));
 
+    // Fly forward; then carry the attitude round by however much "up" has
+    // turned on the way, so level flight stays level over the curve.
+    const upBefore = UpAt(this.Position);
+    MoveOverPlanet(this.Position, this.Forward, this.Speed * dt);
+    quat.multiply(this.Attitude, TurnBetween(upBefore, UpAt(this.Position)), this.Attitude);
+    quat.normalize(this.Attitude, this.Attitude);
     this.updateOrientation();
-    vec3.scaleAndAdd(this.Position, this.Position, this.Forward, this.Speed * dt);
 
     // Stay above the ground: pull up instead of crashing.
-    const floor = GroundHeight(this.Position[0], this.Position[2]) + Clearance;
-    if (this.Position[1] < floor) {
-      this.Position[1] = floor;
+    if (HeightAboveGround(this.Position) < Clearance) {
+      SetHeightAboveGround(this.Position, Clearance);
       this.TouchedGround = true;
       this.pullUpTo(0.1);
     }
@@ -240,28 +251,31 @@ export default class Ship {
   /** Rolls about the nose by up to `maxAngle` towards the ship's up being the sky's. */
   private rollTowardsUpright(maxAngle: number) {
     const forward = this.Forward;
-    if (Math.abs(forward[1]) > 0.9)
+    const skyUp = UpAt(this.Position);
+    const climb = vec3.dot(forward, skyUp);
+    if (Math.abs(climb) > 0.9)
       return;
-    // Upright: up is the world's up, made square to the nose.
-    const wantedUp = vec3.normalize(vec3.create(), vec3.scaleAndAdd(vec3.create(), Up, forward, -forward[1]));
+    // Upright: up is the sky's up, made square to the nose.
+    const wantedUp = vec3.normalize(vec3.create(), vec3.scaleAndAdd(vec3.create(), skyUp, forward, -climb));
     const up = this.ShipUp;
     const angle = Math.atan2(vec3.dot(vec3.cross(vec3.create(), up, wantedUp), forward), vec3.dot(up, wantedUp));
     const step = Math.max(-maxAngle, Math.min(maxAngle, angle));
     // About the world-space nose axis.
-    const roll = quat.setAxisAngle(quat.create(), forward, step);
-    quat.multiply(this.Attitude, roll, this.Attitude);
+    quat.multiply(this.Attitude, quat.setAxisAngle(quat.create(), forward, step), this.Attitude);
   }
 
-  /** If the nose is below `minClimb` (sine of the angle), turns it up to that, the shortest way. */
+  /** If the nose is below `minClimb` (sine of the angle above the horizon), turns it up to that, the shortest way. */
   private pullUpTo(minClimb: number) {
     const forward = this.Forward;
-    if (forward[1] >= minClimb)
+    const skyUp = UpAt(this.Position);
+    const climb = vec3.dot(forward, skyUp);
+    if (climb >= minClimb)
       return;
-    const axis = vec3.cross(vec3.create(), forward, Up);
+    const axis = vec3.cross(vec3.create(), forward, skyUp);
     if (vec3.length(axis) < 1e-6)
       vec3.copy(axis, this.ShipRight);
     vec3.normalize(axis, axis);
-    const angle = Math.asin(minClimb) - Math.asin(Math.max(-1, forward[1]));
+    const angle = Math.asin(minClimb) - Math.asin(Math.max(-1, climb));
     quat.multiply(this.Attitude, quat.setAxisAngle(quat.create(), axis, angle), this.Attitude);
     quat.normalize(this.Attitude, this.Attitude);
     this.updateOrientation();
@@ -283,10 +297,10 @@ export default class Ship {
     this.updateOrientation();
   }
 
-  /** Sets the flight state for a ship flying level on a heading (yaw), e.g. a newly placed drone. */
-  SetLevelFlight(position: ReadonlyVec3, yaw: number, speed: number) {
+  /** Sets the ship flying level at `position` on a compass heading, e.g. a newly placed drone. */
+  SetLevelFlight(position: ReadonlyVec3, heading: number, speed: number) {
     vec3.copy(this.Position, position);
-    this.setHeading(yaw);
+    LevelAttitude(this.Position, heading, this.Attitude);
     this.Bank = 0;
     this.Speed = speed;
     this.Landed = false;
@@ -294,8 +308,20 @@ export default class Ship {
     this.updateOrientation();
   }
 
+  /** Points the ship along `forward`, keeping it upright. */
+  PointAlong(forward: ReadonlyVec3) {
+    AttitudeFrom(forward, UpAt(this.Position), this.Attitude);
+    this.updateOrientation();
+  }
+
   private updateOrientation() {
     quat.rotateZ(this.orientation, this.Attitude, this.Bank);
+  }
+
+  /** The camera straight to its place behind the ship (after a teleport). */
+  private snapCamera() {
+    vec3.copy(this.CameraUp, this.ShipUp);
+    this.moveChaseCamera(1);
   }
 
   /** Moves the chase camera towards its spot behind the ship (blend 0..1). */
@@ -310,13 +336,20 @@ export default class Ship {
     vec3.lerp(this.cameraOffset, this.cameraOffset, desired, blend);
     vec3.add(this.CameraPosition, this.Position, this.cameraOffset);
     // Never below the ground.
-    const ground = GroundHeight(this.CameraPosition[0], this.CameraPosition[2]) + 2;
-    this.CameraPosition[1] = Math.max(this.CameraPosition[1], ground);
+    if (HeightAboveGround(this.CameraPosition) < 2)
+      SetHeightAboveGround(this.CameraPosition, 2);
     vec3.scaleAndAdd(this.CameraTarget, this.Position, forward, 12);
   }
 
-  /** The ship's model matrix. */
-  GetWorldMatrix(out: mat4) {
-    return mat4.fromRotationTranslation(out, this.orientation, this.Position);
+  /**
+   * The ship's model matrix, relative to `eye` (the camera): drawing is
+   * camera-relative, so the GPU only ever sees small numbers.
+   */
+  GetWorldMatrix(out: mat4, eye: ReadonlyVec3) {
+    mat4.fromQuat(out, this.orientation);
+    out[12] = this.Position[0] - eye[0];
+    out[13] = this.Position[1] - eye[1];
+    out[14] = this.Position[2] - eye[2];
+    return out;
   }
 }

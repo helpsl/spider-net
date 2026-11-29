@@ -5,7 +5,7 @@ import type { OnScreenButton } from "../../core/OnScreenControls";
 import type PacketReader from "../../core/PacketReader";
 import type Color from "../../types/Color";
 import Ship from "../Ship";
-import { GroundHeight } from "../TerrainNoise";
+import { LandHeightBelow, PointOnMap, Position, UpAt } from "../Planet";
 import { ModeId, type GameMode, type ModeContext } from "./GameMode";
 import { HashString, SeededRandom } from "./Random";
 
@@ -27,40 +27,54 @@ interface Ring {
   World: mat4;
 }
 
-/** Builds the course for a seed: rings over the land ahead of the start, turning gently. */
+/** A matrix of doubles (world positions are millions of metres: see Planet). */
+function WorldMatrix(): mat4 {
+  return new Float64Array(16) as unknown as mat4;
+}
+
+/**
+ * Builds the course for a seed: rings over the land ahead of the start,
+ * turning gently. Laid out on the map round the start (Planet.PointOnMap),
+ * so it follows the planet's curve.
+ */
 function BuildCourse(seed: string): Ring[] {
   const random = SeededRandom(HashString(seed));
-  const start = new Ship();
-  start.Reset(0);
+  const [landX, landZ] = Ship.FindLandNear(0, 0);
+  // Where the ship starts (see Ship.Reset), on the map.
+  let x = landX, z = landZ + 300;
+  const startPoint = PointOnMap(x, z, 70);
+  const ground = (mx: number, mz: number) => Math.max(0, LandHeightBelow(PointOnMap(mx, mz, 0)));
   const centres: vec3[] = [];
-  let heading = 0;  // the start flies towards -z
-  const at = vec3.clone(start.Position);
+  let heading = 0;  // the start flies north (towards -z on the map)
   for (let i = 0; i < RingCount; i++) {
     const distance = i === 0 ? 320 : 380 + random() * 160;
     heading += i === 0 ? 0 : (random() - 0.5) * 1.3;
-    const x = at[0] - Math.sin(heading) * distance, z = at[2] - Math.cos(heading) * distance;
+    const nx = x - Math.sin(heading) * distance, nz = z - Math.cos(heading) * distance;
     // Clear of the ground all along the way there, plus a little variety.
-    let ground = 0;
-    for (let s = 1; s <= 8; s++)
-      ground = Math.max(ground, GroundHeight(at[0] + (x - at[0]) * s / 8, at[2] + (z - at[2]) * s / 8));
-    vec3.set(at, x, Math.min(ground + 45 + random() * 70, 1700), z);
-    centres.push(vec3.clone(at));
+    let highest = 0;
+    for (let step = 1; step <= 8; step++)
+      highest = Math.max(highest, ground(x + (nx - x) * step / 8, z + (nz - z) * step / 8));
+    const height = Math.min(highest + 45 + random() * 70, 1700);
+    centres.push(PointOnMap(nx, nz, height - ground(nx, nz)));
+    x = nx; z = nz;
   }
   return centres.map((centre, i) => {
     // Facing along the course: from the ring before to the ring after.
-    const before = i === 0 ? start.Position : centres[i - 1];
+    const before = i === 0 ? startPoint : centres[i - 1];
     const after = i === centres.length - 1 ? centre : centres[i + 1];
-    const direction = vec3.normalize(vec3.create(), vec3.sub(vec3.create(), after, before));
+    const direction = vec3.normalize(Position(), vec3.sub(Position(), after, before));
     // The torus mesh lies around the Y axis: turn Y to face the direction.
     const y = direction;
-    const x = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), Math.abs(y[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], y));
-    const z = vec3.cross(vec3.create(), x, y);
-    const s = RingMeshScale;
-    const world = mat4.fromValues(
-      x[0] * s, x[1] * s, x[2] * s, 0,
-      y[0] * s, y[1] * s, y[2] * s, 0,
-      z[0] * s, z[1] * s, z[2] * s, 0,
-      centre[0], centre[1], centre[2], 1);
+    const up = UpAt(centre);
+    const ax = vec3.normalize(Position(), vec3.cross(Position(), Math.abs(vec3.dot(y, up)) > 0.9 ? [1, 0, 0] : up, y));
+    const az = vec3.cross(Position(), ax, y);
+    const k = RingMeshScale;
+    const world = WorldMatrix();
+    (world as unknown as Float64Array).set([
+      ax[0] * k, ax[1] * k, ax[2] * k, 0,
+      y[0] * k, y[1] * k, y[2] * k, 0,
+      az[0] * k, az[1] * k, az[2] * k, 0,
+      centre[0], centre[1], centre[2], 1]);
     return { Centre: centre, Direction: direction, World: world };
   });
 }
@@ -103,7 +117,7 @@ export default class RaceMode implements GameMode {
   private ringPoints = 0;
   private score = 0;
   private best: Result | null = null;
-  private readonly lastPosition = vec3.create();
+  private readonly lastPosition = Position();
   /** Results in this session, by player name. */
   private readonly results = new Map<string, Result>();
   private message = '';
@@ -262,10 +276,10 @@ export default class RaceMode implements GameMode {
    * positions: how far from the ring's centre, in metres; else null.
    */
   private crossing(ring: Ring, from: ReadonlyVec3, to: ReadonlyVec3) {
-    const before = vec3.dot(vec3.sub(vec3.create(), from, ring.Centre), ring.Direction);
-    const after = vec3.dot(vec3.sub(vec3.create(), to, ring.Centre), ring.Direction);
+    const before = vec3.dot(vec3.sub(Position(), from, ring.Centre), ring.Direction);
+    const after = vec3.dot(vec3.sub(Position(), to, ring.Centre), ring.Direction);
     if (!(before < 0 && after >= 0))
       return null;
-    return vec3.distance(vec3.lerp(vec3.create(), from, to, before / (before - after)), ring.Centre);
+    return vec3.distance(vec3.lerp(Position(), from, to, before / (before - after)), ring.Centre);
   }
 }

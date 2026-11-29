@@ -1,4 +1,5 @@
 import { vec3, type ReadonlyVec3 } from "gl-matrix";
+import { UpAt } from "./Planet";
 
 /** Another aircraft the targeting system can see. */
 export interface Contact {
@@ -63,8 +64,8 @@ export function MeasureTarget(own: Ownship, contact: Contact): TargetData {
   // it to us points opposite its nose.
   const towardsUs = vec3.negate(vec3.create(), towardsTarget);
   const aspect = Math.PI - Math.acos(Math.min(1, Math.max(-1, vec3.dot(contact.Forward, towardsUs))));
-  // The target's right, level with the horizon: forward × up.
-  const targetRight = vec3.cross(vec3.create(), contact.Forward, [0, 1, 0]);
+  // The target's right, level with its horizon: forward × up there.
+  const targetRight = vec3.cross(vec3.create(), contact.Forward, UpAt(contact.Position));
   const aspectSide = vec3.dot(targetRight, towardsUs) >= 0 ? 1 : -1;
   return { contact, range, closureRate, angleOff, aspect, aspectSide };
 }
