@@ -48,7 +48,7 @@ export interface ShipSnapshot {
   Input: ShipInput;
 }
 
-/** Writes a snapshot: 8 + 48 bytes. */
+/** Writes a snapshot: 8 + 48 + 1 bytes. */
 export function WriteShipSnapshot(writer: PacketWriter, time: number, ship: Ship, input: ShipInput) {
   writer.WriteDouble(time);
   for (const value of [
@@ -58,6 +58,7 @@ export function WriteShipSnapshot(writer: PacketWriter, time: number, ship: Ship
     input.Steer[0], input.Steer[1], input.Throttle,
   ])
     writer.WriteSingle(value);
+  writer.WriteBoolean(ship.Landed);
 }
 
 /** Reads a snapshot written by WriteShipSnapshot into `into`. */
@@ -68,7 +69,8 @@ export function ReadShipSnapshot(reader: PacketReader, into: Ship): ShipSnapshot
   const smoothedSteer = vec2.fromValues(reader.ReadSingle(), reader.ReadSingle());
   const steer = vec2.fromValues(reader.ReadSingle(), reader.ReadSingle());
   const throttle = reader.ReadSingle();
-  into.SetFlightState(position, yaw, pitch, bank, speed, smoothedSteer);
+  const landed = reader.ReadBoolean();
+  into.SetFlightState(position, yaw, pitch, bank, speed, smoothedSteer, landed);
   return { Time: time, Ship: into, Input: { Steer: steer, Throttle: throttle } };
 }
 
@@ -147,7 +149,8 @@ export class ShipSender {
       || inputsDiffer(input, this.predicted.Input)
       || vec3.distance(ship.Position, this.predicted.Position) > PositionErrorThreshold
       || Math.abs(AngleBetween(ship.Yaw, this.predicted.Ship.Yaw)) > AngleErrorThreshold
-      || Math.abs(ship.Pitch - this.predicted.Ship.Pitch) > AngleErrorThreshold;
+      || Math.abs(ship.Pitch - this.predicted.Ship.Pitch) > AngleErrorThreshold
+      || ship.Landed !== this.predicted.Ship.Landed;
   }
 
   /** Records that a snapshot of `ship` and `input` was just sent. */

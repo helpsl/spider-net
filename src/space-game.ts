@@ -20,6 +20,7 @@ import HudMarkers from "./space/HudMarkers";
 import FreeFlightMode from "./space/modes/FreeFlightMode";
 import { ModeCount, ModeId, ModeNames, type GameMode, type ModeContext } from "./space/modes/GameMode";
 import DogfightMode from "./space/modes/DogfightMode";
+import LandingMode from "./space/modes/LandingMode";
 import RaceMode from "./space/modes/RaceMode";
 import RemoteShip from "./space/RemoteShip";
 import Ship, { type ShipInput } from "./space/Ship";
@@ -79,7 +80,7 @@ export default class SpaceGame extends Game {
   private lastDrawDelta = 1 / 60;
   private markers!: HudMarkers;
   /** One of each mode, kept so switching back keeps e.g. best times. */
-  private readonly modes: GameMode[] = [new FreeFlightMode(), new RaceMode(), new DogfightMode()];
+  private readonly modes: GameMode[] = [new FreeFlightMode(), new RaceMode(), new DogfightMode(), new LandingMode()];
   private modeId = ModeId.Free;
   private modeContext!: ModeContext;
   private shipParts: ShipPart[] = [];
