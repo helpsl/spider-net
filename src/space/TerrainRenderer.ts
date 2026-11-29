@@ -7,6 +7,7 @@ import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "./Atmosphere";
 import type DayNight from "./DayNight";
 import { Centre, DistanceFromCentre, HeightAboveGround, LocalFrame, Position, Radius, UpAt } from "./Planet";
 import { TerrainNoiseGLSL } from "./TerrainNoise";
+import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
 import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileMetres, SoilTileMetres, TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
 
 /**
@@ -146,24 +147,72 @@ void groundPlane(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up, out vec2 q, out vec2 dx,
   dy = alongY ? dpdy.xz : alongX ? dpdy.yz : dpdy.xy;
 }
 
-// The soil under the 3D tussocks (a colour): sampled twice, turned and
-// shifted, so its 1 m tile doesn't show as a repeat.
+// A tile is never drawn smaller than this many pixels across: further off,
+// its size doubles (blending smoothly from one size to the next by the mip
+// level), so the repeats never get small enough to line up into a grid.
+const float MinTilePixels = 96.0;
+
+// Value noise on a 2D grid repeating every 'period' cells (a power of two).
+float tileNoise(vec2 x, int period, int seed) {
+  vec2 i = floor(x), f = x - i;
+  f = f * f * (3.0 - 2.0 * f);
+  ivec2 c = ivec2(i);
+  #define CORNER(a, b) grassHash(ivec3((c + ivec2(a, b)) & (period - 1), 0), seed)
+  return mix(mix(CORNER(0, 0), CORNER(1, 0), f.x), mix(CORNER(0, 1), CORNER(1, 1), f.x), f.y);
+  #undef CORNER
+}
+
+// A tile of 'tiles' (texture coordinates uv: 1 a tile; they repeat every
+// 'repeat' tiles), varied so no two neighbouring stretches show the same
+// part of it (texture bombing): a slow noise picks one of eight random
+// offsets (and, for textures with no direction, quarter turns), and where
+// it moves from one to the next the two blend over a narrow seam, the
+// darker detail winning so the seam doesn't wash out.
+vec3 variedSample(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, int repeat, bool turns) {
+  int regions = repeat / 4;   // regions about four tiles across
+  if (regions < 1)
+    return textureGrad(tex, uv, dx, dy).rgb;
+  float k = tileNoise(uv / 4.0, regions, 33) * 8.0;
+  float i = floor(k), f = k - i;
+  vec3 colour[2];
+  for (int side = 0; side < 2; side++) {
+    float index = i + float(side);
+    vec2 offset = fract(sin(vec2(12.9898, 78.233) * (index + 1.0)) * 43758.5453);
+    vec2 u = uv, ux = dx, uy = dy;
+    int quarter = turns ? int(mod(index * 3.0, 4.0)) : 0;
+    // Quarter turns keep the tile seamless.
+    if (quarter == 1) { u = vec2(-u.y, u.x); ux = vec2(-ux.y, ux.x); uy = vec2(-uy.y, uy.x); }
+    else if (quarter == 2) { u = -u; ux = -ux; uy = -uy; }
+    else if (quarter == 3) { u = vec2(u.y, -u.x); ux = vec2(ux.y, -ux.x); uy = vec2(uy.y, -uy.x); }
+    colour[side] = textureGrad(tex, u + offset, ux, uy).rgb;
+  }
+  float blend = smoothstep(0.2, 0.8, f - 0.2 * dot(colour[0] - colour[1], vec3(1.0)));
+  return mix(colour[0], colour[1], blend);
+}
+
+// A texture tiled every 'tile' metres (or 2, 4, 8... times that, further
+// off: see MinTilePixels) at ground point q (2D, metres), varied so the
+// tile doesn't show (see variedSample); dx, dy: how q changes across a
+// pixel (it's sampled inside branches); turns: whether the texture can be
+// turned (it has no direction, as ripples do).
+vec3 scaledSample(sampler2D tex, vec2 q, vec2 dx, vec2 dy, float tile, bool turns) {
+  float pixel = sqrt(length(dx) * length(dy));
+  float level = clamp(log2(pixel * MinTilePixels / tile), 0.0, log2(GrassPeriod / tile) - 1.0);
+  float n = floor(level), f = level - n;
+  float size = tile * exp2(n);
+  // Each size shifted its own way, the same whichever side of the blend it's on.
+  vec3 a = variedSample(tex, q / size + fract(vec2(0.618, 0.382) * n), dx / size, dy / size, int(GrassPeriod / size), turns);
+  if (f < 0.01)
+    return a;
+  vec3 b = variedSample(tex, q / (size * 2.0) + fract(vec2(0.618, 0.382) * (n + 1.0)), dx / (size * 2.0), dy / (size * 2.0), int(GrassPeriod / size / 2.0), turns);
+  return mix(a, b, f);
+}
+
+// The soil under the 3D tussocks (a colour).
 vec3 soilDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
   vec2 q, dx, dy;
   groundPlane(p, dpdx, dpdy, up, q, dx, dy);
-  mat2 turn = mat2(1.0, 1.0, -1.0, 1.0);
-  vec3 first = textureGrad(u_soilTexture, q / SoilTile, dx / SoilTile, dy / SoilTile).rgb;
-  vec3 second = textureGrad(u_soilTexture, (turn * q + 0.29) / (SoilTile * 2.0), turn * dx / (SoilTile * 2.0), turn * dy / (SoilTile * 2.0)).rgb;
-  return mix(first, second, 0.5);
-}
-
-// The grass texture at ground point q (2D, metres), as a tint about 1;
-// dx, dy: how q changes across a pixel (it's sampled inside branches).
-vec3 grassSample(vec2 q, vec2 dx, vec2 dy, float scale) {
-  return textureGrad(u_grassTexture, q / scale, dx / scale, dy / scale).rgb / u_grassMean;
-}
-vec3 meadowSample(vec2 q, vec2 dx, vec2 dy, float scale) {
-  return textureGrad(u_meadowTexture, q / scale, dx / scale, dy / scale).rgb / u_meadowMean;
+  return scaledSample(u_soilTexture, q, dx, dy, SoilTile, true);
 }
 
 // The tint for grass at p (from the centre, wrapped by GrassPeriod); dpdx,
@@ -177,11 +226,6 @@ vec3 grassDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
   vec3 blades = vec3(1.0);
   float shows = 1.0 - smoothstep(4.0, 12.0, pixel);
   if (shows > 0.0) {
-    // Each texture twice: turned (a whole-number mix of the axes, which
-    // keeps the repeat) and shifted, blended by a slow noise, so the tiles
-    // don't show as repeats.
-    mat2 turn = mat2(1.0, 1.0, -1.0, 1.0);
-    float blend = smoothstep(0.3, 0.7, grassNoise(p, 4.0, 6));
     // Blades close up (pixels of a few millimetres); the field of tussocks
     // further off. By the pixel's narrower side: looking along the ground,
     // its long side stretches far beyond how far off the ground is.
@@ -189,9 +233,9 @@ vec3 grassDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
     float far = smoothstep(0.008, 0.03, across);
     vec3 near = vec3(1.0), field = vec3(1.0);
     if (far < 1.0)
-      near = mix(grassSample(q, dx, dy, GrassTile), grassSample(turn * q + 0.37, turn * dx, turn * dy, GrassTile * 2.0), blend);
+      near = scaledSample(u_grassTexture, q, dx, dy, GrassTile, true) / u_grassMean;
     if (far > 0.0)
-      field = mix(meadowSample(q, dx, dy, MeadowTile), meadowSample(turn * q.yx + 1.3, turn * dx.yx, turn * dy.yx, MeadowTile * 2.0), blend);
+      field = scaledSample(u_meadowTexture, q, dx, dy, MeadowTile, true) / u_meadowMean;
     blades = mix(vec3(1.0), mix(near, field, far), shows);
   }
 
@@ -204,6 +248,52 @@ vec3 grassDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
   // Drier, yellower grass in some patches.
   float dry = smoothstep(0.55, 0.85, grassNoise(vec3(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5));
   return GrassTint * blades * (1.0 + shade) * mix(vec3(1.0), vec3(1.2, 1.08, 0.7), dry * 0.7);
+}
+
+// ---- Sand, rock and snow (see TerrainTextures) ----
+uniform sampler2D u_sandTexture;
+uniform vec3 u_sandMean;
+uniform sampler2D u_rockTexture;
+uniform vec3 u_rockMean;
+uniform sampler2D u_snowTexture;
+uniform vec3 u_snowMean;
+const float SandTile = ${SandTileMetres.toFixed(1)};
+const float RockTile = ${RockTileMetres.toFixed(1)};
+const float SnowTile = ${SnowTileMetres.toFixed(1)};
+
+// A detail texture on the ground's plane, as a tint about 1.
+// Large-scale variation too: a little lighter or darker over tens of metres.
+vec3 groundTint(sampler2D tex, vec3 mean, float tile, vec3 p, vec3 dpdx, vec3 dpdy, vec3 up, bool turns) {
+  vec2 q, dx, dy;
+  groundPlane(p, dpdx, dpdy, up, q, dx, dy);
+  float broad = 1.0 + (tileNoise(q / 32.0, int(GrassPeriod / 32.0), 34) - 0.5) * 0.16;
+  return scaledSample(tex, q, dx, dy, tile, turns) / mean * broad;
+}
+
+// Rock as a tint about 1, projected from all three axes and blended by the
+// surface's normal n (triplanar), so cliffs don't smear it.
+vec3 rockTint(vec3 p, vec3 dpdx, vec3 dpdy, vec3 n) {
+  vec3 w = pow(abs(n), vec3(4.0));
+  w /= w.x + w.y + w.z;
+  vec3 tint = vec3(0.0);
+  if (w.x > 0.02) tint += w.x * scaledSample(u_rockTexture, p.yz, dpdx.yz, dpdy.yz, RockTile, true);
+  if (w.y > 0.02) tint += w.y * scaledSample(u_rockTexture, p.zx, dpdx.zx, dpdy.zx, RockTile, true);
+  if (w.z > 0.02) tint += w.z * scaledSample(u_rockTexture, p.xy, dpdx.xy, dpdy.xy, RockTile, true);
+  return tint / (u_rockMean * (1.0 - (w.x <= 0.02 ? w.x : 0.0) - (w.y <= 0.02 ? w.y : 0.0) - (w.z <= 0.02 ? w.z : 0.0)));
+}
+
+// Snow sparkle: tiny ice facets (one cell in four, 3 cm across, each tilted
+// at random) catching the sun towards the eye; gone once the cells are
+// smaller than a pixel.
+float snowSparkle(vec3 p, vec3 n, vec3 toEye, float pixel) {
+  float shows = 1.0 - smoothstep(0.008, 0.025, pixel);
+  if (shows <= 0.0)
+    return 0.0;
+  ivec3 c = ivec3(floor(p * 32.0)) & 8191;
+  if (grassHash(c, 21) < 0.75)
+    return 0.0;
+  vec3 facet = normalize(n + (vec3(grassHash(c, 22), grassHash(c, 23), grassHash(c, 24)) - 0.5) * 0.7);
+  return pow(max(dot(reflect(-u_toSun, facet), toEye), 0.0), 300.0) * 4.0 * shows;
 }`;
 
 const vertexShader = `#version 300 es
@@ -382,13 +472,38 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   float grassy = smoothstep(1.5, 3.0, h) * (1.0 - smoothstep(185.0, 215.0, h)) * (1.0 - smoothstep(0.3, 0.42, slope));
   if (grassy > 0.0 && detail)
     meadow *= mix(vec3(1.0), grassDetail(grassPoint, dpdx, dpdy, up), grassy);
-  vec3 land = mix(sand, meadow, smoothstep(0.6, 2.5, h));
+  float pixel = max(length(dpdx), length(dpdy));
+  float sandy = 1.0 - smoothstep(0.6, 2.5, h);
+  float rocky = smoothstep(0.25, 0.45, slope);
+  // The snow line: higher or lower from place to place, and lower on flat
+  // ground (where snow settles) than on slopes; never below 210 m, so it
+  // doesn't bury the 3D grass (which stops at 200 m).
+  float snowLine = 215.0;
+  if (detail)
+    snowLine = max(210.0, 230.0 + (grassNoise(grassPoint, 64.0, 7) - 0.5) * 60.0 + (slope - 0.12) * 80.0);
+  float snowy = smoothstep(snowLine - 25.0, snowLine + 25.0, h) * (1.0 - smoothstep(0.35, 0.6, slope));
+  if (detail) {
+    // Sand: ripples and grains; darker where the sea has just left it wet.
+    if (sandy > 0.0)
+      sand *= mix(vec3(1.0), groundTint(u_sandTexture, u_sandMean, SandTile, grassPoint, dpdx, dpdy, up, false), 0.85);
+    sand = mix(sand, sand * vec3(0.66, 0.62, 0.6), 1.0 - smoothstep(0.15, 1.1, h));
+    // Rock: weathered stone, cracks and lichen; in strata, bands of
+    // slightly different stone a few metres deep.
+    if (rocky > 0.0) {
+      rock *= rockTint(grassPoint, dpdx, dpdy, n);
+      float strata = sin(h * 0.7 + grassNoise(grassPoint, 32.0, 8) * 6.0) * sin(h * 0.23 + 1.7);
+      rock *= mix(vec3(0.93, 0.93, 0.95), vec3(1.07, 1.01, 0.93), 0.5 + 0.5 * strata);
+    }
+    if (snowy > 0.0)
+      snow *= groundTint(u_snowTexture, u_snowMean, SnowTile, grassPoint, dpdx, dpdy, up, false);
+  }
+  vec3 land = mix(sand, meadow, 1.0 - sandy);
   land = mix(land, forest, smoothstep(40.0, 90.0, h) * 0.8);
   // Close to the player, the 3D tussocks are the grass: between them, soil and thatch.
   if (soil > 0.0 && grassy > 0.0)
     land = mix(land, soilDetail(grassPoint, dpdx, dpdy, up), soil * grassy);
-  land = mix(land, rock, smoothstep(0.25, 0.45, slope));
-  land = mix(land, snow, smoothstep(190.0, 240.0, h) * (1.0 - smoothstep(0.35, 0.6, slope)));
+  land = mix(land, rock, rocky);
+  land = mix(land, snow, snowy);
 
   // Lit by the sun where it's up here (coloured by the air: orange when
   // low); by a faint moon (opposite) where it's night; and by the sky.
@@ -402,6 +517,9 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
 
   vec3 light = ambient + 0.78 * (sunColor * max(dot(n, u_toSun), 0.0) + moonColor * max(dot(n, toMoon), 0.0));
   vec3 litLand = land * light;
+  // Snow sparkles in the sun.
+  if (detail && snowy > 0.0)
+    litLand += sunColor * snowSparkle(grassPoint, n, toEye, pixel) * snowy * daylight;
   float glint = pow(max(dot(reflect(-u_toSun, up), toEye), 0.0), 60.0);
   vec3 litWater = water * (ambient + 0.78 * (sunColor * max(sunHeight, 0.0) + moonColor * max(dot(up, toMoon), 0.0))) + 0.9 * sunColor * glint;
 
@@ -474,6 +592,10 @@ export default class TerrainRenderer {
   private readonly grassTexture: GrassTexture;
   private readonly meadowTexture: GrassTexture;
   private readonly soilTexture: GrassTexture;
+  /** Detail for the sand, rock and snow (see TerrainTextures). */
+  private readonly sandTexture: DetailTexture;
+  private readonly rockTexture: DetailTexture;
+  private readonly snowTexture: DetailTexture;
   private readonly vao;
   private readonly indexCount;
   private readonly uniforms;
@@ -501,13 +623,16 @@ export default class TerrainRenderer {
     this.grassTexture = CreateGrassTexture(gl);
     this.meadowTexture = CreateMeadowTexture(gl);
     this.soilTexture = CreateSoilTexture(gl);
+    this.sandTexture = CreateSandTexture(gl);
+    this.rockTexture = CreateRockTexture(gl);
+    this.snowTexture = CreateSnowTexture(gl);
     const uniformLocation = (name: string) => GetUniformLocation(gl, this.program, name);
     this.uniforms = Object.fromEntries([
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
       'u_holeCentre', 'u_holeHalfSize', 'u_holeMargin', 'u_toSun', 'u_logDepthFar', 'u_exposure',
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
-      'u_soilCentre', 'u_soilReach',
+      'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
     ].map((name) => [name, uniformLocation(name)]));
 
     // One grid shared by every ring: integer indices, positioned per ring.
@@ -647,6 +772,13 @@ export default class TerrainRenderer {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.soilTexture.Texture);
     gl.uniform1i(u.u_soilTexture, 2);
+    ([[this.sandTexture, u.u_sandTexture, u.u_sandMean], [this.rockTexture, u.u_rockTexture, u.u_rockMean], [this.snowTexture, u.u_snowTexture, u.u_snowMean]] as const)
+      .forEach(([texture, sampler, mean], i) => {
+        gl.activeTexture(gl.TEXTURE3 + i);
+        gl.bindTexture(gl.TEXTURE_2D, texture.Texture);
+        gl.uniform1i(sampler, 3 + i);
+        gl.uniform3fv(mean, texture.Mean);
+      });
     gl.activeTexture(gl.TEXTURE0);
     if (soil) {
       gl.uniform3f(u.u_soilCentre, soil.Centre[0] - eye[0], soil.Centre[1] - eye[1], soil.Centre[2] - eye[2]);
