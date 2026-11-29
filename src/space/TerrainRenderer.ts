@@ -3,7 +3,7 @@ import CreateBuffer from "../utils/CreateBuffer";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import CreateVertexArray from "../utils/CreateVertexArray";
 import GetUniformLocation from "../utils/GetUniformLocation";
-import { SkyGLSL } from "./DayNight";
+import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "./Atmosphere";
 import type DayNight from "./DayNight";
 import { Centre, DistanceFromCentre, HeightAboveGround, LocalFrame, Position, Radius, UpAt } from "./Planet";
 import { TerrainNoiseGLSL } from "./TerrainNoise";
@@ -53,19 +53,24 @@ const GlobeHeight = 1_500_000;
 /** Half the width of ring L, in metres (on the chart). */
 const RingHalfSize = (ring: number) => (RingCells / 2) * FinestSpacing * 2 ** ring;
 
-/** The rings to draw for a camera `height` metres above the ground: [first, last]. */
+/** Distance to the horizon from `height` metres up. */
+function HorizonDistance(height: number) {
+  return Math.sqrt(Math.max(0, height) * (2 * Radius + height));
+}
+
+/**
+ * The rings to draw for a camera `height` metres above the ground: [first,
+ * last]. The last reaches past the horizon (the air hazes distant land only
+ * a little, so the land can't just fade out); the first is the finest that
+ * still shows from this height.
+ */
 function RingsFor(height: number): [number, number] {
-  const last = Math.min(MaxRings - 1, Rings - 1 + Math.max(0, Math.ceil(Math.log2(Math.max(1, height / 400)))));
+  const reach = Math.max(HorizonDistance(height + 400) * 1.25, 4000);
+  const last = Math.min(MaxRings - 1, Math.max(Rings - 1, Math.ceil(Math.log2(reach / (0.88 * RingHalfSize(0))))));
   const first = Math.max(0, Math.min(last - 3, Math.floor(Math.log2(Math.max(1, height / 64))) - 1));
   return [first, last];
 }
 
-/** Distance at which the land has faded into the haze, from `height` metres up. */
-export function ViewDistance(height = 0) {
-  // From high up, as far as the horizon (and a little beyond).
-  const horizon = Math.sqrt(Math.max(0, height) * (2 * Radius + height));
-  return Math.max(RingHalfSize(RingsFor(height)[1]) * 0.88, horizon * 1.1);
-}
 
 /** Log depth: shared by every shader that draws into the scene's depth buffer. */
 export const LogDepthGLSL = `
@@ -102,9 +107,16 @@ out vec3 v_normal;
 out vec3 v_up;
 out vec2 v_chart;
 out float v_land;
+// The air between the camera and this point: light it scatters towards the
+// camera, and how much of the point's own light gets through; and the
+// sunlight reaching the point (reddened by the air it came through).
+out vec3 v_inscatter;
+out vec3 v_transmittance;
+out vec3 v_sunLight;
 
 ${TerrainNoiseGLSL}
 ${LogDepthGLSL}
+${AtmosphereGLSL}
 
 // The sphere's surface point under chart point w, relative to the anchor's
 // surface point (in the chart's axes), and the up direction there. Worked
@@ -158,6 +170,10 @@ void main() {
   v_normal = water ? up : normal;
   v_chart = w;
   v_fromCamera = u_anchorFromCamera + position;
+  // Per vertex, not per pixel: the air changes slowly across the land.
+  float distance = length(v_fromCamera);
+  v_inscatter = scattering(v_fromCamera / distance, distance, 5, v_transmittance);
+  v_sunLight = sunTransmittance(u_radius + height, up);
   gl_Position = logDepth(u_viewProjection * vec4(v_fromCamera, 1.0));
 }`;
 
@@ -169,9 +185,11 @@ in vec3 v_normal;
 in vec3 v_up;
 in vec2 v_chart;
 in float v_land;
+in vec3 v_inscatter;
+in vec3 v_transmittance;
+in vec3 v_sunLight;
 
-uniform vec3 u_cameraUp;
-uniform float u_viewDistance;
+uniform vec3 u_toSun;
 // The square the next ring in draws (none for the innermost: half size 0),
 // and how far inside its edge to start leaving pixels to it.
 uniform vec2 u_holeCentre;
@@ -179,9 +197,9 @@ uniform float u_holeHalfSize;
 uniform float u_holeMargin;
 
 out vec4 outColor;
-${SkyGLSL}
 
 ${LandColourGLSL()}
+${ToneMapGLSL}
 
 void main() {
   // Leave the middle to the finer ring inside this one. Stop a little inside
@@ -195,25 +213,16 @@ void main() {
   vec3 n = normalize(v_normal);
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, n, up, toEye);
-
-  // Haze into the sky behind, complete before the outermost edge; its
-  // colour is the sky's near the horizon that way (orange towards a low sun).
-  float distance = length(v_fromCamera);
-  float fog = clamp(1.0 - exp(-distance * 3.0 / u_viewDistance), 0.0, 1.0);
-  fog = max(fog, smoothstep(u_viewDistance * 0.7, u_viewDistance * 0.95, distance));
-  // Seen from space, the air above the land is thinner: less haze.
-  fog *= 1.0 - 0.8 * u_space;
-  vec3 away = -toEye;
-  float awayUp = dot(away, u_cameraUp);
-  vec3 haze = skyColor(normalize(away - u_cameraUp * (awayUp - max(awayUp, 0.0) * 0.3)), u_cameraUp);
-  outColor = vec4(mix(lit, haze, fog), 1.0);
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight);
+  // Seen through the air: dimmed, and with the air's own light added.
+  outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 
 /** Colours and lighting of the land and sea, shared by the rings and the globe. */
 function LandColourGLSL() {
   return `
-vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye) {
+// sunLight: the sun's light reaching this point, after the air (per colour).
+vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight) {
   float slope = 1.0 - dot(n, up);
 
   // Water: deeper is darker.
@@ -229,19 +238,19 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye) {
   land = mix(land, rock, smoothstep(0.25, 0.45, slope));
   land = mix(land, snow, smoothstep(190.0, 240.0, h) * (1.0 - smoothstep(0.35, 0.6, slope)));
 
-  // Lit by the sun where it's up here; by a faint moon (opposite) where it's night.
+  // Lit by the sun where it's up here (coloured by the air: orange when
+  // low); by a faint moon (opposite) where it's night; and by the sky.
   float sunHeight = dot(up, u_toSun);
-  float sunLight = smoothstep(-0.05, 0.1, sunHeight);
-  float warm = 1.0 - smoothstep(0.05, 0.45, sunHeight);
-  vec3 sunColor = vec3(1.0, 0.95 - 0.35 * warm, 0.85 - 0.6 * warm) * sunLight;
+  vec3 sunColor = sunLight * 1.15;
+  float night = 1.0 - smoothstep(-0.05, 0.1, sunHeight);
   vec3 toMoon = normalize(-u_toSun + up * max(0.0, 0.4 + sunHeight));
-  vec3 moonColor = vec3(0.4, 0.48, 0.68) * (1.0 - sunLight);
-  float daylight = daylightAt(up);
-  vec3 ambient = vec3(0.15 + 0.17 * daylight, 0.18 + 0.2 * daylight, 0.29 + 0.21 * daylight);
+  vec3 moonColor = vec3(0.4, 0.48, 0.68) * night;
+  float daylight = smoothstep(-0.12, 0.12, sunHeight);
+  vec3 ambient = vec3(0.12 + 0.14 * daylight, 0.15 + 0.18 * daylight, 0.25 + 0.24 * daylight);
 
   vec3 light = ambient + 0.78 * (sunColor * max(dot(n, u_toSun), 0.0) + moonColor * max(dot(n, toMoon), 0.0));
   vec3 litLand = land * light;
-  float glint = pow(max(dot(reflect(-u_toSun, up), toEye), 0.0), 60.0) * sunLight;
+  float glint = pow(max(dot(reflect(-u_toSun, up), toEye), 0.0), 60.0);
   vec3 litWater = water * (ambient + 0.78 * (sunColor * max(sunHeight, 0.0) + moonColor * max(dot(up, toMoon), 0.0))) + 0.9 * sunColor * glint;
 
   // A soft shoreline over a fraction of a metre, so the coast doesn't
@@ -257,13 +266,16 @@ precision highp float;
 precision highp int;
 layout (location = 0) in vec3 a_direction;   // unit vector from the centre
 uniform mat4 u_viewProjection;
-uniform vec3 u_centreFromCamera;
-uniform float u_radius;
+uniform float u_radius;   // (the centre, u_centreFromCamera, comes with AtmosphereGLSL)
 out vec3 v_fromCamera;
 out vec3 v_up;
 out float v_land;
+out vec3 v_inscatter;
+out vec3 v_transmittance;
+out vec3 v_sunLight;
 ${TerrainNoiseGLSL}
 ${LogDepthGLSL}
+${AtmosphereGLSL}
 void main() {
   vec3 surface = a_direction * u_radius;
   vec3 base = floor(surface + 0.5);
@@ -272,6 +284,10 @@ void main() {
   v_up = a_direction;
   // A little below sea level, so the rings (on top) always win where both are drawn.
   v_fromCamera = u_centreFromCamera + a_direction * (u_radius + max(land, 0.0) * 30.0 - 4000.0);
+  // The air on the way, measured to the surface (just above the globe's lowered sphere).
+  float distance = length(v_fromCamera);
+  v_inscatter = scattering(v_fromCamera / distance, distance, 6, v_transmittance);
+  v_sunLight = sunTransmittance(u_radius, a_direction);
   gl_Position = logDepth(u_viewProjection * vec4(v_fromCamera, 1.0));
 }`;
 
@@ -280,17 +296,18 @@ precision highp float;
 in vec3 v_fromCamera;
 in vec3 v_up;
 in float v_land;
+in vec3 v_inscatter;
+in vec3 v_transmittance;
+in vec3 v_sunLight;
+uniform vec3 u_toSun;
 out vec4 outColor;
-${SkyGLSL}
 ${LandColourGLSL()}
+${ToneMapGLSL}
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye);
-  // The atmosphere's glow towards the edge of the disc.
-  float edge = 1.0 - max(dot(up, toEye), 0.0);
-  vec3 air = vec3(0.35, 0.55, 0.95) * daylightAt(up);
-  outColor = vec4(mix(lit, air, pow(edge, 3.0) * 0.6), 1.0);
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight);
+  outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 
 /**
@@ -321,8 +338,8 @@ export default class TerrainRenderer {
     const uniformLocation = (name: string) => GetUniformLocation(gl, this.program, name);
     this.uniforms = Object.fromEntries([
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
-      'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_cameraUp', 'u_viewDistance',
-      'u_holeCentre', 'u_holeHalfSize', 'u_holeMargin', 'u_toSun', 'u_space', 'u_logDepthFar',
+      'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
+      'u_holeCentre', 'u_holeHalfSize', 'u_holeMargin', 'u_toSun', 'u_logDepthFar', 'u_exposure',
     ].map((name) => [name, uniformLocation(name)]));
 
     // One grid shared by every ring: integer indices, positioned per ring.
@@ -354,7 +371,7 @@ export default class TerrainRenderer {
     // The globe: a latitude-longitude sphere of unit directions.
     this.globeProgram = CreateShaderProgram(gl, globeVertexShader, globeFragmentShader);
     const g = (name: string) => GetUniformLocation(gl, this.globeProgram, name);
-    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_logDepthFar']
+    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_logDepthFar', 'u_exposure']
       .map((name) => [name, g(name)]));
     const rows = 96, columns = 192;
     const directions = new Float32Array((rows + 1) * (columns + 1) * 3);
@@ -402,12 +419,11 @@ export default class TerrainRenderer {
    * @param viewProjection Camera-relative: the camera at the origin.
    * @param logDepthFar Farthest distance drawn, for logarithmic depth.
    */
-  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, space: number, logDepthFar: number) {
+  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number) {
     const { gl, uniforms: u } = this;
     this.updateAnchor(eye);
     const height = Math.max(0, HeightAboveGround(eye));
     const [firstRing, lastRing] = RingsFor(height);
-    const viewDistance = ViewDistance(height);
     const cameraUp = UpAt(eye);
 
     // The camera on the chart: where the line from the centre through it meets the plane.
@@ -432,11 +448,10 @@ export default class TerrainRenderer {
     gl.uniform3f(u.u_anchorBase, base[0], base[1], base[2]);
     gl.uniform3f(u.u_anchorFraction, anchorFromCentre[0] - base[0], anchorFromCentre[1] - base[1], anchorFromCentre[2] - base[2]);
     gl.uniform1f(u.u_radius, Radius);
-    gl.uniform3fv(u.u_cameraUp, cameraUp);
+    gl.uniform3f(u.u_centreFromCamera, Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]);
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
-    gl.uniform1f(u.u_space, space);
-    gl.uniform1f(u.u_viewDistance, viewDistance);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
+    gl.uniform1f(u.u_exposure, Exposure(dayNight.SunColor));
     gl.bindVertexArray(this.vao);
 
     // Centre, half size and spacing of the ring just drawn (the hole in the next).
@@ -472,6 +487,7 @@ export default class TerrainRenderer {
     gl.uniform1f(u.u_radius, Radius);
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
+    gl.uniform1f(u.u_exposure, Exposure(dayNight.SunColor));
     gl.bindVertexArray(this.globeVao);
     gl.drawElements(gl.TRIANGLES, this.globeIndexCount, gl.UNSIGNED_SHORT, 0);
     gl.bindVertexArray(null);

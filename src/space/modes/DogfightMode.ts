@@ -5,9 +5,9 @@ import type { OnScreenButton } from "../../core/OnScreenControls";
 import type PacketReader from "../../core/PacketReader";
 import Buttons from "../../types/Buttons";
 import type Color from "../../types/Color";
-import Ship from "../Ship";
+import Ship, { TopSpeedAt } from "../Ship";
 import type { Contact } from "../TargetingSystem";
-import { HeightAboveGround, LocalFrame, Position, SetHeightAboveGround, UpAt } from "../Planet";
+import { HeightAboveGround, HeightAboveSea, LocalFrame, Position, SetHeightAboveGround, UpAt } from "../Planet";
 import { ModeId, type GameMode, type ModeContext } from "./GameMode";
 
 const MaxHealth = 100;
@@ -40,6 +40,22 @@ const DroneGunDamage = 2;
 const DroneGunInterval = 0.45;
 const DroneAimCone = 0.05;
 const DroneRespawnSeconds = 5;
+/**
+ * What makes drones beatable (they fly the player's own ship): they react to
+ * where the player was this long ago, so hard turns and sudden speed
+ * changes throw them off...
+ */
+const DroneReactionSeconds = 0.5;
+/** ...they turn at most this fraction of full stick, so a tight turn out-turns them... */
+const DroneMaxSteer = 0.65;
+/** ...their top speed is this fraction of the player's, so full throttle outruns them... */
+const DroneSpeedFraction = 0.85;
+/** ...they never brake, so slowing sharply makes one overshoot... */
+const DroneMinThrottle = 0;
+/** ...and after attacking this long, or getting this close, they break off for a while. */
+const DroneAttackSeconds = 12;
+const DroneBreakOffDistance = 150;
+const DroneExtendSeconds = 4;
 const MaxSparks = 160;
 
 /** Message types, the first byte of each dogfight message. */
@@ -72,7 +88,14 @@ interface Drone {
   /** Seconds until it reappears, while destroyed. */
   Respawn: number;
   GunCooldown: number;
+  /** Seconds spent attacking since it last broke off. */
+  Attacking: number;
+  /** Seconds left flying away after breaking off (0 while attacking). */
+  Extending: number;
 }
+
+/** Where the player was, for the drones' late reactions. */
+interface PlayerSample { Time: number; Position: vec3; Velocity: vec3 }
 
 /** A matrix that stretches a unit mesh along `direction` (its local Z), `length` long and `width` across. */
 function Stretched(out: mat4, position: ReadonlyVec3, direction: ReadonlyVec3, width: number, length: number) {
@@ -115,6 +138,10 @@ export default class DogfightMode implements GameMode {
   private readonly missileList: Missile[] = [];
   private readonly sparks: Spark[] = [];
   private readonly drones: Drone[] = [];
+  /** Recent player positions, for the drones' late reactions. */
+  private readonly playerHistory: PlayerSample[] = [];
+  /** Game time for the drones, seconds. */
+  private droneClock = 0;
   /** Other players firing their guns right now, by id. */
   private readonly remoteFiring = new Map<string, number>();
   /** Destroyed players waiting to respawn: id → seconds left (for hiding their ship). */
@@ -426,7 +453,7 @@ export default class DogfightMode implements GameMode {
 
   private spawnDrones(player: Ship) {
     for (let i = 0; i < DroneCount; i++) {
-      const drone: Drone = { Id: `drone-${i}`, Ship: new Ship(), Health: DroneHealth, Respawn: 0, GunCooldown: 4 };
+      const drone: Drone = { Id: `drone-${i}`, Ship: new Ship(), Health: DroneHealth, Respawn: 0, GunCooldown: 4, Attacking: 0, Extending: 0 };
       this.placeDrone(drone, player, i);
       this.drones.push(drone);
     }
@@ -445,11 +472,28 @@ export default class DogfightMode implements GameMode {
     drone.Ship.SetLevelFlight(position, angle + Math.PI + (Math.random() - 0.5), 90);
     drone.Health = DroneHealth;
     drone.GunCooldown = 4;
+    drone.Attacking = 0;
+    drone.Extending = 0;
+  }
+
+  /** Where the player was DroneReactionSeconds ago (the drones' view of it), from recent samples. */
+  private playerAsSeenByDrones(player: Ship): PlayerSample {
+    const now = this.droneClock;
+    this.playerHistory.push({ Time: now, Position: Position(player.Position[0], player.Position[1], player.Position[2]), Velocity: vec3.scale(vec3.create(), player.Forward, player.Speed) });
+    while (this.playerHistory.length > 2 && this.playerHistory[1].Time <= now - DroneReactionSeconds)
+      this.playerHistory.shift();
+    const seen = this.playerHistory[0];
+    // Carried on along its old heading to now: what a drone would guess.
+    const age = Math.max(0, now - seen.Time);
+    return { Time: now, Position: vec3.scaleAndAdd(Position(), seen.Position, seen.Velocity, age), Velocity: seen.Velocity };
   }
 
   private updateDrones(ctx: ModeContext, dt: number) {
     const player = ctx.Ship;
-    const playerVelocity = vec3.scale(vec3.create(), player.Forward, player.Speed);
+    if (this.drones.length === 0)
+      return;
+    this.droneClock += dt;
+    const seen = this.playerAsSeenByDrones(player);
     for (const drone of this.drones) {
       if (drone.Respawn > 0) {
         drone.Respawn -= dt;
@@ -458,30 +502,46 @@ export default class DogfightMode implements GameMode {
         continue;
       }
       const ship = drone.Ship;
-      // Aim where the player will be when the drone's rounds get there.
-      const toPlayer = vec3.sub(vec3.create(), player.Position, ship.Position);
+      const toPlayer = vec3.sub(vec3.create(), seen.Position, ship.Position);
       const distance = vec3.length(toPlayer);
-      const aim = vec3.scaleAndAdd(Position(), player.Position, playerVelocity, distance / (GunSpeed + ship.Speed));
+
+      // Break off after a long chase or when about to collide; then come round again.
+      if (drone.Extending > 0) {
+        drone.Extending -= dt;
+        if (drone.Extending <= 0)
+          drone.Attacking = 0;
+      } else {
+        drone.Attacking += dt;
+        if (drone.Attacking > DroneAttackSeconds || distance < DroneBreakOffDistance)
+          drone.Extending = DroneExtendSeconds;
+      }
+
+      // Attacking: aim where the player will be when the rounds get there
+      // (as far as the drone knows). Extending: fly away from the player.
+      const aim = vec3.scaleAndAdd(Position(), seen.Position, seen.Velocity, distance / (GunSpeed + ship.Speed));
       const toAim = vec3.normalize(vec3.create(), vec3.sub(vec3.create(), aim, ship.Position));
+      if (drone.Extending > 0)
+        vec3.negate(toAim, toAim);
       // Steer in the drone's own frame (it can be upside down): turn towards
-      // the aim point's side, pitch towards its height.
+      // the aim point's side, pitch towards its height; never at full stick.
       const sideways = vec3.dot(toAim, ship.ShipRight), upwards = vec3.dot(toAim, ship.ShipUp);
       const behind = vec3.dot(toAim, ship.Forward) < 0;
-      const steer = vec2.fromValues(
-        Math.max(-1, Math.min(1, (behind ? Math.sign(sideways) || 1 : sideways * 3))),
-        Math.max(-1, Math.min(1, upwards * 3)));
+      const limit = (v: number) => Math.max(-DroneMaxSteer, Math.min(DroneMaxSteer, v));
+      const steer = vec2.fromValues(limit(behind ? Math.sign(sideways) || 1 : sideways * 3), limit(upwards * 3));
       // Don't fly into hills: climb.
       if (ship.Altitude < 50) {
         steer[1] = vec3.dot(ship.ShipUp, UpAt(ship.Position)) >= 0 ? 1 : -1;
         steer[0] = 0;
       }
-      const throttle = distance > 600 ? 1 : distance < 200 ? -0.5 : 0.2;
+      const throttle = drone.Extending > 0 || distance > 600 ? 1 : Math.max(DroneMinThrottle, distance < 250 ? 0 : 0.3);
       ship.Update({ Steer: steer, Throttle: throttle }, dt, false);
+      // Slower than the player can go, so it can be outrun.
+      ship.Speed = Math.min(ship.Speed, TopSpeedAt(HeightAboveSea(ship.Position)) * DroneSpeedFraction);
 
-      // Fire when the player is near the nose and in range; a little wild.
+      // Fire when the player (as it sees it) is near the nose and in range; a little wild.
       drone.GunCooldown -= dt;
-      const angleOff = Math.acos(Math.min(1, Math.max(-1, vec3.dot(ship.Forward, vec3.normalize(vec3.create(), toAim)))));
-      if (drone.GunCooldown <= 0 && angleOff < DroneAimCone && distance < 600 && this.respawn <= 0 && this.shield <= 0) {
+      const angleOff = Math.acos(Math.min(1, Math.max(-1, vec3.dot(ship.Forward, toAim))));
+      if (drone.Extending <= 0 && drone.GunCooldown <= 0 && angleOff < DroneAimCone && distance < 600 && this.respawn <= 0 && this.shield <= 0) {
         drone.GunCooldown = DroneGunInterval;
         const spread = vec3.fromValues((Math.random() - 0.5) * 0.04, (Math.random() - 0.5) * 0.04, (Math.random() - 0.5) * 0.04);
         const forward = vec3.normalize(vec3.create(), vec3.add(vec3.create(), ship.Forward, spread));

@@ -1,7 +1,8 @@
 import { mat4, vec3, vec4, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import GetUniformLocation from "../utils/GetUniformLocation";
-import { PlanetAxis, SkyGLSL } from "./DayNight";
+import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "./Atmosphere";
+import { PlanetAxis } from "./DayNight";
 import type DayNight from "./DayNight";
 
 /**
@@ -28,13 +29,13 @@ const skyFragmentShader = `#version 300 es
 precision highp float;
 in vec2 v_ndc;
 uniform mat4 u_inverseViewProjection;   // camera-relative: the camera at the origin
-uniform vec3 u_up;                       // up where the camera is
 uniform vec3 u_axis;                     // the planet's axis: the stars turn about it
 uniform float u_stars;
 uniform float u_skyAngle;
 uniform float u_pixelAngle;   // radians per pixel, for star and sun edges
 out vec4 outColor;
-${SkyGLSL}
+${AtmosphereGLSL}
+${ToneMapGLSL}
 
 float hash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
@@ -45,21 +46,23 @@ float hash(vec3 p) {
 void main() {
   vec4 far = u_inverseViewProjection * vec4(v_ndc, 1.0, 1.0);
   vec3 dir = normalize(far.xyz / far.w);
-  float height = dot(dir, u_up);
-  float sunHeight = dot(u_toSun, u_up);
-  vec3 color = skyColor(dir, u_up);
 
-  // Sun disc, about 2 degrees across, with a soft edge one pixel wide.
-  float cosSun = dot(dir, u_toSun);
-  float sunAngle = acos(clamp(cosSun, -1.0, 1.0));
+  // The air's light along this direction, and what gets through from beyond it.
+  vec3 transmittance;
+  vec3 color = toneMap(scattering(dir, 1e12, 10, transmittance));
+
+  // Sun disc, about 2 degrees across, with a soft edge one pixel wide;
+  // seen through the air (red and dim at the horizon, white from space).
+  float sunAngle = acos(clamp(dot(dir, u_toSun), -1.0, 1.0));
   float disc = 1.0 - smoothstep(0.017, 0.017 + u_pixelAngle, sunAngle);
-  vec3 sunColor = mix(vec3(1.0, 0.55, 0.25), vec3(1.0, 0.97, 0.9), max(smoothstep(0.0, 0.3, sunHeight), u_space));
-  color = mix(color, sunColor * 1.2, disc * max(smoothstep(-0.03, 0.02, sunHeight), u_space));
+  color += toneMap(transmittance * 12.0) * disc;
 
   // Stars: one possible star per cell of a grid over directions, turning
-  // with the sky. A few cells in a hundred hold one; each is a dot a few
+  // with the planet. A few cells in a hundred hold one; each is a dot a few
   // pixels wide, so it survives the canvas being scaled down to fit a page.
-  if (u_stars > 0.0) {
+  // They show through dark, clear sky only.
+  float skyBrightness = dot(color, vec3(0.3, 0.5, 0.2));
+  if (u_stars > 0.0 && skyBrightness < 0.3) {
     // Turned back by the planet's turn about its axis, so the stars stay fixed in space.
     float c = cos(u_skyAngle), s = sin(u_skyAngle);
     vec3 d = dir * c + cross(u_axis, dir) * s + u_axis * dot(u_axis, dir) * (1.0 - c);
@@ -72,7 +75,7 @@ void main() {
       float dist = length(p - centre);
       float brightness = (h - 0.955) / 0.045;
       float star = (1.0 - smoothstep(0.06 + 0.1 * brightness, 0.2 + 0.12 * brightness, dist)) * (0.55 + 0.75 * brightness * brightness);
-      color += vec3(0.9, 0.93, 1.0) * star * u_stars * max(smoothstep(-0.05, 0.15, height), u_space);
+      color += vec3(0.9, 0.93, 1.0) * star * u_stars * transmittance * (1.0 - skyBrightness / 0.3);
     }
   }
   outColor = vec4(color, 1.0);
@@ -119,8 +122,8 @@ export default class SkyRenderer {
     this.glare = CreateShaderProgram(gl, glareVertexShader, glareFragmentShader);
     const s = (name: string) => GetUniformLocation(gl, this.sky, name);
     this.skyUniforms = {
-      inverseViewProjection: s('u_inverseViewProjection'), up: s('u_up'), axis: s('u_axis'), stars: s('u_stars'),
-      skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), space: s('u_space'),
+      inverseViewProjection: s('u_inverseViewProjection'), centreFromCamera: s('u_centreFromCamera'), axis: s('u_axis'),
+      stars: s('u_stars'), skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), exposure: s('u_exposure'),
     };
     const g = (name: string) => GetUniformLocation(gl, this.glare, name);
     this.glareUniforms = { centre: g('u_centre'), size: g('u_size'), color: g('u_color') };
@@ -143,20 +146,19 @@ export default class SkyRenderer {
    * Draws the sky where the depth buffer is still clear. Call after the
    * opaque scene, with the depth test on.
    * @param viewProjection Camera-relative (the camera at the origin).
-   * @param up Up where the camera is.
-   * @param space How far into space the camera is (SpaceFactor).
+   * @param centreFromCamera The planet's centre, relative to the camera.
+   * @param space How far into space the camera is (SpaceFactor): the stars are out there, day or night.
    * @param fieldOfView Vertical field of view, radians.
    */
-  DrawSky(viewProjection: ReadonlyMat4, up: ReadonlyVec3, dayNight: DayNight, space: number, fieldOfView: number) {
+  DrawSky(viewProjection: ReadonlyMat4, centreFromCamera: ReadonlyVec3, dayNight: DayNight, space: number, fieldOfView: number) {
     const { gl, skyUniforms: u } = this;
     mat4.invert(this.inverseViewProjection, viewProjection);
     gl.useProgram(this.sky);
     gl.uniformMatrix4fv(u.inverseViewProjection, false, this.inverseViewProjection);
-    gl.uniform3fv(u.up, up);
+    gl.uniform3fv(u.centreFromCamera, centreFromCamera);
     gl.uniform3fv(u.axis, PlanetAxis);
     gl.uniform3fv(u.toSun, dayNight.ToSun);
-    // Above the air the sky is black and the stars are out, day or night.
-    gl.uniform1f(u.space, space);
+    gl.uniform1f(u.exposure, Exposure(dayNight.SunColor));
     gl.uniform1f(u.stars, Math.max(dayNight.Stars, space));
     gl.uniform1f(u.skyAngle, dayNight.SkyAngle);
     gl.uniform1f(u.pixelAngle, fieldOfView / gl.drawingBufferHeight);
@@ -186,11 +188,14 @@ export default class SkyRenderer {
     if (clip[3] <= 0)
       return;
     const aspect = gl.drawingBufferWidth / gl.drawingBufferHeight;
-    const warm = (1 - smoothstep(0.05, 0.4, sunHeight)) * (1 - space);
+    // The glare is the colour of the sunlight reaching the camera (orange through thick air).
+    const sun = dayNight.SunColor;
+    const brightest = Math.max(sun[0], sun[1], sun[2], 1e-6);
     gl.useProgram(this.glare);
     gl.uniform2f(u.centre, clip[0] / clip[3], clip[1] / clip[3]);
     gl.uniform2f(u.size, 0.9 / aspect, 0.9);
-    gl.uniform3f(u.color, strength, strength * (0.92 - 0.3 * warm), strength * (0.8 - 0.5 * warm));
+    const glow = strength * Math.min(1, brightest);
+    gl.uniform3f(u.color, glow * sun[0] / brightest, glow * sun[1] / brightest, glow * sun[2] / brightest);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
     gl.bindVertexArray(this.quad);
