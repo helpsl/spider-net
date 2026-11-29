@@ -7,6 +7,7 @@ import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "./Atmosphere";
 import type DayNight from "./DayNight";
 import { Centre, DistanceFromCentre, HeightAboveGround, LocalFrame, Position, Radius, UpAt } from "./Planet";
 import { TerrainNoiseGLSL } from "./TerrainNoise";
+import { WoodsGLSL } from "./trees/Woods";
 import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
 import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileMetres, SoilTileMetres, TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
 
@@ -451,6 +452,7 @@ uniform vec2 u_soilReach;
 
 out vec4 outColor;
 
+${WoodsGLSL}
 ${LandColourGLSL()}
 ${ToneMapGLSL}
 
@@ -467,7 +469,9 @@ void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
   float soil = u_soilReach.y > 0.0 ? 1.0 - smoothstep(u_soilReach.x, u_soilReach.y, length(v_fromCamera - u_soilCentre)) : 0.0;
-  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil);
+  // The woods' shade on the ground under them (where TreeCards puts trees: see WoodsGLSL).
+  float canopy = wooded(v_chart) * forestLand(v_land);
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy);
   // Seen through the air: dimmed, and with the air's own light added.
   outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
@@ -481,7 +485,8 @@ ${GrassDetailGLSL}
 // detail, grassPoint, dpdx, dpdy: whether to draw the grass detail
 // (GrassDetailGLSL), where the point is for it, and how that changes across a pixel.
 // soil: how much the ground shows soil instead of grass (under the 3D tussocks, near the player).
-vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil) {
+// canopy: how wooded it is here (0..1): the forest floor, shaded by the trees.
+vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy) {
   float slope = 1.0 - dot(n, up);
 
   // Water: deeper is darker.
@@ -527,6 +532,9 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // Close to the player, the 3D tussocks are the grass: between them, soil and thatch.
   if (soil > 0.0 && grassy > 0.0)
     land = mix(land, soilDetail(grassPoint, dpdx, dpdy, up), soil * grassy);
+  // Under the woods: leaf litter and moss, darker and browner than the open grass.
+  canopy *= 1.0 - rocky;
+  land = mix(land, vec3(0.16, 0.2, 0.1), canopy * 0.45);
   land = mix(land, rock, rocky);
   land = mix(land, snow, snowy);
 
@@ -541,7 +549,8 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   vec3 ambient = vec3(0.12 + 0.14 * daylight, 0.15 + 0.18 * daylight, 0.25 + 0.24 * daylight);
 
   vec3 light = ambient + 0.78 * (sunColor * max(dot(n, u_toSun), 0.0) + moonColor * max(dot(n, toMoon), 0.0));
-  vec3 litLand = land * light;
+  // ... and in the trees' shade: less sun reaches it.
+  vec3 litLand = land * mix(light, ambient + 0.78 * 0.35 * sunColor * max(dot(n, u_toSun), 0.0), canopy * 0.6);
   // Snow sparkles in the sun.
   if (detail && snowy > 0.0)
     litLand += sunColor * snowSparkle(grassPoint, n, toEye, pixel) * snowy * daylight;
@@ -601,7 +610,7 @@ ${ToneMapGLSL}
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0);
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0);
   outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 
