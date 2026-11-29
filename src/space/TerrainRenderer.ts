@@ -7,7 +7,7 @@ import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "./Atmosphere";
 import type DayNight from "./DayNight";
 import { Centre, DistanceFromCentre, HeightAboveGround, LocalFrame, Position, Radius, UpAt } from "./Planet";
 import { TerrainNoiseGLSL } from "./TerrainNoise";
-import CreateGrassTexture, { TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
+import CreateGrassTexture, { CreateMeadowTexture, MeadowTileMetres, TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
 
 /**
  * The planet's land and sea, with level of detail that doesn't pop
@@ -89,6 +89,8 @@ vec4 logDepth(vec4 clip) {
  * layer's tile fits it exactly): too far to notice, small enough for floats.
  */
 const GrassPeriod = 256;
+/** The grassy ground's overall colour (a tint on its texture), matched to renders of the field drawn all in 3D. */
+const GrassTint = [0.94, 0.94, 0.88];
 
 /**
  * Grass seen from above, in the terrain's own shading: the blades of
@@ -101,8 +103,13 @@ const GrassPeriod = 256;
 const GrassDetailGLSL = `
 const float GrassPeriod = ${GrassPeriod.toFixed(1)};
 const float GrassTile = ${GrassTileMetres.toFixed(1)};
-uniform sampler2D u_grassTexture;
-uniform vec3 u_grassMean;   // the texture's average colour: dividing by it gives a tint about 1
+const float MeadowTile = ${MeadowTileMetres.toFixed(1)};
+uniform sampler2D u_grassTexture;   // blades, close up
+uniform vec3 u_grassMean;           // its average colour: dividing by it gives a tint about 1
+uniform sampler2D u_meadowTexture;  // the field of tussocks, further off
+uniform vec3 u_meadowMean;
+// The meadow's colour overall, against the field drawn all in 3D (matched to renders of it).
+const vec3 GrassTint = vec3(${GrassTint.map((c) => c.toFixed(3)).join(', ')});
 
 float grassHash(ivec3 c, int seed) {
   uvec3 u = uvec3(c);
@@ -131,6 +138,9 @@ float grassNoise(vec3 p, float size, int seed) {
 vec3 grassSample(vec2 q, vec2 dx, vec2 dy, float scale) {
   return textureGrad(u_grassTexture, q / scale, dx / scale, dy / scale).rgb / u_grassMean;
 }
+vec3 meadowSample(vec2 q, vec2 dx, vec2 dy, float scale) {
+  return textureGrad(u_meadowTexture, q / scale, dx / scale, dy / scale).rgb / u_meadowMean;
+}
 
 // The tint for grass at p (from the centre, wrapped by GrassPeriod); dpdx,
 // dpdy: how p changes across a pixel, worked out by the caller (so this can
@@ -146,15 +156,24 @@ vec3 grassDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
   vec2 dy = alongY ? dpdy.xz : alongX ? dpdy.yz : dpdy.xy;
 
   vec3 blades = vec3(1.0);
-  float shows = 1.0 - smoothstep(1.0, 3.0, pixel);
+  float shows = 1.0 - smoothstep(4.0, 12.0, pixel);
   if (shows > 0.0) {
-    // Turned (a whole-number mix of the axes, which keeps the repeat) and shifted.
+    // Each texture twice: turned (a whole-number mix of the axes, which
+    // keeps the repeat) and shifted, blended by a slow noise, so the tiles
+    // don't show as repeats.
     mat2 turn = mat2(1.0, 1.0, -1.0, 1.0);
-    vec3 first = grassSample(q, dx, dy, GrassTile);
-    vec3 second = grassSample(turn * q + 0.37, turn * dx, turn * dy, GrassTile * 2.0);
     float blend = smoothstep(0.3, 0.7, grassNoise(p, 4.0, 6));
-    vec3 clumps = grassSample(q.yx + 0.61, dx.yx, dy.yx, GrassTile * 4.0);
-    blades = mix(vec3(1.0), mix(first, second, blend) * mix(vec3(1.0), clumps, 0.45), shows);
+    // Blades close up (pixels of a few millimetres); the field of tussocks
+    // further off. By the pixel's narrower side: looking along the ground,
+    // its long side stretches far beyond how far off the ground is.
+    float across = min(length(dpdx), length(dpdy));
+    float far = smoothstep(0.008, 0.03, across);
+    vec3 near = vec3(1.0), field = vec3(1.0);
+    if (far < 1.0)
+      near = mix(grassSample(q, dx, dy, GrassTile), grassSample(turn * q + 0.37, turn * dx, turn * dy, GrassTile * 2.0), blend);
+    if (far > 0.0)
+      field = mix(meadowSample(q, dx, dy, MeadowTile), meadowSample(turn * q.yx + 1.3, turn * dx.yx, turn * dy.yx, MeadowTile * 2.0), blend);
+    blades = mix(vec3(1.0), mix(near, field, far), shows);
   }
 
   // Each octave's lattice is skewed differently (whole-number mixes of the
@@ -165,7 +184,7 @@ vec3 grassDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
   if (patches > 0.0) shade += (grassNoise(vec3(p.x + p.z, p.y - p.x, p.z + p.y), 8.0, 3) - 0.5) * 0.35 * patches;
   // Drier, yellower grass in some patches.
   float dry = smoothstep(0.55, 0.85, grassNoise(vec3(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5));
-  return blades * (1.0 + shade) * mix(vec3(1.0), vec3(1.2, 1.08, 0.7), dry * 0.7);
+  return GrassTint * blades * (1.0 + shade) * mix(vec3(1.0), vec3(1.2, 1.08, 0.7), dry * 0.7);
 }`;
 
 const vertexShader = `#version 300 es
@@ -424,6 +443,7 @@ export default class TerrainRenderer {
   private readonly program;
   /** Blades for the grassy ground (see GrassDetailGLSL). */
   private readonly grassTexture: GrassTexture;
+  private readonly meadowTexture: GrassTexture;
   private readonly vao;
   private readonly indexCount;
   private readonly uniforms;
@@ -449,12 +469,13 @@ export default class TerrainRenderer {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.grassTexture = CreateGrassTexture(gl);
+    this.meadowTexture = CreateMeadowTexture(gl);
     const uniformLocation = (name: string) => GetUniformLocation(gl, this.program, name);
     this.uniforms = Object.fromEntries([
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
       'u_holeCentre', 'u_holeHalfSize', 'u_holeMargin', 'u_toSun', 'u_logDepthFar', 'u_exposure',
-      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean',
+      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_meadowTexture', 'u_meadowMean',
     ].map((name) => [name, uniformLocation(name)]));
 
     // One grid shared by every ring: integer indices, positioned per ring.
@@ -575,6 +596,11 @@ export default class TerrainRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.grassTexture.Texture);
     gl.uniform1i(u.u_grassTexture, 0);
     gl.uniform3fv(u.u_grassMean, this.grassTexture.Mean);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.meadowTexture.Texture);
+    gl.uniform1i(u.u_meadowTexture, 1);
+    gl.uniform3fv(u.u_meadowMean, this.meadowTexture.Mean);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(this.vao);
 
     // Centre, half size and spacing of the ring just drawn (the hole in the next).
