@@ -1,6 +1,9 @@
+import AttachFullscreenButton from '../../src/core/FullscreenButton';
 import StartGame from '../../src/core/StartGame';
 import TankGame from '../../src/tank-game';
 
 // This is the only script on the page: it drives the canvas.
 // The rest of the page is static HTML/CSS prerendered from page.tsx.
-StartGame((gl) => new TankGame(gl));
+const game = StartGame((gl) => new TankGame(gl));
+AttachFullscreenButton(document.getElementById('canvas-fullscreen') as HTMLButtonElement,
+  document.getElementById('game-frame') as HTMLElement, game.Canvas);

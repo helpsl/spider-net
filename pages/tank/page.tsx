@@ -1,8 +1,9 @@
+import { CanvasControls } from '../CanvasControls';
 const sectionStyle = { maxWidth: 800, margin: '0 auto' } as const;
 
 export function Page() {
   return <>
-    <article style={{
+    <article id="game-frame" className="game-frame" style={{
       position: 'relative',
       aspectRatio: '16 / 9',
     // Matches the project card's cover on the portfolio page (motion.scss).
@@ -23,6 +24,7 @@ export function Page() {
         userSelect: 'none',
       }} />
     </article>
+    <CanvasControls />
 
     <section style={sectionStyle}>
       <h1>Tanks</h1>

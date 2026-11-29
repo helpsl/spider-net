@@ -1,3 +1,4 @@
+import AttachFullscreenButton from '../../src/core/FullscreenButton';
 import ShadertoyPlayer, { UnsupportedError } from '../../src/shadertoy/ShadertoyPlayer';
 import SolarSystem, { StateRowWidth } from '../../src/solar-system/project';
 
@@ -41,13 +42,6 @@ function start() {
   setInterval(() => { fps.textContent = player.IsRunning ? `${Math.round(player.FrameRate)} fps` : ''; }, 500);
 }
 
-fullscreenButton.addEventListener('click', () => {
-  if (document.fullscreenElement)
-    void document.exitFullscreen();
-  else
-    void frame.requestFullscreen?.().then(() => canvas.focus()).catch(() => {});
-});
-if (!frame.requestFullscreen)
-  fullscreenButton.hidden = true;
+AttachFullscreenButton(fullscreenButton, frame, canvas);
 
 start();
