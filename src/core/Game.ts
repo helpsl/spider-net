@@ -10,12 +10,6 @@ const MaxCatchUpMs = 250;
  * update clock runs one itself (frames stop in background tabs).
  */
 const IdleUpdateMs = 100;
-/**
- * Most pixels the drawing buffer gets, width × height: a 1080p monitor or a
- * phone held sideways in full screen has more, and drawing them all would
- * cost phones their frame rate. Beyond this the canvas is scaled up a little.
- */
-const DefaultMaxPixels = 1600 * 900;
 
 /**
  * Base class for a game: owns the WebGL context, the back buffer, the
@@ -23,10 +17,10 @@ const DefaultMaxPixels = 1600 * 900;
  *
  * Screen coordinates (sprites, text, mouse and touch) are in a fixed
  * virtual size, BackBufferWidth × BackBufferHeight, whatever the canvas's
- * size on the page. The drawing buffer itself follows the canvas's size in
- * device pixels (CSS size × devicePixelRatio, up to MaxPixels), so it's
- * sharp on high-density screens and in full screen, and not overdrawn when
- * the canvas is small.
+ * size on the page. The drawing buffer itself is the canvas's native size
+ * in device pixels (CSS size × devicePixelRatio), so it's sharp on
+ * high-density screens and in full screen, and not overdrawn when the
+ * canvas is small. A game can cap it with MaxPixels.
  *
  * Like XNA, Update and Draw are separate, and IsFixedTimeStep picks how
  * Update is timed:
@@ -52,8 +46,8 @@ export default abstract class Game {
   /** Seconds per Update call when IsFixedTimeStep is true. */
   TargetElapsedTime = 1 / 60;
 
-  /** Most drawing-buffer pixels (width × height). */
-  MaxPixels = DefaultMaxPixels;
+  /** Most drawing-buffer pixels (width × height); unlimited (native resolution) unless a game sets it. */
+  MaxPixels = Infinity;
   private readonly screenWidth: number;
   private readonly screenHeight: number;
   private startedAt = 0;
@@ -89,7 +83,7 @@ export default abstract class Game {
     return this.screenHeight;
   }
 
-  /** Sizes the drawing buffer to the canvas in device pixels, within MaxPixels. */
+  /** Sizes the drawing buffer to the canvas in device pixels (within MaxPixels, if set). */
   private resizeDrawingBuffer() {
     const canvas = this.gl.canvas as HTMLCanvasElement;
     const dpr = window.devicePixelRatio || 1;
