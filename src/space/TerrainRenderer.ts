@@ -163,32 +163,45 @@ float tileNoise(vec2 x, int period, int seed) {
   #undef CORNER
 }
 
-// A tile of 'tiles' (texture coordinates uv: 1 a tile; they repeat every
-// 'repeat' tiles), varied so no two neighbouring stretches show the same
-// part of it (texture bombing): a slow noise picks one of eight random
-// offsets (and, for textures with no direction, quarter turns), and where
-// it moves from one to the next the two blend over a narrow seam, the
-// darker detail winning so the seam doesn't wash out.
+// A tiled texture (texture coordinates uv: 1 a tile; the variation repeats
+// every 'repeat' tiles, so it fits GrassPeriod), varied so it doesn't look
+// tiled: hex tiling (Mikkelsen, "Practical Real-Time Hex-Tiling", JCGT
+// 2022, after Heitz and Neyret's by-example noise). The ground is split into
+// triangles two tiles across; each corner has its own random offset into the
+// texture and, for textures with no direction ('turns'), its own random turn.
+// A point blends the three samples of its triangle's corners by how near it
+// is to each, sharpened (so mostly one shows) and leaning to the brighter
+// detail (so the blend keeps the texture's contrast instead of washing out).
+// (Square cells split corner to corner, rather than true hexagons, so the
+// corners' random values repeat exactly with the texture's period.)
 vec3 variedSample(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, int repeat, bool turns) {
-  int regions = repeat / 4;   // regions about four tiles across
-  if (regions < 1)
+  int cells = repeat / 2;
+  if (cells < 2)
     return textureGrad(tex, uv, dx, dy).rgb;
-  float k = tileNoise(uv / 4.0, regions, 33) * 8.0;
-  float i = floor(k), f = k - i;
-  vec3 colour[2];
-  for (int side = 0; side < 2; side++) {
-    float index = i + float(side);
-    vec2 offset = fract(sin(vec2(12.9898, 78.233) * (index + 1.0)) * 43758.5453);
+  vec2 g = uv * 0.5;
+  vec2 i = floor(g), f = g - i;
+  bool upper = f.x + f.y > 1.0;
+  ivec2 c0 = ivec2(i) + (upper ? ivec2(1, 1) : ivec2(0, 0));
+  ivec2 c1 = ivec2(i) + ivec2(1, 0), c2 = ivec2(i) + ivec2(0, 1);
+  vec3 weights = upper ? vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x) : vec3(1.0 - f.x - f.y, f.x, f.y);
+  ivec2 corners[3] = ivec2[3](c0, c1, c2);
+  vec3 colour[3];
+  vec3 brightness;
+  for (int k = 0; k < 3; k++) {
+    ivec3 cell = ivec3(corners[k] & (cells - 1), 0);
+    vec2 offset = vec2(grassHash(cell, 35), grassHash(cell, 36));
     vec2 u = uv, ux = dx, uy = dy;
-    int quarter = turns ? int(mod(index * 3.0, 4.0)) : 0;
-    // Quarter turns keep the tile seamless.
-    if (quarter == 1) { u = vec2(-u.y, u.x); ux = vec2(-ux.y, ux.x); uy = vec2(-uy.y, uy.x); }
-    else if (quarter == 2) { u = -u; ux = -ux; uy = -uy; }
-    else if (quarter == 3) { u = vec2(u.y, -u.x); ux = vec2(ux.y, -ux.x); uy = vec2(uy.y, -uy.x); }
-    colour[side] = textureGrad(tex, u + offset, ux, uy).rgb;
+    if (turns) {
+      float angle = grassHash(cell, 37) * 6.2831853;
+      mat2 turn = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+      u = turn * u; ux = turn * ux; uy = turn * uy;
+    }
+    colour[k] = textureGrad(tex, u + offset, ux, uy).rgb;
+    brightness[k] = dot(colour[k], vec3(0.3, 0.59, 0.11));
   }
-  float blend = smoothstep(0.2, 0.8, f - 0.2 * dot(colour[0] - colour[1], vec3(1.0)));
-  return mix(colour[0], colour[1], blend);
+  vec3 w = pow(max(weights, 0.0), vec3(7.0)) * mix(vec3(1.0), brightness, 0.6);
+  w /= max(w.x + w.y + w.z, 1e-6);
+  return colour[0] * w.x + colour[1] * w.y + colour[2] * w.z;
 }
 
 // A texture tiled every 'tile' metres (or 2, 4, 8... times that, further
