@@ -80,8 +80,8 @@ const FadeWidth = 1.5;
 const VariantsPerTier = 4;
 /** No grass is drawn (or worked out) with the player higher than this above the ground: it would all be past the last tier. */
 const MaxHeight = GrassCards.Reach;
-/** Floats per instance: offset from the anchor (3), up (3), yaw, scale, tint. */
-const FloatsPerInstance = 9;
+/** Floats per instance: offset from the anchor (3), up (3), yaw, scale, tint, the ground's slope (3: see cellInstance). */
+const FloatsPerInstance = 12;
 
 const vertexShader = `#version 300 es
 precision highp float;
@@ -93,6 +93,7 @@ layout (location = 4) in float a_ao;
 layout (location = 5) in vec3 a_offset;     // instance: from the anchor's surface point
 layout (location = 6) in vec3 a_up;
 layout (location = 7) in vec3 a_yawScaleTint;
+layout (location = 8) in vec3 a_slope;      // the ground's rise per metre, along the ground (a vector across up)
 
 uniform mat4 u_viewProjection;      // camera-relative
 uniform vec3 u_anchorFromCamera;
@@ -145,18 +146,22 @@ void main() {
   p.x += sin(u_time * 1.7 + a_wind.z + p.y * 0.08) * sway * 0.22 + sin(u_time * 5.2 + a_wind.z * 2.0) * flutter * 0.03;
   p.z += cos(u_time * 1.3 + a_wind.z * 1.4) * sway * 0.16;
 
-  vec3 world = base + (tx * p.x + up * p.y + tz * p.z) * scale;
+  // Sheared to the slope: each point raised by the ground's rise beneath
+  // it, so the whole tussock grows from the hillside (its roots on the
+  // ground) and its blades still grow straight up.
+  vec3 across = (tx * a_position.x + tz * a_position.z) * scale;
+  vec3 world = base + (tx * p.x + up * p.y + tz * p.z) * scale + up * dot(a_slope, across);
   vec3 normal = tx * a_normal.x + up * a_normal.y + tz * a_normal.z;
 
   // The ship's downdraft: flattened and pushed away right below it, when
   // it flies very low (a gentle wash: the grass round it stays standing).
   vec3 fromShip = world - u_shipFromCamera;
   float below = -dot(fromShip, up);
-  vec3 across = fromShip + up * below;
+  vec3 side = fromShip + up * below;
   float reach = 7.0;
-  float push = clamp(1.0 - length(across) / reach, 0.0, 1.0) * clamp(1.0 - (below - 3.0) / 7.0, 0.0, 1.0) * step(0.0, below) * u_downdraft;
-  float height = dot(world - base, up);
-  world += normalize(across + 1e-4) * push * height * 1.6 * (0.8 + 0.2 * sin(u_time * 9.0 + a_wind.z));
+  float push = clamp(1.0 - length(side) / reach, 0.0, 1.0) * clamp(1.0 - (below - 3.0) / 7.0, 0.0, 1.0) * step(0.0, below) * u_downdraft;
+  float height = p.y * scale;
+  world += normalize(side + 1e-4) * push * height * 1.6 * (0.8 + 0.2 * sin(u_time * 9.0 + a_wind.z));
   world -= up * push * height * 0.6;
 
   v_normal = normal;
@@ -197,7 +202,7 @@ void main() {
   outColor = vec4(color * u_seasonTint * light, 1.0);
 }`;
 
-interface Instance { offset: [number, number, number]; up: [number, number, number]; yaw: number; scale: number; tint: number }
+interface Instance { offset: [number, number, number]; up: [number, number, number]; yaw: number; scale: number; tint: number; slope: [number, number, number] }
 
 /** A number for cell (i, j): cells on a chart are well within ±KeyRange / 2 of its anchor. */
 const KeyRange = 2 ** 24;
@@ -337,7 +342,7 @@ export default class GrassRenderer {
     const instances = CreateBuffer(gl);
     gl.bindBuffer(gl.ARRAY_BUFFER, instances);
     const instanceStride = FloatsPerInstance * 4;
-    [[5, 0], [6, 3], [7, 6]].forEach(([location, offset]) => {
+    [[5, 0], [6, 3], [7, 6], [8, 9]].forEach(([location, offset]) => {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location, 3, gl.FLOAT, false, instanceStride, offset * 4);
       gl.vertexAttribDivisor(location, 1);
@@ -367,10 +372,16 @@ export default class GrassRenderer {
     // as the shader's.
     if (here.land < SeaLevel + 2.5 || here.land > 200)
       return null;
-    const slope = Math.hypot(height(1, 0).land - here.land, height(0, 1).land - here.land);
+    const riseU = height(1, 0).land - here.land, riseV = height(0, 1).land - here.land;
     // A rise of 1.1 m per metre is where the shader's grass gives way to rock (1 - normal's up part about 0.36).
-    if (slope > 1.1)
+    if (Math.hypot(riseU, riseV) > 1.1)
       return null;
+    // The slope as a vector along the ground (the chart's axes, made square to up): the rise per metre in any direction is its dot with that direction.
+    const along = (axis: ReadonlyVec3) => {
+      const d = vec3.dot(axis, here.up);
+      return vec3.normalize(vec3.create(), [axis[0] - here.up[0] * d, axis[1] - here.up[1] * d, axis[2] - here.up[2] * d]);
+    };
+    const slope = vec3.add(vec3.create(), vec3.scale(vec3.create(), along(axisX), riseU), vec3.scale(vec3.create(), along(axisZ), riseV));
     const r = Radius + here.land;
     const anchorPoint = [0, 1, 2].map((k) => anchor[k] * Radius);
     return {
@@ -379,6 +390,7 @@ export default class GrassRenderer {
       yaw: hash(i, j, t * 7 + 3) * Math.PI * 2,
       scale: tier.scale[0] + (tier.scale[1] - tier.scale[0]) * hash(i, j, t * 7 + 4),
       tint: 0.85 + 0.3 * hash(i, j, t * 7 + 5),
+      slope: [slope[0], slope[1], slope[2]],
     };
   }
 
@@ -453,6 +465,7 @@ export default class GrassRenderer {
           list[n++] = instance.offset[0]; list[n++] = instance.offset[1]; list[n++] = instance.offset[2];
           list[n++] = instance.up[0]; list[n++] = instance.up[1]; list[n++] = instance.up[2];
           list[n++] = instance.yaw; list[n++] = instance.scale; list[n++] = instance.tint;
+          list[n++] = instance.slope[0]; list[n++] = instance.slope[1]; list[n++] = instance.slope[2];
           lengths[v] = n;
           sectorCounts[v][sectors[k >> 1]]++;
         }
@@ -515,7 +528,7 @@ export default class GrassRenderer {
             count += counts[sector++];
           if (count) {
             const stride = FloatsPerInstance * 4;
-            [[5, 0], [6, 3], [7, 6]].forEach(([location, offset]) =>
+            [[5, 0], [6, 3], [7, 6], [8, 9]].forEach(([location, offset]) =>
               gl.vertexAttribPointer(location, 3, gl.FLOAT, false, stride, (first * FloatsPerInstance + offset) * 4));
             gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, count);
             this.TrianglesDrawn += count * mesh.indexCount / 3;

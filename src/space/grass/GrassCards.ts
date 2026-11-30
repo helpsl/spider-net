@@ -296,11 +296,12 @@ export default class GrassCards {
     const projection = mat4.ortho(mat4.create(), -HalfWidth, HalfWidth, -HalfWidth, HalfWidth, 0.1, 30);
     const view = mat4.create(), viewProjection = mat4.create();
     meshes.slice(0, Columns).forEach((mesh, column) => {
-      const clump = new Float32Array(ClumpSize * 9);
+      // (Laid out as GrassRenderer's instances: offset, up, yaw-scale-tint, slope: on flat ground.)
+      const clump = new Float32Array(ClumpSize * 12);
       for (let t = 0; t < ClumpSize; t++) {
         const angle = random() * Math.PI * 2, distance = (t === 0 ? 0 : 0.35 + 0.65 * Math.sqrt(random()));
         clump.set([Math.cos(angle) * distance, 0, Math.sin(angle) * distance, 0, 1, 0,
-          random() * Math.PI * 2, scale[0] + (scale[1] - scale[0]) * random(), 0.85 + 0.3 * random()], t * 9);
+          random() * Math.PI * 2, scale[0] + (scale[1] - scale[0]) * random(), 0.85 + 0.3 * random(), 0, 0, 0], t * 12);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, mesh.instances);
       gl.bufferData(gl.ARRAY_BUFFER, clump, gl.DYNAMIC_DRAW);
