@@ -1,7 +1,16 @@
+import type { CardMipsRequest } from "./CardMipsWorker";
+import CardMipsWorkerUrl from "./CardMipsWorker.ts?worker";
+
 /**
  * Uploads an atlas of cut-out pictures (cards: see GrassCards, TreeCards),
  * drawn into `pixels` (RGBA, rows bottom first) as `columns` x `rows` cells
- * of `cellPixels`, with mipmaps made here: each level averaged from the one
+ * of `cellPixels`; resolves with the texture once it's all uploaded.
+ *
+ * None of it holds up a frame: the mipmaps (CardMips) are made in a
+ * worker, and the levels uploaded a few megabytes a frame (UploadBudget),
+ * into storage allocated up front.
+ *
+ * The mipmaps: each level averaged from the one
  * above (colour weighted by coverage), then each cell's alpha scaled so that
  * as much of it passes the cut-out test (0.5) as at full size. Plain
  * mipmaps would average the alpha down until the pictures thin away with
@@ -14,84 +23,84 @@
  * look solid; kept as they were, the gaps show as holes. Never beyond the
  * outline (texels with nothing in them stay empty).
  */
-export default function UploadCardAtlas(gl: WebGL2RenderingContext, pixels: Uint8Array, width: number, height: number,
-  columns: number, rows: number, cellPixels: number, maxLevel: number, background: readonly [number, number, number], fill = 0) {
+export default async function UploadCardAtlas(gl: WebGL2RenderingContext, pixels: Uint8Array, width: number, height: number,
+  columns: number, rows: number, cellPixels: number, maxLevel: number, background: readonly [number, number, number], fill = 0): Promise<WebGLTexture> {
+  const worker = new Worker(CardMipsWorkerUrl);
+  const levels = await new Promise<Uint8Array[]>((resolve, reject) => {
+    worker.onmessage = (event: MessageEvent<Uint8Array[]>) => resolve(event.data);
+    worker.onerror = (event) => reject(new Error(event.message));
+    const request: CardMipsRequest = { pixels, width, height, columns, rows, cellPixels, maxLevel, background: [...background], fill };
+    worker.postMessage(request, [pixels.buffer]);
+  }).finally(() => worker.terminate());
+
   const texture = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texStorage2D(gl.TEXTURE_2D, levels.length, gl.RGBA8, width, height);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, maxLevel);
-
-  // Premultiplied colour and alpha, 0..1, for averaging.
-  let w = width, h = height;
-  let level = new Float32Array(w * h * 4);
-  for (let i = 0; i < w * h; i++) {
-    const a = pixels[i * 4 + 3] / 255;
-    for (let c = 0; c < 3; c++)
-      level[i * 4 + c] = pixels[i * 4 + c] / 255 * a;
-    level[i * 4 + 3] = a;
-  }
-  // Each cell's coverage at full size: the share of it the cut-out keeps.
-  const coverage = (data: Float32Array, lw: number, cell: number, cx: number, cy: number, scale: number) => {
-    let kept = 0;
-    for (let y = 0; y < cell; y++)
-      for (let x = 0; x < cell; x++)
-        if (data[((cy * cell + y) * lw + cx * cell + x) * 4 + 3] * scale >= 0.5)
-          kept++;
-    return kept / (cell * cell);
-  };
-  const target: number[] = [];
-  for (let cy = 0; cy < rows; cy++)
-    for (let cx = 0; cx < columns; cx++)
-      target.push(coverage(level, w, cellPixels, cx, cy, 1));
-
-  for (let l = 0; l <= maxLevel; l++) {
-    const cell = cellPixels >> l;
-    // Each cell's alpha scale: found by bisection to keep its coverage.
-    const scales = target.map((kept, k) => {
-      if (l === 0)
-        return 1;
-      const cx = k % columns, cy = Math.floor(k / columns);
-      // Towards covering the whole outline (any texel with something in it), more at each smaller level.
-      let wanted = kept;
-      if (fill > 0) {
-        const outline = coverage(level, w, cell, cx, cy, 25);
-        wanted = kept + Math.max(0, outline - kept) * fill * (1 - 0.3 ** l);
-      }
-      let lo = 0.5, hi = 30;
-      for (let step = 0; step < 14; step++) {
-        const mid = (lo + hi) / 2;
-        if (coverage(level, w, cell, cx, cy, mid) < wanted) lo = mid; else hi = mid;
-      }
-      return (lo + hi) / 2;
-    });
-    const out = new Uint8Array(w * h * 4);
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
-        const i = (y * w + x) * 4;
-        const a = level[i + 3];
-        const scale = scales[Math.floor(y / cell) * columns + Math.floor(x / cell)];
-        for (let c = 0; c < 3; c++)
-          out[i + c] = a > 1e-4 ? Math.min(255, Math.round(level[i + c] / a * 255)) : Math.round(background[c] * 255);
-        out[i + 3] = Math.min(255, Math.round(a * scale * 255));
-      }
-    gl.texImage2D(gl.TEXTURE_2D, l, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, out);
-    if (l === maxLevel)
-      break;
-    // The next level: 2x2 averages (of premultiplied values).
-    const nw = w >> 1, nh = h >> 1;
-    const next = new Float32Array(nw * nh * 4);
-    for (let y = 0; y < nh; y++)
-      for (let x = 0; x < nw; x++)
-        for (let c = 0; c < 4; c++)
-          next[(y * nw + x) * 4 + c] = (level[((2 * y) * w + 2 * x) * 4 + c] + level[((2 * y) * w + 2 * x + 1) * 4 + c]
-            + level[((2 * y + 1) * w + 2 * x) * 4 + c] + level[((2 * y + 1) * w + 2 * x + 1) * 4 + c]) / 4;
-    level = next;
-    w = nw;
-    h = nh;
-  }
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels.length - 1);
   gl.bindTexture(gl.TEXTURE_2D, null);
+  // A band of rows at a time, UploadBudget bytes a frame.
+  let budget = UploadBudget;
+  for (let l = 0; l < levels.length; l++) {
+    const w = Math.max(1, width >> l), h = Math.max(1, height >> l);
+    const rowsAtOnce = Math.max(1, Math.floor(UploadBudget / (w * 4)));
+    for (let y = 0; y < h; y += rowsAtOnce) {
+      if (budget <= 0) {
+        await NextFrame();
+        budget = UploadBudget;
+      }
+      const n = Math.min(rowsAtOnce, h - y);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texSubImage2D(gl.TEXTURE_2D, l, 0, y, w, n, gl.RGBA, gl.UNSIGNED_BYTE, levels[l].subarray(y * w * 4, (y + n) * w * 4));
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      budget -= w * n * 4;
+    }
+  }
   return texture;
+}
+
+/** Most bytes of texture uploaded in a frame. */
+const UploadBudget = 4 * 1024 * 1024;
+
+/** Resolves at the next animation frame: for spreading work out so no frame stalls. */
+export function NextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+/**
+ * Reads `framebuffer`'s colour attachments back (RGBA bytes, rows bottom
+ * first) without stalling: copied into buffers on the GPU, then fetched
+ * once a fence says the copy's done, a frame or more later.
+ */
+export async function ReadPixelsAsync(gl: WebGL2RenderingContext, framebuffer: WebGLFramebuffer, attachments: number,
+  width: number, height: number): Promise<Uint8Array[]> {
+  const size = width * height * 4;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  const buffers = Array.from({ length: attachments }, (_, i) => {
+    const buffer = gl.createBuffer()!;
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, size, gl.STREAM_READ);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0 + i);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    return buffer;
+  });
+  gl.readBuffer(gl.COLOR_ATTACHMENT0);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+  gl.flush();
+  while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED)
+    await NextFrame();
+  gl.deleteSync(fence);
+  return buffers.map((buffer) => {
+    const data = new Uint8Array(size);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, data);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.deleteBuffer(buffer);
+    return data;
+  });
 }

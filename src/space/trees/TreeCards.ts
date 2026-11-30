@@ -2,7 +2,7 @@ import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "../Atmosphere";
-import UploadCardAtlas from "../CardAtlas";
+import UploadCardAtlas, { NextFrame, ReadPixelsAsync } from "../CardAtlas";
 import type DayNight from "../DayNight";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "../grass/Sectors";
 import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
@@ -112,6 +112,8 @@ vec2 frameGrid(vec3 d, out vec2 base) {
 
 /** Round the trees (transparent): dark foliage, so edges blend to it. */
 const Background: [number, number, number] = [0.14, 0.24, 0.1];
+/** Most triangles of trees drawn into the atlas in a frame, while baking. */
+const BakeTriangles = 1_500_000;
 /** How far smaller (further) pictures close the gaps between leaves (see UploadCardAtlas). */
 const TreeFill = 0.85;
 /** Round the trees in the normals' picture: facing the camera. */
@@ -554,8 +556,8 @@ export default class TreeCards {
       return;
     const worker = this.worker = new Worker(TreeWorkerUrl);
     worker.onmessage = (event: MessageEvent<TreeReply>) => {
-      this.bake(event.data.trees);
       worker.terminate();
+      this.bake(event.data.trees).catch((e) => console.warn('Trees:', e));
     };
     // Grown by Verdant (in its worker), then prepared for drawing in ours.
     void (async () => {
@@ -571,16 +573,17 @@ export default class TreeCards {
    * Frames: colour, and the crown's normals), framed by its size; then
    * their mipmaps. Leaves the default framebuffer and viewport bound.
    */
-  private bake(trees: TreeMesh[]) {
+  private async bake(trees: TreeMesh[]) {
     const { gl } = this;
     const cellPixels = CellPixelsFor(gl), maxLevel = 5;
     const width = cellPixels * AtlasCells, height = cellPixels * AtlasCells;
     const targets = [0, 1].map(() => {
       const texture = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
       return texture;
     });
+    gl.bindTexture(gl.TEXTURE_2D, null);
     const depth = gl.createRenderbuffer()!;
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
@@ -593,17 +596,16 @@ export default class TreeCards {
     gl.clearBufferfv(gl.COLOR, 0, [Background[0], Background[1], Background[2], 0]);
     gl.clearBufferfv(gl.COLOR, 1, [...NormalBackground, 0]);
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);
-    gl.disable(gl.CULL_FACE);
-    gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     const program = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
-    gl.useProgram(program);
     const location = (name: string) => GetUniformLocation(gl, program, name);
     const viewProjectionLocation = location('u_viewProjection');
     const crownCentreLocation = location('u_crownCentre'), crownRadiiLocation = location('u_crownRadii');
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
 
-    trees.forEach((tree, species) => {
+    // A few views a frame (BakeTriangles' worth), not all at once: a whole
+    // tree's triangles 256 times over held up one frame for a long time.
+    for (const [species, tree] of trees.entries()) {
       // The card: square, round the tree's middle, big enough for its crown.
       const half = Math.max(tree.Height / 2, tree.Radius) * 1.06;
       const centreHeight = tree.Height / 2;
@@ -620,13 +622,23 @@ export default class TreeCards {
       });
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tree.Indices, gl.STATIC_DRAW);
+      gl.bindVertexArray(null);
       mat4.ortho(projection, -half, half, -half, half, 0.1, half * 6);
-      // The crown: an ellipsoid round the upper part of the tree.
-      gl.uniform3f(crownCentreLocation, 0, tree.Height * 0.6, 0);
-      gl.uniform3f(crownRadiiLocation, Math.max(tree.Radius, tree.Height * 0.2), tree.Height * 0.45, Math.max(tree.Radius, tree.Height * 0.2));
       const block = [species % 2, Math.floor(species / 2)];
-      for (let j = 0; j < Frames; j++)
-        for (let i = 0; i < Frames; i++) {
+      const viewsAtOnce = Math.max(1, Math.floor(BakeTriangles / (tree.Indices.length / 3)));
+      for (let first = 0; first < Frames * Frames; first += viewsAtOnce) {
+        await NextFrame();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.enable(gl.DEPTH_TEST);
+        gl.disable(gl.CULL_FACE);
+        gl.disable(gl.BLEND);
+        gl.useProgram(program);
+        // The crown: an ellipsoid round the upper part of the tree.
+        gl.uniform3f(crownCentreLocation, 0, tree.Height * 0.6, 0);
+        gl.uniform3f(crownRadiiLocation, Math.max(tree.Radius, tree.Height * 0.2), tree.Height * 0.45, Math.max(tree.Radius, tree.Height * 0.2));
+        gl.bindVertexArray(vao);
+        for (let k = first; k < Math.min(first + viewsAtOnce, Frames * Frames); k++) {
+          const i = k % Frames, j = Math.floor(k / Frames);
           // From view (i, j)'s direction, its picture axes as the card shader
           // works them out (frameAxes: lookAt with y up).
           const d = FrameDirection(i, j);
@@ -637,32 +649,30 @@ export default class TreeCards {
           gl.viewport((block[0] * Frames + i) * cellPixels, (block[1] * Frames + j) * cellPixels, cellPixels, cellPixels);
           gl.drawElements(gl.TRIANGLES, tree.Indices.length, gl.UNSIGNED_INT, 0);
         }
-      gl.bindVertexArray(null);
+        gl.bindVertexArray(null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+        gl.enable(gl.CULL_FACE);
+      }
       gl.deleteVertexArray(vao);
       gl.deleteBuffer(vertices);
       gl.deleteBuffer(indices);
-    });
+    }
+    gl.deleteProgram(program);
 
-    const pixels = [0, 1].map((i) => {
-      const data = new Uint8Array(width * height * 4);
-      gl.readBuffer(gl.COLOR_ATTACHMENT0 + i);
-      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
-      return data;
-    });
-    gl.readBuffer(gl.COLOR_ATTACHMENT0);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-    gl.enable(gl.CULL_FACE);
+    const pixels = await ReadPixelsAsync(gl, framebuffer, 2, width, height);
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
     targets.forEach((texture) => gl.deleteTexture(texture));
-    gl.deleteProgram(program);
     this.cellPixels = cellPixels;
-    this.atlas = UploadCardAtlas(gl, pixels[0], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, Background, TreeFill);
-    this.normals = UploadCardAtlas(gl, pixels[1], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, NormalBackground, TreeFill);
+    const [atlas, normals] = await Promise.all([
+      UploadCardAtlas(gl, pixels[0], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, Background, TreeFill),
+      UploadCardAtlas(gl, pixels[1], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, NormalBackground, TreeFill),
+    ]);
+    this.atlas = atlas;
+    this.normals = normals;
     // The same trees, for drawing close up.
-    this.near.Bake(trees);
+    await this.near.Bake(trees);
     this.nearReady = true;
   }
 
