@@ -1,7 +1,7 @@
 import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
-import UploadCardAtlas from "../CardAtlas";
+import UploadCardAtlas, { ReadPixelsAsync } from "../CardAtlas";
 import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
 import { LogDepthGLSL } from "../TerrainRenderer";
@@ -262,7 +262,7 @@ export default class NearTrees {
    * from the tree worker's meshes (in Species order). Leaves the default
    * framebuffer and viewport bound.
    */
-  Bake(trees: TreeMesh[]) {
+  async Bake(trees: TreeMesh[]) {
     const { gl } = this;
     const total = trees.reduce((n, t) => n + t.Clusters.length / ClusterFloats, 0);
     const rows = Math.ceil(total / AtlasColumns);
@@ -350,17 +350,17 @@ export default class NearTrees {
     });
     gl.bindVertexArray(null);
 
-    const pixels = new Uint8Array(width * height * 4);
-    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.enable(gl.CULL_FACE);
+    gl.deleteProgram(bake);
+    // Read back and made into mipmaps without holding up a frame.
+    const [pixels] = await ReadPixelsAsync(gl, framebuffer, 1, width, height);
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
     gl.deleteTexture(target);
-    gl.deleteProgram(bake);
-    this.atlas = UploadCardAtlas(gl, pixels, width, height, AtlasColumns, rows, CellPixels, MaxLevel, Background, 0.6);
     this.atlasCells = [AtlasColumns, rows];
+    this.atlas = await UploadCardAtlas(gl, pixels, width, height, AtlasColumns, rows, CellPixels, MaxLevel, Background, 0.6);
   }
 
   /** Per-tree attributes (locations 4-6) from `instances`, one per instance. */

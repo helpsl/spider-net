@@ -5,7 +5,7 @@ import type DayNight from "../DayNight";
 import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
 import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
-import UploadCardAtlas from "../CardAtlas";
+import UploadCardAtlas, { ReadPixelsAsync } from "../CardAtlas";
 
 /**
  * The meadow further off, as cards: each a single quad (2 triangles) facing
@@ -33,7 +33,9 @@ import UploadCardAtlas from "../CardAtlas";
 /** Grid spacing, metres: a card each (if the ground's grassy). */
 const Spacing = 3;
 /** Cards from this distance (arriving one by one over InnerBand) out to Outer (leaving over OuterBand). */
-const Inner = 8, InnerBand = 4, Outer = 180, OuterBand = 55;
+const Inner = 8, InnerBand = 4, Outer = 180, OuterBand = 45;
+/** How far a card at the far edge takes to shrink into the ground, metres (see the vertex shader). */
+const OuterShrink = 30;
 /** A card's half width, metres (it's square), and how high its centre is above the ground. */
 const HalfWidth = 1.6;
 const CentreHeight = 0.45;
@@ -130,9 +132,13 @@ void main() {
   // Arriving and leaving one by one, each at its own place in the bands.
   float distance = length(base - u_aroundFromCamera);
   float order = cellHash(c, 3);
+  // At the far edge, each card shrinks into the ground over OuterShrink
+  // metres, starting at its own distance in the band: shrinking over a few
+  // metres, the cards at the edge sprang up all along a contour as the
+  // player walked, which on a slope facing them swept down it like a wave.
   float leaves = ${Outer.toFixed(1)} - ${OuterBand.toFixed(1)} * order;
   float arrives = ${Inner.toFixed(1)} + ${InnerBand.toFixed(1)} * order;
-  float size = smoothstep(leaves, leaves - 3.0, distance) * smoothstep(arrives, arrives + 1.5, distance);
+  float size = smoothstep(leaves, leaves - ${OuterShrink.toFixed(1)}, distance) * smoothstep(arrives, arrives + 1.5, distance);
   if (land < 2.5 || land > 200.0 || rise > 1.1 || size <= 0.0) {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);   // outside the view: nothing drawn
     return;
@@ -255,7 +261,7 @@ export default class GrassCards {
    * @param bladeHeight A tall blade's height before scaling, metres (for the tip colouring).
    * @param scale Tussock scale range, as the near tier's.
    */
-  Bake(meshes: TussockMesh[], bladeHeight: number, scale: [number, number]) {
+  async Bake(meshes: TussockMesh[], bladeHeight: number, scale: [number, number]) {
     const { gl } = this;
     const size = CellPixels * Columns, height = CellPixels * Rows;
     const target = gl.createTexture()!;
@@ -313,17 +319,17 @@ export default class GrassCards {
     });
     gl.bindVertexArray(null);
 
-    const pixels = new Uint8Array(size * height * 4);
-    gl.readPixels(0, 0, size, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.enable(gl.CULL_FACE);
+    gl.deleteProgram(program);
+    // Read back and made into mipmaps without holding up a frame.
+    const [pixels] = await ReadPixelsAsync(gl, framebuffer, 1, size, height);
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
     gl.deleteTexture(target);
-    gl.deleteProgram(program);
 
-    this.atlas = UploadCardAtlas(gl, pixels, size, height, Columns, Rows, CellPixels, MaxLevel, Background);
+    this.atlas = await UploadCardAtlas(gl, pixels, size, height, Columns, Rows, CellPixels, MaxLevel, Background);
   }
 
 

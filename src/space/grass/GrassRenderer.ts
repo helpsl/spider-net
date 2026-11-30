@@ -293,7 +293,7 @@ export default class GrassRenderer {
         this.meshes[t] = tussocks.slice(t * VariantsPerTier, (t + 1) * VariantsPerTier).map((mesh) => this.upload(mesh));
       });
       // The cards' pictures, of clumps of the near tier's tussocks.
-      this.cards.Bake(this.meshes[0], BladeLength * 0.8, Tiers[0].scale);
+      void this.cards.Bake(this.meshes[0], BladeLength * 0.8, Tiers[0].scale).catch((e) => console.warn('Grass cards:', e));
       this.gatheredAt.fill(NaN);
     })().catch((e) => console.warn('Grass:', e));
   }

@@ -1,5 +1,6 @@
 import { mat4, quat, vec3, type ReadonlyVec3 } from "gl-matrix";
 import type PacketReader from "../core/PacketReader";
+import type PacketWriter from "../core/PacketWriter";
 import type Color from "../types/Color";
 import { Position } from "./Planet";
 import Ship from "./Ship";
@@ -44,6 +45,20 @@ const PlayerColors: Color[] = [
  * drawn and where it should be becomes an offset that fades away over a
  * fraction of a second, so the ship never jumps.
  */
+/** How quickly a walker's drawn position catches up with its last packet, per second. */
+const WalkerEaseRate = 10;
+
+/** Writes a walker packet (see RemoteShip.ReadWalkerPacket): on foot or not, and if so where (doubles) and the heading. */
+export function WriteWalker(writer: PacketWriter, onFoot: boolean, position: ReadonlyVec3, heading: number) {
+  writer.WriteBoolean(onFoot);
+  if (!onFoot)
+    return;
+  writer.WriteDouble(position[0]);
+  writer.WriteDouble(position[1]);
+  writer.WriteDouble(position[2]);
+  writer.WriteSingle(heading);
+}
+
 export default class RemoteShip {
   /** Where the ship is drawn, and its attitude and lean. */
   readonly Position = Position();
@@ -53,6 +68,12 @@ export default class RemoteShip {
   readonly Color: Color;
   /** False until the first packet arrives (nothing to draw yet). */
   HasState = false;
+  /** The pilot, out of the ship on foot (see ReadWalkerPacket): where their feet are (drawn), and their heading. */
+  OnFoot = false;
+  readonly WalkerPosition = Position();
+  WalkerHeading = 0;
+  /** Where the latest walker packet put them: the drawn position eases towards it. */
+  private readonly walkerTarget = Position();
 
   /** This machine's copy of the ship, flown with the owner's controls. */
   private readonly simulated = new PredictedShip();
@@ -119,8 +140,29 @@ export default class RemoteShip {
     this.placeAtSimulatedShip();
   }
 
+  /**
+   * Reads a walker packet (WriteWalker): whether the pilot is on foot, and
+   * if so where and facing which way.
+   */
+  ReadWalkerPacket(reader: PacketReader) {
+    const onFoot = reader.ReadBoolean();
+    if (onFoot) {
+      this.walkerTarget[0] = reader.ReadDouble();
+      this.walkerTarget[1] = reader.ReadDouble();
+      this.walkerTarget[2] = reader.ReadDouble();
+      this.WalkerHeading = reader.ReadSingle();
+      // Just stepped out, or a jump: appear there.
+      if (!this.OnFoot || vec3.distance(this.WalkerPosition, this.walkerTarget) > 20)
+        vec3.copy(this.WalkerPosition, this.walkerTarget);
+    }
+    this.OnFoot = onFoot;
+  }
+
   /** Flies the ship on with its owner's controls; call every update. */
   Update(deltaTime: number) {
+    // The walker eases towards where they were last seen (packets come a few times a second).
+    if (this.OnFoot)
+      vec3.lerp(this.WalkerPosition, this.WalkerPosition, this.walkerTarget, 1 - Math.exp(-WalkerEaseRate * deltaTime));
     if (!this.HasState)
       return;
     this.simulated.Advance(deltaTime);

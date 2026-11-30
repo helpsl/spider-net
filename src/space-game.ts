@@ -1,4 +1,4 @@
-import { mat4, vec2, vec3 } from "gl-matrix";
+import { mat4, vec2, vec3, type ReadonlyVec3 } from "gl-matrix";
 import BasicEffect from "./core/BasicEffect";
 import Game from "./core/Game";
 import type NetworkSession from "./core/NetworkSession";
@@ -24,7 +24,7 @@ import { ModeCount, ModeId, ModeNames, type GameMode, type ModeContext } from ".
 import DogfightMode from "./space/modes/DogfightMode";
 import LandingMode from "./space/modes/LandingMode";
 import RaceMode from "./space/modes/RaceMode";
-import RemoteShip from "./space/RemoteShip";
+import RemoteShip, { WriteWalker } from "./space/RemoteShip";
 import Ship, { type ShipInput } from "./space/Ship";
 import TargetingHud from "./space/TargetingHud";
 import TargetingSystem, { type Contact } from "./space/TargetingSystem";
@@ -32,7 +32,7 @@ import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipPart } from "./space/ShipModel";
 import DayNight from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
-import { Centre, HeightAboveGround, HeightAboveSea, LandHeightBelow, Position, Radius, UpAt } from "./space/Planet";
+import { Centre, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame, Position, Radius, UpAt } from "./space/Planet";
 import { SeaLevel } from "./space/TerrainNoise";
 import TerrainRenderer, { FarDistance, FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
 import { SpaceFactor } from "./space/SkyRenderer";
@@ -43,6 +43,9 @@ import Color from "./types/Color";
 import type GameTime from "./types/GameTime";
 
 /** The first byte of every packet: what it carries. */
+/** Most walker packets sent a second while moving. */
+const WalkerSendRate = 10;
+
 const enum PacketKind {
   /** A ship snapshot (ShipSync). */
   Ship = 0,
@@ -52,6 +55,8 @@ const enum PacketKind {
   Mode = 2,
   /** A message for the current game mode: the mode's id, then whatever it wrote. */
   ModeMessage = 3,
+  /** The pilot on foot, or back aboard (RemoteShip.WriteWalker). */
+  Walker = 4,
 }
 
 /**
@@ -94,6 +99,8 @@ export default class SpaceGame extends Game {
   private shipParts: ShipPart[] = [];
   private controls!: OnScreenControls;
   private readonly ship = new Ship();
+  /** The last walker packet sent (see UpdateNetworkSession). */
+  private readonly walkerSent = { onFoot: false, at: -Infinity, position: Position(), heading: 0, requested: false };
   /** The pilot on foot, out of the landed ship (see LeaveShip); null when aboard. */
   private walker: Walker | null = null;
   private readonly onFoot = new Walker();
@@ -129,6 +136,8 @@ export default class SpaceGame extends Game {
   private readonly worldViewProjection = new Float64Array(16) as unknown as mat4;
   private readonly world = mat4.create();
   private readonly meshMatrix = mat4.create();
+  /** A walker's parts' matrices, in doubles (world positions). */
+  private readonly walkerMatrix = new Float64Array(16) as unknown as mat4;
 
   constructor(gl: WebGL2RenderingContext) {
     super(gl, SpaceGame.screenWidth, SpaceGame.screenHeight);
@@ -144,6 +153,7 @@ export default class SpaceGame extends Game {
     this.terrain = new TerrainRenderer(gl);
     this.sky = new SkyRenderer(gl);
     this.grass = new GrassRenderer(gl);
+    (window as unknown as { game: unknown }).game = this;
     this.trees = new TreeCards(gl);
     this.markers = new HudMarkers(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
     this.modeContext = this.CreateModeContext();
@@ -400,6 +410,7 @@ export default class SpaceGame extends Game {
       if (e.Gamer.IsLocal)
         return;
       this.shipSender.RequestSend();
+      this.walkerSent.requested = true;
       // The host tells each newcomer its time of day and game mode, once.
       const me = session.LocalGamers[0];
       if (session.IsHost && me) {
@@ -432,6 +443,26 @@ export default class SpaceGame extends Game {
       WriteShipSnapshot(this.packetWriter, now, this.ship, this.shipInput);
       gamer.SendLatest(this.packetWriter, 'ship');
       this.shipSender.Sent(this.ship, this.shipInput, now);
+    }
+    // And the pilot, when on foot: when they step out or back in, as they
+    // move (up to WalkerSendRate times a second), and now and then anyway.
+    if (session.IsConnected && gamer) {
+      const walker = this.walker;
+      const sent = this.walkerSent;
+      const moved = walker && (!sent.onFoot || vec3.distance(walker.Position, sent.position) > 0.05 || Math.abs(walker.Heading - sent.heading) > 0.05);
+      const due = (!!walker !== sent.onFoot) || sent.requested || now - sent.at > 1000 || (moved && now - sent.at > 1000 / WalkerSendRate);
+      if (due && (walker || sent.onFoot || sent.requested)) {
+        this.packetWriter.WriteByte(PacketKind.Walker);
+        WriteWalker(this.packetWriter, !!walker, walker?.Position ?? this.ship.Position, walker?.Heading ?? 0);
+        gamer.SendLatest(this.packetWriter, 'walker');
+        sent.onFoot = !!walker;
+        sent.at = now;
+        sent.requested = false;
+        if (walker) {
+          vec3.copy(sent.position, walker.Position);
+          sent.heading = walker.Heading;
+        }
+      }
     }
 
     // Raise joins, leaves and the session ending.
@@ -478,11 +509,15 @@ export default class SpaceGame extends Game {
           this.Mode.OnMessage(this.modeContext, reader, sender);
         continue;
       }
-      if (kind !== PacketKind.Ship)
+      if (kind !== PacketKind.Ship && kind !== PacketKind.Walker)
         continue;
       let remote = sender.Tag as RemoteShip | null;
       if (!remote)
         sender.Tag = remote = new RemoteShip(sender.JoinOrder);
+      if (kind === PacketKind.Walker) {
+        remote.ReadWalkerPacket(reader);
+        continue;
+      }
       remote.ReadShipPacket(reader);
 
       if (this.meetHostOnFirstPacket && sender.IsHost) {
@@ -613,6 +648,10 @@ export default class SpaceGame extends Game {
     const soilReach = walker && this.grass.SoilReach;
     this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar,
       walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null);
+    // Other players out on foot.
+    for (const remote of this.VisibleRemoteShips())
+      if (remote.ship.OnFoot)
+        this.DrawWalker(remote.ship.WalkerPosition, remote.ship.Color);
     this.Mode.Draw3D(this.modeContext);
     // The sky last, only where nothing else has been drawn.
     this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);
@@ -620,6 +659,31 @@ export default class SpaceGame extends Game {
     this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.IsSunVisibleFrom(eye), this.lastDrawDelta);
 
     this.DrawHud();
+  }
+
+  /**
+   * Draws a player on foot: for now a capsule (a cylinder and two spheres)
+   * in their colour, 1.8 m tall, standing at `feet` (world position, doubles).
+   */
+  DrawWalker(feet: ReadonlyVec3, color: Color) {
+    const { up, north, east } = LocalFrame(feet);
+    const radius = 0.3, height = 1.8;
+    const part = (mesh: PrimitiveMesh, centre: number, across: number, along: number) => {
+      const world = this.walkerMatrix;
+      for (let k = 0; k < 3; k++) {
+        world[k] = east[k] * across;
+        world[4 + k] = up[k] * along;
+        world[8 + k] = north[k] * across;
+        world[12 + k] = feet[k] + up[k] * centre;
+      }
+      world[3] = world[7] = world[11] = 0;
+      world[15] = 1;
+      this.modeContext.DrawMesh(mesh, world, color, false);
+    };
+    const { Cylinder, Sphere } = this.modeContext.Meshes;
+    part(Cylinder, height / 2, radius * 2, height - radius * 2);
+    part(Sphere, radius, radius * 2, radius * 2);
+    part(Sphere, height - radius, radius * 2, radius * 2);
   }
 
   /** Lights the ships like the terrain: the sun (or moon), a fill light from the sky, and ambient. */
