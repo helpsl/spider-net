@@ -480,6 +480,7 @@ void main() {
 function LandColourGLSL() {
   return `
 ${GrassDetailGLSL}
+uniform vec3 u_grassSeason;   // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
 
 // sunLight: the sun's light reaching this point, after the air (per colour).
 // detail, grassPoint, dpdx, dpdy: whether to draw the grass detail
@@ -502,6 +503,8 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   float grassy = smoothstep(1.5, 3.0, h) * (1.0 - smoothstep(185.0, 215.0, h)) * (1.0 - smoothstep(0.3, 0.42, slope));
   if (grassy > 0.0 && detail)
     meadow *= mix(vec3(1.0), grassDetail(grassPoint, dpdx, dpdy, up), grassy);
+  // The season's colour, near and far, as the 3D grass and its cards.
+  meadow *= mix(vec3(1.0), u_grassSeason, grassy);
   float pixel = max(length(dpdx), length(dpdy));
   float sandy = 1.0 - smoothstep(0.6, 2.5, h);
   float rocky = smoothstep(0.25, 0.45, slope);
@@ -645,6 +648,8 @@ export default class TerrainRenderer {
   private anchored = false;
   /** Goes up by one each time the anchor moves (so anything laid out on the chart knows to start again). */
   ChartVersion = 0;
+  /** The grass's colour now over its colour as grown (GrassRenderer.SeasonTint), for the grassy ground. */
+  readonly GrassSeason = vec3.fromValues(1, 1, 1);
 
   /** The chart (see the notes at the top): its anchor (a unit vector from the planet's centre) and axes, doubles. */
   get Chart() {
@@ -665,7 +670,7 @@ export default class TerrainRenderer {
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
       'u_holeCentre', 'u_holeHalfSize', 'u_holeMargin', 'u_toSun', 'u_logDepthFar', 'u_exposure',
-      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
+      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
       'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
     ].map((name) => [name, uniformLocation(name)]));
 
@@ -698,7 +703,7 @@ export default class TerrainRenderer {
     // The globe: a latitude-longitude sphere of unit directions.
     this.globeProgram = CreateShaderProgram(gl, globeVertexShader, globeFragmentShader);
     const g = (name: string) => GetUniformLocation(gl, this.globeProgram, name);
-    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_logDepthFar', 'u_exposure']
+    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_logDepthFar', 'u_exposure', 'u_grassSeason']
       .map((name) => [name, g(name)]));
     const rows = 96, columns = 192;
     const directions = new Float32Array((rows + 1) * (columns + 1) * 3);
@@ -791,6 +796,7 @@ export default class TerrainRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.grassTexture.Texture);
     gl.uniform1i(u.u_grassTexture, 0);
     gl.uniform3fv(u.u_grassMean, this.grassTexture.Mean);
+    gl.uniform3fv(u.u_grassSeason, this.GrassSeason);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.meadowTexture.Texture);
     gl.uniform1i(u.u_meadowTexture, 1);
@@ -847,6 +853,7 @@ export default class TerrainRenderer {
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
     gl.uniform1f(u.u_exposure, Exposure(dayNight.SunColor));
+    gl.uniform3fv(u.u_grassSeason, this.GrassSeason);
     gl.bindVertexArray(this.globeVao);
     gl.drawElements(gl.TRIANGLES, this.globeIndexCount, gl.UNSIGNED_SHORT, 0);
     gl.bindVertexArray(null);

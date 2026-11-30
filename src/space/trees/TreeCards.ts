@@ -2,14 +2,14 @@ import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "../Atmosphere";
-import UploadCardAtlas, { NextFrame, ReadPixelsAsync } from "../CardAtlas";
+import UploadCardAtlas, { NextFrame, ReadPixelsAsync, UploadBufferAsync } from "../CardAtlas";
 import type DayNight from "../DayNight";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "../grass/Sectors";
 import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
 import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
 import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
-import { GameSeason } from "../../verdant/Season";
+import { GrowSeason } from "../../verdant/Season";
 import { TreeFloatsPerVertex, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies } from "./TreeTypes";
 import { WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
@@ -50,11 +50,16 @@ import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
  * - Only wedges on screen are drawn (see Sectors).
  */
 
+/** Steps of the year the trees' pictures are rendered again at (every 3 minutes: see DayNight.DaysPerYear). */
+const SeasonSteps = 32;
+
 /** The trees grown: two broadleaf, two conifers (columns 0-1 and 2-3 of the atlas; see the vertex shader). */
 export const Species: TreeSpecies[] = [
   { preset: 'oak', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 1.7, tint: 1, trunkOrders: 1 },
   { preset: 'birch', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 2.2, tint: 0.72, trunkOrders: 1 },
-  { preset: 'pine', settings: { orderCount: 4, orders: [{ segmentsPerM: 2, needles: { perM: 1200 } }] }, leafScale: 2.4, tint: 1, trunkOrders: 1 },
+  // (Verdant's pine preset leaves its needles' abscission at the default, 1:
+  // they'd all fall in autumn. Pines keep theirs, as its spruce does.)
+  { preset: 'pine', settings: { orderCount: 4, orders: [{ segmentsPerM: 2, needles: { perM: 1200 }, leaf: { abscission01: 0 } }] }, leafScale: 2.4, tint: 1, trunkOrders: 1 },
   { preset: 'spruce', settings: { orderCount: 3, orders: [{ segmentsPerM: 2, needles: { perM: 800 } }] }, leafScale: 2.9, tint: 1, trunkOrders: 0 },
 ];
 /**
@@ -115,6 +120,8 @@ vec2 frameGrid(vec3 d, out vec2 base) {
 const Background: [number, number, number] = [0.14, 0.24, 0.1];
 /** Most triangles of trees drawn into the atlas in a frame, while baking. */
 const BakeTriangles = 1_500_000;
+/** The same, for the pictures rendered again as the season moves on (taking longer, with the old ones drawn meanwhile). */
+const SeasonBakeTriangles = 250_000;
 /** How far smaller (further) pictures close the gaps between leaves (see UploadCardAtlas). */
 const TreeFill = 0.85;
 /** Round the trees in the normals' picture: facing the camera. */
@@ -491,6 +498,10 @@ export default class TreeCards {
   /** Per species: card half size, centre height, unused (u_trees). */
   private readonly trees = new Float32Array(Species.length * 3);
   private worker: Worker | null = null;
+  /** The plants are with the worker; a season's trees are being asked for or baked; the season the pictures are of (NaN: none yet). */
+  private grown = false;
+  private baking = false;
+  private bakedSeason = NaN;
   private time = 0;
   /** Cards drawn last frame (2 triangles each), for checking the cost. */
   CardsDrawn = 0;
@@ -551,22 +562,43 @@ export default class TreeCards {
     return Rings[Rings.length - 1].outer;
   }
 
-  /** Starts growing the trees on a worker (once); the pictures are rendered when they arrive. */
+  /**
+   * Starts growing the trees on a worker (once): grown by Verdant (in its
+   * worker), then kept in ours (TreeWorker), which prepares them for the
+   * season the pictures are rendered for (see followSeason).
+   */
   private startGrowing() {
     if (this.worker)
       return;
     const worker = this.worker = new Worker(TreeWorkerUrl);
     worker.onmessage = (event: MessageEvent<TreeReply>) => {
-      worker.terminate();
-      this.bake(event.data.trees).catch((e) => console.warn('Trees:', e));
+      const { season, trees } = event.data;
+      // (Not tried again for this step if it fails: it would likely fail again.)
+      this.bake(trees).catch((e) => console.warn('Trees:', e))
+        .finally(() => { this.bakedSeason = season; this.baking = false; });
     };
-    // Grown by Verdant (in its worker), then prepared for drawing in ours.
     void (async () => {
       const { presets } = await Verdant.Describe();
-      const plants = await Promise.all(Species.map((species) => Verdant.Generate(WithSettings(presets[species.preset], { ...species.settings, environment: { season01: GameSeason } }), undefined, 1)));
+      const plants = await Promise.all(Species.map((species) => Verdant.Generate(WithSettings(presets[species.preset], { ...species.settings, environment: { season01: GrowSeason } }), undefined, 1)));
       const request: TreeRequest = { plants, species: Species };
       worker.postMessage(request, plants.flatMap(PlantBuffers));
+      this.grown = true;
     })().catch((e) => console.warn('Trees:', e));
+  }
+
+  /**
+   * Has the trees' pictures rendered again when the season (DayNight.Season)
+   * has moved into another of SeasonSteps' steps of the year: leaves turn
+   * and fall, cones ripen, a step at a time (each step's middle, the same
+   * for every player). One at a time; the old pictures are drawn until the
+   * new ones are ready.
+   */
+  private followSeason(season: number) {
+    const step = (Math.floor(season * SeasonSteps) + 0.5) / SeasonSteps;
+    if (!this.grown || this.baking || step === this.bakedSeason)
+      return;
+    this.baking = true;
+    this.worker!.postMessage({ season: step } satisfies TreeRequest);
   }
 
   /**
@@ -603,31 +635,37 @@ export default class TreeCards {
     const viewProjectionLocation = location('u_viewProjection');
     const crownCentreLocation = location('u_crownCentre'), crownRadiiLocation = location('u_crownRadii');
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
+    const cardSizes = new Float32Array(this.trees.length);
 
-    // A few views a frame (BakeTriangles' worth), not all at once: a whole
-    // tree's triangles 256 times over held up one frame for a long time.
+    // A few views a frame (`budget` triangles' worth), not all at once: a
+    // whole tree's triangles 256 times over held up one frame for a long
+    // time. Gentler again for the season's pictures, once there are some
+    // to draw meanwhile.
+    const budget = this.atlas ? SeasonBakeTriangles : BakeTriangles;
     for (const [species, tree] of trees.entries()) {
       // The card: square, round the tree's middle, big enough for its crown.
       const half = Math.max(tree.Height / 2, tree.Radius) * 1.06;
       const centreHeight = tree.Height / 2;
-      this.trees.set([half, centreHeight, 0], species * 3);
+      cardSizes.set([half, centreHeight, 0], species * 3);
+      const vertices = await UploadBufferAsync(gl, tree.Vertices), indices = await UploadBufferAsync(gl, tree.Indices);
       const vao = gl.createVertexArray()!;
       gl.bindVertexArray(vao);
-      const vertices = gl.createBuffer()!, indices = gl.createBuffer()!;
       gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
-      gl.bufferData(gl.ARRAY_BUFFER, tree.Vertices, gl.STATIC_DRAW);
       const stride = TreeFloatsPerVertex * 4;
       [[0, 3, 0], [1, 3, 3], [2, 1, 6]].forEach(([attribute, size, offset]) => {
         gl.enableVertexAttribArray(attribute);
         gl.vertexAttribPointer(attribute, size, gl.FLOAT, false, stride, offset * 4);
       });
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tree.Indices, gl.STATIC_DRAW);
       gl.bindVertexArray(null);
       mat4.ortho(projection, -half, half, -half, half, 0.1, half * 6);
       const block = [species % 2, Math.floor(species / 2)];
-      const viewsAtOnce = Math.max(1, Math.floor(BakeTriangles / (tree.Indices.length / 3)));
-      for (let first = 0; first < Frames * Frames; first += viewsAtOnce) {
+      // Each view drawn in parts (its triangles a range at a time) when a
+      // whole one is more than a frame's budget, or several views a frame.
+      const triangles = tree.Indices.length / 3;
+      const part = Math.min(triangles, budget), parts = Math.ceil(triangles / part);
+      const viewsAtOnce = Math.max(1, Math.floor(budget / triangles));
+      for (let step = 0; step < Frames * Frames * parts; step += parts > 1 ? 1 : viewsAtOnce) {
         await NextFrame();
         gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
         gl.enable(gl.DEPTH_TEST);
@@ -638,7 +676,9 @@ export default class TreeCards {
         gl.uniform3f(crownCentreLocation, 0, tree.Height * 0.6, 0);
         gl.uniform3f(crownRadiiLocation, Math.max(tree.Radius, tree.Height * 0.2), tree.Height * 0.45, Math.max(tree.Radius, tree.Height * 0.2));
         gl.bindVertexArray(vao);
-        for (let k = first; k < Math.min(first + viewsAtOnce, Frames * Frames); k++) {
+        const first = Math.floor(step / parts), last = parts > 1 ? first + 1 : Math.min(first + viewsAtOnce, Frames * Frames);
+        const from = parts > 1 ? (step % parts) * part : 0, count = parts > 1 ? Math.min(part, triangles - from) : triangles;
+        for (let k = first; k < last; k++) {
           const i = k % Frames, j = Math.floor(k / Frames);
           // From view (i, j)'s direction, its picture axes as the card shader
           // works them out (frameAxes: lookAt with y up).
@@ -648,7 +688,7 @@ export default class TreeCards {
           mat4.multiply(viewProjection, projection, view);
           gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
           gl.viewport((block[0] * Frames + i) * cellPixels, (block[1] * Frames + j) * cellPixels, cellPixels, cellPixels);
-          gl.drawElements(gl.TRIANGLES, tree.Indices.length, gl.UNSIGNED_INT, 0);
+          gl.drawElements(gl.TRIANGLES, count * 3, gl.UNSIGNED_INT, from * 3 * 4);
         }
         gl.bindVertexArray(null);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -665,15 +705,23 @@ export default class TreeCards {
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
     targets.forEach((texture) => gl.deleteTexture(texture));
-    this.cellPixels = cellPixels;
     const [atlas, normals] = await Promise.all([
       UploadCardAtlas(gl, pixels[0], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, Background, TreeFill),
       UploadCardAtlas(gl, pixels[1], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, NormalBackground, TreeFill),
     ]);
+    // The same trees, for drawing close up; then both swapped in at once
+    // (the pictures of one season with the near trees of the same one), and
+    // the old ones let go.
+    const commitNear = await this.near.Bake(trees);
+    if (this.atlas)
+      gl.deleteTexture(this.atlas);
+    if (this.normals)
+      gl.deleteTexture(this.normals);
     this.atlas = atlas;
     this.normals = normals;
-    // The same trees, for drawing close up.
-    await this.near.Bake(trees);
+    this.cellPixels = cellPixels;
+    this.trees.set(cardSizes);
+    commitNear();
     this.nearReady = true;
   }
 
@@ -713,6 +761,7 @@ export default class TreeCards {
     if (HeightAboveGround(around) > TreeCards.Reach)
       return;
     this.startGrowing();
+    this.followSeason(dayNight.Season);
     if (!this.atlas)
       return;
     const { gl, uniforms: u } = this;

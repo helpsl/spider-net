@@ -1,7 +1,7 @@
 import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
-import UploadCardAtlas, { ReadPixelsAsync } from "../CardAtlas";
+import UploadCardAtlas, { NextFrame, ReadPixelsAsync, UploadBufferAsync } from "../CardAtlas";
 import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
 import { LogDepthGLSL } from "../TerrainRenderer";
@@ -238,7 +238,7 @@ export default class NearTrees {
   private readonly woodUniforms: Record<string, WebGLUniformLocation>;
   /** Per species, once baked: sprite and wood vertex arrays, counts, instances buffer, crown height. */
   private species: { sprites: WebGLVertexArrayObject, spriteCount: number, wood: WebGLVertexArrayObject, woodCount: number,
-    instances: WebGLBuffer, crownHeight: number }[] = [];
+    instances: WebGLBuffer, crownHeight: number, buffers: WebGLBuffer[] }[] = [];
   private atlas: WebGLTexture | null = null;
   private atlasCells: [number, number] = [1, 1];
   private placed: Placed[] = [];
@@ -259,10 +259,13 @@ export default class NearTrees {
 
   /**
    * Bakes the cluster pictures and uploads each tree's trunk and limbs,
-   * from the tree worker's meshes (in Species order). Leaves the default
-   * framebuffer and viewport bound.
+   * from the tree worker's meshes (in Species order), a tree a frame; the
+   * trees drawn meanwhile are the ones before (if any). Resolves to a
+   * function that swaps the new ones in and lets the old ones go, for
+   * TreeCards to call when its pictures of the same trees are ready too.
+   * Leaves the default framebuffer and viewport bound.
    */
-  async Bake(trees: TreeMesh[]) {
+  async Bake(trees: TreeMesh[]): Promise<() => void> {
     const { gl } = this;
     const total = trees.reduce((n, t) => n + t.Clusters.length / ClusterFloats, 0);
     const rows = Math.ceil(total / AtlasColumns);
@@ -270,6 +273,7 @@ export default class NearTrees {
     const target = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, target);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
     const depth = gl.createRenderbuffer()!;
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
@@ -279,18 +283,22 @@ export default class NearTrees {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
     gl.clearColor(Background[0], Background[1], Background[2], 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);
-    gl.disable(gl.CULL_FACE);
-    gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     const bake = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
-    gl.useProgram(bake);
     const viewProjectionLocation = GetUniformLocation(gl, bake, 'u_viewProjection');
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
 
     let cell = 0;
-    this.species = trees.map((tree) => {
+    const species: NearTrees['species'] = [];
+    for (const tree of trees) {
       // The whole tree's vertices; its trunk and limbs (and, for baking, its clusters) by index ranges.
-      const vertices = gl.createBuffer()!, indices = gl.createBuffer()!;
+      const vertices = await UploadBufferAsync(gl, tree.Vertices), indices = await UploadBufferAsync(gl, tree.Indices);
+      await NextFrame();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.enable(gl.DEPTH_TEST);
+      gl.disable(gl.CULL_FACE);
+      gl.disable(gl.BLEND);
+      gl.useProgram(bake);
       const vertexArray = (instances: WebGLBuffer | null) => {
         const array = gl.createVertexArray()!;
         gl.bindVertexArray(array);
@@ -305,10 +313,7 @@ export default class NearTrees {
           this.bindInstances(instances);
         return array;
       };
-      gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
-      gl.bufferData(gl.ARRAY_BUFFER, tree.Vertices, gl.STATIC_DRAW);
       const bakeArray = vertexArray(null);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tree.Indices, gl.STATIC_DRAW);
 
       // Each cluster seen from outside the crown, framed by its reach.
       const sprites: number[] = [];
@@ -320,7 +325,8 @@ export default class NearTrees {
         mat4.multiply(viewProjection, projection, view);
         gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
         gl.viewport(column * CellPixels, row * CellPixels, CellPixels, CellPixels);
-        gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
+        if (count > 0)
+          gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
         for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]])
           sprites.push(cx, cy, cz, reach, x, y, column, row);
         cell++;
@@ -328,12 +334,12 @@ export default class NearTrees {
       gl.bindVertexArray(null);
       gl.deleteVertexArray(bakeArray);
 
-      const instances = gl.createBuffer()!;
+      const instances = gl.createBuffer()!, spriteVertices = gl.createBuffer()!;
       gl.bindBuffer(gl.ARRAY_BUFFER, instances);
       gl.bufferData(gl.ARRAY_BUFFER, this.instanceData.byteLength, gl.DYNAMIC_DRAW);
       const spriteArray = gl.createVertexArray()!;
       gl.bindVertexArray(spriteArray);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bindBuffer(gl.ARRAY_BUFFER, spriteVertices);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(sprites), gl.STATIC_DRAW);
       const stride = SpriteFloats * 4;
       [[0, 3, 0], [1, 1, 3], [2, 2, 4], [3, 2, 6]].forEach(([location, size, offset]) => {
@@ -342,25 +348,37 @@ export default class NearTrees {
       });
       this.bindInstances(instances);
       gl.bindVertexArray(null);
-      return {
+      const wood = vertexArray(instances);
+      gl.bindVertexArray(null);
+      species.push({
         sprites: spriteArray, spriteCount: sprites.length / SpriteFloats,
-        wood: vertexArray(instances), woodCount: tree.WoodIndexCount,
+        wood, woodCount: tree.WoodIndexCount,
         instances, crownHeight: tree.Height * 0.6,
-      };
-    });
-    gl.bindVertexArray(null);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-    gl.enable(gl.CULL_FACE);
+        buffers: [vertices, indices, instances, spriteVertices],
+      });
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+      gl.enable(gl.CULL_FACE);
+    }
     gl.deleteProgram(bake);
     // Read back and made into mipmaps without holding up a frame.
     const [pixels] = await ReadPixelsAsync(gl, framebuffer, 1, width, height);
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
     gl.deleteTexture(target);
-    this.atlasCells = [AtlasColumns, rows];
-    this.atlas = await UploadCardAtlas(gl, pixels, width, height, AtlasColumns, rows, CellPixels, MaxLevel, Background, 0.6);
+    const atlas = await UploadCardAtlas(gl, pixels, width, height, AtlasColumns, rows, CellPixels, MaxLevel, Background, 0.6);
+    return () => {
+      for (const old of this.species) {
+        gl.deleteVertexArray(old.sprites);
+        gl.deleteVertexArray(old.wood);
+        old.buffers.forEach((buffer) => gl.deleteBuffer(buffer));
+      }
+      if (this.atlas)
+        gl.deleteTexture(this.atlas);
+      this.species = species;
+      this.atlas = atlas;
+      this.atlasCells = [AtlasColumns, rows];
+    };
   }
 
   /** Per-tree attributes (locations 4-6) from `instances`, one per instance. */

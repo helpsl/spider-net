@@ -1,8 +1,8 @@
 /// <reference lib="webworker" />
 import type { InstanceSet, MeshStream, Template } from "../../verdant/api/verdant";
 import type { Plant } from "../../verdant/VerdantGenerator";
-import { ColourAt, TimelineAt } from "../../verdant/Season";
-import { TreeFloatsPerVertex, type TreeMesh, type TreeReply, type TreeRequest } from "./TreeTypes";
+import { ColourAt, LeafSizeAt, TimelineAt } from "../../verdant/Season";
+import { TreeFloatsPerVertex, type TreeMesh, type TreePlants, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
  * Prepares trees grown by Verdant (in its own worker: VerdantGenerator) for
@@ -14,14 +14,27 @@ import { TreeFloatsPerVertex, type TreeMesh, type TreeReply, type TreeRequest } 
  * and fruit) as instances of a few templates; they're baked in here at each
  * template's coarsest level of detail (a few triangles a leaf: they're a few
  * pixels in the pictures), bent as Verdant bends them, leaves and needles
- * scaled up (TreeSpecies.leafScale), flowers and fruit at their size and
- * ripeness in the plant's season (leaves in its colours then, fallen ones
- * left out).
+ * scaled up (TreeSpecies.leafScale).
+ *
+ * The plants are sent once and kept; each request names a season, and the
+ * trees come back as they are then: leaves in its colours, those fallen (or
+ * not out yet) left out, flowers and fruit at their size and ripeness. The
+ * same tree at any season has the same vertices, size and clusters (worked
+ * out from the whole tree): only colours, sizes and which triangles are
+ * drawn change, so pictures from one season to the next line up.
  */
+let request: TreePlants | null = null;
 self.onmessage = (event: MessageEvent<TreeRequest>) => {
-  const { plants, species } = event.data;
-  const trees = plants.map((plant, s) => Merge(plant, species[s].leafScale, species[s].tint, species[s].trunkOrders));
-  const reply: TreeReply = { trees };
+  const message = event.data;
+  if ('plants' in message) {
+    request = message;
+    return;
+  }
+  if (!request)
+    return;
+  const { plants, species } = request;
+  const trees = plants.map((plant, s) => Merge(plant, message.season, species[s].leafScale, species[s].tint, species[s].trunkOrders));
+  const reply: TreeReply = { season: message.season, trees };
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, t.Clusters.buffer]));
 };
 
@@ -31,38 +44,47 @@ const LeafInstanceStride = 22;
 /** Clusters of leaves per tree, for drawing it close up (see NearTrees). */
 const ClusterCount = 22;
 
-function Merge(plant: Plant, leafScale: number, tint: number, trunkOrders: number): TreeMesh {
+/** A number for (a, b) in [0, 1): each leaf's own place in its tree's spring (LeafSizeAt). */
+function Rank(a: number, b: number) {
+  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1);
+  h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+
+function Merge(plant: Plant, season: number, leafScale: number, tint: number, trunkOrders: number): TreeMesh {
   const vertices: number[] = [];
   /** Triangles kept as real geometry (trunk and limbs). */
   const wood: number[] = [];
-  /** The rest, each with where it is (its centroid, or its leaf's base), for clustering. */
+  /** The rest, each with where it is (its centroid, or its leaf's base), for clustering, and whether it's there this season. */
   const rest: number[] = [];
   const restAt: number[] = [];
+  const restThere: boolean[] = [];
   /** Where leaves (and cones) grow: the points the clusters are fitted to. */
   const foliage: number[] = [];
   let height = 0, radius = 0;
-  const add = (x: number, y: number, z: number, r: number, g: number, b: number, ao: number) => {
-    vertices.push(x, y, z, r * tint, g * tint, b * tint, ao);
-    height = Math.max(height, y);
-    radius = Math.max(radius, Math.hypot(x, z));
+  /** A vertex; `full` is where it is when everything's out (the tree's size is from that, the same all year). */
+  const add = (p: number[], full: number[], r: number, g: number, b: number, ao: number) => {
+    vertices.push(p[0], p[1], p[2], r * tint, g * tint, b * tint, ao);
+    height = Math.max(height, full[1]);
+    radius = Math.max(radius, Math.hypot(full[0], full[2]));
   };
   const centroid = (i: number, j: number, k: number) => [0, 1, 2].map((a) => (vertices[i * TreeFloatsPerVertex + a] + vertices[j * TreeFloatsPerVertex + a] + vertices[k * TreeFloatsPerVertex + a]) / 3);
-  const { season, seasonKeys } = plant;
-  const addMesh = (mesh: MeshStream | undefined, kind: 'wood' | 'foliage') => {
+  const { seasonKeys } = plant;
+  const addMesh = (mesh: MeshStream | undefined, kind: 'wood' | 'foliage', meshId: number) => {
     if (!mesh || !mesh.vertexCount)
       return;
     const base = vertices.length / TreeFloatsPerVertex, p = mesh.position, index = mesh.index;
     // Meshed leaves and stalks may have timelines of their own (leaves fall,
     // stalks grow from where they're attached): their size in this season.
-    const sizes = mesh.timeline && Float32Array.from({ length: mesh.vertexCount }, (_, v) => TimelineAt(mesh.timeline!, v * 4, 'organ', season).size);
+    const sizes = mesh.timeline && Float32Array.from({ length: mesh.vertexCount },
+      (_, v) => kind === 'foliage' && !mesh.origin ? LeafSizeAt(mesh.timeline!, v * 4, season, Rank(meshId, v >> 4)) : TimelineAt(mesh.timeline!, v * 4, 'organ', season).size);
     for (let v = 0; v < mesh.vertexCount; v++) {
-      const size = sizes ? sizes[v] : 1, o = mesh.origin;
-      const [x, y, z] = [0, 1, 2].map((a) => o ? o[v * 3 + a] + (p[v * 3 + a] - o[v * 3 + a]) * size : p[v * 3 + a]);
-      add(x, y, z, ColourAt(mesh, v, 0, season, seasonKeys), ColourAt(mesh, v, 1, season, seasonKeys), ColourAt(mesh, v, 2, season, seasonKeys), mesh.ao ? mesh.ao[v] : 1);
+      const size = sizes && sizes[v] > 0 ? sizes[v] : 1, o = mesh.origin;
+      const full = [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]];
+      const at = o ? full.map((x, a) => o[v * 3 + a] + (x - o[v * 3 + a]) * size) : full;
+      add(at, full, ColourAt(mesh, v, 0, season, seasonKeys), ColourAt(mesh, v, 1, season, seasonKeys), ColourAt(mesh, v, 2, season, seasonKeys), mesh.ao ? mesh.ao[v] : 1);
     }
     for (let t = 0; t < index.length; t += 3) {
-      if (sizes && (sizes[index[t]] <= 0 || sizes[index[t + 1]] <= 0 || sizes[index[t + 2]] <= 0))
-        continue;
       const [i, j, k] = [index[t] + base, index[t + 1] + base, index[t + 2] + base];
       if (kind === 'wood' && (mesh.order?.[index[t]] ?? 99) <= trunkOrders) {
         wood.push(i, j, k);
@@ -71,54 +93,64 @@ function Merge(plant: Plant, leafScale: number, tint: number, trunkOrders: numbe
       const at = centroid(i, j, k);
       rest.push(i, j, k);
       restAt.push(...at);
+      restThere.push(!sizes || (sizes[index[t]] > 0 && sizes[index[t + 1]] > 0 && sizes[index[t + 2]] > 0));
       if (kind === 'foliage' && t % 9 === 0)
         foliage.push(...at);
     }
   };
   /** A template's copies (one part of it), placed and bent by the set's instances. */
-  const addInstances = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number) => {
+  const addInstances = (set: InstanceSet, setId: number, template: Template, mesh: MeshStream, scale: number) => {
     const I = set.instances, tp = mesh.position, ti = mesh.index;
+    const leaves = template.kind === 'leaf' || template.kind === 'needles';
     for (let j = 0; j < set.count; j++) {
-      // Leaves, needles and flowers until they fall or wilt; fruit until it
-      // falls, ripening (api/verdant.d.ts InstanceSet.timeline).
-      const { size, ripeness } = set.timeline && template.timeline ? TimelineAt(set.timeline, j * 4, template.timeline, season) : { size: 1, ripeness: 0 };
-      if (size <= 0)
-        continue;
-      const o = j * LeafInstanceStride, base = vertices.length / TreeFloatsPerVertex, s = scale * size;
+      // Leaves and needles until they fall (and once they're out in spring);
+      // flowers until they wilt; fruit until it falls, ripening
+      // (api/verdant.d.ts InstanceSet.timeline).
+      let size = 1, ripeness = 0;
+      if (set.timeline && template.timeline) {
+        if (leaves)
+          size = LeafSizeAt(set.timeline, j * 4, season, Rank(1000 + setId, j));
+        else
+          ({ size, ripeness } = TimelineAt(set.timeline, j * 4, template.timeline, season));
+      }
+      const there = size > 0;
+      const o = j * LeafInstanceStride, base = vertices.length / TreeFloatsPerVertex;
       const [bx, by, th] = [I[o + 12], I[o + 13], I[o + 14]];
       const k = I[o + 16];
       const tinted = (v: number, c: number) => Math.min(1, ColourAt(mesh, v, c, season, seasonKeys, ripeness) * k);
       for (let v = 0; v < mesh.vertexCount; v++) {
         const [px, py, pz] = Bend(tp[v * 3], tp[v * 3 + 1], tp[v * 3 + 2], bx, by, th);
-        const p = [0, 1, 2].map((a) => I[o + a] + (I[o + 3 + a] * px + I[o + 6 + a] * py + I[o + 9 + a] * pz) * s);
-        add(p[0], p[1], p[2], tinted(v, 0), tinted(v, 1), tinted(v, 2), I[o + 18] * (mesh.ao ? mesh.ao[v] : 1));
+        const place = (s: number) => [0, 1, 2].map((a) => I[o + a] + (I[o + 3 + a] * px + I[o + 6 + a] * py + I[o + 9 + a] * pz) * s);
+        add(place(scale * (there ? size : 1)), place(scale), tinted(v, 0), tinted(v, 1), tinted(v, 2), I[o + 18] * (mesh.ao ? mesh.ao[v] : 1));
       }
       const leafAt = [I[o], I[o + 1], I[o + 2]];
       foliage.push(...leafAt);
       for (let t = 0; t < ti.length; t += 3) {
         rest.push(base + ti[t], base + ti[t + 1], base + ti[t + 2]);
         restAt.push(...leafAt);
+        restThere.push(there);
       }
     }
   };
-  addMesh(plant.meshes.wood, 'wood');
-  addMesh(plant.meshes.reproductive, 'foliage');
-  addMesh(plant.meshes.leaves, 'foliage');
-  for (const set of plant.instanceSets) {
+  addMesh(plant.meshes.wood, 'wood', 0);
+  addMesh(plant.meshes.reproductive, 'foliage', 1);
+  addMesh(plant.meshes.leaves, 'foliage', 2);
+  plant.instanceSets.forEach((set, setId) => {
     const template = plant.templates.get(set.template);
     if (!template)
-      continue;
+      return;
     // Leaves and needles scaled up; clusters (rigid, already full) not.
     const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
     for (const part of template.parts) {
       // The coarsest level there is (a level is null where it wouldn't be coarser).
       const mesh = [...part.lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0);
       if (mesh)
-        addInstances(set, template, mesh, scale);
+        addInstances(set, setId, template, mesh, scale);
     }
-  }
+  });
 
-  // Clusters: k-means on where the foliage is (fine twigs go with the nearest).
+  // Clusters: k-means on where the foliage is (fine twigs go with the
+  // nearest), all of it whatever the season, so they stay put all year.
   const points = foliage.length >= ClusterCount * 3 ? foliage : restAt;
   const count = Math.max(1, Math.min(ClusterCount, Math.floor(points.length / 3)));
   const centres = Array.from({ length: count }, (_, c) => points.slice(Math.floor(c * points.length / 3 / count) * 3, Math.floor(c * points.length / 3 / count) * 3 + 3));
@@ -152,8 +184,10 @@ function Merge(plant: Plant, leafScale: number, tint: number, trunkOrders: numbe
     const reach = distances[Math.floor(distances.length * 0.9)] * 1.25 + 0.15;
     const out = Math.hypot(centres[c][0], centres[c][2]);
     const first = indices.length;
+    // Only what's there this season (a bare cluster draws nothing).
     for (const t of list)
-      indices.push(rest[t * 3], rest[t * 3 + 1], rest[t * 3 + 2]);
+      if (restThere[t])
+        indices.push(rest[t * 3], rest[t * 3 + 1], rest[t * 3 + 2]);
     clusters.push(...centres[c], reach, out > 1e-3 ? centres[c][0] / out : 0, out > 1e-3 ? centres[c][2] / out : 1, first, indices.length - first);
   });
   return {

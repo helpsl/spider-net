@@ -3,6 +3,8 @@ import { SunTransmittance } from "./Atmosphere";
 
 /** Real seconds per day: a whole turn of the planet. */
 export const DaySeconds = 12 * 60;
+/** Days per year: the seasons come round every DaysPerYear * DaySeconds (96 minutes). */
+export const DaysPerYear = 8;
 
 /** Latitude of the start (the origin), radians: the sun climbs to 60 degrees there at noon. */
 const StartLatitude = 30 * Math.PI / 180;
@@ -17,9 +19,10 @@ export const PlanetAxis: ReadonlyVec3 = [0, Math.sin(StartLatitude), -Math.cos(S
  * The time of day: the planet turning under a sun fixed in space, so the
  * sun's direction is the same everywhere but its height in the sky depends
  * on where you are. Night falls on one side of the planet while it's day on
- * the other. The day runs from the real clock (Date.now); a player joining a
- * session is sent the host's time of day once (SyncTo), so a phone whose
- * clock is off still shares the host's sky.
+ * the other. The day runs from the real clock (Date.now), and the year
+ * (Season) with it; a player joining a session is sent the host's day of
+ * the year once (SyncTo), so a phone whose clock is off still shares the
+ * host's sky and season.
  *
  * Update(up, height) also works out the light where the camera is, for
  * things lit as a whole (ships): the sun (its colour after the air, see
@@ -42,26 +45,39 @@ export default class DayNight {
   /** How far the planet has turned, radians: the stars turn with it about PlanetAxis. */
   SkyAngle = 0;
 
-  /** Fraction of a day added to the clock, to match the host's. */
+  /** Days added to the clock, to match the host's. */
   Offset = 0;
 
   constructor() {
     this.Update([0, 1, 0], 0);
   }
 
+  /** Days into the year, 0..DaysPerYear: its fraction is the time of day. */
+  get DayOfYear() {
+    return ((Date.now() / 1000 / DaySeconds + this.Offset) % DaysPerYear + DaysPerYear) % DaysPerYear;
+  }
+
   /** Time of day at the start, 0..1: 0.25 sunrise, 0.5 noon, 0.75 sunset. */
   get TimeOfDay() {
-    return ((Date.now() / 1000 / DaySeconds + this.Offset) % 1 + 1) % 1;
+    return this.DayOfYear % 1;
+  }
+
+  /** Time of year, 0..1, in Verdant's terms (see verdant/Season): 0 the start of spring, 1 the end of winter. */
+  get Season() {
+    return this.DayOfYear / DaysPerYear;
   }
 
   /**
-   * Takes on another machine's time of day (0..1), e.g. the host's, as of
-   * when its message arrived. It's behind by the message's time in transit,
-   * tens of milliseconds: the sun moves under 0.05 degrees in that time.
+   * Takes on another machine's day of the year (0..DaysPerYear), e.g. the
+   * host's, as of when its message arrived. It's behind by the message's
+   * time in transit, tens of milliseconds: the sun moves under 0.05 degrees
+   * in that time. (A machine that sends only its time of day, 0..1, moves
+   * this one's year to its first day.)
    */
-  SyncTo(timeOfDay: number) {
-    // The shortest way round the day, so a difference across midnight is small.
-    this.Offset += ((timeOfDay - this.TimeOfDay) % 1 + 1.5) % 1 - 0.5;
+  SyncTo(dayOfYear: number) {
+    // The shortest way round the year, so a difference across its end is small.
+    const half = DaysPerYear / 2;
+    this.Offset += ((dayOfYear - this.DayOfYear) % DaysPerYear + DaysPerYear + half) % DaysPerYear - half;
   }
 
   /** Moves the sun on, and works out the light for a place whose up is `up`, `height` metres above the sea (the camera's). */

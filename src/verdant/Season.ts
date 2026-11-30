@@ -6,12 +6,35 @@ import type { MeshStream } from "./api/verdant";
  */
 
 /**
- * The time of year the game's plants are shown in (grass and every tree
- * species alike: Verdant's presets each pick their own): early summer, all
- * in leaf, before autumn colours (from 0.42). Only what's drawn changes with
- * it, not the plants' shapes.
+ * A season to grow the game's plants for (grass and every tree species
+ * alike: Verdant's presets each pick their own): early summer, all in leaf.
+ * Only what's drawn changes with the season, not the plants' shapes, so the
+ * game shows them in other seasons from the same plants (DayNight.Season).
  */
-export const GameSeason = 0.35;
+export const GrowSeason = 0.35;
+
+/**
+ * A mesh's average keyed colours (see ColourAt): a one-vertex mesh whose
+ * colour in a season is the whole mesh's average colour then.
+ */
+export function MeanColours(meshes: MeshStream[]): MeshStream {
+  const sums = [new Float32Array(3), new Float32Array(3), new Float32Array(3)];
+  let count = 0;
+  const keyed = meshes.every((m) => m.color2 && m.color3);
+  for (const mesh of meshes) {
+    if (!mesh.color)
+      continue;
+    const keys = keyed ? [mesh.color, mesh.color2!, mesh.color3!] : [mesh.color];
+    for (let v = 0; v < mesh.vertexCount; v++)
+      keys.forEach((key, k) => { for (let c = 0; c < 3; c++) sums[k][c] += key[v * 3 + c]; });
+    count += mesh.vertexCount;
+  }
+  sums.forEach((sum) => sum.forEach((_, c) => { sum[c] /= Math.max(1, count); }));
+  return {
+    vertexCount: 1, position: new Float32Array(3), index: new Uint32Array(0),
+    color: sums[0], ...(keyed ? { color2: sums[1], color3: sums[2] } : {}),
+  } as MeshStream;
+}
 
 /** 0 before a, 1 after b, linear between (a step at a when b <= a). */
 export function Ramp(season: number, a: number, b: number) {
@@ -26,6 +49,24 @@ export function TimelineAt(timeline: ArrayLike<number>, at: number, kind: 'organ
   if (kind === 'fruit')
     return { size: season >= t3 ? 0 : Ramp(season, t0, t1), ripeness: Ramp(season, t0, t2) };
   return { size: season < t2 ? Ramp(season, t0, t1) : 1 - Ramp(season, t2, t3), ripeness: 0 };
+}
+
+/**
+ * Spring's new leaves come out over this much of the year, a few more each
+ * day (each at its own `rank`, 0..1). Verdant's deciduous leaves are full
+ * from the year's start to their fall, so a bare tree would leaf out all at
+ * once as the year turns.
+ */
+export const LeafOut = 0.08;
+
+/**
+ * A leaf's or needle shoot's size in `season` (0: fallen, or not out yet):
+ * its timeline, and, for one that falls before the year's end (a
+ * deciduous leaf), coming out in spring by its rank (see LeafOut).
+ */
+export function LeafSizeAt(timeline: ArrayLike<number>, at: number, season: number, rank: number) {
+  const { size } = TimelineAt(timeline, at, 'organ', season);
+  return timeline[at + 2] < 1 && rank >= Ramp(season, 0, LeafOut) ? 0 : size;
 }
 
 /**

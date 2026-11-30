@@ -126,7 +126,8 @@ void main() {
   vec3 offset, up, o, u;
   float land = landAt(w, detail, offset, up);
   float coarse = max(detail, 6.0);
-  float rise = length(vec2(landAt(w + vec2(3.0, 0.0), coarse, o, u) - land, landAt(w + vec2(0.0, 3.0), coarse, o, u) - land)) / 3.0;
+  vec2 slope = vec2(landAt(w + vec2(3.0, 0.0), coarse, o, u) - land, landAt(w + vec2(0.0, 3.0), coarse, o, u) - land) / 3.0;
+  float rise = length(slope);
   vec3 base = u_anchorFromCamera + offset + up * land;
 
   // Arriving and leaving one by one, each at its own place in the bands.
@@ -163,7 +164,12 @@ void main() {
   corner.x += step(0.0, corner.y) * sin(u_time * 1.3 + order * 6.283) * 0.04 * u_wind;
   float pull = min(1.5 * size, toCentre * 0.5);
   float shrink = (toCentre - pull) / toCentre;
-  vec3 world = centre + toCamera * pull + (right * corner.x + cardUp * corner.y) * ${HalfWidth.toFixed(2)} * size * shrink;
+  vec3 across = right * corner.x * ${HalfWidth.toFixed(2)} * size * shrink;
+  vec3 world = centre + toCamera * pull + across + cardUp * corner.y * ${HalfWidth.toFixed(2)} * size * shrink;
+  // Sheared to the slope (as the 3D tussocks): each side raised by the
+  // ground's rise beneath it, so on a hillside the card's foot follows the
+  // ground instead of standing out level from it like a ledge.
+  world += up * dot(u_chart[0] * slope.x + u_chart[1] * slope.y, across);
 
   v_uv = a_corner * 0.5 + 0.5;
   v_up = up;
@@ -183,6 +189,7 @@ uniform vec3 u_toSun;
 uniform vec3 u_sunColor;
 uniform vec3 u_ambient;
 uniform vec3 u_moonColor;
+uniform vec3 u_seasonTint;   // GrassRenderer.SeasonTint
 out vec4 outColor;
 void main() {
   // Between the two pictures nearest the height it's seen from.
@@ -202,7 +209,7 @@ void main() {
   vec3 light = u_ambient * 0.85 + u_sunColor * (0.78 * direct + through) + u_moonColor * 0.35;
   // A little darker and less yellow than the pictures: from afar a clump is
   // mostly its shaded inside, not the lit tips the pictures show.
-  outColor = vec4(picture.rgb * vec3(0.8, 0.85, 0.8) * light, 1.0);
+  outColor = vec4(picture.rgb * vec3(0.8, 0.85, 0.8) * u_seasonTint * light, 1.0);
 }`;
 
 /** A tussock mesh as GrassRenderer keeps them: its vertex array (instance attributes at 5-7, from `instances`). */
@@ -225,7 +232,7 @@ export default class GrassCards {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, cardVertexShader, cardFragmentShader);
     this.uniforms = Object.fromEntries(['u_viewProjection', 'u_playerCell', 'u_aroundFromCamera', 'u_time', 'u_wind', 'u_logDepthFar',
-      ...ChartUniformNames, 'u_atlas', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor']
+      ...ChartUniformNames, 'u_atlas', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor', 'u_seasonTint']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
 
     this.vao = gl.createVertexArray()!;
@@ -295,11 +302,12 @@ export default class GrassCards {
     const projection = mat4.ortho(mat4.create(), -HalfWidth, HalfWidth, -HalfWidth, HalfWidth, 0.1, 30);
     const view = mat4.create(), viewProjection = mat4.create();
     meshes.slice(0, Columns).forEach((mesh, column) => {
-      const clump = new Float32Array(ClumpSize * 9);
+      // (Laid out as GrassRenderer's instances: offset, up, yaw-scale-tint, slope: on flat ground.)
+      const clump = new Float32Array(ClumpSize * 12);
       for (let t = 0; t < ClumpSize; t++) {
         const angle = random() * Math.PI * 2, distance = (t === 0 ? 0 : 0.35 + 0.65 * Math.sqrt(random()));
         clump.set([Math.cos(angle) * distance, 0, Math.sin(angle) * distance, 0, 1, 0,
-          random() * Math.PI * 2, scale[0] + (scale[1] - scale[0]) * random(), 0.85 + 0.3 * random()], t * 9);
+          random() * Math.PI * 2, scale[0] + (scale[1] - scale[0]) * random(), 0.85 + 0.3 * random(), 0, 0, 0], t * 12);
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, mesh.instances);
       gl.bufferData(gl.ARRAY_BUFFER, clump, gl.DYNAMIC_DRAW);
@@ -338,7 +346,7 @@ export default class GrassCards {
    * @param viewProjection Camera-relative (the camera at `eye`).
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 },
-    around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number, wind: number) {
+    around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number, wind: number, seasonTint: ReadonlyVec3) {
     this.CardsDrawn = 0;
     if (!this.atlas || HeightAboveGround(around) > Outer)
       return;
@@ -364,6 +372,7 @@ export default class GrassCards {
     gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
     gl.uniform3fv(u.u_ambient, dayNight.Ambient);
     gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LightColor : [0, 0, 0]);
+    gl.uniform3fv(u.u_seasonTint, seasonTint);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.atlas);
     gl.uniform1i(u.u_atlas, 0);
