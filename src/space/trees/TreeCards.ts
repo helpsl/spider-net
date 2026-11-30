@@ -8,7 +8,8 @@ import { FindVisibleSectors, SectorOffsets, Sectors } from "../grass/Sectors";
 import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
 import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
 import TreeWorkerUrl from "./TreeWorker.ts?worker";
-import Verdant, { PlantBuffers } from "../../verdant/VerdantGenerator";
+import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
+import { GameSeason } from "../../verdant/Season";
 import { TreeFloatsPerVertex, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies } from "./TreeTypes";
 import { WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
@@ -51,10 +52,10 @@ import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
 
 /** The trees grown: two broadleaf, two conifers (columns 0-1 and 2-3 of the atlas; see the vertex shader). */
 export const Species: TreeSpecies[] = [
-  { preset: 'oak', settings: { orders: 4, maxBranches: 1500, segsPerM: 2 }, leafScale: 1.7, tint: 1, trunkOrders: 1 },
-  { preset: 'birch', settings: { orders: 4, maxBranches: 1500, segsPerM: 2 }, leafScale: 2.2, tint: 0.72, trunkOrders: 1 },
-  { preset: 'pine', settings: { orders: 4, needlesPerM: 1200, segsPerM: 2 }, leafScale: 2.4, tint: 1, trunkOrders: 1 },
-  { preset: 'spruce', settings: { orders: 3, needlesPerM: 800, segsPerM: 2 }, leafScale: 2.9, tint: 1, trunkOrders: 0 },
+  { preset: 'oak', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 1.7, tint: 1, trunkOrders: 1 },
+  { preset: 'birch', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 2.2, tint: 0.72, trunkOrders: 1 },
+  { preset: 'pine', settings: { orderCount: 4, orders: [{ segmentsPerM: 2, needles: { perM: 1200 } }] }, leafScale: 2.4, tint: 1, trunkOrders: 1 },
+  { preset: 'spruce', settings: { orderCount: 3, orders: [{ segmentsPerM: 2, needles: { perM: 800 } }] }, leafScale: 2.9, tint: 1, trunkOrders: 0 },
 ];
 /**
  * Each tree's pictures (octahedral impostors): Frames x Frames views spread
@@ -562,7 +563,7 @@ export default class TreeCards {
     // Grown by Verdant (in its worker), then prepared for drawing in ours.
     void (async () => {
       const { presets } = await Verdant.Describe();
-      const plants = await Promise.all(Species.map((species) => Verdant.Generate({ ...presets[species.preset], ...species.settings }, undefined, 1)));
+      const plants = await Promise.all(Species.map((species) => Verdant.Generate(WithSettings(presets[species.preset], { ...species.settings, environment: { season01: GameSeason } }), undefined, 1)));
       const request: TreeRequest = { plants, species: Species };
       worker.postMessage(request, plants.flatMap(PlantBuffers));
     })().catch((e) => console.warn('Trees:', e));

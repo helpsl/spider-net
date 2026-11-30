@@ -7,12 +7,16 @@
  * PlantOutput (typed-array meshes and leaf instance sets). Copied here, in
  * Verdant's own layout so its files' references to each other still hold:
  *
- *   src/verdant-core.js     the generator (with the patch below)
+ *   src/verdant-core.js     the generator (with the patch below), on its flat parameters
+ *   src/verdant-params.js   the parameter structs (the API's) to and from the flat form
+ *   src/verdant-presets.js  the example presets
+ *   src/verdant-output.js   packs a plant into a PlantOutput and its templates
  *   src/verdant-worker.js   the worker answering the API's messages
- *   src/verdant-core-types.d.ts, api/verdant.d.ts, api/plant-params.d.ts   types
+ *   src/verdant-core-types.d.ts, src/verdant-core-params.d.ts, api/verdant.d.ts, api/plant-params.d.ts   types
  *
  * The site's own worker entry (src/verdant/VerdantWorker.ts) bundles the
- * first two; VerdantGenerator.ts is the client.
+ * scripts, with BladeLod.ts (which carries the patch's parameter through
+ * the structs); VerdantGenerator.ts is the client.
  *
  *   node scripts/update-verdant.ts              fetch from the published site
  *   node scripts/update-verdant.ts DIR          copy from a checkout of Verdant (or a saved copy, same layout)
@@ -22,7 +26,10 @@ import { dirname } from 'node:path';
 
 const SiteUrl = 'https://helpsl.github.io/Verdant/';
 const Output = new URL('../src/verdant/', import.meta.url);
-const Files = ['src/verdant-core.js', 'src/verdant-worker.js', 'src/verdant-core-types.d.ts', 'api/verdant.d.ts', 'api/plant-params.d.ts'];
+const Files = [
+  'src/verdant-core.js', 'src/verdant-params.js', 'src/verdant-presets.js', 'src/verdant-output.js', 'src/verdant-worker.js',
+  'src/verdant-core-types.d.ts', 'src/verdant-core-params.d.ts', 'api/verdant.d.ts', 'api/plant-params.d.ts',
+];
 
 const source = process.argv[2];
 const read = async (path: string) => source

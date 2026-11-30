@@ -153,7 +153,6 @@ export default class SpaceGame extends Game {
     this.terrain = new TerrainRenderer(gl);
     this.sky = new SkyRenderer(gl);
     this.grass = new GrassRenderer(gl);
-    (window as unknown as { game: unknown }).game = this;
     this.trees = new TreeCards(gl);
     this.markers = new HudMarkers(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
     this.modeContext = this.CreateModeContext();

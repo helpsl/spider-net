@@ -11,7 +11,8 @@ import { SeaLevel, TerrainHeight } from "../TerrainNoise";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { FloatsPerVertex, type GrassTussock } from "./GrassTypes";
 import type { MeshStream } from "../../verdant/api/verdant";
-import Verdant from "../../verdant/VerdantGenerator";
+import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
+import { ColourAt, GameSeason } from "../../verdant/Season";
 
 /**
  * Grass on the planet's grassy ground: tussocks grown by Verdant's
@@ -279,16 +280,15 @@ export default class GrassRenderer {
     void (async () => {
       const { presets } = await Verdant.Describe();
       const tussocks = await Promise.all(Tiers.flatMap((tier, t) => Array.from({ length: VariantsPerTier }, (_, v) => Verdant.Generate({
-        ...presets.grass,
-        seed: 1000 + t * 100 + v * 17,
-        leafSize: BladeLength,
-        leafDensity: tier.density,
-        laminaAspect: tier.aspect,
-        bladeArch: tier.arch,
-        crownRadius: 0.08,
-        inflorescenceType: 'none',
+        ...WithSettings(presets.grass, {
+          seed: 1000 + t * 100 + v * 17,
+          habit: { basalCrownRadiusM: 0.08 },
+          environment: { season01: GameSeason },
+          inflorescence: { layout: 'None' },
+          orders: [{ leaf: { sizeM: BladeLength, leafDensity: tier.density, laminaAspect: tier.aspect, bladeArch: tier.arch } }],
+        }),
         bladeLod: tier.lod,
-      }).then((plant) => Interleave(plant.meshes.leaves)))));
+      }).then((plant) => Interleave(plant.meshes.leaves, plant.season, plant.seasonKeys)))));
       Tiers.forEach((_, t) => {
         this.meshes[t] = tussocks.slice(t * VariantsPerTier, (t + 1) * VariantsPerTier).map((mesh) => this.upload(mesh));
       });
@@ -506,14 +506,16 @@ export default class GrassRenderer {
 }
 
 /** A tussock's mesh from Verdant, interleaved for the GPU: position, normal, colour, wind (sway, flutter, phase), ambient occlusion. */
-function Interleave(mesh: MeshStream): GrassTussock {
+function Interleave(mesh: MeshStream, season: number, seasonKeys: readonly number[]): GrassTussock {
   const vertices = new Float32Array(mesh.vertexCount * FloatsPerVertex);
   for (let i = 0; i < mesh.vertexCount; i++) {
     const o = i * FloatsPerVertex;
     vertices.set(mesh.position.subarray(i * 3, i * 3 + 3), o);
     vertices.set(mesh.normal.subarray(i * 3, i * 3 + 3), o + 3);
+    // Its colour in the season it was grown for (Verdant keys spring, summer and autumn).
     if (mesh.color)
-      vertices.set(mesh.color.subarray(i * 3, i * 3 + 3), o + 6);
+      for (let c = 0; c < 3; c++)
+        vertices[o + 6 + c] = ColourAt(mesh, i, c, season, seasonKeys);
     if (mesh.wind)
       vertices.set(mesh.wind.subarray(i * 3, i * 3 + 3), o + 9);
     vertices[o + 12] = mesh.ao ? mesh.ao[i] : 1;
