@@ -1,57 +1,68 @@
 /**
- * Refreshes src/verdant/VerdantCore.js, this site's copy of Verdant's plant
- * generator, from Verdant's published page (https://helpsl.github.io/Verdant/).
+ * Refreshes src/verdant/, this site's copy of Verdant's plant generator
+ * (https://helpsl.github.io/Verdant/, where its source files are served).
  *
- * Verdant is a single HTML page; its script's sections 1-4 are the
- * generator (PRNG, mesh buffer, light field, defaults and presets, and
- * generatePlant), with no page or DOM dependencies. This takes those
- * sections, applies the small patches below, and exports what the site uses.
+ * Verdant builds plants in a worker, through a typed message API
+ * (api/verdant.d.ts): the page or game sends parameters and gets back a
+ * PlantOutput (typed-array meshes and leaf instance sets). Copied here, in
+ * Verdant's own layout so its files' references to each other still hold:
  *
- *   node scripts/update-verdant.ts              fetch the published page
- *   node scripts/update-verdant.ts page.html    use a saved copy
+ *   src/verdant-core.js     the generator (with the patch below)
+ *   src/verdant-worker.js   the worker answering the API's messages
+ *   src/verdant-core-types.d.ts, api/verdant.d.ts, api/plant-params.d.ts   types
+ *
+ * The site's own worker entry (src/verdant/VerdantWorker.ts) bundles the
+ * first two; VerdantGenerator.ts is the client.
+ *
+ *   node scripts/update-verdant.ts              fetch from the published site
+ *   node scripts/update-verdant.ts DIR          copy from a checkout of Verdant (or a saved copy, same layout)
  */
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
-const PageUrl = 'https://helpsl.github.io/Verdant/';
-const Output = new URL('../src/verdant/VerdantCore.js', import.meta.url);
+const SiteUrl = 'https://helpsl.github.io/Verdant/';
+const Output = new URL('../src/verdant/', import.meta.url);
+const Files = ['src/verdant-core.js', 'src/verdant-worker.js', 'src/verdant-core-types.d.ts', 'api/verdant.d.ts', 'api/plant-params.d.ts'];
 
-const page = process.argv[2] ? await readFile(process.argv[2], 'utf8') : await (await fetch(PageUrl)).text();
-// Line endings vary (Verdant's page uses CRLF); work in LF.
-const lines = page.split(/\r?\n/);
-// A section's title: "// N. ..." just under a "// ====" rule (other comments start "// N. " too).
-const sectionStart = (n: number) => lines.findIndex((line, i) =>
-  line.trim().startsWith(`// ${n}. `) && (lines[i - 1] ?? '').trim().startsWith('// ===='));
-const first = sectionStart(1), afterLast = sectionStart(5);
-if (first < 0 || afterLast < 0)
-  throw new Error("Couldn't find the generator's sections (1-4) in Verdant's page");
-// From the rule above section 1's title to the rule above section 5's.
-let core = lines.slice(first - 1, afterLast - 1).join('\n');
+const source = process.argv[2];
+const read = async (path: string) => source
+  ? readFile(`${source}/${path}`, 'utf8')
+  : (async () => {
+    const response = await fetch(SiteUrl + path);
+    if (!response.ok)
+      throw new Error(`${SiteUrl + path}: ${response.status}`);
+    return response.text();
+  })();
 
-/** Patches: each must apply exactly once, or the page has changed and they need a look. */
-const patches: [string, string, string][] = [
-  [
-    'bladeLod for every blade (Verdant only uses it for leaf templates): cfg.bladeLod picks the level',
-    '      let bladeLod = 0;\n',
-    '      let bladeLod = cfg.bladeLod || 0;   // spider-net: cfg.bladeLod sets every blade\'s level of detail\n',
+/** Patches: each must apply exactly once, or Verdant's code has changed and they need a look. */
+const patches: Record<string, [string, RegExp, string][]> = {
+  'src/verdant-core.js': [
+    [
+      'bladeLod for every blade (Verdant only uses it for leaf templates): params.bladeLod picks the level',
+      /^(\s*)let bladeLod = 0;$/m,
+      '$1let bladeLod = cfg.bladeLod || 0;   // spider-net: cfg.bladeLod sets every blade\'s level of detail',
+    ],
+    [
+      'restore cfg.bladeLod, not 0, after building templates',
+      /^(\s*)bladeLod = 0;(\r?\n\s*ids\.push\(leafSets\.length\);)/m,
+      '$1bladeLod = cfg.bladeLod || 0;$2',
+    ],
   ],
-  [
-    'restore cfg.bladeLod, not 0, after building templates',
-    '          bladeLod = 0;\n          ids.push(leafSets.length);',
-    '          bladeLod = cfg.bladeLod || 0;\n          ids.push(leafSets.length);',
-  ],
-];
-for (const [what, from, to] of patches) {
-  const count = core.split(from).length - 1;
-  if (count !== 1)
-    throw new Error(`Patch "${what}" matched ${count} times; Verdant's code has changed`);
-  core = core.replace(from, to);
+};
+
+const fetched = new Date().toISOString().slice(0, 10);
+for (const path of Files) {
+  let text = (await read(path)).replace(/\r\n/g, '\n');
+  for (const [what, from, to] of patches[path] ?? []) {
+    const count = [...text.matchAll(new RegExp(from.source, from.flags + 'g'))].length;
+    if (count !== 1)
+      throw new Error(`Patch "${what}" matched ${count} times in ${path}; Verdant's code has changed`);
+    text = text.replace(from, to);
+  }
+  const header = `// Verdant's ${path}, copied from ${SiteUrl} by scripts/update-verdant.ts${patches[path] ? ' (with the small patches listed there)' : ''}.\n`
+    + `// Don't edit this file: change Verdant, then rerun the script. Fetched ${fetched}.\n`;
+  const target = new URL(path, Output);
+  await mkdir(dirname(target.pathname), { recursive: true });
+  await writeFile(target, header + text);
+  console.log(`Wrote ${target.pathname}: ${text.split('\n').length} lines`);
 }
-
-const header = `// Verdant's plant generator, copied from ${PageUrl}
-// (its page script's sections 1-4) by scripts/update-verdant.ts, with small
-// patches listed there. Don't edit this file: change Verdant, then rerun the
-// script. Fetched ${new Date().toISOString().slice(0, 10)}.
-// @ts-nocheck
-`;
-await writeFile(Output, `${header}\n${core}\n\nexport { generatePlant, expandLeafInstances, DEFAULTS, PRESETS, MeshBuf };\n`);
-console.log(`Wrote ${Output.pathname}: ${core.split('\n').length} lines`);

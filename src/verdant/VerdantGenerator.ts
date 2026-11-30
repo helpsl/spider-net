@@ -1,0 +1,138 @@
+import type { Described, FromWorker, GenerateOptions, PlantOutput, PlantParams, ToWorker } from "./api/verdant";
+import VerdantWorkerUrl from "./VerdantWorker.ts?worker";
+
+/**
+ * Parameters for a plant: only what differs from Verdant's defaults. Plus
+ * bladeLod, this site's patch to Verdant's core (see scripts/update-verdant.ts):
+ * every blade's level of detail (0 full, 2 about 14 triangles a blade, 3 six).
+ */
+export type GenerateParams = Partial<PlantParams> & { bladeLod?: number };
+
+/**
+ * Builds plants with Verdant's generator, in Verdant's own worker
+ * (VerdantWorker: its messages are api/verdant.d.ts's). One worker for the
+ * whole site, started when first needed and stopped when idle: it builds
+ * one plant at a time and, given several, would drop all but the newest
+ * waiting, so requests are sent one after another, most urgent first
+ * (see Generate's priority). Results come as
+ * Verdant's PlantOutput, typed arrays transferred from the worker.
+ */
+class VerdantGenerator {
+  private worker: Worker | null = null;
+  private nextId = 1;
+  private readonly replies = new Map<number, (message: FromWorker) => void>();
+  /** Requests waiting to be sent, and whether one is with the worker. */
+  private readonly waiting: { priority: number, order: number, send: () => void }[] = [];
+  private sending = false;
+  private order = 0;
+  private described: Promise<Described> | null = null;
+  private idleTimer = 0;
+  private busy = 0;
+
+  /** Verdant's defaults and example presets (fetched from the worker once). */
+  Describe(): Promise<Described> {
+    return this.described ??= this.request<Described>((id) => ({ type: 'describe', id }), (message) =>
+      message.type === 'described' ? message : null);
+  }
+
+  /**
+   * A plant from parameters (filled from Verdant's defaults). Lower
+   * `priority` goes first: cheap plants the player sees first (grass) needn't
+   * wait behind slow ones (trees).
+   */
+  Generate(params: GenerateParams, options: GenerateOptions = { progress: false }, priority = 0): Promise<PlantOutput> {
+    return this.request<PlantOutput>((id) => ({ type: 'generate', id, params: params as Partial<PlantParams>, options }), (message) =>
+      message.type === 'result' ? message.plant : null, priority);
+  }
+
+  private request<T>(make: (id: number) => ToWorker, read: (message: FromWorker) => T | null, priority = -1): Promise<T> {
+    clearTimeout(this.idleTimer);
+    this.busy++;
+    return new Promise<T>((resolve, reject) => {
+      const send = () => {
+        const worker = this.start();
+        const id = this.nextId++;
+        this.replies.set(id, (message) => {
+          if (message.type === 'progress')
+            return;
+          this.replies.delete(id);
+          this.sending = false;
+          this.done();
+          const value = read(message);
+          if (value !== null)
+            resolve(value);
+          else
+            reject(new Error(message.type === 'error' ? `Verdant: ${message.message}` : `Verdant: ${message.type}`));
+          this.sendNext();
+        });
+        worker.postMessage(make(id));
+      };
+      this.waiting.push({ priority, order: this.order++, send });
+      this.sendNext();
+    });
+  }
+
+  /** Sends the most urgent waiting request, if the worker is free. */
+  private sendNext() {
+    if (this.sending || !this.waiting.length)
+      return;
+    this.waiting.sort((a, b) => a.priority - b.priority || a.order - b.order);
+    this.sending = true;
+    this.waiting.shift()!.send();
+  }
+
+  private start() {
+    if (this.worker)
+      return this.worker;
+    const worker = this.worker = new Worker(VerdantWorkerUrl);
+    worker.onmessage = (event: MessageEvent<FromWorker>) => {
+      const message = event.data;
+      if ('id' in message)
+        this.replies.get(message.id)?.(message);
+    };
+    worker.onerror = (event) => {
+      console.warn('Verdant worker:', event.message);
+      // Started afresh for the next request.
+      worker.terminate();
+      if (this.worker === worker)
+        this.worker = null;
+      for (const reply of [...this.replies.values()])
+        reply({ type: 'error', id: 0, message: event.message || 'the worker failed' });
+    };
+    return worker;
+  }
+
+  /** Stops the worker a little after the last request (its memory is the generator's). */
+  private done() {
+    if (--this.busy > 0)
+      return;
+    this.idleTimer = window.setTimeout(() => {
+      if (this.busy === 0) {
+        this.worker?.terminate();
+        this.worker = null;
+      }
+    }, 3000);
+  }
+}
+
+/** The site's one generator. */
+const Verdant = new VerdantGenerator();
+export default Verdant;
+
+/** Every buffer in a plant, for transferring it on (to another worker). */
+export function PlantBuffers(plant: PlantOutput): ArrayBuffer[] {
+  const buffers = new Set<ArrayBuffer>();
+  const add = (mesh: PlantOutput['meshes']['wood'] | null) => {
+    if (!mesh)
+      return;
+    for (const value of Object.values(mesh))
+      if (ArrayBuffer.isView(value))
+        buffers.add(value.buffer as ArrayBuffer);
+  };
+  Object.values(plant.meshes).forEach(add);
+  for (const set of plant.instanceSets) {
+    set.lods.forEach(add);
+    buffers.add(set.instances.buffer as ArrayBuffer);
+  }
+  return [...buffers];
+}

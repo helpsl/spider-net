@@ -9,12 +9,13 @@ import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
 import { SeaLevel, TerrainHeight } from "../TerrainNoise";
 import { LogDepthGLSL } from "../TerrainRenderer";
-import { FloatsPerVertex, type GrassReply, type GrassRequest, type GrassTussock } from "./GrassTypes";
-import GrassWorkerUrl from "./GrassWorker.ts?worker";
+import { FloatsPerVertex, type GrassTussock } from "./GrassTypes";
+import type { MeshStream } from "../../verdant/api/verdant";
+import Verdant from "../../verdant/VerdantGenerator";
 
 /**
  * Grass on the planet's grassy ground: tussocks grown by Verdant's
- * generator (on a worker, see GrassWorker), drawn instanced round the
+ * generator (in its worker: VerdantGenerator), drawn instanced round the
  * player (the ship, or the walker) in three tiers out to 120 m: close,
  * detailed tussocks; then sparser, bigger, simpler ones, twice; then the
  * terrain's own grass (GrassDetailGLSL, matched to the 3D field).
@@ -248,7 +249,8 @@ export default class GrassRenderer {
 
   /** Triangles drawn last frame (for checking the cost). */
   TrianglesDrawn = 0;
-  private worker: Worker | null = null;
+  /** Whether the tussocks have been asked for (from Verdant). */
+  private growing = false;
   /** The meadow further off, as pictures. */
   private readonly cards: GrassCards;
   /** Cards drawn last frame (2 triangles each). */
@@ -268,25 +270,32 @@ export default class GrassRenderer {
 
   /** Starts growing the tussocks on a worker (once), the first time grass could be seen. */
   private startGrowing() {
-    if (this.worker)
+    if (this.growing)
       return;
-    this.worker = new Worker(GrassWorkerUrl);
-    const request: GrassRequest = {
-      variants: Tiers.flatMap((tier, t) => Array.from({ length: VariantsPerTier }, (_, v) => ({
-        seed: 1000 + t * 100 + v * 17, bladeLength: BladeLength, density: tier.density, lod: tier.lod, aspect: tier.aspect, arch: tier.arch,
-      }))),
-    };
-    this.worker.onmessage = (event: MessageEvent<GrassReply>) => {
-      const tussocks = event.data.tussocks;
+    this.growing = true;
+    // Grown by Verdant (in its worker: VerdantGenerator), a meadow grass: a
+    // small crown, no seed heads, blades wider and more upright than its
+    // grass preset's, so tussocks read from the chase camera.
+    void (async () => {
+      const { presets } = await Verdant.Describe();
+      const tussocks = await Promise.all(Tiers.flatMap((tier, t) => Array.from({ length: VariantsPerTier }, (_, v) => Verdant.Generate({
+        ...presets.grass,
+        seed: 1000 + t * 100 + v * 17,
+        leafSize: BladeLength,
+        leafDensity: tier.density,
+        laminaAspect: tier.aspect,
+        bladeArch: tier.arch,
+        crownRadius: 0.08,
+        inflorescenceType: 'none',
+        bladeLod: tier.lod,
+      }).then((plant) => Interleave(plant.meshes.leaves)))));
       Tiers.forEach((_, t) => {
         this.meshes[t] = tussocks.slice(t * VariantsPerTier, (t + 1) * VariantsPerTier).map((mesh) => this.upload(mesh));
       });
-      this.worker?.terminate();
       // The cards' pictures, of clumps of the near tier's tussocks.
       this.cards.Bake(this.meshes[0], BladeLength * 0.8, Tiers[0].scale);
       this.gatheredAt.fill(NaN);
-    };
-    this.worker.postMessage(request);
+    })().catch((e) => console.warn('Grass:', e));
   }
 
   private upload(tussock: GrassTussock) {
@@ -494,4 +503,20 @@ export default class GrassRenderer {
     // Then the cards: behind the near tussocks, so drawn after them.
     this.cards.Draw(viewProjection, eye, chart, around, dayNight, logDepthFar, deltaTime, 0.6);
   }
+}
+
+/** A tussock's mesh from Verdant, interleaved for the GPU: position, normal, colour, wind (sway, flutter, phase), ambient occlusion. */
+function Interleave(mesh: MeshStream): GrassTussock {
+  const vertices = new Float32Array(mesh.vertexCount * FloatsPerVertex);
+  for (let i = 0; i < mesh.vertexCount; i++) {
+    const o = i * FloatsPerVertex;
+    vertices.set(mesh.position.subarray(i * 3, i * 3 + 3), o);
+    vertices.set(mesh.normal.subarray(i * 3, i * 3 + 3), o + 3);
+    if (mesh.color)
+      vertices.set(mesh.color.subarray(i * 3, i * 3 + 3), o + 6);
+    if (mesh.wind)
+      vertices.set(mesh.wind.subarray(i * 3, i * 3 + 3), o + 9);
+    vertices[o + 12] = mesh.ao ? mesh.ao[i] : 1;
+  }
+  return { Vertices: vertices, Indices: Uint16Array.from(mesh.index) };
 }

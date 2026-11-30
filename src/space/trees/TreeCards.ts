@@ -8,6 +8,7 @@ import { FindVisibleSectors, SectorOffsets, Sectors } from "../grass/Sectors";
 import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
 import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
 import TreeWorkerUrl from "./TreeWorker.ts?worker";
+import Verdant, { PlantBuffers } from "../../verdant/VerdantGenerator";
 import { TreeFloatsPerVertex, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies } from "./TreeTypes";
 import { WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
@@ -18,7 +19,8 @@ import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
  * picture of a real Verdant tree, as the grass's far meadow is drawn
  * (GrassCards).
  *
- * - The trees are grown on a worker (TreeWorker), lighter than Verdant's
+ * - The trees are grown by Verdant (in its worker: VerdantGenerator) and
+ *   prepared on ours (TreeWorker), lighter than Verdant's
  *   presets (fewer branch orders and branches, coarse leaves: they're a few
  *   pixels in the pictures), then rendered once into an atlas of views
  *   spread over the hemisphere above it (octahedral impostors: see Frames),
@@ -550,13 +552,18 @@ export default class TreeCards {
   private startGrowing() {
     if (this.worker)
       return;
-    this.worker = new Worker(TreeWorkerUrl);
-    this.worker.onmessage = (event: MessageEvent<TreeReply>) => {
+    const worker = this.worker = new Worker(TreeWorkerUrl);
+    worker.onmessage = (event: MessageEvent<TreeReply>) => {
       this.bake(event.data.trees);
-      this.worker?.terminate();
+      worker.terminate();
     };
-    const request: TreeRequest = { species: Species };
-    this.worker.postMessage(request);
+    // Grown by Verdant (in its worker), then prepared for drawing in ours.
+    void (async () => {
+      const { presets } = await Verdant.Describe();
+      const plants = await Promise.all(Species.map((species) => Verdant.Generate({ ...presets[species.preset], ...species.settings }, undefined, 1)));
+      const request: TreeRequest = { plants, species: Species };
+      worker.postMessage(request, plants.flatMap(PlantBuffers));
+    })().catch((e) => console.warn('Trees:', e));
   }
 
   /**
