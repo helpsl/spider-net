@@ -11,6 +11,8 @@ export interface VerdantMesh {
   wind: number[];
   /** Ambient occlusion, 0..1. */
   ao: number[];
+  /** Branch order per vertex (wood: 0 the trunk, 1 its branches...). */
+  order: number[];
   idx: number[];
   count: number;
 }

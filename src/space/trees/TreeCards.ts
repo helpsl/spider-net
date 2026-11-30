@@ -10,6 +10,8 @@ import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "..
 import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import { TreeFloatsPerVertex, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies } from "./TreeTypes";
 import { WoodsGLSL } from "./Woods";
+import NearTrees from "./NearTrees";
+import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
 
 /**
  * Forests, as cards: each tree a single quad facing the camera, showing a
@@ -45,11 +47,11 @@ import { WoodsGLSL } from "./Woods";
  */
 
 /** The trees grown: two broadleaf, two conifers (columns 0-1 and 2-3 of the atlas; see the vertex shader). */
-const Species: TreeSpecies[] = [
-  { preset: 'oak', settings: { orders: 4, maxBranches: 1500, segsPerM: 2 }, leafScale: 1.7, tint: 1 },
-  { preset: 'birch', settings: { orders: 4, maxBranches: 1500, segsPerM: 2 }, leafScale: 2.2, tint: 0.72 },
-  { preset: 'pine', settings: { orders: 4, needlesPerM: 1200, segsPerM: 2 }, leafScale: 2.4, tint: 1 },
-  { preset: 'spruce', settings: { orders: 3, needlesPerM: 800, segsPerM: 2 }, leafScale: 2.9, tint: 1 },
+export const Species: TreeSpecies[] = [
+  { preset: 'oak', settings: { orders: 4, maxBranches: 1500, segsPerM: 2 }, leafScale: 1.7, tint: 1, trunkOrders: 1 },
+  { preset: 'birch', settings: { orders: 4, maxBranches: 1500, segsPerM: 2 }, leafScale: 2.2, tint: 0.72, trunkOrders: 1 },
+  { preset: 'pine', settings: { orders: 4, needlesPerM: 1200, segsPerM: 2 }, leafScale: 2.4, tint: 1, trunkOrders: 1 },
+  { preset: 'spruce', settings: { orders: 3, needlesPerM: 800, segsPerM: 2 }, leafScale: 2.9, tint: 1, trunkOrders: 0 },
 ];
 /**
  * Each tree's pictures: seen from Azimuths directions round it, at each of
@@ -78,7 +80,7 @@ const TreeFill = 0.85;
 const NormalBackground: [number, number, number] = [0.5, 0.5, 1];
 
 /** Trees stand on a grid this many metres apart (one tree a cell, if the ground suits). */
-const FineSpacing = 9;
+export const FineSpacing = 9;
 /**
  * Beyond Handover metres, one tree in Stride x Stride (the middle one of
  * each block) stands in for the rest: across the HandoverBand before it,
@@ -215,6 +217,7 @@ uniform vec3 u_anchorFromCamera;          // the anchor's surface point, relativ
 uniform vec3 u_chartX;                    // the chart's X axis: trees' headings are from it
 uniform vec3 u_aroundFromCamera;          // the player
 uniform float u_ring;                     // 0 near, 1 far
+uniform float u_near;                     // 1 once the trees close up are drawn in 3D (NearTrees)
 uniform vec2 u_fade;                      // this ring's outer distance and band
 uniform vec3 u_trees[${Species.length}];  // per species: the card's half size, its centre's height, (unused)
 uniform float u_time;
@@ -262,6 +265,9 @@ void main() {
       float leaves = ${(Handover - 8).toFixed(1)} - ${(HandoverBand - 8).toFixed(1)} * order;
       fade = smoothstep(leaves, leaves - 15.0, distance);
     }
+    // Close up, the tree is drawn in 3D instead (NearTrees), once that's
+    // ready: whole, switching at its own distance (NearSwitch).
+    if (u_near > 0.5 && distance < ${NearFadeStart.toFixed(1)} + ${(NearFadeEnd - NearFadeStart).toFixed(1)} * order) { hide(); return; }
   } else {
     if (distance < ${Handover.toFixed(1)}) { hide(); return; }
     size = ${StandIn.toFixed(2)};
@@ -280,12 +286,10 @@ void main() {
   vec3 x = normalize(u_chartX - up * dot(u_chartX, up));
   vec3 right = cross(up, toCamera);
   right = length(right) > 1e-3 ? normalize(right) : x;
-  // Upright, turning only about its trunk, unless seen from well above:
-  // facing the camera fully, a card tilts back as it's looked up at, so
-  // walking up to a tree made it lean away and slide up and down. From
-  // above, it tilts to face the camera (so it isn't seen edge-on).
-  float tilt = smoothstep(0.35, 0.75, dot(toCamera, up));
-  vec3 cardUp = normalize(mix(up, cross(toCamera, right), tilt));
+  // Facing the camera fully. (Close up, where that made a tree lean back
+  // as it was looked up at, trees are drawn in 3D: NearTrees. Kept upright
+  // instead, cards showed vertical streaks through their crowns.)
+  vec3 cardUp = cross(toCamera, right);
   vec3 facing = cross(right, cardUp);
 
   // Which pictures: the direction it's seen from, in the tree's own frame
@@ -365,11 +369,11 @@ void main() {
 
   // The pictures nearest the direction it's seen from (round, and up),
   // crossfaded over a band round each switch: the outline is the union of
-  // the two (each fading in or out over half the band), never their
-  // average, which would leave the tree see-through wherever the outlines
-  // differ; the colour is blended.
+  // the two, each fully covered (averaging them would leave the tree
+  // see-through, and partly covering one shows as dots or stripes); the
+  // colour is blended.
   float a0 = floor(v_azimuth), e0 = floor(v_elevation);
-  float wa = smoothstep(0.3, 0.7, v_azimuth - a0), we = smoothstep(0.3, 0.7, v_elevation - e0);
+  float wa = smoothstep(0.4, 0.6, v_azimuth - a0), we = smoothstep(0.4, 0.6, v_elevation - e0);
   float a1 = mod(a0 + 1.0, ${Azimuths.toFixed(1)}), e1 = min(e0 + 1.0, ${(Elevations - 1).toFixed(1)});
   vec3 colour = vec3(0.0);
   float alpha = 0.0, total = 0.0;
@@ -381,7 +385,9 @@ void main() {
     float cut = clamp((p.a - 0.5) / edge + 0.5, 0.0, 1.0);
     colour += p.rgb * w * cut;
     total += w * cut;
-    alpha = max(alpha, cut * smoothstep(0.0, 0.5, w));
+    // Full coverage from each picture in play, not partial: partial
+    // coverage shows as dots or stripes (most GPUs dither it).
+    alpha = max(alpha, cut);
   }
   alpha *= v_fade;
   // Without multisampling, a fixed dither stands in for coverage.
@@ -430,11 +436,15 @@ export default class TreeCards {
   private time = 0;
   /** Cards drawn last frame (2 triangles each), for checking the cost. */
   CardsDrawn = 0;
+  /** The trees close up, in 3D. */
+  private readonly near: NearTrees;
+  private nearReady = false;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, cardVertexShader, cardFragmentShader);
-    this.uniforms = Object.fromEntries(['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_fade', 'u_trees', 'u_time', 'u_haze',
+    this.near = new NearTrees(gl);
+    this.uniforms = Object.fromEntries(['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_near', 'u_fade', 'u_trees', 'u_time', 'u_haze',
       'u_logDepthFar', 'u_centreFromCamera', 'u_exposure', 'u_atlas', 'u_normals', 'u_atlasSize', 'u_coverage', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
     this.placeProgram = CreateShaderProgram(gl, placeVertexShader, placeFragmentShader,
@@ -596,6 +606,9 @@ export default class TreeCards {
     this.atlasSize = [width, height];
     this.atlas = UploadCardAtlas(gl, pixels[0], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, Background, TreeFill);
     this.normals = UploadCardAtlas(gl, pixels[1], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, NormalBackground, TreeFill);
+    // The same trees, for drawing close up.
+    this.near.Bake(trees);
+    this.nearReady = true;
   }
 
   /**
@@ -694,6 +707,7 @@ export default class TreeCards {
 
     for (const { ring, offsets, placements, cardArray } of this.rings) {
       gl.uniform1f(u.u_ring, ring === Rings[0] ? 0 : 1);
+      gl.uniform1f(u.u_near, this.nearReady ? 1 : 0);
       gl.uniform2f(u.u_fade, ring.outer, ring.outerBand);
       gl.uniform1f(u.u_haze, ring.haze ? 1 : 0);
       gl.bindVertexArray(cardArray);
@@ -723,5 +737,7 @@ export default class TreeCards {
     gl.colorMask(true, true, true, true);
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.enable(gl.CULL_FACE);
+    // The trees close up, in 3D.
+    this.near.Draw(viewProjection, eye, chart, around, dayNight, logDepthFar);
   }
 }

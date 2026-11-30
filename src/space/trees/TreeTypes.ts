@@ -12,20 +12,32 @@ export interface TreeSpecies {
   leafScale: number;
   /** All its colours times this (a pale species can stand out too much from afar). */
   tint: number;
+  /** Branch orders kept as real geometry close up (0 the trunk, 1 its limbs...); the rest goes into the leaf clusters' pictures. */
+  trunkOrders: number;
 }
 
 export interface TreeRequest {
   species: TreeSpecies[];
 }
 
-/** One tree: its whole mesh (wood, leaves, cones...), interleaved (TreeFloatsPerVertex each), its size. */
+/**
+ * One tree: its whole mesh (wood, leaves, cones...), interleaved
+ * (TreeFloatsPerVertex each), its size; and, for drawing it close up
+ * (NearTrees), its triangles sorted into the trunk and limbs (the first
+ * WoodIndexCount indices) and then clusters of leaves and fine twigs.
+ */
 export interface TreeMesh {
   Vertices: Float32Array;
   Indices: Uint32Array;
   /** Height of its top above its base, and how far its widest part spreads from the trunk, metres. */
   Height: number;
   Radius: number;
+  WoodIndexCount: number;
+  /** Per cluster, ClusterFloats: centre (3), radius, outward (x, z: from the trunk), first index, index count. */
+  Clusters: Float32Array;
 }
+
+export const ClusterFloats = 8;
 
 export interface TreeReply {
   trees: TreeMesh[];
@@ -33,3 +45,14 @@ export interface TreeReply {
 
 /** Position 3, colour 3, ambient occlusion 1: all the cards' pictures need (they're lit when drawn). */
 export const TreeFloatsPerVertex = 7;
+
+/**
+ * Within NearFadeEnd metres of the player, trees are drawn in 3D (NearTrees)
+ * instead of as cards (TreeCards). Each tree switches at its own distance
+ * between NearFadeStart and NearFadeEnd (NearSwitch, by its `order`), whole:
+ * a card beyond it, 3D within. Crossfading both (each partly covered) left
+ * every tree in the band half see-through, which the GPU shows as dots or
+ * stripes; the two look alike, so switching outright barely shows.
+ */
+export const NearFadeStart = 32, NearFadeEnd = 40;
+export const NearSwitch = (order: number) => NearFadeStart + (NearFadeEnd - NearFadeStart) * order;
