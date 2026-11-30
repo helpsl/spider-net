@@ -142,6 +142,8 @@ export const FineSpacing = 9;
 const Stride = 3, Handover = 450, HandoverBand = 120;
 /** How much bigger a tree standing in for its neighbours grows. */
 const StandIn = 1.45;
+/** Each tree that leaves (handing over, or at the edge) shrinks away over this many metres. */
+const LeaveBand = 30;
 
 interface Ring {
   /** Grid cells' size, metres: FineSpacing times `stride`. */
@@ -312,6 +314,11 @@ vec3 viewAt(vec2 cell, vec3 p, vec3 c, vec3 x, vec3 up, vec3 z, float half_) {
   return vec3((dot(p, rW) * cd - dot(c, rW) * pd) / half_, (dot(p, uW) * cd - dot(c, uW) * pd) / half_, pd);
 }
 
+// A tree's size as it leaves, gone by distance 'end': shrinking away over the LeaveBand before.
+float leaving(float distance, float end) {
+  return 1.0 - smoothstep(end - ${LeaveBand.toFixed(1)}, end, distance);
+}
+
 void main() {
   if (a_tree.x <= 0.0) { hide(); return; }
   vec3 base = u_anchorFromCamera + a_base;
@@ -330,17 +337,19 @@ void main() {
       if (distance >= ${Handover.toFixed(1)}) { hide(); return; }
       size = 1.0 + ${(StandIn - 1).toFixed(2)} * smoothstep(${(Handover - HandoverBand).toFixed(1)}, ${Handover.toFixed(1)}, distance);
     } else {
-      // Leaving whole, at its own distance: fading by coverage left every
-      // tree in the band partly covered, which GPUs show as grain.
-      if (distance > ${(Handover - 8).toFixed(1)} - ${(HandoverBand - 8).toFixed(1)} * order) { hide(); return; }
+      // Leaving at its own distance, shrinking away over a short way (fading
+      // by coverage left every tree in the band partly covered, which GPUs
+      // show as grain; leaving whole popped).
+      size = leaving(distance, ${(Handover - 8).toFixed(1)} - ${(HandoverBand - 8 - LeaveBand).toFixed(1)} * order);
+      if (size <= 0.0) { hide(); return; }
     }
     // Close up, the tree is drawn in 3D instead (NearTrees), once that's
     // ready: whole, switching at its own distance (NearSwitch).
     if (u_near > 0.5 && distance < ${NearFadeStart.toFixed(1)} + ${(NearFadeEnd - NearFadeStart).toFixed(1)} * order) { hide(); return; }
   } else {
     if (distance < ${Handover.toFixed(1)}) { hide(); return; }
-    size = ${StandIn.toFixed(2)};
-    if (distance > u_fade.x - u_fade.y * order) { hide(); return; }
+    size = ${StandIn.toFixed(2)} * leaving(distance, u_fade.x - (u_fade.y - ${LeaveBand.toFixed(1)}) * order);
+    if (size <= 0.0) { hide(); return; }
   }
   size *= a_tree.x;
   float species = mod(a_tree.y, 4.0);
