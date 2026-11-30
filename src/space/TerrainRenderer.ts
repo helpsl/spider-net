@@ -366,6 +366,8 @@ out vec3 v_normal;
 out vec3 v_up;
 out vec2 v_chart;
 out float v_land;
+out float v_relief;    // metres above (+) or below (-) the land smoothed over ~100 m: ridges and hollows
+out float v_variety;   // broad patches of lusher and drier land, about -0.5..0.5
 // The air between the camera and this point: light it scatters towards the
 // camera, and how much of the point's own light gets through; and the
 // sunlight reaching the point (reddened by the air it came through).
@@ -413,6 +415,10 @@ void main() {
     normal = -normal;
 
   v_land = land;
+  // The land smoothed (far coarser detail), to tell ridges from hollows.
+  vec3 o, u;
+  v_relief = land - landAt(w, max(detail * 8.0, 64.0), o, u);
+  v_variety = fractalNoise(u_anchorBase, u_anchorFraction + offset, 1024.0, 2, 81, detail);
   v_up = up;
   v_normal = water ? up : normal;
   v_chart = w;
@@ -434,6 +440,8 @@ in vec3 v_normal;
 in vec3 v_up;
 in vec2 v_chart;
 in float v_land;
+in float v_relief;
+in float v_variety;
 in vec3 v_inscatter;
 in vec3 v_transmittance;
 in vec3 v_sunLight;
@@ -478,7 +486,7 @@ void main() {
   float soil = u_soilReach.y > 0.0 ? 1.0 - smoothstep(u_soilReach.x, u_soilReach.y, length(v_fromCamera - u_soilCentre)) : 0.0;
   // The woods' shade on the ground under them (where TreeCards puts trees: see WoodsGLSL).
   float canopy = wooded(v_chart) * forestLand(v_land);
-  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, u_waterTime);
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, u_waterTime, v_relief, v_variety);
   // Seen through the air: dimmed, and with the air's own light added.
   outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
@@ -572,13 +580,18 @@ vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient,
 // soil: how much the ground shows soil instead of grass (under the 3D tussocks, near the player).
 // canopy: how wooded it is here (0..1): the forest floor, shaded by the trees.
 // waterTime: seconds, for the waves (see waterSurface).
-vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy, float waterTime) {
+// relief: metres above the land smoothed over ~100 m (ridges +, hollows -);
+// variety: broad patches of drier (+) and lusher (-) land, about -0.5..0.5.
+vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy, float waterTime,
+    float relief, float variety) {
   float slope = 1.0 - dot(n, up);
 
 
   vec3 sand = vec3(0.76, 0.70, 0.50);
-  vec3 meadow = vec3(0.27, 0.45, 0.20);
-  vec3 forest = vec3(0.16, 0.30, 0.14);
+  // Drier on ridges and in some broad patches (yellower), lusher in hollows (deeper green).
+  float dryness = clamp(variety * 1.4 + relief / 50.0, -0.6, 0.8);
+  vec3 meadow = mix(vec3(0.27, 0.45, 0.20), dryness > 0.0 ? vec3(0.42, 0.47, 0.22) : vec3(0.17, 0.38, 0.15), abs(dryness));
+  vec3 forest = vec3(0.16, 0.30, 0.14) * (1.0 - 0.25 * variety);
   vec3 rock = vec3(0.42, 0.38, 0.35);
   vec3 snow = vec3(0.94, 0.95, 0.98);
   // Grass wherever the land is green, as GrassRenderer grows tussocks:
@@ -623,6 +636,8 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   land = mix(land, vec3(0.16, 0.2, 0.1), canopy * 0.45);
   land = mix(land, rock, rocky);
   land = mix(land, snow, snowy);
+  // Hollows get less of the sky (darker), ridges more.
+  land *= 1.0 + clamp(relief / 70.0, -0.3, 0.12);
 
   // Lit by the sun where it's up here (coloured by the air: orange when
   // low); by a faint moon (opposite) where it's night; and by the sky.
@@ -695,7 +710,7 @@ ${ToneMapGLSL}
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0, 0.0, 0.0);
   outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 

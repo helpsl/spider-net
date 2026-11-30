@@ -15,7 +15,9 @@
  * within them come out exact too, on any part of the planet.
  *
  * The landscape: continents and oceans at the planet's scale; broad rolling
- * hills; ridged mountain ranges where the land is high; sea level at 0.
+ * hills; ridged mountain ranges where the land is high, winding (their
+ * lattice bent by coarser noise) and higher in some places than others;
+ * sea level at 0.
  */
 
 /** Height of the sea surface. Terrain below it is drawn as water. */
@@ -28,6 +30,11 @@ const PlanetSeed = 17;
 const RegionScale = 2 ** 11;    // ~2 km: lowlands and highlands
 const HillScale = 2 ** 9;
 const RidgeScale = 2 ** 10;
+/** The mountains' ridges are bent by noise this coarse, up to WarpMetres each way, so they wind instead of lining up with the lattice. */
+const WarpScale = 2 ** 12;
+const WarpMetres = 900;
+/** Ranges rise and fall over this distance: some low and rounded, some high and jagged. */
+const RangeScale = 2 ** 13;
 
 // lowbias32 integer hash by Chris Wellons (public domain).
 function hash32(x: number) {
@@ -98,8 +105,20 @@ export function TerrainHeight(x: number, y: number, z: number): number {
   const hills = fractalNoise(x, y, z, HillScale, 6, 23);
   const land = planet * 2.2 + region * 0.5;
   const mountainMask = Math.min(Math.max((land - 0.05) * 3, 0), 1);
-  const mountains = ridgedNoise(x, y, z, RidgeScale, 6, 41);
-  return land * 120 + hills * 28 + mountainMask * mountainMask * mountains * 340 - 12;
+  const range = mountainRange(fractalNoise(x, y, z, RangeScale, 2, 71));
+  let mountains = 0;
+  if (mountainMask > 0) {
+    const wx = fractalNoise(x, y, z, WarpScale, 2, 61) * WarpMetres;
+    const wy = fractalNoise(x, y, z, WarpScale, 2, 64) * WarpMetres;
+    const wz = fractalNoise(x, y, z, WarpScale, 2, 67) * WarpMetres;
+    mountains = ridgedNoise(x + wx, y + wy, z + wz, RidgeScale, 6, 41);
+  }
+  return land * 120 + hills * 28 * (0.6 + 0.4 * range) + mountainMask * mountainMask * mountains * 340 * range - 12;
+}
+
+/** How high the mountains are here (about 0.35 to 1.8), from a coarse noise value. */
+function mountainRange(n: number) {
+  return Math.min(Math.max(1.05 + n * 1.6, 0.35), 1.8);
 }
 
 /** The same functions in GLSL ES 3.0, for shaders that include this text. */
@@ -200,8 +219,16 @@ float terrainHeight(vec3 base, vec3 offset, float spacing) {
   float hills = fractalNoise(base, offset, ${HillScale.toFixed(1)}, 6, 23, spacing);
   float land = planet * 2.2 + region * 0.5;
   float mountainMask = clamp((land - 0.05) * 3.0, 0.0, 1.0);
-  float mountains = ridgedNoise(base, offset, ${RidgeScale.toFixed(1)}, 6, 41, spacing);
-  return land * 120.0 + hills * 28.0 + mountainMask * mountainMask * mountains * 340.0 - 12.0;
+  float range = clamp(1.05 + fractalNoise(base, offset, ${RangeScale.toFixed(1)}, 2, 71, spacing) * 1.6, 0.35, 1.8);
+  float mountains = 0.0;
+  if (mountainMask > 0.0) {
+    vec3 warp = vec3(
+      fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 2, 61, spacing),
+      fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 2, 64, spacing),
+      fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 2, 67, spacing)) * ${WarpMetres.toFixed(1)};
+    mountains = ridgedNoise(base, offset + warp, ${RidgeScale.toFixed(1)}, 6, 41, spacing);
+  }
+  return land * 120.0 + hills * 28.0 * (0.6 + 0.4 * range) + mountainMask * mountainMask * mountains * 340.0 * range - 12.0;
 }
 `;
 
