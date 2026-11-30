@@ -28,12 +28,19 @@ export function FindVisibleSectors(visible: Uint8Array, viewProjection: Readonly
   const up = UpAt(around);
   const drop = HeightAboveGround(around);
   const ground = [0, 1, 2].map((k) => around[k] - eye[k] - up[k] * drop);
-  const radii = [Math.max(inner, 1), (inner + outer) / 2, outer];
+  // Distances along each wedge, closer together near the player (where a
+  // wedge is widest on screen): sampled only at its ends and middle, a
+  // wedge whose near part was on screen while those three weren't was
+  // dropped, and popped back as the view turned.
+  const radii: number[] = [];
+  for (let r = Math.max(inner, 1); r < outer; r *= 1.6)
+    radii.push(r);
+  radii.push(outer);
   const m = viewProjection;
   for (let sector = 0; sector < Sectors; sector++) {
     let seen = false;
-    for (let a = 0; a <= 2 && !seen; a++) {
-      const angle = ((sector + a / 2) / Sectors - 0.5) * Math.PI * 2;
+    for (let a = 0; a <= 4 && !seen; a++) {
+      const angle = ((sector + a / 4) / Sectors - 0.5) * Math.PI * 2;
       const c = Math.cos(angle), s = Math.sin(angle);
       for (const r of radii) {
         for (const lift of [bottom, (bottom + top) / 2, top]) {

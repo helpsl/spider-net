@@ -365,7 +365,10 @@ void main() {
   // at the level drawn, and should be about a pixel wide on screen, for
   // smooth (antialiased, by coverage) silhouettes against the sky.
   float texels = min(length(dx * u_atlasSize), length(dy * u_atlasSize));
-  float edge = max(min(texels, 1.0) * 0.3, 1e-3);
+  // Sharper still when the picture is small on screen (texels >= 1): there,
+  // a soft edge leaves much of a crown partly covered, which phones show as
+  // grain against the sky.
+  float edge = texels >= 1.0 ? 0.15 : max(texels * 0.3, 1e-3);
 
   // The pictures nearest the direction it's seen from (round, and up),
   // crossfaded over a band round each switch: the outline is the union of

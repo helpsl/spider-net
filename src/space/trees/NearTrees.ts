@@ -134,7 +134,9 @@ void main() {
   float alpha = clamp((picture.a - 0.5) / edge + 0.5, 0.0, 1.0) * v_fade;
   if (!covered(alpha))
     discard;
-  vec3 colour = picture.rgb * light(normalize(v_normal), normalize(v_up), normalize(-v_fromCamera));
+  // A touch darker: measured against the same trees as cards, the clusters
+  // (each lit as facing out from the crown) came out about 4% brighter.
+  vec3 colour = picture.rgb * 0.96 * light(normalize(v_normal), normalize(v_up), normalize(-v_fromCamera));
   outColor = vec4(colour, u_coverage > 0.5 ? alpha : 1.0);
 }`;
 
