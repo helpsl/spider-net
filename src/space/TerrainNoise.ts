@@ -105,12 +105,12 @@ export function TerrainHeight(x: number, y: number, z: number): number {
   const hills = fractalNoise(x, y, z, HillScale, 6, 23);
   const land = planet * 2.2 + region * 0.5;
   const mountainMask = Math.min(Math.max((land - 0.05) * 3, 0), 1);
-  const range = mountainRange(fractalNoise(x, y, z, RangeScale, 2, 71));
+  const range = mountainRange(fractalNoise(x, y, z, RangeScale, 1, 71));
   let mountains = 0;
   if (mountainMask > 0) {
-    const wx = fractalNoise(x, y, z, WarpScale, 2, 61) * WarpMetres;
-    const wy = fractalNoise(x, y, z, WarpScale, 2, 64) * WarpMetres;
-    const wz = fractalNoise(x, y, z, WarpScale, 2, 67) * WarpMetres;
+    const wx = fractalNoise(x, y, z, WarpScale, 1, 61) * WarpMetres;
+    const wy = fractalNoise(x, y, z, WarpScale, 1, 64) * WarpMetres;
+    const wz = fractalNoise(x, y, z, WarpScale, 1, 67) * WarpMetres;
     mountains = ridgedNoise(x + wx, y + wy, z + wz, RidgeScale, 6, 41);
   }
   return land * 120 + hills * 28 * (0.6 + 0.4 * range) + mountainMask * mountainMask * mountains * 340 * range - 12;
@@ -210,25 +210,58 @@ float ridgedNoise(vec3 base, vec3 offset, float scale, int octaves, int seed, fl
   return sum / total;
 }
 
+// The parts of the land's height that change only over kilometres: the
+// continents, how high the mountains are, and how their ridges are bent.
+// A shader working out heights a few metres apart (for a normal) can work
+// these out once and share them (terrainHeightWith).
+struct TerrainBroad {
+  float planet;
+  float range;
+  vec3 warp;
+};
+
+TerrainBroad terrainBroad(vec3 base, vec3 offset, float spacing) {
+  TerrainBroad broad;
+  broad.planet = fractalNoise(base, offset, ${PlanetScale.toFixed(1)}, 6, ${PlanetSeed}, spacing);
+  broad.range = clamp(1.05 + fractalNoise(base, offset, ${RangeScale.toFixed(1)}, 1, 71, spacing) * 1.6, 0.35, 1.8);
+  broad.warp = vec3(0.0);
+  // Only where there can be mountains (whatever the region adds).
+  if (broad.planet * 2.2 + 0.5 > 0.05)
+    broad.warp = vec3(
+      fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 1, 61, spacing),
+      fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 1, 64, spacing),
+      fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 1, 67, spacing)) * ${WarpMetres.toFixed(1)};
+  return broad;
+}
+
+// Land height at the surface point (base + offset), given its broad parts
+// (terrainBroad, at that point or one close by); and, in relief, about how
+// far it stands above (+) or below (-) the land around it, from the hills
+// and ridges alone (for shading ridges and hollows).
+float terrainHeightWith(TerrainBroad broad, vec3 base, vec3 offset, float spacing, out float relief) {
+  float region = fractalNoise(base, offset, ${RegionScale.toFixed(1)}, 3, 11, spacing);
+  float hills = fractalNoise(base, offset, ${HillScale.toFixed(1)}, 6, 23, spacing);
+  float land = broad.planet * 2.2 + region * 0.5;
+  float mountainMask = clamp((land - 0.05) * 3.0, 0.0, 1.0);
+  float mountains = 0.0;
+  if (mountainMask > 0.0)
+    mountains = ridgedNoise(base, offset + broad.warp, ${RidgeScale.toFixed(1)}, 6, 41, spacing);
+  float hillHeight = hills * 28.0 * (0.6 + 0.4 * broad.range);
+  float mountainHeight = mountainMask * mountainMask * mountains * 340.0 * broad.range;
+  relief = hillHeight + (mountainMask > 0.0 ? mountainMask * mountainMask * (mountains - 0.35) * 340.0 * broad.range * 0.4 : 0.0);
+  return land * 120.0 + hillHeight + mountainHeight - 12.0;
+}
+
+float terrainHeightWith(TerrainBroad broad, vec3 base, vec3 offset, float spacing) {
+  float relief;
+  return terrainHeightWith(broad, base, offset, spacing, relief);
+}
+
 // Land height at the surface point (base + offset) metres from the planet's
 // centre, \`base\` whole metres; without detail finer than \`spacing\` metres
 // can show. With spacing 0 this equals TerrainHeight in TypeScript.
 float terrainHeight(vec3 base, vec3 offset, float spacing) {
-  float planet = fractalNoise(base, offset, ${PlanetScale.toFixed(1)}, 6, ${PlanetSeed}, spacing);
-  float region = fractalNoise(base, offset, ${RegionScale.toFixed(1)}, 3, 11, spacing);
-  float hills = fractalNoise(base, offset, ${HillScale.toFixed(1)}, 6, 23, spacing);
-  float land = planet * 2.2 + region * 0.5;
-  float mountainMask = clamp((land - 0.05) * 3.0, 0.0, 1.0);
-  float range = clamp(1.05 + fractalNoise(base, offset, ${RangeScale.toFixed(1)}, 2, 71, spacing) * 1.6, 0.35, 1.8);
-  float mountains = 0.0;
-  if (mountainMask > 0.0) {
-    vec3 warp = vec3(
-      fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 2, 61, spacing),
-      fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 2, 64, spacing),
-      fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 2, 67, spacing)) * ${WarpMetres.toFixed(1)};
-    mountains = ridgedNoise(base, offset + warp, ${RidgeScale.toFixed(1)}, 6, 41, spacing);
-  }
-  return land * 120.0 + hills * 28.0 * (0.6 + 0.4 * range) + mountainMask * mountainMask * mountains * 340.0 * range - 12.0;
+  return terrainHeightWith(terrainBroad(base, offset, spacing), base, offset, spacing);
 }
 `;
 

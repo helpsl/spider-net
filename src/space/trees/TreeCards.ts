@@ -235,11 +235,13 @@ void main() {
   // tree stands on it), coarser still for the slope.
   float detail = clamp(length(w - u_detailCentre) * 0.04, 1.0, 32.0);
   vec3 offset, up, o, u;
-  float land = landAt(w, detail, offset, up);
+  surfaceFromChart(w, offset, up);
+  TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
+  float land = landAtWith(broad, w, detail, offset, up);
   if (cellHash(c, 7) > forestLand(land))
     return;
   float coarse = max(detail, 8.0);
-  float rise = length(vec2(landAt(w + vec2(6.0, 0.0), coarse, o, u) - land, landAt(w + vec2(0.0, 6.0), coarse, o, u) - land)) / 6.0;
+  float rise = length(vec2(landAtWith(broad, w + vec2(6.0, 0.0), coarse, o, u) - land, landAtWith(broad, w + vec2(0.0, 6.0), coarse, o, u) - land)) / 6.0;
   if (rise > 0.6)
     return;
   // Broadleaf lower down, conifers higher up (mixed between).
