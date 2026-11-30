@@ -13,7 +13,16 @@ const Clearance = 3.5;
 const TurnRate = 1.1;       // radians per second at full stick
 const PitchRate = 1.0;
 const MaxBank = 0.75;
-const Acceleration = 70;    // metres per second², with full throttle, near the ground
+/** Thrust at full throttle near the ground, metres per second²; drag balances it at top speed. */
+const Acceleration = 32;
+/** Pulls the nose down and the ship back along a climb, metres per second². */
+const Gravity = 9.8;
+/** Below this speed the wings stop holding the nose up: it sinks, and the ship dives to gather speed. */
+export const StallSpeed = 32;
+/** How fast the nose drops at a full stall, radians per second. */
+const StallPitchRate = 0.9;
+/** Airbrakes fully out multiply drag by this much more. */
+const AirBrakeDrag = 3;
 /** How quickly the ship rolls back upright when the stick is let go, radians per second. */
 const LevelRate = 1.2;
 /** Touching down at or below this speed (m/s) lands; faster is a bounce (or, landing for fuel, a crash). */
@@ -42,7 +51,11 @@ export function TopSpeedAt(height: number) {
 export interface ShipInput {
   /** Stick: X turns (right positive), Y pitches the nose up (up positive); -1..1. */
   Steer: ReadonlyVec2;
-  /** -1 brakes, +1 accelerates. */
+  /**
+   * Engine power, 0 (idle) to 1 (full); below 0, idle with the airbrakes
+   * out (-1 fully). Power is held against drag and gravity, so throttling
+   * back slows the ship down, quicker the faster it's going.
+   */
   Throttle: number;
 }
 
@@ -74,6 +87,8 @@ export default class Ship {
   CanLand = true;
   /** Whether the last Update had to hold the ship up off the ground (it touched down). */
   TouchedGround = false;
+  /** The throttle of the last Update's input. */
+  Throttle = 0;
 
   readonly CameraPosition = Position();
   readonly CameraTarget = Position();
@@ -212,6 +227,7 @@ export default class Ship {
    */
   Update(input: ShipInput, dt: number, followCamera = true) {
     this.TouchedGround = false;
+    this.Throttle = input.Throttle;
     if (this.Landed) {
       // On the ground; open the throttle to lift off, nose up.
       if (input.Throttle > 0.3) {
@@ -239,10 +255,10 @@ export default class Ship {
     quat.normalize(this.Attitude, this.Attitude);
     this.Bank += (-turn * MaxBank - this.Bank) * Math.min(dt * 4, 1);
 
-    const top = TopSpeedAt(HeightAboveSea(this.Position));
-    // Quicker in thin air, but less so than top speed grows: about 20 s to full speed in space.
-    const acceleration = Acceleration * Math.sqrt(top / MaxSpeed);
-    this.Speed = Math.max(MinSpeed, Math.min(top, this.Speed + input.Throttle * acceleration * dt));
+    this.Speed = Math.max(MinSpeed, Ship.SpeedAfter(this.Position, this.Forward, this.Speed, input.Throttle, dt));
+    // Too slow to fly: the nose sinks below the horizon (unless the stick holds it up harder).
+    if (this.Speed < StallSpeed)
+      this.sinkNose((1 - this.Speed / StallSpeed) * StallPitchRate * dt);
 
     // Fly forward; then carry the attitude round by however much "up" has
     // turned on the way, so level flight stays level over the curve.
@@ -265,6 +281,28 @@ export default class Ship {
 
     if (followCamera)
       this.moveChaseCamera(Math.min(dt * 4, 1));
+  }
+
+  /**
+   * The speed along the nose after `dt` seconds: thrust, less drag (which
+   * grows with the square of speed and thins with height, so full throttle
+   * in level flight just reaches TopSpeedAt), less gravity on a climb.
+   */
+  static SpeedAfter(position: ReadonlyVec3, forward: ReadonlyVec3, speed: number, throttle: number, dt: number) {
+    const top = TopSpeedAt(HeightAboveSea(position));
+    // More push in thin air, but less than top speed grows: about 30 s to full speed in space.
+    const thrust = Acceleration * Math.sqrt(top / MaxSpeed);
+    const power = Math.max(0, Math.min(1, throttle));
+    const brakes = Math.max(0, -throttle);
+    const drag = thrust * (1 + brakes * AirBrakeDrag) / (top * top);
+    const push = thrust * power - Gravity * vec3.dot(forward, UpAt(position));
+    // Drag taken implicitly, so it's steady even when it's huge (dropping out of space into thick air).
+    return Math.max(0, (speed + push * dt) / (1 + drag * speed * dt));
+  }
+
+  /** The throttle that holds `speed` in level flight at `position`. */
+  static CruiseThrottle(position: ReadonlyVec3, speed: number) {
+    return Math.min(1, (speed / TopSpeedAt(HeightAboveSea(position))) ** 2);
   }
 
   /** Whether touching down now would be a landing: slow, not diving, on level, dry ground. */
@@ -318,6 +356,23 @@ export default class Ship {
     const step = Math.max(-maxAngle, Math.min(maxAngle, angle));
     // About the world-space nose axis.
     quat.multiply(this.Attitude, quat.setAxisAngle(quat.create(), forward, step), this.Attitude);
+  }
+
+  /** Pitches the nose down towards 30° below the horizon by up to `maxAngle`. */
+  private sinkNose(maxAngle: number) {
+    const forward = this.Forward;
+    const skyUp = UpAt(this.Position);
+    const climb = vec3.dot(forward, skyUp);
+    const target = -0.5;
+    if (climb <= target)
+      return;
+    const axis = vec3.cross(vec3.create(), forward, skyUp);
+    if (vec3.length(axis) < 1e-6)
+      vec3.copy(axis, this.ShipRight);
+    vec3.normalize(axis, axis);
+    const angle = -Math.min(maxAngle, Math.asin(Math.min(1, climb)) - Math.asin(target));
+    quat.multiply(this.Attitude, quat.setAxisAngle(quat.create(), axis, angle), this.Attitude);
+    quat.normalize(this.Attitude, this.Attitude);
   }
 
   /** If the nose is below `minClimb` (sine of the angle above the horizon), turns it up to that, the shortest way. */

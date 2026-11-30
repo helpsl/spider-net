@@ -68,8 +68,8 @@ export default class LandingMode implements GameMode {
       return this.fuel > 0 ? input : { Steer: input.Steer, Throttle: 0 };
     if (this.fuel > 0)
       return input;
-    // Out of fuel: no thrust, and the nose sinks into a glide.
-    return { Steer: [input.Steer[0], Math.min(input.Steer[1], -0.3)], Throttle: -1 };
+    // Out of fuel: no thrust (the airbrakes still work), and the nose sinks into a glide.
+    return { Steer: [input.Steer[0], Math.min(input.Steer[1], -0.3)], Throttle: Math.min(0, input.Throttle) };
   }
 
   Update(ctx: ModeContext, _input: InputState, dt: number) {
@@ -110,8 +110,8 @@ export default class LandingMode implements GameMode {
       return;
     }
 
-    // Fuel burns with the throttle (a speed above cruise counts as open throttle).
-    const throttle = Math.max(0, Math.min(1, (ship.Speed - 60) / 120));
+    // Fuel burns with the throttle.
+    const throttle = Math.max(0, ship.Throttle);
     this.fuel = Math.max(0, this.fuel - (CruiseBurn + (FullBurn - CruiseBurn) * throttle) * dt);
     if (this.fuel === 0 && performance.now() > this.messageUntil)
       this.flash('Out of fuel: glide down and land');
