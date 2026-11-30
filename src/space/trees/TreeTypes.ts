@@ -1,10 +1,11 @@
 /** Messages between the game and TreeWorker. */
-import type { PlantOutput } from "../../verdant/api/verdant";
+import type { ParamsPatch } from "../../verdant/api/verdant";
+import type { Plant } from "../../verdant/VerdantGenerator";
 
 export interface TreeSpecies {
   /** Verdant's preset to start from (its PRESETS), and settings on top (lighter: see TreeCards). */
   preset: string;
-  settings: Record<string, unknown>;
+  settings: ParamsPatch;
   /**
    * Leaves (and needle clusters) scaled up by this about where they're
    * attached, so the crown fills in at picture size: a few pixels a leaf
@@ -19,7 +20,7 @@ export interface TreeSpecies {
 
 /** Trees grown by Verdant (VerdantGenerator), one per species, to prepare for drawing. */
 export interface TreeRequest {
-  plants: PlantOutput[];
+  plants: Plant[];
   species: TreeSpecies[];
 }
 

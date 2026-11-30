@@ -348,6 +348,15 @@ const DEFAULTS = {
   // Per-order structure: perOrder[k] overrides any key for order k and up.
   // null = automatic (the order-dependent rule; see AUTO in generatePlant).
   perOrder: [], maxBranches: 240,
+  // Shared templates: instanced shapes (needle shoots) made from the settings alone, not
+  // the seed, so every seed of a preset uses the same ones (forests; PLAN §5.6)
+  shareTemplates: false,
+  // Twig clusters (PLAN §5.6): subtrees whose axes total at most clusterSizeRatio of the
+  // main axis become instances of a pool of clusterTemplates shapes, baked from a
+  // reference tree at the age rounded to clusterAgeStep. 0 = off.
+  clusterSizeRatio: 0, clusterTemplates: 32, clusterAgeStep: 0.1,
+  // Flowers and fruit as instances with timelines, grown by the viewer (PLAN §5.7)
+  reproInstances: false,
   whorlCount: 4, pairTwist: 90, rankJitter: 0.2 * 180 / Math.PI, azimuthJitter: 0.15 * 180 / Math.PI,
   insertionJitter: 10, lateralLengthMin: 0.75, lateralLengthMax: 1.15, forkLengthMin: 0.58, forkLengthMax: 0.78, forkCount: null, forkContinuesAxis: false,
   segsPerM: null, flexCompliance: null, nutationDegPerM: -1, nodeDeflectionDeg: 0, bendLimit: null, windFlagWeight: null,
@@ -378,539 +387,63 @@ const DEFAULTS = {
   camDist: 10.5, camTargetY: 3.1
 };
 
-const PRESETS = {
-  oak: {
-    disusedPipesPerYear: 0.07,   // a 1.3 m trunk at 100 years under the fuller crown
-    seed: 40921, yearsToMaturity: 100, foliageSeasons: 1, habit: 'sympodial', apical: 0.32, orders: 6, maxBranches: 12000, trunkHeight: 5.2, trunkRadius: 0.40,
-    // Real leaf size (0.11 m) and count (~150k): six orders with internodes shortening
-    // to 2.5 cm on the twigs, and 60% of the buds growing spurs of seven leaves; leaves
-    // clumped on their shoots (clumpingIndex) so inner spurs keep their light. Lobed,
-    // obovate leaves with a blunt tip on a very short petiole.
-    leafSize: 0.11, leafDensity: 1.2, leafCluster: 1, shortShootFraction: 0.6, shortShootLeaves: 7, clumpingIndex: 0.6,
-    marginLobes: 5, marginLobeDepth: 0.55, laminaPeak: 0.62, laminaApexShape: 0.6, laminaAspect: 0.55, petioleRatio: 0.05,
-    // Open-grown habit: heavy limbs spreading wide and crooked, a crown wider than tall
-    insertionAngle: 64, gravTrop: -0.2,
-    // enough bud break to fill the crown between the limbs (it was see-through)
-    perOrder: [null, { budBreakProb: 0.35, lengthRatio: 0.8, nodeDeflectionDeg: 14 },
-      { internodeLength: 0.1, nodeDeflectionDeg: 12, budBreakProb: 0.3 }, { internodeLength: 0.06, lengthRatio: 0.5, budBreakProb: 0.5 },
-      { internodeLength: 0.04, lengthRatio: 0.45 }, { internodeLength: 0.025, lengthRatio: 0.4 }],
-    camDist: 11.5, camTargetY: 3.4
-  },
-  spruce: {
-    seed: 71302, yearsToMaturity: 25, foliageSeasons: 7, habit: 'monopodial', phyllo: 'whorled', apical: 0.92, orders: 5, acrotony: 0,
-    gravTrop: -0.55, sag: 0.45, photo: 0.25, leafDensity: 1.65,
-    abscission: 0.0, season: 0.25, trunkHeight: 7.4, trunkRadius: 0.30, insertionAngle: 78, forkProb: 0.08,
-    // Tiered excurrent conifer: annual whorls of 5 limbs on the leader, lower limbs
-    // longest (conical crown), flat sprays (distichous ranks in the horizontal
-    // plane) of fine shoots (five orders, about 3M needles) bearing real needles
-    // (1.8 cm, ~900/m of shoot).
-    leafSpringColor: '#2f5a3c', leafSummerColor: '#1f4430',   // dark blue-green
-    leafComplexity: 'needle', leafSize: 0.018, laminaAspect: 0.07, needlesPerM: 900, needleAngleDeg: 55,
-    // shaded inner shoots shed (stems shade only by the foliage they carry); needles
-    // packed round their shoots shade at half their area
-    shadeTol: 0.6, clumpingIndex: 0.5, maxBranches: 30000, lateralLengthTaper: 1.0, spawnStart: 0.04,
-    disusedPipesPerYear: 0.18, tipRadiusFraction: 0.0022,   // 1.3 mm end shoots: 20k tips keep a ~22 cm trunk
-    perOrder: [{ internodeLength: 0.4, whorlCount: 5, budBreakProb: 1.0, lengthRatio: 0.42, spaceComp: 0.2 },
-      // limbs leave the trunk sloping down (insertion 100 deg) and turn their tips up
-      // (gravTrop -0.3), as spruce limbs do; no space
-      // competition (the trunk's 0.2 lifted them 1 m, leaving a bare band above the skirt)
-      // limbs bare on their inner third when mature; there the young tree's early
-      // shoots grow and are shed (a dense young cone)
-      { spawnStart: 0.35, phyllo: 'distichous', distichousPlane: 'horizontal', internodeLength: 0.06, budBreakProb: 1.0, spaceComp: 0,
-        insertionAngle: 100, gravTrop: -0.3, sag: 0.4, lengthRatio: 0.4, lateralLengthTaper: 0.8, bearsLeaves: true, foliageStart: 0.3 },
-      { internodeLength: 0.035, budBreakProb: 0.8, lengthRatio: 0.45, bearsLeaves: true, foliageStart: 0 },
-      { internodeLength: 0.02, budBreakProb: 0.6, lengthRatio: 0.6, bearsLeaves: true, foliageStart: 0 },
-      { internodeLength: 0.015, lengthRatio: 0.55, bearsLeaves: true, foliageStart: 0 }],
-    inflorescenceType: 'strobilus', inflHeightBias: 1, inflHeightMin: 0.6, phenology: 0.72, fruitAggregation: 'packed_drupelets',
-    fruitScale: 0.055, fruitElongation: 2.1, fruitTaper: 0.35, fruitBluntness: 0.7, fruitGrav: 0.85,   // blunt cylindrical cones
-    fruitImmatureColor: '#4c6632', fruitMatureColor: '#694022', camDist: 12.2, camTargetY: 3.9
-  },
-  willow: {
-    disusedPipesPerYear: 0.35,   // about a 42 cm trunk at 12 years
-    seed: 19408, yearsToMaturity: 12, foliageSeasons: 1, shortShootFraction: 0.22, habit: 'sympodial', apical: 0.26, orders: 4, acrotony: 0.78, shadeTol: 0.9,
-    gravTrop: -0.35, sag: 0.8, photo: 0.22, auto: 0.14, laminaAspect: 0.16, bladeArch: 0.85,
-    leafDensity: 1.55, trunkHeight: 5.0, trunkRadius: 0.42, insertionAngle: 48, forkProb: 0.48,
-    // Real leaves (11 cm, ~28k) on pendulous whips: the last order turns toward gravity
-    // (gravTrop > 0) with no autotropism, phototropism or space competition to hold it up
-    leafSize: 0.11, leafCluster: 1, maxBranches: 8000,
-    // yellow-green, a veil of fine whips (2 mm) to near the ground, leaves hanging along them
-    leafSpringColor: '#9cbc4a', leafSummerColor: '#7ea23e',
-    perOrder: [null, { internodeLength: 0.12, budBreakProb: 0.4 },
-      { internodeLength: 0.035, budBreakProb: 0.45, spawnStart: 0.05 },
-      { internodeLength: 0.02, gravTrop: 10, gravTropOnset: 0.06, auto: 0, photo: 0, spaceComp: 0,
-        bendLimit: 4, lengthRatio: 1.25, nutationDegPerM: 3, tipRadiusFraction: 0.004, leafDroopDeg: 35, stemChlorophyll: 0.7 }],
-    camDist: 11.8, camTargetY: 3.3
-  },
-  bush: {
-    disusedPipesPerYear: 0.04, tipRadiusFraction: 0.012, woodAreaPerLeafArea: 0.0001,   // canes about 3 cm at the base
-    seed: 51204, yearsToMaturity: 8, foliageSeasons: 1, habit: 'sympodial', apical: 0.16, stemCount: 8, crownRadius: 0.24,
-    basalSpread: 44, acrotony: 0.12, shadeTol: 0.55, gravTrop: -0.15, sag: 0.55, photo: 0.45,
-    petioleRatio: 0.14, leafDensity: 1.55, abscission: 0.2, trunkHeight: 1.65, trunkRadius: 0.06,
-    // Real leaf size (7 cm) and count (~14k): a fourth order, short internodes, spurs
-    leafSize: 0.07, orders: 4, maxBranches: 5000, leafCluster: 1, shortShootFraction: 0.4, shortShootLeaves: 4,
-    perOrder: [null, { internodeLength: 0.06, budBreakProb: 0.3 }, { internodeLength: 0.035 }, { internodeLength: 0.025, lengthRatio: 0.45 }],
-    inflorescenceType: 'solitary', phenology: 0.40, fruitScale: 0.028,
-    camDist: 4.5, camTargetY: 0.95
-  },
-  fern: {
-    seed: 22911, meristemLayout: 'basal_rosette', stemCount: 1, crownRadius: 0.10, gravTrop: -0.1,
-    sag: 0.25, leafComplexity: 'pinnate', leafDensity: 1.25, abscission: 0.0, season: 0.22,
-    bladeVFold: 18, leafSize: 1.2, camDist: 3.6, camTargetY: 0.68,
-    // Fronds: a bare stipe for the lowest quarter, ~26 pairs of narrow lobed pinnae
-    // swept toward the tip, arching outward
-    petioleRatio: 0.26, pinnaePairs: 26, pinnaLengthFrac: 0.17, laminaAspect: 0.085,
-    marginSerration: 0.45, pinnaAngleDeg: 78, pinnaApexSweepDeg: 30, pinnaDroopDeg: 8,
-    bladeArch: 0.55, rachisRadiusFrac: 0.0035,
-    // A crown of mixed ages: croziers in the centre, a few dead fronds outside
-    rosetteYoungFraction: 0.14, circinateCoil: 7, rosetteDeadFraction: 0.1
-  },
-  palm: {
-    seed: 88412, meristemLayout: 'apical_rosette', habit: 'monopodial', apical: 1.0, orders: 1, pipeModel: 'tips',
-    gravTrop: -0.45, sag: 0.32, photo: 0.4, leafComplexity: 'pinnate', laminaAspect: 0.05,
-    pinnaePairs: 46, bladeArch: 1.15, bladeVFold: 28, leafDensity: 2.0, abscission: 0.0,
-    // Fronds: a short petiole, many narrow pinnae drooping from the rachis
-    petioleRatio: 0.16, pinnaLengthFrac: 0.2, pinnaAngleDeg: 72, pinnaApexSweepDeg: 25, pinnaDroopDeg: 62,
-    rachisRadiusFrac: 0.006,
-    // a full crown: the spear leaf upright, old fronds hanging below the horizontal,
-    // the oldest dead; a grey-brown trunk on a swollen bole
-    crownDroopDeg: 108, rosetteDeadFraction: 0.1, barkColor: '#6f6455', flare: 1.7,
-    trunkHeight: 5.8, trunkRadius: 0.24, leafSize: 4.6, camDist: 13.5, camTargetY: 3.8,
-    // Coconuts: clusters in the axils of the crown's leaves, hanging under the crown
-    inflorescenceType: 'panicle', inflPos: 'axillary', maxInflorescences: 4, peduncleLen: 0.25, peduncleGrav: 0.3,
-    whorlTiers: 2, unitsPerTier: 4, fruitScale: 0.11, fruitElongation: 1.15, fruitPeak: 0.5, fruitTaper: 0.05, fruitGrav: 0.6,   // tight bunches
-    fruitImmatureColor: '#6b8a2c', fruitMatureColor: '#8a6a34', phenology: 0.7,
-  },
-  cactus: {
-    seed: 99, habit: 'monopodial', apical: 0.72, orders: 2, acrotony: 0.42, pipeExp: 3.0, pipeModel: 'tips',
-    crossSectionMode: 'ribbed', ribCount: 10, ribDepth: 0.22, stemChlorophyll: 0.92,
-    gravTrop: -0.95, sag: 0.02, photo: 0.12, auto: 0.12, leafComplexity: 'spine_cluster',
-    leafDensity: 1.1, abscission: 0.0, trunkHeight: 3.6, trunkRadius: 0.16, insertionAngle: 88,
-    forkProb: 0.0, leafSize: 0.035, camDist: 7.4, camTargetY: 1.9,
-    // Areoles: felt pad, ~14 radial spines near the surface, 4 longer dark central ones
-    spineCount: 14, spineSpreadDeg: 68, centralSpineCount: 4, centralSpineSpreadDeg: 22,
-    centralSpineLength: 1.7, spineLengthJitter: 0.45, spineWidth: 0.05, areoleSize: 0.16,
-    spineColor: '#8f8778', centralSpineColor: '#4a3c30', areoleColor: '#857d6e',
-    // Areoles: a node every 5 cm, one areole per rib at each (divAngle x leafCluster = 360)
-    phyllo: 'spiral', divAngle: 36, leafCluster: 10, internodeLength: 0.05,
-    budBreakProb: 0.07, spawnStart: 0.3, tipRadiusFraction: 0.9,
-    // Saguaro arms are not jointed: no constriction; the base swells into the trunk
-    jointConstriction: 0, branchCollar: 0.35, junctionBlend: 2,
-    // Arms: out from the trunk, then an elbow up (strong, delayed gravitropism)
-    perOrder: [null, { gravTrop: -3, gravTropOnset: 0.6, bendLimit: 1.6, auto: 0, tipRadiusFraction: 0.62 }],
-    // A ring of sessile flowers round each apex; red fruit later in the season
-    inflorescenceType: 'solitary', inflPos: 'terminal', flowersPerApex: 8, apexFlowerProb: 0.9,
-    maxInflorescences: 64, petalCount: 20, corollaWhorls: 2, corollaFusion: 0.5,
-    petalColor: '#f8f4e6', floralCenterColor: '#f2d64b', fruitScale: 0.05,
-    peduncleLen: 0, peduncleGrav: -0.2, fruitGrav: 0,
-    // Flowers open over weeks, so an apex carries buds, flowers and red fruit at once
-    phenology: 0.5, phenologySpread: 0.26, fruitElongation: 1.5, fruitImmatureColor: '#5f8a3a', fruitMatureColor: '#c2272d'
-  },
-  grass: {
-    // Hundreds of fine blades (1.5 cm wide on 1.25 m)
-    seed: 31044, meristemLayout: 'caespitose_tussock', crownRadius: 0.20, sag: 0.55,
-    leafComplexity: 'simple', laminaAspect: 0.012, bladeArch: 0.78, bladeVFold: 42,
-    leafDensity: 7, abscission: 0.15, season: 0.30, leafSize: 1.25,
-    inflorescenceType: 'panicle', phenology: 0.65, peduncleGrav: -0.2, fruitScale: 0.006, fruitElongation: 2.6, fruitImmatureColor: '#9aa865', fruitMatureColor: '#c9b47a',
-    camDist: 3.2, camTargetY: 0.65
-  },
-  orbital: {
-    disusedPipesPerYear: 0.05,
-    seed: 90909, yearsToMaturity: 3, foliageSeasons: 2, gravity: 0.0, lightAz: 25, lightEl: 50, wind: 0.05,
-    supportMode: 'pillar', climbingMode: 'twining', thigmoWeight: 1.35,
-    habit: 'sympodial', apical: 0.35, orders: 4, acrotony: 0.25, stemChlorophyll: 0.68,
-    gravTrop: -0.25, sag: 0.20, photo: 0.95, auto: 0.26, torsion: 18,
-    petioleRatio: 0.22, leafDensity: 1.15, abscission: 0.0, trunkHeight: 3.8, trunkRadius: 0.065,
-    leafSize: 0.12, maxBranches: 3000, leafCluster: 1, internodeLength: 0.06, perOrder: [null, { budBreakProb: 0.25 }], inflorescenceType: 'capitulum', phenology: 0.35,
-    camDist: 6.2, camTargetY: 2.0
-  },
-  lettuce: {
-    seed: 44128, meristemLayout: 'basal_rosette', crownRadius: 0.03, gravTrop: -0.2, sag: 0.08,
-    leafComplexity: 'simple', laminaAspect: 0.98, laminaPeak: 0.78, petioleRatio: 0.03,
-    bladeArch: 0.35, bladeVFold: 8, laminaCamber: 0.85, marginRuffle: 0.5, marginRuffleCycles: 9, laminaApexShape: 0.7, laminaBaseShape: 0.8, rosetteHeading: 0.90,
-    leafDensity: 1.65, abscission: 0.0, season: 0.18, normalBias: 0.45, leafSize: 0.17,
-    inflorescenceType: 'raceme', phenology: 0.04, camDist: 0.75, camTargetY: 0.1
-  },
-  cabbage: {
-    // A closed head of overlapping leaves inside a ring of broad, waxy, blue-green
-    // wrapper leaves cupped upward (Brassica oleracea var. capitata)
-    seed: 52719, meristemLayout: 'basal_rosette', crownRadius: 0.03, gravTrop: -0.2, sag: 0.05,
-    leafComplexity: 'simple', laminaAspect: 1.0, laminaPeak: 0.6, petioleRatio: 0.04, laminaBaseShape: 0.6,
-    bladeArch: 0.3, bladeVFold: 4, laminaCamber: 0.5, marginRuffle: 0.18, marginRuffleCycles: 7, laminaApexShape: 0.85,
-    leafSpringColor: '#4f8268', leafSummerColor: '#47785f', abaxialColor: '#8fb09c',
-    leafDensity: 1.3, abscission: 0.0, season: 0.3, normalBias: 0.5, leafSize: 0.34,
-    headLeaves: 0.55, headElongation: 0.85, headWrapDeg: 160, headPeel: 0.4, headBlanch: 0.35,
-    rosetteInnerDeg: 55, rosetteOuterDeg: 82,   // wrappers cupped round a round head
-    inflorescenceType: 'none', camDist: 1.1, camTargetY: 0.14
-  },
-  chilli: {
-    disusedPipesPerYear: 0, woodAreaPerLeafArea: 0.0001, tipRadiusFraction: 0.08,   // one season, about a 2 cm stem
-    seed: 77219, habit: 'dichotomous', phyllo: 'distichous', apical: 0.28, orders: 3, nodeDeflectionDeg: 12,
-    acrotony: 0.38, shadeTol: 0.52, stemChlorophyll: 0.78, gravTrop: -0.35, sag: 0.24,
-    photo: 0.48, auto: 0.28, laminaAspect: 0.48, laminaPeak: 0.38, petioleRatio: 0.28,
-    bladeArch: 0.24, leafDensity: 1.25, abscission: 0.1, season: 0.26,
-    trunkHeight: 0.55, trunkRadius: 0.016, insertionAngle: 44, forkProb: 0.78,
-    // Real leaf size (10 cm), ~1.9k leaves: paired leaves on 3 cm internodes, short leafy spurs
-    leafSize: 0.10, maxBranches: 2000, leafCluster: 2, internodeLength: 0.03, perOrder: [null, { budBreakProb: 0.3 }],
-    shortShootFraction: 0.5, shortShootLeaves: 4, shortShootLengthFrac: 0.1,
-    inflorescenceType: 'solitary', inflPos: 'axillary', phenology: 0.78, peduncleLen: 0.055,
-    peduncleGrav: 0.75, fruitScale: 0.009, fruitElongation: 4.2, fruitPeak: 0.28, fruitTaper: 0.85,
-    fruitGrav: 0.85, fruitCurve: 0.38, fruitImmatureColor: '#2f7a24', fruitMatureColor: '#dc1b17',
-    camDist: 1.5, camTargetY: 0.38
-  },
-  banana: {
-    seed: 33814, meristemLayout: 'apical_rosette', habit: 'monopodial', apical: 1.0, orders: 1, pipeModel: 'tips',
-    stemChlorophyll: 0.76, gravTrop: -0.45, sag: 0.14, photo: 0.35, leafComplexity: 'simple',
-    laminaAspect: 0.36, laminaPeak: 0.48, petioleRatio: 0.20, bladeArch: 0.76, bladeVFold: 24,
-    laminaCamber: 0.14, marginRuffle: 0.12, leafDensity: 0.78, abscission: 0.0, season: 0.24,
-    // Blunt oblong blades torn along the veins between the laterals
-    laminaApexShape: 0.85, laminaBaseShape: 0.5, laminaTears: 7, laminaTearDepth: 0.85, laminaTearDroop: 0.35,
-    leafSheathLength: 1.5, sheathColor: '#8a9a52', flare: 1,   // a pseudostem of overlapping leaf sheaths
-    rosetteDeadFraction: 0.2,   // old leaves hang dead against the pseudostem
-    trunkHeight: 3.4, trunkRadius: 0.22, leafSize: 2.25,
-    inflorescenceType: 'tiered_whorl', terminalOrgan: 'bract_bud', phenology: 0.84,
-    // hands: half rings of blunt fingers leaving the stalk angled up and out, curving up
-    peduncleLen: 1.48, peduncleGrav: 0.96, whorlTiers: 7, unitsPerTier: 12, unitArcDeg: 200, unitSplay: 0.75, unitAlong: -0.55,
-    fruitScale: 0.032, fruitElongation: 4.5, fruitTaper: 0.12, fruitRibCount: 5, fruitRibDepth: 0.08,
-    fruitGrav: -0.45, fruitCurve: 0.22, fruitImmatureColor: '#488824', fruitMatureColor: '#f2ce26',
-    camDist: 7.4, camTargetY: 2.35
-  },
-  pumpkin: {
-    seed: 61803, habit: 'sympodial', phyllo: 'distichous', apical: 0.42, orders: 2,
-    stemCount: 3, crownRadius: 0.02, basalSpread: 76, acrotony: 0.18, shadeTol: 0.72,   // vines from one root crown
-    disusedPipesPerYear: 0, woodAreaPerLeafArea: 0.00005,   // herbaceous: no old wood, about 3 cm vines
-    stemChlorophyll: 0.86, gravTrop: 0.15, sag: 0.35, photo: 0.22, prostrate: 0.96,
-    tendrilProb: 0.7, tendrilLength: 0.45, tendrilCoils: 6,   // coiled spring tendrils
-    // Simple leaves with shallow rounded lobes, a heart-shaped base, on long petioles
-    // that hold the blade up facing the sky
-    leafComplexity: 'simple', marginLobes: 2, marginLobeDepth: 0.5, laminaAspect: 1.0, laminaPeak: 0.4, leafCluster: 1,   // alternate
-    laminaBaseShape: 0.8, laminaApexShape: 0.3, petioleRatio: 0.45, normalBias: 0.85,
-    bladeArch: 0.15, leafDensity: 0.90, abscission: 0.1, season: 0.32, leafDroopDeg: 35,   // stalks lean out, blades open over the vines
-    trunkHeight: 2.9, trunkRadius: 0.032, insertionAngle: 52, forkProb: 0.30, leafSize: 0.45,
-    inflorescenceType: 'solitary', inflPos: 'axillary', phenology: 0.88, peduncleLen: 0.16,
-    peduncleGrav: 0.65, fruitScale: 0.19, maxInflorescences: 4, fruitElongation: 1.0, fruitTaper: 0.0,   // a few large fruit
-    fruitPolarIndent: 0.2, fruitRibCount: 12, fruitRibDepth: 0.14, fruitGrav: 0.85,
-    fruitImmatureColor: '#2e6620', fruitMatureColor: '#e86a12', camDist: 5.2, camTargetY: 0.65
-  },
-  grape: {
-    disusedPipesPerYear: 0.1, woodAreaPerLeafArea: 0.00005, tipRadiusFraction: 0.02,   // a liana: little wood per leaf, about a 5 cm trunk
-    seed: 81409, yearsToMaturity: 6, foliageSeasons: 1, shortShootFraction: 0, climbingMode: 'tied', thigmoWeight: 1.35,
-    // trained on a wire trellis: two posts 3 m apart, wires from 0.8 m to 1.9 m
-    supportMode: 'trellis', supportOffset: 0.04, supportSpan: 3.0, supportHeight: 1.9, supportWireStart: 0.8, supportWireSpacing: 0.35, supportRadius: 0.04,
-    habit: 'sympodial', phyllo: 'distichous', apical: 0.38, orders: 4, basalSpread: 14,
-    // a trunk to the wires, arms (cordons) bending onto them and running along to the
-    // posts (bendLimit 2: the default 0.28 is too stiff to turn onto a wire), shoots
-    // rising from the arms through the wires; sympodial shoots zig-zag at each node
-    // the trunk is headed at the cordon wire: its apex forks there into two level arms
-    perOrder: [{ spawnStart: 0.75, gravTrop: -0.5, habit: 'dichotomous', forkProb: 2.7, forkAngle: 88 },
-      { habit: 'monopodial', forkProb: 0.6, forkAngle: null, spawnStart: 0.08,
-        nodeDeflectionDeg: 6, insertionAngle: 85, lengthRatio: 1.1, gravTrop: 0, photo: 0.05, thigmoWeight: 4, bendLimit: 2,
-        budBreakProb: 0.9, internodeLength: 0.1, spaceComp: 0 },
-      // shoots rise from the arms (strongly upright while young) and are tied in to the
-      // wires above as they cross them
-      { nodeDeflectionDeg: 14, lengthRatio: 0.5, insertionAngle: 70, gravTrop: -4, thigmoWeight: 0.3, bendLimit: 3, internodeLength: 0.08, budBreakProb: 0.4 },
-      { insertionAngle: 40, gravTrop: -0.5, bendLimit: 0.6 }],
-    tendrilProb: 0.6, tendrilLength: 0.5, tendrilCoils: 3,   // leaf-opposed tendrils
-    acrotony: 0.28, shadeTol: 0.60, stemChlorophyll: 0.24, gravTrop: -0.22, sag: 0.42,
-    // Simple leaves, palmately lobed with a heart-shaped base and toothed margin
-    photo: 0.45, torsion: 14, leafComplexity: 'simple', marginLobes: 2, marginLobeDepth: 0.45, laminaAspect: 1.0,
-    laminaPeak: 0.45, laminaBaseShape: 0.8, marginTeeth: 14,
-    // one leaf a node (no spur rosettes), 12 cm internodes
-    petioleRatio: 0.3, leafDensity: 1.8, leafCluster: 1, internodeLength: 0.12, abscission: 0.1, season: 0.36,
-    trunkHeight: 2.0, trunkRadius: 0.062, insertionAngle: 50, forkProb: 0.6, leafSize: 0.26, forkLengthMin: 0.62, forkLengthMax: 0.66,
-    // Bunches: a dense cone of berries about 20 cm long
-    inflorescenceType: 'panicle', inflPos: 'axillary', phenology: 0.90, peduncleLen: 0.22,
-    peduncleGrav: 0.95, whorlTiers: 12, unitsPerTier: 8, fruitScale: 0.009, fruitElongation: 1.18,
-    fruitTaper: 0.05, fruitGrav: 0.85, fruitImmatureColor: '#78b836', fruitMatureColor: '#481b68',
-    camDist: 5.0, camTargetY: 1.2
-  },
-  aloe: {
-    seed: 55213, meristemLayout: 'basal_rosette', crownRadius: 0.05, gravTrop: -0.7, sag: 0.08,   // leaves held up
-    leafComplexity: 'simple', laminaAspect: 0.24, laminaPeak: 0.22, petioleRatio: 0.0,
-    laminaThickness: 0.06, laminaCamber: 0.26, marginSerration: 0.1, marginTeeth: 22, bladeArch: 0.12, variegation: 0.25,   // fleshy, pale-flecked
-    bladeVFold: 14, leafDensity: 0.95, abscission: 0.0, season: 0.26, normalBias: 0.35,
-    abaxialColor: '#5f8c63', leafSize: 0.5,
-    inflorescenceType: 'raceme', phenology: 0.35, peduncleLen: 0.42, peduncleGrav: -0.92,
-    corollaFusion: 1, corollaTubeWidth: 0.4, corollaCup: 1.5, petalCount: 6, petalColor: '#f97316',   // narrow tubes, lobes barely open fruitScale: 0.038,
-    whorlTiers: 9, fruitGrav: 0.95,   // a dense raceme of hanging tubular flowers
-    camDist: 1.9, camTargetY: 0.38
-  },
-  pitcher: {
-    seed: 29481, meristemLayout: 'basal_rosette', crownRadius: 0.04, gravTrop: -0.35, sag: 0.12,
-    leafComplexity: 'simple', laminaAspect: 0.56, laminaPeak: 0.72, petioleRatio: 0.12,
-    laminaThickness: 0.008, laminaClosure: 0.98, bladeArch: -0.55, bladeVFold: 0,
-    pitcherHood: 0.9, pitcherWing: 0.8, pitcherLip: 0.12, pitcherMouthSlope: 0.7,   // hood, wing (ala), peristome
-    variegation: 0.42, abaxialColor: '#7a2538', leafDensity: 0.52, abscission: 0.0,
-    season: 0.28, normalBias: 0.22, leafSize: 0.4, camDist: 1.15, camTargetY: 0.24
-  },
-  baobab: {
-    seed: 48201, yearsToMaturity: 60, foliageSeasons: 1, shortShootFraction: 0.2, habit: 'sympodial', apical: 0.18, orders: 5, maxBranches: 6000, acrotony: 0.88, pipeExp: 2.35,
-    caudexSwelling: 1.3, caudexPeak: 0.32, buttressCount: 6, buttressReach: 0.18,   // a barrel, fluted at the foot
-    dieback: 0.16, windFlagging: 0.22, gravTrop: -0.25, sag: 0.18, photo: 0.42,
-    leafComplexity: 'palmate', pinnaePairs: 5, laminaAspect: 0.55,
-    season: 0.44, trunkHeight: 4.6, trunkRadius: 0.68, insertionAngle: 58, forkProb: 0.55,
-    // A massive water-storing trunk (a strong low caudex swelling) under a crown of
-    // thick limbs tapering to fine twigs: the limbs are old wood (60 years of disused
-    // pipes), the twigs young. Limbs branch along their length (spawnStart 0.15, else
-    // they inherit the trunk's 0.72 and branch only at their ends).
-    disusedPipesPerYear: 2, leafDensity: 1.2,   // a light wet-season crown
-    perOrder: [{ spawnStart: 0.72, earlyShootStart: 0.72 }, { spawnStart: 0.15, lengthRatio: 0.95, insertionAngle: 62, budBreakProb: 0.35 },
-      { lengthRatio: 0.5, internodeLength: 0.12, budBreakProb: 0.3 }, { lengthRatio: 0.45, internodeLength: 0.06, budBreakProb: 0.5 },
-      { lengthRatio: 0.4, internodeLength: 0.04 }],
-    leafSize: 0.36, camDist: 13.2, camTargetY: 3.6
-  },
-  banyan: {
-    disusedPipesPerYear: 0.22,
-    seed: 67329, yearsToMaturity: 30, foliageSeasons: 2, habit: 'sympodial', apical: 0.18, orders: 5, acrotony: 0.56, pipeExp: 2.25,
-    buttressCount: 7, buttressReach: 0.65, aerialRootDensity: 0.88, shadeTol: 0.52,
-    gravTrop: -0.16, sag: 0.34, photo: 0.45, leafComplexity: 'simple', laminaAspect: 0.62,
-    leafDensity: 1.15, abscission: 0.0, season: 0.28, trunkHeight: 4.8, trunkRadius: 0.46,
-    insertionAngle: 64, forkProb: 0.52,
-    // Real leaf size (16 cm), ~10k leaves: five orders, short twig internodes, spurs
-    leafSize: 0.16, maxBranches: 6000, leafCluster: 1, shortShootFraction: 0.35, shortShootLeaves: 5,
-    // Near-horizontal limbs spreading far, prop roots dropping from far out along them
-    aerialRootSpread: 1,
-    perOrder: [null, { budBreakProb: 0.3, lengthRatio: 0.95, gravTrop: -0.04, insertionAngle: 78 }, { internodeLength: 0.1 },
-      { internodeLength: 0.06, lengthRatio: 0.5 }, { internodeLength: 0.04, lengthRatio: 0.45 }],
-    camDist: 12.2, camTargetY: 3.1
-  },
-  bamboo: {
-    seed: 11842, habit: 'monopodial', phyllo: 'distichous', apical: 0.94, orders: 3, pipeModel: 'tips',
-    stemCount: 9, crownRadius: 0.6, basalSpread: 14, acrotony: 0.52, pipeExp: 2.15,   // culms lean out from the clump
-    stemChlorophyll: 0.75, stemGreenColor: '#8c9e3a', barkColor: '#b39a52',   // yellow-green culms, golden with age nodalRingBulge: 0.30, internodeConstriction: 0.06,
-    gravTrop: -0.78, sag: 0.30, photo: 0.30, laminaAspect: 0.15, bladeArch: 0.45,
-    leafDensity: 1.20, abscission: 0.0, season: 0.22, trunkHeight: 5.6, trunkRadius: 0.056,
-    insertionAngle: 44, forkProb: 0.05,
-    // Culms stand straight (no space competition) and bare below 25%; each node above
-    // breaks into a fan of five branches (branchComplement), whose fine branchlets carry
-    // pairs of real-size leaves (13 cm, ~6k) toward their tips
-    leafSize: 0.13, maxBranches: 6000,
-    sheathColor: '#c2ad78',   // culm sheaths on the lower nodes
-    perOrder: [{ internodeLength: 0.3, branchComplement: 5, complementSpreadDeg: 80, budBreakProb: 0.95, spawnStart: 0.25, spaceComp: 0,
-      nodeSheathLength: 0.35, nodeSheathExtent: 0.45 },
-      { internodeLength: 0.06, lengthRatio: 0.2, leafCluster: 1, tipRadiusFraction: 0.06, budBreakProb: 0.5, gravTrop: -0.2, spaceComp: 0.75 },
-      // leaves in two ranks along the branchlet, hanging from their stalks (no tufts)
-      { internodeLength: 0.035, lengthRatio: 0.6, foliageStart: 0.3, leafCluster: 1, leafDroopDeg: 55, tipRadiusFraction: 0.03 }],
-    camDist: 9.8, camTargetY: 2.9
-  },
-  lotus: {
-    // Emergent (buoyancy 0): round peltate blades, shallow bowls held above the water
-    seed: 93215, meristemLayout: 'basal_rosette', waterLevel: 1.05, buoyancy: 0.0,
-    fluidCurrent: 0.12, crownRadius: 0.26, leafComplexity: 'simple', petioleInsertion: 0.50,
-    petioleRatio: 0.6, laminaAspect: 1.0, laminaCamber: 0.5, marginRuffle: 0.16, padSinusDeg: 0,   // entire, bowl-shaped pads
-    leafDensity: 0.50, abscission: 0.0, season: 0.24, normalBias: 0.55, leafSize: 1.48,
-    inflorescenceType: 'solitary', phenology: 0.34, peduncleGrav: -0.95,
-    petalCount: 8, corollaWhorls: 3, petalColor: '#f9a8d4', fruitScale: 0.088,
-    corollaCup: 0.8, fruitGrav: -0.6, petalApexShape: 0.6, floatingLeafFraction: 0.3,   // a cupped bloom facing up; some pads float
-    camDist: 3.5, camTargetY: 0.95
-  },
-  orchid: {
-    seed: 70419, meristemLayout: 'basal_rosette', substrateTilt: 42, crownRadius: 0.03,
-    aerialRootDensity: 0.72, gravTrop: -0.35, sag: 0.20, leafComplexity: 'simple',
-    laminaAspect: 0.5, laminaPeak: 0.52, laminaThickness: 0.014, bladeArch: 0.35, divAngle: 180,   // broad leaves in two ranks
-    variegation: 0.26, abaxialColor: '#5d8a5a', leafDensity: 0.34, abscission: 0.0,
-    season: 0.22, leafSize: 0.28, inflorescenceType: 'raceme', phenology: 0.34,
-    peduncleLen: 0.68, peduncleGrav: 0.55, whorlTiers: 3, floralSymmetry: 'zygomorphic', fruitGrav: 0.1,   // an arching spike, flowers facing out
-    petalCount: 5, corollaFusion: 0, petalApexShape: 1, spatheWrap: 0.25, petalColor: '#e879f9',
-    labellumScale: 0.6, labellumColor: '#b0185e',   // a small cupped lip, darker than the petals
-    fruitScale: 0.068, camDist: 1.5, camTargetY: 0.36
-  },
-  // ---- Habits added 2026-11-26: one preset per growth habit not covered above ----
-  monstera: {
-    // Hemiepiphytic climber on a moss pole: one thick stem clinging by aerial roots,
-    // huge heart-shaped leaves on long petioles, split from the margin and holed
-    seed: 31207, yearsToMaturity: 4, foliageSeasons: 3, habit: 'monopodial', apical: 0.95, orders: 1,
-    supportMode: 'stake', supportOffset: 0.06, supportHeight: 1.8, supportRadius: 0.03, supportColor: '#5e5434', climbContactGap: 0.005,   // a moss pole
-    climbingMode: 'adventitious_cling', thigmoWeight: 2.0, gravTrop: -0.6, sag: 0.1, photo: 0.4,
-    trunkHeight: 1.7, trunkRadius: 0.025, stemChlorophyll: 0.9, internodeLength: 0.16, phyllo: 'distichous',
-    aerialRootDensity: 2.5, disusedPipesPerYear: 0, tipRadiusFraction: 0.6,   // a root from most nodes (x 0.28 a node)
-    leafComplexity: 'simple', leafSize: 0.7, laminaAspect: 0.85, laminaPeak: 0.42, laminaBaseShape: 0.9, laminaApexShape: 0.4,
-    petioleRatio: 0.45, laminaTears: 7, laminaTearDepth: 0.6, laminaTearDroop: 0.12, laminaHoles: 5, laminaHoleSize: 0.7, laminaHolePosition: 0.25,
-    laminaTearGap: 0.2, laminaBendDeg: 65, petioleThickness: 0.025, leafAngleJitterDeg: 15, leafSizeApical: 1.6,   // stalks rise, blades hang from them; splits open
-    bladeArch: 0.3, leafDroopDeg: 0, leafDensity: 0.9, leafCluster: 1, abscission: 0.05, season: 0.4,
-    leafSpringColor: '#3f8a3a', leafSummerColor: '#1f5a26', inflorescenceType: 'none',
-    camDist: 3.2, camTargetY: 0.95
-  },
-  birch: {
-    // Silver birch: a slender white trunk, a narrow open crown, fine twigs hanging
-    // from the outer limbs; small toothed triangular leaves
-    disusedPipesPerYear: 0.05, juvenileFoliageFraction: 0.4,
-    seed: 52811, yearsToMaturity: 40, foliageSeasons: 1, habit: 'monopodial', apical: 0.7, orders: 5, maxBranches: 8000,
-    acrotony: 0.5, shadeTol: 0.75, gravTrop: -0.3, sag: 0.4, photo: 0.35, trunkHeight: 9, trunkRadius: 0.2, insertionAngle: 50,
-    barkColor: '#ddd8cf', leafSize: 0.05, laminaAspect: 0.75, laminaPeak: 0.3, laminaApexShape: 0, marginSerration: 0.25, marginTeeth: 16,
-    petioleRatio: 0.25, leafDensity: 1.3, leafCluster: 1, shortShootFraction: 0.4, shortShootLeaves: 2,
-    leafSpringColor: '#7cae3c', leafSummerColor: '#4f8a2e', inflorescenceType: 'none',
-    perOrder: [{ spawnStart: 0.22, budBreakProb: 0.75, internodeLength: 0.3 },
-      { internodeLength: 0.13, budBreakProb: 0.45, lengthRatio: 0.34, insertionAngle: 40, gravTrop: -0.8, sag: 0.25 },   // limbs short and ascending: a narrow crown
-      { internodeLength: 0.07, budBreakProb: 0.35, lengthRatio: 0.75 },
-      { internodeLength: 0.04, budBreakProb: 0.4, gravTrop: 1.5, auto: 0, lengthRatio: 0.9 },   // twigs hang
-      { internodeLength: 0.025, gravTrop: 2, auto: 0, photo: 0 }],
-    camDist: 13, camTargetY: 5
-  },
-  pine: {
-    // Scots pine: an open, irregular, rounded crown high on a long bare trunk (lower
-    // limbs shed in shade); needles in tufts on the last years' shoots, which turn up
-    disusedPipesPerYear: 0.15, tipRadiusFraction: 0.005, juvenileFoliageFraction: 0.4,
-    // (needles from a shoot's base: foliageSeasons already bares the older wood, and a
-    // young pine's short shoots never reached a mature-length foliageStart)
-    seed: 64093, yearsToMaturity: 60, foliageSeasons: 4, habit: 'monopodial', phyllo: 'whorled', apical: 0.6, orders: 4,
-    acrotony: 0.6, shadeTol: 0.35, gravTrop: -0.35, sag: 0.3, photo: 0.5, trunkHeight: 13, trunkRadius: 0.3, insertionAngle: 70,
-    barkColor: '#8a5a3a', leafComplexity: 'needle', leafSize: 0.07, laminaAspect: 0.04, needlesPerM: 3000, needleAngleDeg: 40,
-    leafDensity: 1.6, leafSpringColor: '#4a7a4a', leafSummerColor: '#36603e', clumpingIndex: 0.5, maxBranches: 8000, spawnStart: 0.55,
-    perOrder: [{ internodeLength: 0.8, whorlCount: 4, budBreakProb: 0.8, lengthRatio: 0.45 },
-      // stiff, short shoots: the long thin ones looped round under gravitropism and sag
-      { internodeLength: 0.25, budBreakProb: 0.6, nodeDeflectionDeg: 12, lengthRatio: 0.5, gravTrop: -0.15, bendLimit: 0.18, bearsLeaves: true, foliageStart: 0 },
-      { internodeLength: 0.1, budBreakProb: 0.55, lengthRatio: 0.3, gravTrop: -0.25, sag: 0.05, bendLimit: 0.15, bearsLeaves: true, foliageStart: 0 },
-      { internodeLength: 0.05, lengthRatio: 0.45, gravTrop: -0.3, sag: 0.05, bendLimit: 0.15, bearsLeaves: true, foliageStart: 0 }],
-    inflorescenceType: 'strobilus', maxInflorescences: 200, inflHeightBias: 1, phenology: 0.72, fruitAggregation: 'packed_drupelets',
-    fruitScale: 0.03, fruitElongation: 1.6, fruitTaper: 0.4, fruitGrav: 0.7, fruitImmatureColor: '#5a6a3a', fruitMatureColor: '#7a5a3a',
-    camDist: 20, camTargetY: 8
-  },
-  apple: {
-    // Apple: a short clear trunk under a rounded spreading crown (branching as the oak's,
-    // sagging more), round red pomes at the ends of the outer shoots
-    disusedPipesPerYear: 0.1,
-    seed: 27719, yearsToMaturity: 20, foliageSeasons: 1, habit: 'sympodial', apical: 0.3, orders: 5, maxBranches: 6000,
-    acrotony: 0.35, shadeTol: 0.6, gravTrop: -0.15, sag: 0.6, photo: 0.4, trunkHeight: 2.6, trunkRadius: 0.15, insertionAngle: 60,
-    barkColor: '#6a5848', leafSize: 0.08, laminaAspect: 0.6, laminaPeak: 0.45, marginSerration: 0.12, marginTeeth: 18,
-    petioleRatio: 0.25, leafDensity: 1.3, leafCluster: 1, shortShootFraction: 0.6, shortShootLeaves: 6, clumpingIndex: 0.7,
-    perOrder: [{ spawnStart: 0.3 }, { budBreakProb: 0.4, lengthRatio: 0.85, nodeDeflectionDeg: 14, spawnStart: 0.1 },
-      { internodeLength: 0.08, nodeDeflectionDeg: 12, budBreakProb: 0.35 }, { internodeLength: 0.04, lengthRatio: 0.5, budBreakProb: 0.5 },
-      { internodeLength: 0.025, lengthRatio: 0.45 }],
-    inflorescenceType: 'solitary', inflPos: 'terminal', apexFlowerProb: 0.5, maxInflorescences: 300, phenology: 0.85, peduncleLen: 0.04, peduncleGrav: 0.9,
-    fruitScale: 0.037, fruitElongation: 1.0, fruitPolarIndent: 0.12, fruitGrav: 0.9, fruitImmatureColor: '#8fb33a', fruitMatureColor: '#c8282a',
-    camDist: 8, camTargetY: 2.4
-  },
-  rose: {
-    // Dog rose: many thin canes arching out from the base, pinnate leaves of toothed
-    // leaflets, single pink five-petalled flowers, red hips later
-    disusedPipesPerYear: 0.1, tipRadiusFraction: 0.08,
-    seed: 41532, yearsToMaturity: 5, foliageSeasons: 1, habit: 'sympodial', apical: 0.35, stemCount: 14, crownRadius: 0.2,
-    basalSpread: 30, acrotony: 0.3, shadeTol: 0.6, gravTrop: 0.3, sag: 0.9, photo: 0.3, trunkHeight: 2.0, trunkRadius: 0.012,
-    orders: 3, maxBranches: 3000, insertionAngle: 50, stemChlorophyll: 0.5,
-    leafComplexity: 'pinnate', pinnaePairs: 2, pinnaTerminal: true, pinnaLengthFrac: 0.3, leafSize: 0.12, laminaAspect: 0.6, marginSerration: 0.2, petioleRatio: 0.15,
-    leafDensity: 1.6, leafCluster: 1, shortShootFraction: 0.5, shortShootLeaves: 4,   // old canes leaf from short shoots
-    perOrder: [null, { internodeLength: 0.06, budBreakProb: 0.7, lengthRatio: 0.35, gravTrop: -0.2 }, { internodeLength: 0.04, lengthRatio: 0.5 }],
-    inflorescenceType: 'solitary', inflPos: 'terminal', apexFlowerProb: 0.8, maxInflorescences: 320, phenology: 0.36,
-    petalCount: 5, petalLength: 0.03, corollaWhorls: 1, corollaFusion: 0.05, petalColor: '#f6a8c4', floralCenterColor: '#f2d04b',
-    fruitScale: 0.012, fruitImmatureColor: '#4f8a2e', fruitMatureColor: '#d1301f',
-    camDist: 5, camTargetY: 0.9
-  },
-  tomato: {
-    // Tomato: a sprawling herb tied to a stake, compound leaves, trusses of yellow
-    // flowers and red round fruit
-    disusedPipesPerYear: 0, woodAreaPerLeafArea: 0.0001, tipRadiusFraction: 0.15,
-    seed: 66120, habit: 'sympodial', apical: 0.7, orders: 3, maxBranches: 1500, stemChlorophyll: 0.9,
-    forkCount: 1, forkContinuesAxis: true, forkProb: 2.6, forkAngle: 5,   // one bud carries the stem on past each truss, tied like it
-    supportMode: 'stake', supportOffset: 0.05, supportHeight: 1.9, supportRadius: 0.012, climbingMode: 'tied', thigmoWeight: 1.2, climbContactGap: 0.01,
-    gravTrop: -0.3, sag: 0.5, photo: 0.4, trunkHeight: 1.4, trunkRadius: 0.012, insertionAngle: 55, internodeLength: 0.08,
-    leafComplexity: 'pinnate', pinnaePairs: 3, pinnaTerminal: true, leafSize: 0.28, laminaAspect: 0.5, marginLobes: 2, marginLobeDepth: 0.3,
-    petioleRatio: 0.15, leafDensity: 1.0, leafCluster: 1, leafDroopDeg: 30,
-    perOrder: [null, { budBreakProb: 0.3, lengthRatio: 0.32, thigmoWeight: 0 }],
-    inflorescenceType: 'raceme', inflPos: 'axillary', maxInflorescences: 8, whorlTiers: 3, phenology: 0.8, peduncleLen: 0.08, peduncleGrav: 0.6,
-    petalColor: '#f2d23a', fruitScale: 0.028, fruitElongation: 1.0, fruitPeak: 0.5, fruitTaper: 0, fruitPolarIndent: 0.03, fruitGrav: 0.9,
-    fruitImmatureColor: '#5f9a3a', fruitMatureColor: '#d8261e',
-    camDist: 3, camTargetY: 0.8
-  },
-  bean: {
-    // Runner bean: an annual twining vine winding up a pole, leaves of three broad
-    // leaflets, red flowers on racemes, long green pods
-    disusedPipesPerYear: 0, woodAreaPerLeafArea: 0.00006, tipRadiusFraction: 0.3,
-    seed: 13579, habit: 'monopodial', apical: 0.9, orders: 2, maxBranches: 400, stemChlorophyll: 0.9,
-    supportMode: 'stake', supportOffset: 0.03, supportHeight: 2.2, supportRadius: 0.015, climbingMode: 'twining', thigmoWeight: 4, climbContactGap: 0.001, circumnutationRadius: 0.2, selfSupportLength: 0.4,
-    // fine steps and a helix's curvature: 12 cm steps drew the winding as chords off the pole
-    segsPerM: 80, bendLimit: 12, gravTrop: -0.4, sag: 0.1, photo: 0.2, torsion: 40, trunkHeight: 2.6, trunkRadius: 0.004, internodeLength: 0.12,
-    leafComplexity: 'pinnate', pinnaePairs: 1, pinnaTerminal: true, pinnaLengthFrac: 0.42, leafSize: 0.22, laminaAspect: 0.7, petioleRatio: 0.35,   // trifoliate
-    leafDensity: 1.0, leafCluster: 1, leafDroopDeg: 20,
-    perOrder: [null, { budBreakProb: 0.15, lengthRatio: 0.25 }],
-    inflorescenceType: 'raceme', inflPos: 'axillary', maxInflorescences: 10, whorlTiers: 3, phenology: 0.75, peduncleLen: 0.1, peduncleGrav: 0.6,
-    petalColor: '#d8322a', fruitScale: 0.009, fruitElongation: 14, fruitCurve: 0.2, fruitGrav: 0.95,
-    fruitImmatureColor: '#5a9a32', fruitMatureColor: '#6a9a3a',
-    camDist: 3.6, camTargetY: 1.2
-  },
-  ivy: {
-    // Ivy: stems clinging flat to a wall by adventitious roots, side shoots fanning out
-    // across it, dark glossy evergreen leaves with three to five lobes in two ranks
-    disusedPipesPerYear: 0.1, woodAreaPerLeafArea: 0.00003,
-    seed: 82731, yearsToMaturity: 8, foliageSeasons: 6, habit: 'sympodial', apical: 0.6, orders: 3, maxBranches: 3000,
-    supportMode: 'wall', climbingMode: 'adventitious_cling', thigmoWeight: 3, bendLimit: 1.5, climbContactGap: 0.01,
-    gravTrop: -0.35, sag: 0.1, photo: 0.3, trunkHeight: 2.8, trunkRadius: 0.02, insertionAngle: 60, stemCount: 3, crownRadius: 0.04, supportOffset: 0.05,   // rooted at the wall's foot
-    phyllo: 'distichous', internodeLength: 0.04,
-    leafComplexity: 'simple', leafSize: 0.13, laminaAspect: 0.95, laminaPeak: 0.4, laminaBaseShape: 0.8, marginLobes: 2, marginLobeDepth: 0.5, laminaApexShape: 0.5,
-    petioleRatio: 0.4, leafDensity: 2, leafCluster: 1, leafSpringColor: '#2f6a30', leafSummerColor: '#1c4a22',
-    perOrder: [null, { budBreakProb: 0.4, insertionAngle: 75, lengthRatio: 0.6 }, { budBreakProb: 0.3, insertionAngle: 70, lengthRatio: 0.6 }],
-    inflorescenceType: 'none',
-    camDist: 5, camTargetY: 1.6
-  },
-  sunflower: {
-    // Sunflower: one stout unbranched stem, big rough heart-shaped leaves, one large
-    // head (a capitulum: a dark disc ringed with yellow rays) nodding at the top
-    disusedPipesPerYear: 0, woodAreaPerLeafArea: 0.00012, tipRadiusFraction: 0.5,
-    seed: 90211, habit: 'monopodial', apical: 1.0, orders: 1, stemChlorophyll: 0.9, phyllo: 'spiral',
-    gravTrop: -0.9, sag: 0.05, photo: 0.25, trunkHeight: 2.2, trunkRadius: 0.02, internodeLength: 0.12,
-    leafComplexity: 'simple', leafSize: 0.42, laminaAspect: 0.95, laminaPeak: 0.32, laminaBaseShape: 0.8, marginSerration: 0.12,
-    petioleRatio: 0.3, leafDensity: 1.0, leafCluster: 1, leafDroopDeg: 55, bladeArch: 0.6,   // big leaves hang from their stalks
-    inflorescenceType: 'capitulum', inflPos: 'terminal', apexFlowerProb: 1, apexFlowerTiltDeg: 60, phenology: 0.36, peduncleGrav: 0.5, rayCount: 30,
-    peduncleLen: 0.3,   // a bare neck curving over to the nodding head
-    capitulumRadius: 0.11, rayLengthRatio: 1.0, leafSizeApical: 0.45,
-    discColor: '#4a2e14', rayColor: '#f5c01f',
-    camDist: 3.6, camTargetY: 1.3
-  },
-  tulip: {
-    // Tulip: a few broad grey-green leaves from a bulb at ground level and one cupped
-    // red flower on a bare stalk
-    seed: 15091, meristemLayout: 'basal_rosette', crownRadius: 0.01, gravTrop: -0.8, sag: 0.1,
-    leafComplexity: 'simple', laminaAspect: 0.3, laminaPeak: 0.35, petioleRatio: 0.0, laminaCamber: 0.4, bladeArch: 0.3,
-    leafDensity: 0.25, abscission: 0.0, season: 0.2, leafSize: 0.25, abaxialColor: '#6f9a7a',
-    leafSpringColor: '#6f9a72', leafSummerColor: '#5a8a66',
-    inflorescenceType: 'solitary', phenology: 0.3, peduncleLen: 0.35, peduncleGrav: -0.95,
-    petalCount: 6, corollaWhorls: 1, corollaFusion: 0, corollaCup: 1.5,   // 2 x 3 tepals, drawn as one overlapping whorl
-    petalApexShape: 1, petalCurl: 0.5, petalLength: 0.075, petalColor: '#d8202a', floralCenterColor: '#5a8a46', fruitScale: 0.05,
-    fruitGrav: 0,   // the cup held upright on its stalk
-    camDist: 0.9, camTargetY: 0.2
-  },
-  opuntia: {
-    // Prickly pear: a shrub of flat oval pads (cladodes) jointed end to end, each new
-    // pad from the rim of the last; tufts of spines on the faces, yellow flowers and
-    // red fruit along the top rims
-    // (each axis is one pad: forks at the rim, side pads as long as their parent;
-    // pipeExp 3 and no disused pipes, so lower pads stay close to the upper ones)
-    seed: 37465, habit: 'sympodial', forkProb: 0.85, phyllo: 'distichous', apical: 0.3, orders: 4, maxBranches: 200,
-    crossSectionMode: 'cladode_flat', cladodeWidth: 3.3, cladodeThickness: 0.6, cladodeProfile: 1,
-    pipeModel: 'tips', pipeExp: 3, disusedPipesPerYear: 0, tipRadiusFraction: 1, lateralLengthTaper: 0, acrotony: 0,
-    jointConstriction: 0, branchCollar: 0, junctionBlend: 0,
-    stemChlorophyll: 0.95, stemGreenColor: '#5f8a44', gravTrop: -0.5, sag: 0.02, photo: 0.3, auto: 0.3, torsion: 0,
-    trunkHeight: 0.38, trunkRadius: 0.034, insertionAngle: 35,
-    leafComplexity: 'spine_cluster', leafSize: 0.018, leafDensity: 1, internodeLength: 0.04, leafCluster: 3,
-    spineCount: 3, spineSpreadDeg: 40, centralSpineCount: 1, centralSpineLength: 1.5, areoleSize: 0.2,
-    spineColor: '#e8dfc4', centralSpineColor: '#d8cfa8', areoleColor: '#c9b98a',
-    perOrder: [{ spawnStart: 0.85, budBreakProb: 0.95 }, { lengthRatio: 1.5 }, { lengthRatio: 1 }, { lengthRatio: 0.95 }],   // pads sprout at the narrow top joint
-    inflorescenceType: 'solitary', inflPos: 'terminal', flowersPerApex: 3, apexFlowerProb: 0.6, petalCount: 12,
-    corollaWhorls: 2, corollaFusion: 0.3, petalColor: '#f2cf3a', floralCenterColor: '#c8d24a', fruitScale: 0.03,
-    peduncleLen: 0, fruitGrav: 0, phenology: 0.45, fruitElongation: 1.4, fruitImmatureColor: '#6a9a3a', fruitMatureColor: '#b0203a',
-    camDist: 2.2, camTargetY: 0.5
-  },
-  echeveria: {
-    // Echeveria: a tight ground rosette of thick spoon-shaped blue-grey leaves, the
-    // outer ones spreading flat (shown out of flower)
-    seed: 70771, meristemLayout: 'basal_rosette', crownRadius: 0.02, gravTrop: 0.1, sag: 0.02,
-    rosetteInnerDeg: 30, rosetteOuterDeg: 86,   // a shallow dish: the outer leaves lie on the ground
-    leafComplexity: 'simple', laminaAspect: 0.45, laminaPeak: 0.7, laminaApexShape: 0.85, petioleRatio: 0.0,
-    laminaThickness: 0.01, laminaCamber: 0.3, bladeArch: 0.05, leafDensity: 2, abscission: 0.0, season: 0.3,   // (thickness in m)
-    leafSize: 0.07, rosetteHeading: 0, normalBias: 0.4,
-    leafSpringColor: '#6f9a92', leafSummerColor: '#628c88', abaxialColor: '#7f9494',
-    inflorescenceType: 'raceme', phenology: 0, peduncleLen: 0.2, peduncleGrav: -0.5, petalColor: '#f28a4a', whorlTiers: 4,
-    fruitScale: 0.012,
-    camDist: 0.45, camTargetY: 0.05
-  }
-};
+// The example presets: src/verdant-presets.js (PRESET_PARAMS; PRESETS there is their flat form)
 
 
 // =========================================================================
 // 4. GENERALIZED BOTANICAL GENERATOR (SPECIES-AGNOSTIC REFERENCE CORE)
 // =========================================================================
+// Keys whose flat value is Order 0's while higher orders derive their own from it,
+// unless perOrder sets them.
+const LATERAL = {
+  gravTrop: (c) => (c.gravTrop < -0.5 ? c.gravTrop * 0.95 : c.gravTrop * 0.45),
+};
+// The values order k grows with, before the generator derives the ones left null (its
+// AUTO rules): the flat parameters, perOrder[0..k] on top (each entry holds for its order
+// and the orders above), and for a lateral the LATERAL rules where perOrder doesn't set
+// those keys. (Also what tools/params_roundtrip.js compares.)
+function orderSettings(cfg, k) {
+  const c = { ...cfg }, set = new Set();
+  for (let j = 0; j <= k; j++) {
+    const o = (cfg.perOrder || [])[j];
+    if (o) for (const key of Object.keys(o)) { c[key] = o[key]; set.add(key); }
+  }
+  if (k > 0) for (const key of Object.keys(LATERAL)) if (!set.has(key)) c[key] = LATERAL[key](cfg);
+  // Old key names (rad/m noise amplitude) still load; a negative nutation means auto
+  if (c.noiseAmp != null) c.nutationDegPerM = c.noiseAmp * 180 / Math.PI;
+  if (c.noiseWavelength != null) c.nutationWavelength = c.noiseWavelength;
+  if (c.nutationDegPerM != null && c.nutationDegPerM < 0) c.nutationDegPerM = null;
+  return c;
+}
+
 // hooks (optional): { onPass(name, fraction) }, called as each pass starts (fraction: of
 // the expected work, from a profile of the oak). It can't change the plant.
+// Twig clusters (cfg.clusterSizeRatio > 0; PLAN §5.6): the plant's small subtrees are
+// replaced by instances of templates baked from a reference tree of the same settings
+// (a fixed seed, the age rounded to clusterAgeStep), so every seed shares them. The pool
+// is built here, before the plant, and kept for the next plants of the same settings.
+const CLUSTER_REF_SEED = 0x5EEDC1;
+const clusterPools = new Map();   // settings (JSON) -> pool; the last few
 function generatePlant(cfg, hooks) {
+  if (!(cfg.clusterSizeRatio > 0) || cfg.meristemLayout !== 'branching_axes') return growPlant(cfg, hooks, null);
+  const step = clamp(cfg.clusterAgeStep, 0.02, 1);
+  const ageQ = clamp(Math.round(clamp(cfg.ontogenyAge, 0, 1) / step) * step, step, 1);
+  const refCfg = { ...cfg, seed: CLUSTER_REF_SEED, ontogenyAge: ageQ };
+  const key = JSON.stringify(refCfg);
+  let pool = clusterPools.get(key);
+  if (!pool) {
+    const ref = growPlant(refCfg, null, { record: true });
+    pool = bakeClusterPool(ref, Math.max(1, Math.round(cfg.clusterTemplates)));
+    clusterPools.set(key, pool);
+    while (clusterPools.size > 3) clusterPools.delete(clusterPools.keys().next().value);
+  }
+  // a reference tree too small to cut has no clusters to give: the plant stays whole
+  return growPlant(cfg, hooks, pool.length ? { pool } : null);
+}
+
+// clusterCtx: null (no clusters); { record: true } (the reference tree: each cluster's
+// wood, leaves and leaf instances recorded); { pool } (clusters replaced by the pool's)
+function growPlant(cfg, hooks, clusterCtx) {
   const t0 = performance.now();
   const onPass = hooks && hooks.onPass ? hooks.onPass : null;
   const pass = (name, fraction) => { if (onPass) onPass(name, fraction); };
@@ -920,7 +453,7 @@ function generatePlant(cfg, hooks) {
 
   const wood = new MeshBuf();
   let leaves = new MeshBuf();   // redirected only while leaf templates are built
-  const repro = new MeshBuf();
+  let repro = new MeshBuf();   // redirected only while flower and fruit templates are built
 
   // Environment vectors & normalized gravity scale (cleanly vanishes at 0g)
   const gravDir = [0, -1, 0];
@@ -1079,24 +612,10 @@ function generatePlant(cfg, hooks) {
     bearsLeaves: (c, k) => k >= ((c.acrotony < 0.35 || c.stemChlorophyll > 0.5) ? 0 : Math.max(0, effMaxOrd - 2)),
     foliageStart: (c, k) => (k === 0 && c.crossSectionMode !== 'ribbed' ? 0.25 : 0),
   };
-  // Keys whose flat value is Order 0's while higher orders derive their own from it,
-  // unless perOrder sets them.
-  const LATERAL = {
-    gravTrop: (c) => (c.gravTrop < -0.5 ? c.gravTrop * 0.95 : c.gravTrop * 0.45),
-  };
   const PHYLLO_ALIAS = { alternate: 'distichous', opposite: 'decussate' };
   const orderCfgs = [];
   for (let k = 0; k <= maxOrders + 1; k++) {
-    const c = { ...cfg }, set = new Set();
-    for (let j = 0; j <= k; j++) {
-      const o = (cfg.perOrder || [])[j];
-      if (o) for (const key of Object.keys(o)) { c[key] = o[key]; set.add(key); }
-    }
-    if (k > 0) for (const key of Object.keys(LATERAL)) if (!set.has(key)) c[key] = LATERAL[key](cfg);
-    // Old key names (rad/m noise amplitude) still load; a negative nutation means auto
-    if (c.noiseAmp != null) c.nutationDegPerM = c.noiseAmp * 180 / Math.PI;
-    if (c.noiseWavelength != null) c.nutationWavelength = c.noiseWavelength;
-    if (c.nutationDegPerM != null && c.nutationDegPerM < 0) c.nutationDegPerM = null;
+    const c = orderSettings(cfg, k);
     c.leafyWhenYoung = c.bearsLeaves !== false;
     for (const key of Object.keys(AUTO)) if (c[key] == null) c[key] = AUTO[key](c, k);
     c.phyllo = PHYLLO_ALIAS[c.phyllo] || c.phyllo;
@@ -2195,6 +1714,61 @@ function generatePlant(cfg, hooks) {
     for (const ar of aerialRoots) for (const rn of ar.nodes) if (rn.windSrc) rn.wind[0] = rn.windSrc[0] * rn.windF;
   }
 
+  // ---- TWIG CLUSTERS: THE CUT ----
+  // The plant at its age is cut into clusters: the largest subtrees (an axis of order 1
+  // or more with everything on it) whose axes total at most clusterSizeRatio of the main
+  // axis's length. Each gets a shape description (size, base radius, the tilt of its
+  // mass against gravity, age, light) that a pool template is matched by.
+  const clusterRoots = clusterCtx ? cutClusters() : null;
+  const skipCluster = (br) => !!(clusterCtx && clusterCtx.pool && br.inCluster);
+  function cutClusters() {
+    const live = new Set(branches);
+    const arc = (br) => { let a = 0; for (let i = 1; i < br.nodes.length; i++) a += V3.len(V3.sub(br.nodes[i].pos, br.nodes[i - 1].pos)); return a; };
+    const kids = (br) => br.children.map(ch => ch.branch).filter(b => live.has(b));
+    const size = new Map();
+    const sizeOf = (br) => { let a = size.get(br); if (a !== undefined) return a; a = arc(br); for (const b of kids(br)) a += sizeOf(b); size.set(br, a); return a; };
+    const trunks = branches.filter(b => !b.parentBr);
+    const thr = cfg.clusterSizeRatio * Math.max(1e-6, ...trunks.map(arc));
+    const roots = [];
+    const walk = (br) => {
+      if (br.order >= 1 && br.nodes.length >= 2 && sizeOf(br) <= thr) { roots.push(br); return; }
+      for (const b of kids(br)) walk(b);
+    };
+    for (const t of trunks) walk(t);
+    const side0 = V3.norm(V3.cross(upAxis, [0, 0, 1]));
+    for (const br of roots) {
+      const sub = [];
+      const collect = (b) => { b.inCluster = true; sub.push(b); for (const k of kids(b)) collect(k); };
+      collect(br);
+      const p0 = br.nodes[0].pos;
+      let c = [0, 0, 0], n = 0, light = 0;
+      for (const b of sub) for (const nd of b.nodes) { c = V3.add(c, nd.pos); light += nd.ao; n++; }
+      c = V3.sub(V3.scale(c, 1 / n), p0);
+      const along = V3.dot(c, upAxis), horiz = V3.sub(c, V3.scale(upAxis, along)), hl = V3.len(horiz);
+      const F = hl > 1e-9 ? V3.scale(horiz, 1 / hl) : side0;
+      const R = V3.norm(V3.cross(upAxis, F));
+      br.cluster = {
+        sub, S: sizeOf(br), r0: br.nodes[0].radius, p0, R, U: upAxis, F,
+        tilt: Math.atan2(along, hl) / (Math.PI / 2),
+        age: clamp((A - br.birth) / Math.max(1, Y), 0, 1), light: light / n,
+        dir0: br.nodes[0].dir, wind0: br.nodes[0].wind, order: br.order
+      };
+    }
+    return roots;
+  }
+  // the reference tree: each branch's ranges in the meshes and instance sets, by pass
+  const recOn = !!(clusterCtx && clusterCtx.record);
+  const recorder = (field, mark) => {
+    let cur = null, at = null;
+    return (br) => {
+      if (!recOn) return;
+      const now = mark();
+      if (cur) (cur[field] || (cur[field] = [])).push({ from: at, to: now });
+      cur = br; at = br ? now : null;
+    };
+  };
+  const recWood = recorder('recW', () => ({ v: wood.count, i: wood.idx.length }));
+
   pass('wood mesh', 0.66);
   // ---- PASS 3: STEM TUBE SWEEP WITH FLUTED NORMALS, BUTTRESSES, NODAL RINGS & DOME CAPS ----
   const barkCol = hexRgb(cfg.barkColor);
@@ -2206,6 +1780,8 @@ function generatePlant(cfg, hooks) {
   const allStems = branches.concat(aerialRoots);
 
   for (const br of allStems) {
+    recWood(br);
+    if (skipCluster(br)) continue;
     const hasButtress = !br.isAerial && br.order === 0 && cfg.buttressCount > 0 && cfg.buttressReach > 0.02;
     const baseSides = br.isAerial ? 6 : (isRibbed ? clamp(Math.round(cfg.ribCount) * 4, 16, 48) : (br.order === 0 ? 12 : (br.order === 1 ? 8 : 6)));
     const sides = hasButtress ? Math.max(baseSides, Math.round(cfg.buttressCount) * 6) : baseSides;
@@ -2333,6 +1909,7 @@ function generatePlant(cfg, hooks) {
     }
   }
 
+  recWood(null);
   pass('foliage', 0.77);
   // ---- PASS 4: GENERALIZED FOLIAR ORGANS (SIMPLE, VOLUMETRIC, TUBULAR, PELTATE, BI/PINNATE, PALMATE, SPINES) ----
   let leafCount = 0;
@@ -2848,7 +2425,9 @@ function generatePlant(cfg, hooks) {
           const sn = Math.sin(Math.PI * (0.32 + 0.68 * t)), w = sn > 1e-6 ? hW * Math.pow(sn, 0.6) : 0;
           for (let j = 0; j < hCols; j++) {
             const x = (j / (hCols - 1)) * 2 - 1;
-            const pt = V3.add(V3.addS(base, hd, hL * t), V3.add(V3.scale(hs, x * w), V3.scale(hu, (1 - x * x) * w * 0.35 + t * t * hL * 0.15)));
+            // (hu points into the mouth: the edges curl toward it, so the lid is hollow
+            // on the side over the mouth; its tip leans over the mouth)
+            const pt = V3.add(V3.addS(base, hd, hL * t), V3.add(V3.scale(hs, x * w), V3.scale(hu, x * x * w * 0.35 + t * t * hL * 0.15)));
             leaves.vert(pt, hu, j / (hCols - 1), t, V3.lerp(hoodC, abaxCol, 0.8 * Math.pow(Math.abs(Math.sin(x * 7 + t * 3)), 6)), [windW[0], clamp(windW[1] + 0.5, 0, 1), windW[2]], ord, ao);
           }
         }
@@ -3054,6 +2633,7 @@ function generatePlant(cfg, hooks) {
   // the bias toward world up). expandLeafInstances() bakes them back into a mesh.
   const LEAF_VARIANTS = 4;
   const leafSets = [];
+  const recFoliage = recorder('recF', () => ({ v: leaves.count, i: leaves.idx.length, s: leafSets.map(st => st.inst.length) }));
   const leafTmplOf = new Map();
   const canInstanceLeaf = (c) => c.leafComplexity === 'simple' && c.petioleInsertion <= 0.32
     && (c.laminaClosure || 0) <= 0.12 && !((c.laminaThickness || 0) > 0.002);
@@ -3256,6 +2836,9 @@ function generatePlant(cfg, hooks) {
       const sites = Math.max(1, Math.round(c.needlesPerM * segLen / Math.max(1, Math.round(c.fascicleSize))));
       const fas = Math.max(1, Math.round(c.fascicleSize));
       const ang = deg2rad(c.needleAngleDeg);
+      // shareTemplates: the jitter from the template itself (its radius class), not the
+      // plant's seed, so every seed of these settings makes the same shoots
+      const rng = cfg.shareTemplates ? new PRNG((0x2545F491 ^ Math.imul(rb + 64, 0x9E3779B1)) >>> 0) : needleRNG;
       const col0 = V3.scale(baseLeafCol, 0.78), col1 = V3.scale(baseLeafCol, 1.08);
       const needles = [];
       for (let k = 0; k < sites; k++) {
@@ -3264,9 +2847,9 @@ function generatePlant(cfg, hooks) {
           const a2 = az + (fas > 1 ? (f / fas) * Math.PI * 2 : 0);
           const rad = [Math.cos(a2), Math.sin(a2), 0];
           // fascicle needles splay a little round the fascicle's own axis
-          const tilt = ang + (fas > 1 ? 0.12 * Math.sin(f * 2.1) : 0) + needleRNG.signed() * 0.12;
+          const tilt = ang + (fas > 1 ? 0.12 * Math.sin(f * 2.1) : 0) + rng.signed() * 0.12;
           const d = V3.norm(V3.add(V3.scale([0, 0, 1], Math.cos(tilt)), V3.scale(rad, Math.sin(tilt))));
-          const len = nLen * (1 + needleRNG.signed() * 0.12);
+          const len = nLen * (1 + rng.signed() * 0.12);
           const b = V3.addS([0, 0, z], rad, r0 * 0.9), tip = V3.addS(b, d, len);
           needles.push({ b, tip, e1: V3.norm(V3.cross(d, rad)), e2: V3.norm(V3.cross(d, V3.norm(V3.cross(d, rad)))) });
         }
@@ -3385,6 +2968,8 @@ function generatePlant(cfg, hooks) {
     // axis, up to nodeSheathExtent of its length (culm sheaths of bamboos and grasses)
     const sheathRGB = hexRgb(cfg.sheathColor);
     for (const br of branches) {
+      recFoliage(br);
+      if (skipCluster(br)) continue;
       const c = OC(SO(br));
       if (!(c.nodeSheathLength > 0)) continue;
       const N = br.nodes;
@@ -3548,7 +3133,10 @@ function generatePlant(cfg, hooks) {
         }
       }
     };
+    recFoliage(null);
     for (const br of branches) {
+      recFoliage(br);
+      if (skipCluster(br)) continue;
       const c = OC(SO(br));
       if (!c.leafyWhenYoung) continue;
       useLeafCfg(c);
@@ -3643,9 +3231,81 @@ function generatePlant(cfg, hooks) {
     }
   }
 
+  recFoliage(null);
   pass('flowers and fruit', 0.91);
   // ---- PASS 5: DECOUPLED INFLORESCENCE SCAFFOLD + UNIVERSAL SWEPT PERICARP ----
   const colImm = hexRgb(cfg.fruitImmatureColor), colMat = hexRgb(cfg.fruitMatureColor), bractRgb = hexRgb(cfg.bractColor), petalRgb = hexRgb(cfg.petalColor);
+  // ---- Flowers and fruit as instances (reproInstances; PLAN §5.7) ----
+  // Each flower and fruit is an instance of the plant's one flower or fruit template
+  // (built straight, full size, in its own frame) with a timeline in units of the
+  // plant's phenology, so a viewer grows, ripens and drops them without a rebuild:
+  // a flower opens t0..t1, wilts t2..t3; a fruit sets at t0 and is full size at t1, its
+  // colour ripe at t2, and falls at t3 (FRUIT_NEVER: nothing decides it yet). Stalks stay
+  // mesh. Cones and fruit resting on the ground stay mesh.
+  const reproInst = !!cfg.reproInstances;
+  let siteDelta = 0, siteAnchor = null;   // the site being built: its own stage less the plant's, its sway anchor
+  let flowerSet = null, fruitSet = null, noFruitGrav = false;
+  const unitSock0 = { pos: [0, 0, 0], dir: [0, 0, 1], side: [1, 0, 0], wind: [0, 0, 0], order: 0, ao: 1 };
+  const buildInto = (fn) => { const keep = repro; repro = new MeshBuf(); const tm = repro; fn(); repro = keep; return tm; };
+  const instFrom = (tmpl, extra) => ({ tmpl, inst: [], timeline: [], n: 0, ...extra });
+  // where the fruit's tip ends, from its base, by the sweep's own steps (gravity, its curve)
+  const fruitChord = (d0, n0, grav, rings) => {
+    let d = [...d0], n = [...n0], p = [0, 0, 0];
+    for (let i = 0; i < rings; i++) {
+      const fStep = V3.add(V3.scale(V3.perp(gravDir, d), grav ? s_gSense * cfg.fruitGrav * 2.15 / rings : 0), V3.scale(n, cfg.fruitCurve * 1.15 / rings));
+      const fm = V3.len(fStep);
+      if (fm > 1e-5) {
+        const ang = Math.min(0.45, fm);
+        const nextD = V3.norm(V3.add(V3.scale(d, Math.cos(ang)), V3.scale(V3.scale(fStep, 1 / fm), Math.sin(ang))));
+        n = transport(d, n, nextD); d = nextD;
+      }
+      p = V3.add(p, d);
+    }
+    return V3.norm(p);
+  };
+  function unitInstances(sock, scM) {
+    const pd = V3.norm(sock.dir), a = siteAnchor, dl = siteDelta;
+    // sway as the welded flower's: rising from the site's by its anchor's rate
+    const sw = a ? [Math.min(1, a.w[0] + a.k * V3.len(V3.sub(sock.pos, a.p))), sock.wind[1], a.w[2]] : sock.wind;
+    if (!flowerSet) {
+      flowerSet = instFrom(buildInto(() => emitUnit(unitSock0, 1, 0, 0, 1, true)), { kind: 'flower' });
+      noFruitGrav = true;
+      const tm = buildInto(() => emitUnit(unitSock0, 0, 1, 0, 1, true));
+      const tmRipe = buildInto(() => emitUnit(unitSock0, 0, 1, 1, 1, true));
+      noFruitGrav = false;
+      tm.col2 = tmRipe.col;
+      const maxR = Math.max(0.006, cfg.fruitScale), len = Math.max(0.012, maxR * 2 * cfg.fruitElongation);
+      const ribK = Math.round(cfg.fruitRibCount);
+      const rings = (ribK >= 8 || cfg.fruitPolarIndent > 0.15) ? 10 : (maxR < 0.02 && cfg.fruitElongation < 1.8 ? 6 : 8);
+      fruitSet = instFrom(tm, { kind: 'fruit', len, rings, collider: { type: 'capsule', radius: maxR, height: len } });
+    }
+    // flower: the template's X to the side, Z along the unit
+    if (flowerSet.tmpl.count) {
+      let sr = sock.side || initNormal(pd);
+      sr = V3.norm(V3.sub(sr, V3.scale(pd, V3.dot(sr, pd))));
+      const by = V3.cross(pd, sr);
+      flowerSet.inst.push(...sock.pos, ...V3.scale(sr, scM), ...V3.scale(by, scM), ...V3.scale(pd, scM), 0, 0, 0, 0, 1, sock.order, sock.ao, ...sw);
+      flowerSet.timeline.push(0.08 - dl, 0.34 - dl, 0.34 - dl, 0.60 - dl);
+      flowerSet.n++;
+    }
+    // fruit: the template's frame (initNormal of +Z) to the unit's (initNormal of pd),
+    // and the droop toward gravity as the instance's bend
+    if (fruitSet.tmpl.count) {
+      const d0 = [0, 0, 1], n0 = initNormal(d0), b0 = V3.cross(d0, n0);
+      const nw = initNormal(pd), bw = V3.cross(pd, nw);
+      const ax = (e) => V3.add(V3.scale(nw, V3.dot(e, n0)), V3.add(V3.scale(bw, V3.dot(e, b0)), V3.scale(pd, V3.dot(e, d0))));
+      const X = ax([1, 0, 0]), Y = ax([0, 1, 0]);
+      // an arc whose chord turns as the sweep's does: twice the chord's turn (an arc's
+      // chord is at half its angle)
+      const dFull = fruitChord(pd, nw, true, fruitSet.rings), dOwn = fruitChord(pd, nw, false, fruitSet.rings);
+      const ang = 2 * Math.acos(clamp(V3.dot(dFull, dOwn), -1, 1));
+      const dv = V3.sub(dFull, dOwn), bx = V3.dot(dv, X), byy = V3.dot(dv, Y), bl = Math.hypot(bx, byy);
+      const bend = ang > 1e-5 && bl > 1e-9 ? [bx / bl, byy / bl, ang / fruitSet.len, 0] : [0, 0, 0, 0];
+      fruitSet.inst.push(...sock.pos, ...V3.scale(X, scM), ...V3.scale(Y, scM), ...V3.scale(pd, scM), ...bend, 1, sock.order, sock.ao, ...sw);
+      fruitSet.timeline.push(0.42 - dl, 0.77 - dl, 0.82 - dl, FRUIT_NEVER);
+      fruitSet.n++;
+    }
+  }
 
   // apex (petalApexShape, 0-1): 0 a pointed petal, 1 obovate (widest high up, a
   // rounded tip), drawn in more segments
@@ -3845,7 +3505,12 @@ function generatePlant(cfg, hooks) {
     }
   }
 
-  function emitUnit(sock, bloom, fruit, ripe, scM = 1) {
+  function emitUnit(sock, bloom, fruit, ripe, scM = 1, asTemplate = false) {
+    // as instances (not cones; not fruit resting on the ground, which depends on its size)
+    if (reproInst && !asTemplate && cfg.inflorescenceType !== 'strobilus' && !(cfg.prostrate > 0.35 && cfg.fruitScale * scM > 0.08)) {
+      unitInstances(sock, scM);
+      return;
+    }
     const pd = sock.dir, sr = sock.side || initNormal(pd), fCol = V3.lerp(colImm, colMat, ripe);
     if (bloom > 0.15 && cfg.inflorescenceType !== 'strobilus') {
       // petalLength (m); unset, petals scale with the fruit
@@ -3929,8 +3594,8 @@ function generatePlant(cfg, hooks) {
       const res = emitPericarp(sock.pos, pd, {
         maxR: fR, elong: cfg.fruitElongation, peak: cfg.fruitPeak, taper: cfg.fruitTaper,
         pInd: cfg.fruitPolarIndent, ribK: Math.round(cfg.fruitRibCount), ribD: cfg.fruitRibDepth,
-        flat: cfg.fruitFlatness, lom: cfg.fruitLoment, fGrav: cfg.fruitGrav, fCurve: cfg.fruitCurve,
-        agg: cfg.fruitAggregation, groundRest: cfg.prostrate > 0.35 && fR > 0.08,
+        flat: cfg.fruitFlatness, lom: cfg.fruitLoment, fGrav: noFruitGrav ? 0 : cfg.fruitGrav, fCurve: cfg.fruitCurve,
+        agg: cfg.fruitAggregation, groundRest: !asTemplate && cfg.prostrate > 0.35 && fR > 0.08,
         noCalyx: cfg.inflorescenceType === 'strobilus'   // a cone has no calyx
       }, fCol, sock.wind, sock.order, sock.ao);
       if (cfg.inflorescenceType === 'solitary' && cfg.terminalOrgan === 'vegetative_crown') {
@@ -4096,7 +3761,7 @@ function generatePlant(cfg, hooks) {
   // over the next quarter of the life: each site has its own key and flowers once the
   // plant is old enough for it, so flowers come gradually and stay put.
   const flowerOn = clamp((age - 0.45) / 0.25, 0, 1);
-  if (cfg.inflorescenceType !== 'none' && cfg.phenology > 0.08 && flowerOn > 0) {
+  if (cfg.inflorescenceType !== 'none' && (cfg.phenology > 0.08 || reproInst) && flowerOn > 0) {
     const sites = [];
     if (meristem === 'apical_rosette' && branches.length > 0) {
       const trunk = branches[0], tip = trunk.nodes[trunk.nodes.length - 1];
@@ -4302,14 +3967,19 @@ function generatePlant(cfg, hooks) {
     // buds, open flowers and fruit at once). Its own stream, so 0 changes nothing.
     const phRNG = new PRNG(hash32(cfg.seed, 0x7068656e));
     for (const site of sites) {
-      const ph = cfg.phenologySpread > 0 ? clamp(cfg.phenology + phRNG.signed() * cfg.phenologySpread, 0, 1) : cfg.phenology;
+      // (the site's offset before the clamp: an instance's timeline is the same whatever
+      // stage the plant is built at)
+      const dph = cfg.phenologySpread > 0 ? phRNG.signed() * cfg.phenologySpread : 0;
+      const ph = cfg.phenologySpread > 0 ? clamp(cfg.phenology + dph, 0, 1) : cfg.phenology;
       const bloom = clamp(1 - Math.abs(ph - 0.34) / 0.26, 0, 1);
       const fruit = clamp((ph - 0.42) / 0.35, 0, 1);
       const ripe = clamp((ph - 0.48) / 0.34, 0, 1);
       // an inflorescence sways from where it is borne, more the farther out (0.6 a metre)
       repro.anchor = wood.anchor = { p: site.pos, w: site.wind, k: 0.6 };
+      siteDelta = dph; siteAnchor = repro.anchor;
       buildScaffold(site, bloom, fruit, ripe);
       repro.anchor = wood.anchor = null;
+      siteDelta = 0; siteAnchor = null;
     }
   }
 
@@ -4322,11 +3992,21 @@ function generatePlant(cfg, hooks) {
     }, colMat, [0, 0, 0], 0, 0.75);
   }
 
+  // ---- TWIG CLUSTERS: PLACED ----
+  const placed = clusterCtx && clusterCtx.pool ? placeClusters(clusterRoots, clusterCtx.pool) : null;
+
   // Compute simple trunk/bounding collider proxy
   let maxY = 0.5, maxR = 0.2;
   for (let i = 0; i < wood.pos.length; i += 3) {
     maxY = Math.max(maxY, wood.pos[i + 1]);
     maxR = Math.max(maxR, Math.hypot(wood.pos[i], wood.pos[i + 2]));
+  }
+  if (placed) for (const st of placed.clusterSets) {
+    for (let j = 0; j < st.n; j++) {
+      const o = j * LEAF_INST_STRIDE, I = st.inst, sc = Math.hypot(I[o + 3], I[o + 4], I[o + 5]) * st.tmpl.bound;
+      maxY = Math.max(maxY, I[o + 1] + sc);
+      maxR = Math.max(maxR, Math.hypot(I[o], I[o + 2]) + sc);
+    }
   }
   if (wood.count === 0) {
     for (let i = 0; i < leaves.pos.length; i += 3) {
@@ -4342,8 +4022,15 @@ function generatePlant(cfg, hooks) {
   const sets = leafSets.filter(st => st.n > 0);
   let instTris = 0;
   for (const st of sets) instTris += (st.tmpl.idx.length / 3) * st.n;
+  // each plant gets its own copies of the pool's meshes (the output takes them over)
+  const clusterSets = placed ? placed.clusterSets.map(st => ({ ...st, tmpl: cloneClusterTemplate(st.tmpl) })) : [];
+  for (const st of clusterSets) instTris += ((st.tmpl.wood.idx.length + st.tmpl.levels[0].idx.length) / 3) * st.n;
+  const reproSets = [flowerSet, fruitSet].filter(st => st && st.n > 0 && st.tmpl.count > 0);
+  for (const st of reproSets) instTris += (st.tmpl.idx.length / 3) * st.n;
   return {
-    wood, leaves, repro, collider, lightDir, leafSets: sets,
+    wood, leaves, repro, collider, lightDir, leafSets: sets, clusterSets, reproSets, phenology: cfg.phenology,
+    ...(placed ? { clusterDiag: placed.diag } : {}),
+    ...(recOn ? { rec: { roots: clusterRoots, leafSets, wood, leaves } } : {}),
     support: supportMesh(SUP, cfg),
     stats: {
       tris: (wood.idx.length + leaves.idx.length + repro.idx.length) / 3 + instTris,
@@ -4357,6 +4044,29 @@ function generatePlant(cfg, hooks) {
 // radians over its length, a circular arc: a point at z rotates by th * z about the
 // arc's centre, and so does its normal.
 const LEAF_INST_STRIDE = 22;
+const FRUIT_NEVER = 1e9;   // a timeline's "not yet decided" (fruit that never falls)
+// A flower or fruit instance's size and ripeness at phenology ph (its timeline from o)
+function reproStage(kind, T, o, ph) {
+  const ramp = (a, b) => (b > a ? clamp((ph - a) / (b - a), 0, 1) : (ph >= a ? 1 : 0));
+  if (kind === 'flower') return { size: ph < T[o + 2] ? ramp(T[o], T[o + 1]) : 1 - ramp(T[o + 2], T[o + 3]), ripe: 0 };
+  return { size: ph >= T[o + 3] ? 0 : ramp(T[o], T[o + 1]), ripe: ramp(T[o], T[o + 2]) };
+}
+// Every flower and fruit baked at phenology ph (bakeInstances; the kept-mesh form)
+function expandReproInstances(res, ph) {
+  const out = new MeshBuf();
+  for (const st of res.reproSets || []) {
+    const t = st.tmpl;
+    for (let j = 0; j < st.n; j++) {
+      const o = j * LEAF_INST_STRIDE, { size, ripe } = reproStage(st.kind, st.timeline, j * 4, ph);
+      if (!(size > 0)) continue;
+      const I = st.inst.slice(o, o + LEAF_INST_STRIDE);
+      for (let k = 3; k < 12; k++) I[k] *= size;   // (the bend is in the template's units, before the size)
+      const tc = st.kind === 'fruit' && t.col2 ? { ...t, col: t.col.map((c, i) => mix(c, t.col2[i], ripe)) } : t;
+      expandLeafInstance(out, tc, I, 0, null, null);
+    }
+  }
+  return out;
+}
 const NEEDLE_LOD_STEPS = [1, 2, 4, 8];   // needles kept: every 1st, 2nd, 4th, 8th
 // Leaf template levels: rows kept along the blade (0: all); a leaf is drawn at the
 // coarsest level whose rows are no more than BLADE_LOD_PX pixels apart
@@ -4385,24 +4095,175 @@ function expandLeafInstances(res) {
   for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao', 'idx']) out[k] = src[k].slice();
   out.count = src.count;
   for (const st of res.leafSets || []) {
-    const t = st.tmpl, I = st.inst;
-    for (let j = 0; j < st.n; j++) {
-      const o = j * LEAF_INST_STRIDE, base = out.count;
-      const [bx, by, th, nb] = [I[o + 12], I[o + 13], I[o + 14], I[o + 15]];
-      for (let v = 0; v < t.count; v++) {
-        const q = bendLeafVertex(t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2], t.norm[v * 3], t.norm[v * 3 + 1], t.norm[v * 3 + 2], bx, by, th);
-        const wp = [0, 1, 2].map(a => I[o + a] + I[o + 3 + a] * q[0] + I[o + 6 + a] * q[1] + I[o + 9 + a] * q[2]);
-        let wn = V3.norm([0, 1, 2].map(a => I[o + 3 + a] * q[3] + I[o + 6 + a] * q[4] + I[o + 9 + a] * q[5]));
-        wn = V3.norm(V3.lerp(wn, [0, 1, 0], nb));
-        out.vert(wp, wn, t.uv[v * 2], t.uv[v * 2 + 1], V3.scale([t.col[v * 3], t.col[v * 3 + 1], t.col[v * 3 + 2]], I[o + 16]),
-          [I[o + 19], clamp(I[o + 20] + t.wind[v * 3 + 1], 0, 1), I[o + 21]], I[o + 17], I[o + 18] * t.ao[v]);
-      }
-      for (const i of t.idx) out.idx.push(base + i);
-    }
+    for (let j = 0; j < st.n; j++) expandLeafInstance(out, st.tmpl, st.inst, j * LEAF_INST_STRIDE, null, null);
   }
   return out;
+}
+// One leaf instance (I from o) of template t into out; xp/xn (optional) map the placed
+// positions and normals on (a cluster's frame)
+function expandLeafInstance(out, t, I, o, xp, xn) {
+  const base = out.count;
+  const [bx, by, th, nb] = [I[o + 12], I[o + 13], I[o + 14], I[o + 15]];
+  for (let v = 0; v < t.count; v++) {
+    const q = bendLeafVertex(t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2], t.norm[v * 3], t.norm[v * 3 + 1], t.norm[v * 3 + 2], bx, by, th);
+    const wp = [0, 1, 2].map(a => I[o + a] + I[o + 3 + a] * q[0] + I[o + 6 + a] * q[1] + I[o + 9 + a] * q[2]);
+    let wn = V3.norm([0, 1, 2].map(a => I[o + 3 + a] * q[3] + I[o + 6 + a] * q[4] + I[o + 9 + a] * q[5]));
+    wn = V3.norm(V3.lerp(wn, [0, 1, 0], nb));
+    out.vert(xp ? xp(wp) : wp, xn ? xn(wn) : wn, t.uv[v * 2], t.uv[v * 2 + 1], V3.scale([t.col[v * 3], t.col[v * 3 + 1], t.col[v * 3 + 2]], I[o + 16]),
+      [I[o + 19], clamp(I[o + 20] + t.wind[v * 3 + 1], 0, 1), I[o + 21]], I[o + 17], I[o + 18] * t.ao[v]);
+  }
+  for (const i of t.idx) out.idx.push(base + i);
+}
+
+// ---- Twig clusters (see generatePlant) ----
+// A cluster's description, scaled so the size dominates the match: log size (x3; a
+// factor of 1.25 is 0.67), base radius against size (x20), the tilt of its mass (-1 down
+// .. 1 up), age (of the plant's years), light (0..1), and the direction its base leaves
+// the parent in its own frame (x2: the junction shows it).
+function clusterDesc(c) {
+  const d = [V3.dot(c.dir0, c.R), V3.dot(c.dir0, c.U), V3.dot(c.dir0, c.F)];
+  return [Math.log(Math.max(1e-6, c.S)) * 3, (c.r0 / Math.max(1e-6, c.S)) * 20, c.tilt, c.age, c.light, d[0] * 2, d[1] * 2, d[2] * 2];
+}
+function descDist(a, b) { let d = 0; for (let i = 0; i < a.length; i++) d += (a[i] - b[i]) * (a[i] - b[i]); return d; }
+const CLUSTER_LEVELS = 4;   // foliage levels: BLADE_LOD_ROWS / NEEDLE_LOD_STEPS
+const CLUSTER_SCALE_MIN = 0.8, CLUSTER_SCALE_MAX = 1.25;
+const sl3 = (a, v) => [a[v * 3], a[v * 3 + 1], a[v * 3 + 2]];
+
+// The pool: `count` of the reference tree's clusters, spread over their descriptions
+// (farthest-point sampling from the one nearest the mean), each baked into its own
+// frame at unit size
+function bakeClusterPool(ref, count) {
+  const R = ref.rec, roots = R.roots || [];
+  if (!roots.length) return [];
+  const D = roots.map(r => clusterDesc(r.cluster));
+  const mean = D[0].map((_, i) => D.reduce((a, d) => a + d[i], 0) / D.length);
+  let first = 0;
+  for (let i = 1; i < D.length; i++) if (descDist(D[i], mean) < descDist(D[first], mean)) first = i;
+  const picked = [first], minD = D.map(d => descDist(d, D[first]));
+  while (picked.length < Math.min(count, D.length)) {
+    let best = 0;
+    for (let i = 1; i < D.length; i++) if (minD[i] > minD[best]) best = i;
+    if (!(minD[best] > 0)) break;
+    picked.push(best);
+    for (let i = 0; i < D.length; i++) minD[i] = Math.min(minD[i], descDist(D[i], D[best]));
+  }
+  return picked.map(i => bakeCluster(R, roots[i]));
+}
+
+// One cluster in its frame: origin at its base, X right, Y up (the plant's up: a cluster
+// is only ever turned about the vertical), Z its heading; 1 = its size (axis lengths).
+function bakeCluster(R, root) {
+  const c = root.cluster, inv = 1 / c.S;
+  const local = (p) => { const d = V3.sub(p, c.p0); return [V3.dot(d, c.R) * inv, V3.dot(d, c.U) * inv, V3.dot(d, c.F) * inv]; };
+  const localN = (n) => [V3.dot(n, c.R), V3.dot(n, c.U), V3.dot(n, c.F)];
+  const copyRanges = (out, src, ranges) => {
+    for (const { from, to } of ranges || []) {
+      const base = out.count;
+      for (let v = from.v; v < to.v; v++) {
+        out.vert(local(sl3(src.pos, v)), localN(sl3(src.norm, v)), src.uv[v * 2], src.uv[v * 2 + 1], sl3(src.col, v), sl3(src.wind, v), src.order[v], src.ao[v]);
+      }
+      for (let i = from.i; i < to.i; i++) {
+        const k = src.idx[i];
+        if (k < from.v || k >= to.v) throw new Error('twig cluster: a triangle reaches outside its branch');
+        out.idx.push(base + k - from.v);
+      }
+    }
+  };
+  const wood = new MeshBuf();
+  for (const b of c.sub) copyRanges(wood, R.wood, b.recW);
+  // the cluster's leaf instances: [set, first, end) per branch and pass
+  const runs = [];
+  for (const b of c.sub) for (const { from, to } of b.recF || []) {
+    for (let k = 0; k < to.s.length; k++) {
+      const a = (from.s[k] || 0) / LEAF_INST_STRIDE, z = to.s[k] / LEAF_INST_STRIDE;
+      if (z > a) runs.push([R.leafSets[k], a, z]);
+    }
+  }
+  let nBlade = 0, nNeedle = 0, sizeSum = 0;
+  for (const [st, a, z] of runs) {
+    if (st.needleW != null) { nNeedle += z - a; sizeSum += st.needleW * (z - a); }
+    else { nBlade += z - a; for (let j = a; j < z; j++) { const o = j * LEAF_INST_STRIDE; sizeSum += Math.hypot(st.inst[o + 9], st.inst[o + 10], st.inst[o + 11]); } }
+  }
+  const lodKind = nNeedle > nBlade ? 'needles' : 'rows';
+  const levels = [];
+  for (let L = 0; L < CLUSTER_LEVELS; L++) {
+    const m = new MeshBuf();
+    for (const b of c.sub) copyRanges(m, R.leaves, b.recF);
+    for (const [st, a, z] of runs) {
+      let t = null;
+      for (let l = Math.min(L, st.lods.length - 1); l >= 0 && !t; l--) if (st.lods[l] && st.lods[l].idx.length) t = st.lods[l];
+      if (!t) t = st.tmpl;
+      for (let j = a; j < z; j++) expandLeafInstance(m, t, st.inst, j * LEAF_INST_STRIDE, local, localN);
+    }
+    levels.push(m);
+  }
+  let bound = 0;
+  for (const m of [wood, levels[0]]) for (let v = 0; v < m.count; v++) bound = Math.max(bound, Math.hypot(m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2]));
+  return {
+    wood, levels, lodKind, lodRows: BLADE_LOD_ROWS.slice(), bound,
+    // one leaf's length (rows) or one needle's width (needles), in the template's units
+    lodSize: (nBlade + nNeedle) ? (sizeSum / (nBlade + nNeedle)) * inv : 0,
+    desc: clusterDesc(c), S: c.S, r0: c.r0, dir0: localN(c.dir0)
+  };
+}
+function cloneMesh(m) {
+  const o = new MeshBuf();
+  for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao', 'idx']) o[k] = m[k].slice();
+  o.count = m.count;
+  return o;
+}
+function cloneClusterTemplate(t) { return { ...t, wood: cloneMesh(t.wood), levels: t.levels.map(cloneMesh) }; }
+
+// Each cluster of a plant as an instance of its nearest pool template (22 floats, as a
+// leaf's: no bend, colour 1, its order, AO 1 (the template's own), wind sway and phase
+// of its base). The scale fits its size within CLUSTER_SCALE_MIN..MAX.
+function placeClusters(roots, pool) {
+  const sets = pool.map(() => null), diag = { count: 0, scale: [], radius: [], tilt: [] };
+  for (const br of roots) {
+    const c = br.cluster, d = clusterDesc(c);
+    let best = 0;
+    for (let i = 1; i < pool.length; i++) if (descDist(d, pool[i].desc) < descDist(d, pool[best].desc)) best = i;
+    const t = pool[best], raw = c.S / t.S, k = clamp(raw, CLUSTER_SCALE_MIN, CLUSTER_SCALE_MAX), sc = t.S * k;
+    const st = sets[best] || (sets[best] = { tmpl: t, inst: [], n: 0 });
+    st.inst.push(c.p0[0], c.p0[1], c.p0[2], ...V3.scale(c.R, sc), ...V3.scale(c.U, sc), ...V3.scale(c.F, sc),
+      0, 0, 0, 0, 1, c.order, 1, c.wind0[0], 0, c.wind0[2]);
+    st.n++;
+    diag.count++; diag.scale.push(raw); diag.radius.push((t.r0 * k) / Math.max(1e-9, c.r0));
+    const dl = [V3.dot(c.dir0, c.R), V3.dot(c.dir0, c.U), V3.dot(c.dir0, c.F)];
+    diag.tilt.push(Math.acos(clamp(V3.dot(dl, t.dir0), -1, 1)) * 180 / Math.PI);
+  }
+  return { clusterSets: sets.filter(Boolean), diag };
+}
+
+// Every cluster instance baked into meshes (bakeInstances; the kept-mesh form): its
+// wood, and its foliage at full detail
+function expandClusterInstances(res) {
+  const wood = new MeshBuf(), leaves = new MeshBuf();
+  for (const st of res.clusterSets || []) {
+    for (let j = 0; j < st.n; j++) {
+      const o = j * LEAF_INST_STRIDE, I = st.inst;
+      const P = (q) => [0, 1, 2].map(a => I[o + a] + I[o + 3 + a] * q[0] + I[o + 6 + a] * q[1] + I[o + 9 + a] * q[2]);
+      const Nn = (q) => V3.norm([0, 1, 2].map(a => I[o + 3 + a] * q[0] + I[o + 6 + a] * q[1] + I[o + 9 + a] * q[2]));
+      for (const [src, out] of [[st.tmpl.wood, wood], [st.tmpl.levels[0], leaves]]) {
+        const base = out.count;
+        for (let v = 0; v < src.count; v++) {
+          out.vert(P(sl3(src.pos, v)), Nn(sl3(src.norm, v)), src.uv[v * 2], src.uv[v * 2 + 1], sl3(src.col, v),
+            [I[o + 19], src.wind[v * 3 + 1], I[o + 21]], src.order[v], src.ao[v]);
+        }
+        for (const i of src.idx) out.idx.push(base + i);
+      }
+    }
+  }
+  return { wood, leaves };
+}
+function concatMesh(a, b) {
+  const o = cloneMesh(a);
+  for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao']) for (const x of b[k]) o[k].push(x);
+  for (const i of b.idx) o.idx.push(o.count + i);
+  o.count += b.count;
+  return o;
 }
 
 // What the worker (src/verdant-worker.js) and other hosts use: the core's top-level
 // names aren't all properties of the global object (const isn't)
-globalThis.VerdantCore = { generatePlant, expandLeafInstances, DEFAULTS, PRESETS };
+globalThis.VerdantCore = { generatePlant, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, orderSettings, LATERAL, DEFAULTS };

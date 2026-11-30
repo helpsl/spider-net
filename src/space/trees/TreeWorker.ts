@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
-import type { MeshStream, PlantOutput } from "../../verdant/api/verdant";
+import type { InstanceSet, MeshStream, Template } from "../../verdant/api/verdant";
+import type { Plant } from "../../verdant/VerdantGenerator";
 import { TreeFloatsPerVertex, type TreeMesh, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
@@ -8,10 +9,12 @@ import { TreeFloatsPerVertex, type TreeMesh, type TreeReply, type TreeRequest } 
  * its size, and its triangles sorted into trunk and limbs and clusters of
  * leaves (for NearTrees); the buffers transferred.
  *
- * Verdant keeps a tree's leaves as instances of a few leaf templates; they're
- * baked in here at each template's coarsest level of detail (a few triangles
- * a leaf: they're a few pixels in the pictures), bent as Verdant bends them,
- * and scaled up (TreeSpecies.leafScale).
+ * Verdant keeps a tree's leaves (and needle shoots, twig clusters, flowers
+ * and fruit) as instances of a few templates; they're baked in here at each
+ * template's coarsest level of detail (a few triangles a leaf: they're a few
+ * pixels in the pictures), bent as Verdant bends them, leaves and needles
+ * scaled up (TreeSpecies.leafScale), flowers and fruit at their size and
+ * ripeness at the plant's phenology.
  */
 self.onmessage = (event: MessageEvent<TreeRequest>) => {
   const { plants, species } = event.data;
@@ -26,7 +29,7 @@ const LeafInstanceStride = 22;
 /** Clusters of leaves per tree, for drawing it close up (see NearTrees). */
 const ClusterCount = 22;
 
-function Merge(plant: PlantOutput, leafScale: number, tint: number, trunkOrders: number): TreeMesh {
+function Merge(plant: Plant, leafScale: number, tint: number, trunkOrders: number): TreeMesh {
   const vertices: number[] = [];
   /** Triangles kept as real geometry (trunk and limbs). */
   const wood: number[] = [];
@@ -62,24 +65,31 @@ function Merge(plant: PlantOutput, leafScale: number, tint: number, trunkOrders:
         foliage.push(...at);
     }
   };
-  addMesh(plant.meshes.wood, 'wood');
-  addMesh(plant.meshes.reproductive, 'foliage');
-  addMesh(plant.meshes.leaves, 'foliage');
-  for (const set of plant.instanceSets) {
-    // The coarsest level there is (a level is null where it wouldn't be coarser).
-    const template = [...set.lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0);
-    if (!template)
-      continue;
-    const I = set.instances, tp = template.position, ti = template.index;
+  /** A template's copies (one part of it), placed and bent by the set's instances. */
+  const addInstances = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number, phenology: number) => {
+    const I = set.instances, tp = mesh.position, ti = mesh.index;
     for (let j = 0; j < set.count; j++) {
-      const o = j * LeafInstanceStride, base = vertices.length / TreeFloatsPerVertex;
+      let size = 1, ripe = 0;
+      if (set.timeline && template.timeline) {
+        // Flowers and fruit: their size and ripeness now (api/verdant.d.ts InstanceSet.timeline).
+        const [t0, t1, t2, t3] = set.timeline.subarray(j * 4, j * 4 + 4);
+        const ramp = (a: number, b: number) => Math.min(1, Math.max(0, (phenology - a) / Math.max(1e-6, b - a)));
+        size = template.timeline === 'flower' ? (phenology < t2 ? ramp(t0, t1) : 1 - ramp(t2, t3)) : (phenology >= t3 ? 0 : ramp(t0, t1));
+        ripe = template.timeline === 'fruit' ? ramp(t0, t2) : 0;
+      }
+      if (size <= 0)
+        continue;
+      const o = j * LeafInstanceStride, base = vertices.length / TreeFloatsPerVertex, s = scale * size;
       const [bx, by, th] = [I[o + 12], I[o + 13], I[o + 14]];
-      for (let v = 0; v < template.vertexCount; v++) {
+      const k = I[o + 16];
+      const tinted = (v: number, c: number) => {
+        const unripe = colour(mesh, v, c);
+        return Math.min(1, (mesh.color2 ? unripe + (mesh.color2[v * 3 + c] - unripe) * ripe : unripe) * k);
+      };
+      for (let v = 0; v < mesh.vertexCount; v++) {
         const [px, py, pz] = Bend(tp[v * 3], tp[v * 3 + 1], tp[v * 3 + 2], bx, by, th);
-        const p = [0, 1, 2].map((a) => I[o + a] + (I[o + 3 + a] * px + I[o + 6 + a] * py + I[o + 9 + a] * pz) * leafScale);
-        const k = I[o + 16];
-        add(p[0], p[1], p[2], Math.min(1, colour(template, v, 0) * k), Math.min(1, colour(template, v, 1) * k), Math.min(1, colour(template, v, 2) * k),
-          I[o + 18] * (template.ao ? template.ao[v] : 1));
+        const p = [0, 1, 2].map((a) => I[o + a] + (I[o + 3 + a] * px + I[o + 6 + a] * py + I[o + 9 + a] * pz) * s);
+        add(p[0], p[1], p[2], tinted(v, 0), tinted(v, 1), tinted(v, 2), I[o + 18] * (mesh.ao ? mesh.ao[v] : 1));
       }
       const leafAt = [I[o], I[o + 1], I[o + 2]];
       foliage.push(...leafAt);
@@ -87,6 +97,22 @@ function Merge(plant: PlantOutput, leafScale: number, tint: number, trunkOrders:
         rest.push(base + ti[t], base + ti[t + 1], base + ti[t + 2]);
         restAt.push(...leafAt);
       }
+    }
+  };
+  addMesh(plant.meshes.wood, 'wood');
+  addMesh(plant.meshes.reproductive, 'foliage');
+  addMesh(plant.meshes.leaves, 'foliage');
+  for (const set of plant.instanceSets) {
+    const template = plant.templates.get(set.template);
+    if (!template)
+      continue;
+    // Leaves and needles scaled up; clusters (rigid, already full) not.
+    const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
+    for (const part of template.parts) {
+      // The coarsest level there is (a level is null where it wouldn't be coarser).
+      const mesh = [...part.lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0);
+      if (mesh)
+        addInstances(set, template, mesh, scale, plant.phenology);
     }
   }
 
@@ -136,8 +162,8 @@ function Merge(plant: PlantOutput, leafScale: number, tint: number, trunkOrders:
 
 /**
  * Verdant's leaf bend (its bendLeafVertex, positions only; api/verdant.d.ts InstanceSet): in template
- * space, where the blade is 1 long along +z, the centre line turns towards
- * (bx, by, 0) through th radians over its length, a circular arc.
+ * space the centre line turns towards (bx, by, 0) by th radians per unit
+ * along +z, a circular arc (a blade is 1 long, so th is its whole angle).
  */
 function Bend(px: number, py: number, pz: number, bx: number, by: number, th: number): [number, number, number] {
   if (th < 1e-6)

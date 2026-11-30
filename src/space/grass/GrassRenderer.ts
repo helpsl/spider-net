@@ -11,7 +11,7 @@ import { SeaLevel, TerrainHeight } from "../TerrainNoise";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { FloatsPerVertex, type GrassTussock } from "./GrassTypes";
 import type { MeshStream } from "../../verdant/api/verdant";
-import Verdant from "../../verdant/VerdantGenerator";
+import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
 
 /**
  * Grass on the planet's grassy ground: tussocks grown by Verdant's
@@ -279,14 +279,12 @@ export default class GrassRenderer {
     void (async () => {
       const { presets } = await Verdant.Describe();
       const tussocks = await Promise.all(Tiers.flatMap((tier, t) => Array.from({ length: VariantsPerTier }, (_, v) => Verdant.Generate({
-        ...presets.grass,
-        seed: 1000 + t * 100 + v * 17,
-        leafSize: BladeLength,
-        leafDensity: tier.density,
-        laminaAspect: tier.aspect,
-        bladeArch: tier.arch,
-        crownRadius: 0.08,
-        inflorescenceType: 'none',
+        ...WithSettings(presets.grass, {
+          seed: 1000 + t * 100 + v * 17,
+          habit: { basalCrownRadiusM: 0.08 },
+          inflorescence: { layout: 'None' },
+          orders: [{ leaf: { sizeM: BladeLength, leafDensity: tier.density, laminaAspect: tier.aspect, bladeArch: tier.arch } }],
+        }),
         bladeLod: tier.lod,
       }).then((plant) => Interleave(plant.meshes.leaves)))));
       Tiers.forEach((_, t) => {
