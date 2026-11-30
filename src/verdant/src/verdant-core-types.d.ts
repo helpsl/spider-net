@@ -10,8 +10,12 @@ export interface CoreMesh {
   pos: number[]; norm: number[]; uv: number[]; col: number[];
   wind: number[]; order: number[]; ao: number[];
   idx: number[]; count: number;
-  /** A fruit template's ripe colour */
-  col2?: number[];
+  /** The colour's further keys (keyed colours): a fruit's ripe colour; leaves' summer and autumn */
+  colK?: number[][] | null;
+  /** Per-vertex timeline (4 per vertex) */
+  tl?: number[] | null;
+  /** Per-vertex growth origin (3 per vertex) */
+  org?: number[] | null;
 }
 
 export interface CoreLeafSet {
@@ -22,6 +26,8 @@ export interface CoreLeafSet {
   perInst?: number;
   /** n × 22 floats (InstanceSet's layout). */
   inst: number[];
+  /** n × 4: when each falls (organ timelines) */
+  timeline?: number[];
   n: number;
 }
 
@@ -46,7 +52,8 @@ export interface CorePlant {
   leafSets: CoreLeafSet[];
   clusterSets?: CoreClusterSet[];
   reproSets?: CoreReproSet[];
-  phenology: number;
+  season: number;
+  seasonKeys: number[];
   lightDir: number[];
   collider: { type: 'capsule' | 'cylinder'; radius: number; height: number };
   stats: { tris: number; branches: number; leaves: number; ms: number };
@@ -54,10 +61,11 @@ export interface CorePlant {
 
 export interface Core {
   generatePlant(params: FlatParams, hooks?: { onPass?: (pass: string, fraction: number) => void }): CorePlant;
-  expandLeafInstances(plant: CorePlant): CoreMesh;
+  expandLeafInstances(plant: CorePlant, season?: number | null): CoreMesh;
   expandClusterInstances(plant: CorePlant): { wood: CoreMesh; leaves: CoreMesh };
   concatMesh(a: CoreMesh, b: CoreMesh): CoreMesh;
-  expandReproInstances(plant: CorePlant, phenology: number): CoreMesh;
+  expandReproInstances(plant: CorePlant, season: number): CoreMesh;
+  flattenSeason(mesh: CoreMesh, season: number, keys: number[]): CoreMesh;
   /** The generator's flat defaults and the presets' flat form (src/verdant-presets.js). */
   DEFAULTS: FlatParams;
   PRESETS: { [name: string]: FlatPreset };

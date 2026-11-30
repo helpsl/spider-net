@@ -209,8 +209,12 @@ export interface FlatParams {
   inflPos: InflPos;
   /** Terminal Organ. Default "none". */
   terminalOrgan: TerminalOrgan;
-  /** Phenology (Bud→Fruit). Range 0 .. 1. Default 0.35. */
-  phenology: number;
+  /** Growth dates (the plant's year, see api/plant-params.d.ts VerdantGrowth). */
+  bloomTime: number;
+  ripeTime: number;
+  fruitFallTime: number | null;
+  leafAutumnTime: number;
+  leafFallTime: number;
   /** Petal / Tepal Count. Range 3 .. 40. Default 5. */
   petalCount: number;
   /** Petal Length (m, null = from Fruit). Range 0.005 .. 0.2. null: derived (auto). Default null. */
@@ -277,7 +281,7 @@ export interface FlatParams {
   clusterTemplates: number;
   /** Twig Clusters: Age Step. Default 0.1. */
   clusterAgeStep: number;
-  /** Flowers and fruit as instances with timelines. Default false. */
+  /** Flowers and fruit as instances with timelines. Default true. */
   reproInstances: boolean;
   /** Whorl Count (Whorled). Range 2 .. 8. Default 4. */
   whorlCount: number;

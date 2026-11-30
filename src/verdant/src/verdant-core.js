@@ -43,16 +43,24 @@ function hexRgb(hex) {
     : [0.5, 0.5, 0.5];
 }
 
+// Keyed colours: a colour may carry several keys (spring, summer, autumn; unripe, ripe)
+// as 3k numbers; a plain colour counts the same in every key. add, scale, addS and lerp
+// take them (vectors stay 3 numbers: the fast path).
+function keyed(f, a, b) {
+  const n = Math.max(a.length, b.length), o = new Array(n);
+  for (let i = 0; i < n; i++) o[i] = f(a[a.length === n ? i : i % 3], b[b.length === n ? i : i % 3]);
+  return o;
+}
 const V3 = {
-  add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+  add: (a, b) => (a.length === 3 && b.length === 3 ? [a[0] + b[0], a[1] + b[1], a[2] + b[2]] : keyed((x, y) => x + y, a, b)),
   sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
-  scale: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
-  addS: (a, b, s) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s],
+  scale: (a, s) => (a.length === 3 ? [a[0] * s, a[1] * s, a[2] * s] : a.map(x => x * s)),
+  addS: (a, b, s) => (a.length === 3 && b.length === 3 ? [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s] : keyed((x, y) => x + y * s, a, b)),
   dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
   cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
   len: (a) => Math.hypot(a[0], a[1], a[2]),
   norm(a) { const l = Math.hypot(a[0], a[1], a[2]); return l > 1e-7 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 1, 0]; },
-  lerp: (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)],
+  lerp: (a, b, t) => (a.length === 3 && b.length === 3 ? [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)] : keyed((x, y) => mix(x, y, t), a, b)),
   perp(d, t) { const k = V3.dot(d, t); return [d[0] - t[0] * k, d[1] - t[1] * k, d[2] - t[2] * k]; },
   rotAxis(v, axis, ang) {
     const c = Math.cos(ang), s = Math.sin(ang), d = V3.dot(axis, v), cr = V3.cross(axis, v);
@@ -108,6 +116,13 @@ class MeshBuf {
     this.col = []; this.wind = []; this.order = []; this.ao = [];
     this.idx = []; this.count = 0;
     this.anchor = null;
+    this.colK = null;   // the colour's further keys (keyed colours), one array per key
+    // per-vertex timeline (4 per vertex, as an organ instance's: grows t0..t1, goes
+    // t2..t3; leaves: there until they fall); tlNow is the one new vertices take
+    this.tl = null; this.tlNow = null;
+    // per-vertex growth origin (3 per vertex): a part grows from there with its timeline
+    // (a stalk from its site); orgNow is the one new vertices take (none: the vertex)
+    this.org = null; this.orgNow = null;
   }
   vert(p, n, u, v, c, w, ord, ao) {
     // anchor {p, w, k}: sway rises from the anchor's by k a metre from it, with its phase,
@@ -117,10 +132,32 @@ class MeshBuf {
     this.norm.push(n[0], n[1], n[2]);
     this.uv.push(u, v);
     this.col.push(clamp(c[0], 0, 1), clamp(c[1], 0, 1), clamp(c[2], 0, 1));
+    if (c.length > 3 || this.colK) this.pushKeys(c);
+    if (this.tlNow || this.tl) {
+      if (!this.tl) { this.tl = []; for (let i = 0; i < this.count; i++) this.tl.push(-1, -1, FRUIT_NEVER, FRUIT_NEVER); }
+      const t = this.tlNow || ALWAYS;
+      this.tl.push(t[0], t[1], t[2], t[3]);
+    }
+    if (this.orgNow || this.org) {
+      if (!this.org) this.org = this.pos.slice(0, -3);
+      const o = this.orgNow || p;
+      this.org.push(o[0], o[1], o[2]);
+    }
     this.wind.push(w[0], w[1], w[2]);
     this.order.push(ord);
     this.ao.push(ao);
     return this.count++;
+  }
+  // the further keys of a keyed colour (the first is in col); the buffer takes keys at
+  // its first keyed colour, and every vertex before has the same colour in each
+  pushKeys(c) {
+    const K = c.length / 3;
+    if (!this.colK) this.colK = Array.from({ length: K - 1 }, () => this.col.slice(0, -3));
+    if (K > 1 && K !== this.colK.length + 1) throw new Error('keyed colours of ' + K + ' and ' + (this.colK.length + 1) + ' keys in one mesh');
+    for (let k = 0; k < this.colK.length; k++) {
+      const o = K > 1 ? 3 * (k + 1) : 0;
+      this.colK[k].push(clamp(c[o], 0, 1), clamp(c[o + 1], 0, 1), clamp(c[o + 2], 0, 1));
+    }
   }
   // Zero-area triangles (where a blade, petal, sphere or pericarp row collapses
   // to a point at a tip or pole) are dropped: they draw nothing and break
@@ -336,7 +373,10 @@ const DEFAULTS = {
   pinnaePairs: 8, bladeArch: 0.22, bladeVFold: 14, laminaCamber: 0.0, marginRuffle: 0.0,
   rosetteHeading: 0.0, leafDensity: 1.0, abscission: 1.0, season: 0.32, normalBias: 0.55,
   trunkHeight: 5.5, trunkRadius: 0.36, flare: 1.4, insertionAngle: 46, forkProb: 0.42, leafSize: 0.45,
-  inflorescenceType: 'none', inflPos: 'terminal', terminalOrgan: 'none', phenology: 0.35,
+  inflorescenceType: 'none', inflPos: 'terminal', terminalOrgan: 'none',
+  // the plant's year (PLAN §5.7): full bloom, fruit ripe, fruit falls (null: a quarter
+  // year after ripe), leaves start turning and falling; season is only what's drawn
+  bloomTime: 0.25, ripeTime: 0.55, fruitFallTime: null, leafAutumnTime: 0.42, leafFallTime: 0.65,
   petalCount: 5, petalLength: null, corollaWhorls: 1, corollaFusion: 0.0, floralSymmetry: 'actinomorphic',
   spatheWrap: 0.0, petalColor: '#fae8ee',
   peduncleLen: 0.16, peduncleGrav: 0.45, whorlTiers: 4, unitsPerTier: 6,
@@ -355,8 +395,9 @@ const DEFAULTS = {
   // main axis become instances of a pool of clusterTemplates shapes, baked from a
   // reference tree at the age rounded to clusterAgeStep. 0 = off.
   clusterSizeRatio: 0, clusterTemplates: 32, clusterAgeStep: 0.1,
-  // Flowers and fruit as instances with timelines, grown by the viewer (PLAN §5.7)
-  reproInstances: false,
+  // Flowers and fruit as instances with timelines, grown by the viewer (PLAN §5.7; on by
+  // default since 2026-11-30, the user: it only acts on plants that flower)
+  reproInstances: true,
   whorlCount: 4, pairTwist: 90, rankJitter: 0.2 * 180 / Math.PI, azimuthJitter: 0.15 * 180 / Math.PI,
   insertionJitter: 10, lateralLengthMin: 0.75, lateralLengthMax: 1.15, forkLengthMin: 0.58, forkLengthMax: 0.78, forkCount: null, forkContinuesAxis: false,
   segsPerM: null, flexCompliance: null, nutationDegPerM: -1, nodeDeflectionDeg: 0, bendLimit: null, windFlagWeight: null,
@@ -424,11 +465,19 @@ function orderSettings(cfg, k) {
 // is built here, before the plant, and kept for the next plants of the same settings.
 const CLUSTER_REF_SEED = 0x5EEDC1;
 const clusterPools = new Map();   // settings (JSON) -> pool; the last few
-function generatePlant(cfg, hooks) {
+// The stage the season is at (the welded flowers and fruit, reproInstances off): full
+// bloom (0.34) at bloomTime, ripe (0.82) at ripeTime, this year's cycle
+function stageAt(cfg) {
+  const bloomT = cfg.bloomTime, ripeT = Math.max(cfg.ripeTime, cfg.bloomTime + 0.02);
+  return clamp(0.34 + (cfg.season - bloomT) * (0.82 - 0.34) / (ripeT - bloomT), 0, 1);
+}
+function generatePlant(cfgIn, hooks) {
+  const cfg = { ...cfgIn, phenology: stageAt(cfgIn) };
   if (!(cfg.clusterSizeRatio > 0) || cfg.meristemLayout !== 'branching_axes') return growPlant(cfg, hooks, null);
   const step = clamp(cfg.clusterAgeStep, 0.02, 1);
   const ageQ = clamp(Math.round(clamp(cfg.ontogenyAge, 0, 1) / step) * step, step, 1);
-  const refCfg = { ...cfg, seed: CLUSTER_REF_SEED, ontogenyAge: ageQ };
+  // (the season is only what's drawn: the same pool all year)
+  const refCfg = { ...cfg, seed: CLUSTER_REF_SEED, ontogenyAge: ageQ, season: 0, phenology: 0 };
   const key = JSON.stringify(refCfg);
   let pool = clusterPools.get(key);
   if (!pool) {
@@ -1915,16 +1964,21 @@ function growPlant(cfg, hooks, clusterCtx) {
   let leafCount = 0;
   // Leaves take the parameters of the order that bears them: L is that order's
   // resolved config, set by useLeafCfg before each axis's leaves are emitted.
-  let L, springCol, summerCol, autumnCol, varCol, effDrop, autumnT, baseLeafCol, abaxCol, peakPow, vFoldRad, vernCoil;
+  let L, springCol, summerCol, autumnCol, varCol, baseLeafCol, abaxCol, peakPow, vFoldRad, vernCoil;
   let leafAgeNow = 1;   // the leaf being built: 0 = just emerging, 1 = mature
+  // a leaf's fall season from its draw (FRUIT_NEVER: it stays); instGone, the next
+  // instanced leaf's or needle shoot's
+  const dropAt = (r) => (r < L.abscission ? cfg.leafFallTime + LEAF_FALL_SPAN * r / L.abscission : FRUIT_NEVER);
+  let instGone = FRUIT_NEVER;
+  const goneTimeline = (g) => (g < FRUIT_NEVER ? [-1, -1, g, g] : null);
   function useLeafCfg(c) {
     if (L === c) return;
     L = c;
     springCol = hexRgb(L.leafSpringColor); summerCol = hexRgb(L.leafSummerColor);
     autumnCol = hexRgb(L.leafAutumnColor); varCol = hexRgb(L.variegationColor);
-    effDrop = L.abscission * clamp((L.season - 0.65) / 0.35, 0, 1);
-    autumnT = L.abscission * clamp((L.season - 0.42) / 0.36, 0, 1);
-    baseLeafCol = V3.lerp(V3.lerp(springCol, summerCol, clamp(L.season * 2.2, 0, 1)), autumnCol, autumnT);
+    // spring, summer and autumn keys (autumn as far as this order's abscission turns
+    // it): a viewer blends them by the season (seasonKeys)
+    baseLeafCol = [...springCol, ...summerCol, ...V3.lerp(summerCol, autumnCol, L.abscission)];
     abaxCol = hexRgb(L.abaxialColor);
     peakPow = Math.log(0.5) / Math.log(clamp(L.laminaPeak, 0.15, 0.85));
     vFoldRad = deg2rad(L.bladeVFold);
@@ -2462,8 +2516,13 @@ function growPlant(cfg, hooks, clusterCtx) {
     leafCount++;
   }
 
+  // A meshed leaf: every leaf is built, with its fall season on its vertices
   function emitFoliarOrgan(baseP, outDir, sideHint, sz, windW, ord, archOverride = null, colTint = 1.0) {
-    if (leafRNG.next() < effDrop) return;
+    const keep = leaves.tlNow, buf = leaves;
+    buf.tlNow = goneTimeline(dropAt(leafRNG.next()));
+    try { emitFoliarOrganBody(baseP, outDir, sideHint, sz, windW, ord, archOverride, colTint); } finally { buf.tlNow = keep; }
+  }
+  function emitFoliarOrganBody(baseP, outDir, sideHint, sz, windW, ord, archOverride, colTint) {
     const arch = archOverride !== null ? archOverride : L.bladeArch;
 
     if (L.leafComplexity === 'spine_cluster') {
@@ -2643,7 +2702,6 @@ function growPlant(cfg, hooks, clusterCtx) {
     ids = [];
     const keepBuf = leaves, keepRNG = leafRNG, keepCount = leafCount, keepL = L;
     useLeafCfg({ ...c, sag: 0, normalBias: 0 });
-    effDrop = 0;
     const T = V3.scale(upAxis, 1000);   // far above the substrate and any water: no clamps
     for (let v = 0; v < LEAF_VARIANTS; v++) {
       const phase = ((v + 0.5) / LEAF_VARIANTS) * Math.PI * 2;
@@ -2665,7 +2723,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       }
       bladeLod = cfg.bladeLod || 0;
       ids.push(leafSets.length);
-      leafSets.push({ tmpl: lods[0], lods, lodRows: BLADE_LOD_ROWS, inst: [], n: 0 });
+      leafSets.push({ tmpl: lods[0], lods, lodRows: BLADE_LOD_ROWS, inst: [], timeline: [], n: 0 });
     }
     leaves = keepBuf; leafRNG = keepRNG; leafCount = keepCount;
     L = null; useLeafCfg(keepL);
@@ -2696,6 +2754,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     set.inst.push(baseP[0], baseP[1], baseP[2],
       x[0] * len, x[1] * len, x[2] * len, y[0] * len, y[1] * len, y[2] * len, d[0] * len, d[1] * len, d[2] * len,
       bx, by, th, L.normalBias, 1, ord, ao, windW[0], windW[1], windW[2]);
+    set.timeline.push(-1, -1, instGone, instGone);
     set.n++;
   }
 
@@ -2874,7 +2933,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       };
       const lods = NEEDLE_LOD_STEPS.map(spikes);
       id = leafSets.length;
-      leafSets.push({ tmpl: lods[0], lods, needleW: 2 * hw * segLen, inst: [], n: 0, perInst: sites * fas });
+      leafSets.push({ tmpl: lods[0], lods, needleW: 2 * hw * segLen, inst: [], timeline: [], n: 0, perInst: sites * fas });
       key.set(rb, id);
       return id;
     };
@@ -2901,7 +2960,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         const a = N[j - 1], b = N[j], t = clamp((sAt - cum[j - 1]) / Math.max(1e-9, cum[j] - cum[j - 1]), 0, 1);
         const pos = V3.lerp(a.pos, b.pos, t), d = V3.norm(V3.lerp(a.dir, b.dir, t));
         if (c.dieback > 0.02 && br.order >= effMaxOrd - 1 && sAt / br.L > (1 - c.dieback * 0.85)) continue;
-        if (needleRNG.next() < effDrop) continue;
+        instGone = dropAt(needleRNG.next());
         pushNeedles(c, seg, pos, d, a.normal, mix(a.radius, b.radius, t), a.wind, br.order + 0.5);
       }
     };
@@ -2915,6 +2974,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const ao = clamp(lightAt(pos), 0.22, 1.0);
       set.inst.push(pos[0], pos[1], pos[2], x[0] * seg, x[1] * seg, x[2] * seg, y[0] * seg, y[1] * seg, y[2] * seg,
         d[0] * seg, d[1] * seg, d[2] * seg, 0, 0, 0, L.normalBias * 0.5, 1 + needleRNG.signed() * 0.08, ord, ao, w[0], w[1], w[2]);
+      set.timeline.push(-1, -1, instGone, instGone);
       set.n++;
       leafCount += set.perInst;
     };
@@ -2923,7 +2983,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const clear = heightOf(baseP) > lSz * 1.1 + LEAF_FLOOR && !(waterY > 0.02 && baseP[1] < waterY + lSz * 1.1);
       if (canInstanceLeaf(c) && clear) {
         // the same draws as the mesh path: the drop test, then the ruffle phase
-        if (leafRNG.next() < effDrop) return;
+        instGone = dropAt(leafRNG.next());
         const ph = leafRNG.range(0, Math.PI * 2);
         const v = Math.min(LEAF_VARIANTS - 1, Math.floor((ph / (Math.PI * 2)) * LEAF_VARIANTS));
         addLeafInstance(leafSets[leafTemplates(c)[v]], baseP, outD, side, lSz, wind, ord);
@@ -3058,7 +3118,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         const sg = Math.max(0.005, c.needleSegmentLength), ns = Math.floor(len / sg);
         for (let q = 0; q < ns; q++) {
           needleRNG.s = hash32(br.seed, seed + q, 0x6a746e) || 1;
-          if (needleRNG.next() < effDrop) continue;
+          instGone = dropAt(needleRNG.next());
           const t0 = (q + 0.5) / ns, d2 = V3.norm(V3.sub(at(Math.min(1, t0 + 0.05)), at(Math.max(0, t0 - 0.05))));
           pushNeedles(c, sg, at(t0), d2, refN, r * 0.7, wind, br.order + 1.5);
         }
@@ -3236,18 +3296,40 @@ function growPlant(cfg, hooks, clusterCtx) {
   // ---- PASS 5: DECOUPLED INFLORESCENCE SCAFFOLD + UNIVERSAL SWEPT PERICARP ----
   const colImm = hexRgb(cfg.fruitImmatureColor), colMat = hexRgb(cfg.fruitMatureColor), bractRgb = hexRgb(cfg.bractColor), petalRgb = hexRgb(cfg.petalColor);
   // ---- Flowers and fruit as instances (reproInstances; PLAN §5.7) ----
-  // Each flower and fruit is an instance of the plant's one flower or fruit template
-  // (built straight, full size, in its own frame) with a timeline in units of the
-  // plant's phenology, so a viewer grows, ripens and drops them without a rebuild:
-  // a flower opens t0..t1, wilts t2..t3; a fruit sets at t0 and is full size at t1, its
-  // colour ripe at t2, and falls at t3 (FRUIT_NEVER: nothing decides it yet). Stalks stay
-  // mesh. Cones and fruit resting on the ground stay mesh.
+  // Each flower, fruit (or cone), ray, spathe and spikelet is an instance of the plant's
+  // one template of its kind (built straight, full size, in its own frame) with a
+  // timeline in the plant's year (season units), so a viewer grows, ripens and drops
+  // them by the season without a rebuild. The old stages (bud 0.08, full bloom 0.34,
+  // wilted 0.60; fruit set 0.42, full size 0.77, ripe 0.82) are put on the year by the
+  // growth dates: full bloom at bloomTime, ripe at ripeTime. Stalks stay mesh, with a
+  // per-vertex timeline (they grow from their site to the bud, and go when the fruit
+  // falls). A cycle running past the year's end is also built as last year's (its times
+  // less one): winter flowers, fruit over winter, two-year cones.
   const reproInst = !!cfg.reproInstances;
-  let siteDelta = 0, siteAnchor = null;   // the site being built: its own stage less the plant's, its sway anchor
-  let flowerSet = null, fruitSet = null, noFruitGrav = false;
+  const bloomT = cfg.bloomTime, ripeT = Math.max(cfg.ripeTime, cfg.bloomTime + 0.02), stK = (0.82 - 0.34) / (ripeT - bloomT);
+  const yr = (stage) => bloomT + (stage - 0.34) / stK;   // a stage's time in the cycle
+  const fallT = cfg.fruitFallTime != null ? Math.max(cfg.fruitFallTime, ripeT) : ripeT + 0.25;
+  const TL = {
+    flower: [yr(0.08), yr(0.34), yr(0.34), yr(0.60)],
+    fruit: [yr(0.42), yr(0.77), yr(0.82), fallT],
+    cone: [yr(0.34), yr(0.82), yr(0.82), fallT],
+    spikelet: [yr(0.08), yr(0.34), ripeT, fallT],
+    stalk: [yr(0), yr(0.08), fallT, fallT]
+  };
+  const cycles = Math.max(fallT, TL.flower[3]) > 1 ? [0, -1] : [0];
+  let siteShift = 0, siteAnchor = null;   // the site being built: its times' shift (own stage, cycle); sway anchor
+  const shifted = (t) => [t[0] + siteShift, t[1] + siteShift, t[2] + siteShift, t[3] + siteShift];
+  const organSets = {};   // by name: { tmpl, inst, timeline, n, kind, ... }
+  let noFruitGrav = false;
   const unitSock0 = { pos: [0, 0, 0], dir: [0, 0, 1], side: [1, 0, 0], wind: [0, 0, 0], order: 0, ao: 1 };
-  const buildInto = (fn) => { const keep = repro; repro = new MeshBuf(); const tm = repro; fn(); repro = keep; return tm; };
-  const instFrom = (tmpl, extra) => ({ tmpl, inst: [], timeline: [], n: 0, ...extra });
+  const buildInto = (fn) => {
+    const keep = repro; repro = new MeshBuf(); const tm = repro;
+    try { fn(); } finally { repro = keep; }
+    return tm;
+  };
+  // the fruit's size in its template (as emitPericarp's): length and rings
+  const fruitR0 = Math.max(0.006, cfg.fruitScale), fruitLen = Math.max(0.012, fruitR0 * 2 * cfg.fruitElongation);
+  const fruitRings = (Math.round(cfg.fruitRibCount) >= 8 || cfg.fruitPolarIndent > 0.15) ? 10 : (fruitR0 < 0.02 && cfg.fruitElongation < 1.8 ? 6 : 8);
   // where the fruit's tip ends, from its base, by the sweep's own steps (gravity, its curve)
   const fruitChord = (d0, n0, grav, rings) => {
     let d = [...d0], n = [...n0], p = [0, 0, 0];
@@ -3263,48 +3345,56 @@ function growPlant(cfg, hooks, clusterCtx) {
     }
     return V3.norm(p);
   };
+  // One instance of the named template (built by `build` the first time) at pos, its X,
+  // Y, Z axes (scaled) and bend; swaying as the welded part would, from the site's anchor
+  function organInstance(name, kind, build, pos, X, Y, Z, bend, tl, sock, extra) {
+    let st = organSets[name];
+    if (!st) st = organSets[name] = { tmpl: buildInto(build), inst: [], timeline: [], n: 0, kind, ...extra };
+    if (!st.tmpl.count) return;
+    const a = siteAnchor;
+    const sw = a ? [Math.min(1, a.w[0] + a.k * V3.len(V3.sub(pos, a.p))), sock.wind[1], a.w[2]] : sock.wind;
+    st.inst.push(pos[0], pos[1], pos[2], ...X, ...Y, ...Z, ...bend, 1, sock.order, sock.ao, ...sw);
+    st.timeline.push(...shifted(tl));
+    st.n++;
+  }
+  // a petal-like part's frame: Z along dir, X along side, Y = Z x X (emitPetal's), scaled
+  const petalFrame = (dir, side, k) => { const z = V3.norm(dir), x = V3.norm(V3.perp(side, z)); return [V3.scale(x, k), V3.scale(V3.cross(z, x), k), V3.scale(z, k)]; };
+  const NO_BEND = [0, 0, 0, 0];
   function unitInstances(sock, scM) {
-    const pd = V3.norm(sock.dir), a = siteAnchor, dl = siteDelta;
-    // sway as the welded flower's: rising from the site's by its anchor's rate
-    const sw = a ? [Math.min(1, a.w[0] + a.k * V3.len(V3.sub(sock.pos, a.p))), sock.wind[1], a.w[2]] : sock.wind;
-    if (!flowerSet) {
-      flowerSet = instFrom(buildInto(() => emitUnit(unitSock0, 1, 0, 0, 1, true)), { kind: 'flower' });
-      noFruitGrav = true;
-      const tm = buildInto(() => emitUnit(unitSock0, 0, 1, 0, 1, true));
-      const tmRipe = buildInto(() => emitUnit(unitSock0, 0, 1, 1, 1, true));
-      noFruitGrav = false;
-      tm.col2 = tmRipe.col;
-      const maxR = Math.max(0.006, cfg.fruitScale), len = Math.max(0.012, maxR * 2 * cfg.fruitElongation);
-      const ribK = Math.round(cfg.fruitRibCount);
-      const rings = (ribK >= 8 || cfg.fruitPolarIndent > 0.15) ? 10 : (maxR < 0.02 && cfg.fruitElongation < 1.8 ? 6 : 8);
-      fruitSet = instFrom(tm, { kind: 'fruit', len, rings, collider: { type: 'capsule', radius: maxR, height: len } });
+    const pd = V3.norm(sock.dir), isCone = cfg.inflorescenceType === 'strobilus';
+    // flower: the template's X to the side, Z along the unit (none on a cone)
+    if (!isCone) {
+      const [X, Y, Z] = petalFrame(pd, sock.side || initNormal(pd), scM);
+      organInstance('flower', 'flower', () => emitUnit(unitSock0, 1, 0, 0, 1, true), sock.pos, X, Y, Z, NO_BEND, TL.flower, sock);
     }
-    // flower: the template's X to the side, Z along the unit
-    if (flowerSet.tmpl.count) {
-      let sr = sock.side || initNormal(pd);
-      sr = V3.norm(V3.sub(sr, V3.scale(pd, V3.dot(sr, pd))));
-      const by = V3.cross(pd, sr);
-      flowerSet.inst.push(...sock.pos, ...V3.scale(sr, scM), ...V3.scale(by, scM), ...V3.scale(pd, scM), 0, 0, 0, 0, 1, sock.order, sock.ao, ...sw);
-      flowerSet.timeline.push(0.08 - dl, 0.34 - dl, 0.34 - dl, 0.60 - dl);
-      flowerSet.n++;
+    // fruit (or cone): built without gravity; the template's frame (initNormal of +Z) to
+    // the unit's (initNormal of pd), the droop toward gravity as the instance's bend
+    const buildFruit = () => { noFruitGrav = true; try { emitUnit(unitSock0, 0, 1, 0, 1, true); } finally { noFruitGrav = false; } };
+    const extra = { len: fruitLen, collider: { type: 'capsule', radius: fruitR0, height: fruitLen } };
+    const d0 = [0, 0, 1], n0 = initNormal(d0), b0 = V3.cross(d0, n0);
+    const frameOf = (d, nw) => {
+      const bw = V3.cross(d, nw);
+      const ax = (e) => V3.add(V3.scale(nw, V3.dot(e, n0)), V3.add(V3.scale(bw, V3.dot(e, b0)), V3.scale(d, V3.dot(e, d0))));
+      return [ax([1, 0, 0]), ax([0, 1, 0])];
+    };
+    // a big fruit low on a sprawling plant rests on the ground (as emitPericarp's): its
+    // stalk down to the ground, the fruit lying there, pointing down
+    const fR = cfg.fruitScale * scM, rR = Math.max(0.006, fR), rLen = Math.max(0.012, rR * 2 * cfg.fruitElongation);
+    if (!isCone && cfg.prostrate > 0.35 && fR > 0.08 && s_g > 0.05 && sock.pos[1] - rLen * 0.55 < rR * 0.45) {
+      const settleTop = [sock.pos[0], rLen * 0.94, sock.pos[2]];
+      emitStalk(sock.pos, settleTop, rR * 0.14, rR * 0.19, hexRgb(cfg.calyxColor), sock.wind, sock.order, sock.ao, 0.22);
+      const [X, Y] = frameOf([0, -1, 0], [1, 0, 0]);
+      organInstance('fruit', 'fruit', buildFruit, settleTop, V3.scale(X, scM), V3.scale(Y, scM), [0, -scM, 0], NO_BEND, TL.fruit, sock, extra);
+      return;
     }
-    // fruit: the template's frame (initNormal of +Z) to the unit's (initNormal of pd),
-    // and the droop toward gravity as the instance's bend
-    if (fruitSet.tmpl.count) {
-      const d0 = [0, 0, 1], n0 = initNormal(d0), b0 = V3.cross(d0, n0);
-      const nw = initNormal(pd), bw = V3.cross(pd, nw);
-      const ax = (e) => V3.add(V3.scale(nw, V3.dot(e, n0)), V3.add(V3.scale(bw, V3.dot(e, b0)), V3.scale(pd, V3.dot(e, d0))));
-      const X = ax([1, 0, 0]), Y = ax([0, 1, 0]);
-      // an arc whose chord turns as the sweep's does: twice the chord's turn (an arc's
-      // chord is at half its angle)
-      const dFull = fruitChord(pd, nw, true, fruitSet.rings), dOwn = fruitChord(pd, nw, false, fruitSet.rings);
-      const ang = 2 * Math.acos(clamp(V3.dot(dFull, dOwn), -1, 1));
-      const dv = V3.sub(dFull, dOwn), bx = V3.dot(dv, X), byy = V3.dot(dv, Y), bl = Math.hypot(bx, byy);
-      const bend = ang > 1e-5 && bl > 1e-9 ? [bx / bl, byy / bl, ang / fruitSet.len, 0] : [0, 0, 0, 0];
-      fruitSet.inst.push(...sock.pos, ...V3.scale(X, scM), ...V3.scale(Y, scM), ...V3.scale(pd, scM), ...bend, 1, sock.order, sock.ao, ...sw);
-      fruitSet.timeline.push(0.42 - dl, 0.77 - dl, 0.82 - dl, FRUIT_NEVER);
-      fruitSet.n++;
-    }
+    const nw = initNormal(pd), [X, Y] = frameOf(pd, nw);
+    // an arc whose chord turns as the sweep's does: twice the chord's turn (an arc's
+    // chord is at half its angle)
+    const dFull = fruitChord(pd, nw, true, fruitRings), dOwn = fruitChord(pd, nw, false, fruitRings);
+    const ang = 2 * Math.acos(clamp(V3.dot(dFull, dOwn), -1, 1));
+    const dv = V3.sub(dFull, dOwn), bx = V3.dot(dv, X), byy = V3.dot(dv, Y), bl = Math.hypot(bx, byy);
+    const bend = ang > 1e-5 && bl > 1e-9 ? [bx / bl, byy / bl, ang / fruitLen, 0] : NO_BEND;
+    organInstance('fruit', 'fruit', buildFruit, sock.pos, V3.scale(X, scM), V3.scale(Y, scM), V3.scale(pd, scM), bend, isCone ? TL.cone : TL.fruit, sock, extra);
   }
 
   // apex (petalApexShape, 0-1): 0 a pointed petal, 1 obovate (widest high up, a
@@ -3506,12 +3596,13 @@ function growPlant(cfg, hooks, clusterCtx) {
   }
 
   function emitUnit(sock, bloom, fruit, ripe, scM = 1, asTemplate = false) {
-    // as instances (not cones; not fruit resting on the ground, which depends on its size)
-    if (reproInst && !asTemplate && cfg.inflorescenceType !== 'strobilus' && !(cfg.prostrate > 0.35 && cfg.fruitScale * scM > 0.08)) {
+    // as instances
+    if (reproInst && !asTemplate) {
       unitInstances(sock, scM);
       return;
     }
-    const pd = sock.dir, sr = sock.side || initNormal(pd), fCol = V3.lerp(colImm, colMat, ripe);
+    // (a template's fruit: unripe and ripe keys, blended by the viewer)
+    const pd = sock.dir, sr = sock.side || initNormal(pd), fCol = asTemplate ? [...colImm, ...colMat] : V3.lerp(colImm, colMat, ripe);
     if (bloom > 0.15 && cfg.inflorescenceType !== 'strobilus') {
       // petalLength (m); unset, petals scale with the fruit
       const pL = (cfg.petalLength != null ? cfg.petalLength : Math.max(0.038, cfg.fruitScale * 1.65)) * bloom * scM;
@@ -3610,7 +3701,10 @@ function growPlant(cfg, hooks, clusterCtx) {
     const sr = initNormal(pedD);
 
     // Optional enveloping spathe bract sheathing the base of the inflorescence (peace lily / calla / orchid bract)
-    if (cfg.spatheWrap > 0.08 && bloom > 0.1) {
+    if (cfg.spatheWrap > 0.08 && reproInst) {
+      const sLen = Math.max(0.08, cfg.fruitScale * 3.2) * cfg.spatheWrap, [X, Y, Z] = petalFrame(V3.norm(V3.add(pedD, V3.scale(sr, 0.28))), V3.norm(V3.cross(pedD, sr)), sLen);
+      organInstance('spathe', 'flower', () => emitPetal([0, 0, 0], [0, 0, 1], [1, 0, 0], 1, 0.48, petalRgb, [1, 1, 1], [0, 0, 0], 0, 1, 0.42), site.pos, X, Y, Z, NO_BEND, TL.flower, site);
+    } else if (cfg.spatheWrap > 0.08 && bloom > 0.1) {
       const sLen = Math.max(0.08, cfg.fruitScale * 3.2) * cfg.spatheWrap;
       emitPetal(site.pos, V3.norm(V3.add(pedD, V3.scale(sr, 0.28))), V3.norm(V3.cross(pedD, sr)), sLen, sLen * 0.48, petalRgb, [1, 1, 1], site.wind, site.order, site.ao, 0.42);
     }
@@ -3644,7 +3738,12 @@ function growPlant(cfg, hooks, clusterCtx) {
       else emitSphere(headP, 0.055 * sc, 0.026 * sc, hexRgb(cfg.discColor), site.wind, site.order, site.ao);
       const rayRgb = hexRgb(cfg.rayColor), nRay = Math.max(3, Math.round(cfg.rayCount));
       const rayL = capR != null ? capR * cfg.rayLengthRatio : 0.12 * sc, rayW = capR != null ? Math.min(capR * 0.5, (2 * Math.PI * capR / nRay) * 1.4) : 0.028 * sc;
-      if (bloom > 0.1) for (let r = 0; r < nRay; r++) {
+      if (reproInst) for (let r = 0; r < nRay; r++) {
+        // rays as instances: unit long, as wide as rayW is of rayL
+        const rad = V3.rotAxis(sr, pedD, (r / nRay) * Math.PI * 2), [X, Y, Z] = petalFrame(rad, V3.norm(V3.cross(pedD, rad)), rayL);
+        organInstance('ray', 'flower', () => emitPetal([0, 0, 0], [0, 0, 1], [1, 0, 0], 1, rayW / rayL, rayRgb, V3.lerp(rayRgb, [1, 1, 0.5], 0.3), [0, 0, 0], 0, 1),
+          V3.addS(headP, rad, 0.044 * sc), X, Y, Z, NO_BEND, TL.flower, site);
+      } else if (bloom > 0.1) for (let r = 0; r < nRay; r++) {
         const rad = V3.rotAxis(sr, pedD, (r / nRay) * Math.PI * 2);
         emitPetal(V3.addS(headP, rad, 0.044 * sc), rad, V3.norm(V3.cross(pedD, rad)), rayL * bloom, rayW, rayRgb, V3.lerp(rayRgb, [1, 1, 0.5], 0.3), site.wind, site.order, site.ao);
       }
@@ -3743,7 +3842,12 @@ function growPlant(cfg, hooks, clusterCtx) {
           const sP = V3.addS(sp.p, rad, brL);
           const sD = V3.norm(V3.add(V3.scale(rad, 0.3), V3.scale(sp.d, 0.95)));
           if (brL > 0.004) emitStalk(sp.p, sP, 0.0012, 0.001, stalkC, site.wind, site.order, site.ao, 0);
-          emitPetal(sP, sD, V3.norm(V3.cross(sp.d, rad)), sL, sL * 0.32, V3.lerp(hexRgb(cfg.spikeletColor), hexRgb(cfg.spikeletRipeColor), cfg.phenology), V3.lerp(hexRgb(cfg.spikeletColor), [1, 1, 1], 0.45), site.wind, site.order, site.ao);
+          if (reproInst) {
+            // as instances, ripening as fruit do (keyed colour: unripe, ripe)
+            const [X, Y, Z] = petalFrame(sD, V3.norm(V3.cross(sp.d, rad)), sL);
+            organInstance('spikelet', 'fruit', () => emitPetal([0, 0, 0], [0, 0, 1], [1, 0, 0], 1, 0.32, [...hexRgb(cfg.spikeletColor), ...hexRgb(cfg.spikeletRipeColor)], V3.lerp(hexRgb(cfg.spikeletColor), [1, 1, 1], 0.45), [0, 0, 0], 0, 1),
+              sP, X, Y, Z, NO_BEND, TL.spikelet, site);
+          } else emitPetal(sP, sD, V3.norm(V3.cross(sp.d, rad)), sL, sL * 0.32, V3.lerp(hexRgb(cfg.spikeletColor), hexRgb(cfg.spikeletRipeColor), cfg.phenology), V3.lerp(hexRgb(cfg.spikeletColor), [1, 1, 1], 0.45), site.wind, site.order, site.ao);
         } else {
           // each flower on its pedicel, nodding by fruitGrav (aloe's hang, an orchid's face out)
           const subP = V3.addS(sp.p, oD, 0.04);
@@ -3761,7 +3865,7 @@ function growPlant(cfg, hooks, clusterCtx) {
   // over the next quarter of the life: each site has its own key and flowers once the
   // plant is old enough for it, so flowers come gradually and stay put.
   const flowerOn = clamp((age - 0.45) / 0.25, 0, 1);
-  if (cfg.inflorescenceType !== 'none' && (cfg.phenology > 0.08 || reproInst) && flowerOn > 0) {
+  if (cfg.inflorescenceType !== 'none' && (reproInst || cfg.phenology > 0.08) && flowerOn > 0) {
     const sites = [];
     if (meristem === 'apical_rosette' && branches.length > 0) {
       const trunk = branches[0], tip = trunk.nodes[trunk.nodes.length - 1];
@@ -3976,10 +4080,18 @@ function growPlant(cfg, hooks, clusterCtx) {
       const ripe = clamp((ph - 0.48) / 0.34, 0, 1);
       // an inflorescence sways from where it is borne, more the farther out (0.6 a metre)
       repro.anchor = wood.anchor = { p: site.pos, w: site.wind, k: 0.6 };
-      siteDelta = dph; siteAnchor = repro.anchor;
-      buildScaffold(site, bloom, fruit, ripe);
+      if (reproInst) {
+        // every part full size, on its site's times (its own stage; each cycle); the
+        // stalks growing from the site
+        for (const cyc of cycles) {
+          siteShift = dph / stK + cyc; siteAnchor = repro.anchor;
+          repro.tlNow = shifted(TL.stalk); repro.orgNow = site.pos;
+          buildScaffold(site, 1, 1, 0);
+          repro.tlNow = null; repro.orgNow = null;
+        }
+        siteShift = 0; siteAnchor = null;
+      } else buildScaffold(site, bloom, fruit, ripe);
       repro.anchor = wood.anchor = null;
-      siteDelta = 0; siteAnchor = null;
     }
   }
 
@@ -4025,10 +4137,12 @@ function growPlant(cfg, hooks, clusterCtx) {
   // each plant gets its own copies of the pool's meshes (the output takes them over)
   const clusterSets = placed ? placed.clusterSets.map(st => ({ ...st, tmpl: cloneClusterTemplate(st.tmpl) })) : [];
   for (const st of clusterSets) instTris += ((st.tmpl.wood.idx.length + st.tmpl.levels[0].idx.length) / 3) * st.n;
-  const reproSets = [flowerSet, fruitSet].filter(st => st && st.n > 0 && st.tmpl.count > 0);
+  const reproSets = Object.values(organSets).filter(st => st.n > 0 && st.tmpl.count > 0);
   for (const st of reproSets) instTris += (st.tmpl.idx.length / 3) * st.n;
   return {
-    wood, leaves, repro, collider, lightDir, leafSets: sets, clusterSets, reproSets, phenology: cfg.phenology,
+    wood, leaves, repro, collider, lightDir, leafSets: sets, clusterSets, reproSets,
+    season: cfg.season, // (leaves' colour: spring to summer by 1/2.2 at the default autumn date, scaled with it)
+    seasonKeys: [0, cfg.leafAutumnTime * (1 / 2.2) / 0.42, cfg.leafAutumnTime, cfg.leafAutumnTime + 0.36],
     ...(placed ? { clusterDiag: placed.diag } : {}),
     ...(recOn ? { rec: { roots: clusterRoots, leafSets, wood, leaves } } : {}),
     support: supportMesh(SUP, cfg),
@@ -4045,13 +4159,18 @@ function growPlant(cfg, hooks, clusterCtx) {
 // arc's centre, and so does its normal.
 const LEAF_INST_STRIDE = 22;
 const FRUIT_NEVER = 1e9;   // a timeline's "not yet decided" (fruit that never falls)
-// A flower or fruit instance's size and ripeness at phenology ph (its timeline from o)
+const ALWAYS = [-1, -1, FRUIT_NEVER, FRUIT_NEVER];   // an organ timeline: there all year
+// Leaf fall: a leaf whose draw r is under its order's abscission falls at leafFallTime +
+// 0.35 r / abscission (the share fallen rises over 0.35 of the year); others stay
+const LEAF_FALL_SPAN = 0.35;
+// An instance's (or vertex's) size and ripeness at ph from its timeline at o: a fruit's,
+// or any other organ's (a flower, a leaf: grows t0..t1, goes t2..t3)
 function reproStage(kind, T, o, ph) {
   const ramp = (a, b) => (b > a ? clamp((ph - a) / (b - a), 0, 1) : (ph >= a ? 1 : 0));
-  if (kind === 'flower') return { size: ph < T[o + 2] ? ramp(T[o], T[o + 1]) : 1 - ramp(T[o + 2], T[o + 3]), ripe: 0 };
+  if (kind !== 'fruit') return { size: ph < T[o + 2] ? ramp(T[o], T[o + 1]) : 1 - ramp(T[o + 2], T[o + 3]), ripe: 0 };
   return { size: ph >= T[o + 3] ? 0 : ramp(T[o], T[o + 1]), ripe: ramp(T[o], T[o + 2]) };
 }
-// Every flower and fruit baked at phenology ph (bakeInstances; the kept-mesh form)
+// Every flower and fruit baked at season ph (bakeInstances; the kept-mesh form)
 function expandReproInstances(res, ph) {
   const out = new MeshBuf();
   for (const st of res.reproSets || []) {
@@ -4061,7 +4180,7 @@ function expandReproInstances(res, ph) {
       if (!(size > 0)) continue;
       const I = st.inst.slice(o, o + LEAF_INST_STRIDE);
       for (let k = 3; k < 12; k++) I[k] *= size;   // (the bend is in the template's units, before the size)
-      const tc = st.kind === 'fruit' && t.col2 ? { ...t, col: t.col.map((c, i) => mix(c, t.col2[i], ripe)) } : t;
+      const tc = st.kind === 'fruit' && t.colK ? { ...t, col: t.col.map((c, i) => mix(c, t.colK[0][i], ripe)), colK: null } : t;
       expandLeafInstance(out, tc, I, 0, null, null);
     }
   }
@@ -4090,29 +4209,43 @@ function bendLeafVertex(px, py, pz, nx, ny, nz, bx, by, th) {
 }
 // The full foliage mesh: the meshed leaves plus every instance baked in (the kept
 // mesh, and what a viewer without instancing draws)
-function expandLeafInstances(res) {
-  const out = new MeshBuf(), src = res.leaves;
+// (with a season s: as at s, the kept-mesh form: colours at s, fallen leaves left out;
+// built so, not filtered after, as a conifer's needles run to tens of millions)
+function expandLeafInstances(res, s = null) {
+  const at = s == null ? null : { s, keys: res.seasonKeys };
+  const src = at ? flattenSeason(res.leaves, s, res.seasonKeys) : res.leaves, out = new MeshBuf();
   for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao', 'idx']) out[k] = src[k].slice();
+  out.colK = src.colK ? src.colK.map(a => a.slice()) : null;
+  out.tl = src.tl ? src.tl.slice() : null;
+  out.org = src.org ? src.org.slice() : null;
   out.count = src.count;
   for (const st of res.leafSets || []) {
-    for (let j = 0; j < st.n; j++) expandLeafInstance(out, st.tmpl, st.inst, j * LEAF_INST_STRIDE, null, null);
+    for (let j = 0; j < st.n; j++) {
+      if (at && st.timeline.length && !(reproStage('organ', st.timeline, j * 4, s).size > 0)) continue;
+      expandLeafInstance(out, st.tmpl, st.inst, j * LEAF_INST_STRIDE, null, null, at ? null : st.timeline, j * 4, at);
+    }
   }
   return out;
 }
 // One leaf instance (I from o) of template t into out; xp/xn (optional) map the placed
 // positions and normals on (a cluster's frame)
-function expandLeafInstance(out, t, I, o, xp, xn) {
-  const base = out.count;
+function expandLeafInstance(out, t, I, o, xp, xn, T = null, to = 0, at = null) {
+  const base = out.count, keepTl = out.tlNow;
+  // the instance's timeline on its vertices (a leaf's fall)
+  if (T && T.length) out.tlNow = [T[to], T[to + 1], T[to + 2], T[to + 3]];
   const [bx, by, th, nb] = [I[o + 12], I[o + 13], I[o + 14], I[o + 15]];
   for (let v = 0; v < t.count; v++) {
     const q = bendLeafVertex(t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2], t.norm[v * 3], t.norm[v * 3 + 1], t.norm[v * 3 + 2], bx, by, th);
     const wp = [0, 1, 2].map(a => I[o + a] + I[o + 3 + a] * q[0] + I[o + 6 + a] * q[1] + I[o + 9 + a] * q[2]);
     let wn = V3.norm([0, 1, 2].map(a => I[o + 3 + a] * q[3] + I[o + 6 + a] * q[4] + I[o + 9 + a] * q[5]));
     wn = V3.norm(V3.lerp(wn, [0, 1, 0], nb));
-    out.vert(xp ? xp(wp) : wp, xn ? xn(wn) : wn, t.uv[v * 2], t.uv[v * 2 + 1], V3.scale([t.col[v * 3], t.col[v * 3 + 1], t.col[v * 3 + 2]], I[o + 16]),
+    const cv = at && t.colK && t.colK.length === 2
+      ? [0, 1, 2].map(i => seasonMix(at.keys, at.s, t.col[v * 3 + i], t.colK[0][v * 3 + i], t.colK[1][v * 3 + i])) : colAt(t, v);
+    out.vert(xp ? xp(wp) : wp, xn ? xn(wn) : wn, t.uv[v * 2], t.uv[v * 2 + 1], V3.scale(cv, I[o + 16]),
       [I[o + 19], clamp(I[o + 20] + t.wind[v * 3 + 1], 0, 1), I[o + 21]], I[o + 17], I[o + 18] * t.ao[v]);
   }
   for (const i of t.idx) out.idx.push(base + i);
+  out.tlNow = keepTl;
 }
 
 // ---- Twig clusters (see generatePlant) ----
@@ -4128,6 +4261,37 @@ function descDist(a, b) { let d = 0; for (let i = 0; i < a.length; i++) d += (a[
 const CLUSTER_LEVELS = 4;   // foliage levels: BLADE_LOD_ROWS / NEEDLE_LOD_STEPS
 const CLUSTER_SCALE_MIN = 0.8, CLUSTER_SCALE_MAX = 1.25;
 const sl3 = (a, v) => [a[v * 3], a[v * 3 + 1], a[v * 3 + 2]];
+// a vertex's colour with all its keys
+const colAt = (m, v) => (m.colK ? [m.col[v * 3], m.col[v * 3 + 1], m.col[v * 3 + 2]].concat(...m.colK.map(a => sl3(a, v))) : sl3(m.col, v));
+// The keyed colours at a season (seasonKeys [t0, t1, t2, t3]: spring to summer over
+// t0..t1, summer to autumn over t2..t3; a fruit's two keys aren't seasonal and stay)
+function seasonMix(keys, s, c1, c2, c3) {
+  const ramp = (a, b) => (b > a ? clamp((s - a) / (b - a), 0, 1) : (s >= a ? 1 : 0));
+  return s < keys[2] ? mix(c1, c2, ramp(keys[0], keys[1])) : mix(c2, c3, ramp(keys[2], keys[3]));
+}
+// A mesh as it is at season s (the kept-mesh form): leaves' colours at s, and what isn't
+// there at s (fallen leaves: their per-vertex timeline) left out
+function flattenSeason(m, s, keys) {
+  if (!(m.colK && m.colK.length === 2) && !m.tl) return m;
+  const o = cloneMesh(m);
+  if (m.colK && m.colK.length === 2) {
+    for (let i = 0; i < o.col.length; i++) o.col[i] = seasonMix(keys, s, m.col[i], m.colK[0][i], m.colK[1][i]);
+    o.colK = null;
+  }
+  if (m.tl) {
+    const T = m.tl, here = (v) => reproStage('organ', T, v * 4, s).size > 0;
+    // a growing part at its size then, from its origin
+    if (m.org) for (let v = 0; v < m.count; v++) {
+      const k = reproStage('organ', T, v * 4, s).size;
+      for (let i = 0; i < 3; i++) o.pos[v * 3 + i] = m.org[v * 3 + i] + (m.pos[v * 3 + i] - m.org[v * 3 + i]) * k;
+    }
+    o.org = null;
+    o.idx = [];
+    for (let i = 0; i < m.idx.length; i += 3) if (here(m.idx[i]) && here(m.idx[i + 1]) && here(m.idx[i + 2])) o.idx.push(m.idx[i], m.idx[i + 1], m.idx[i + 2]);
+    o.tl = null;
+  }
+  return o;
+}
 
 // The pool: `count` of the reference tree's clusters, spread over their descriptions
 // (farthest-point sampling from the one nearest the mean), each baked into its own
@@ -4160,7 +4324,9 @@ function bakeCluster(R, root) {
     for (const { from, to } of ranges || []) {
       const base = out.count;
       for (let v = from.v; v < to.v; v++) {
-        out.vert(local(sl3(src.pos, v)), localN(sl3(src.norm, v)), src.uv[v * 2], src.uv[v * 2 + 1], sl3(src.col, v), sl3(src.wind, v), src.order[v], src.ao[v]);
+        out.tlNow = src.tl ? src.tl.slice(v * 4, v * 4 + 4) : null;
+        out.vert(local(sl3(src.pos, v)), localN(sl3(src.norm, v)), src.uv[v * 2], src.uv[v * 2 + 1], colAt(src, v), sl3(src.wind, v), src.order[v], src.ao[v]);
+        out.tlNow = null;
       }
       for (let i = from.i; i < to.i; i++) {
         const k = src.idx[i];
@@ -4193,7 +4359,7 @@ function bakeCluster(R, root) {
       let t = null;
       for (let l = Math.min(L, st.lods.length - 1); l >= 0 && !t; l--) if (st.lods[l] && st.lods[l].idx.length) t = st.lods[l];
       if (!t) t = st.tmpl;
-      for (let j = a; j < z; j++) expandLeafInstance(m, t, st.inst, j * LEAF_INST_STRIDE, local, localN);
+      for (let j = a; j < z; j++) expandLeafInstance(m, t, st.inst, j * LEAF_INST_STRIDE, local, localN, st.timeline, j * 4);
     }
     levels.push(m);
   }
@@ -4209,6 +4375,9 @@ function bakeCluster(R, root) {
 function cloneMesh(m) {
   const o = new MeshBuf();
   for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao', 'idx']) o[k] = m[k].slice();
+  o.colK = m.colK ? m.colK.map(a => a.slice()) : null;
+  o.tl = m.tl ? m.tl.slice() : null;
+  o.org = m.org ? m.org.slice() : null;
   o.count = m.count;
   return o;
 }
@@ -4247,7 +4416,7 @@ function expandClusterInstances(res) {
       for (const [src, out] of [[st.tmpl.wood, wood], [st.tmpl.levels[0], leaves]]) {
         const base = out.count;
         for (let v = 0; v < src.count; v++) {
-          out.vert(P(sl3(src.pos, v)), Nn(sl3(src.norm, v)), src.uv[v * 2], src.uv[v * 2 + 1], sl3(src.col, v),
+          out.vert(P(sl3(src.pos, v)), Nn(sl3(src.norm, v)), src.uv[v * 2], src.uv[v * 2 + 1], colAt(src, v),
             [I[o + 19], src.wind[v * 3 + 1], I[o + 21]], src.order[v], src.ao[v]);
         }
         for (const i of src.idx) out.idx.push(base + i);
@@ -4258,6 +4427,20 @@ function expandClusterInstances(res) {
 }
 function concatMesh(a, b) {
   const o = cloneMesh(a);
+  // keys: a mesh without them has its colour in each
+  const K = Math.max(a.colK ? a.colK.length : 0, b.colK ? b.colK.length : 0);
+  if (K) {
+    if (!o.colK) o.colK = Array.from({ length: K }, () => o.col.slice());
+    for (let k = 0; k < K; k++) for (const x of (b.colK ? b.colK[k] : b.col)) o.colK[k].push(x);
+  }
+  if (a.org || b.org) {
+    if (!o.org) o.org = a.pos.slice();
+    for (const x of (b.org || b.pos)) o.org.push(x);
+  }
+  if (a.tl || b.tl) {
+    if (!o.tl) { o.tl = []; for (let i = 0; i < a.count; i++) o.tl.push(...ALWAYS); }
+    if (b.tl) for (const x of b.tl) o.tl.push(x); else for (let i = 0; i < b.count; i++) o.tl.push(...ALWAYS);
+  }
   for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao']) for (const x of b[k]) o[k].push(x);
   for (const i of b.idx) o.idx.push(o.count + i);
   o.count += b.count;
@@ -4266,4 +4449,4 @@ function concatMesh(a, b) {
 
 // What the worker (src/verdant-worker.js) and other hosts use: the core's top-level
 // names aren't all properties of the global object (const isn't)
-globalThis.VerdantCore = { generatePlant, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, orderSettings, LATERAL, DEFAULTS };
+globalThis.VerdantCore = { generatePlant, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS };

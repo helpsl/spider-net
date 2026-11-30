@@ -9,6 +9,7 @@ import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
 import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
 import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
+import { GameSeason } from "../../verdant/Season";
 import { TreeFloatsPerVertex, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies } from "./TreeTypes";
 import { WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
@@ -562,7 +563,7 @@ export default class TreeCards {
     // Grown by Verdant (in its worker), then prepared for drawing in ours.
     void (async () => {
       const { presets } = await Verdant.Describe();
-      const plants = await Promise.all(Species.map((species) => Verdant.Generate(WithSettings(presets[species.preset], species.settings), undefined, 1)));
+      const plants = await Promise.all(Species.map((species) => Verdant.Generate(WithSettings(presets[species.preset], { ...species.settings, environment: { season01: GameSeason } }), undefined, 1)));
       const request: TreeRequest = { plants, species: Species };
       worker.postMessage(request, plants.flatMap(PlantBuffers));
     })().catch((e) => console.warn('Trees:', e));

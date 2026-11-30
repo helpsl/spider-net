@@ -49,9 +49,19 @@ export interface MeshStream {
   tangent?: Float32Array;
   /** Linear RGB 0..1 per vertex. */
   color?: Float32Array;
-  /** A fruit template's ripe colour (linear RGB per vertex): a viewer blends `color` to
-   * it by the instance's ripeness (see InstanceSet.timeline). */
+  /** Keyed colours (linear RGB per vertex). Leaves have three keys: `color` spring,
+   * `color2` summer, `color3` autumn, blended by the season (PlantOutput.seasonKeys).
+   * A fruit has two: `color` unripe, `color2` ripe, blended by the instance's ripeness
+   * (InstanceSet.timeline). A part without keys has `color` alone. */
   color2?: Float32Array;
+  color3?: Float32Array;
+  /** Per-vertex timeline, 4 per vertex, read as an "organ" instance's (see
+   * InstanceSet.timeline): meshed leaves and cluster foliage carry when they fall,
+   * flower stalks when they grow and go. A vertex whose size is 0 is not drawn. */
+  timeline?: Float32Array;
+  /** Per-vertex growth origin (xyz): with `timeline`, a viewer draws the vertex at
+   * origin + (position - origin) × size (a stalk grows from its site). */
+  origin?: Float32Array;
   /** Wind weights per vertex: sway (0..1, from the base), flutter (0..1), phase (radians). */
   wind?: Float32Array;
   /** Branch order per vertex: axes 0, 1, 2…; leaves at order + 0.5, flowers at + 0.8. */
@@ -95,10 +105,10 @@ export interface Template {
    * template's units; a viewer multiplies it by the instance's scale (the length of its
    * Z axis) to pick the foliage part's level. The wood part has one level. */
   lodSize?: number;
-  /** A flower or fruit: how its sets' timelines read (see InstanceSet.timeline). Built
-   * full size (open, or grown and unripe), its stalk end at the origin, along +Z, in
-   * metres. */
-  timeline?: 'flower' | 'fruit';
+  /** How its sets' timelines read (see InstanceSet.timeline): "organ" (a flower, a
+   * leaf, a needle shoot) or "fruit". A flower or fruit is built full size (open, or grown
+   * and unripe), its stalk end at the origin, along +Z, in metres. */
+  timeline?: 'organ' | 'fruit';
   /** A fruit: a simple shape for physics when it falls, in the template's units (a
    * capsule along +Z from the origin); scaled by the instance. No mass yet. */
   collider?: { type: 'capsule'; radius: number; height: number };
@@ -132,18 +142,21 @@ export interface InstanceSet {
   /** count × 22 floats (see InstanceSet). */
   instances: Float32Array;
   /**
-   * Flowers and fruit: count × 4 floats, times in units of phenology (the plant's
-   * `growth.phenologyStage01`; each flower's own stage already in them). A viewer takes
-   * the current phenology ph and, with ramp(a, b) = clamp((ph - a) / (b - a), 0, 1):
+   * Organs and fruit (a template with `timeline`): count × 4 floats, times in the
+   * plant's year (season units: 0 start of spring; each flower's own stage and cycle
+   * already in them: a time past 1 or below 0 is next or last year). Leaves and needle
+   * shoots are there until they fall. A viewer takes the season ph and, with ramp(a,
+   * b) = clamp((ph - a) / (b - a), 0, 1) (a step at a when b ≤ a):
    *
-   * | template | 0 | 1 | 2 | 3 | size (scales the placement) | ripeness (color to color2) |
+   * | timeline | 0 | 1 | 2 | 3 | size (scales the placement) | ripeness (color to color2) |
    * |---|---|---|---|---|---|---|
-   * | flower | opens | fully open | wilts | gone | ph < t2 ? ramp(t0, t1) : 1 - ramp(t2, t3) | 0 |
+   * | organ | appears | full | goes | gone | ph < t2 ? ramp(t0, t1) : 1 - ramp(t2, t3) | 0 |
    * | fruit | set | full size | ripe | falls | ph ≥ t3 ? 0 : ramp(t0, t1) | ramp(t0, t2) |
    *
    * A fruit's t3 is 1e9 when nothing decides that it falls. The instance's index is
    * stable: a game can hide one fruit and spawn it as its own object (its template's
-   * mesh and collider at the instance's placement, size and ripeness).
+   * mesh and collider at the instance's placement, size and ripeness). A cycle that
+   * runs past the year's end is in the set twice (this year's and last year's).
    */
   timeline?: Float32Array;
 }
@@ -172,7 +185,7 @@ export interface PlantOutput {
     leaves: MeshStream;
     /** Flowers, fruit, cones, and their stalks (with reproductive instances: the stalks,
      * cones, and what stays mesh; with bakeInstances, every flower and fruit too, at
-     * `phenology`). */
+     * `season`). */
     reproductive: MeshStream;
     /** Stakes, trellis wires, walls the plant grew on (scene props, not the plant). */
     support: MeshStream;
@@ -180,9 +193,14 @@ export interface PlantOutput {
   /** Instanced leaves, needles, twig clusters, flowers and fruit, one set per template;
    * empty with bakeInstances. */
   instanceSets: InstanceSet[];
-  /** The phenology the plant was built at: the stage to draw flower and fruit timelines
-   * at unless the viewer moves it (they don't change with it). */
-  phenology: number;
+  /** The season the plant was asked for (0 = start of spring .. 1 = end of winter): what
+   * a viewer shows unless it moves it. */
+  season: number;
+  /** Leaves' colour over the year: spring to summer over [0]..[1], summer to autumn over
+   * [2]..[3] (season units). A viewer takes the season s and, with ramp as for
+   * timelines: s < [2] ? mix(color, color2, ramp([0], [1])) : mix(color2, color3,
+   * ramp([2], [3])). With bakeInstances, colours come already at `season`. */
+  seasonKeys: [number, number, number, number];
   /** The light direction the plant grew toward (unit, plant frame). */
   lightDir: [number, number, number];
   collider: Collider;

@@ -38,7 +38,7 @@
   /** @param {{ hi: number, lo: number }} h */
   const fnvHex = (h) => h.hi.toString(16).padStart(8, '0') + h.lo.toString(16).padStart(8, '0');
 
-  const STREAMS = /** @type {const} */ (['position', 'normal', 'uv', 'color', 'color2', 'wind', 'order', 'ao', 'index']);
+  const STREAMS = /** @type {const} */ (['position', 'normal', 'uv', 'color', 'color2', 'color3', 'timeline', 'origin', 'wind', 'order', 'ao', 'index']);
 
   /** A core mesh as a MeshStream; the core's arrays are let go as they're copied
    * (generation memory).
@@ -52,7 +52,16 @@
       vertexCount: m.count, position: f32('pos'), normal: f32('norm'), uv: f32('uv'),
       color: f32('col'), wind: f32('wind'), order: f32('order'), ao: f32('ao'), index
     };
-    if (m.col2) { s.color2 = Float32Array.from(m.col2); m.col2 = []; }
+    // keyed colours: the further keys (a fruit's ripe colour; leaves' summer and autumn)
+    if (m.colK) {
+      s.color2 = Float32Array.from(m.colK[0]);
+      if (m.colK[1]) s.color3 = Float32Array.from(m.colK[1]);
+      m.colK = null;
+    }
+    // a per-vertex timeline (meshed leaves: when they fall)
+    if (m.tl) { s.timeline = Float32Array.from(m.tl); m.tl = null; }
+    // a growing part's origin (stalks: their site)
+    if (m.org) { s.origin = Float32Array.from(m.org); m.org = null; }
     return s;
   }
   /** @param {MeshStream} s @param {Set<ArrayBuffer>} transfer */
@@ -76,7 +85,7 @@
         fnvString(h, 'v' + s.vertexCount);
         for (const k of STREAMS) {
           const a = s[k];
-          if (k === 'color2' && !a) continue;
+          if ((k === 'color2' || k === 'color3' || k === 'timeline' || k === 'origin') && !a) continue;
           fnvString(h, k + ':' + (a ? a.length : -1)); if (a) fnvView(h, a);
         }
       }
@@ -94,12 +103,15 @@
   function packPlant(core, res, opts, sent) {
     /** @type {Set<ArrayBuffer>} */
     const transfer = new Set();
-    let woodMesh = res.wood, leavesMesh = opts.bakeInstances ? core.expandLeafInstances(res) : res.leaves, reproMesh = res.repro;
-    // flowers and fruit baked at the stage the plant was built at
-    if (opts.bakeInstances && res.reproSets && res.reproSets.length) reproMesh = core.concatMesh(reproMesh, core.expandReproInstances(res, res.phenology));
+    // (the kept-mesh form is a snapshot at the plant's season: leaves' colours then, and
+    // fallen leaves left out)
+    const atSeason = (/** @type {CoreMesh} */ m) => (opts.bakeInstances ? core.flattenSeason(m, res.season, res.seasonKeys) : m);
+    let woodMesh = res.wood, leavesMesh = opts.bakeInstances ? core.expandLeafInstances(res, res.season) : res.leaves, reproMesh = res.repro;
+    // flowers and fruit baked at the plant's season
+    if (opts.bakeInstances && res.reproSets && res.reproSets.length) reproMesh = core.concatMesh(reproMesh, core.expandReproInstances(res, res.season));
     if (opts.bakeInstances && res.clusterSets && res.clusterSets.length) {
       const cl = core.expandClusterInstances(res);
-      woodMesh = core.concatMesh(woodMesh, cl.wood); leavesMesh = core.concatMesh(leavesMesh, cl.leaves);
+      woodMesh = core.concatMesh(woodMesh, cl.wood); leavesMesh = core.concatMesh(leavesMesh, atSeason(cl.leaves));
     }
     /** @type {Template[]} */
     const templates = [];
@@ -120,6 +132,7 @@
         };
         if (st.lodRows) t.lodRows = st.lodRows.slice();
         if (st.needleW != null) t.needleWidth = st.needleW;
+        if (st.timeline) t.timeline = 'organ';   // (when each leaf or shoot falls)
         const id = templateId(t);
         if (!sent.has(id)) {
           sent.add(id);
@@ -130,6 +143,7 @@
         let set = sets.get(id);
         if (!set) { set = { count: 0, chunks: [], timelines: [] }; sets.set(id, set); }
         set.count += st.n; set.chunks.push(st.inst); st.inst = [];
+        if (st.timeline) { set.timelines.push(st.timeline); st.timeline = []; }
       }
       // twig clusters: wood and foliage parts, the foliage at its levels
       for (const st of res.clusterSets || []) {
@@ -158,7 +172,7 @@
         const t = {
           kind: st.kind,
           parts: [{ material: 'reproductive', lods: [stream(st.tmpl)] }],
-          lodKind: 'none', timeline: st.kind
+          lodKind: 'none', timeline: st.kind === 'fruit' ? 'fruit' : 'organ'
         };
         if (st.collider) t.collider = { type: st.collider.type, radius: st.collider.radius, height: st.collider.height };
         const id = templateId(t);
@@ -194,10 +208,11 @@
     const mesh = (m) => { const s = stream(m); addBuffers(s, transfer); return s; };
     /** @type {PlantOutput} */
     const plant = {
-      meshes: { wood: mesh(woodMesh), leaves: mesh(leavesMesh), reproductive: mesh(reproMesh), support: mesh(res.support) },
+      meshes: { wood: mesh(woodMesh), leaves: mesh(atSeason(leavesMesh)), reproductive: mesh(atSeason(reproMesh)), support: mesh(res.support) },
       instanceSets,
       lightDir: [res.lightDir[0], res.lightDir[1], res.lightDir[2]],
-      phenology: res.phenology,
+      season: res.season,
+      seasonKeys: [res.seasonKeys[0], res.seasonKeys[1], res.seasonKeys[2], res.seasonKeys[3]],
       collider: { type: res.collider.type, radius: res.collider.radius, height: res.collider.height },
       stats: { triangles: res.stats.tris, branches: res.stats.branches, leaves: res.stats.leaves, ms: res.stats.ms }
     };

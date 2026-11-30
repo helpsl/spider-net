@@ -71,7 +71,9 @@ export interface VerdantEnvironment {
   lightAzimuthDeg: number;
   /** Light Elevation. Range -20 .. 90. Above the horizontal. Default 62. (Prototype: lightEl.) */
   lightElevationDeg: number;
-  /** Season. Range 0 .. 1. 0 spring; autumn colour from 0.42, leaf fall from 0.65; read with the leaf settings today. Default 0.32. (Prototype: season.) */
+  /** Season. Range 0 .. 1. The time of year shown: 0 start of spring .. 1 end of winter
+   * (leaves' colour and fall, flowers and fruit by the growth dates); only what's drawn,
+   * not what's built. Default 0.32. (Prototype: season.) */
   season01: number;
   /** Sky Light Share (vs Sun Only). Range 0 .. 1. Share of diffuse sky light against the sun. Default 0. (Prototype: skyLightFraction.) */
   skyLight01: number;
@@ -118,10 +120,23 @@ export interface VerdantGrowth {
   foliageSeasons: number;
   /** How long, as a fraction of yearsToMaturity at most, a young plant's coarse axes carry stand-in leaves (0..1). Of the years to maturity, at most. Default 0.15. (Prototype: juvenileFoliageFraction.) */
   juvenileFoliage01: number;
-  /** Phenology (Bud→Fruit). Range 0 .. 1. Bud .. flower .. fruit. Default 0.35. (Prototype: phenology.) */
-  phenologyStage01: number;
-  /** Flowering Asynchrony (Phenology Spread). Range 0 .. 0.5. Flowering asynchrony. Default 0. (Prototype: phenologySpread.) */
+  /** Flowering Asynchrony (Phenology Spread). Range 0 .. 0.5. Each flower's own stage, ± this
+   * share of the bud → ripe stages. Default 0. (Prototype: phenologySpread.) */
   phenologySpread01: number;
+  /** The plant's year (season 0 = start of spring, 1 = end of winter; a time past 1 is the
+   * next year). Full bloom. Default 0.25. (Prototype: bloomTime.) */
+  bloomTimeYears: number;
+  /** Fruit ripe (after bloomTimeYears; may pass 1: fruit over winter, two-year cones).
+   * Default 0.55. (Prototype: ripeTime.) */
+  ripeTimeYears: number;
+  /** Fruit falls; null: a quarter year after ripe. Default null. (Prototype: fruitFallTime.) */
+  fruitFallTimeYears: number | null;
+  /** Leaves start turning to their autumn colour (full 0.36 later, as far as abscission
+   * turns them). Default 0.42. (Prototype: leafAutumnTime.) */
+  leafAutumnTimeYears: number;
+  /** Leaves start falling (the share abscission says, over the next 0.35). Default 0.65.
+   * (Prototype: leafFallTime.) */
+  leafFallTimeYears: number;
 }
 
 /** Plant-level architecture. */
@@ -155,7 +170,7 @@ export interface VerdantHabit {
   clusterAgeStep01: number;
   /** Flowers and fruit as instances that grow: each an instance of the plant's flower or
    * fruit template with a timeline, sized and ripened by the viewer at any phenology (and
-   * a fruit can fall). Stalks stay mesh. Default false. (Prototype: reproInstances.) */
+   * a fruit can fall). Stalks stay mesh. Default true. (Prototype: reproInstances.) */
   reproductiveInstances: boolean;
 }
 
