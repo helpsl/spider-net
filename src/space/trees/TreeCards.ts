@@ -280,7 +280,13 @@ void main() {
   vec3 x = normalize(u_chartX - up * dot(u_chartX, up));
   vec3 right = cross(up, toCamera);
   right = length(right) > 1e-3 ? normalize(right) : x;
-  vec3 cardUp = cross(toCamera, right);
+  // Upright, turning only about its trunk, unless seen from well above:
+  // facing the camera fully, a card tilts back as it's looked up at, so
+  // walking up to a tree made it lean away and slide up and down. From
+  // above, it tilts to face the camera (so it isn't seen edge-on).
+  float tilt = smoothstep(0.35, 0.75, dot(toCamera, up));
+  vec3 cardUp = normalize(mix(up, cross(toCamera, right), tilt));
+  vec3 facing = cross(right, cardUp);
 
   // Which pictures: the direction it's seen from, in the tree's own frame
   // (turned by its heading), as the pictures were taken.
@@ -306,7 +312,7 @@ void main() {
   v_fromCamera = world;
   v_right = right;
   v_cardUp = cardUp;
-  v_toCamera = toCamera;
+  v_toCamera = facing;
   // The air between, for the far ring: per vertex, as the terrain's.
   float far = length(world);
   v_transmittance = vec3(1.0);
@@ -354,7 +360,7 @@ void main() {
   // How sharply to cut the leaves out: their edges are about a texel wide
   // at the level drawn, and should be about a pixel wide on screen, for
   // smooth (antialiased, by coverage) silhouettes against the sky.
-  float texels = max(length(dx * u_atlasSize), length(dy * u_atlasSize));
+  float texels = min(length(dx * u_atlasSize), length(dy * u_atlasSize));
   float edge = max(min(texels, 1.0) * 0.3, 1e-3);
 
   // The pictures nearest the direction it's seen from (round, and up),
