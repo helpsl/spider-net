@@ -12,7 +12,7 @@ import { LogDepthGLSL } from "../TerrainRenderer";
 import { FloatsPerVertex, type GrassTussock } from "./GrassTypes";
 import type { MeshStream } from "../../verdant/api/verdant";
 import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
-import { ColourAt, GameSeason } from "../../verdant/Season";
+import { ColourAt, GrowSeason, MeanColours } from "../../verdant/Season";
 
 /**
  * Grass on the planet's grassy ground: tussocks grown by Verdant's
@@ -181,6 +181,7 @@ uniform vec3 u_sunColor;     // the sunlight here, after the air (DayNight.SunCo
 uniform vec3 u_ambient;
 uniform vec3 u_moonDirection;
 uniform vec3 u_moonColor;
+uniform vec3 u_seasonTint;   // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
 out vec4 outColor;
 void main() {
   // Blades are thin: lit from either side, and glowing when the sun's behind them.
@@ -193,7 +194,7 @@ void main() {
   // stand out against the ground they grow from.
   vec3 tip = mix(vec3(0.42, 0.62, 0.22), vec3(0.68, 0.66, 0.30), v_hue);
   vec3 color = mix(v_color * 0.55, mix(v_color * 1.15, tip, 0.55), smoothstep(0.0, 0.85, v_height));
-  outColor = vec4(color * light, 1.0);
+  outColor = vec4(color * u_seasonTint * light, 1.0);
 }`;
 
 interface Instance { offset: [number, number, number]; up: [number, number, number]; yaw: number; scale: number; tint: number }
@@ -259,13 +260,31 @@ export default class GrassRenderer {
     return this.cards.CardsDrawn;
   }
   private time = 0;
+  /** The tussocks' average colour in each season (MeanColours), and Verdant's season keys for them. */
+  private meanColours: MeshStream | null = null;
+  private seasonKeys: readonly number[] = [0, 0.45, 0.42, 0.78];
+  /**
+   * The grass's colour now over its colour as drawn (GrowSeason): a tint
+   * for the tussocks, their cards and the terrain's grass alike, so they
+   * change together (see UpdateSeason).
+   */
+  readonly SeasonTint = vec3.fromValues(1, 1, 1);
+
+  /** Works out SeasonTint for `season` (DayNight.Season), every frame, before anything grassy is drawn. */
+  UpdateSeason(season: number) {
+    const mean = this.meanColours;
+    if (!mean)
+      return;
+    for (let c = 0; c < 3; c++)
+      this.SeasonTint[c] = ColourAt(mean, 0, c, season, this.seasonKeys) / Math.max(1e-4, ColourAt(mean, 0, c, GrowSeason, this.seasonKeys));
+  }
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.cards = new GrassCards(gl);
     this.uniforms = Object.fromEntries(['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
-      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor']
+      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
   }
 
@@ -283,14 +302,20 @@ export default class GrassRenderer {
         ...WithSettings(presets.grass, {
           seed: 1000 + t * 100 + v * 17,
           habit: { basalCrownRadiusM: 0.08 },
-          environment: { season01: GameSeason },
+          environment: { season01: GrowSeason },
           inflorescence: { layout: 'None' },
           orders: [{ leaf: { sizeM: BladeLength, leafDensity: tier.density, laminaAspect: tier.aspect, bladeArch: tier.arch } }],
         }),
         bladeLod: tier.lod,
-      }).then((plant) => Interleave(plant.meshes.leaves, plant.season, plant.seasonKeys)))));
+      }).then((plant) => {
+        this.seasonKeys = plant.seasonKeys;
+        return plant.meshes.leaves;
+      }))));
+      // Drawn in the season they were grown for, tinted for the season it is
+      // (UpdateSeason): by how their average colour moves from one to the other.
+      this.meanColours = MeanColours(tussocks);
       Tiers.forEach((_, t) => {
-        this.meshes[t] = tussocks.slice(t * VariantsPerTier, (t + 1) * VariantsPerTier).map((mesh) => this.upload(mesh));
+        this.meshes[t] = tussocks.slice(t * VariantsPerTier, (t + 1) * VariantsPerTier).map((mesh) => this.upload(Interleave(mesh, GrowSeason, this.seasonKeys)));
       });
       // The cards' pictures, of clumps of the near tier's tussocks.
       void this.cards.Bake(this.meshes[0], BladeLength * 0.8, Tiers[0].scale).catch((e) => console.warn('Grass cards:', e));
@@ -458,6 +483,7 @@ export default class GrassRenderer {
     gl.uniform1f(u.u_downdraft, downdraft);
     gl.uniform1f(u.u_time, this.time);
     gl.uniform1f(u.u_wind, 0.6);
+    gl.uniform3fv(u.u_seasonTint, this.SeasonTint);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
     gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
@@ -501,7 +527,7 @@ export default class GrassRenderer {
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
     // Then the cards: behind the near tussocks, so drawn after them.
-    this.cards.Draw(viewProjection, eye, chart, around, dayNight, logDepthFar, deltaTime, 0.6);
+    this.cards.Draw(viewProjection, eye, chart, around, dayNight, logDepthFar, deltaTime, 0.6, this.SeasonTint);
   }
 }
 

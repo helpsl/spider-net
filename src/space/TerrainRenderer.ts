@@ -108,6 +108,7 @@ const float GrassTile = ${GrassTileMetres.toFixed(1)};
 const float MeadowTile = ${MeadowTileMetres.toFixed(1)};
 uniform sampler2D u_grassTexture;   // blades, close up
 uniform vec3 u_grassMean;           // its average colour: dividing by it gives a tint about 1
+uniform vec3 u_grassSeason;         // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
 uniform sampler2D u_meadowTexture;  // the field of tussocks, further off
 uniform sampler2D u_soilTexture;    // the ground between the 3D tussocks, close to the player
 const float SoilTile = ${SoilTileMetres.toFixed(1)};
@@ -248,7 +249,7 @@ vec3 grassDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
   if (patches > 0.0) shade += (grassNoise(vec3(p.x + p.z, p.y - p.x, p.z + p.y), 8.0, 3) - 0.5) * 0.35 * patches;
   // Drier, yellower grass in some patches.
   float dry = smoothstep(0.55, 0.85, grassNoise(vec3(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5));
-  return GrassTint * blades * (1.0 + shade) * mix(vec3(1.0), vec3(1.2, 1.08, 0.7), dry * 0.7);
+  return GrassTint * u_grassSeason * blades * (1.0 + shade) * mix(vec3(1.0), vec3(1.2, 1.08, 0.7), dry * 0.7);
 }
 
 // ---- Sand, rock and snow (see TerrainTextures) ----
@@ -645,6 +646,8 @@ export default class TerrainRenderer {
   private anchored = false;
   /** Goes up by one each time the anchor moves (so anything laid out on the chart knows to start again). */
   ChartVersion = 0;
+  /** The grass's colour now over its colour as grown (GrassRenderer.SeasonTint), for the grassy ground. */
+  readonly GrassSeason = vec3.fromValues(1, 1, 1);
 
   /** The chart (see the notes at the top): its anchor (a unit vector from the planet's centre) and axes, doubles. */
   get Chart() {
@@ -665,7 +668,7 @@ export default class TerrainRenderer {
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
       'u_holeCentre', 'u_holeHalfSize', 'u_holeMargin', 'u_toSun', 'u_logDepthFar', 'u_exposure',
-      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
+      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
       'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
     ].map((name) => [name, uniformLocation(name)]));
 
@@ -791,6 +794,7 @@ export default class TerrainRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.grassTexture.Texture);
     gl.uniform1i(u.u_grassTexture, 0);
     gl.uniform3fv(u.u_grassMean, this.grassTexture.Mean);
+    gl.uniform3fv(u.u_grassSeason, this.GrassSeason);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.meadowTexture.Texture);
     gl.uniform1i(u.u_meadowTexture, 1);

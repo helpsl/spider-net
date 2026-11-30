@@ -65,6 +65,26 @@ export default async function UploadCardAtlas(gl: WebGL2RenderingContext, pixels
 /** Most bytes of texture uploaded in a frame. */
 const UploadBudget = 4 * 1024 * 1024;
 
+/**
+ * A buffer holding `data`, uploaded UploadBudget bytes a frame (a big
+ * tree's vertices are tens of megabytes: all at once held up a frame). Bind
+ * it to ARRAY_BUFFER or ELEMENT_ARRAY_BUFFER once it resolves.
+ */
+export async function UploadBufferAsync(gl: WebGL2RenderingContext, data: Float32Array | Uint32Array): Promise<WebGLBuffer> {
+  const buffer = gl.createBuffer()!;
+  gl.bindBuffer(gl.COPY_WRITE_BUFFER, buffer);
+  gl.bufferData(gl.COPY_WRITE_BUFFER, data.byteLength, gl.STATIC_DRAW);
+  const step = UploadBudget / data.BYTES_PER_ELEMENT;
+  for (let first = 0; first < data.length; first += step) {
+    if (first > 0)
+      await NextFrame();
+    gl.bindBuffer(gl.COPY_WRITE_BUFFER, buffer);
+    gl.bufferSubData(gl.COPY_WRITE_BUFFER, first * data.BYTES_PER_ELEMENT, data, first, Math.min(step, data.length - first));
+  }
+  gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
+  return buffer;
+}
+
 /** Resolves at the next animation frame: for spreading work out so no frame stalls. */
 export function NextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));

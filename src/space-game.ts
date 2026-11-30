@@ -49,7 +49,7 @@ const WalkerSendRate = 10;
 const enum PacketKind {
   /** A ship snapshot (ShipSync). */
   Ship = 0,
-  /** The host's time of day, sent once to each player who joins, so everyone shares the host's sky. */
+  /** The host's day of the year (DayNight.DayOfYear), sent once to each player who joins, so everyone shares the host's sky and season. */
   TimeOfDay = 1,
   /** The host's game mode: sent to each player who joins, and to everyone when it changes. */
   Mode = 2,
@@ -410,11 +410,11 @@ export default class SpaceGame extends Game {
         return;
       this.shipSender.RequestSend();
       this.walkerSent.requested = true;
-      // The host tells each newcomer its time of day and game mode, once.
+      // The host tells each newcomer its day of the year (and so time of day) and game mode, once.
       const me = session.LocalGamers[0];
       if (session.IsHost && me) {
         this.packetWriter.WriteByte(PacketKind.TimeOfDay);
-        this.packetWriter.WriteDouble(this.dayNight.TimeOfDay);
+        this.packetWriter.WriteDouble(this.dayNight.DayOfYear);
         me.SendData(this.packetWriter, SendDataOptions.ReliableInOrder, e.Gamer);
         this.packetWriter.WriteByte(PacketKind.Mode);
         this.packetWriter.WriteByte(this.modeId);
@@ -487,9 +487,9 @@ export default class SpaceGame extends Game {
         continue;
       const kind = reader.ReadByte();
       if (kind === PacketKind.TimeOfDay) {
-        const timeOfDay = reader.ReadDouble();
+        const dayOfYear = reader.ReadDouble();
         if (sender.IsHost)
-          this.dayNight.SyncTo(timeOfDay);
+          this.dayNight.SyncTo(dayOfYear);
         continue;
       }
       if (kind === PacketKind.Mode) {
@@ -637,6 +637,9 @@ export default class SpaceGame extends Game {
       if (!this.Mode.IsShipHidden?.(remote.id))
         this.DrawShip(remote.ship.GetWorldMatrix(this.world, eye), remote.ship.Color);
     // Grass round whoever the player is; flattened below the ship while it flies.
+    // Its colour follows the season, on the terrain's grassy ground too.
+    this.grass.UpdateSeason(dayNight.Season);
+    vec3.copy(this.terrain.GrassSeason, this.grass.SeasonTint);
     this.terrain.UpdateChart(eye);
     this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
       ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta);

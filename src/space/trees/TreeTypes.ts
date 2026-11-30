@@ -18,11 +18,14 @@ export interface TreeSpecies {
   trunkOrders: number;
 }
 
-/** Trees grown by Verdant (VerdantGenerator), one per species, to prepare for drawing. */
-export interface TreeRequest {
+/** Trees grown by Verdant (VerdantGenerator), one per species, to prepare for drawing (sent once, and kept). */
+export interface TreePlants {
   plants: Plant[];
   species: TreeSpecies[];
 }
+
+/** Messages to TreeWorker: the plants, then (as often as wanted) the trees as they are in a season (0..1, DayNight.Season). */
+export type TreeRequest = TreePlants | { season: number };
 
 /**
  * One tree: its whole mesh (wood, leaves, cones...), interleaved
@@ -44,6 +47,8 @@ export interface TreeMesh {
 export const ClusterFloats = 8;
 
 export interface TreeReply {
+  /** The season asked for. */
+  season: number;
   trees: TreeMesh[];
 }
 
