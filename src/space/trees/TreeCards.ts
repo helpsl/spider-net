@@ -263,7 +263,9 @@ void main() {
       size = 1.0 + ${(StandIn - 1).toFixed(2)} * smoothstep(${(Handover - HandoverBand).toFixed(1)}, ${Handover.toFixed(1)}, distance);
     } else {
       float leaves = ${(Handover - 8).toFixed(1)} - ${(HandoverBand - 8).toFixed(1)} * order;
-      fade = smoothstep(leaves, leaves - 15.0, distance);
+      // Leaving whole, at its own distance: fading by coverage left every tree
+      // in the band partly covered, which GPUs show as grain.
+      if (distance > leaves) { hide(); return; }
     }
     // Close up, the tree is drawn in 3D instead (NearTrees), once that's
     // ready: whole, switching at its own distance (NearSwitch).
@@ -272,7 +274,7 @@ void main() {
     if (distance < ${Handover.toFixed(1)}) { hide(); return; }
     size = ${StandIn.toFixed(2)};
     float leaves = u_fade.x - u_fade.y * order;
-    fade = smoothstep(leaves, leaves - 40.0, distance);
+    if (distance > leaves) { hide(); return; }
   }
   if (fade <= 0.0) { hide(); return; }
   size *= a_tree.x;
