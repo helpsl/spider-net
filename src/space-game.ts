@@ -45,6 +45,8 @@ import type GameTime from "./types/GameTime";
 /** The first byte of every packet: what it carries. */
 /** Most walker packets sent a second while moving. */
 const WalkerSendRate = 10;
+/** How far the throttle keys move the lever each second (the whole way in two). */
+const ThrottleLeverRate = 0.5;
 
 const enum PacketKind {
   /** A ship snapshot (ShipSync). */
@@ -122,6 +124,13 @@ export default class SpaceGame extends Game {
   private shipSender = new ShipSender();
   /** The controls used for this update's flying. */
   private shipInput: ShipInput = { Steer: [0, 0], Throttle: 0 };
+  /**
+   * Where the throttle lever is, 0 (idle) to 1 (full): the throttle keys,
+   * triggers and touch stick move it, and it stays put when let go.
+   */
+  private throttleLever = 0.3;
+  /** Whether the ship was on the ground last update: touching down closes the throttle. */
+  private wasLanded = false;
   /** Joining: move alongside the host when its first packet arrives. */
   private meetHostOnFirstPacket = false;
 
@@ -297,9 +306,12 @@ export default class SpaceGame extends Game {
     this.dayNight.Update(UpAt(this.Eye), HeightAboveSea(this.Eye));
     this.lastDrawDelta = gameTime.deltaTime;
     // On foot, the parked ship gets no controls; the walker does.
-    this.shipInput = this.walker ? { Steer: [0, 0], Throttle: 0 } : this.ReadShipInput();
+    if (this.ship.Landed && !this.wasLanded)
+      this.throttleLever = 0;
+    this.shipInput = this.walker ? { Steer: [0, 0], Throttle: 0 } : this.ReadShipInput(gameTime.deltaTime);
     this.shipInput = this.Mode.FilterInput?.(this.modeContext, this.shipInput) ?? this.shipInput;
     this.ship.Update(this.shipInput, gameTime.deltaTime);
+    this.wasLanded = this.ship.Landed;
     // Anything that moves the ship (a reset, a respawn, joining a session) puts the pilot back aboard.
     if (this.walker && !this.ship.Landed)
       this.walker = null;
@@ -389,6 +401,7 @@ export default class SpaceGame extends Game {
   ResetShip() {
     this.walker = null;
     this.ship.Reset(this.LocalJoinOrder());
+    this.throttleLever = Ship.CruiseThrottle(this.ship.Position, this.ship.Speed);
   }
 
   /** This player's place in the session's join order (0 when alone or the host). */
@@ -525,6 +538,7 @@ export default class SpaceGame extends Game {
         const order = this.LocalJoinOrder();
         const side = Math.ceil(order / 2) * (order % 2 ? 20 : -20) || 20;
         this.ship.PlaceBeside(remote.Position, remote.Yaw, remote.Speed, side);
+        this.throttleLever = Ship.CruiseThrottle(this.ship.Position, this.ship.Speed);
       }
     }
   }
@@ -573,7 +587,7 @@ export default class SpaceGame extends Game {
   }
 
   /** Combines keyboard, gamepad and on-screen sticks into one set of controls. */
-  ReadShipInput(): ShipInput {
+  ReadShipInput(dt: number): ShipInput {
     const input = this.Input;
     const steer = input.ThumbStick('Left');
 
@@ -586,17 +600,23 @@ export default class SpaceGame extends Game {
     else if (input.IsKeyDown('KeyS') || input.IsKeyDown('ArrowDown'))
       steer[1] = -1;
 
-    let throttle = (input.GamePad?.buttons[Buttons.RightTrigger]?.value ?? 0) - (input.GamePad?.buttons[Buttons.LeftTrigger]?.value ?? 0);
+    // Throttle up or down, -1..1: the lever moves while it's held.
+    let push = (input.GamePad?.buttons[Buttons.RightTrigger]?.value ?? 0) - (input.GamePad?.buttons[Buttons.LeftTrigger]?.value ?? 0);
     if (input.IsKeyDown('Space'))
-      throttle = 1;
+      push = 1;
     else if (input.IsKeyDown('ShiftLeft') || input.IsKeyDown('ShiftRight'))
-      throttle = -1;
+      push = -1;
 
-    // On-screen sticks: left steers, right's vertical axis is the throttle.
+    // On-screen sticks: left steers, right's vertical axis moves the throttle.
     if (this.controls.LeftStick.touchId !== null)
       vec2.copy(steer, this.controls.LeftStick.Value);
     if (this.controls.RightStick.touchId !== null)
-      throttle = this.controls.RightStick.Value[1];
+      push = this.controls.RightStick.Value[1];
+
+    const closed = this.throttleLever === 0;
+    this.throttleLever = Math.max(0, Math.min(1, this.throttleLever + push * ThrottleLeverRate * dt));
+    // Pulling back on a closed throttle puts the airbrakes out (and brakes on the ground).
+    const throttle = closed && push < 0 ? push : this.throttleLever;
 
     if (vec2.length(steer) > 1)
       vec2.normalize(steer, steer);
@@ -765,7 +785,8 @@ export default class SpaceGame extends Game {
     const { spriteBatch, ship } = this;
     spriteBatch.Begin();
     const walker = this.walker;
-    const readout = walker ? 'On foot' : `${Math.round(ship.Speed * 3.6)} km/h    ${Math.round(ship.Altitude)} m`;
+    const power = ship.Throttle < 0 ? 'Airbrakes' : `Throttle ${Math.round(ship.Throttle * 100)}%`;
+    const readout = walker ? 'On foot' : `${Math.round(ship.Speed * 3.6)} km/h    ${Math.round(ship.Altitude)} m    ${power}`;
     this.DrawShadowedString(readout, [24, 92], 0.9);
     if (!walker) {
       this.Mode.DrawHud(this.modeContext);
@@ -780,7 +801,7 @@ export default class SpaceGame extends Game {
     if (!TouchPanel.IsTouchActive && walker)
       this.DrawShadowedString(`W A S D: walk    Arrows / drag: look    Shift: run    Space: jump    ${this.CanBoard ? 'E: board ship' : 'Walk back to the ship to board'}    R: reset`, [24, SpaceGame.screenHeight - 44], 0.65);
     else if (!TouchPanel.IsTouchActive)
-      this.DrawShadowedString(`${this.CanLeaveShip ? 'E: leave ship    ' : ''}W A S D / arrows: steer    Space / Shift: faster / slower    ${this.Mode.HelpText || 'R: reset'}${this.ChoosesMode ? '    M: mode' : ''}${this.targeting.Contacts.length > 1 ? '    T: next target' : ''}`, [24, SpaceGame.screenHeight - 44], 0.65);
+      this.DrawShadowedString(`${this.CanLeaveShip ? 'E: leave ship    ' : ''}W A S D / arrows: steer    Space / Shift: throttle up / down    ${this.Mode.HelpText || 'R: reset'}${this.ChoosesMode ? '    M: mode' : ''}${this.targeting.Contacts.length > 1 ? '    T: next target' : ''}`, [24, SpaceGame.screenHeight - 44], 0.65);
     if (!this.IsActive && !TouchPanel.IsTouchActive) {
       const text = "Click to fly";
       const size = this.font.MeasureString(text);

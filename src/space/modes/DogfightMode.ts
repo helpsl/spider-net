@@ -50,8 +50,7 @@ const DroneReactionSeconds = 0.5;
 const DroneMaxSteer = 0.65;
 /** ...their top speed is this fraction of the player's, so full throttle outruns them... */
 const DroneSpeedFraction = 0.85;
-/** ...they never brake, so slowing sharply makes one overshoot... */
-const DroneMinThrottle = 0;
+/** ...they never throttle back below matching the player's speed, so slowing sharply makes one overshoot... */
 /** ...and after attacking this long, or getting this close, they break off for a while. */
 const DroneAttackSeconds = 12;
 const DroneBreakOffDistance = 150;
@@ -535,7 +534,9 @@ export default class DogfightMode implements GameMode {
         steer[1] = vec3.dot(ship.ShipUp, UpAt(ship.Position)) >= 0 ? 1 : -1;
         steer[0] = 0;
       }
-      const throttle = drone.Extending > 0 || distance > 600 ? 1 : Math.max(DroneMinThrottle, distance < 250 ? 0 : 0.3);
+      // Close in: hold the player's speed (as last seen), a little more further off.
+      const matching = Ship.CruiseThrottle(ship.Position, vec3.length(seen.Velocity));
+      const throttle = drone.Extending > 0 || distance > 600 ? 1 : Math.min(1, distance < 250 ? matching : matching * 1.5 + 0.05);
       ship.Update({ Steer: steer, Throttle: throttle }, dt, false);
       // Slower than the player can go, so it can be outrun.
       ship.Speed = Math.min(ship.Speed, TopSpeedAt(HeightAboveSea(ship.Position)) * DroneSpeedFraction);
