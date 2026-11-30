@@ -1,0 +1,492 @@
+import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
+import CreateShaderProgram from "../../utils/CreateShaderProgram";
+import GetUniformLocation from "../../utils/GetUniformLocation";
+import UploadCardAtlas from "../CardAtlas";
+import type DayNight from "../DayNight";
+import { Centre, Position, Radius } from "../Planet";
+import { LogDepthGLSL } from "../TerrainRenderer";
+import { TerrainHeight } from "../TerrainNoise";
+import { ClusterFloats, NearFadeEnd, NearSwitch, TreeFloatsPerVertex, type TreeMesh } from "./TreeTypes";
+
+/**
+ * Trees close up (within NearFadeEnd), in 3D, as engines draw them between
+ * their flat pictures and full models ("billboard clouds"): the trunk and
+ * main limbs as real geometry, and the leaves and fine twigs as a couple of
+ * dozen small pictures, each a cluster of the real tree's foliage, standing
+ * where that cluster really is in the crown and turned to face the camera.
+ * As the camera moves, clusters shift against each other and the trunk as
+ * real foliage would, so a tree keeps its shape from every side: no
+ * turning or sliding, as a single card does up close.
+ *
+ * - The same trees as the cards (TreeCards), at the same places: placed
+ *   here on the CPU, for the hundred or so grid cells near the player, with
+ *   the same hashes and rules as the cards' placement shader, and the
+ *   terrain's own heights. Each switches from its card at its own distance
+ *   (NearSwitch), whole.
+ * - The clusters come from the tree worker (TreeWorker: k-means on where
+ *   the leaves grow); each is rendered once into an atlas, seen from
+ *   outside the crown, its mipmaps filling in as for the cards.
+ * - Each cluster's picture is lit as part of a rounded crown (its normal
+ *   points out from the crown's middle, towards its side of the tree), so
+ *   the sunny side of a tree is brighter and the far side in shade.
+ */
+
+/** Pictures in the cluster atlas: across, and each this many pixels square. */
+const AtlasColumns = 12, CellPixels = 128, MaxLevel = 5;
+/** Round the clusters (transparent): dark foliage, so edges blend to it. */
+const Background: [number, number, number] = [0.14, 0.24, 0.1];
+/** Grid spacing, metres: as the cards' fine grid (TreeCards FineSpacing). */
+const Spacing = 9;
+
+/** Floats per sprite vertex: the cluster's centre in the tree's frame (3), its reach, corner (2), atlas cell (2). */
+const SpriteFloats = 8;
+/** Floats per tree drawn: its foot (relative to the camera, 3), up (3), heading, size, fade. */
+const InstanceFloats = 9;
+
+const shared = `
+layout (location = 4) in vec3 a_base;   // instance: the tree's foot, relative to the camera
+layout (location = 5) in vec3 a_up;
+layout (location = 6) in vec3 a_tree;   // heading, size, fade (1 drawn, 0 gone)
+uniform mat4 u_viewProjection;          // camera-relative
+uniform vec3 u_chartX;                  // headings are from the chart's X axis (as the cards')
+
+// A point in the tree's own frame (y up) in the world: turned by its heading
+// as the cards' pictures are (see TreeCards), and sized.
+vec3 treePoint(vec3 p, out vec3 x, out vec3 z) {
+  x = normalize(u_chartX - a_up * dot(u_chartX, a_up));
+  z = cross(x, a_up);
+  float c = cos(a_tree.x), s = sin(a_tree.x);
+  return a_base + (x * (p.x * c + p.z * s) + a_up * p.y + z * (p.z * c - p.x * s)) * a_tree.y;
+}
+${LogDepthGLSL}
+`;
+
+const lightingGLSL = `
+uniform vec3 u_toSun;
+uniform vec3 u_sunColor;
+uniform vec3 u_ambient;
+uniform vec3 u_moonColor;
+uniform float u_coverage;   // 1: alpha to coverage (multisampled canvas), else a dither stands in
+vec3 light(vec3 n, vec3 up, vec3 toEye) {
+  float sun = max(dot(n, u_toSun) * 0.6 + 0.4, 0.0);
+  float sky = 0.8 + 0.3 * dot(n, up);
+  float through = pow(max(dot(-toEye, u_toSun), 0.0), 6.0) * 0.2;
+  return u_ambient * sky + u_sunColor * (0.95 * sun + through) + u_moonColor * 0.35 * (0.5 + 0.5 * max(dot(n, up), 0.0));
+}
+bool covered(float alpha) {
+  float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  return alpha >= (u_coverage > 0.5 ? 0.02 : dither);
+}
+`;
+
+const spriteVertexShader = `#version 300 es
+precision highp float;
+layout (location = 0) in vec3 a_centre;   // the cluster's centre, in the tree's frame
+layout (location = 1) in float a_reach;
+layout (location = 2) in vec2 a_corner;
+layout (location = 3) in vec2 a_cell;
+uniform float u_crownHeight;              // the crown's middle, in the tree's frame
+uniform vec2 u_atlasCells;
+out vec2 v_uv;
+out vec2 v_texel;                          // v_uv in atlas pixels, for sharpening the cut-out
+out vec3 v_normal;
+out vec3 v_up;
+out vec3 v_fromCamera;
+out float v_fade;
+${shared}
+void main() {
+  vec3 x, z;
+  vec3 centre = treePoint(a_centre, x, z);
+  vec3 toCamera = normalize(-centre);
+  vec3 right = cross(a_up, toCamera);
+  right = length(right) > 1e-3 ? normalize(right) : x;
+  // Upright, unless seen from well above (as the cards).
+  float tilt = smoothstep(0.35, 0.75, dot(toCamera, a_up));
+  vec3 cardUp = normalize(mix(a_up, cross(toCamera, right), tilt));
+  vec3 world = centre + (right * a_corner.x + cardUp * a_corner.y) * a_reach * a_tree.y;
+  // Lit as part of the crown: out from its middle, a little towards the camera.
+  vec3 out_ = treePoint(a_centre, x, z) - treePoint(vec3(0.0, u_crownHeight, 0.0), x, z);
+  v_normal = normalize(normalize(out_ + a_up * 1e-3) * 0.8 + toCamera * 0.4 + a_up * 0.2);
+  v_uv = (a_cell + a_corner * 0.5 + 0.5) / u_atlasCells;
+  v_texel = (a_corner * 0.5 + 0.5) * ${CellPixels.toFixed(1)};
+  v_up = a_up;
+  v_fromCamera = world;
+  v_fade = a_tree.z;
+  gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
+}`;
+
+const spriteFragmentShader = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+in vec2 v_texel;
+in vec3 v_normal;
+in vec3 v_up;
+in vec3 v_fromCamera;
+in float v_fade;
+uniform sampler2D u_atlas;
+out vec4 outColor;
+${lightingGLSL}
+void main() {
+  vec4 picture = texture(u_atlas, v_uv);
+  // Leaves cut out sharply, about a pixel wide (antialiased by coverage).
+  float texels = min(length(dFdx(v_texel)), length(dFdy(v_texel)));
+  float edge = max(min(texels, 1.0) * 0.3, 1e-3);
+  float alpha = clamp((picture.a - 0.5) / edge + 0.5, 0.0, 1.0) * v_fade;
+  if (!covered(alpha))
+    discard;
+  vec3 colour = picture.rgb * light(normalize(v_normal), normalize(v_up), normalize(-v_fromCamera));
+  outColor = vec4(colour, u_coverage > 0.5 ? alpha : 1.0);
+}`;
+
+const woodVertexShader = `#version 300 es
+precision highp float;
+layout (location = 0) in vec3 a_position;
+layout (location = 1) in vec3 a_color;
+layout (location = 2) in float a_ao;
+out vec3 v_color;
+out vec3 v_up;
+out vec3 v_fromCamera;
+out float v_fade;
+${shared}
+void main() {
+  vec3 x, z;
+  vec3 world = treePoint(a_position, x, z);
+  v_color = a_color * (0.45 + 0.55 * a_ao);
+  v_up = a_up;
+  v_fromCamera = world;
+  v_fade = a_tree.z;
+  gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
+}`;
+
+const woodFragmentShader = `#version 300 es
+precision highp float;
+in vec3 v_color;
+in vec3 v_up;
+in vec3 v_fromCamera;
+in float v_fade;
+out vec4 outColor;
+${lightingGLSL}
+void main() {
+  if (!covered(v_fade))
+    discard;
+  // Faceted: the normal from how the surface turns across the pixel.
+  vec3 n = normalize(cross(dFdx(v_fromCamera), dFdy(v_fromCamera)));
+  vec3 toEye = normalize(-v_fromCamera);
+  if (dot(n, toEye) < 0.0) n = -n;
+  outColor = vec4(v_color * light(n, normalize(v_up), toEye), u_coverage > 0.5 ? v_fade : 1.0);
+}`;
+
+const bakeVertexShader = `#version 300 es
+precision highp float;
+layout (location = 0) in vec3 a_position;
+layout (location = 1) in vec3 a_color;
+layout (location = 2) in float a_ao;
+uniform mat4 u_viewProjection;
+out vec3 v_color;
+void main() {
+  v_color = a_color * (0.45 + 0.55 * a_ao);
+  gl_Position = u_viewProjection * vec4(a_position, 1.0);
+}`;
+
+const bakeFragmentShader = `#version 300 es
+precision highp float;
+in vec3 v_color;
+out vec4 outColor;
+void main() { outColor = vec4(v_color, 1.0); }`;
+
+/** A tree placed near the player. */
+interface Placed {
+  /** Its foot (world position, doubles), and up there. */
+  base: vec3;
+  up: vec3;
+  species: number;
+  yaw: number;
+  size: number;
+  /** Its own number (as the cards'): where it switches between card and 3D. */
+  order: number;
+}
+
+/** A hash of a cell and a salt to [0, 1): the same as the cards' placement shader's cellHash. */
+function cellHash(i: number, j: number, salt: number) {
+  let h = Math.imul(i | 0, 0x27d4eb2d) ^ Math.imul(j | 0, 0x165667b1) ^ Math.imul(salt, 0x9e3779b9);
+  h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+const smoothstep = (a: number, b: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/** WoodsGLSL's woodsNoise, wooded and forestLand, on the CPU. */
+function woodsNoise(u: number, v: number, size: number) {
+  const gu = u / size, gv = v / size, i = Math.floor(gu), j = Math.floor(gv);
+  let fu = gu - i, fv = gv - j;
+  fu = fu * fu * (3 - 2 * fu);
+  fv = fv * fv * (3 - 2 * fv);
+  const a = cellHash(i, j, 41), b = cellHash(i + 1, j, 41), c = cellHash(i, j + 1, 41), d = cellHash(i + 1, j + 1, 41);
+  return (a + (b - a) * fu) + ((c + (d - c) * fu) - (a + (b - a) * fu)) * fv;
+}
+const wooded = (u: number, v: number) => smoothstep(0.25, 0.42, woodsNoise(u, v, 160)) * (0.8 + 0.2 * smoothstep(0.3, 0.7, woodsNoise(u, v, 45)));
+const forestLand = (land: number) => smoothstep(45, 70, land) * (1 - smoothstep(170, 190, land));
+
+export default class NearTrees {
+  private readonly gl: WebGL2RenderingContext;
+  private readonly spriteProgram: WebGLProgram;
+  private readonly woodProgram: WebGLProgram;
+  private readonly spriteUniforms: Record<string, WebGLUniformLocation>;
+  private readonly woodUniforms: Record<string, WebGLUniformLocation>;
+  /** Per species, once baked: sprite and wood vertex arrays, counts, instances buffer, crown height. */
+  private species: { sprites: WebGLVertexArrayObject, spriteCount: number, wood: WebGLVertexArrayObject, woodCount: number,
+    instances: WebGLBuffer, crownHeight: number }[] = [];
+  private atlas: WebGLTexture | null = null;
+  private atlasCells: [number, number] = [1, 1];
+  private placed: Placed[] = [];
+  private placedFor = '';
+  private readonly instanceData = new Float32Array(256 * InstanceFloats);
+  /** Trees drawn last frame. */
+  TreesDrawn = 0;
+
+  constructor(gl: WebGL2RenderingContext) {
+    this.gl = gl;
+    this.spriteProgram = CreateShaderProgram(gl, spriteVertexShader, spriteFragmentShader);
+    this.woodProgram = CreateShaderProgram(gl, woodVertexShader, woodFragmentShader);
+    const common = ['u_viewProjection', 'u_chartX', 'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor', 'u_coverage'];
+    this.spriteUniforms = Object.fromEntries([...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas']
+      .map((name) => [name, GetUniformLocation(gl, this.spriteProgram, name)]));
+    this.woodUniforms = Object.fromEntries(common.map((name) => [name, GetUniformLocation(gl, this.woodProgram, name)]));
+  }
+
+  /**
+   * Bakes the cluster pictures and uploads each tree's trunk and limbs,
+   * from the tree worker's meshes (in Species order). Leaves the default
+   * framebuffer and viewport bound.
+   */
+  Bake(trees: TreeMesh[]) {
+    const { gl } = this;
+    const total = trees.reduce((n, t) => n + t.Clusters.length / ClusterFloats, 0);
+    const rows = Math.ceil(total / AtlasColumns);
+    const width = AtlasColumns * CellPixels, height = rows * CellPixels;
+    const target = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, target);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const depth = gl.createRenderbuffer()!;
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
+    const framebuffer = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    gl.clearColor(Background[0], Background[1], Background[2], 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    const bake = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
+    gl.useProgram(bake);
+    const viewProjectionLocation = GetUniformLocation(gl, bake, 'u_viewProjection');
+    const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
+
+    let cell = 0;
+    this.species = trees.map((tree) => {
+      // The whole tree's vertices; its trunk and limbs (and, for baking, its clusters) by index ranges.
+      const vertices = gl.createBuffer()!, indices = gl.createBuffer()!;
+      const vertexArray = (instances: WebGLBuffer | null) => {
+        const array = gl.createVertexArray()!;
+        gl.bindVertexArray(array);
+        gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+        const stride = TreeFloatsPerVertex * 4;
+        [[0, 3, 0], [1, 3, 3], [2, 1, 6]].forEach(([location, size, offset]) => {
+          gl.enableVertexAttribArray(location);
+          gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
+        });
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+        if (instances)
+          this.bindInstances(instances);
+        return array;
+      };
+      gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+      gl.bufferData(gl.ARRAY_BUFFER, tree.Vertices, gl.STATIC_DRAW);
+      const bakeArray = vertexArray(null);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tree.Indices, gl.STATIC_DRAW);
+
+      // Each cluster seen from outside the crown, framed by its reach.
+      const sprites: number[] = [];
+      for (let k = 0; k < tree.Clusters.length; k += ClusterFloats) {
+        const [cx, cy, cz, reach, ox, oz, first, count] = tree.Clusters.subarray(k, k + ClusterFloats);
+        const column = cell % AtlasColumns, row = Math.floor(cell / AtlasColumns);
+        mat4.ortho(projection, -reach, reach, -reach, reach, 0.05, reach * 8);
+        mat4.lookAt(view, [cx + ox * reach * 4, cy, cz + oz * reach * 4], [cx, cy, cz], [0, 1, 0]);
+        mat4.multiply(viewProjection, projection, view);
+        gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
+        gl.viewport(column * CellPixels, row * CellPixels, CellPixels, CellPixels);
+        gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
+        for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]])
+          sprites.push(cx, cy, cz, reach, x, y, column, row);
+        cell++;
+      }
+      gl.bindVertexArray(null);
+      gl.deleteVertexArray(bakeArray);
+
+      const instances = gl.createBuffer()!;
+      gl.bindBuffer(gl.ARRAY_BUFFER, instances);
+      gl.bufferData(gl.ARRAY_BUFFER, this.instanceData.byteLength, gl.DYNAMIC_DRAW);
+      const spriteArray = gl.createVertexArray()!;
+      gl.bindVertexArray(spriteArray);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(sprites), gl.STATIC_DRAW);
+      const stride = SpriteFloats * 4;
+      [[0, 3, 0], [1, 1, 3], [2, 2, 4], [3, 2, 6]].forEach(([location, size, offset]) => {
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
+      });
+      this.bindInstances(instances);
+      gl.bindVertexArray(null);
+      return {
+        sprites: spriteArray, spriteCount: sprites.length / SpriteFloats,
+        wood: vertexArray(instances), woodCount: tree.WoodIndexCount,
+        instances, crownHeight: tree.Height * 0.6,
+      };
+    });
+    gl.bindVertexArray(null);
+
+    const pixels = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.enable(gl.CULL_FACE);
+    gl.deleteFramebuffer(framebuffer);
+    gl.deleteRenderbuffer(depth);
+    gl.deleteTexture(target);
+    gl.deleteProgram(bake);
+    this.atlas = UploadCardAtlas(gl, pixels, width, height, AtlasColumns, rows, CellPixels, MaxLevel, Background, 0.6);
+    this.atlasCells = [AtlasColumns, rows];
+  }
+
+  /** Per-tree attributes (locations 4-6) from `instances`, one per instance. */
+  private bindInstances(instances: WebGLBuffer) {
+    const { gl } = this;
+    gl.bindBuffer(gl.ARRAY_BUFFER, instances);
+    const stride = InstanceFloats * 4;
+    [[4, 0], [5, 3], [6, 6]].forEach(([location, offset]) => {
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, 3, gl.FLOAT, false, stride, offset * 4);
+      gl.vertexAttribDivisor(location, 1);
+    });
+  }
+
+  /**
+   * The trees near the player's spot on the chart, as the cards' placement
+   * shader places them (TreeCards placeVertexShader, its finest ring).
+   */
+  private place(pu: number, pv: number, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }) {
+    const { Anchor: a, AxisX: ax, AxisZ: az } = chart;
+    const ci = Math.round(pu / Spacing), cj = Math.round(pv / Spacing);
+    const reach = Math.ceil(NearFadeEnd / Spacing) + 1;
+    const landAt = (u: number, v: number) => {
+      const d = [0, 1, 2].map((k) => a[k] * Radius + ax[k] * u + az[k] * v);
+      const length = Math.hypot(d[0], d[1], d[2]);
+      const up = d.map((x) => x / length) as [number, number, number];
+      return { up, land: TerrainHeight(up[0] * Radius, up[1] * Radius, up[2] * Radius) };
+    };
+    this.placed = [];
+    for (let j = cj - reach; j <= cj + reach; j++)
+      for (let i = ci - reach; i <= ci + reach; i++) {
+        const u = (i + 0.1 + 0.8 * cellHash(i, j, 1)) * Spacing, v = (j + 0.1 + 0.8 * cellHash(i, j, 2)) * Spacing;
+        if (Math.hypot(u - pu, v - pv) > NearFadeEnd + 6 || cellHash(i, j, 6) > wooded(u, v))
+          continue;
+        const { up, land } = landAt(u, v);
+        if (cellHash(i, j, 7) > forestLand(land))
+          continue;
+        const rise = Math.hypot(landAt(u + 6, v).land - land, landAt(u, v + 6).land - land) / 6;
+        if (rise > 0.6)
+          continue;
+        const conifer = smoothstep(85, 140, land + (cellHash(i, j, 8) - 0.5) * 50);
+        const r = Radius + land - 0.4;
+        this.placed.push({
+          base: Position(Centre[0] + up[0] * r, Centre[1] + up[1] * r, Centre[2] + up[2] * r),
+          up: vec3.fromValues(up[0], up[1], up[2]),
+          species: (conifer > 0.5 ? 2 : 0) + (cellHash(i, j, 5) >= 0.5 ? 1 : 0),
+          yaw: cellHash(i, j, 9) * Math.PI * 2,
+          size: 0.9 + 0.45 * cellHash(i, j, 4),
+          order: cellHash(i, j, 3),
+        });
+      }
+  }
+
+  /**
+   * Draws the trees near `around` (the player; world position, doubles),
+   * fading in as the cards fade out.
+   * @param viewProjection Camera-relative (the camera at `eye`).
+   */
+  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
+    around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number) {
+    this.TreesDrawn = 0;
+    if (!this.atlas)
+      return;
+    const { gl } = this;
+    const a = chart.Anchor;
+    const fromCentre = vec3.sub(Position(), around, Centre);
+    const along = vec3.dot(fromCentre, a);
+    const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
+    const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
+    const key = `${chart.Version} ${Math.round(pu / Spacing)} ${Math.round(pv / Spacing)}`;
+    if (key !== this.placedFor) {
+      this.place(pu, pv, chart);
+      this.placedFor = key;
+    }
+
+    // Each species' trees in reach, relative to the camera, with their fades.
+    const counts = this.species.map(() => 0);
+    const lists = this.species.map(() => [] as number[]);
+    for (const tree of this.placed) {
+      const fade = 1;
+      if (vec3.distance(tree.base, around) >= NearSwitch(tree.order) || !this.species[tree.species])
+        continue;
+      lists[tree.species].push(tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2], tree.up[0], tree.up[1], tree.up[2], tree.yaw, tree.size, fade);
+      counts[tree.species]++;
+    }
+
+    const coverage = gl.getParameter(gl.SAMPLES) > 1;
+    gl.disable(gl.CULL_FACE);
+    if (coverage)
+      gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    gl.colorMask(true, true, true, false);
+    const setCommon = (u: Record<string, WebGLUniformLocation>) => {
+      gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
+      gl.uniform3fv(u.u_chartX, chart.AxisX);
+      gl.uniform1f(u.u_logDepthFar, logDepthFar);
+      gl.uniform3fv(u.u_toSun, dayNight.ToSun);
+      gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
+      gl.uniform3fv(u.u_ambient, dayNight.Ambient);
+      gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LightColor : [0, 0, 0]);
+      gl.uniform1f(u.u_coverage, coverage ? 1 : 0);
+    };
+    this.species.forEach((species, s) => {
+      if (!counts[s])
+        return;
+      this.instanceData.set(lists[s].slice(0, this.instanceData.length));
+      gl.bindBuffer(gl.ARRAY_BUFFER, species.instances);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, Math.min(lists[s].length, this.instanceData.length));
+      const count = Math.min(counts[s], this.instanceData.length / InstanceFloats);
+      this.TreesDrawn += count;
+
+      gl.useProgram(this.woodProgram);
+      setCommon(this.woodUniforms);
+      gl.bindVertexArray(species.wood);
+      gl.drawElementsInstanced(gl.TRIANGLES, species.woodCount, gl.UNSIGNED_INT, 0, count);
+
+      gl.useProgram(this.spriteProgram);
+      setCommon(this.spriteUniforms);
+      gl.uniform1f(this.spriteUniforms.u_crownHeight, species.crownHeight);
+      gl.uniform2f(this.spriteUniforms.u_atlasCells, this.atlasCells[0], this.atlasCells[1]);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.atlas);
+      gl.uniform1i(this.spriteUniforms.u_atlas, 0);
+      gl.bindVertexArray(species.sprites);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, species.spriteCount, count);
+    });
+    gl.bindVertexArray(null);
+    gl.colorMask(true, true, true, true);
+    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    gl.enable(gl.CULL_FACE);
+  }
+}
