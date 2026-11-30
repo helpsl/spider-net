@@ -449,6 +449,7 @@ uniform float u_holeMargin;
 // fully within u_soilReach.x, none past u_soilReach.y (0: no soil).
 uniform vec3 u_soilCentre;
 uniform vec2 u_soilReach;
+uniform float u_waterTime;   // seconds, for the waves (wrapped now and then: see TerrainRenderer.Draw)
 
 out vec4 outColor;
 
@@ -461,8 +462,14 @@ void main() {
   // its edge: right at the edge, rounding could otherwise discard pixels on
   // both sides and leave cracks. In the overlap both rings draw the same
   // fully blended surface, so it doesn't show.
+  // With multisampling, a pixel the finer ring only partly covers is still
+  // shaded (or discarded) as a whole, at its centre: so stop at least a
+  // pixel's width inside, or seen at a slant, where a pixel spans metres,
+  // the edge shows gaps (through to the sky).
   vec2 fromHole = abs(v_chart - u_holeCentre);
-  if (max(fromHole.x, fromHole.y) < u_holeHalfSize - u_holeMargin)
+  vec2 pixel = fwidth(v_chart);
+  float margin = clamp(max(pixel.x, pixel.y), u_holeMargin, u_holeMargin * 8.0);
+  if (max(fromHole.x, fromHole.y) < u_holeHalfSize - margin)
     discard;
 
   vec3 n = normalize(v_normal);
@@ -471,7 +478,7 @@ void main() {
   float soil = u_soilReach.y > 0.0 ? 1.0 - smoothstep(u_soilReach.x, u_soilReach.y, length(v_fromCamera - u_soilCentre)) : 0.0;
   // The woods' shade on the ground under them (where TreeCards puts trees: see WoodsGLSL).
   float canopy = wooded(v_chart) * forestLand(v_land);
-  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy);
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, u_waterTime);
   // Seen through the air: dimmed, and with the air's own light added.
   outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
@@ -482,16 +489,92 @@ function LandColourGLSL() {
 ${GrassDetailGLSL}
 uniform vec3 u_grassSeason;   // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
 
+// The sky as the water mirrors it, in direction 'dir': paler towards the
+// horizon, coloured like the sunlight (orange when it's low), dark at night.
+vec3 skyMirrored(vec3 dir, vec3 up, vec3 sunColor, float daylight) {
+  float rise = max(dot(dir, up), 0.0);
+  vec3 day = mix(vec3(0.60, 0.72, 0.86), vec3(0.20, 0.38, 0.74), sqrt(rise));
+  return day * mix(vec3(1.0), sunColor, 0.6) * daylight + vec3(0.01, 0.015, 0.03);
+}
+
+// The waves' height at p (metres from the planet's centre, wrapped by
+// GrassPeriod): value noise at three sizes, each in two layers drifting
+// different ways (shifting by whole GrassPeriods, so the wrap is exact), so
+// the crests cross and change. Sizes too small for the pixel are left out;
+// 'calm' says how much of the waves that is (0 all there, 1 none).
+float waveHeight(vec3 p, float t, float pixel, out float calm) {
+  float height = 0.0;
+  calm = 0.0;
+  float size = 16.0;
+  for (int i = 0; i < 3; i++) {
+    float shows = 1.0 - smoothstep(0.15 * size, 0.4 * size, pixel);
+    float share = i == 0 ? 0.5 : i == 1 ? 0.35 : 0.15;
+    calm += share * (1.0 - shows);
+    if (shows > 0.0) {
+      float speed = 0.6 * sqrt(size);   // bigger waves travel faster
+      vec3 a = vec3(1.0, 0.0, 1.0) * fract(t * speed / GrassPeriod) * GrassPeriod;
+      vec3 b = vec3(0.0, 1.0, -1.0) * fract(t * speed * 0.8 / GrassPeriod) * GrassPeriod;
+      float n = grassNoise(p + a, size, 40 + i) + grassNoise(p - b, size, 43 + i) - 1.0;
+      height += n * size * 0.05 * shows;
+    }
+    size *= 0.25;
+  }
+  return height;
+}
+
+// The sea or a lake at a point 'depth' metres deep: its body darker the
+// deeper (the sand showing through in the shallows), mirroring the sky more
+// at a slant (Fresnel), with the sun glinting off the waves, and surf
+// breaking along the shore. 'bottom': the lit sand under it.
+vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient, vec3 moonColor, vec3 toMoon, float daylight,
+    vec3 bottom, bool detail, vec3 p, float pixel, float t) {
+  vec3 n = up;
+  float calm = 1.0;
+  if (detail) {
+    // The waves' slope, by differences along two directions across the surface.
+    vec3 across = normalize(cross(up, abs(up.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 along = cross(across, up);
+    float step_ = 0.08, c0, c1, c2;
+    float h0 = waveHeight(p, t, pixel, c0);
+    float h1 = waveHeight(p + across * step_, t, pixel, c1);
+    float h2 = waveHeight(p + along * step_, t, pixel, c2);
+    calm = c0;
+    n = normalize(up - across * (h1 - h0) / step_ - along * (h2 - h0) / step_);
+  }
+  // Clear water over sand: the bottom fades into the deep colour.
+  vec3 deep = mix(vec3(0.05, 0.20, 0.26), vec3(0.015, 0.06, 0.13), clamp(depth / 40.0, 0.0, 1.0));
+  vec3 lightOn = ambient + 0.78 * (sunColor * max(dot(up, u_toSun), 0.0) + moonColor * max(dot(up, toMoon), 0.0));
+  vec3 body = mix(deep * lightOn, bottom * vec3(0.7, 0.85, 0.85), exp(-depth / 1.6));
+  // Mirroring the sky: little looking down into it, nearly all at a slant.
+  float facing = max(dot(n, toEye), 0.0);
+  float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+  vec3 mirrored = reflect(-toEye, n);
+  vec3 colour = mix(body, skyMirrored(mirrored, up, sunColor, daylight), fresnel);
+  // The sun on the waves: a tight glint on calm water close up, a broad
+  // glitter where the waves are too small to see.
+  float shininess = mix(600.0, 60.0, calm);
+  float glint = pow(max(dot(mirrored, u_toSun), 0.0), shininess) * shininess * 0.012;
+  colour += sunColor * glint * (0.3 + 0.7 * fresnel) * step(0.0, dot(up, u_toSun));
+  // Surf: lines of foam running in to the shore, breaking up in patches.
+  if (detail && depth < 1.6) {
+    float patches = grassNoise(p, 4.0, 47);
+    float lines = sin(depth * 7.0 - t * 1.6 + patches * 5.0);
+    float foam = smoothstep(0.55, 0.95, lines) * (1.0 - smoothstep(0.3, 1.6, depth)) * smoothstep(0.3, 0.6, patches + 0.2);
+    foam = max(foam, 1.0 - smoothstep(0.0, 0.25, depth)) * (1.0 - smoothstep(0.5, 2.0, pixel));
+    colour = mix(colour, vec3(0.9) * lightOn, foam * 0.8);
+  }
+  return colour;
+}
+
 // sunLight: the sun's light reaching this point, after the air (per colour).
 // detail, grassPoint, dpdx, dpdy: whether to draw the grass detail
 // (GrassDetailGLSL), where the point is for it, and how that changes across a pixel.
 // soil: how much the ground shows soil instead of grass (under the 3D tussocks, near the player).
 // canopy: how wooded it is here (0..1): the forest floor, shaded by the trees.
-vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy) {
+// waterTime: seconds, for the waves (see waterSurface).
+vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy, float waterTime) {
   float slope = 1.0 - dot(n, up);
 
-  // Water: deeper is darker.
-  vec3 water = mix(vec3(0.10, 0.36, 0.48), vec3(0.03, 0.12, 0.25), clamp(-h / 40.0, 0.0, 1.0));
 
   vec3 sand = vec3(0.76, 0.70, 0.50);
   vec3 meadow = vec3(0.27, 0.45, 0.20);
@@ -557,8 +640,7 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // Snow sparkles in the sun.
   if (detail && snowy > 0.0)
     litLand += sunColor * snowSparkle(grassPoint, n, toEye, pixel) * snowy * daylight;
-  float glint = pow(max(dot(reflect(-u_toSun, up), toEye), 0.0), 60.0);
-  vec3 litWater = water * (ambient + 0.78 * (sunColor * max(sunHeight, 0.0) + moonColor * max(dot(up, toMoon), 0.0))) + 0.9 * sunColor * glint;
+  vec3 litWater = h < 0.4 ? waterSurface(-h, up, toEye, sunColor, ambient, moonColor, toMoon, daylight, sand * light, detail, grassPoint, pixel, waterTime) : vec3(0.0);
 
   // A soft shoreline over a fraction of a metre, so the coast doesn't
   // flicker between water and land colours as it shifts by part of a pixel.
@@ -613,7 +695,7 @@ ${ToneMapGLSL}
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0);
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
   outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 
@@ -672,6 +754,7 @@ export default class TerrainRenderer {
       'u_holeCentre', 'u_holeHalfSize', 'u_holeMargin', 'u_toSun', 'u_logDepthFar', 'u_exposure',
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
       'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
+      'u_waterTime',
     ].map((name) => [name, uniformLocation(name)]));
 
     // One grid shared by every ring: integer indices, positioned per ring.
@@ -817,6 +900,8 @@ export default class TerrainRenderer {
       gl.uniform2f(u.u_soilReach, soil.Reach[0], soil.Reach[1]);
     } else
       gl.uniform2f(u.u_soilReach, 0, 0);
+    // Wrapped every few hours (the waves jump once then), so it keeps a float's precision.
+    gl.uniform1f(u.u_waterTime, (performance.now() / 1000) % 10000);
     gl.bindVertexArray(this.vao);
 
     // Centre, half size and spacing of the ring just drawn (the hole in the next).
