@@ -1,12 +1,12 @@
 /// <reference lib="webworker" />
-import { DEFAULTS, generatePlant, PRESETS, type VerdantMesh, type VerdantPlant } from "../../verdant/VerdantCore.js";
+import type { MeshStream, PlantOutput } from "../../verdant/api/verdant";
 import { TreeFloatsPerVertex, type TreeMesh, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
- * Grows trees with Verdant's generator, off the main thread, for the tree
- * cards' pictures (TreeCards): each request is a list of species (preset and
- * settings); the reply is each tree's whole mesh, interleaved, with its
- * size, the buffers transferred.
+ * Prepares trees grown by Verdant (in its own worker: VerdantGenerator) for
+ * drawing, off the main thread: each tree's whole mesh, interleaved, with
+ * its size, and its triangles sorted into trunk and limbs and clusters of
+ * leaves (for NearTrees); the buffers transferred.
  *
  * Verdant keeps a tree's leaves as instances of a few leaf templates; they're
  * baked in here at each template's coarsest level of detail (a few triangles
@@ -14,10 +14,8 @@ import { TreeFloatsPerVertex, type TreeMesh, type TreeReply, type TreeRequest } 
  * and scaled up (TreeSpecies.leafScale).
  */
 self.onmessage = (event: MessageEvent<TreeRequest>) => {
-  const trees = event.data.species.map(({ preset, settings, leafScale, tint, trunkOrders }) => {
-    const plant = generatePlant({ ...DEFAULTS, ...PRESETS[preset], ...settings });
-    return Merge(plant, leafScale, tint, trunkOrders);
-  });
+  const { plants, species } = event.data;
+  const trees = plants.map((plant, s) => Merge(plant, species[s].leafScale, species[s].tint, species[s].trunkOrders));
   const reply: TreeReply = { trees };
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, t.Clusters.buffer]));
 };
@@ -28,7 +26,7 @@ const LeafInstanceStride = 22;
 /** Clusters of leaves per tree, for drawing it close up (see NearTrees). */
 const ClusterCount = 22;
 
-function Merge(plant: VerdantPlant, leafScale: number, tint: number, trunkOrders: number): TreeMesh {
+function Merge(plant: PlantOutput, leafScale: number, tint: number, trunkOrders: number): TreeMesh {
   const vertices: number[] = [];
   /** Triangles kept as real geometry (trunk and limbs). */
   const wood: number[] = [];
@@ -44,15 +42,16 @@ function Merge(plant: VerdantPlant, leafScale: number, tint: number, trunkOrders
     radius = Math.max(radius, Math.hypot(x, z));
   };
   const centroid = (i: number, j: number, k: number) => [0, 1, 2].map((a) => (vertices[i * TreeFloatsPerVertex + a] + vertices[j * TreeFloatsPerVertex + a] + vertices[k * TreeFloatsPerVertex + a]) / 3);
-  const addMesh = (mesh: VerdantMesh | undefined, kind: 'wood' | 'foliage') => {
-    if (!mesh)
+  const colour = (mesh: MeshStream, v: number, c: number) => mesh.color ? mesh.color[v * 3 + c] : 0.3;
+  const addMesh = (mesh: MeshStream | undefined, kind: 'wood' | 'foliage') => {
+    if (!mesh || !mesh.vertexCount)
       return;
-    const base = vertices.length / TreeFloatsPerVertex;
-    for (let v = 0; v < mesh.count; v++)
-      add(mesh.pos[v * 3], mesh.pos[v * 3 + 1], mesh.pos[v * 3 + 2], mesh.col[v * 3], mesh.col[v * 3 + 1], mesh.col[v * 3 + 2], mesh.ao[v]);
-    for (let t = 0; t < mesh.idx.length; t += 3) {
-      const [i, j, k] = [mesh.idx[t] + base, mesh.idx[t + 1] + base, mesh.idx[t + 2] + base];
-      if (kind === 'wood' && (mesh.order?.[mesh.idx[t]] ?? 99) <= trunkOrders) {
+    const base = vertices.length / TreeFloatsPerVertex, p = mesh.position, index = mesh.index;
+    for (let v = 0; v < mesh.vertexCount; v++)
+      add(p[v * 3], p[v * 3 + 1], p[v * 3 + 2], colour(mesh, v, 0), colour(mesh, v, 1), colour(mesh, v, 2), mesh.ao ? mesh.ao[v] : 1);
+    for (let t = 0; t < index.length; t += 3) {
+      const [i, j, k] = [index[t] + base, index[t + 1] + base, index[t + 2] + base];
+      if (kind === 'wood' && (mesh.order?.[index[t]] ?? 99) <= trunkOrders) {
         wood.push(i, j, k);
         continue;
       }
@@ -63,25 +62,29 @@ function Merge(plant: VerdantPlant, leafScale: number, tint: number, trunkOrders
         foliage.push(...at);
     }
   };
-  addMesh(plant.wood, 'wood');
-  addMesh(plant.repro, 'foliage');
-  addMesh(plant.leaves, 'foliage');
-  for (const set of plant.leafSets ?? []) {
-    const template = set.lods?.[set.lods.length - 1] ?? set.tmpl;
-    const I = set.inst;
-    for (let j = 0; j < set.n; j++) {
+  addMesh(plant.meshes.wood, 'wood');
+  addMesh(plant.meshes.reproductive, 'foliage');
+  addMesh(plant.meshes.leaves, 'foliage');
+  for (const set of plant.instanceSets) {
+    // The coarsest level there is (a level is null where it wouldn't be coarser).
+    const template = [...set.lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0);
+    if (!template)
+      continue;
+    const I = set.instances, tp = template.position, ti = template.index;
+    for (let j = 0; j < set.count; j++) {
       const o = j * LeafInstanceStride, base = vertices.length / TreeFloatsPerVertex;
       const [bx, by, th] = [I[o + 12], I[o + 13], I[o + 14]];
-      for (let v = 0; v < template.count; v++) {
-        const [px, py, pz] = Bend(template.pos[v * 3], template.pos[v * 3 + 1], template.pos[v * 3 + 2], bx, by, th);
+      for (let v = 0; v < template.vertexCount; v++) {
+        const [px, py, pz] = Bend(tp[v * 3], tp[v * 3 + 1], tp[v * 3 + 2], bx, by, th);
         const p = [0, 1, 2].map((a) => I[o + a] + (I[o + 3 + a] * px + I[o + 6 + a] * py + I[o + 9 + a] * pz) * leafScale);
         const k = I[o + 16];
-        add(p[0], p[1], p[2], Math.min(1, template.col[v * 3] * k), Math.min(1, template.col[v * 3 + 1] * k), Math.min(1, template.col[v * 3 + 2] * k), I[o + 18] * template.ao[v]);
+        add(p[0], p[1], p[2], Math.min(1, colour(template, v, 0) * k), Math.min(1, colour(template, v, 1) * k), Math.min(1, colour(template, v, 2) * k),
+          I[o + 18] * (template.ao ? template.ao[v] : 1));
       }
       const leafAt = [I[o], I[o + 1], I[o + 2]];
       foliage.push(...leafAt);
-      for (let t = 0; t < template.idx.length; t += 3) {
-        rest.push(base + template.idx[t], base + template.idx[t + 1], base + template.idx[t + 2]);
+      for (let t = 0; t < ti.length; t += 3) {
+        rest.push(base + ti[t], base + ti[t + 1], base + ti[t + 2]);
         restAt.push(...leafAt);
       }
     }
@@ -132,7 +135,7 @@ function Merge(plant: VerdantPlant, leafScale: number, tint: number, trunkOrders
 }
 
 /**
- * Verdant's leaf bend (its bendLeafVertex, positions only): in template
+ * Verdant's leaf bend (its bendLeafVertex, positions only; api/verdant.d.ts InstanceSet): in template
  * space, where the blade is 1 long along +z, the centre line turns towards
  * (bx, by, 0) through th radians over its length, a circular arc.
  */

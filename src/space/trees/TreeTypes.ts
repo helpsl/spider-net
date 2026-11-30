@@ -1,4 +1,5 @@
 /** Messages between the game and TreeWorker. */
+import type { PlantOutput } from "../../verdant/api/verdant";
 
 export interface TreeSpecies {
   /** Verdant's preset to start from (its PRESETS), and settings on top (lighter: see TreeCards). */
@@ -16,7 +17,9 @@ export interface TreeSpecies {
   trunkOrders: number;
 }
 
+/** Trees grown by Verdant (VerdantGenerator), one per species, to prepare for drawing. */
 export interface TreeRequest {
+  plants: PlantOutput[];
   species: TreeSpecies[];
 }
 
