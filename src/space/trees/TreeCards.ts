@@ -1,4 +1,4 @@
-import { mat3, mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
+import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "../Atmosphere";
@@ -20,9 +20,10 @@ import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
  *
  * - The trees are grown on a worker (TreeWorker), lighter than Verdant's
  *   presets (fewer branch orders and branches, coarse leaves: they're a few
- *   pixels in the pictures), then rendered once into an atlas: each seen
- *   from Azimuths directions round it at Elevations heights (so a tree
- *   keeps its shape as the camera goes round it; see Azimuths).
+ *   pixels in the pictures), then rendered once into an atlas of views
+ *   spread over the hemisphere above it (octahedral impostors: see Frames),
+ *   three of which are blended on each card, so a tree keeps its shape
+ *   from every side and from above.
  *   Its mipmaps keep each tree's coverage (UploadCardAtlas). A second atlas
  *   holds the crowns' normals, so the cards are lit by the real sun: the
  *   sunny side bright, the far side in shade.
@@ -54,24 +55,59 @@ export const Species: TreeSpecies[] = [
   { preset: 'spruce', settings: { orders: 3, needlesPerM: 800, segsPerM: 2 }, leafScale: 2.9, tint: 1, trunkOrders: 0 },
 ];
 /**
- * Each tree's pictures: seen from Azimuths directions round it, at each of
- * Elevations heights (from the side up to TopElevation). A card shows the
- * pictures for the direction it's really seen from (blending the nearest
- * two each way), so a tree keeps its shape as the camera goes round it,
- * instead of turning with it.
+ * Each tree's pictures (octahedral impostors): Frames x Frames views spread
+ * evenly over the hemisphere above it, from the horizon all round to
+ * straight down from above (a hemi-octahedral map: see frameDirection). A
+ * card shows the three views nearest the direction it's really seen from,
+ * blended by how near each is, each lined up through the tree's centre
+ * (see cardVertexShader), so a tree keeps its shape as the camera moves
+ * round it or over it, with no turning and no switch between views.
  */
-const Azimuths = 8, Elevations = 3;
+const Frames = 8;
 /**
- * Each picture's size, pixels: 256 where the GPU takes a 4096-wide atlas
- * (nearly all do), else 128; mip levels down to 4 pixels.
+ * Each view's size, pixels: 160 where the GPU takes a 2,560-wide atlas
+ * (nearly all do), else 128; mip levels down to 4 or 5 pixels.
  */
 function CellPixelsFor(gl: WebGL2RenderingContext) {
-  return gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 256 * 2 * Azimuths ? 256 : 128;
+  return gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 160 * 2 * Frames ? 160 : 128;
 }
-/** The view heights the pictures show: from the side (0) up to this many radians above the ground. */
-const TopElevation = 80 * Math.PI / 180;
-/** The atlas: species in a 2 x 2 block grid, each block Azimuths across and Elevations up. */
-const AtlasColumns = 2 * Azimuths, AtlasRows = 2 * Elevations;
+/** The atlas: species in a 2 x 2 block grid, each block Frames x Frames views. */
+const AtlasCells = 2 * Frames;
+
+/** The direction (tree frame: y up) that view (i, j) is taken from: the hemi-octahedral map, decoded. */
+function FrameDirection(i: number, j: number): [number, number, number] {
+  const ex = i / (Frames - 1) * 2 - 1, ey = j / (Frames - 1) * 2 - 1;
+  const tx = (ex + ey) / 2, tz = (ex - ey) / 2;
+  const y = Math.max(1 - Math.abs(tx) - Math.abs(tz), 0);
+  const length = Math.hypot(tx, y, tz);
+  return [tx / length, y / length, tz / length];
+}
+
+/** The same, and finding the views round a direction, in GLSL. */
+const FramesGLSL = `
+const float Frames = ${Frames.toFixed(1)};
+vec3 frameDirection(vec2 cell) {
+  vec2 e = cell / (Frames - 1.0) * 2.0 - 1.0;
+  vec2 t = vec2(e.x + e.y, e.x - e.y) * 0.5;
+  return normalize(vec3(t.x, max(1.0 - abs(t.x) - abs(t.y), 0.0), t.y));
+}
+// A view's picture axes: right and up across it, as it was taken (mat4.lookAt with y up).
+void frameAxes(vec3 d, out vec3 right, out vec3 up) {
+  right = normalize(vec3(d.z, 0.0, -d.x));
+  up = cross(d, right);
+}
+// Where direction d (y up; below the horizon counts as on it) falls among
+// the views: the corner of its grid square, and how far across it.
+vec2 frameGrid(vec3 d, out vec2 base) {
+  d.y = max(d.y, 0.0);
+  d /= abs(d.x) + abs(d.y) + abs(d.z);
+  vec2 e = vec2(d.x + d.z, d.x - d.z);
+  vec2 g = (e * 0.5 + 0.5) * (Frames - 1.0);
+  base = clamp(floor(g), 0.0, Frames - 2.0);
+  return g - base;
+}
+`;
+
 /** Round the trees (transparent): dark foliage, so edges blend to it. */
 const Background: [number, number, number] = [0.14, 0.24, 0.1];
 /** How far smaller (further) pictures close the gaps between leaves (see UploadCardAtlas). */
@@ -118,7 +154,6 @@ layout (location = 0) in vec3 a_position;
 layout (location = 1) in vec3 a_color;
 layout (location = 2) in float a_ao;
 uniform mat4 u_viewProjection;
-uniform mat3 u_viewRotation;   // world to the picture's frame: right, up, towards the camera
 uniform vec3 u_crownCentre;
 uniform vec3 u_crownRadii;
 out vec3 v_color;
@@ -130,13 +165,14 @@ void main() {
   // The crown's normal, not the leaf's: a leaf's own normal is mostly the
   // angle it happens to hang at; the crown's (an ellipsoid round it, its
   // surface normal at this point's direction) lights the tree as a rounded
-  // mass, as it looks from a distance. In the picture's own frame.
+  // mass, as it looks from a distance. In the tree's own frame, so the same
+  // spot on the crown has the same normal in every view.
   vec3 fromCentre = (a_position - u_crownCentre) / (u_crownRadii * u_crownRadii);
-  v_normal = u_viewRotation * normalize(fromCentre + vec3(0.0, 1e-4, 0.0));
+  v_normal = normalize(fromCentre + vec3(0.0, 1e-4, 0.0));
   gl_Position = u_viewProjection * vec4(a_position, 1.0);
 }`;
 
-// Two pictures at once: colour, and the normal (in the picture's frame, 0..1).
+// Two pictures at once: colour, and the normal (in the tree's frame, 0..1).
 const bakeFragmentShader = `#version 300 es
 precision highp float;
 in vec3 v_color;
@@ -222,26 +258,46 @@ uniform vec2 u_fade;                      // this ring's outer distance and band
 uniform vec3 u_trees[${Species.length}];  // per species: the card's half size, its centre's height, (unused)
 uniform float u_time;
 uniform float u_haze;                     // 1: work out the air between
-out vec2 v_uv;
-out float v_azimuth;                      // which pictures: round the tree (0..Azimuths)...
-out float v_elevation;                    // ... and up (0..Elevations - 1)
-out float v_species;
-out float v_fade;                         // 1 solid; less while fading in or out (see the fragment shader)
+// The three views blended (see FramesGLSL): each one's picture coordinates
+// as a ratio (x, y over z), exact across the card, since both are linear
+// in the point on it; which views (atlas cells, flat); and their weights
+// (and, in w, the dominant one, for the normals).
+out vec3 v_view0;
+out vec3 v_view1;
+out vec3 v_view2;
+flat out vec4 v_cells01;
+flat out vec2 v_cell2;
+flat out vec4 v_weights;
 out vec3 v_up;
+out vec3 v_treeX;                         // the tree's own axes (turned by its heading): its normals are in them
+out vec3 v_treeZ;
 out vec3 v_fromCamera;
 out vec3 v_inscatter;
 out vec3 v_transmittance;
-// The card's frame (its pictures' normals are in it): right, up, towards the camera.
-out vec3 v_right;
-out vec3 v_cardUp;
-out vec3 v_toCamera;
 ${LogDepthGLSL}
 ${AtmosphereGLSL}
+${FramesGLSL}
 
 void hide() {
   gl_Position = vec4(0.0, 0.0, 2.0, 1.0);   // outside the view: nothing drawn
-  v_uv = vec2(0.0); v_azimuth = 0.0; v_elevation = 0.0; v_species = 0.0; v_fade = 0.0; v_up = vec3(0.0); v_fromCamera = vec3(0.0);
-  v_inscatter = vec3(0.0); v_transmittance = vec3(0.0); v_right = vec3(0.0); v_cardUp = vec3(0.0); v_toCamera = vec3(0.0);
+  v_view0 = vec3(0.0, 0.0, 1.0); v_view1 = v_view0; v_view2 = v_view0;
+  v_cells01 = vec4(0.0); v_cell2 = vec2(0.0); v_weights = vec4(0.0);
+  v_up = vec3(0.0); v_treeX = vec3(0.0); v_treeZ = vec3(0.0); v_fromCamera = vec3(0.0);
+  v_inscatter = vec3(0.0); v_transmittance = vec3(0.0);
+}
+
+// View 'cell' of the tree (frame: x, up, z), as a ratio giving its picture
+// coordinates at card point p: where the ray from the camera through p
+// meets the view's plane through the tree's centre c (half: the picture's
+// half size there). Both parts are linear in p, so interpolate exactly.
+vec3 viewAt(vec2 cell, vec3 p, vec3 c, vec3 x, vec3 up, vec3 z, float half_) {
+  vec3 d = frameDirection(cell), r, u;
+  frameAxes(d, r, u);
+  vec3 dW = x * d.x + up * d.y + z * d.z;
+  vec3 rW = x * r.x + up * r.y + z * r.z;
+  vec3 uW = x * u.x + up * u.y + z * u.z;
+  float cd = dot(c, dW), pd = dot(p, dW);
+  return vec3((dot(p, rW) * cd - dot(c, rW) * pd) / half_, (dot(p, uW) * cd - dot(c, uW) * pd) / half_, pd);
 }
 
 void main() {
@@ -250,22 +306,21 @@ void main() {
   vec3 up = a_up;
 
   // Handing over (see Stride): near, a tree that stands in for its
-  // neighbours grows towards the hand-over distance, and the rest fade out,
-  // one by one; far, only those trees, at their grown size. Then fading
-  // out one by one at the far edge.
+  // neighbours grows towards the hand-over distance, and the rest leave
+  // whole, one by one; far, only those trees, at their grown size. Then
+  // leaving one by one at the far edge.
   float distance = length(base - u_aroundFromCamera);
   float order = a_tree.z;
   bool standsIn = a_tree.y >= 4.0;
-  float size = 1.0, fade = 1.0;
+  float size = 1.0;
   if (u_ring < 0.5) {
     if (standsIn) {
       if (distance >= ${Handover.toFixed(1)}) { hide(); return; }
       size = 1.0 + ${(StandIn - 1).toFixed(2)} * smoothstep(${(Handover - HandoverBand).toFixed(1)}, ${Handover.toFixed(1)}, distance);
     } else {
-      float leaves = ${(Handover - 8).toFixed(1)} - ${(HandoverBand - 8).toFixed(1)} * order;
-      // Leaving whole, at its own distance: fading by coverage left every tree
-      // in the band partly covered, which GPUs show as grain.
-      if (distance > leaves) { hide(); return; }
+      // Leaving whole, at its own distance: fading by coverage left every
+      // tree in the band partly covered, which GPUs show as grain.
+      if (distance > ${(Handover - 8).toFixed(1)} - ${(HandoverBand - 8).toFixed(1)} * order) { hide(); return; }
     }
     // Close up, the tree is drawn in 3D instead (NearTrees), once that's
     // ready: whole, switching at its own distance (NearSwitch).
@@ -273,52 +328,61 @@ void main() {
   } else {
     if (distance < ${Handover.toFixed(1)}) { hide(); return; }
     size = ${StandIn.toFixed(2)};
-    float leaves = u_fade.x - u_fade.y * order;
-    if (distance > leaves) { hide(); return; }
+    if (distance > u_fade.x - u_fade.y * order) { hide(); return; }
   }
-  if (fade <= 0.0) { hide(); return; }
   size *= a_tree.x;
-  vec3 tree = u_trees[int(mod(a_tree.y, 4.0))];
+  float species = mod(a_tree.y, 4.0);
+  vec3 tree = u_trees[int(species)];
 
-  // Facing the camera. Brought towards it (and shrunk to match), so the
-  // ground doesn't cut through its lower half when seen from above.
+  // The tree's own axes: the chart's, turned by its heading (as NearTrees').
+  vec3 cx = normalize(u_chartX - up * dot(u_chartX, up));
+  vec3 cz = cross(cx, up);
+  float hc = cos(a_tree.w), hs = sin(a_tree.w);
+  vec3 x = cx * hc - cz * hs, z = cx * hs + cz * hc;
+
+  // The card: facing the camera, a little bigger than the pictures (a view
+  // seen at a slant reaches past them). Brought towards the camera when
+  // looked down on (and shrunk to match), so the ground doesn't cut it.
   vec3 centre = base + up * tree.y * size;
   float toCentre = length(centre);
   vec3 toCamera = -centre / toCentre;
-  vec3 x = normalize(u_chartX - up * dot(u_chartX, up));
   vec3 right = cross(up, toCamera);
   right = length(right) > 1e-3 ? normalize(right) : x;
-  // Facing the camera fully. (Close up, where that made a tree lean back
-  // as it was looked up at, trees are drawn in 3D: NearTrees. Kept upright
-  // instead, cards showed vertical streaks through their crowns.)
   vec3 cardUp = cross(toCamera, right);
-  vec3 facing = cross(right, cardUp);
-
-  // Which pictures: the direction it's seen from, in the tree's own frame
-  // (turned by its heading), as the pictures were taken.
-  vec3 z = cross(x, up);
-  float azimuth = atan(dot(toCamera, x), dot(toCamera, z)) - a_tree.w;
-  v_azimuth = fract(azimuth / 6.2831853) * ${Azimuths.toFixed(1)};
-  float elevation = asin(clamp(dot(toCamera, up), 0.0, 1.0));
-  v_elevation = min(elevation / ${(TopElevation / (Elevations - 1)).toFixed(4)}, ${(Elevations - 1).toFixed(1)});
-  v_species = mod(a_tree.y, 4.0);
-  v_fade = fade;
-
-  vec2 corner = a_corner;
+  vec2 corner = a_corner * 1.12;
   // Swaying a little at the top.
   corner.x += step(0.0, corner.y) * sin(u_time * 0.8 + order * 6.283) * 0.012;
-  // Only when looking down on it: seen from the side, pulling it forward
-  // would draw it in front of a ridge it stands just behind.
   float pull = min(tree.x * size, toCentre * 0.5) * smoothstep(0.15, 0.6, dot(toCamera, up));
   float shrink = (toCentre - pull) / toCentre;
   vec3 world = centre + toCamera * pull + (right * corner.x + cardUp * corner.y) * tree.x * size * shrink;
 
-  v_uv = a_corner * 0.5 + 0.5;
+  // The three views round the direction it's seen from (in the tree's
+  // frame), and their weights: where it falls in a triangle of the grid.
+  vec3 seen = vec3(dot(toCamera, x), dot(toCamera, up), dot(toCamera, z));
+  vec2 cellBase;
+  vec2 f = frameGrid(seen, cellBase);
+  vec2 c0, c1, c2;
+  vec3 w;
+  if (f.x + f.y < 1.0) {
+    c0 = cellBase; c1 = cellBase + vec2(1.0, 0.0); c2 = cellBase + vec2(0.0, 1.0);
+    w = vec3(1.0 - f.x - f.y, f.x, f.y);
+  } else {
+    c0 = cellBase + vec2(1.0); c1 = cellBase + vec2(1.0, 0.0); c2 = cellBase + vec2(0.0, 1.0);
+    w = vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
+  }
+  float half_ = tree.x * size;
+  v_view0 = viewAt(c0, world, centre, x, up, z, half_);
+  v_view1 = viewAt(c1, world, centre, x, up, z, half_);
+  v_view2 = viewAt(c2, world, centre, x, up, z, half_);
+  vec2 block = vec2(mod(species, 2.0), floor(species / 2.0)) * Frames;
+  v_cells01 = vec4(block + c0, block + c1);
+  v_cell2 = block + c2;
+  v_weights = vec4(w, w.x >= w.y && w.x >= w.z ? 0.0 : w.y >= w.z ? 1.0 : 2.0);
+
   v_up = up;
+  v_treeX = x;
+  v_treeZ = z;
   v_fromCamera = world;
-  v_right = right;
-  v_cardUp = cardUp;
-  v_toCamera = facing;
   // The air between, for the far ring: per vertex, as the terrain's.
   float far = length(world);
   v_transmittance = vec3(1.0);
@@ -328,21 +392,21 @@ void main() {
 
 const cardFragmentShader = `#version 300 es
 precision highp float;
-in vec2 v_uv;
-in float v_azimuth;
-in float v_elevation;
-in float v_species;
-in float v_fade;
+in vec3 v_view0;
+in vec3 v_view1;
+in vec3 v_view2;
+flat in vec4 v_cells01;
+flat in vec2 v_cell2;
+flat in vec4 v_weights;
 in vec3 v_up;
+in vec3 v_treeX;
+in vec3 v_treeZ;
 in vec3 v_fromCamera;
 in vec3 v_inscatter;
 in vec3 v_transmittance;
-in vec3 v_right;
-in vec3 v_cardUp;
-in vec3 v_toCamera;
 uniform sampler2D u_atlas;
-uniform sampler2D u_normals;   // the crowns' normals, as the pictures (see bakeVertexShader)
-uniform vec2 u_atlasSize;      // pixels
+uniform sampler2D u_normals;   // the crowns' normals, in the tree's frame (see bakeVertexShader)
+uniform float u_cellPixels;    // a view's size in the atlas, pixels
 uniform float u_coverage;      // 1: alpha to coverage is on (the canvas is multisampled), else a dither stands in
 uniform vec3 u_toSun;
 uniform vec3 u_sunColor;
@@ -351,61 +415,45 @@ uniform vec3 u_moonColor;
 out vec4 outColor;
 ${ToneMapGLSL}
 
-// Where in the atlas the picture of this species from (azimuth, elevation) is.
-vec2 cellOf(float azimuth, float elevation) {
-  vec2 block = vec2(mod(v_species, 2.0), floor(v_species / 2.0));
-  return (block * vec2(${Azimuths.toFixed(1)}, ${Elevations.toFixed(1)}) + vec2(azimuth, elevation) + v_uv)
-    / vec2(${AtlasColumns.toFixed(1)}, ${AtlasRows.toFixed(1)});
+// A view's picture coordinates (0..1 across it) at this pixel, and where that is in the atlas.
+vec2 viewUv(vec3 view) {
+  return clamp(view.xy / view.z * 0.5 + 0.5, 0.0, 1.0);
+}
+vec2 atlasAt(vec2 cell, vec2 uv) {
+  return (cell + uv) / ${AtlasCells.toFixed(1)};
 }
 
 void main() {
-  // The mip level from how the card's own coordinates change across a
-  // pixel ('at' below jumps between pictures, which would pick the smallest).
-  vec2 scale = 1.0 / vec2(${AtlasColumns.toFixed(1)}, ${AtlasRows.toFixed(1)});
-  vec2 dx = dFdx(v_uv) * scale, dy = dFdy(v_uv) * scale;
-  // How sharply to cut the leaves out: their edges are about a texel wide
-  // at the level drawn, and should be about a pixel wide on screen, for
-  // smooth (antialiased, by coverage) silhouettes against the sky.
-  float texels = min(length(dx * u_atlasSize), length(dy * u_atlasSize));
-  // Sharper still when the picture is small on screen (texels >= 1): there,
-  // a soft edge leaves much of a crown partly covered, which phones show as
-  // grain against the sky.
+  vec2 uv0 = viewUv(v_view0), uv1 = viewUv(v_view1), uv2 = viewUv(v_view2);
+  vec4 p0 = texture(u_atlas, atlasAt(v_cells01.xy, uv0));
+  vec4 p1 = texture(u_atlas, atlasAt(v_cells01.zw, uv1));
+  vec4 p2 = texture(u_atlas, atlasAt(v_cell2, uv2));
+  // The three views blended: their coverage by weight (one outline,
+  // between theirs, not the union or a dither), their colours by weight
+  // and coverage.
+  vec3 w = v_weights.xyz;
+  float a = dot(w, vec3(p0.a, p1.a, p2.a));
+  vec3 colour = (p0.rgb * w.x * p0.a + p1.rgb * w.y * p1.a + p2.rgb * w.z * p2.a) / max(a, 1e-4);
+  // Cut out about a pixel wide (antialiased, by coverage); sharper still
+  // when the picture is small on screen, where a soft edge leaves much of
+  // a crown partly covered, which phones show as grain against the sky.
+  float texels = min(length(dFdx(uv0)), length(dFdy(uv0))) * u_cellPixels;
   float edge = texels >= 1.0 ? 0.15 : max(texels * 0.3, 1e-3);
-
-  // The pictures nearest the direction it's seen from (round, and up),
-  // crossfaded over a band round each switch: the outline is the union of
-  // the two, each fully covered (averaging them would leave the tree
-  // see-through, and partly covering one shows as dots or stripes); the
-  // colour is blended.
-  float a0 = floor(v_azimuth), e0 = floor(v_elevation);
-  float wa = smoothstep(0.4, 0.6, v_azimuth - a0), we = smoothstep(0.4, 0.6, v_elevation - e0);
-  float a1 = mod(a0 + 1.0, ${Azimuths.toFixed(1)}), e1 = min(e0 + 1.0, ${(Elevations - 1).toFixed(1)});
-  vec3 colour = vec3(0.0);
-  float alpha = 0.0, total = 0.0;
-  vec2 dominant = cellOf(wa < 0.5 ? a0 : a1, we < 0.5 ? e0 : e1);
-  for (int k = 0; k < 4; k++) {
-    float w = (k % 2 == 0 ? 1.0 - wa : wa) * (k < 2 ? 1.0 - we : we);
-    if (w <= 0.0) continue;
-    vec4 p = textureGrad(u_atlas, cellOf(k % 2 == 0 ? a0 : a1, k < 2 ? e0 : e1), dx, dy);
-    float cut = clamp((p.a - 0.5) / edge + 0.5, 0.0, 1.0);
-    colour += p.rgb * w * cut;
-    total += w * cut;
-    // Full coverage from each picture in play, not partial: partial
-    // coverage shows as dots or stripes (most GPUs dither it).
-    alpha = max(alpha, cut);
-  }
-  alpha *= v_fade;
+  float alpha = clamp((a - 0.5) / edge + 0.5, 0.0, 1.0);
   // Without multisampling, a fixed dither stands in for coverage.
   float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (alpha < (u_coverage > 0.5 ? 0.02 : dither))
     discard;
-  colour /= max(total, 1e-4);
-  vec3 local = textureGrad(u_normals, dominant, dx, dy).xyz * 2.0 - 1.0;
-  vec3 n = normalize(normalize(v_right) * local.x + normalize(v_cardUp) * local.y + normalize(v_toCamera) * local.z);
+
+  // The normal from the dominant view (the same spot on the crown has the
+  // same normal in each: they're in the tree's frame), into the world.
+  vec2 dominant = v_weights.w < 0.5 ? atlasAt(v_cells01.xy, uv0) : v_weights.w < 1.5 ? atlasAt(v_cells01.zw, uv1) : atlasAt(v_cell2, uv2);
+  vec3 local = texture(u_normals, dominant).xyz * 2.0 - 1.0;
+  vec3 up = normalize(v_up);
+  vec3 n = normalize(normalize(v_treeX) * local.x + up * local.y + normalize(v_treeZ) * local.z);
   // Lit as a crown of leaves, by the real sun: the sunny side bright, the
   // far side in shade (light still wraps a little round, through the
   // leaves); the sky from above; a little glow when the sun's behind it.
-  vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
   float sun = max(dot(n, u_toSun) * 0.6 + 0.4, 0.0);
   float sky = 0.8 + 0.3 * dot(n, up);
@@ -434,7 +482,7 @@ export default class TreeCards {
   private readonly visible = new Uint8Array(Sectors);
   private atlas: WebGLTexture | null = null;
   private normals: WebGLTexture | null = null;
-  private atlasSize: [number, number] = [1, 1];
+  private cellPixels = 1;
   /** Per species: card half size, centre height, unused (u_trees). */
   private readonly trees = new Float32Array(Species.length * 3);
   private worker: Worker | null = null;
@@ -450,7 +498,7 @@ export default class TreeCards {
     this.program = CreateShaderProgram(gl, cardVertexShader, cardFragmentShader);
     this.near = new NearTrees(gl);
     this.uniforms = Object.fromEntries(['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_near', 'u_fade', 'u_trees', 'u_time', 'u_haze',
-      'u_logDepthFar', 'u_centreFromCamera', 'u_exposure', 'u_atlas', 'u_normals', 'u_atlasSize', 'u_coverage', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor']
+      'u_logDepthFar', 'u_centreFromCamera', 'u_exposure', 'u_atlas', 'u_normals', 'u_cellPixels', 'u_coverage', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
     this.placeProgram = CreateShaderProgram(gl, placeVertexShader, placeFragmentShader,
       [{ varyings: ['t_base', 't_up', 't_tree'], bufferMode: gl.INTERLEAVED_ATTRIBS }]);
@@ -512,14 +560,14 @@ export default class TreeCards {
   }
 
   /**
-   * Renders the atlases: each tree seen from each direction round it and
-   * each height (colour, and the crown's normals), framed by its size; then
+   * Renders the atlases: each tree seen from each of its views (see
+   * Frames: colour, and the crown's normals), framed by its size; then
    * their mipmaps. Leaves the default framebuffer and viewport bound.
    */
   private bake(trees: TreeMesh[]) {
     const { gl } = this;
-    const cellPixels = CellPixelsFor(gl), maxLevel = Math.log2(cellPixels) - 2;
-    const width = cellPixels * AtlasColumns, height = cellPixels * AtlasRows;
+    const cellPixels = CellPixelsFor(gl), maxLevel = 5;
+    const width = cellPixels * AtlasCells, height = cellPixels * AtlasCells;
     const targets = [0, 1].map(() => {
       const texture = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -545,7 +593,7 @@ export default class TreeCards {
     gl.useProgram(program);
     const location = (name: string) => GetUniformLocation(gl, program, name);
     const viewProjectionLocation = location('u_viewProjection');
-    const viewRotationLocation = location('u_viewRotation'), crownCentreLocation = location('u_crownCentre'), crownRadiiLocation = location('u_crownRadii');
+    const crownCentreLocation = location('u_crownCentre'), crownRadiiLocation = location('u_crownRadii');
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
 
     trees.forEach((tree, species) => {
@@ -570,21 +618,16 @@ export default class TreeCards {
       gl.uniform3f(crownCentreLocation, 0, tree.Height * 0.6, 0);
       gl.uniform3f(crownRadiiLocation, Math.max(tree.Radius, tree.Height * 0.2), tree.Height * 0.45, Math.max(tree.Radius, tree.Height * 0.2));
       const block = [species % 2, Math.floor(species / 2)];
-      for (let e = 0; e < Elevations; e++)
-        for (let a = 0; a < Azimuths; a++) {
-          // Seen from `elevation` above the ground, at `azimuth` round it (as the
-          // card shader works them out: towards the camera is (sin, -, cos) of
-          // the azimuth in the tree's frame), the card facing that way.
-          const elevation = TopElevation * e / (Elevations - 1), azimuth = a / Azimuths * Math.PI * 2;
-          const ce = Math.cos(elevation), se = Math.sin(elevation), sa = Math.sin(azimuth), ca = Math.cos(azimuth);
-          const toCamera = [ce * sa, se, ce * ca];
-          const cardUp: [number, number, number] = [-se * sa, ce, -se * ca];
+      for (let j = 0; j < Frames; j++)
+        for (let i = 0; i < Frames; i++) {
+          // From view (i, j)'s direction, its picture axes as the card shader
+          // works them out (frameAxes: lookAt with y up).
+          const d = FrameDirection(i, j);
           const distance = half * 3;
-          mat4.lookAt(view, [toCamera[0] * distance, centreHeight + toCamera[1] * distance, toCamera[2] * distance], [0, centreHeight, 0], cardUp);
+          mat4.lookAt(view, [d[0] * distance, centreHeight + d[1] * distance, d[2] * distance], [0, centreHeight, 0], [0, 1, 0]);
           mat4.multiply(viewProjection, projection, view);
           gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
-          gl.uniformMatrix3fv(viewRotationLocation, false, mat3.fromMat4(mat3.create(), view));
-          gl.viewport((block[0] * Azimuths + a) * cellPixels, (block[1] * Elevations + e) * cellPixels, cellPixels, cellPixels);
+          gl.viewport((block[0] * Frames + i) * cellPixels, (block[1] * Frames + j) * cellPixels, cellPixels, cellPixels);
           gl.drawElements(gl.TRIANGLES, tree.Indices.length, gl.UNSIGNED_INT, 0);
         }
       gl.bindVertexArray(null);
@@ -608,9 +651,9 @@ export default class TreeCards {
     gl.deleteRenderbuffer(depth);
     targets.forEach((texture) => gl.deleteTexture(texture));
     gl.deleteProgram(program);
-    this.atlasSize = [width, height];
-    this.atlas = UploadCardAtlas(gl, pixels[0], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, Background, TreeFill);
-    this.normals = UploadCardAtlas(gl, pixels[1], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, NormalBackground, TreeFill);
+    this.cellPixels = cellPixels;
+    this.atlas = UploadCardAtlas(gl, pixels[0], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, Background, TreeFill);
+    this.normals = UploadCardAtlas(gl, pixels[1], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, NormalBackground, TreeFill);
     // The same trees, for drawing close up.
     this.near.Bake(trees);
     this.nearReady = true;
@@ -700,7 +743,7 @@ export default class TreeCards {
     gl.bindTexture(gl.TEXTURE_2D, this.normals);
     gl.uniform1i(u.u_normals, 1);
     gl.activeTexture(gl.TEXTURE0);
-    gl.uniform2f(u.u_atlasSize, this.atlasSize[0], this.atlasSize[1]);
+    gl.uniform1f(u.u_cellPixels, this.cellPixels);
     gl.disable(gl.CULL_FACE);
     // Alpha to coverage, where the canvas is multisampled: smooth leaf edges
     // and crossfades. (The alpha isn't written: the canvas would show the page through.)
