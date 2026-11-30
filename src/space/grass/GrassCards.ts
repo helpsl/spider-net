@@ -126,7 +126,8 @@ void main() {
   vec3 offset, up, o, u;
   float land = landAt(w, detail, offset, up);
   float coarse = max(detail, 6.0);
-  float rise = length(vec2(landAt(w + vec2(3.0, 0.0), coarse, o, u) - land, landAt(w + vec2(0.0, 3.0), coarse, o, u) - land)) / 3.0;
+  vec2 slope = vec2(landAt(w + vec2(3.0, 0.0), coarse, o, u) - land, landAt(w + vec2(0.0, 3.0), coarse, o, u) - land) / 3.0;
+  float rise = length(slope);
   vec3 base = u_anchorFromCamera + offset + up * land;
 
   // Arriving and leaving one by one, each at its own place in the bands.
@@ -163,7 +164,12 @@ void main() {
   corner.x += step(0.0, corner.y) * sin(u_time * 1.3 + order * 6.283) * 0.04 * u_wind;
   float pull = min(1.5 * size, toCentre * 0.5);
   float shrink = (toCentre - pull) / toCentre;
-  vec3 world = centre + toCamera * pull + (right * corner.x + cardUp * corner.y) * ${HalfWidth.toFixed(2)} * size * shrink;
+  vec3 across = right * corner.x * ${HalfWidth.toFixed(2)} * size * shrink;
+  vec3 world = centre + toCamera * pull + across + cardUp * corner.y * ${HalfWidth.toFixed(2)} * size * shrink;
+  // Sheared to the slope (as the 3D tussocks): each side raised by the
+  // ground's rise beneath it, so on a hillside the card's foot follows the
+  // ground instead of standing out level from it like a ledge.
+  world += up * dot(u_chart[0] * slope.x + u_chart[1] * slope.y, across);
 
   v_uv = a_corner * 0.5 + 0.5;
   v_up = up;
