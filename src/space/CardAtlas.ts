@@ -67,21 +67,31 @@ const UploadBudget = 4 * 1024 * 1024;
 
 /**
  * A buffer holding `data`, uploaded UploadBudget bytes a frame (a big
- * tree's vertices are tens of megabytes: all at once held up a frame). Bind
- * it to ARRAY_BUFFER or ELEMENT_ARRAY_BUFFER once it resolves.
+ * tree's vertices are tens of megabytes: all at once held up a frame):
+ * vertices (Float32Array) for ARRAY_BUFFER, indices (Uint32Array) for
+ * ELEMENT_ARRAY_BUFFER. (WebGL fixes a buffer's kind when it's first bound,
+ * so each is uploaded through its own target; indices with no vertex array
+ * bound, the one that was put back after.)
  */
 export async function UploadBufferAsync(gl: WebGL2RenderingContext, data: Float32Array | Uint32Array): Promise<WebGLBuffer> {
   const buffer = gl.createBuffer()!;
-  gl.bindBuffer(gl.COPY_WRITE_BUFFER, buffer);
-  gl.bufferData(gl.COPY_WRITE_BUFFER, data.byteLength, gl.STATIC_DRAW);
+  const target = data instanceof Uint32Array ? gl.ELEMENT_ARRAY_BUFFER : gl.ARRAY_BUFFER;
   const step = UploadBudget / data.BYTES_PER_ELEMENT;
-  for (let first = 0; first < data.length; first += step) {
+  for (let first = 0; first < data.length || first === 0; first += step) {
     if (first > 0)
       await NextFrame();
-    gl.bindBuffer(gl.COPY_WRITE_BUFFER, buffer);
-    gl.bufferSubData(gl.COPY_WRITE_BUFFER, first * data.BYTES_PER_ELEMENT, data, first, Math.min(step, data.length - first));
+    const vertexArray = target === gl.ELEMENT_ARRAY_BUFFER ? gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null : null;
+    if (target === gl.ELEMENT_ARRAY_BUFFER)
+      gl.bindVertexArray(null);
+    gl.bindBuffer(target, buffer);
+    if (first === 0)
+      gl.bufferData(target, data.byteLength, gl.STATIC_DRAW);
+    if (data.length)
+      gl.bufferSubData(target, first * data.BYTES_PER_ELEMENT, data, first, Math.min(step, data.length - first));
+    gl.bindBuffer(target, null);
+    if (target === gl.ELEMENT_ARRAY_BUFFER)
+      gl.bindVertexArray(vertexArray);
   }
-  gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
   return buffer;
 }
 

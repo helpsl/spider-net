@@ -108,7 +108,6 @@ const float GrassTile = ${GrassTileMetres.toFixed(1)};
 const float MeadowTile = ${MeadowTileMetres.toFixed(1)};
 uniform sampler2D u_grassTexture;   // blades, close up
 uniform vec3 u_grassMean;           // its average colour: dividing by it gives a tint about 1
-uniform vec3 u_grassSeason;         // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
 uniform sampler2D u_meadowTexture;  // the field of tussocks, further off
 uniform sampler2D u_soilTexture;    // the ground between the 3D tussocks, close to the player
 const float SoilTile = ${SoilTileMetres.toFixed(1)};
@@ -249,7 +248,7 @@ vec3 grassDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
   if (patches > 0.0) shade += (grassNoise(vec3(p.x + p.z, p.y - p.x, p.z + p.y), 8.0, 3) - 0.5) * 0.35 * patches;
   // Drier, yellower grass in some patches.
   float dry = smoothstep(0.55, 0.85, grassNoise(vec3(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5));
-  return GrassTint * u_grassSeason * blades * (1.0 + shade) * mix(vec3(1.0), vec3(1.2, 1.08, 0.7), dry * 0.7);
+  return GrassTint * blades * (1.0 + shade) * mix(vec3(1.0), vec3(1.2, 1.08, 0.7), dry * 0.7);
 }
 
 // ---- Sand, rock and snow (see TerrainTextures) ----
@@ -481,6 +480,7 @@ void main() {
 function LandColourGLSL() {
   return `
 ${GrassDetailGLSL}
+uniform vec3 u_grassSeason;   // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
 
 // sunLight: the sun's light reaching this point, after the air (per colour).
 // detail, grassPoint, dpdx, dpdy: whether to draw the grass detail
@@ -503,6 +503,8 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   float grassy = smoothstep(1.5, 3.0, h) * (1.0 - smoothstep(185.0, 215.0, h)) * (1.0 - smoothstep(0.3, 0.42, slope));
   if (grassy > 0.0 && detail)
     meadow *= mix(vec3(1.0), grassDetail(grassPoint, dpdx, dpdy, up), grassy);
+  // The season's colour, near and far, as the 3D grass and its cards.
+  meadow *= mix(vec3(1.0), u_grassSeason, grassy);
   float pixel = max(length(dpdx), length(dpdy));
   float sandy = 1.0 - smoothstep(0.6, 2.5, h);
   float rocky = smoothstep(0.25, 0.45, slope);
@@ -701,7 +703,7 @@ export default class TerrainRenderer {
     // The globe: a latitude-longitude sphere of unit directions.
     this.globeProgram = CreateShaderProgram(gl, globeVertexShader, globeFragmentShader);
     const g = (name: string) => GetUniformLocation(gl, this.globeProgram, name);
-    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_logDepthFar', 'u_exposure']
+    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_logDepthFar', 'u_exposure', 'u_grassSeason']
       .map((name) => [name, g(name)]));
     const rows = 96, columns = 192;
     const directions = new Float32Array((rows + 1) * (columns + 1) * 3);
@@ -851,6 +853,7 @@ export default class TerrainRenderer {
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
     gl.uniform1f(u.u_exposure, Exposure(dayNight.SunColor));
+    gl.uniform3fv(u.u_grassSeason, this.GrassSeason);
     gl.bindVertexArray(this.globeVao);
     gl.drawElements(gl.TRIANGLES, this.globeIndexCount, gl.UNSIGNED_SHORT, 0);
     gl.bindVertexArray(null);
