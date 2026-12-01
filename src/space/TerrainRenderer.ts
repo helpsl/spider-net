@@ -94,11 +94,6 @@ const Terrain = new UniformStruct(`struct Terrain {
   ringSpacing: f32,
   blendStart: f32,        // chart distance from the camera where blending into the next ring begins
   blendEnd: f32,          // ... and where it's complete
-  // The square the next ring in draws (none for the innermost: half size 0),
-  // and how far inside its edge to start leaving pixels to it.
-  holeHalfSize: f32,
-  holeCentre: vec2f,
-  holeMargin: f32,
   waterTime: f32,         // seconds, for the waves (wrapped now and then: see TerrainRenderer.Draw)
   eyeGrassPoint: vec3f,   // the camera from the planet's centre, less whole GrassPeriods (see grassPoint)
   pad0: f32,
@@ -686,23 +681,8 @@ struct RingOut {
 
 @fragment fn fs(in: RingOut) -> @location(0) vec4f {
   // Derivatives first, while every pixel of the quad is still running.
-  let pixel = fwidth(in.chart);
   let dpdxGrass = dpdx(in.grassPoint);
   let dpdyGrass = dpdy(in.grassPoint);
-
-  // Leave the middle to the finer ring inside this one. Stop a little inside
-  // its edge: right at the edge, rounding could otherwise discard pixels on
-  // both sides and leave cracks. In the overlap both rings draw the same
-  // fully blended surface, so it doesn't show.
-  // With multisampling, a pixel the finer ring only partly covers is still
-  // shaded (or discarded) as a whole, at its centre: so stop at least a
-  // pixel's width inside, or seen at a slant, where a pixel spans metres,
-  // the edge shows gaps (through to the sky).
-  let fromHole = abs(in.chart - t.holeCentre);
-  let margin = clamp(max(pixel.x, pixel.y), t.holeMargin, t.holeMargin * 8.0);
-  if (max(fromHole.x, fromHole.y) < t.holeHalfSize - margin) {
-    discard;
-  }
 
   let n = normalize(in.normal);
   let up = normalize(in.up);
@@ -790,7 +770,8 @@ export default class TerrainRenderer {
   private readonly snowTexture: DetailTexture;
   private readonly gridVertices: GPUBuffer;
   private readonly gridIndices: GPUBuffer;
-  private readonly indexCount: number;
+  /** Where each ring's triangles are in gridIndices: see ringTriangles. */
+  private readonly ringTriangles: { first: number, count: number }[];
   private readonly globeVertices: GPUBuffer;
   private readonly globeIndices: GPUBuffer;
   private readonly globeIndexCount: number;
@@ -863,18 +844,34 @@ export default class TerrainRenderer {
     for (let j = 0; j < side; j++)
       for (let i = 0; i < side; i++)
         indices2d.set([i, j], (j * side + i) * 2);
-    const triangles = new Uint16Array(RingCells * RingCells * 6);
-    let k = 0;
-    for (let j = 0; j < RingCells; j++)
-      for (let i = 0; i < RingCells; i++) {
-        const a = j * side + i, b = a + 1, c = a + side, d = c + 1;
-        // Counter-clockwise seen from above (the chart's axes are east and south).
-        triangles.set([a, c, b, b, c, d], k);
-        k += 6;
-      }
-    this.indexCount = triangles.length;
+    // Each ring leaves a hole where the next ring in draws (a real hole,
+    // not discarded pixels, so the depth test can skip hidden pixels before
+    // they're shaded). The ring inside is half the size, and its edge lies
+    // on this ring's grid lines (see Draw), but its centre snaps to a finer
+    // step: the hole can sit a cell either way of the middle. So: the whole
+    // grid (for the innermost ring), then the grid with a hole at each of
+    // the nine places.
+    const cellsHole = RingCells / 2;
+    const triangles: number[] = [];
+    this.ringTriangles = [];
+    const addGrid = (holeI: number, holeJ: number, hole: boolean) => {
+      const first = triangles.length;
+      for (let j = 0; j < RingCells; j++)
+        for (let i = 0; i < RingCells; i++) {
+          if (hole && i >= holeI && i < holeI + cellsHole && j >= holeJ && j < holeJ + cellsHole)
+            continue;
+          const a = j * side + i, b = a + 1, c = a + side, d = c + 1;
+          // Counter-clockwise seen from above (the chart's axes are east and south).
+          triangles.push(a, c, b, b, c, d);
+        }
+      this.ringTriangles.push({ first, count: triangles.length - first });
+    };
+    addGrid(0, 0, false);
+    for (let dj = -1; dj <= 1; dj++)
+      for (let di = -1; di <= 1; di++)
+        addGrid(RingCells / 4 + di, RingCells / 4 + dj, true);
     this.gridVertices = gpu.CreateBuffer(indices2d, GPUBufferUsage.VERTEX, 'terrain grid');
-    this.gridIndices = gpu.CreateBuffer(triangles, GPUBufferUsage.INDEX, 'terrain grid indices');
+    this.gridIndices = gpu.CreateBuffer(new Uint16Array(triangles), GPUBufferUsage.INDEX, 'terrain grid indices');
 
     // The globe: a latitude-longitude sphere of unit directions.
     const rows = 96, columns = 192;
@@ -885,7 +882,7 @@ export default class TerrainRenderer {
         directions.set([Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)], (r * (columns + 1) + c) * 3);
       }
     const globeTriangles = new Uint16Array(rows * columns * 6);
-    k = 0;
+    let k = 0;
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < columns; c++) {
         const a = r * (columns + 1) + c, b = a + 1, d = a + columns + 1, e = d + 1;
@@ -954,7 +951,7 @@ export default class TerrainRenderer {
       rockMean: this.rockTexture.Mean,
       snowMean: this.snowTexture.Mean,
     };
-    const uniforms = (ring: { ringOrigin: number[], ringSpacing: number, blendStart: number, blendEnd: number, holeCentre: number[], holeHalfSize: number, holeMargin: number }) => {
+    const uniforms = (ring: { ringOrigin: number[], ringSpacing: number, blendStart: number, blendEnd: number }) => {
       const { offset, data } = this.gpu.Uniforms.Alloc(Terrain.Size);
       Terrain.Write(data, { ...shared, ...ring });
       return offset;
@@ -966,7 +963,7 @@ export default class TerrainRenderer {
     // Draw the globe first when far out; the rings go over it.
     if (height > GlobeHeight) {
       pass.setPipeline(this.globePipeline);
-      pass.setBindGroup(1, this.bindGroup, [uniforms({ ringOrigin: [0, 0], ringSpacing: 0, blendStart: 0, blendEnd: 0, holeCentre: [0, 0], holeHalfSize: 0, holeMargin: 0 })]);
+      pass.setBindGroup(1, this.bindGroup, [uniforms({ ringOrigin: [0, 0], ringSpacing: 0, blendStart: 0, blendEnd: 0 })]);
       pass.setVertexBuffer(0, this.globeVertices);
       pass.setIndexBuffer(this.globeIndices, 'uint16');
       pass.drawIndexed(this.globeIndexCount);
@@ -975,8 +972,8 @@ export default class TerrainRenderer {
     pass.setPipeline(this.ringPipeline);
     pass.setVertexBuffer(0, this.gridVertices);
     pass.setIndexBuffer(this.gridIndices, 'uint16');
-    // Centre, half size and spacing of the ring just drawn (the hole in the next).
-    let hole: [number, number, number, number] = [0, 0, 0, 0];
+    // The centre of the ring just drawn: the hole in the next.
+    let inner: [number, number] | null = null;
     for (let ring = firstRing; ring <= lastRing; ring++) {
       const spacing = FinestSpacing * 2 ** ring;
       const halfSize = RingHalfSize(ring);
@@ -992,12 +989,19 @@ export default class TerrainRenderer {
         ringSpacing: spacing,
         blendStart,
         blendEnd: ring < lastRing ? blendEnd : 2e12,
-        holeCentre: [hole[0], hole[1]],
-        holeHalfSize: hole[2],
-        holeMargin: hole[3] * 0.25,
       })]);
-      pass.drawIndexed(this.indexCount);
-      hole = [cx, cz, halfSize, spacing];
+      // The ring inside snaps to this ring's spacing, so its edges are on
+      // this ring's grid lines, and its centre is at most a cell from this
+      // one's. By its edge it has blended fully into this ring's grid (the
+      // blend ends 1.5 cells of its own inside its edge, and the camera is
+      // within a cell of its centre), so the two meet without a crack.
+      let triangles = this.ringTriangles[0];
+      if (inner) {
+        const di = Math.round((inner[0] - cx) / spacing), dj = Math.round((inner[1] - cz) / spacing);
+        triangles = this.ringTriangles[1 + (dj + 1) * 3 + (di + 1)];
+      }
+      pass.drawIndexed(triangles.count, 1, triangles.first);
+      inner = [cx, cz];
     }
   }
 }
