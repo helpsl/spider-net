@@ -58,6 +58,8 @@ export interface Chart {
 export interface SceneBinding {
   group: GPUBindGroup;
   offset: number;
+  /** The camera-relative view-projection (as in the uniforms), for culling on the CPU. */
+  viewProjection: ReadonlyMat4;
 }
 
 const layouts = new WeakMap<GPUDevice, { layout: GPUBindGroupLayout, group: GPUBindGroup }>();
@@ -111,7 +113,7 @@ export function WriteScene(gpu: GraphicsDevice, view: {
     anchorFraction: [anchorFromCentre[0] - base[0], anchorFromCentre[1] - base[1], anchorFromCentre[2] - base[2]],
     aroundFromCamera: [view.around[0] - eye[0], view.around[1] - eye[1], view.around[2] - eye[2]],
   });
-  return { group: sceneGroup(gpu).group, offset };
+  return { group: sceneGroup(gpu).group, offset, viewProjection: view.viewProjection };
 }
 
 /**
