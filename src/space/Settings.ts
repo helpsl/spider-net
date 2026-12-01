@@ -9,10 +9,16 @@ export interface GameSettings {
    * (NearTrees). Slower: for faster GPUs.
    */
   DetailedTrees: boolean;
+  /**
+   * Leaves' and blades' edges on the cut-out pictures (trees and grass
+   * further off) smoothed by alpha to coverage, on a multisampled canvas.
+   * Slower, especially on phones (see CutOut).
+   */
+  SmoothFoliage: boolean;
 }
 
 const StorageKey = 'space-game-settings';
-const Defaults: GameSettings = { DetailedTrees: false };
+const Defaults: GameSettings = { DetailedTrees: false, SmoothFoliage: false };
 
 function load(): GameSettings {
   try {

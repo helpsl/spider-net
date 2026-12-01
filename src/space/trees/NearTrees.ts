@@ -5,6 +5,7 @@ import UploadCardAtlas, { NextFrame, ReadPixelsAsync, UploadBufferAsync } from "
 import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
 import { Settings } from "../Settings";
+import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { TerrainHeight } from "../TerrainNoise";
 import { ClusterFloats, DetailedInstanceFloats, DetailedTemplateFloats, NearFadeEnd, NearSwitch, TreeFloatsPerVertex, Variants, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
@@ -89,6 +90,7 @@ bool covered(float alpha) {
 
 const spriteVertexShader = `#version 300 es
 precision highp float;
+invariant gl_Position;   // the same in the depth prepass and the colour pass (see CutOut)
 layout (location = 0) in vec3 a_centre;   // the cluster's centre, in the tree's frame
 layout (location = 1) in float a_reach;
 layout (location = 2) in vec2 a_corner;
@@ -140,12 +142,29 @@ void main() {
   float texels = min(length(dFdx(v_texel)), length(dFdy(v_texel)));
   float edge = max(min(texels, 1.0) * 0.3, 1e-3);
   float alpha = clamp((picture.a - 0.5) / edge + 0.5, 0.0, 1.0) * v_fade;
+  //CUT
   if (!covered(alpha))
     discard;
+  //END
   // A touch darker: measured against the same trees as cards, the clusters
   // (each lit as facing out from the crown) came out about 4% brighter.
   vec3 colour = picture.rgb * 0.96 * light(normalize(v_normal), normalize(v_up), normalize(-v_fromCamera));
   outColor = vec4(colour, u_coverage > 0.5 ? alpha : 1.0);
+}`;
+
+/** The clusters' colour pass after a depth prepass (see CutOut): no discard. */
+const spriteColourFragmentShader = spriteFragmentShader.replace(/\/\/CUT[\s\S]*?\/\/END\n/, '').replace('u_coverage > 0.5 ? alpha : 1.0', '1.0');
+
+/** The clusters' depth prepass (see CutOut): only whether the picture covers the pixel. */
+const spriteDepthFragmentShader = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform sampler2D u_atlas;
+out vec4 outColor;
+void main() {
+  if (texture(u_atlas, v_uv).a < 0.5)
+    discard;
+  outColor = vec4(0.0);
 }`;
 
 const woodVertexShader = `#version 300 es
@@ -166,24 +185,6 @@ void main() {
   v_fromCamera = world;
   v_fade = a_tree.z;
   gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
-}`;
-
-const woodFragmentShader = `#version 300 es
-precision highp float;
-in vec3 v_color;
-in vec3 v_up;
-in vec3 v_fromCamera;
-in float v_fade;
-out vec4 outColor;
-${lightingGLSL}
-void main() {
-  if (!covered(v_fade))
-    discard;
-  // Faceted: the normal from how the surface turns across the pixel.
-  vec3 n = normalize(cross(dFdx(v_fromCamera), dFdy(v_fromCamera)));
-  vec3 toEye = normalize(-v_fromCamera);
-  if (dot(n, toEye) < 0.0) n = -n;
-  outColor = vec4(v_color * light(n, normalize(v_up), toEye), u_coverage > 0.5 ? v_fade : 1.0);
 }`;
 
 /**
@@ -347,9 +348,9 @@ const forestLand = (land: number) => smoothstep(45, 70, land) * (1 - smoothstep(
 
 export default class NearTrees {
   private readonly gl: WebGL2RenderingContext;
-  private readonly spriteProgram: WebGLProgram;
+  /** The clusters' programs for each pass (see CutOut), and their uniforms. */
+  private readonly spritePrograms: Record<CutOutPass, { program: WebGLProgram, u: Record<string, WebGLUniformLocation | null> }>;
   private readonly woodProgram: WebGLProgram;
-  private readonly spriteUniforms: Record<string, WebGLUniformLocation>;
   private readonly woodUniforms: Record<string, WebGLUniformLocation>;
   /** Per tree, once baked: sprite and wood (trunk and limbs) vertex arrays, counts, instances buffer, crown height, buffers. */
   private species: { sprites: WebGLVertexArrayObject, spriteCount: number, wood: WebGLVertexArrayObject, woodCount: number,
@@ -395,8 +396,8 @@ export default class NearTrees {
   constructor(gl: WebGL2RenderingContext) {
     this.multisampled = !!gl.getContextAttributes()?.antialias;
     this.gl = gl;
-    this.spriteProgram = CreateShaderProgram(gl, spriteVertexShader, spriteFragmentShader);
-    this.woodProgram = CreateShaderProgram(gl, woodVertexShader, woodFragmentShader);
+    // (The trunk and limbs are solid: no discard, so the early depth test works.)
+    this.woodProgram = CreateShaderProgram(gl, woodVertexShader, detailFragmentShader);
     this.detailWoodProgram = CreateShaderProgram(gl, detailWoodVertexShader, detailFragmentShader);
     this.detailTemplateProgram = CreateShaderProgram(gl, detailTemplateVertexShader, detailFragmentShader);
     const common = ['u_viewProjection', 'u_chartX', 'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor', 'u_coverage'];
@@ -405,9 +406,13 @@ export default class NearTrees {
     this.detailWoodUniforms = Object.fromEntries(detail.map((name) => [name, GetUniformLocation(gl, this.detailWoodProgram, name)]));
     this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint']
       .map((name) => [name, GetUniformLocation(gl, this.detailTemplateProgram, name)]));
-    this.spriteUniforms = Object.fromEntries([...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas']
-      .map((name) => [name, GetUniformLocation(gl, this.spriteProgram, name)]));
-    this.woodUniforms = Object.fromEntries(common.map((name) => [name, GetUniformLocation(gl, this.woodProgram, name)]));
+    const spriteNames = [...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas'];
+    const sprite = (fragment: string) => {
+      const program = CreateShaderProgram(gl, spriteVertexShader, fragment);
+      return { program, u: UniformsOf(gl, program, spriteNames) };
+    };
+    this.spritePrograms = { smooth: sprite(spriteFragmentShader), depth: sprite(spriteDepthFragmentShader), colour: sprite(spriteColourFragmentShader) };
+    this.woodUniforms = Object.fromEntries(common.filter((name) => name !== 'u_coverage').map((name) => [name, GetUniformLocation(gl, this.woodProgram, name)]));
   }
 
   /**
@@ -811,12 +816,10 @@ export default class NearTrees {
     if (!this.atlas || (!this.drawCounts.some((n) => n > 0) && !this.detailedNow.length))
       return;
     const { gl } = this;
-    const coverage = this.multisampled;
+    const smooth = Settings.SmoothFoliage && this.multisampled;
     gl.disable(gl.CULL_FACE);
-    if (coverage)
-      gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.colorMask(true, true, true, false);
-    const setCommon = (u: Record<string, WebGLUniformLocation>) => {
+    const setCommon = (u: Record<string, WebGLUniformLocation | null>) => {
       gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
       gl.uniform3fv(u.u_chartX, chart.AxisX);
       gl.uniform1f(u.u_logDepthFar, logDepthFar);
@@ -824,20 +827,16 @@ export default class NearTrees {
       gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
       gl.uniform3fv(u.u_ambient, dayNight.Ambient);
       gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LightColor : [0, 0, 0]);
-      if (u.u_coverage)
-        gl.uniform1f(u.u_coverage, coverage ? 1 : 0);
+      gl.uniform1f(u.u_coverage ?? null, smooth ? 1 : 0);
     };
     // The trees drawn whole (nearest first): each its own meshes, then each
-    // of its templates once for all its instances. Solid: no alpha to
-    // coverage (see detailFragmentShader).
-    if (coverage && this.detailedNow.length)
-      gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    // of its templates once for all its instances. Solid (see detailFragmentShader).
     for (const { tree, base, up, yaw, size } of this.detailedNow) {
       const buffers = this.detailedBuffers.get(tree);
       if (!buffers)
         continue;
       this.TreesDrawn++;
-      const placeTree = (u: Record<string, WebGLUniformLocation>) => {
+      const placeTree = (u: Record<string, WebGLUniformLocation | null>) => {
         setCommon(u);
         gl.uniform3f(u.u_base, base[0], base[1], base[2]);
         gl.uniform3fv(u.u_up, up);
@@ -862,32 +861,36 @@ export default class NearTrees {
       }
     }
 
-    if (coverage)
-      gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    // The other trees: their trunks and limbs (solid), then their clusters'
+    // pictures (cut-outs: see CutOut).
+    gl.useProgram(this.woodProgram);
+    setCommon(this.woodUniforms);
     this.species.forEach((species, s) => {
       const count = this.drawCounts[s] ?? 0;
       if (!count)
         return;
       this.TreesDrawn += count;
-
-      gl.useProgram(this.woodProgram);
-      setCommon(this.woodUniforms);
       gl.bindVertexArray(species.wood);
       gl.drawElementsInstanced(gl.TRIANGLES, species.woodCount, gl.UNSIGNED_INT, 0, count);
-
-      gl.useProgram(this.spriteProgram);
-      setCommon(this.spriteUniforms);
-      gl.uniform1f(this.spriteUniforms.u_crownHeight, species.crownHeight);
-      gl.uniform2f(this.spriteUniforms.u_atlasCells, this.atlasCells[0], this.atlasCells[1]);
+    });
+    DrawCutOut(gl, smooth, (pass) => {
+      const { program, u } = this.spritePrograms[pass];
+      gl.useProgram(program);
+      setCommon(u);
+      gl.uniform2f(u.u_atlasCells, this.atlasCells[0], this.atlasCells[1]);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.atlas);
-      gl.uniform1i(this.spriteUniforms.u_atlas, 0);
-      gl.bindVertexArray(species.sprites);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, species.spriteCount, count);
+      gl.uniform1i(u.u_atlas, 0);
+      this.species.forEach((species, s) => {
+        const count = this.drawCounts[s] ?? 0;
+        if (!count)
+          return;
+        gl.uniform1f(u.u_crownHeight, species.crownHeight);
+        gl.bindVertexArray(species.sprites);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, species.spriteCount, count);
+      });
     });
     gl.bindVertexArray(null);
-    gl.colorMask(true, true, true, true);
-    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.enable(gl.CULL_FACE);
   }
 }

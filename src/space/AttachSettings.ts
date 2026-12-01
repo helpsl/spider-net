@@ -6,6 +6,10 @@ const Switches: { key: keyof GameSettings, label: string, detail: string }[] = [
     key: 'DetailedTrees', label: 'Detailed trees close up',
     detail: 'Draws nearby trees whole in 3D, every leaf and twig, instead of their foliage as pictures. Slower: for fast graphics cards.',
   },
+  {
+    key: 'SmoothFoliage', label: 'Smooth leaf edges',
+    detail: 'Softens the edges of leaves and grass in the distance. Slower, especially on phones.',
+  },
 ];
 
 /**

@@ -6,6 +6,7 @@ import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
 import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
 import { BindTussockVertices, SeasonColourGLSL } from "./GrassTypes";
+import { DrawCutOut, UniformsOf } from "../CutOut";
 import UploadCardAtlas, { ReadPixelsAsync } from "../CardAtlas";
 
 /**
@@ -113,6 +114,7 @@ void main() {
 const cardVertexShader = `#version 300 es
 precision highp float;
 precision highp int;
+invariant gl_Position;   // the same in the depth prepass and the colour pass (see CutOut)
 layout (location = 0) in vec2 a_corner;   // -1..1 across the card
 layout (location = 1) in vec2 a_cell;     // instance: the cell's offset from the player's
 uniform mat4 u_viewProjection;            // camera-relative
@@ -230,8 +232,10 @@ void main() {
   vec2 lowAt = (vec2(v_column, row) + v_uv) * cell;
   vec2 highAt = (vec2(v_column, min(row + 1.0, ${(Rows - 1).toFixed(1)})) + v_uv) * cell;
   vec4 picture = mix(texture(u_atlas, lowAt), texture(u_atlas, highAt), blend);
+  //CUT
   if (picture.a < 0.5)
     discard;
+  //END
   // Lit by its blades' own normals (baked with the picture), as the 3D
   // tussocks are: brighter where blades face the sun, glowing when it's
   // behind them. (Their mipmaps average the normals: far off, rounder.)
@@ -250,13 +254,34 @@ void main() {
   outColor = vec4(picture.rgb * vec3(0.8, 0.85, 0.8) * light, 1.0);
 }`;
 
+/** The cards' colour pass after a depth prepass (see CutOut): no discard (only pixels at the prepass's depth are drawn). */
+const cardColourFragmentShader = cardFragmentShader.replace(/\/\/CUT[\s\S]*?\/\/END\n/, '');
+
+/** The cards' depth prepass (see CutOut): only whether the picture covers the pixel. */
+const cardDepthFragmentShader = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+in float v_row;
+in float v_column;
+uniform sampler2D u_atlas;
+out vec4 outColor;
+void main() {
+  float row = floor(v_row), blend = v_row - row;
+  vec2 cell = vec2(1.0 / ${Columns.toFixed(1)}, 1.0 / ${Rows.toFixed(1)});
+  float a = mix(texture(u_atlas, (vec2(v_column, row) + v_uv) * cell).a,
+    texture(u_atlas, (vec2(v_column, min(row + 1.0, ${(Rows - 1).toFixed(1)})) + v_uv) * cell).a, blend);
+  if (a < 0.5)
+    discard;
+  outColor = vec4(0.0);
+}`;
+
 /** A tussock mesh as GrassRenderer keeps them: its vertex array (instance attributes at 5-8, from `instances`), and its vertex and index buffers. */
 export interface TussockMesh { vao: WebGLVertexArrayObject, instances: WebGLBuffer, vertices: WebGLBuffer, indices: WebGLBuffer, indexCount: number }
 
 export default class GrassCards {
   private readonly gl: WebGL2RenderingContext;
-  private readonly program: WebGLProgram;
-  private readonly uniforms: Record<string, WebGLUniformLocation>;
+  /** The cards' programs for the depth prepass and the colour pass (see CutOut), and their uniforms. */
+  private readonly programs: Record<'depth' | 'colour', { program: WebGLProgram, u: Record<string, WebGLUniformLocation> }>;
   private readonly vao: WebGLVertexArrayObject;
   private readonly cellBuffer: WebGLBuffer;
   private readonly offsets = SectorOffsets(Spacing, Inner, Outer);
@@ -268,10 +293,14 @@ export default class GrassCards {
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
-    this.program = CreateShaderProgram(gl, cardVertexShader, cardFragmentShader);
-    this.uniforms = Object.fromEntries(['u_viewProjection', 'u_playerCell', 'u_aroundFromCamera', 'u_time', 'u_wind', 'u_logDepthFar',
-      ...ChartUniformNames, 'u_atlas', 'u_normals', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor']
-      .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
+    const names = ['u_viewProjection', 'u_playerCell', 'u_aroundFromCamera', 'u_time', 'u_wind', 'u_logDepthFar',
+      ...ChartUniformNames, 'u_atlas', 'u_normals', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor'];
+    const make = (fragment: string) => {
+      const program = CreateShaderProgram(gl, cardVertexShader, fragment);
+      // (Null where a pass doesn't use one: setting it does nothing.)
+      return { program, u: UniformsOf(gl, program, names) as Record<string, WebGLUniformLocation> };
+    };
+    this.programs = { depth: make(cardDepthFragmentShader), colour: make(cardColourFragmentShader) };
 
     this.vao = gl.createVertexArray()!;
     gl.bindVertexArray(this.vao);
@@ -461,7 +490,7 @@ export default class GrassCards {
     this.CardsDrawn = 0;
     if (!this.atlas || !this.normals || HeightAboveGround(around) > Outer)
       return;
-    const { gl, uniforms: u } = this;
+    const { gl } = this;
     this.time += deltaTime;
 
     // The player's cell on the chart.
@@ -471,46 +500,53 @@ export default class GrassCards {
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
 
-    gl.useProgram(this.program);
-    gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
-    gl.uniform2f(u.u_playerCell, Math.round(pu / Spacing), Math.round(pv / Spacing));
-    gl.uniform3f(u.u_aroundFromCamera, around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]);
-    gl.uniform1f(u.u_time, this.time);
-    gl.uniform1f(u.u_wind, wind);
-    gl.uniform1f(u.u_logDepthFar, logDepthFar);
-    SetChartUniforms(gl, u, eye, chart);
-    gl.uniform3fv(u.u_toSun, dayNight.ToSun);
-    gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
-    gl.uniform3fv(u.u_ambient, dayNight.Ambient);
-    gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LightColor : [0, 0, 0]);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.atlas);
-    gl.uniform1i(u.u_atlas, 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.normals);
-    gl.uniform1i(u.u_normals, 1);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.disable(gl.CULL_FACE);
-    gl.bindVertexArray(this.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.cellBuffer);
+    // Cut-outs: a depth prepass, then the colour pass (see CutOut; never
+    // alpha to coverage here: the grass cards are drawn hard edged).
+    const drawPass = (pass: 'depth' | 'colour') => {
+      gl.useProgram(this.programs[pass].program);
+      const u = this.programs[pass].u;
+      gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
+      gl.uniform2f(u.u_playerCell, Math.round(pu / Spacing), Math.round(pv / Spacing));
+      gl.uniform3f(u.u_aroundFromCamera, around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]);
+      gl.uniform1f(u.u_time, this.time);
+      gl.uniform1f(u.u_wind, wind);
+      gl.uniform1f(u.u_logDepthFar, logDepthFar);
+      SetChartUniforms(gl, u, eye, chart);
+      gl.uniform3fv(u.u_toSun, dayNight.ToSun);
+      gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
+      gl.uniform3fv(u.u_ambient, dayNight.Ambient);
+      gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LightColor : [0, 0, 0]);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.atlas);
+      gl.uniform1i(u.u_atlas, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.normals);
+      gl.uniform1i(u.u_normals, 1);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.disable(gl.CULL_FACE);
+      gl.bindVertexArray(this.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.cellBuffer);
 
-    // Runs of wedges on screen, each drawn from its place in the cell buffer.
-    const visible = FindVisibleSectors(this.visible, viewProjection, Inner, Outer, around, eye, chart, -60, 60);
-    const counts = this.offsets.counts;
-    let first = 0;
-    for (let sector = 0; sector < Sectors;) {
-      if (!visible[sector]) {
-        first += counts[sector++];
-        continue;
+      // Runs of wedges on screen, each drawn from its place in the cell buffer.
+      const visible = FindVisibleSectors(this.visible, viewProjection, Inner, Outer, around, eye, chart, -60, 60);
+      const counts = this.offsets.counts;
+      let first = 0;
+      for (let sector = 0; sector < Sectors;) {
+        if (!visible[sector]) {
+          first += counts[sector++];
+          continue;
+        }
+        let count = 0;
+        while (sector < Sectors && visible[sector])
+          count += counts[sector++];
+        gl.vertexAttribPointer(1, 2, gl.SHORT, false, 4, first * 4);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+        if (pass === 'colour')
+          this.CardsDrawn += count;
+        first += count;
       }
-      let count = 0;
-      while (sector < Sectors && visible[sector])
-        count += counts[sector++];
-      gl.vertexAttribPointer(1, 2, gl.SHORT, false, 4, first * 4);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-      this.CardsDrawn += count;
-      first += count;
-    }
+    };
+    DrawCutOut(gl, false, (pass) => drawPass(pass === 'depth' ? 'depth' : 'colour'));
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
   }
