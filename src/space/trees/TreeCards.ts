@@ -795,6 +795,9 @@ export default class TreeCards {
           }
           pass.end();
         }, 'tree bake');
+        // Done before the next part, so the GPU's queue doesn't fill with
+        // parts faster than it draws them (frames don't wait for it).
+        await gpu.Device.queue.onSubmittedWorkDone();
       }
       vertices.destroy();
       indices.destroy();

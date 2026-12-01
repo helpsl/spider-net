@@ -397,6 +397,7 @@ export default class NearTrees {
         }
         pass.end();
       }, 'cluster bake');
+      await device.queue.onSubmittedWorkDone();
       species.push({
         sprites: gpu.CreateBuffer(new Float32Array(sprites), GPUBufferUsage.VERTEX, 'cluster sprites'), spriteCount: sprites.length / SpriteFloats,
         vertices, indices, woodCount: tree.WoodIndexCount,
