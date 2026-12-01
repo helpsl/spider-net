@@ -13,7 +13,7 @@ const MaxCatchUpMs = 250;
 const IdleUpdateMs = 100;
 
 /**
- * Base class for a game: owns the WebGL context, the back buffer, the
+ * Base class for a game: owns the WebGPU device (GraphicsDevice), the back buffer, the
  * content manager, input, and the update/draw loop.
  *
  * Screen coordinates (sprites, text, mouse and touch) are in a fixed
