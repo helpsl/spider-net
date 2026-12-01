@@ -103,6 +103,8 @@ interface CompiledPass {
   pipeline: GPURenderPipeline;
   layout: GPUBindGroupLayout;
   uniforms: GPUBuffer;
+  /** Bind groups by the textures they bind: one per ping-pong phase, rebuilt after a resize. */
+  groups: { textures: GPUTexture[]; group: GPUBindGroup }[];
 }
 
 /** A shader the player couldn't run here, with a reason to show people. */
@@ -404,8 +406,9 @@ export default class ShadertoyPlayer {
     f32.set([date.getFullYear(), date.getMonth(), date.getDate(), seconds], 12);
 
     const encoder = device.createCommandEncoder();
-    for (const { pass, pipeline, layout, uniforms } of this.passes) {
-      const entries: GPUBindGroupEntry[] = [{ binding: 0, resource: { buffer: uniforms } }];
+    for (const compiled of this.passes) {
+      const { pass, pipeline, uniforms } = compiled;
+      const textures: GPUTexture[] = [], filters: ('nearest' | 'linear')[] = [];
       for (const channel of [0, 1, 2, 3] as const) {
         const input = pass.inputs[channel];
         let texture = this.emptyTexture, filter: 'nearest' | 'linear' = 'nearest', w = 0, h = 0;
@@ -419,8 +422,8 @@ export default class ShadertoyPlayer {
         } else if (input && 'font' in input && this.fontTexture) {
           texture = this.fontTexture; filter = 'linear'; w = h = 1024;
         }
-        entries.push({ binding: 1 + channel, resource: texture.createView() });
-        entries.push({ binding: 5 + channel, resource: this.samplers[filter] });
+        textures.push(texture);
+        filters.push(filter);
         f32.set([w, h, 1, 0], 16 + channel * 4);
       }
       device.queue.writeBuffer(uniforms, 0, this.uniformData);
@@ -431,7 +434,7 @@ export default class ShadertoyPlayer {
         colorAttachments: [{ view: target.createView(), loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }],
       });
       renderPass.setPipeline(pipeline);
-      renderPass.setBindGroup(0, device.createBindGroup({ layout, entries }));
+      renderPass.setBindGroup(0, this.bindGroup(compiled, textures, filters));
       renderPass.draw(3);
       renderPass.end();
       // Later passes, and this one next frame, read what it just drew.
@@ -451,6 +454,22 @@ export default class ShadertoyPlayer {
     if (this.releasePending && this.pressDrawn)
       this.endPress();
     this.keyboard.fill(0, 256, 512);
+  }
+
+  /** The pass's bind group for these channel textures, made once per ping-pong phase. */
+  private bindGroup(compiled: CompiledPass, textures: GPUTexture[], filters: ('nearest' | 'linear')[]) {
+    let cached = compiled.groups.find((g) => g.textures.every((t, i) => t === textures[i]));
+    if (!cached) {
+      const entries: GPUBindGroupEntry[] = [{ binding: 0, resource: { buffer: compiled.uniforms } }];
+      textures.forEach((texture, channel) => {
+        entries.push({ binding: 1 + channel, resource: texture.createView() });
+        entries.push({ binding: 5 + channel, resource: this.samplers[filters[channel]] });
+      });
+      cached = { textures, group: this.device.createBindGroup({ label: compiled.pass.name, layout: compiled.layout, entries }) };
+      // Two phases at most; older groups hold textures a resize destroyed.
+      compiled.groups = [cached, ...compiled.groups].slice(0, 2);
+    }
+    return cached.group;
   }
 
   /** Matches the drawing size to the canvas's, within maxPixels; keeps the buffers' contents. */
@@ -504,18 +523,12 @@ export default class ShadertoyPlayer {
         console.error(`${pass.name}:`, e);
         throw new UnsupportedError(`The shader's ${pass.name} pass did not compile.`);
       }
-      device.pushErrorScope('validation');
       const module = device.createShaderModule({ label: pass.name, code });
       const info = await module.getCompilationInfo();
-      const moduleError = await device.popErrorScope();
-      const errors = info.messages.filter((m) => m.type === 'error');
       for (const m of info.messages)
         (m.type === 'error' ? console.error : console.warn)(`${pass.name}, ${where(pass, m.lineNum)}:${m.linePos}: ${m.message}`);
-      if (errors.length || moduleError) {
-        if (moduleError && !errors.length)
-          console.error(`${pass.name}:`, moduleError.message);
+      if (info.messages.some((m) => m.type === 'error'))
         throw new UnsupportedError(`The shader's ${pass.name} pass did not compile on this device.`);
-      }
 
       const layout = device.createBindGroupLayout({
         label: pass.name,
@@ -545,7 +558,7 @@ export default class ShadertoyPlayer {
         throw new UnsupportedError(`The shader's ${pass.name} pass did not compile on this device.`);
       }
       const uniforms = device.createBuffer({ label: pass.name, size: uniformSize, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-      return { pass, pipeline, layout, uniforms };
+      return { pass, pipeline, layout, uniforms, groups: [] };
     }));
   }
 
