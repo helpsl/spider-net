@@ -12,6 +12,7 @@ export type ChannelSource =
 export interface ShaderPass {
   /** 'Buffer A' to 'Buffer D', or 'Image' for the pass drawn to the screen. */
   name: string;
+  /** WGSL, defining `fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f)`. */
   code: string;
   /** Inputs by channel number, iChannel0 to iChannel3. */
   inputs: Partial<Record<0 | 1 | 2 | 3, ChannelSource>>;
@@ -31,48 +32,197 @@ export interface PlayerOptions {
   minWidth?: number;
 }
 
-const header = `#version 300 es
-precision highp float; precision highp int; precision highp sampler2D;
-#define HW_PERFORMANCE 1
-uniform vec3 iResolution; uniform float iTime; uniform float iTimeDelta; uniform float iFrameRate;
-uniform int iFrame; uniform vec4 iMouse; uniform vec4 iDate; uniform float iSampleRate;
-uniform vec3 iChannelResolution[4]; uniform float iChannelTime[4];
-uniform sampler2D iChannel0; uniform sampler2D iChannel1; uniform sampler2D iChannel2; uniform sampler2D iChannel3;
-out vec4 shadertoyOutColor;
+/**
+ * What every pass sees before the common code: Shadertoy's uniforms, as
+ * module-scope values of the same names, and its four channels, each a
+ * texture with a sampler beside it (iChannel0 and iChannel0Sampler).
+ */
+const header = `
+struct ShadertoyUniforms {
+  iResolution: vec3f, iTime: f32,
+  iTimeDelta: f32, iFrameRate: f32, iFrame: i32, iSampleRate: f32,
+  iMouse: vec4f,
+  iDate: vec4f,
+  iChannelResolution: array<vec4f, 4>,
+}
+@group(0) @binding(0) var<uniform> shadertoy: ShadertoyUniforms;
+@group(0) @binding(1) var iChannel0: texture_2d<f32>;
+@group(0) @binding(2) var iChannel1: texture_2d<f32>;
+@group(0) @binding(3) var iChannel2: texture_2d<f32>;
+@group(0) @binding(4) var iChannel3: texture_2d<f32>;
+@group(0) @binding(5) var iChannel0Sampler: sampler;
+@group(0) @binding(6) var iChannel1Sampler: sampler;
+@group(0) @binding(7) var iChannel2Sampler: sampler;
+@group(0) @binding(8) var iChannel3Sampler: sampler;
+var<private> iResolution: vec3f;
+var<private> iTime: f32;
+var<private> iTimeDelta: f32;
+var<private> iFrameRate: f32;
+var<private> iFrame: i32;
+var<private> iSampleRate: f32;
+var<private> iMouse: vec4f;
+var<private> iDate: vec4f;
+var<private> iChannelResolution: array<vec3f, 4>;
 `;
-const footer = `
-void main() {
-  shadertoyOutColor = vec4(0.0, 0.0, 0.0, 1.0);
-  mainImage(shadertoyOutColor, gl_FragCoord.xy);
+const headerLines = header.split('\n').length - 1;
+
+/**
+ * Draws one triangle over the target and calls mainImage. fragCoord is in
+ * pixels with its y counted from the bottom on the screen, as in Shadertoy.
+ * Buffers keep WebGPU's rows unflipped instead: a texel written at fragCoord
+ * (x, y) is row y of the texture, the row textureLoad(ch, vec2i(x, y), 0) and
+ * uv y / height read, so a buffer's layout matches the WebGL version texel
+ * for texel. Only the screen's rows run the other way.
+ */
+const footer = (flipY: boolean) => `
+@vertex fn shadertoyVertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn shadertoyFragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  iResolution = shadertoy.iResolution;
+  iTime = shadertoy.iTime;
+  iTimeDelta = shadertoy.iTimeDelta;
+  iFrameRate = shadertoy.iFrameRate;
+  iFrame = shadertoy.iFrame;
+  iSampleRate = shadertoy.iSampleRate;
+  iMouse = shadertoy.iMouse;
+  iDate = shadertoy.iDate;
+  for (var c = 0; c < 4; c++) { iChannelResolution[c] = shadertoy.iChannelResolution[c].xyz; }
+  var color = vec4f(0.0, 0.0, 0.0, 1.0);
+  mainImage(&color, vec2f(position.x, ${flipY ? 'iResolution.y - position.y' : 'position.y'}));
+  return color;
 }
 `;
-const vertexShader = `#version 300 es
-in vec2 position;
-void main() { gl_Position = vec4(position, 0.0, 1.0); }
-`;
 
-const uniformNames = ['iResolution', 'iTime', 'iTimeDelta', 'iFrameRate', 'iFrame', 'iMouse', 'iDate',
-  'iSampleRate', 'iChannelResolution', 'iChannel0', 'iChannel1', 'iChannel2', 'iChannel3'] as const;
-type Uniforms = Record<typeof uniformNames[number], WebGLUniformLocation | null>;
+/** Bytes in ShadertoyUniforms. */
+const uniformSize = 128;
 
-interface Target { texture: WebGLTexture; framebuffer: WebGLFramebuffer; }
-interface Buffer { read: Target; write: Target; format: number; }
-interface CompiledPass { pass: ShaderPass; program: WebGLProgram; uniforms: Uniforms; }
+interface Buffer { read: GPUTexture; write: GPUTexture; format: GPUTextureFormat; }
+interface CompiledPass {
+  pass: ShaderPass;
+  pipeline: GPURenderPipeline;
+  layout: GPUBindGroupLayout;
+  uniforms: GPUBuffer;
+}
 
 /** A shader the player couldn't run here, with a reason to show people. */
 export class UnsupportedError extends Error {}
 
-/** WebGL's create* calls return null only once the context is lost. */
-function created<T>(object: T | null): T {
-  if (object === null)
-    throw new UnsupportedError('The WebGL context was lost.');
-  return object;
+/**
+ * The C preprocessor's conditionals and object-like macros, which WGSL lacks
+ * and the shaders use for their quality settings: #define NAME value, #undef,
+ * #ifdef, #ifndef, #if, #elif, #else and #endif, with integer expressions
+ * and defined(NAME). Lines keep their numbers (directives and skipped lines
+ * come out empty), so compiler messages point at the source's lines.
+ */
+export function Preprocess(source: string): string {
+  const macros = new Map<string, string>();
+  const expand = (text: string) => {
+    for (let i = 0; i < 16; i++) {
+      const next = text.replace(/\b[A-Za-z_]\w*\b/g, (name) => macros.get(name) ?? name);
+      if (next === text)
+        return next;
+      text = next;
+    }
+    return text;
+  };
+  const evaluate = (expression: string, line: number): boolean => {
+    const text = expand(expression.replace(/\bdefined\s*\(?\s*([A-Za-z_]\w*)\s*\)?/g, (_, name: string) => macros.has(name) ? '1' : '0'));
+    const tokens = text.match(/0x[0-9a-fA-F]+|\d+|&&|\|\||==|!=|<=|>=|<<|>>|[A-Za-z_]\w*|\S/g) ?? [];
+    let at = 0;
+    const fail = () => { throw new Error(`line ${line}: cannot evaluate #if ${expression}`); };
+    // Binary operators, loosest first.
+    const levels = [['||'], ['&&'], ['==', '!='], ['<', '>', '<=', '>='], ['+', '-'], ['*', '/', '%']];
+    const apply = (op: string, a: number, b: number): number => {
+      switch (op) {
+        case '||': return +(!!a || !!b);
+        case '&&': return +(!!a && !!b);
+        case '==': return +(a === b);
+        case '!=': return +(a !== b);
+        case '<': return +(a < b);
+        case '>': return +(a > b);
+        case '<=': return +(a <= b);
+        case '>=': return +(a >= b);
+        case '+': return a + b;
+        case '-': return a - b;
+        case '*': return a * b;
+        case '/': return Math.trunc(a / b);
+        default: return a % b;
+      }
+    };
+    const unary = (): number => {
+      const t = tokens[at++];
+      if (t === '!') return +!unary();
+      if (t === '-') return -unary();
+      if (t === '(') {
+        const value = parse(0);
+        if (tokens[at++] !== ')') fail();
+        return value;
+      }
+      if (t !== undefined && /^(0x[0-9a-fA-F]+|\d+)$/.test(t)) return Number(t);
+      if (t !== undefined && /^[A-Za-z_]/.test(t)) return 0; // undefined names are 0
+      return fail();
+    };
+    const parse = (level: number): number => {
+      if (level === levels.length)
+        return unary();
+      let value = parse(level + 1);
+      while (levels[level].includes(tokens[at]))
+        value = apply(tokens[at++], value, parse(level + 1));
+      return value;
+    };
+    const value = parse(0);
+    if (at !== tokens.length) fail();
+    return value !== 0;
+  };
+
+  // Per nesting level: whether its lines are kept, and whether a branch was taken.
+  const stack: { active: boolean; taken: boolean; outer: boolean }[] = [];
+  const active = () => stack.every((s) => s.active);
+  return source.split('\n').map((text, i) => {
+    const directive = /^\s*#\s*(\w+)\s*(.*?)\s*(\/\/.*)?$/.exec(text);
+    if (!directive)
+      return active() ? expand(text) : '';
+    const [, name, rest] = directive;
+    const line = i + 1;
+    switch (name) {
+      case 'define': {
+        if (!active()) break;
+        const m = /^([A-Za-z_]\w*)(?:\s+(.*))?$/.exec(rest);
+        if (!m) throw new Error(`line ${line}: unsupported #define ${rest}`);
+        macros.set(m[1], (m[2] ?? '').trim());
+        break;
+      }
+      case 'undef':
+        if (active()) macros.delete(rest);
+        break;
+      case 'ifdef': case 'ifndef': case 'if': {
+        const outer = active();
+        const condition = outer && (name === 'if' ? evaluate(rest, line) : macros.has(rest) === (name === 'ifdef'));
+        stack.push({ active: condition, taken: condition, outer });
+        break;
+      }
+      case 'elif': case 'else': {
+        const top = stack[stack.length - 1];
+        if (!top) throw new Error(`line ${line}: #${name} without #if`);
+        top.active = top.outer && !top.taken && (name === 'else' || evaluate(rest, line));
+        top.taken ||= top.active;
+        break;
+      }
+      case 'endif':
+        if (!stack.pop()) throw new Error(`line ${line}: #endif without #if`);
+        break;
+      default:
+        throw new Error(`line ${line}: unsupported directive #${name}`);
+    }
+    return '';
+  }).join('\n');
 }
 
 /**
- * Runs a multipass Shadertoy shader on a canvas: the same uniforms, buffers
- * (float, ping-ponged, kept across resizes), keyboard texture and mouse
- * conventions as Shadertoy, so the shader's code runs unchanged.
+ * Runs a multipass Shadertoy shader, ported to WGSL, on a canvas with
+ * WebGPU: the same uniforms, buffers (float, ping-ponged, kept across
+ * resizes), keyboard texture and mouse conventions as Shadertoy.
  */
 export default class ShadertoyPlayer {
   /** Frames per second, measured every half second or so. */
@@ -80,13 +230,14 @@ export default class ShadertoyPlayer {
   private rateStart = 0;
   private rateFrames = 0;
 
-  private readonly gl: WebGL2RenderingContext;
-  private readonly passes: CompiledPass[];
   private readonly buffers = new Map<string, Buffer>();
-  private readonly samplers: Record<'nearest' | 'linear', WebGLSampler>;
-  private readonly keyboardTexture: WebGLTexture;
+  private readonly samplers: Record<'nearest' | 'linear', GPUSampler>;
+  private readonly keyboardTexture: GPUTexture;
   private readonly keyboard = new Uint8Array(256 * 3);
-  private readonly fontTexture: WebGLTexture | null;
+  private readonly fontTexture: GPUTexture | null;
+  /** Bound to the channels a pass leaves empty. */
+  private readonly emptyTexture: GPUTexture;
+  private readonly uniformData = new ArrayBuffer(uniformSize);
   private readonly maxPixels: number;
   private readonly minWidth: number;
   private width = 0;
@@ -95,6 +246,7 @@ export default class ShadertoyPlayer {
   private time = 0;
   private lastNow: number | null = null;
   private running = false;
+  private lost = false;
   private rafId = 0;
   /** Shadertoy's iMouse: xy while pressed; zw the click, z negated on release, w after its first frame. */
   private readonly mouse = [0, 0, 0, 0];
@@ -105,53 +257,89 @@ export default class ShadertoyPlayer {
   private releasePending = false;
   private readonly detach: (() => void)[] = [];
 
-  constructor(private readonly canvas: HTMLCanvasElement, project: ShaderProject, options: PlayerOptions = {}) {
+  /**
+   * Starts WebGPU on the canvas and compiles every pass; rejects with an
+   * UnsupportedError, whose message is for people, if it can't run here.
+   */
+  static async Create(canvas: HTMLCanvasElement, project: ShaderProject, options: PlayerOptions = {}): Promise<ShadertoyPlayer> {
+    if (!navigator.gpu)
+      throw new UnsupportedError('This browser does not support WebGPU.');
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null);
+    if (!adapter)
+      throw new UnsupportedError('WebGPU is not available on this device.');
+    // Full floats filter only with this feature; otherwise buffers sampled
+    // linearly drop to half floats.
+    const floatLinear = adapter.features.has('float32-filterable');
+    let device: GPUDevice;
+    try {
+      device = await adapter.requestDevice({ requiredFeatures: floatLinear ? ['float32-filterable'] : [] });
+    } catch (e) {
+      console.error(e);
+      throw new UnsupportedError('WebGPU could not start on this device.');
+    }
+    const context = canvas.getContext('webgpu');
+    if (!context) {
+      device.destroy();
+      throw new UnsupportedError('This browser cannot draw WebGPU on a canvas.');
+    }
+    const format = navigator.gpu.getPreferredCanvasFormat();
+    context.configure({ device, format, alphaMode: 'opaque' });
+    device.addEventListener('uncapturederror', (e) => console.error('WebGPU:', (e as GPUUncapturedErrorEvent).error.message));
+
+    try {
+      const player = new ShadertoyPlayer(canvas, device, context, project, options, floatLinear);
+      await player.compile(project, format);
+      return player;
+    } catch (e) {
+      context.unconfigure();
+      device.destroy();
+      throw e;
+    }
+  }
+
+  private passes: CompiledPass[] = [];
+
+  private constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly device: GPUDevice,
+    private readonly context: GPUCanvasContext,
+    project: ShaderProject,
+    options: PlayerOptions,
+    floatLinear: boolean,
+  ) {
     this.maxPixels = options.maxPixels ?? Infinity;
     this.minWidth = options.minWidth ?? 1;
-    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
-    if (!gl)
-      throw new UnsupportedError('This browser does not support WebGL 2.');
-    this.gl = gl;
-    if (!gl.getExtension('EXT_color_buffer_float'))
-      throw new UnsupportedError('This GPU cannot draw into the floating-point buffers the shader needs.');
-    const floatLinear = !!gl.getExtension('OES_texture_float_linear');
 
-    this.passes = project.passes.map((pass) => ({ pass, ...this.compile(project.common, pass) }));
-
-    // A buffer sampled linearly anywhere needs a format that filters: full
-    // floats only with OES_texture_float_linear, otherwise half floats.
-    for (const { pass } of this.passes) {
+    // A buffer sampled linearly anywhere needs a format that filters.
+    for (const pass of project.passes) {
       if (pass.name === 'Image')
         continue;
-      const linear = this.passes.some(({ pass: p }) =>
+      const linear = project.passes.some((p) =>
         Object.values(p.inputs).some((i) => i && 'buffer' in i && i.buffer === pass.name && i.filter === 'linear'));
-      const format = linear && !floatLinear ? gl.RGBA16F : gl.RGBA32F;
+      const format: GPUTextureFormat = linear && !floatLinear ? 'rgba16float' : 'rgba32float';
       this.buffers.set(pass.name, { read: this.createTarget(format, 1, 1), write: this.createTarget(format, 1, 1), format });
     }
 
-    const sampler = (filter: number) => {
-      const s = created(gl.createSampler());
-      gl.samplerParameteri(s, gl.TEXTURE_MIN_FILTER, filter);
-      gl.samplerParameteri(s, gl.TEXTURE_MAG_FILTER, filter);
-      gl.samplerParameteri(s, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.samplerParameteri(s, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      return s;
-    };
-    this.samplers = { nearest: sampler(gl.NEAREST), linear: sampler(gl.LINEAR) };
+    const sampler = (filter: GPUFilterMode) => device.createSampler({
+      minFilter: filter, magFilter: filter, addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge',
+    });
+    this.samplers = { nearest: sampler('nearest'), linear: sampler('linear') };
 
-    this.keyboardTexture = created(gl.createTexture());
-    gl.bindTexture(gl.TEXTURE_2D, this.keyboardTexture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 3, 0, gl.RED, gl.UNSIGNED_BYTE, this.keyboard);
+    this.keyboardTexture = device.createTexture({
+      size: [256, 3], format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    this.emptyTexture = device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
 
     const usesFont = project.passes.some((p) => Object.values(p.inputs).some((i) => i && 'font' in i));
     this.fontTexture = usesFont ? this.createFontTexture() : null;
 
-    // One triangle covering the screen.
-    const quad = created(gl.createBuffer());
-    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    device.lost.then((info) => {
+      if (info.reason === 'destroyed')
+        return;
+      console.error('WebGPU device lost:', info.message);
+      this.lost = true;
+      this.Pause();
+    });
 
     this.listen();
   }
@@ -159,7 +347,7 @@ export default class ShadertoyPlayer {
   get IsRunning() { return this.running; }
 
   Play() {
-    if (this.running)
+    if (this.running || this.lost)
       return;
     this.running = true;
     this.lastNow = null;
@@ -172,11 +360,13 @@ export default class ShadertoyPlayer {
     cancelAnimationFrame(this.rafId);
   }
 
-  /** Stops and lets go of the page's events (the GL context goes with the canvas). */
+  /** Stops, lets go of the page's events and releases the GPU. */
   Dispose() {
     this.Pause();
     for (const off of this.detach)
       off();
+    this.context.unconfigure();
+    this.device.destroy();
   }
 
   private readonly tick = (now: number) => {
@@ -199,48 +389,56 @@ export default class ShadertoyPlayer {
   };
 
   private draw(dt: number) {
-    const gl = this.gl, W = this.width, H = this.height;
-    gl.bindTexture(gl.TEXTURE_2D, this.keyboardTexture);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 3, gl.RED, gl.UNSIGNED_BYTE, this.keyboard);
+    const device = this.device, W = this.width, H = this.height;
+    if (!W || !H)
+      return;
+    device.queue.writeTexture({ texture: this.keyboardTexture }, this.keyboard, { bytesPerRow: 256 }, [256, 3]);
     const date = new Date();
     const seconds = date.getHours() * 3600 + date.getMinutes() * 60 + date.getSeconds() + date.getMilliseconds() / 1000;
 
-    for (const { pass, program, uniforms: u } of this.passes) {
-      const buffer = this.buffers.get(pass.name);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, buffer ? buffer.write.framebuffer : null);
-      gl.viewport(0, 0, W, H);
-      gl.useProgram(program);
-      gl.uniform3f(u.iResolution, W, H, 1);
-      gl.uniform1f(u.iTime, this.time);
-      gl.uniform1f(u.iTimeDelta, dt);
-      gl.uniform1f(u.iFrameRate, this.FrameRate || 60);
-      gl.uniform1i(u.iFrame, this.frame);
-      gl.uniform4f(u.iMouse, this.mouse[0], this.mouse[1], this.mouse[2], this.mouse[3]);
-      gl.uniform4f(u.iDate, date.getFullYear(), date.getMonth(), date.getDate(), seconds);
-      gl.uniform1f(u.iSampleRate, 44100);
-      const resolutions: number[] = [];
+    const f32 = new Float32Array(this.uniformData), i32 = new Int32Array(this.uniformData);
+    f32.set([W, H, 1, this.time, dt, this.FrameRate || 60]);
+    i32[6] = this.frame;
+    f32[7] = 44100;
+    f32.set(this.mouse, 8);
+    f32.set([date.getFullYear(), date.getMonth(), date.getDate(), seconds], 12);
+
+    const encoder = device.createCommandEncoder();
+    for (const { pass, pipeline, layout, uniforms } of this.passes) {
+      const entries: GPUBindGroupEntry[] = [{ binding: 0, resource: { buffer: uniforms } }];
       for (const channel of [0, 1, 2, 3] as const) {
         const input = pass.inputs[channel];
-        let texture: WebGLTexture | null = null, filter: 'nearest' | 'linear' = 'linear', w = 0, h = 0;
+        let texture = this.emptyTexture, filter: 'nearest' | 'linear' = 'nearest', w = 0, h = 0;
         if (input && 'buffer' in input) {
-          texture = this.buffers.get(input.buffer)?.read.texture ?? null;
-          filter = input.filter; w = W; h = H;
+          const buffer = this.buffers.get(input.buffer);
+          if (buffer) {
+            texture = buffer.read; filter = input.filter; w = W; h = H;
+          }
         } else if (input && 'keyboard' in input) {
-          texture = this.keyboardTexture; filter = 'nearest'; w = 256; h = 3;
-        } else if (input && 'font' in input) {
-          texture = this.fontTexture; w = h = 1024;
+          texture = this.keyboardTexture; w = 256; h = 3;
+        } else if (input && 'font' in input && this.fontTexture) {
+          texture = this.fontTexture; filter = 'linear'; w = h = 1024;
         }
-        gl.activeTexture(gl.TEXTURE0 + channel);
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.bindSampler(channel, this.samplers[filter]);
-        gl.uniform1i(u[`iChannel${channel}`], channel);
-        resolutions.push(w, h, 1);
+        entries.push({ binding: 1 + channel, resource: texture.createView() });
+        entries.push({ binding: 5 + channel, resource: this.samplers[filter] });
+        f32.set([w, h, 1, 0], 16 + channel * 4);
       }
-      gl.uniform3fv(u.iChannelResolution, resolutions);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      device.queue.writeBuffer(uniforms, 0, this.uniformData);
+
+      const buffer = this.buffers.get(pass.name);
+      const target = buffer ? buffer.write : this.context.getCurrentTexture();
+      const renderPass = encoder.beginRenderPass({
+        colorAttachments: [{ view: target.createView(), loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' }],
+      });
+      renderPass.setPipeline(pipeline);
+      renderPass.setBindGroup(0, device.createBindGroup({ layout, entries }));
+      renderPass.draw(3);
+      renderPass.end();
+      // Later passes, and this one next frame, read what it just drew.
       if (buffer)
         [buffer.read, buffer.write] = [buffer.write, buffer.read];
     }
+    device.queue.submit([encoder.finish()]);
 
     this.frame++;
     this.time += dt;
@@ -257,91 +455,128 @@ export default class ShadertoyPlayer {
 
   /** Matches the drawing size to the canvas's, within maxPixels; keeps the buffers' contents. */
   private resize() {
-    const gl = this.gl;
     const dpr = window.devicePixelRatio || 1;
     let w = this.canvas.clientWidth * dpr, h = this.canvas.clientHeight * dpr;
     if (w <= 0 || h <= 0)
       return;
     const fit = Math.min(1, Math.sqrt(this.maxPixels / (w * h)));
-    w = Math.max(this.minWidth, Math.round(w * fit));
-    h = Math.max(1, Math.round(h * fit));
+    const limit = this.device.limits.maxTextureDimension2D;
+    w = Math.min(limit, Math.max(this.minWidth, Math.round(w * fit)));
+    h = Math.min(limit, Math.max(1, Math.round(h * fit)));
     if (w === this.width && h === this.height)
       return;
+    const encoder = this.device.createCommandEncoder();
+    const old: GPUTexture[] = [];
     for (const buffer of this.buffers.values()) {
       const read = this.createTarget(buffer.format, w, h);
-      // Carry over what fits: state a buffer keeps in its texels survives.
-      if (this.width && this.height) {
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, buffer.read.framebuffer);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, read.framebuffer);
-        const cw = Math.min(w, this.width), ch = Math.min(h, this.height);
-        gl.blitFramebuffer(0, 0, cw, ch, 0, 0, cw, ch, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-      }
-      this.deleteTarget(buffer.read);
-      this.deleteTarget(buffer.write);
+      // Carry over what fits from row 0 up: state a buffer keeps in its texels survives.
+      if (this.width && this.height)
+        encoder.copyTextureToTexture({ texture: buffer.read }, { texture: read }, [Math.min(w, this.width), Math.min(h, this.height)]);
+      old.push(buffer.read, buffer.write);
       buffer.read = read;
       buffer.write = this.createTarget(buffer.format, w, h);
     }
+    this.device.queue.submit([encoder.finish()]);
+    for (const texture of old)
+      texture.destroy();
     this.canvas.width = this.width = w;
     this.canvas.height = this.height = h;
   }
 
-  private compile(common: string, pass: ShaderPass) {
-    const gl = this.gl;
-    const shader = (type: number, source: string) => {
-      const s = gl.createShader(type);
-      if (!s)
-        throw new UnsupportedError('WebGL could not create a shader.');
-      gl.shaderSource(s, source);
-      gl.compileShader(s);
-      return s;
+  /** Builds every pass's pipeline; rejects with an UnsupportedError if one doesn't compile. */
+  private async compile(project: ShaderProject, canvasFormat: GPUTextureFormat) {
+    const device = this.device;
+    const commonLines = project.common.split('\n').length;
+    // Where a module line came from, for compiler messages.
+    const where = (pass: ShaderPass, line: number) => {
+      line -= headerLines;
+      if (line < 1) return `player header`;
+      if (line <= commonLines) return `Common line ${line}`;
+      line -= commonLines;
+      return `${pass.name} line ${line}`;
     };
-    const program = created(gl.createProgram());
-    const vs = shader(gl.VERTEX_SHADER, vertexShader);
-    const fs = shader(gl.FRAGMENT_SHADER, header + common + '\n' + pass.code + footer);
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    gl.bindAttribLocation(program, 0, 'position');
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      const log = gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(program) || 'link failed';
-      console.error(`${pass.name}:`, log);
-      throw new UnsupportedError(`The shader's ${pass.name} pass did not compile on this device.`);
+
+    this.passes = await Promise.all(project.passes.map(async (pass): Promise<CompiledPass> => {
+      let code: string;
+      try {
+        code = Preprocess(header + project.common + '\n' + pass.code + footer(pass.name === 'Image'));
+      } catch (e) {
+        console.error(`${pass.name}:`, e);
+        throw new UnsupportedError(`The shader's ${pass.name} pass did not compile.`);
+      }
+      device.pushErrorScope('validation');
+      const module = device.createShaderModule({ label: pass.name, code });
+      const info = await module.getCompilationInfo();
+      const moduleError = await device.popErrorScope();
+      const errors = info.messages.filter((m) => m.type === 'error');
+      for (const m of info.messages)
+        (m.type === 'error' ? console.error : console.warn)(`${pass.name}, ${where(pass, m.lineNum)}:${m.linePos}: ${m.message}`);
+      if (errors.length || moduleError) {
+        if (moduleError && !errors.length)
+          console.error(`${pass.name}:`, moduleError.message);
+        throw new UnsupportedError(`The shader's ${pass.name} pass did not compile on this device.`);
+      }
+
+      const layout = device.createBindGroupLayout({
+        label: pass.name,
+        entries: [
+          { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+          ...([0, 1, 2, 3] as const).flatMap((channel): GPUBindGroupLayoutEntry[] => {
+            const filterable = this.filterable(pass.inputs[channel]);
+            return [
+              { binding: 1 + channel, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: filterable ? 'float' : 'unfilterable-float' } },
+              { binding: 5 + channel, visibility: GPUShaderStage.FRAGMENT, sampler: { type: filterable ? 'filtering' : 'non-filtering' } },
+            ];
+          }),
+        ],
+      });
+      const buffer = this.buffers.get(pass.name);
+      let pipeline: GPURenderPipeline;
+      try {
+        pipeline = await device.createRenderPipelineAsync({
+          label: pass.name,
+          layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+          vertex: { module, entryPoint: 'shadertoyVertex' },
+          fragment: { module, entryPoint: 'shadertoyFragment', targets: [{ format: buffer ? buffer.format : canvasFormat }] },
+          primitive: { topology: 'triangle-list' },
+        });
+      } catch (e) {
+        console.error(`${pass.name}:`, e);
+        throw new UnsupportedError(`The shader's ${pass.name} pass did not compile on this device.`);
+      }
+      const uniforms = device.createBuffer({ label: pass.name, size: uniformSize, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      return { pass, pipeline, layout, uniforms };
+    }));
+  }
+
+  /** Whether a channel's texture can be sampled linearly (full floats can't without float32-filterable). */
+  private filterable(input: ChannelSource | undefined) {
+    if (input && 'buffer' in input) {
+      const buffer = this.buffers.get(input.buffer);
+      return !buffer || buffer.format !== 'rgba32float' || this.device.features.has('float32-filterable');
     }
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
-    const uniforms = Object.fromEntries(uniformNames.map((n) => [n, gl.getUniformLocation(program, n)])) as Uniforms;
-    return { program, uniforms };
+    return true;
   }
 
-  private createTarget(format: number, w: number, h: number): Target {
-    const gl = this.gl;
-    const texture = created(gl.createTexture());
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h);
-    const framebuffer = created(gl.createFramebuffer());
-    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    return { texture, framebuffer };
-  }
-
-  private deleteTarget(target: Target) {
-    this.gl.deleteTexture(target.texture);
-    this.gl.deleteFramebuffer(target.framebuffer);
+  private createTarget(format: GPUTextureFormat, w: number, h: number) {
+    // New textures start cleared to zero, as Shadertoy's buffers do.
+    return this.device.createTexture({
+      size: [w, h], format,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST,
+    });
   }
 
   private createFontTexture() {
-    const gl = this.gl;
-    const texture = created(gl.createTexture());
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    // Shadertoy flips images vertically: the atlas's top row is at t = 1.
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, CreateFontAtlas());
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    const image = CreateFontAtlas();
+    const texture = this.device.createTexture({
+      size: [image.width, image.height], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    // Shadertoy flips images vertically: the atlas's top row is at v = 1, the texture's last row.
+    const rowBytes = image.width * 4;
+    const flipped = new Uint8Array(image.data.length);
+    for (let y = 0; y < image.height; y++)
+      flipped.set(image.data.subarray(y * rowBytes, (y + 1) * rowBytes), (image.height - 1 - y) * rowBytes);
+    this.device.queue.writeTexture({ texture }, flipped, { bytesPerRow: rowBytes }, [image.width, image.height]);
     return texture;
   }
 
