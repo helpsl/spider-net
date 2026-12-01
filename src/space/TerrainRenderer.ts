@@ -1,4 +1,4 @@
-import { mat4, vec3, type ReadonlyVec3 } from "gl-matrix";
+import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import type GraphicsDevice from "../core/GraphicsDevice";
 import { UniformRing } from "../core/GraphicsDevice";
 import UniformStruct from "../core/UniformStruct";
@@ -46,6 +46,12 @@ const FinestSpacing = 2;
 /** Rings near the ground; more (coarser) are added higher up, up to MaxRings. */
 const Rings = 7;
 const MaxRings = 18;
+/** Each ring is split into blocks this many cells across, and blocks off screen aren't drawn. */
+const BlockCells = 16;
+const BlocksPerSide = RingCells / BlockCells;
+/** The land's height is within this range (water is drawn at sea level): bounds for the blocks. */
+const LowestLand = -5;
+const HighestLand = 1000;
 /** Fraction of each ring, at its outside, over which it blends into the next. */
 const BlendFraction = 0.3;
 /** How far (as an angle at the planet's centre) the camera may get from the anchor before it moves. */
@@ -770,8 +776,13 @@ export default class TerrainRenderer {
   private readonly snowTexture: DetailTexture;
   private readonly gridVertices: GPUBuffer;
   private readonly gridIndices: GPUBuffer;
-  /** Where each ring's triangles are in gridIndices: see ringTriangles. */
-  private readonly ringTriangles: { first: number, count: number }[];
+  /**
+   * Where each ring's triangles are in gridIndices, block by block (see
+   * BlockCells): for the whole grid, then for each of the nine places the
+   * hole can be (see the constructor). Blocks in row order, so a run of
+   * blocks on screen is one draw.
+   */
+  private readonly ringTriangles: { first: number, count: number }[][];
   private readonly globeVertices: GPUBuffer;
   private readonly globeIndices: GPUBuffer;
   private readonly globeIndexCount: number;
@@ -855,16 +866,21 @@ export default class TerrainRenderer {
     const triangles: number[] = [];
     this.ringTriangles = [];
     const addGrid = (holeI: number, holeJ: number, hole: boolean) => {
-      const first = triangles.length;
-      for (let j = 0; j < RingCells; j++)
-        for (let i = 0; i < RingCells; i++) {
-          if (hole && i >= holeI && i < holeI + cellsHole && j >= holeJ && j < holeJ + cellsHole)
-            continue;
-          const a = j * side + i, b = a + 1, c = a + side, d = c + 1;
-          // Counter-clockwise seen from above (the chart's axes are east and south).
-          triangles.push(a, c, b, b, c, d);
+      const blocks: { first: number, count: number }[] = [];
+      for (let bj = 0; bj < BlocksPerSide; bj++)
+        for (let bi = 0; bi < BlocksPerSide; bi++) {
+          const first = triangles.length;
+          for (let j = bj * BlockCells; j < (bj + 1) * BlockCells; j++)
+            for (let i = bi * BlockCells; i < (bi + 1) * BlockCells; i++) {
+              if (hole && i >= holeI && i < holeI + cellsHole && j >= holeJ && j < holeJ + cellsHole)
+                continue;
+              const a = j * side + i, b = a + 1, c = a + side, d = c + 1;
+              // Counter-clockwise seen from above (the chart's axes are east and south).
+              triangles.push(a, c, b, b, c, d);
+            }
+          blocks.push({ first, count: triangles.length - first });
         }
-      this.ringTriangles.push({ first, count: triangles.length - first });
+      this.ringTriangles.push(blocks);
     };
     addGrid(0, 0, false);
     for (let dj = -1; dj <= 1; dj++)
@@ -894,6 +910,16 @@ export default class TerrainRenderer {
     this.globeVertices = gpu.CreateBuffer(directions, GPUBufferUsage.VERTEX, 'terrain globe');
     this.globeIndices = gpu.CreateBuffer(globeTriangles, GPUBufferUsage.INDEX, 'terrain globe indices');
   }
+
+  /** Whether the land over a rectangle of the chart can be on screen (see blockOnScreenImpl). */
+  private blockOnScreen(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, x0: number, z0: number, x1: number, z1: number) {
+    const a = this.anchor;
+    const anchorFromCamera = this.anchorFromCamera;
+    for (let c = 0; c < 3; c++)
+      anchorFromCamera[c] = Centre[c] + a[c] * Radius - eye[c];
+    return blockOnScreenImpl(viewProjection, anchorFromCamera, this.axisX, this.axisZ, a, x0, z0, x1, z1);
+  }
+  private readonly anchorFromCamera = new Float64Array(3);
 
   /**
    * Keeps the chart (see Chart) up to date for a camera at `eye`. Call it
@@ -995,15 +1021,75 @@ export default class TerrainRenderer {
       // one's. By its edge it has blended fully into this ring's grid (the
       // blend ends 1.5 cells of its own inside its edge, and the camera is
       // within a cell of its centre), so the two meet without a crack.
-      let triangles = this.ringTriangles[0];
+      let blocks = this.ringTriangles[0];
       if (inner) {
         const di = Math.round((inner[0] - cx) / spacing), dj = Math.round((inner[1] - cz) / spacing);
-        triangles = this.ringTriangles[1 + (dj + 1) * 3 + (di + 1)];
+        blocks = this.ringTriangles[1 + (dj + 1) * 3 + (di + 1)];
       }
-      pass.drawIndexed(triangles.count, 1, triangles.first);
+      // Only the blocks on screen: runs of them (in row order) as one draw each.
+      const blockSize = BlockCells * spacing;
+      let first = 0, count = 0;
+      for (let b = 0; b < blocks.length; b++) {
+        const x0 = cx - halfSize + (b % BlocksPerSide) * blockSize, z0 = cz - halfSize + Math.floor(b / BlocksPerSide) * blockSize;
+        // A cell's margin: blending slides vertices up to a cell.
+        if (blocks[b].count && this.blockOnScreen(scene.viewProjection, eye, x0 - spacing, z0 - spacing, x0 + blockSize + spacing, z0 + blockSize + spacing)) {
+          if (count && first + count !== blocks[b].first) {
+            pass.drawIndexed(count, 1, first);
+            count = 0;
+          }
+          if (!count)
+            first = blocks[b].first;
+          count += blocks[b].count;
+        }
+      }
+      if (count)
+        pass.drawIndexed(count, 1, first);
       inner = [cx, cz];
     }
   }
+}
+
+/**
+ * Whether any of the land over the chart's rectangle (x0, z0)-(x1, z1) can
+ * be on screen: its bounds (the corners on the sphere, from the lowest land
+ * to the highest, plus the sphere's bulge between them) against the sides
+ * and near plane of the view. A block too big for corners to bound it (a
+ * good part of the planet) always is.
+ */
+const blockPoint = new Float64Array(3);
+function blockOnScreenImpl(viewProjection: ReadonlyMat4, anchorFromCamera: ArrayLike<number>, axisX: ReadonlyVec3, axisZ: ReadonlyVec3, anchor: ReadonlyVec3,
+  x0: number, z0: number, x1: number, z1: number) {
+  const diagonal = Math.hypot(x1 - x0, z1 - z0);
+  if (diagonal > 0.05 * Radius)
+    return true;
+  const bulge = diagonal * diagonal / (8 * Radius);
+  const m = viewProjection;
+  // Bits for each plane every corner is outside so far.
+  let outside = 0b11111;
+  for (let k = 0; k < 8; k++) {
+    const x = k & 1 ? x1 : x0, z = k & 2 ? z1 : z0, h = k & 4 ? HighestLand + bulge : LowestLand;
+    // As surfaceFromChart: the sphere's point under chart point (x, z), and up there.
+    const q = 1 / Math.sqrt(1 + (x * x + z * z) / (Radius * Radius));
+    for (let c = 0; c < 3; c++) {
+      const up = (axisX[c] * x / Radius + axisZ[c] * z / Radius + anchor[c]) * q;
+      blockPoint[c] = anchorFromCamera[c] + (axisX[c] * x + axisZ[c] * z) * q + anchor[c] * Radius * (q - 1) + up * h;
+    }
+    const [px, py, pz] = blockPoint;
+    const cx = m[0] * px + m[4] * py + m[8] * pz + m[12];
+    const cy = m[1] * px + m[5] * py + m[9] * pz + m[13];
+    const cz = m[2] * px + m[6] * py + m[10] * pz + m[14];
+    const cw = m[3] * px + m[7] * py + m[11] * pz + m[15];
+    let out = 0;
+    if (cx < -cw) out |= 1;
+    if (cx > cw) out |= 2;
+    if (cy < -cw) out |= 4;
+    if (cy > cw) out |= 8;
+    if (cz < 0) out |= 16;
+    outside &= out;
+    if (!outside)
+      return true;
+  }
+  return false;
 }
 
 /** Vertical field of view, radians. */
