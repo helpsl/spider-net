@@ -10,7 +10,7 @@ import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "..
 import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
 import { GrowSeason } from "../../verdant/Season";
-import { TreeFloatsPerVertex, Variants, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies } from "./TreeTypes";
+import { TreeFloatsPerVertex, Variants, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies } from "./TreeTypes";
 import { WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
 import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
@@ -601,7 +601,13 @@ export default class TreeCards {
     if (this.worker)
       return;
     const worker = this.worker = new Worker(TreeWorkerUrl);
-    worker.onmessage = (event: MessageEvent<TreeReply>) => {
+    // The near trees ask for the trees whole (Settings.DetailedTrees) through here.
+    this.near.RequestDetailed = (season) => worker.postMessage({ detailedSeason: season } satisfies TreeRequest);
+    worker.onmessage = (event: MessageEvent<TreeReply | DetailedReply>) => {
+      if ('detailedSeason' in event.data) {
+        this.near.SetDetailed(event.data);
+        return;
+      }
       const { season, trees } = event.data;
       // (Not tried again for this step if it fails: it would likely fail again.)
       this.bake(trees).catch((e) => console.warn('Trees:', e))
@@ -827,7 +833,7 @@ export default class TreeCards {
     }
     if (bound)
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.near.Prepare(eye, chart, around);
+    this.near.Prepare(eye, chart, around, this.bakedSeason);
   }
 
   /** A 1 x 1 framebuffer for placing (see Prepare). */

@@ -2,7 +2,7 @@
 import type { InstanceSet, MeshStream, Template } from "../../verdant/api/verdant";
 import type { Plant } from "../../verdant/VerdantGenerator";
 import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
-import { TreeFloatsPerVertex, type TreeMesh, type TreePlants, type TreeReply, type TreeRequest } from "./TreeTypes";
+import { DetailedInstanceFloats, DetailedTemplateFloats, TreeFloatsPerVertex, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreePlants, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
  * Prepares trees grown by Verdant (in its own worker: VerdantGenerator) for
@@ -33,9 +33,19 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
   if (!request)
     return;
   const { plants, species } = request;
+  if ('detailedSeason' in message) {
+    const templates = new Map<string, DetailedTemplate>();
+    const trees = plants.map((plant, s) => Detailed(plant, message.detailedSeason, species[s].tint, templates));
+    const reply: DetailedReply = { detailedSeason: message.detailedSeason, trees, templates: [...templates.values()] };
+    (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, [
+      ...trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, ...t.Sets.map((set) => set.Instances.buffer)]),
+      ...reply.templates.flatMap((t) => t.Parts.flatMap((part) => [part.Vertices.buffer, part.Indices.buffer])),
+    ]);
+    return;
+  }
   const trees = plants.map((plant, s) => Merge(plant, message.season, species[s].leafScale, species[s].tint, species[s].trunkOrders));
   const reply: TreeReply = { season: message.season, trees };
-  (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, trees.flatMap((t) => [t.Vertices.buffer, t.TruePositions.buffer, t.Indices.buffer, t.Clusters.buffer]));
+  (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, t.Clusters.buffer]));
 };
 
 /** Floats per leaf instance in Verdant's leaf sets: a basis (position, three axes), bend, colour, order, ambient occlusion, wind. */
@@ -56,11 +66,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   const foliage: number[] = [];
   let height = 0, radius = 0;
   /** A vertex; `full` is where it is when everything's out (the tree's size is from that, the same all year). */
-  /** Where each vertex really is: leaves at their own size, not scaled up for the pictures (for the whole tree close up, NearTrees). */
-  const truePositions: number[] = [];
-  const add = (p: number[], full: number[], r: number, g: number, b: number, ao: number, truly = p) => {
+  const add = (p: number[], full: number[], r: number, g: number, b: number, ao: number) => {
     vertices.push(p[0], p[1], p[2], r * tint, g * tint, b * tint, ao);
-    truePositions.push(truly[0], truly[1], truly[2]);
     height = Math.max(height, full[1]);
     radius = Math.max(radius, Math.hypot(full[0], full[2]));
   };
@@ -123,7 +130,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       for (let v = 0; v < mesh.vertexCount; v++) {
         const [px, py, pz] = Bend(tp[v * 3], tp[v * 3 + 1], tp[v * 3 + 2], bx, by, th);
         const place = (s: number) => [0, 1, 2].map((a) => I[o + a] + (load ? load[j * 3 + a] * crop : 0) + (I[o + 3 + a] * px + I[o + 6 + a] * py + I[o + 9 + a] * pz) * s);
-        add(place(scale * (there ? size : 1)), place(scale), tinted(v, 0), tinted(v, 1), tinted(v, 2), I[o + 18] * (mesh.ao ? mesh.ao[v] : 1), place(there ? size : 1));
+        add(place(scale * (there ? size : 1)), place(scale), tinted(v, 0), tinted(v, 1), tinted(v, 2), I[o + 18] * (mesh.ao ? mesh.ao[v] : 1));
       }
       const leafAt = [I[o], I[o + 1], I[o + 2]];
       foliage.push(...leafAt);
@@ -193,7 +200,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     clusters.push(...centres[c], reach, out > 1e-3 ? centres[c][0] / out : 0, out > 1e-3 ? centres[c][2] / out : 1, first, indices.length - first);
   });
   return {
-    Vertices: Float32Array.from(vertices), TruePositions: Float32Array.from(truePositions), Indices: Uint32Array.from(indices), Height: height, Radius: radius,
+    Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Height: height, Radius: radius,
     WoodIndexCount: wood.length, Clusters: Float32Array.from(clusters),
   };
 }
@@ -210,4 +217,89 @@ function Bend(px: number, py: number, pz: number, bx: number, by: number, th: nu
   const h = px * bx + py * by, rx = px - h * bx, ry = py - h * by;
   const zP = s / th - h * s, hP = (1 - c) / th + h * c;
   return [rx + hP * bx, ry + hP * by, zP];
+}
+
+/**
+ * A tree whole in `season`, as Verdant keeps it (see DetailedTree): its own
+ * meshes as they are then, and its instances of templates (those there
+ * then: grown to their size, the crop's bend added), at true size; the
+ * templates it uses added to `templates` (once each, at their coarsest
+ * level of detail).
+ */
+function Detailed(plant: Plant, season: number, tint: number, templates: Map<string, DetailedTemplate>): DetailedTree {
+  const { seasonKeys } = plant;
+  const crop = CropWeightAt(plant.cropLoad, season);
+  const vertices: number[] = [], indices: number[] = [];
+  for (const mesh of [plant.meshes.wood, plant.meshes.reproductive, plant.meshes.leaves]) {
+    if (!mesh || !mesh.vertexCount)
+      continue;
+    const base = vertices.length / TreeFloatsPerVertex, p = mesh.position, o = mesh.origin, load = crop && mesh.loadOffset;
+    const sizes = mesh.timeline && Float32Array.from({ length: mesh.vertexCount }, (_, v) => TimelineAt(mesh.timeline!, v * 4, 'organ', season).size);
+    for (let v = 0; v < mesh.vertexCount; v++) {
+      const size = sizes && sizes[v] > 0 ? sizes[v] : 1;
+      for (let a = 0; a < 3; a++) {
+        const full = p[v * 3 + a];
+        vertices.push((o ? o[v * 3 + a] + (full - o[v * 3 + a]) * size : full) + (load ? load[v * 3 + a] * crop : 0));
+      }
+      for (let c = 0; c < 3; c++)
+        vertices.push(ColourAt(mesh, v, c, season, seasonKeys) * tint);
+      vertices.push(mesh.ao ? mesh.ao[v] : 1);
+    }
+    for (let t = 0; t < mesh.index.length; t += 3) {
+      const [i, j, k] = [mesh.index[t], mesh.index[t + 1], mesh.index[t + 2]];
+      if (!sizes || (sizes[i] > 0 && sizes[j] > 0 && sizes[k] > 0))
+        indices.push(base + i, base + j, base + k);
+    }
+  }
+  const sets: DetailedTree['Sets'] = [];
+  for (const set of plant.instanceSets) {
+    const template = plant.templates.get(set.template);
+    if (!template)
+      continue;
+    if (!templates.has(set.template))
+      templates.set(set.template, DetailedTemplateOf(template));
+    const I = set.instances, load = crop && set.loadOffset;
+    const out: number[] = [];
+    for (let j = 0; j < set.count; j++) {
+      let size = 1, ripeness = 0;
+      if (set.timeline && template.timeline)
+        ({ size, ripeness } = TimelineAt(set.timeline, j * 4, template.timeline, season));
+      if (size <= 0)
+        continue;
+      const o = j * LeafInstanceStride;
+      for (let a = 0; a < 3; a++)
+        out.push(I[o + a] + (load ? load[j * 3 + a] * crop : 0));
+      for (let a = 3; a < 15; a++)
+        out.push(I[o + a]);
+      out.push(I[o + 16], I[o + 18], size, ripeness, 0);
+    }
+    if (out.length)
+      sets.push({ Template: set.template, Instances: Float32Array.from(out), Count: out.length / DetailedInstanceFloats });
+  }
+  return { Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Sets: sets, SeasonKeys: [...seasonKeys], Tint: tint };
+}
+
+/** A template for drawing whole (DetailedTemplate): each part at its coarsest level of detail. */
+function DetailedTemplateOf(template: Template): DetailedTemplate {
+  const fruit = template.timeline === 'fruit';
+  const parts: DetailedTemplate['Parts'] = [];
+  for (const part of template.parts) {
+    const mesh = [...part.lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0);
+    if (!mesh)
+      continue;
+    const vertices = new Float32Array(mesh.vertexCount * DetailedTemplateFloats);
+    const grey = new Float32Array(mesh.vertexCount * 3).fill(0.3);
+    const first = mesh.color ?? grey, second = mesh.color2 ?? first, third = fruit ? second : mesh.color3 ?? second;
+    for (let v = 0; v < mesh.vertexCount; v++) {
+      const o = v * DetailedTemplateFloats;
+      vertices.set(mesh.position.subarray(v * 3, v * 3 + 3), o);
+      vertices.set(first.subarray(v * 3, v * 3 + 3), o + 3);
+      vertices.set(second.subarray(v * 3, v * 3 + 3), o + 6);
+      vertices.set(third.subarray(v * 3, v * 3 + 3), o + 9);
+      vertices[o + 12] = mesh.ao ? mesh.ao[v] : 1;
+      vertices.set(mesh.timeline ? mesh.timeline.subarray(v * 4, v * 4 + 4) : [0, 0, 1, 1], o + 13);
+    }
+    parts.push({ Vertices: vertices, Indices: Uint32Array.from(mesh.index) });
+  }
+  return { Id: template.id, Fruit: fruit, Parts: parts };
 }
