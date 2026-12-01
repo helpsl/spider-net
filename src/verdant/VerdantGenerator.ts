@@ -66,6 +66,12 @@ class VerdantGenerator {
   private busy = 0;
   /** Every template the worker has sent (a new worker sends them again). */
   private readonly templates = new Map<TemplateId, Template>();
+  /**
+   * The last few twig-cluster pools the worker built (habit.clusterMaxSizeRatio:
+   * small branches shared by every seed of the same settings), handed to the
+   * next worker (this one stops when idle) so it needn't grow them again.
+   */
+  private readonly clusterPools = new Map<string, unknown>();
 
   /** Verdant's defaults and example presets (fetched from the worker once). */
   Describe(): Promise<Described> {
@@ -139,8 +145,17 @@ class VerdantGenerator {
     if (this.worker)
       return this.worker;
     const worker = this.worker = new Worker(VerdantWorkerUrl);
+    if (this.clusterPools.size)
+      worker.postMessage({ type: 'clusterPools', pools: [...this.clusterPools].map(([key, pool]) => ({ key, pool })) } satisfies ToWorker);
     worker.onmessage = (event: MessageEvent<FromWorker>) => {
       const message = event.data;
+      if (message.type === 'clusterPool') {
+        this.clusterPools.delete(message.key);
+        this.clusterPools.set(message.key, message.pool);
+        while (this.clusterPools.size > 4)
+          this.clusterPools.delete(this.clusterPools.keys().next().value!);
+        return;
+      }
       if ('id' in message)
         this.replies.get(message.id)?.(message);
     };

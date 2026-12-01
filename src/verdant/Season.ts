@@ -52,21 +52,17 @@ export function TimelineAt(timeline: ArrayLike<number>, at: number, kind: 'organ
 }
 
 /**
- * Spring's new leaves come out over this much of the year, a few more each
- * day (each at its own `rank`, 0..1). Verdant's deciduous leaves are full
- * from the year's start to their fall, so a bare tree would leaf out all at
- * once as the year turns.
+ * The share of the plant's full crop hanging in `season` (0 none .. 1 the
+ * whole crop): Verdant's PlantOutput.cropLoad, 64 steps over the year, read
+ * with wrap-around and linear between. Branches bend by each vertex's (and
+ * instance's) loadOffset times this. 0 for a plant with no hanging fruit.
  */
-export const LeafOut = 0.08;
-
-/**
- * A leaf's or needle shoot's size in `season` (0: fallen, or not out yet):
- * its timeline, and, for one that falls before the year's end (a
- * deciduous leaf), coming out in spring by its rank (see LeafOut).
- */
-export function LeafSizeAt(timeline: ArrayLike<number>, at: number, season: number, rank: number) {
-  const { size } = TimelineAt(timeline, at, 'organ', season);
-  return timeline[at + 2] < 1 && rank >= Ramp(season, 0, LeafOut) ? 0 : size;
+export function CropWeightAt(cropLoad: readonly number[] | undefined, season: number) {
+  if (!cropLoad?.length)
+    return 0;
+  const n = cropLoad.length, x = (((season % 1) + 1) % 1) * n;
+  const i = Math.floor(x) % n, f = x - Math.floor(x);
+  return cropLoad[i] + (cropLoad[(i + 1) % n] - cropLoad[i]) * f;
 }
 
 /**

@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import type { InstanceSet, MeshStream, Template } from "../../verdant/api/verdant";
 import type { Plant } from "../../verdant/VerdantGenerator";
-import { ColourAt, LeafSizeAt, TimelineAt } from "../../verdant/Season";
+import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
 import { TreeFloatsPerVertex, type TreeMesh, type TreePlants, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
@@ -44,13 +44,6 @@ const LeafInstanceStride = 22;
 /** Clusters of leaves per tree, for drawing it close up (see NearTrees). */
 const ClusterCount = 22;
 
-/** A number for (a, b) in [0, 1): each leaf's own place in its tree's spring (LeafSizeAt). */
-function Rank(a: number, b: number) {
-  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1);
-  h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13;
-  return (h >>> 0) / 4294967296;
-}
-
 function Merge(plant: Plant, season: number, leafScale: number, tint: number, trunkOrders: number): TreeMesh {
   const vertices: number[] = [];
   /** Triangles kept as real geometry (trunk and limbs). */
@@ -70,18 +63,23 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   };
   const centroid = (i: number, j: number, k: number) => [0, 1, 2].map((a) => (vertices[i * TreeFloatsPerVertex + a] + vertices[j * TreeFloatsPerVertex + a] + vertices[k * TreeFloatsPerVertex + a]) / 3);
   const { seasonKeys } = plant;
-  const addMesh = (mesh: MeshStream | undefined, kind: 'wood' | 'foliage', meshId: number) => {
+  // Branches bend under the fruit hanging now (Verdant's loadOffset × the crop's weight).
+  const crop = CropWeightAt(plant.cropLoad, season);
+  const addMesh = (mesh: MeshStream | undefined, kind: 'wood' | 'foliage') => {
     if (!mesh || !mesh.vertexCount)
       return;
     const base = vertices.length / TreeFloatsPerVertex, p = mesh.position, index = mesh.index;
-    // Meshed leaves and stalks may have timelines of their own (leaves fall,
-    // stalks grow from where they're attached): their size in this season.
+    // Meshed leaves and stalks may have timelines of their own (leaves come
+    // out and fall, unfolding from their bases; stalks grow from where
+    // they're attached): their size in this season.
     const sizes = mesh.timeline && Float32Array.from({ length: mesh.vertexCount },
-      (_, v) => kind === 'foliage' && !mesh.origin ? LeafSizeAt(mesh.timeline!, v * 4, season, Rank(meshId, v >> 4)) : TimelineAt(mesh.timeline!, v * 4, 'organ', season).size);
+      (_, v) => TimelineAt(mesh.timeline!, v * 4, 'organ', season).size);
+    const load = crop && mesh.loadOffset;
     for (let v = 0; v < mesh.vertexCount; v++) {
       const size = sizes && sizes[v] > 0 ? sizes[v] : 1, o = mesh.origin;
       const full = [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]];
-      const at = o ? full.map((x, a) => o[v * 3 + a] + (x - o[v * 3 + a]) * size) : full;
+      const grown = o ? full.map((x, a) => o[v * 3 + a] + (x - o[v * 3 + a]) * size) : full;
+      const at = load ? grown.map((x, a) => x + load[v * 3 + a] * crop) : grown;
       add(at, full, ColourAt(mesh, v, 0, season, seasonKeys), ColourAt(mesh, v, 1, season, seasonKeys), ColourAt(mesh, v, 2, season, seasonKeys), mesh.ao ? mesh.ao[v] : 1);
     }
     for (let t = 0; t < index.length; t += 3) {
@@ -99,20 +97,21 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     }
   };
   /** A template's copies (one part of it), placed and bent by the set's instances. */
-  const addInstances = (set: InstanceSet, setId: number, template: Template, mesh: MeshStream, scale: number) => {
+  const addInstances = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number) => {
     const I = set.instances, tp = mesh.position, ti = mesh.index;
-    const leaves = template.kind === 'leaf' || template.kind === 'needles';
+    const load = crop && set.loadOffset;
+    // A twig cluster's leaves come and go one by one: the template's own
+    // per-vertex timeline (appearing and going, not growing), the same in
+    // every copy.
+    const vertexThere = mesh.timeline && Uint8Array.from({ length: mesh.vertexCount },
+      (_, v) => TimelineAt(mesh.timeline!, v * 4, 'organ', season).size > 0 ? 1 : 0);
     for (let j = 0; j < set.count; j++) {
-      // Leaves and needles until they fall (and once they're out in spring);
-      // flowers until they wilt; fruit until it falls, ripening
+      // Leaves and needles from when they come out in spring until they
+      // fall; flowers until they wilt; fruit until it falls, ripening
       // (api/verdant.d.ts InstanceSet.timeline).
       let size = 1, ripeness = 0;
-      if (set.timeline && template.timeline) {
-        if (leaves)
-          size = LeafSizeAt(set.timeline, j * 4, season, Rank(1000 + setId, j));
-        else
-          ({ size, ripeness } = TimelineAt(set.timeline, j * 4, template.timeline, season));
-      }
+      if (set.timeline && template.timeline)
+        ({ size, ripeness } = TimelineAt(set.timeline, j * 4, template.timeline, season));
       const there = size > 0;
       const o = j * LeafInstanceStride, base = vertices.length / TreeFloatsPerVertex;
       const [bx, by, th] = [I[o + 12], I[o + 13], I[o + 14]];
@@ -120,7 +119,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       const tinted = (v: number, c: number) => Math.min(1, ColourAt(mesh, v, c, season, seasonKeys, ripeness) * k);
       for (let v = 0; v < mesh.vertexCount; v++) {
         const [px, py, pz] = Bend(tp[v * 3], tp[v * 3 + 1], tp[v * 3 + 2], bx, by, th);
-        const place = (s: number) => [0, 1, 2].map((a) => I[o + a] + (I[o + 3 + a] * px + I[o + 6 + a] * py + I[o + 9 + a] * pz) * s);
+        const place = (s: number) => [0, 1, 2].map((a) => I[o + a] + (load ? load[j * 3 + a] * crop : 0) + (I[o + 3 + a] * px + I[o + 6 + a] * py + I[o + 9 + a] * pz) * s);
         add(place(scale * (there ? size : 1)), place(scale), tinted(v, 0), tinted(v, 1), tinted(v, 2), I[o + 18] * (mesh.ao ? mesh.ao[v] : 1));
       }
       const leafAt = [I[o], I[o + 1], I[o + 2]];
@@ -128,14 +127,14 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       for (let t = 0; t < ti.length; t += 3) {
         rest.push(base + ti[t], base + ti[t + 1], base + ti[t + 2]);
         restAt.push(...leafAt);
-        restThere.push(there);
+        restThere.push(there && (!vertexThere || (vertexThere[ti[t]] && vertexThere[ti[t + 1]] && vertexThere[ti[t + 2]]) === 1));
       }
     }
   };
-  addMesh(plant.meshes.wood, 'wood', 0);
-  addMesh(plant.meshes.reproductive, 'foliage', 1);
-  addMesh(plant.meshes.leaves, 'foliage', 2);
-  plant.instanceSets.forEach((set, setId) => {
+  addMesh(plant.meshes.wood, 'wood');
+  addMesh(plant.meshes.reproductive, 'foliage');
+  addMesh(plant.meshes.leaves, 'foliage');
+  plant.instanceSets.forEach((set) => {
     const template = plant.templates.get(set.template);
     if (!template)
       return;
@@ -145,7 +144,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       // The coarsest level there is (a level is null where it wouldn't be coarser).
       const mesh = [...part.lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0);
       if (mesh)
-        addInstances(set, setId, template, mesh, scale);
+        addInstances(set, template, mesh, scale);
     }
   });
 

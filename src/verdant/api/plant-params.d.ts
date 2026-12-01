@@ -1,5 +1,5 @@
 // Verdant's api/plant-params.d.ts, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-11-30.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-01.
 // Verdant's plant parameters: the C API's structs (docs/PLAN.md §4.5), field for field.
 // Hand-maintained (it began generated from the prototype's keys). tools/params_check.js
 // checks the defaults and every preset against it; src/verdant-params.js maps it to the
@@ -55,6 +55,27 @@ export interface VerdantPlantParams {
   inflorescence: VerdantInflorescence;
   flower: VerdantFlower;
   fruit: VerdantFruit;
+  material: VerdantMaterial;
+}
+
+/** Surface values per mesh part (PlantOutput.materials): for a renderer, and for an
+ * engine baking impostors. Wood and supports are closed solids; flowers and fruit are
+ * drawn from both sides. */
+export interface VerdantMaterial {
+  /** Bark Roughness. Range 0 .. 1. 0 mirror .. 1 matte. Default 0.85. (Prototype: woodRoughness.) */
+  woodRoughness01: number;
+  /** Leaf Roughness. Range 0 .. 1. Waxy leaves about 0.35, hairy 0.8. Default 0.55. (Prototype: leafRoughness.) */
+  leafRoughness01: number;
+  /** Leaf Translucency. Range 0 .. 1. Light through a leaf lit from behind: thin leaves about 0.45, leathery or succulent 0.1 .. 0.2. Default 0.4. (Prototype: leafTranslucency.) */
+  leafTranslucency01: number;
+  /** Leaves Two-Sided. A sheet seen from both sides (false: closed solids such as needles). Default true. (Prototype: leafTwoSided.) */
+  leafTwoSided: boolean;
+  /** Leaf Subsurface Tint. The colour of light through a leaf. Default yellow-green. (Prototype: leafSubsurfaceColor.) */
+  leafSubsurfaceColor: VerdantRgb;
+  /** Flower & Fruit Roughness. Range 0 .. 1. Glossy fruit about 0.25, petals 0.6, cones 0.85. Default 0.5. (Prototype: reproRoughness.) */
+  reproductiveRoughness01: number;
+  /** Flower & Fruit Translucency. Range 0 .. 1. Petals about 0.4, cones 0. Default 0.3. (Prototype: reproTranslucency.) */
+  reproductiveTranslucency01: number;
 }
 
 /** Where the plant grows: gravity, light, wind, water. */
@@ -126,11 +147,20 @@ export interface VerdantGrowth {
   /** The plant's year (season 0 = start of spring, 1 = end of winter; a time past 1 is the
    * next year). Full bloom. Default 0.25. (Prototype: bloomTime.) */
   bloomTimeYears: number;
+  /** How long a flower lasts, bud to wilted (about bloomTimeYears: open from half of it
+   * before); its stalk grows over the half before the bud, and the fruit sets as it
+   * wilts. The whole plant's flowering spreads further by phenologySpread01. Default
+   * 0.06 (about three weeks). (Prototype: floweringTime.) */
+  floweringTimeYears: number;
   /** Fruit ripe (after bloomTimeYears; may pass 1: fruit over winter, two-year cones).
    * Default 0.55. (Prototype: ripeTime.) */
   ripeTimeYears: number;
   /** Fruit falls; null: a quarter year after ripe. Default null. (Prototype: fruitFallTime.) */
   fruitFallTimeYears: number | null;
+  /** Leaves come out (bud burst): the leaves that fall (the share abscission01 says) are
+   * bare until then and unfold to full size over the next 0.07 (later ones up to 0.03
+   * after); the others stay all year. Default 0.1. (Prototype: leafOutTime.) */
+  leafOutTimeYears: number;
   /** Leaves start turning to their autumn colour (full 0.36 later, as far as abscission
    * turns them). Default 0.42. (Prototype: leafAutumnTime.) */
   leafAutumnTimeYears: number;
@@ -153,10 +183,6 @@ export interface VerdantHabit {
   prostrate01: number;
   /** Subterranean Organ. None, Taproot. Default "None". (Prototype: subterranean.) */
   subterraneanOrgan: VerdantSubterraneanOrgan;
-  /** Shared Templates Across Seeds: instanced shapes (needle shoots) made from the
-   * settings alone, not the seed, so every seed (variant) of these parameters uses the
-   * same templates; a forest sends them once. Default false. (Prototype: shareTemplates.) */
-  shareTemplatesAcrossSeeds: boolean;
   /** Twig Clusters: Max Size. Subtrees (an axis of order 1 or more with everything on it)
    * whose axes total at most this fraction of the main axis's length become instances of
    * cluster templates (Template kind 'cluster'), shared by every seed. 0 = off. Range
@@ -168,10 +194,6 @@ export interface VerdantHabit {
   /** Twig Clusters: Age Step. The pool is baked at the age rounded to this step. Range
    * 0.02 .. 1. Default 0.1. (Prototype: clusterAgeStep.) */
   clusterAgeStep01: number;
-  /** Flowers and fruit as instances that grow: each an instance of the plant's flower or
-   * fruit template with a timeline, sized and ripened by the viewer at any phenology (and
-   * a fruit can fall). Stalks stay mesh. Default true. (Prototype: reproInstances.) */
-  reproductiveInstances: boolean;
 }
 
 /** Wood: the pipe model, thickening, stiffness, bark. */
@@ -312,8 +334,16 @@ export interface VerdantInflorescence {
 export interface VerdantFlower {
   /** Petal / Tepal Count. Range 3 .. 40. Default 5. (Prototype: petalCount.) */
   petalCount: number;
-  /** Petal Length (m, null = from Fruit). Range 0.005 .. 0.2. null: derived (auto). NaN = from the fruit. null: derived (auto; C: VERDANT_AUTO). Default null. (Prototype: petalLength.) */
-  petalLengthM: number | null;
+  /** Petal Length (m): a petal's or tepal's length; a spathe is 1.94 times it (times
+   * spatheWrap01). Range 0.005 .. 0.35. Default 0.074. (It followed the fruit's radius,
+   * 1.65 times, until 2026-12-01.) (Prototype: petalLength.) */
+  petalLengthM: number;
+  /** Flower Variants: how many flower templates the plant's flowers share; each flower
+   * takes one by its own draw. Range 1 .. 16. Default 1. (Prototype: flowerVariants.) */
+  variantCount: number;
+  /** Petal Jitter: how ragged each flower variant's petals are: each petal's place,
+   * length, width and spread. Range 0 .. 1. Default 0. (Prototype: petalJitter.) */
+  petalJitter01: number;
   /** Corolla Whorls (Double). Range 1 .. 4. Default 1. (Prototype: corollaWhorls.) */
   corollaWhorlCount: number;
   /** Corolla Fusion (Free↔Tube). Range 0 .. 1. Free petals .. tube. Default 0. (Prototype: corollaFusion.) */
@@ -360,6 +390,22 @@ export interface VerdantFruit {
   radiusM: number;
   /** Fruit Elongation (L/W). Range 0.45 .. 7. Length / width. Default 1.1. (Prototype: fruitElongation.) */
   elongation: number;
+  /** Fruit Density (kg/m³). Range 50 .. 1200. A fruit's mass at full size is this times
+   * the volume its template encloses (Template.collider.massKg): about 800 for an
+   * apple, 1000 for a tomato, 450 for a ripe cone. Default 1000. (Prototype: fruitDensity.) */
+  densityKgPerM3: number;
+  /** Fruit Set: the share of flowers that set fruit; the others bloom and bear none
+   * (each flower's own draw from the seed). About 0.1 for an apple, 0.6 for a tomato,
+   * 1 for a cone. Range 0 .. 1. Default 1. (Prototype: fruitSet.) */
+  setFraction01: number;
+  /** Fruit Variants: how many fruit templates the plant's fruit share; each fruit takes
+   * one by its own draw (a few for apples or tomatoes, 1 for a cone or grain). Range
+   * 1 .. 16. Default 1. (Prototype: fruitVariants.) */
+  variantCount: number;
+  /** Fruit Asymmetry: how unlike each other the fruit variants are: one side swollen and
+   * the body leaning (the volume, so the mass, stays). Range 0 .. 1. Default 0.
+   * (Prototype: fruitAsymmetry.) */
+  asymmetry01: number;
   /** Fruit Peak Pos. Range 0.18 .. 0.82. Default 0.5. (Prototype: fruitPeak.) */
   peakPos01: number;
   /** Fruit Distal Taper. Range 0 .. 0.95. Default 0.1. (Prototype: fruitTaper.) */
@@ -586,6 +632,12 @@ export interface VerdantLeaf {
   marginLobeCount: number;
   /** Lobe Sinus Depth (to Midrib). Range 0 .. 0.95. Sinus depth to the midrib. Default 0.5. (Prototype: marginLobeDepth.) */
   marginLobeDepth01: number;
+  /** Leaf Variants: how many templates each leaf kind has; each leaf takes one by its own
+   * draw. Range 1 .. 16. Default 4. (Prototype: leafVariants.) */
+  variantCount: number;
+  /** Leaf Outline Jitter: how unlike each other the leaf variants are: lobe depth, tooth
+   * size and tip shape. Range 0 .. 1. Default 0. (Prototype: leafOutlineJitter.) */
+  outlineJitter01: number;
   /** Leaf Holes (per Side). Range 0 .. 8. Per side. Default 0. (Prototype: laminaHoles.) */
   holeCount: number;
   /** Leaf Hole Size. Range 0.05 .. 0.95. Default 0.5. (Prototype: laminaHoleSize.) */

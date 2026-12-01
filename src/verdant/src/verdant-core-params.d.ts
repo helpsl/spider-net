@@ -1,5 +1,5 @@
 // Verdant's src/verdant-core-params.d.ts, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-11-30.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-01.
 // The prototype generator's own flat parameters (src/verdant-core.js DEFAULTS), one typed
 // key each: what generatePlant() reads. Internal: hosts use the structs of
 // api/plant-params.d.ts, which src/verdant-params.js maps onto these keys. Edited by hand;
@@ -211,14 +211,18 @@ export interface FlatParams {
   terminalOrgan: TerminalOrgan;
   /** Growth dates (the plant's year, see api/plant-params.d.ts VerdantGrowth). */
   bloomTime: number;
+  floweringTime: number;
   ripeTime: number;
   fruitFallTime: number | null;
+  leafOutTime: number;
   leafAutumnTime: number;
   leafFallTime: number;
   /** Petal / Tepal Count. Range 3 .. 40. Default 5. */
   petalCount: number;
   /** Petal Length (m, null = from Fruit). Range 0.005 .. 0.2. null: derived (auto). Default null. */
-  petalLength: number | null;
+  petalLength: number;
+  flowerVariants: number;
+  petalJitter: number;
   /** Corolla Whorls (Double). Range 1 .. 4. Default 1. */
   corollaWhorls: number;
   /** Corolla Fusion (Free↔Tube). Range 0 .. 1. Default 0. */
@@ -243,6 +247,17 @@ export interface FlatParams {
   fruitScale: number;
   /** Fruit Elongation (L/W). Range 0.45 .. 7. Default 1.1. */
   fruitElongation: number;
+  fruitDensity: number;
+  fruitSet: number;
+  fruitVariants: number;
+  fruitAsymmetry: number;
+  woodRoughness: number;
+  leafRoughness: number;
+  leafTranslucency: number;
+  leafTwoSided: boolean;
+  leafSubsurfaceColor: string;
+  reproRoughness: number;
+  reproTranslucency: number;
   /** Fruit Peak Pos. Range 0.18 .. 0.82. Default 0.5. */
   fruitPeak: number;
   /** Fruit Distal Taper. Range 0 .. 0.95. Default 0.1. */
@@ -274,7 +289,6 @@ export interface FlatParams {
   /** Max Axes (Safety Cap). Range 20 .. 1200. Default 240. */
   maxBranches: number;
   /** Shared Templates Across Seeds: instanced shapes from the settings, not the seed. Default false. */
-  shareTemplates: boolean;
   /** Twig Clusters: Max Size (of the main axis; 0 = off). Default 0. */
   clusterSizeRatio: number;
   /** Twig Clusters: Templates. Default 32. */
@@ -282,7 +296,6 @@ export interface FlatParams {
   /** Twig Clusters: Age Step. Default 0.1. */
   clusterAgeStep: number;
   /** Flowers and fruit as instances with timelines. Default true. */
-  reproInstances: boolean;
   /** Whorl Count (Whorled). Range 2 .. 8. Default 4. */
   whorlCount: number;
   /** Pair Twist (Decussate). Range 0 .. 180. Default 90. */
@@ -433,6 +446,8 @@ export interface FlatParams {
   marginLobes: number;
   /** Lobe Sinus Depth (to Midrib). Range 0 .. 0.95. Default 0.5. */
   marginLobeDepth: number;
+  leafVariants: number;
+  leafOutlineJitter: number;
   /** Sinus angle (degrees) at a peltate pad's notch (0 = entire). null: derived (auto). Default null. */
   padSinusDeg: number | null;
   /** Corolla cupping (0..1.5). Default 0. */

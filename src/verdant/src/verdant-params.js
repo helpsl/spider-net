@@ -1,5 +1,5 @@
 // Verdant's src/verdant-params.js, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-11-30.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-01.
 // Verdant's parameters as nested structs (api/plant-params.d.ts; the C API's names,
 // docs/PLAN.md §4.5) and the prototype generator's own flat parameters (DEFAULTS' keys,
 // perOrder): one table, both ways. The page, the worker, the presets and every host use
@@ -52,8 +52,10 @@ const PARAM_TABLE = [
   ['juvenileFoliageFraction', 'growth.juvenileFoliage01', 'n'],
   ['phenologySpread', 'growth.phenologySpread01', 'n'],
   ['bloomTime', 'growth.bloomTimeYears', 'n'],
+  ['floweringTime', 'growth.floweringTimeYears', 'n'],
   ['ripeTime', 'growth.ripeTimeYears', 'n'],
   ['fruitFallTime', 'growth.fruitFallTimeYears', 'n'],
+  ['leafOutTime', 'growth.leafOutTimeYears', 'n'],
   ['leafAutumnTime', 'growth.leafAutumnTimeYears', 'n'],
   ['leafFallTime', 'growth.leafFallTimeYears', 'n'],
   ['meristemLayout', 'habit.meristemLayout', 'e:VerdantMeristemLayout'],
@@ -62,11 +64,9 @@ const PARAM_TABLE = [
   ['basalSpread', 'habit.basalSpreadAngleDeg', 'n'],
   ['prostrate', 'habit.prostrate01', 'n'],
   ['subterranean', 'habit.subterraneanOrgan', 'e:VerdantSubterraneanOrgan'],
-  ['shareTemplates', 'habit.shareTemplatesAcrossSeeds', 'b'],
   ['clusterSizeRatio', 'habit.clusterMaxSizeRatio', 'n'],
   ['clusterTemplates', 'habit.clusterTemplateCount', 'n'],
   ['clusterAgeStep', 'habit.clusterAgeStep01', 'n'],
-  ['reproInstances', 'habit.reproductiveInstances', 'b'],
   ['pipeModel', 'wood.pipeModel', 'e:VerdantPipeModel'],
   ['pipeExp', 'wood.pipeModelExponent', 'n'],
   ['woodAreaPerLeafArea', 'wood.woodAreaPerLeafArea', 'n'],
@@ -128,6 +128,8 @@ const PARAM_TABLE = [
   ['spikeletRipeColor', 'inflorescence.spikeletRipeColor', 'c'],
   ['petalCount', 'flower.petalCount', 'n'],
   ['petalLength', 'flower.petalLengthM', 'n'],
+  ['flowerVariants', 'flower.variantCount', 'n'],
+  ['petalJitter', 'flower.petalJitter01', 'n'],
   ['corollaWhorls', 'flower.corollaWhorlCount', 'n'],
   ['corollaFusion', 'flower.corollaFusion01', 'n'],
   ['corollaCup', 'flower.corollaCup01', 'n'],
@@ -149,6 +151,17 @@ const PARAM_TABLE = [
   ['subunitCount', 'fruit.subunitCount', 'n'],
   ['fruitScale', 'fruit.radiusM', 'n'],
   ['fruitElongation', 'fruit.elongation', 'n'],
+  ['fruitDensity', 'fruit.densityKgPerM3', 'n'],
+  ['fruitSet', 'fruit.setFraction01', 'n'],
+  ['fruitVariants', 'fruit.variantCount', 'n'],
+  ['fruitAsymmetry', 'fruit.asymmetry01', 'n'],
+  ['woodRoughness', 'material.woodRoughness01', 'n'],
+  ['leafRoughness', 'material.leafRoughness01', 'n'],
+  ['leafTranslucency', 'material.leafTranslucency01', 'n'],
+  ['leafTwoSided', 'material.leafTwoSided', 'b'],
+  ['leafSubsurfaceColor', 'material.leafSubsurfaceColor', 'c'],
+  ['reproRoughness', 'material.reproductiveRoughness01', 'n'],
+  ['reproTranslucency', 'material.reproductiveTranslucency01', 'n'],
   ['fruitPeak', 'fruit.peakPos01', 'n'],
   ['fruitTaper', 'fruit.distalTaper01', 'n'],
   ['fruitBluntness', 'fruit.endBluntness01', 'n'],
@@ -251,6 +264,8 @@ const PARAM_TABLE = [
   ['marginRuffleCycles', 'orders.leaf.marginRuffleWaves', 'n'],
   ['marginLobes', 'orders.leaf.marginLobeCount', 'n'],
   ['marginLobeDepth', 'orders.leaf.marginLobeDepth01', 'n'],
+  ['leafVariants', 'orders.leaf.variantCount', 'n'],
+  ['leafOutlineJitter', 'orders.leaf.outlineJitter01', 'n'],
   ['laminaHoles', 'orders.leaf.holeCount', 'n'],
   ['laminaHoleSize', 'orders.leaf.holeSize01', 'n'],
   ['laminaHolePosition', 'orders.leaf.holePos01', 'n'],
@@ -443,12 +458,18 @@ function flatToParams(flat) {
 // The struct form (complete, or sparse: then the flat form is sparse too) as the flat form
 // generatePlant() reads. Throws on an unknown field, a value of the wrong kind, or a
 // plant-wide field set on an order above 0.
+// fields an older API had, with what replaced them (still refused: an old saved plant
+// names what to set instead)
+const REMOVED_PATHS = {
+  'growth.phenologyStage01': 'the plant is drawn at environment.season01, with its own dates: growth.bloomTimeYears, floweringTimeYears, ripeTimeYears, fruitFallTimeYears'
+};
 function paramsToFlat(params) {
   if (!isPlainObject(params)) throw new Error('parameters: not an object');
   const flat = {};
   for (const [path, v] of leaves(params, '', [])) {
     if (path.startsWith('orders') || path.startsWith('view.')) continue;
     const row = rowByPath.get(path);
+    if (!row && REMOVED_PATHS[path]) throw new Error(path + ': removed in API 5 (' + REMOVED_PATHS[path] + ')');
     if (!row) throw new Error('unknown parameter: ' + path);
     flat[row.flat] = toFlatValue(row, v, path);
   }
