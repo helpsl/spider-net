@@ -185,6 +185,39 @@ fn grassNoise(p: vec3f, size: f32, seed: i32) -> f32 {
     mix(mix(c001, c101, f.x), mix(c011, c111, f.x), f.y), f.z);
 }
 
+// The same noise and its gradient (per metre): (value, d/dx, d/dy, d/dz).
+fn grassNoiseGrad(p: vec3f, size: f32, seed: i32) -> vec4f {
+  let q = p / size;
+  let i = floor(q);
+  let u = q - i;
+  let f = u * u * (3.0 - 2.0 * u);
+  let df = 6.0 * u * (1.0 - u);
+  let c = vec3i(i);
+  let m = vec3i(i32(GrassPeriod / size) - 1);
+  let c000 = grassHash(c & m, seed);
+  let c100 = grassHash((c + vec3i(1, 0, 0)) & m, seed);
+  let c010 = grassHash((c + vec3i(0, 1, 0)) & m, seed);
+  let c110 = grassHash((c + vec3i(1, 1, 0)) & m, seed);
+  let c001 = grassHash((c + vec3i(0, 0, 1)) & m, seed);
+  let c101 = grassHash((c + vec3i(1, 0, 1)) & m, seed);
+  let c011 = grassHash((c + vec3i(0, 1, 1)) & m, seed);
+  let c111 = grassHash((c + vec3i(1, 1, 1)) & m, seed);
+  // The trilinear blend as a polynomial in f, so it differentiates easily.
+  let k1 = c100 - c000;
+  let k2 = c010 - c000;
+  let k3 = c001 - c000;
+  let k4 = c000 - c100 - c010 + c110;
+  let k5 = c000 - c010 - c001 + c011;
+  let k6 = c000 - c100 - c001 + c101;
+  let k7 = -c000 + c100 + c010 - c110 + c001 - c101 - c011 + c111;
+  let value = c000 + k1 * f.x + k2 * f.y + k3 * f.z + k4 * f.x * f.y + k5 * f.y * f.z + k6 * f.z * f.x + k7 * f.x * f.y * f.z;
+  let gradient = df * vec3f(
+    k1 + k4 * f.y + k6 * f.z + k7 * f.y * f.z,
+    k2 + k5 * f.z + k4 * f.x + k7 * f.z * f.x,
+    k3 + k6 * f.x + k5 * f.y + k7 * f.x * f.y) / size;
+  return vec4f(value, gradient);
+}
+
 // The textures are 2D, on whichever axis plane the ground faces most (the
 // planet is big: the plane changes thousands of kilometres apart): the
 // point p, and how it changes across a pixel, on that plane.
@@ -359,12 +392,22 @@ fn grassDetail(p: vec3f, dpdx: vec3f, dpdy: vec3f, up: vec3f) -> vec3f {
   // axes, which keep the GrassPeriod repeat), so their cells don't line up
   // into squares.
   let patches = 1.0 - smoothstep(4.0, 8.0, pixel);
-  var shade = (grassNoise(vec3f(p.x + p.y, p.y + p.z, p.z + p.x), 32.0, 4) - 0.5) * 0.3;
+  // Each fades out once a pixel spans its cells (further off it would only
+  // shimmer), which saves working it out there.
+  let broadPatches = 1.0 - smoothstep(16.0, 32.0, pixel);
+  let dryPatches = 1.0 - smoothstep(8.0, 16.0, pixel);
+  var shade = 0.0;
+  if (broadPatches > 0.0) {
+    shade = (grassNoise(vec3f(p.x + p.y, p.y + p.z, p.z + p.x), 32.0, 4) - 0.5) * 0.3 * broadPatches;
+  }
   if (patches > 0.0) {
     shade += (grassNoise(vec3f(p.x + p.z, p.y - p.x, p.z + p.y), 8.0, 3) - 0.5) * 0.35 * patches;
   }
-  // Drier, yellower grass in some patches.
-  let dry = smoothstep(0.55, 0.85, grassNoise(vec3f(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5));
+  // Drier, yellower grass in some patches: fading to their average (0.16) further off.
+  var dry = 0.16;
+  if (dryPatches > 0.0) {
+    dry = mix(0.16, smoothstep(0.55, 0.85, grassNoise(vec3f(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5)), dryPatches);
+  }
   return GrassTint * blades * (1.0 + shade) * mix(vec3f(1.0), vec3f(1.2, 1.08, 0.7), dry * 0.7);
 }
 
@@ -434,14 +477,14 @@ fn skyMirrored(dir: vec3f, up: vec3f, sunColor: vec3f, daylight: f32) -> vec3f {
   return day * mix(vec3f(1.0), sunColor, 0.6) * daylight + vec3f(0.01, 0.015, 0.03);
 }
 
-// The waves' height at p (metres from the planet's centre, wrapped by
+// The waves at p (metres from the planet's centre, wrapped by
 // GrassPeriod): value noise at three sizes, each in two layers drifting
 // different ways (shifting by whole GrassPeriods, so the wrap is exact), so
 // the crests cross and change. Sizes too small for the pixel are left out.
-// Returns the height (x) and how much of the waves are left out (y: 'calm',
-// 0 all there, 1 none).
-fn waveHeight(p: vec3f, time: f32, pixel: f32) -> vec2f {
-  var height = 0.0;
+// Returns the height's gradient (xyz, per metre) and how much of the waves
+// are left out (w: 'calm', 0 all there, 1 none).
+fn waves(p: vec3f, time: f32, pixel: f32) -> vec4f {
+  var gradient = vec3f(0.0);
   var calm = 0.0;
   var size = 16.0;
   for (var i = 0; i < 3; i++) {
@@ -452,12 +495,12 @@ fn waveHeight(p: vec3f, time: f32, pixel: f32) -> vec2f {
       let speed = 0.6 * sqrt(size);   // bigger waves travel faster
       let a = vec3f(1.0, 0.0, 1.0) * fract(time * speed / GrassPeriod) * GrassPeriod;
       let b = vec3f(0.0, 1.0, -1.0) * fract(time * speed * 0.8 / GrassPeriod) * GrassPeriod;
-      let n = grassNoise(p + a, size, 40 + i) + grassNoise(p - b, size, 43 + i) - 1.0;
-      height += n * size * 0.05 * shows;
+      let n = grassNoiseGrad(p + a, size, 40 + i).yzw + grassNoiseGrad(p - b, size, 43 + i).yzw;
+      gradient += n * size * 0.05 * shows;
     }
     size *= 0.25;
   }
-  return vec2f(height, calm);
+  return vec4f(gradient, calm);
 }
 
 // The sea or a lake at a point 'depth' metres deep: its body darker the
@@ -469,15 +512,10 @@ fn waterSurface(depth: f32, up: vec3f, toEye: vec3f, sunColor: vec3f, ambient: v
   var n = up;
   var calm = 1.0;
   if (detail) {
-    // The waves' slope, by differences along two directions across the surface.
-    let across = normalize(cross(up, select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(up.y) < 0.9)));
-    let along = cross(across, up);
-    let step_ = 0.08;
-    let h0 = waveHeight(p, time, pixel);
-    let h1 = waveHeight(p + across * step_, time, pixel);
-    let h2 = waveHeight(p + along * step_, time, pixel);
-    calm = h0.y;
-    n = normalize(up - across * (h1.x - h0.x) / step_ - along * (h2.x - h0.x) / step_);
+    // Tilted by the waves' slope: their height's gradient along the surface.
+    let w = waves(p, time, pixel);
+    calm = w.w;
+    n = normalize(up - (w.xyz - up * dot(w.xyz, up)));
   }
   // Clear water over sand: the bottom fades into the deep colour.
   let deep = mix(vec3f(0.05, 0.20, 0.26), vec3f(0.015, 0.06, 0.13), clamp(depth / 40.0, 0.0, 1.0));
@@ -538,7 +576,8 @@ fn litSurface(h: f32, n: vec3f, up: vec3f, toEye: vec3f, sunLight: vec3f, detail
   // ground (where snow settles) than on slopes; never below 210 m, so it
   // doesn't bury the 3D grass (which stops at 200 m).
   var snowLine = 215.0;
-  if (detail) {
+  // (It's never below 210 m, less the blend: no need to work it out lower down.)
+  if (detail && h > 180.0) {
     snowLine = max(210.0, 230.0 + (grassNoise(grassPoint, 64.0, 7) - 0.5) * 60.0 + (slope - 0.12) * 80.0);
   }
   let snowy = smoothstep(snowLine - 25.0, snowLine + 25.0, h) * (1.0 - smoothstep(0.35, 0.6, slope));
