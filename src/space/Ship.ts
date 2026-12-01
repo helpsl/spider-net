@@ -5,6 +5,7 @@ import {
 } from "./Planet";
 import { SeaLevel } from "./TerrainNoise";
 
+/** Speed below which steering on the ground starts to lose bite, metres per second. */
 export const MinSpeed = 15;
 /** Top speed near the ground; thinner air higher up allows more (see TopSpeedAt). */
 export const MaxSpeed = 220;
@@ -19,6 +20,8 @@ const Acceleration = 32;
 const Gravity = 9.8;
 /** Below this speed the wings stop holding the nose up: it sinks, and the ship dives to gather speed. */
 export const StallSpeed = 32;
+/** How fast a fully stalled ship drops, metres per second (the wings' lift falls with speed squared below the stall). */
+const StallSink = 15;
 /** How fast the nose drops at a full stall, radians per second. */
 const StallPitchRate = 0.9;
 /** Airbrakes fully out multiply drag by this much more. */
@@ -31,9 +34,14 @@ export const SafeLandingSpeed = 40;
 export const MaxLandingSlope = 0.12;
 /** Nose further below the horizon than this (sine) at touchdown is a dive, not a landing. */
 const MaxTouchdownDive = 0.3;
-/** Slowing down after touchdown, metres per second²: rolling, and with the brakes (throttle back). */
-const RollingBrake = 5;
+/** Rolling resistance on the ground, metres per second² (as well as the air's drag). */
+const RollingResistance = 0.5;
+/** The wheel brakes, fully on (the airbrake pulled all the way back), metres per second². */
 const WheelBrake = 14;
+/** On the takeoff roll, the ship lifts off at this speed: comfortably above the stall. */
+const RotateSpeed = StallSpeed * 1.15;
+/** Below the stall, the stick's pitch and turn are this fraction of full at the least (none of the wings' bite, just a little from the engine). */
+const MinControl = 0.2;
 /** Steering while rolling, radians per second at full stick. */
 const TaxiTurnRate = 0.6;
 
@@ -229,14 +237,14 @@ export default class Ship {
     this.TouchedGround = false;
     this.Throttle = input.Throttle;
     if (this.Landed) {
-      // On the ground; open the throttle to lift off, nose up.
-      if (input.Throttle > 0.3) {
+      // On the ground: the throttle drives the takeoff roll; fast enough, the ship lifts off.
+      this.rollOn(input, dt);
+      if (this.Speed >= RotateSpeed && input.Throttle > 0) {
         this.Landed = false;
-        this.Speed = Math.max(this.Speed, MinSpeed + 10);
-        quat.rotateX(this.Attitude, this.Attitude, 0.35);
-        SetHeightAboveGround(this.Position, Clearance + 1);
+        quat.rotateX(this.Attitude, this.Attitude, 0.15);
+        SetHeightAboveGround(this.Position, Clearance + 0.5);
+        this.updateOrientation();
       } else {
-        this.rollOn(input, dt);
         if (followCamera)
           this.moveChaseCamera(Math.min(dt * 4, 1));
         return;
@@ -245,25 +253,35 @@ export default class Ship {
     // Ease the stick a little so digital keys don't jerk the ship.
     vec2.lerp(this.SmoothedSteer, this.SmoothedSteer, input.Steer, Math.min(dt * 8, 1));
     const [turn, climb] = this.SmoothedSteer;
+    // The controls bite with the air flowing over them: below the stall, less and less.
+    const control = Math.max(MinControl, Math.min(1, this.Speed / StallSpeed));
 
     // Turn about the ship's own axes: no limits.
-    quat.rotateY(this.Attitude, this.Attitude, -turn * TurnRate * dt);
-    quat.rotateX(this.Attitude, this.Attitude, climb * PitchRate * dt);
+    quat.rotateY(this.Attitude, this.Attitude, -turn * TurnRate * control * dt);
+    quat.rotateX(this.Attitude, this.Attitude, climb * PitchRate * control * dt);
     // Stick let go: roll back upright (unless pointing nearly straight up or down).
     if (Math.abs(climb) < 0.05)
       this.rollTowardsUpright(LevelRate * dt);
     quat.normalize(this.Attitude, this.Attitude);
     this.Bank += (-turn * MaxBank - this.Bank) * Math.min(dt * 4, 1);
 
-    this.Speed = Math.max(MinSpeed, Ship.SpeedAfter(this.Position, this.Forward, this.Speed, input.Throttle, dt));
-    // Too slow to fly: the nose sinks below the horizon (unless the stick holds it up harder).
+    // No floor on the speed: with the throttle closed and the airbrakes out
+    // the ship slows until it stalls, then dives to gather speed again.
+    this.Speed = Ship.SpeedAfter(this.Position, this.Forward, this.Speed, input.Throttle, dt);
+    // Too slow to fly: the wings' lift (as speed squared) no longer holds the
+    // nose up and it sinks below the horizon. Only just under the stall can
+    // the stick (losing bite too) still hold it.
     if (this.Speed < StallSpeed)
-      this.sinkNose((1 - this.Speed / StallSpeed) * StallPitchRate * dt);
+      this.sinkNose((1 - (this.Speed / StallSpeed) ** 2) * StallPitchRate * dt);
 
     // Fly forward; then carry the attitude round by however much "up" has
     // turned on the way, so level flight stays level over the curve.
     const upBefore = UpAt(this.Position);
     MoveOverPlanet(this.Position, this.Forward, this.Speed * dt);
+    // Stalled, the wings don't hold the ship up: it sinks below where the nose points.
+    const lift = Math.min(1, (this.Speed / StallSpeed) ** 2);
+    if (lift < 1)
+      vec3.scaleAndAdd(this.Position, this.Position, upBefore, -(1 - lift) * StallSink * dt);
     quat.multiply(this.Attitude, TurnBetween(upBefore, UpAt(this.Position)), this.Attitude);
     quat.normalize(this.Attitude, this.Attitude);
     this.updateOrientation();
@@ -322,12 +340,18 @@ export default class Ship {
     this.updateOrientation();
   }
 
-  /** Landed: rolls on along the ground, slowing to a stop (faster with the throttle back), steered by the stick. */
+  /**
+   * Landed: rolls along the ground, steered by the stick. The throttle
+   * pushes it along (the takeoff roll); the air's drag and the wheels slow
+   * it, and pulling the airbrake back puts the wheel brakes on too.
+   */
   private rollOn(input: ShipInput, dt: number) {
+    // (Landed, the attitude is level on the ground: Forward is along it.)
+    const brakes = Math.max(0, -input.Throttle);
+    const speed = Ship.SpeedAfter(this.Position, this.Forward, this.Speed, input.Throttle, dt);
+    this.Speed = Math.max(0, speed - (RollingResistance + brakes * WheelBrake) * dt);
     if (this.Speed <= 0)
       return;
-    const brake = RollingBrake + (input.Throttle < -0.3 ? WheelBrake : 0);
-    this.Speed = Math.max(0, this.Speed - brake * dt);
     // Steering bites less as the ship slows.
     const heading = this.Yaw - input.Steer[0] * TaxiTurnRate * Math.min(1, this.Speed / MinSpeed) * dt;
     const before = vec3.copy(Position(), this.Position);  // doubles: vec3.clone would round to floats
