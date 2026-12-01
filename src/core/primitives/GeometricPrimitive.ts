@@ -6,8 +6,8 @@
 
 import type { ReadonlyVec2, ReadonlyVec3, ReadonlyVec4 } from 'gl-matrix';
 
-type PrimitiveMode = keyof Pick<WebGL2RenderingContext, 'TRIANGLES' | 'TRIANGLE_FAN' | 'TRIANGLE_STRIP' | 'LINES' | 'LINE_LOOP' | 'LINE_STRIP' | 'POINTS'>;
-type DataType = keyof Pick<WebGL2RenderingContext, 'BYTE' | 'SHORT' | 'UNSIGNED_BYTE' | 'UNSIGNED_SHORT' | 'FLOAT' | 'HALF_FLOAT'>;
+type PrimitiveMode = 'TRIANGLES' | 'TRIANGLE_STRIP' | 'LINES' | 'LINE_STRIP' | 'POINTS';
+type DataType = 'BYTE' | 'SHORT' | 'UNSIGNED_BYTE' | 'UNSIGNED_SHORT' | 'FLOAT' | 'HALF_FLOAT';
 
 function GetTypeByteLength(type: DataType) {
   switch (type) {
@@ -63,43 +63,49 @@ export interface Geometry extends VertexData {
   mode: PrimitiveMode;
 }
 
-export function UploadGeometryToGpu(gl: WebGL2RenderingContext, src: Geometry) {
-  // Create a vertex declaration, describing the format of our vertex data.
-  const vao = gl.createVertexArray();
-  if (!vao)
-    throw new Error('Failed to create webgl vertex array object');
-  const vbo = gl.createBuffer();
-  if (!vbo)
-    throw new Error('Failed to create webgl vertex buffer');
+const Topologies: Record<PrimitiveMode, GPUPrimitiveTopology> = {
+  TRIANGLES: 'triangle-list', TRIANGLE_STRIP: 'triangle-strip', LINES: 'line-list', LINE_STRIP: 'line-strip', POINTS: 'point-list',
+};
 
-  gl.bindVertexArray(vao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-  gl.bufferData(gl.ARRAY_BUFFER, src.vertexBuffer, gl.STATIC_DRAW);
-
-  for (const [index, attrib] of src.attributes) {
-    gl.vertexAttribPointer(index, attrib.size, gl[attrib.type], attrib.normalized || false, src.stride, attrib.offset || 0);
-    gl.enableVertexAttribArray(index);
+function VertexFormat(attribute: Omit<VertexAttribute, 'stride' | 'index'>): GPUVertexFormat {
+  const n = attribute.size;
+  const suffix = n === 1 ? '' : `x${n}`;
+  switch (attribute.type) {
+    case 'FLOAT': return `float32${suffix}` as GPUVertexFormat;
+    case 'HALF_FLOAT': return `float16${suffix}` as GPUVertexFormat;
+    case 'BYTE': return `${attribute.normalized ? 'snorm8' : 'sint8'}${suffix}` as GPUVertexFormat;
+    case 'UNSIGNED_BYTE': return `${attribute.normalized ? 'unorm8' : 'uint8'}${suffix}` as GPUVertexFormat;
+    case 'SHORT': return `${attribute.normalized ? 'snorm16' : 'sint16'}${suffix}` as GPUVertexFormat;
+    case 'UNSIGNED_SHORT': return `${attribute.normalized ? 'unorm16' : 'uint16'}${suffix}` as GPUVertexFormat;
   }
+}
 
-  let ibo: WebGLBuffer | null =  null;
-  if (src.indexBuffer) {
-    ibo = gl.createBuffer();
-    if (!ibo)
-      throw new Error('Failed to create index buffer');
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, src.indexBuffer, gl.STATIC_DRAW);
-  }
+/** Geometry on the GPU: its buffers, how to read its vertices, and how many to draw. */
+export interface GpuGeometry {
+  vertexBuffer: GPUBuffer;
+  indexBuffer: GPUBuffer | null;
+  count: number;
+  layout: GPUVertexBufferLayout;
+  topology: GPUPrimitiveTopology;
+}
 
-  gl.bindVertexArray(null);
-  gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-  
+export function UploadGeometryToGpu(device: GPUDevice, src: Geometry): GpuGeometry {
+  const upload = (data: ArrayBuffer | Uint16Array, usage: number) => {
+    const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    const buffer = device.createBuffer({ size: Math.max(4, Math.ceil(bytes.byteLength / 4) * 4), usage: usage | GPUBufferUsage.COPY_DST, mappedAtCreation: true });
+    new Uint8Array(buffer.getMappedRange()).set(bytes);
+    buffer.unmap();
+    return buffer;
+  };
   return {
-    vao,
-    vbo,
-    ibo,
+    vertexBuffer: upload(src.vertexBuffer, GPUBufferUsage.VERTEX),
+    indexBuffer: src.indexBuffer ? upload(src.indexBuffer, GPUBufferUsage.INDEX) : null,
     count: src.indexBuffer ? src.indexBuffer.length : (src.vertexBuffer.byteLength / src.stride),
-    mode: gl[src.mode]
+    layout: {
+      arrayStride: src.stride,
+      attributes: [...src.attributes].map(([index, attribute]) => ({ shaderLocation: index, offset: attribute.offset ?? 0, format: VertexFormat(attribute) })),
+    },
+    topology: Topologies[src.mode],
   };
 }
 

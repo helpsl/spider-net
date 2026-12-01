@@ -7,6 +7,7 @@
 
 import { vec2 } from "gl-matrix";
 import Game from "./core/Game";
+import type GraphicsDevice from "./core/GraphicsDevice";
 import OnScreenControls, { type ButtonLayout, type OnScreenButton } from "./core/OnScreenControls";
 import TouchPanel from "./core/TouchPanel";
 import type NetworkSession from "./core/NetworkSession";
@@ -52,9 +53,9 @@ export default class TankGame extends Game {
   packetWriter = new PacketWriter();
   packetReader = new PacketReader();
 
-  constructor(gl: WebGL2RenderingContext) {
-    super(gl, TankGame.screenWidth, TankGame.screenHeight);
-    this.font = new SpriteFont(gl);
+  constructor(gpu: GraphicsDevice) {
+    super(gpu, TankGame.screenWidth, TankGame.screenHeight);
+    this.font = new SpriteFont(gpu);
   }
 
 
@@ -62,7 +63,7 @@ export default class TankGame extends Game {
   /// Load your content.
   /// </summary>
   protected override async LoadContent() {
-    this.spriteBatch = new SpriteBatch(this.gl, this.BackBufferWidth, this.BackBufferHeight);
+    this.spriteBatch = new SpriteBatch(this.gpu, this.BackBufferWidth, this.BackBufferHeight);
     this.Content.RootDirectory = SITE_BASE_PATH;
     await Promise.all([this.Content.Load("Tank"), this.Content.Load("Turret")]);
     this.controls = new OnScreenControls(this.Content, this.font, TankGame.screenWidth, TankGame.screenHeight);
