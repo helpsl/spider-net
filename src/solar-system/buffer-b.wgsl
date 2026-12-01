@@ -29,7 +29,7 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     let sunAngR: f32 = fetchHP(iChannel0, TX_BODY0).z;
     let sunDist: f32 = bodyRad(0) / max(sin(sunAngR), 1e-9);
     let hud: vec4f = fetchHP(iChannel0, TX_HUD);
-    let illB: i32 = i32(hud.y + 0.5);
+    let illB = i32(hud.y + 0.5);
     let illK: f32 = hud.z * (1.0 - hud.w) * MOON_ILLUSION;
     let illUp: vec3f = -fetchHP(iChannel0, TX_BDIR0 + illB).xyz;
     var sinSunR: f32 = sin(sunAngR);

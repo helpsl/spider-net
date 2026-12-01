@@ -298,8 +298,8 @@ fn bodyRings(b: BodyInst, rd: vec3f, sunPos: vec3f, maxDist: f32, col: ptr<funct
 // error is a fraction of the shadow's width.
 fn moonShadow(b: BodyInst, p: vec3f, sunDir: vec3f) -> f32 {
     if (b.castShadow < 0.5) { return 1.0; }
-    let lo: i32 = i32(modF(b.castShadow, 45.0) + 0.5);
-    let hi: i32 = i32(b.castShadow * (1.0 / 45.0));
+    let lo = i32(modF(b.castShadow, 45.0) + 0.5);
+    let hi = i32(b.castShadow * (1.0 / 45.0));
     var v: f32 = 1.0;
     for (var k: i32 = 0; k < 2; k++) {
         let m: i32 = select(hi, lo, (k == 0));
@@ -444,7 +444,7 @@ fn bodyScattering(b: BodyInst, ro: vec3f, rd: vec3f, sunPos: vec3f, maxDist: f32
     let mu: f32 = dot(rd, sunDir);
     let phaseR: f32 = getRayleighPhase(mu); let phaseM: f32 = getMiePhase(mu);
     var optDepthR: f32 = 0.0; var optDepthM: f32 = 0.0;
-    var totalScattering: vec3f = vec3f(0.0);
+    var totalScattering = vec3f(0.0);
 
     for (var i: i32 = 0; i < STEPS_PRIMARY; i++) {
         let pos: vec3f = ro + rd * (tCurrent + stepSize * 0.5);
@@ -494,7 +494,7 @@ fn bodyScattering(b: BodyInst, ro: vec3f, rd: vec3f, sunPos: vec3f, maxDist: f32
 // per-sample; the term joins baseColor ahead of the atmosphere pass and
 // extinguishes like any sky light.
 fn cometTails(rd: vec3f, nucleus: vec3f, ionDir: vec3f, dustDir: vec3f, act: f32, depth: f32) -> vec3f {
-    var col: vec3f = vec3f(0.0);
+    var col = vec3f(0.0);
     let scale: f32 = sqrt(act);
     for (var tail: i32 = 0; tail < 2; tail++) {
         let T: vec3f = select(dustDir, ionDir, (tail == 0));
@@ -548,7 +548,7 @@ fn sunDiscMask(rd: vec3f, sunDir: vec3f, sinSunR: f32) -> vec3f {
     let sinAng: f32 = length(cross(rd, sunDir));
     let mask: f32 = 1.0 - smoothstep(r - STAR_PSF, r + STAR_PSF, sinAng);
     let mu: f32 = sqrt(max(1.0 - (sinAng * sinAng) / (r * r), 0.0));
-    const u: vec3f = vec3f(0.55, 0.65, 0.78);
+    const u = vec3f(0.55, 0.65, 0.78);
     let limb: vec3f = (1.0 - u * (1.0 - mu)) / (1.0 - u / 3.0);
     return mask * mix(vec3f(1.0), limb, clamp(sinSunR / SUN_MIN_R, 0.0, 1.0));
 }
@@ -625,8 +625,8 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     // visPackDepth in Common.
     let vis: vec4f = visibilityAt(fragCoord);
     let depth: f32 = visUnpackDepth(vis.xyz);
-    let visId: i32 = i32(visTagId(vis.w) + 0.5);
-    let kind: i32 = i32(visTagKind(vis.w) + 0.5);
+    let visId = i32(visTagId(vis.w) + 0.5);
+    let kind = i32(visTagKind(vis.w) + 0.5);
     let visNet: bool = kind == i32(VIS_NET);
 
     let sunBright: f32 = sunBrightness(sinSunR);
@@ -692,9 +692,9 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
             && dot(rd, bodyReject(IDX_HALLEY).xyz) >= c1.w) {
             let c0: vec4f = cometIonAct();
             let nucleus: vec3f = fo_decode(
-                      fetchHP(iChannel0, BODY_TEX0 + IDX_HALLEY * 3    ),
-                      fetchHP(iChannel0, BODY_TEX0 + IDX_HALLEY * 3 + 1),
-                      fetchHP(iChannel0, BODY_TEX0 + IDX_HALLEY * 3 + 2)) - camLocal;
+                fetchHP(iChannel0, BODY_TEX0 + IDX_HALLEY * 3    ),
+                fetchHP(iChannel0, BODY_TEX0 + IDX_HALLEY * 3 + 1),
+                fetchHP(iChannel0, BODY_TEX0 + IDX_HALLEY * 3 + 2)) - camLocal;
             baseColor += cometTails(rd, nucleus, c0.xyz, c1.xyz, c0.w, depth);
         }
     }
@@ -706,10 +706,10 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     //
     // Re-seeded every frame: the eye averages it, so no spatial structure is
     // needed and none can therefore show. See GLARE_BREAKUP.
-    var gh: u32 = u32(fragCoord.x) * 1973u + u32(fragCoord.y) * 9277u
-                + u32(iFrame) * 26699u;
+    var gh = u32(fragCoord.x) * 1973u + u32(fragCoord.y) * 9277u
+           + u32(iFrame) * 26699u;
     gh ^= gh >> 15; gh *= 2246822519u; gh ^= gh >> 13;
-    let glareJitter: f32 = f32(gh) * (2.0 / 4294967296.0) - 1.0;
+    let glareJitter = f32(gh) * (2.0 / 4294967296.0) - 1.0;
 
     let sunGlow: vec3f = sunGlare(rd, sunDir, sinSunR, sunBright,
                                   sunVis, step(sunDist, depth),
@@ -725,7 +725,7 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     // probe -- the port submits one volume draw per resolved shell.
 #if PERF_MUTE != 2
     for (var k: i32 = 0; k < 3; k++) {
-        let i: i32 = i32(S.atmoList[k] + 0.5);
+        let i = i32(S.atmoList[k] + 0.5);
         if (i < 1) { break; }
 
         let b: BodyInst = loadBody(i, camLocal);

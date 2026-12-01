@@ -53,7 +53,7 @@ const RING_TAU_C: f32 = 0.10; const RING_TAU_B: f32 = 1.20;
 const RING_TAU_D: f32 = 0.08; const RING_TAU_A: f32 = 0.50;
 const RING_EDGE: f32 = 0.004;     // ~230 km softening; real edges are sharp but
                                   // alias on a plane seen this obliquely
-const RING_COL: vec3f = vec3f(0.62, 0.58, 0.50);   // icy, faintly warm
+const RING_COL = vec3f(0.62, 0.58, 0.50);          // icy, faintly warm
 const RING_SUN: f32 = 2.0;        // ring light scale; EXPOSURE would be the
                                   // physical choice, the 1.33x over it is a lift
 // Two lobes because ring particles have both: back off regolith, forward by
@@ -79,7 +79,7 @@ const URING_R_AB: f32 = 1.808; const URING_HW_AB: f32 = 1.0e-4; const URING_TAU_
 const URING_R_EGD: f32 = 1.918; const URING_HW_EGD: f32 = 2.0e-4; const URING_TAU_EGD: f32 = 1.0;
 const URING_R_EPS: f32 = 2.046; const URING_HW_EPS: f32 = 1.0e-3; const URING_TAU_EPS: f32 = 1.5;
 const URING_A1: f32 = 2.052;                            // outer edge, for gates
-const URING_COL: vec3f = vec3f(0.055, 0.055, 0.055);
+const URING_COL = vec3f(0.055, 0.055, 0.055);
 // Neptune: Le Verrier and Adams, the two that clear tau 1e-3, at their real
 // widths and depths. The Adams arcs (Liberte/Egalite/Fraternite, tau ~0.1
 // over a tenth of the ring) are azimuthally averaged into its tau -- the
@@ -88,7 +88,7 @@ const URING_COL: vec3f = vec3f(0.055, 0.055, 0.055);
 const NRING_R_LEV: f32 = 2.217; const NRING_HW_LEV: f32 = 2.3e-3; const NRING_TAU_LEV: f32 = 0.003;
 const NRING_R_ADA: f32 = 2.622; const NRING_HW_ADA: f32 = 7.0e-4; const NRING_TAU_ADA: f32 = 0.014;
 const NRING_A1: f32 = 2.630;
-const NRING_COL: vec3f = vec3f(0.07, 0.062, 0.056);
+const NRING_COL = vec3f(0.07, 0.062, 0.056);
 // Jupiter's ring is real but tau ~1e-6 of forward-scattered dust; even parked
 // inside it there is nothing a backscatter profile can honestly show, so it is
 // omitted rather than faked.
@@ -134,7 +134,7 @@ const BELT_CELL: f32 = 2.0e9;      // one rock per cell, ~0.013 AU
 const BELT_STEPS: i32 = 10;        // cells marched along the ray
 const BELT_R0: f32 = 2.06; const BELT_R1: f32 = 3.27; // real radial extent, AU
 const BELT_H: f32 = 0.25;          // vertical e-fold of the visibility window, AU
-const BELT_COL: vec3f = vec3f(0.11, 0.105, 0.095);
+const BELT_COL = vec3f(0.11, 0.105, 0.095);
 
 // ---- Comet (1P/Halley) ----
 // The nucleus is body IDX_HALLEY, an ordinary airless rock. The coma and two
@@ -152,8 +152,8 @@ const COMET_W_ION: f32 = 1.6e9;      // widths at the tail tips, full activity
 const COMET_W_DUST: f32 = 5.0e9;     // the fan, azimuthally averaged
 const COMET_W_COMA: f32 = 1.2e8;
 const COMET_LEVEL: f32 = 4.0e-4;
-const COMET_COL_ION: vec3f = vec3f(0.35, 0.55, 1.00);  // CO+ blue
-const COMET_COL_DUST: vec3f = vec3f(1.00, 0.88, 0.72); // reflected sunlight
+const COMET_COL_ION = vec3f(0.35, 0.55, 1.00);         // CO+ blue
+const COMET_COL_DUST = vec3f(1.00, 0.88, 0.72);        // reflected sunlight
 
 // ---- Lighting ----
 const SUN_INTENSITY: f32 = 20.0;
@@ -190,8 +190,8 @@ const DOT_FULL_R: f32 = DOT_PX / 1080.0;      // radius for full dot brightness;
                                     // both angles, fixed at their 1080p value
 // ---- Milky Way ----
 // Galactic frame in the ecliptic J2000 coordinates the star tables use.
-const MW_POLE: vec3f = vec3f(-0.86767, -0.00035, 0.49715);   // north galactic pole
-const MW_CENTRE: vec3f = vec3f(-0.05469, -0.99371, -0.09776); // toward Sgr A*
+const MW_POLE = vec3f(-0.86767, -0.00035, 0.49715);          // north galactic pole
+const MW_CENTRE = vec3f(-0.05469, -0.99371, -0.09776);       // toward Sgr A*
 // The faint field concentrates toward the plane, renormalised so the all-sky
 // count stays the measured one; the unresolved light below the field draws as
 // an analytic band, brighter toward the bulge. Levels judged by eye against
@@ -201,7 +201,7 @@ const MW_FIELD_NORM: f32 = 1.45;    // 1 / the weighting's all-sky mean
 const MW_TIGHT: f32 = 24.0;         // band half-width ~10 deg in sin b
 const MW_LEVEL: f32 = 0.015;
 const MW_BULGE: f32 = 1.0;          // up to double toward the centre
-const MW_COL: vec3f = vec3f(1.0, 0.93, 0.82);
+const MW_COL = vec3f(1.0, 0.93, 0.82);
 
 // ---- Zodiacal light ----
 // Sunlight off interplanetary dust: an ecliptic band rising steeply toward the
@@ -212,7 +212,7 @@ const ZL_LEVEL: f32 = 0.022;    // in-plane level at 90 deg elongation; the
                                 // falloff exponent is pinned at 2.5 in
                                 // zodiacalLight's rsqrt form, 11:1 over it
 const ZL_GEG: f32 = 0.004;      // gegenschein peak over the local band
-const ZL_COL: vec3f = vec3f(1.0, 0.97, 0.92);   // scattered sunlight, near-white
+const ZL_COL = vec3f(1.0, 0.97, 0.92);          // scattered sunlight, near-white
 
 // ---- Moon illusion ----
 // Perceptual, not physical: the flattened sky-dome makes a horizon moon or sun
@@ -246,7 +246,7 @@ const ADAPT_STOPS: f32 = 3.0;
 // shuts itself off there) plus the enclosing sky's scatter tint. Luminance
 // is preserved -- only chromaticity moves -- and the gain is clamped so deep
 // twilight cannot invert into a wild opposing cast.
-const LUMA_W: vec3f = vec3f(0.2126, 0.7152, 0.0722);   // Rec.709 luminance
+const LUMA_W = vec3f(0.2126, 0.7152, 0.0722);          // Rec.709 luminance
 const WB_ADAPT: f32 = 0.6;    // fraction of the cast neutralised; the eye's
                               // own chromatic adaptation is partial (~60-80%).
                               // 0 disables the effect for A/B comparison
@@ -277,8 +277,8 @@ const ALIGN_MIN_RATE: f32 = 0.09;     // rad/s floor; under the fp16 quantum the
 // 60x: the offset's finest stored lane is 82 ms of sim time, and a slower rate
 // would accumulate under it and stall. The top tiers reach cometary
 // timescales in seconds of real time.
-const TIME_WARPS: array<f32, 7> = array<f32, 7>(1.0, 60.0, 3600.0, 86400.0, 604800.0,
-                                                 2629800.0, 31557600.0);
+const TIME_WARPS = array<f32, 7>(1.0, 60.0, 3600.0, 86400.0, 604800.0,
+                                  2629800.0, 31557600.0);
 
 // ---- Attract mode ----
 // Polar about the body: theta from the sub-solar point (0 noon, 180 midnight),
@@ -353,7 +353,7 @@ fn speedFromY(uvy: f32) -> f32 { return clamp((uvy - SPD_Y0) / (SPD_Y1 - SPD_Y0)
 fn speedRailHit(uvPos: vec2f) -> bool { return uvPos.x > SPD_X - 0.03; }
 
 // x is raw uv so these sit on the speed rail rather than tracking the edge.
-const HUD_TOGGLE_C: vec2f = vec2f(0.95, 0.945);
+const HUD_TOGGLE_C = vec2f(0.95, 0.945);
 const HUD_TOGGLE_R: f32 = 0.022;
 
 // The planet column and the speed rail idle near-transparent and fade up as the
@@ -1078,7 +1078,7 @@ fn bodyRingOuter(i: i32) -> f32 {
 // slight over-absorption on ground-hugging paths. Values give the real
 // vertical optical depth (0.010, 0.028, 0.001) over the 8 km scale height.
 const OZONE_BODY: i32 = 3;
-const BETA_O: vec3f = vec3f(1.2e-6, 3.5e-6, 0.16e-6);
+const BETA_O = vec3f(1.2e-6, 3.5e-6, 0.16e-6);
 
 // Multiple scattering, judged by eye: indirect light arrives with MS_SPREAD of
 // the direct optical depth at MS_GAIN strength, normalised so thin paths are
@@ -1300,8 +1300,8 @@ fn giantBands(bp: vec3f, sinLat: f32) -> vec3f {
 const GRS_TPD: f32 = 2.4181558;            // Jupiter spin, turns per day
 const GRS_LON: f32 = 0.15;                 // spot longitude, turns, pinned
 const GRS_LAT: f32 = -0.384;               // 22 S
-const GRS_HALF: vec2f = vec2f(0.122, 0.079); // half-extents, rad, lon x lat
-const GRS_TINT: vec3f = vec3f(1.06, 0.78, 0.55);
+const GRS_HALF = vec2f(0.122, 0.079);      // half-extents, rad, lon x lat
+const GRS_TINT = vec3f(1.06, 0.78, 0.55);
 
 // The spin angle is resolved once in Buffer A and read back from TX_ADAPT.z:
 // it was Buffer B's only clock consumer, and deriving it per pixel kept the
@@ -1312,7 +1312,7 @@ fn grsSpot(n: vec3f, axis: vec3f, sinLat: f32) -> vec3f {
     let lon: f32 = atan2(dot(n, v), dot(n, u)) * (0.5 / pi);
     let dLon: f32 = (fract(lon - gGrsSpin - GRS_LON + 0.5) - 0.5) * 2.0 * pi;
     let lat: f32 = asin(clamp(sinLat, -1.0, 1.0));
-    let d: vec2f = vec2f(dLon * cos(lat), lat - GRS_LAT) / GRS_HALF;
+    let d = vec2f(dLon * cos(lat), lat - GRS_LAT) / GRS_HALF;
     return mix(vec3f(1.0), GRS_TINT, smoothstep(1.6, 0.6, dot(d, d)));
 }
 
@@ -1358,42 +1358,42 @@ fn getOptDepth(r: f32, mu: f32, rGround: f32, H: f32) -> f32 {
 
 // ASCII, 0-terminated, fixed stride. ENCELADUS set the stride at 9.
 const BODY_NAME_STRIDE: i32 = 9;
-const BODY_NAMES: array<i32, 297> = array<i32, 297>(
-                  83, 85, 78,  0,  0,  0,  0,  0,  0,   // SUN
-                  77, 69, 82, 67, 85, 82, 89,  0,  0,   // MERCURY
-                  86, 69, 78, 85, 83,  0,  0,  0,  0,   // VENUS
-                  69, 65, 82, 84, 72,  0,  0,  0,  0,   // EARTH
-                  77, 65, 82, 83,  0,  0,  0,  0,  0,   // MARS
-                  74, 85, 80, 73, 84, 69, 82,  0,  0,   // JUPITER
-                  83, 65, 84, 85, 82, 78,  0,  0,  0,   // SATURN
-                  85, 82, 65, 78, 85, 83,  0,  0,  0,   // URANUS
-                  78, 69, 80, 84, 85, 78, 69,  0,  0,   // NEPTUNE
-                  67, 69, 82, 69, 83,  0,  0,  0,  0,   // CERES
-                  80, 76, 85, 84, 79,  0,  0,  0,  0,   // PLUTO
-                  86, 69, 83, 84, 65,  0,  0,  0,  0,   // VESTA
-                  80, 65, 76, 76, 65, 83,  0,  0,  0,   // PALLAS
-                  69, 82, 73, 83,  0,  0,  0,  0,  0,   // ERIS
-                  77, 65, 75, 69, 77, 65, 75, 69,  0,   // MAKEMAKE
-                  72, 65, 85, 77, 69, 65,  0,  0,  0,   // HAUMEA
-                  72, 65, 76, 76, 69, 89,  0,  0,  0,   // HALLEY
-                  77, 79, 79, 78,  0,  0,  0,  0,  0,   // MOON
-                  80, 72, 79, 66, 79, 83,  0,  0,  0,   // PHOBOS
-                  68, 69, 73, 77, 79, 83,  0,  0,  0,   // DEIMOS
-                  73, 79,  0,  0,  0,  0,  0,  0,  0,   // IO
-                  69, 85, 82, 79, 80, 65,  0,  0,  0,   // EUROPA
-                  71, 65, 78, 89, 77, 69, 68, 69,  0,   // GANYMEDE
-                  67, 65, 76, 76, 73, 83, 84, 79,  0,   // CALLISTO
-                  69, 78, 67, 69, 76, 65, 68, 85, 83,   // ENCELADUS -- exactly fills the
-                                                        // stride, no terminator needed
-                  82, 72, 69, 65,  0,  0,  0,  0,  0,   // RHEA
-                  84, 73, 84, 65, 78,  0,  0,  0,  0,   // TITAN
-                  73, 65, 80, 69, 84, 85, 83,  0,  0,   // IAPETUS
-                  77, 73, 82, 65, 78, 68, 65,  0,  0,   // MIRANDA
-                  84, 73, 84, 65, 78, 73, 65,  0,  0,   // TITANIA
-                  79, 66, 69, 82, 79, 78,  0,  0,  0,   // OBERON
-                  84, 82, 73, 84, 79, 78,  0,  0,  0,   // TRITON
-                  67, 72, 65, 82, 79, 78,  0,  0,  0    // CHARON
-              );
+const BODY_NAMES = array<i32, 297>(
+    83, 85, 78,  0,  0,  0,  0,  0,  0,   // SUN
+    77, 69, 82, 67, 85, 82, 89,  0,  0,   // MERCURY
+    86, 69, 78, 85, 83,  0,  0,  0,  0,   // VENUS
+    69, 65, 82, 84, 72,  0,  0,  0,  0,   // EARTH
+    77, 65, 82, 83,  0,  0,  0,  0,  0,   // MARS
+    74, 85, 80, 73, 84, 69, 82,  0,  0,   // JUPITER
+    83, 65, 84, 85, 82, 78,  0,  0,  0,   // SATURN
+    85, 82, 65, 78, 85, 83,  0,  0,  0,   // URANUS
+    78, 69, 80, 84, 85, 78, 69,  0,  0,   // NEPTUNE
+    67, 69, 82, 69, 83,  0,  0,  0,  0,   // CERES
+    80, 76, 85, 84, 79,  0,  0,  0,  0,   // PLUTO
+    86, 69, 83, 84, 65,  0,  0,  0,  0,   // VESTA
+    80, 65, 76, 76, 65, 83,  0,  0,  0,   // PALLAS
+    69, 82, 73, 83,  0,  0,  0,  0,  0,   // ERIS
+    77, 65, 75, 69, 77, 65, 75, 69,  0,   // MAKEMAKE
+    72, 65, 85, 77, 69, 65,  0,  0,  0,   // HAUMEA
+    72, 65, 76, 76, 69, 89,  0,  0,  0,   // HALLEY
+    77, 79, 79, 78,  0,  0,  0,  0,  0,   // MOON
+    80, 72, 79, 66, 79, 83,  0,  0,  0,   // PHOBOS
+    68, 69, 73, 77, 79, 83,  0,  0,  0,   // DEIMOS
+    73, 79,  0,  0,  0,  0,  0,  0,  0,   // IO
+    69, 85, 82, 79, 80, 65,  0,  0,  0,   // EUROPA
+    71, 65, 78, 89, 77, 69, 68, 69,  0,   // GANYMEDE
+    67, 65, 76, 76, 73, 83, 84, 79,  0,   // CALLISTO
+    69, 78, 67, 69, 76, 65, 68, 85, 83,   // ENCELADUS -- exactly fills the
+                                          // stride, no terminator needed
+    82, 72, 69, 65,  0,  0,  0,  0,  0,   // RHEA
+    84, 73, 84, 65, 78,  0,  0,  0,  0,   // TITAN
+    73, 65, 80, 69, 84, 85, 83,  0,  0,   // IAPETUS
+    77, 73, 82, 65, 78, 68, 65,  0,  0,   // MIRANDA
+    84, 73, 84, 65, 78, 73, 65,  0,  0,   // TITANIA
+    79, 66, 69, 82, 79, 78,  0,  0,  0,   // OBERON
+    84, 82, 73, 84, 79, 78,  0,  0,  0,   // TRITON
+    67, 72, 65, 82, 79, 78,  0,  0,  0    // CHARON
+);
 fn bodyNameChar(b: i32, i: i32) -> i32 {
     if (b < 0 || b >= NUM_BODIES || i < 0 || i >= BODY_NAME_STRIDE) { return 0; }
     return BODY_NAMES[b * BODY_NAME_STRIDE + i];
@@ -1449,14 +1449,14 @@ fn fo_encode(v: vec3f, t0: ptr<function, vec4f>, t1: ptr<function, vec4f>, t2: p
 }
 
 fn fo_decode(t0: vec4f, t1: vec4f, t2: vec4f) -> vec3f {
-    let k: vec3f = vec3f(t0.w, t1.w, t2.w);
+    let k = vec3f(t0.w, t1.w, t2.w);
     let m: vec3f = t0.xyz + t1.xyz * (1.0/1024.0) + t2.xyz * (1.0/1048576.0);
     return m * exp2(k - vec3f(10.0));
 }
 
 // ---- Orientation ----  (buildFrame lives above, the ephemeris needs it first)
 fn dirFromAngles(yaw: f32, pitch: f32, bx: vec3f, up: vec3f, bz: vec3f) -> vec3f {
-    let f: vec3f = vec3f(cos(yaw)*cos(pitch), sin(pitch), sin(yaw)*cos(pitch));
+    let f = vec3f(cos(yaw)*cos(pitch), sin(pitch), sin(yaw)*cos(pitch));
     return f.x * bx + f.y * up + f.z * bz;
 }
 
@@ -1479,12 +1479,12 @@ fn baseFrame(upTex: vec4f, fwdTex: vec4f, bUp: ptr<function, vec3f>, bFwd: ptr<f
 // ---- Planet buttons (shared by Buffer A clicks + Image drawing) ----
 // Slot -> body index, top of the column first: heliocentric order, NOT index
 // order, with the comet in the last slot. Also the attract tour's route.
-const PBTN_BODY: array<i32, 14> = array<i32, 14>(1, 2, 3, 4, 9, 5, 6, 7, 8, 10, 15, 14, 13, 16);
+const PBTN_BODY = array<i32, 14>(1, 2, 3, 4, 9, 5, 6, 7, 8, 10, 15, 14, 13, 16);
 
 fn planetBtnCenter(i: i32) -> vec2f { return vec2f(LBTN_X, PBTN_Y0 - f32(i) * PBTN_DY); }
 
 fn planetButtonAt(uvPos: vec2f, aspect: f32) -> i32 {
-    let i: i32 = i32(floor((PBTN_Y0 - uvPos.y) / PBTN_DY + 0.5));
+    let i = i32(floor((PBTN_Y0 - uvPos.y) / PBTN_DY + 0.5));
     if (i < 0 || i > PBTN_N - 1) { return 0; }
     let d: vec2f = (uvPos - planetBtnCenter(i)) * vec2f(aspect, 1.0);
     return select(0, PBTN_BODY[i], (length(d) < PBTN_R + 0.008));

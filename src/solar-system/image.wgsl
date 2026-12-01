@@ -16,7 +16,7 @@ var<private> txtAcc: f32;
 fn glyphCov(c: i32, g: vec2f) -> f32 {
     if (c < 33 || c > 126) { return 0.0; }          // space and out-of-range draw nothing
     let row: i32 = c / 16;
-    let cell: vec2f = vec2f(f32(c - row * 16), f32(15 - row));
+    let cell = vec2f(f32(c - row * 16), f32(15 - row));
     let t: vec2f = (cell + vec2f(g.x, 1.0 - g.y)) / 16.0;
     let d: f32 = textureSampleLevel(iChannel2, iChannel2Sampler, t, 0.0).w;
     return smoothstep(TXT_EDGE - TXT_AA, TXT_EDGE + TXT_AA, d);
@@ -239,7 +239,7 @@ fn drawHUD(colorIn: vec3f, uv: vec2f, aspect: f32) -> vec3f {
         let rgt: vec3f = normalize(cross(fwd, upW));
         let upC: vec3f = cross(rgt, fwd);
 
-        let hudCol: vec3f = vec3f(0.3, 1.0, 0.5);
+        let hudCol = vec3f(0.3, 1.0, 0.5);
         let dCam: vec2f = (uv - 0.5) * vec2f(aspect, 1.0);
 
         // dirFromAngles(camYaw, p, ...) == cos(p)*fH + sin(p)*upW for any pitch
@@ -248,12 +248,12 @@ fn drawHUD(colorIn: vec3f, uv: vec2f, aspect: f32) -> vec3f {
 
         // Pitch ladder: rungs every 15 deg at camera yaw
         for (var i: i32 = -5; i <= 5; i++) {
-            let rung: f32 = f32(i) * (pi / 12.0);
+            let rung = f32(i) * (pi / 12.0);
             if (abs(rung) > pi * 0.49) { continue; }
             let dir: vec3f = cos(rung) * fH + sin(rung) * upW;
             let vz: f32 = dot(dir, fwd);
             if (vz < 0.2) { continue; }
-            let proj: vec2f = vec2f(dot(dir, rgt), dot(dir, upC)) / vz;
+            let proj = vec2f(dot(dir, rgt), dot(dir, upC)) / vz;
 
             let halfW: f32 = select(0.05, 0.14, (i == 0));
             let gap: f32 = select(0.020, 0.035, (i == 0));
@@ -269,11 +269,11 @@ fn drawHUD(colorIn: vec3f, uv: vec2f, aspect: f32) -> vec3f {
 
         // Heading ticks every 15 deg on the frame horizon
         for (var i: i32 = 0; i < 24; i++) {
-            let tickYaw: f32 = f32(i) * (pi / 12.0);
+            let tickYaw = f32(i) * (pi / 12.0);
             let dir: vec3f = cos(tickYaw) * baseFwd + sin(tickYaw) * baseSide;
             let vz: f32 = dot(dir, fwd);
             if (vz < 0.2) { continue; }
-            let proj: vec2f = vec2f(dot(dir, rgt), dot(dir, upC)) / vz;
+            let proj = vec2f(dot(dir, rgt), dot(dir, upC)) / vz;
             let dd: vec2f = dCam - proj;
             let len: f32 = select(0.007, 0.014, (i % 6 == 0));
             if (dd.y > 0.0 && dd.y < len)
@@ -296,7 +296,7 @@ fn drawHUD(colorIn: vec3f, uv: vec2f, aspect: f32) -> vec3f {
     // ================= SPEED SLIDER (right edge) =================
     let nav: vec4f = fetchHP(iChannel1, TX_NAV);
     let speedFactor: f32 = nav.y;
-    let targetPlanet: i32 = i32(nav.x);
+    let targetPlanet = i32(nav.x);
     let hudTx: vec4f = fetchHP(iChannel1, TX_HUD); // alignMode, nearestBody, influence
 
     if (uv.x > SPD_X - 0.020 && uv.x < SPD_X + 0.020
@@ -352,7 +352,7 @@ fn drawHUD(colorIn: vec3f, uv: vec2f, aspect: f32) -> vec3f {
 
         let dCam: vec2f = (uv - 0.5) * vec2f(aspect, 1.0);
         let bx: f32 = aspect * 0.5 - 0.035; let by: f32 = 0.5 - 0.035; // inset frame border
-        let nearI: i32 = i32(hudTx.y + 0.5);
+        let nearI = i32(hudTx.y + 0.5);
         let prim: i32 = select(nearI, moonPrimary(nearI), (nearI >= FIRST_MOON));
 
         for (var i: i32 = 0; i < NUM_BODIES; i++) {
@@ -368,8 +368,8 @@ fn drawHUD(colorIn: vec3f, uv: vec2f, aspect: f32) -> vec3f {
             if (L < 1.0) { continue; }
             let dir: vec3f = rel / L;
             let vz: f32 = dot(dir, f);
-            let pc: vec2f = vec2f(dot(dir, rg), dot(dir, uc));
-            var sp: vec2f = vec2f(0.0);
+            let pc = vec2f(dot(dir, rg), dot(dir, uc));
+            var sp = vec2f(0.0);
             var onScreen: bool = false;
             if (vz > 1e-3) {
                 sp = pc / vz;
@@ -403,7 +403,7 @@ fn drawHUD(colorIn: vec3f, uv: vec2f, aspect: f32) -> vec3f {
             // cancels, since a glyph is TXT_W_SMALL*ts/aspect wide in uv.
             let ts: f32 = min(1.0, aspect / TXT_FIT_ASPECT);
             let wS: f32 = TXT_W_SMALL * ts / aspect; let hS: f32 = TXT_H_SMALL * ts;
-            let nw: f32 = f32(bodyNameLen(i)) * TXT_W_SMALL * ts;
+            let nw = f32(bodyNameLen(i)) * TXT_W_SMALL * ts;
             let lxc: f32 = select(sp.x + 0.016, sp.x - 0.016 - nw, (sp.x > 0.0));
             let lx: f32 = 0.5 + lxc / aspect;
             let ly: f32 = 0.5 + sp.y + hS * 0.5;
@@ -419,7 +419,7 @@ fn drawHUD(colorIn: vec3f, uv: vec2f, aspect: f32) -> vec3f {
     // Mode is the button's colour: grey off, green aligned to the body, blue to
     // the world.
     {
-        let mode: i32 = i32(hudTx.x + 0.5);
+        let mode = i32(hudTx.x + 0.5);
         let d: vec2f = (uv - leftBtnCenter(0, aspect)) * vec2f(aspect, 1.0);
         let r: f32 = length(d);
         if (r <= HUD_TOGGLE_R + 0.004) {
@@ -441,13 +441,13 @@ fn drawHUD(colorIn: vec3f, uv: vec2f, aspect: f32) -> vec3f {
 
     // ================= INFO READOUT (top-left) =================
     {
-        let nearIdx: i32 = i32(hudTx.y + 0.5);
+        let nearIdx = i32(hudTx.y + 0.5);
         let info: vec4f = fetchHP(iChannel1, TX_INFO);
         let alt: f32 = logUnpack(info.xy);
         let spd: f32 = logUnpack(info.zw);
         let tgtDist: f32 = logUnpack(fetchHP(iChannel1, TX_INFO2).xy);
 
-        let txtCol: vec3f = vec3f(0.3, 1.0, 0.5);    // matches the attitude HUD
+        let txtCol = vec3f(0.3, 1.0, 0.5);           // matches the attitude HUD
         let x0: f32 = 0.020;
         let ts: f32 = min(1.0, aspect / TXT_FIT_ASPECT); // see TXT_FIT_ASPECT
         let wB: f32 = TXT_W_BIG   * ts / aspect; let hB: f32 = TXT_H_BIG   * ts;
@@ -526,7 +526,7 @@ fn drawHUD(colorIn: vec3f, uv: vec2f, aspect: f32) -> vec3f {
         // decides whether the align lock gives you its up or the world's. Fill
         // colour is the mode you would get, matching the button.
         let infl: f32 = clamp(hudTx.z, 0.0, 1.0);
-        let mode: i32 = i32(hudTx.x + 0.5);
+        let mode = i32(hudTx.x + 0.5);
         var bcol = vec3f(0.35);
         if (mode == 1)       { bcol = vec3f(0.20, 1.00, 0.40); }
         else if (mode == 2)  { bcol = vec3f(0.30, 0.70, 1.00); }
@@ -555,7 +555,7 @@ fn drawHUD(colorIn: vec3f, uv: vec2f, aspect: f32) -> vec3f {
         let ts: f32 = min(1.0, aspect / TXT_FIT_ASPECT);
         let wS: f32 = TXT_W_SMALL * ts / aspect; let hS: f32 = TXT_H_SMALL * ts;
 
-        let rel0: i32 = i32(fetchHP(iChannel1, TX_HUD).y + 0.5);
+        let rel0 = i32(fetchHP(iChannel1, TX_HUD).y + 0.5);
         let rel: vec3f = (fo_decode(fetchHP(iChannel1, BODY_TEX0 + rel0 * 3    ),
                                     fetchHP(iChannel1, BODY_TEX0 + rel0 * 3 + 1),
                                     fetchHP(iChannel1, BODY_TEX0 + rel0 * 3 + 2))
