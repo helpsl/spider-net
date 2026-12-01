@@ -1,5 +1,5 @@
 // Verdant's src/verdant-output.js, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-11-30.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-01.
 // @ts-check
 // The generator's output (src/verdant-core.js) as api/verdant.d.ts's PlantOutput and
 // Templates: meshes as typed arrays, instanced shapes as templates by content id, each
@@ -38,7 +38,7 @@
   /** @param {{ hi: number, lo: number }} h */
   const fnvHex = (h) => h.hi.toString(16).padStart(8, '0') + h.lo.toString(16).padStart(8, '0');
 
-  const STREAMS = /** @type {const} */ (['position', 'normal', 'uv', 'color', 'color2', 'color3', 'timeline', 'origin', 'wind', 'order', 'ao', 'index']);
+  const STREAMS = /** @type {const} */ (['position', 'normal', 'uv', 'color', 'color2', 'color3', 'timeline', 'origin', 'loadOffset', 'wind', 'order', 'ao', 'index']);
 
   /** A core mesh as a MeshStream; the core's arrays are let go as they're copied
    * (generation memory).
@@ -62,6 +62,8 @@
     if (m.tl) { s.timeline = Float32Array.from(m.tl); m.tl = null; }
     // a growing part's origin (stalks: their site)
     if (m.org) { s.origin = Float32Array.from(m.org); m.org = null; }
+    // its bend under the full crop (PlantOutput.cropLoad)
+    if (m.lo) { s.loadOffset = Float32Array.from(m.lo); m.lo = null; }
     return s;
   }
   /** @param {MeshStream} s @param {Set<ArrayBuffer>} transfer */
@@ -93,31 +95,51 @@
     return fnvHex(h);
   }
 
+  /** Values in a fixed order (object keys sorted), for hashing
+   * @param {unknown} v @returns {string} */
+  const canonical = (v) => {
+    if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
+    if (v && typeof v === 'object') {
+      const o = /** @type {Record<string, unknown>} */ (v);
+      return '{' + Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => JSON.stringify(k) + ':' + canonical(o[k])).join(',') + '}';
+    }
+    return JSON.stringify(v === undefined ? null : v);
+  };
+  /** The plant's key: FNV-1a 64 of everything its output depends on (the generator's
+   * flat parameters it reads, the options that change the output, the build version),
+   * so the same key is the same plant: a variant cache's or an impostor bake's key.
+   * The season is left out: it is only what's drawn (every timeline is in the output).
+   * @param {Core} core @param {Record<string, unknown>} flat
+   * @returns {string} */
+  function plantKey(core, flat) {
+    /** @type {Record<string, unknown>} */
+    const p = { ...flat };
+    for (const k of core.VIEW_ONLY) delete p[k];
+    p.season = 0;
+    const h = fnvStart();
+    fnvString(h, canonical({ build: core.BUILD_VERSION, params: p }));
+    return fnvHex(h);
+  }
+
   /**
    * The plant, and the templates it uses that `sent` doesn't hold yet (added to `sent`).
    * Instance sets of the same template are merged, in the order they first appear.
-   * @param {Core} core @param {CorePlant} res @param {GenerateOptions} opts
+   * @param {Core} core @param {CorePlant} res @param {GenerateOptions} _opts  (none change the output now)
    * @param {Set<TemplateId>} sent  ids the receiver already has
+   * @param {Record<string, unknown>} flat  the flat parameters it was built from (its key)
    * @returns {{ plant: PlantOutput, templates: Template[], transfer: ArrayBuffer[] }}
    */
-  function packPlant(core, res, opts, sent) {
+  function packPlant(core, res, _opts, sent, flat) {
     /** @type {Set<ArrayBuffer>} */
     const transfer = new Set();
-    // (the kept-mesh form is a snapshot at the plant's season: leaves' colours then, and
-    // fallen leaves left out)
-    const atSeason = (/** @type {CoreMesh} */ m) => (opts.bakeInstances ? core.flattenSeason(m, res.season, res.seasonKeys) : m);
-    let woodMesh = res.wood, leavesMesh = opts.bakeInstances ? core.expandLeafInstances(res, res.season) : res.leaves, reproMesh = res.repro;
-    // flowers and fruit baked at the plant's season
-    if (opts.bakeInstances && res.reproSets && res.reproSets.length) reproMesh = core.concatMesh(reproMesh, core.expandReproInstances(res, res.season));
-    if (opts.bakeInstances && res.clusterSets && res.clusterSets.length) {
-      const cl = core.expandClusterInstances(res);
-      woodMesh = core.concatMesh(woodMesh, cl.wood); leavesMesh = core.concatMesh(leavesMesh, atSeason(cl.leaves));
-    }
+    // (instances are always sent as instances: the kept form too, so a crown of hundreds
+    // of thousands of leaves is its templates and their placements, never one mesh)
+    const woodMesh = res.wood, leavesMesh = res.leaves, reproMesh = res.repro;
     /** @type {Template[]} */
     const templates = [];
-    /** @type {Map<TemplateId, { count: number, chunks: number[][], timelines: number[][] }>} */
+    /** @type {Map<TemplateId, { count: number, chunks: number[][], timelines: number[][], loads: number[][] }>} */
     const sets = new Map();
-    if (!opts.bakeInstances) {
+    {
       for (const st of res.leafSets) {
         // a level shared by two levels is one stream
         /** @type {Map<CoreMesh, MeshStream>} */
@@ -141,7 +163,8 @@
           templates.push(full);
         }
         let set = sets.get(id);
-        if (!set) { set = { count: 0, chunks: [], timelines: [] }; sets.set(id, set); }
+        if (!set) { set = { count: 0, chunks: [], timelines: [], loads: [] }; sets.set(id, set); }
+        set.loads.push(st.lo || (res.cropLoad ? new Array(st.n * 3).fill(0) : []));
         set.count += st.n; set.chunks.push(st.inst); st.inst = [];
         if (st.timeline) { set.timelines.push(st.timeline); st.timeline = []; }
       }
@@ -163,7 +186,8 @@
           templates.push(full);
         }
         let set = sets.get(id);
-        if (!set) { set = { count: 0, chunks: [], timelines: [] }; sets.set(id, set); }
+        if (!set) { set = { count: 0, chunks: [], timelines: [], loads: [] }; sets.set(id, set); }
+        set.loads.push(st.lo || (res.cropLoad ? new Array(st.n * 3).fill(0) : []));
         set.count += st.n; set.chunks.push(st.inst); st.inst = [];
       }
       // flowers and fruit: one level, and a timeline per instance
@@ -174,7 +198,7 @@
           parts: [{ material: 'reproductive', lods: [stream(st.tmpl)] }],
           lodKind: 'none', timeline: st.kind === 'fruit' ? 'fruit' : 'organ'
         };
-        if (st.collider) t.collider = { type: st.collider.type, radius: st.collider.radius, height: st.collider.height };
+        if (st.collider) t.collider = { type: st.collider.type, radius: st.collider.radius, height: st.collider.height, massKg: st.collider.massKg };
         const id = templateId(t);
         if (!sent.has(id)) {
           sent.add(id);
@@ -183,7 +207,8 @@
           templates.push(full);
         }
         let set = sets.get(id);
-        if (!set) { set = { count: 0, chunks: [], timelines: [] }; sets.set(id, set); }
+        if (!set) { set = { count: 0, chunks: [], timelines: [], loads: [] }; sets.set(id, set); }
+        set.loads.push(st.lo || (res.cropLoad ? new Array(st.n * 3).fill(0) : []));
         set.count += st.n; set.chunks.push(st.inst); set.timelines.push(st.timeline); st.inst = []; st.timeline = [];
       }
     }
@@ -202,22 +227,26 @@
       /** @type {InstanceSet} */
       const set = { template, count: s.count, instances: join(s.chunks) };
       if (s.timelines.length) set.timeline = join(s.timelines);
+      if (res.cropLoad) set.loadOffset = join(s.loads);
       return set;
     });
     /** @param {CoreMesh} m */
     const mesh = (m) => { const s = stream(m); addBuffers(s, transfer); return s; };
     /** @type {PlantOutput} */
     const plant = {
-      meshes: { wood: mesh(woodMesh), leaves: mesh(atSeason(leavesMesh)), reproductive: mesh(atSeason(reproMesh)), support: mesh(res.support) },
+      key: plantKey(core, flat),
+      meshes: { wood: mesh(woodMesh), leaves: mesh(leavesMesh), reproductive: mesh(reproMesh), support: mesh(res.support) },
       instanceSets,
       lightDir: [res.lightDir[0], res.lightDir[1], res.lightDir[2]],
       season: res.season,
       seasonKeys: [res.seasonKeys[0], res.seasonKeys[1], res.seasonKeys[2], res.seasonKeys[3]],
       collider: { type: res.collider.type, radius: res.collider.radius, height: res.collider.height },
+      materials: res.materials,
+      ...(res.cropLoad ? { cropLoad: res.cropLoad.slice(), cropMassKg: /** @type {number} */ (res.cropMassKg) } : {}),
       stats: { triangles: res.stats.tris, branches: res.stats.branches, leaves: res.stats.leaves, ms: res.stats.ms }
     };
     return { plant, templates, transfer: [...transfer] };
   }
 
-  /** @type {any} */ (globalThis).VerdantOutput = { packPlant, templateId };
+  /** @type {any} */ (globalThis).VerdantOutput = { packPlant, templateId, plantKey };
 })();

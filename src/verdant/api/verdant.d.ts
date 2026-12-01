@@ -1,5 +1,5 @@
 // Verdant's api/verdant.d.ts, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-11-30.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-01.
 // Verdant's generator API: the messages between a page (or game) and the worker that
 // generates plants, and the plant those messages carry. One file for every engine
 // behind the worker: today the JavaScript prototype (src/verdant-core.js), later the
@@ -12,8 +12,21 @@
 
 /** Bumped whenever a message or the output layout changes incompatibly. 2: parameters
  * are the C API's structs (plant-params.d.ts), no longer the prototype's flat keys.
- * 3: instanced shapes are Templates, sent once and referred to by id. */
-export type ApiVersion = 4;
+ * 3: instanced shapes are Templates, sent once and referred to by id. 4: flowers and
+ * fruit as instances with timelines. 5: the plant's year (season units throughout:
+ * the growth dates replace growth.phenologyStage01; leaves come out and fall on their
+ * timelines), MeshStream.origin, PlantOutput.key. 6: fruit mass (Template.collider.massKg),
+ * PlantOutput.materials, cluster pools kept across workers (clusterPool, clusterPools),
+ * the fruit-weight bend (MeshStream.loadOffset, InstanceSet.loadOffset, PlantOutput.cropLoad).
+ * 7: flower.petalLengthM a plain value (no longer from the fruit), fruit.setFraction01.
+ * 8: variants per organ (orders.leaf.variantCount, flower.variantCount,
+ * fruit.variantCount) and how unlike they are (orders.leaf.outlineJitter01,
+ * flower.petalJitter01, fruit.asymmetry01); GenerateOptions.bakeInstances gone (instances
+ * stay instances, the kept form too); keys change once (the option left the key).
+ * Shared templates and reproductive instances always on: habit.shareTemplatesAcrossSeeds
+ * and habit.reproductiveInstances gone (templates never depend on the seed; flowers and
+ * fruit are always instances), and the key never holds the season. */
+export type ApiVersion = 8;
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -56,12 +69,20 @@ export interface MeshStream {
   color2?: Float32Array;
   color3?: Float32Array;
   /** Per-vertex timeline, 4 per vertex, read as an "organ" instance's (see
-   * InstanceSet.timeline): meshed leaves and cluster foliage carry when they fall,
-   * flower stalks when they grow and go. A vertex whose size is 0 is not drawn. */
+   * InstanceSet.timeline): meshed leaves and cluster foliage carry when they come out
+   * (growth.leafOutTimeYears: they unfold over t0..t1) and fall, flower stalks when they
+   * grow and go (a resting fruit's stalk on its fruit's times). A vertex whose size is
+   * 0 is not drawn. Cluster foliage (a template's per-vertex timeline) only appears and
+   * goes: it has no origin. */
   timeline?: Float32Array;
   /** Per-vertex growth origin (xyz): with `timeline`, a viewer draws the vertex at
-   * origin + (position - origin) × size (a stalk grows from its site). */
+   * origin + (position - origin) × size (a stalk grows from its site, a meshed leaf
+   * unfolds from its base). On any mesh that has it: foliage too. */
   origin?: Float32Array;
+  /** The vertex's move under the plant's full crop (xyz, metres; PlantOutput.cropLoad):
+   * a viewer adds loadOffset × the crop's weight at the season, after any growth from
+   * `origin`. Present when the plant bears hanging fruit. */
+  loadOffset?: Float32Array;
   /** Wind weights per vertex: sway (0..1, from the base), flutter (0..1), phase (radians). */
   wind?: Float32Array;
   /** Branch order per vertex: axes 0, 1, 2…; leaves at order + 0.5, flowers at + 0.8. */
@@ -110,14 +131,18 @@ export interface Template {
    * and unripe), its stalk end at the origin, along +Z, in metres. */
   timeline?: 'organ' | 'fruit';
   /** A fruit: a simple shape for physics when it falls, in the template's units (a
-   * capsule along +Z from the origin); scaled by the instance. No mass yet. */
-  collider?: { type: 'capsule'; radius: number; height: number };
+   * capsule along +Z from the origin); scaled by the instance. massKg: the fruit's mass
+   * at full size (fruit.densityKgPerM3 times the volume the template's mesh encloses,
+   * not the capsule's); a fruit at size k (its timeline) weighs massKg × k³. */
+  collider?: { type: 'capsule'; radius: number; height: number; massKg: number };
 }
 
 /**
  * The copies of one template in a plant, 22 floats each (one set per template). A
- * cluster's instance is a rigid placement: X, Y, Z its axes scaled alike (Y the plant's
- * up: clusters turn only about the vertical), no bend (12..15 zero), colour 1, AO 1 (the
+ * cluster's instance is a rigid placement: X, Y, Z its axes scaled alike (a template is
+ * baked upright, Y up; its instance is turned so its base leaves the parent along the
+ * twig it replaces, so Y leans from the plant's up by that turn: oak median 11°, 95th
+ * percentile 22°), no bend (12..15 zero), colour 1, AO 1 (the
  * template carries its own), and the sway and phase of the point it grows from:
  *
  * | floats | meaning |
@@ -145,7 +170,8 @@ export interface InstanceSet {
    * Organs and fruit (a template with `timeline`): count × 4 floats, times in the
    * plant's year (season units: 0 start of spring; each flower's own stage and cycle
    * already in them: a time past 1 or below 0 is next or last year). Leaves and needle
-   * shoots are there until they fall. A viewer takes the season ph and, with ramp(a,
+   * shoots that fall come out at t0, are full size at t1 and fall at t2 = t3; the
+   * others are there all year. A viewer takes the season ph and, with ramp(a,
    * b) = clamp((ph - a) / (b - a), 0, 1) (a step at a when b ≤ a):
    *
    * | timeline | 0 | 1 | 2 | 3 | size (scales the placement) | ripeness (color to color2) |
@@ -156,9 +182,31 @@ export interface InstanceSet {
    * A fruit's t3 is 1e9 when nothing decides that it falls. The instance's index is
    * stable: a game can hide one fruit and spawn it as its own object (its template's
    * mesh and collider at the instance's placement, size and ripeness). A cycle that
-   * runs past the year's end is in the set twice (this year's and last year's).
+   * runs past the year's end is also in the set as last year's (times less one, on
+   * last year's growth: another place on the plant), one
+   * that starts before it as next year's (times plus one); a part no season in 0 .. 1
+   * shows is left out.
    */
   timeline?: Float32Array;
+  /** count × 3: each instance's move under the full crop (as MeshStream.loadOffset), added
+   * to its position (floats 0..2) times the crop's weight at the season; the shape keeps
+   * its turn. Present when the plant bears hanging fruit. */
+  loadOffset?: Float32Array;
+}
+
+/** A mesh part's surface (params.material): what a renderer, or an engine baking
+ * impostors, needs besides the shapes and their colours. */
+export interface Material {
+  /** 0 mirror .. 1 matte. */
+  roughness01: number;
+  /** Light through the part when lit from behind, 0..1. */
+  translucency01: number;
+  /** A sheet seen from both sides (light it on the side facing the viewer); false: a
+   * closed solid, its normals point outward. */
+  twoSided: boolean;
+  /** RGB of light through it, 0..1 as the colour streams (the preset's hex / 255);
+   * null: its own colour. */
+  subsurfaceColor: [number, number, number] | null;
 }
 
 /** A simple shape around the plant for physics. */
@@ -179,19 +227,24 @@ export interface PlantStats {
 
 /** A generated plant. Meshes are one per material; empty meshes have vertexCount 0. */
 export interface PlantOutput {
+  /** The plant's key (16 hex digits): the same key, the same output. It covers every
+   * parameter the build reads (not `view`), the options that change the output and the
+   * generator's version; not the season (it changes only what's drawn). An engine can key a cache of plant variants or of
+   * their impostor bakes by it. (The prototype's key; the C++ engine has its own.) */
+  key: string;
   meshes: {
     wood: MeshStream;
-    /** Leaves made as meshes (and, with bakeInstances, every instanced leaf too). */
+    /** Leaves made as meshes (the instanced ones are in instanceSets). */
     leaves: MeshStream;
-    /** Flowers, fruit, cones, and their stalks (with reproductive instances: the stalks,
-     * cones, and what stays mesh; with bakeInstances, every flower and fruit too, at
-     * `season`). */
+    /** What of the flowers and fruit stays mesh: their stalks (the flowers, fruit, cones,
+     * rays and spikelets are instances). */
     reproductive: MeshStream;
     /** Stakes, trellis wires, walls the plant grew on (scene props, not the plant). */
     support: MeshStream;
   };
-  /** Instanced leaves, needles, twig clusters, flowers and fruit, one set per template;
-   * empty with bakeInstances. */
+  /** Instanced leaves, needles, twig clusters, flowers and fruit, one set per template
+   * (and per variant: leaf.variantCount, flower.variantCount, fruit.variantCount). They
+   * are never baked into the meshes: the kept form keeps them as instances too. */
   instanceSets: InstanceSet[];
   /** The season the plant was asked for (0 = start of spring .. 1 = end of winter): what
    * a viewer shows unless it moves it. */
@@ -199,11 +252,24 @@ export interface PlantOutput {
   /** Leaves' colour over the year: spring to summer over [0]..[1], summer to autumn over
    * [2]..[3] (season units). A viewer takes the season s and, with ramp as for
    * timelines: s < [2] ? mix(color, color2, ramp([0], [1])) : mix(color2, color3,
-   * ramp([2], [3])). With bakeInstances, colours come already at `season`. */
+   * ramp([2], [3])). */
   seasonKeys: [number, number, number, number];
   /** The light direction the plant grew toward (unit, plant frame). */
   lightDir: [number, number, number];
   collider: Collider;
+  /** The weight of the crop over the year: 64 steps (season k / 64), each the share of
+   * the full crop's mass hanging then (each fruit's mass grows as its size cubed and goes
+   * when it falls), read with wrap-around and linear in between. The branches bend
+   * under it: a viewer draws every vertex and instance moved by loadOffset × this at the
+   * season. Present (with loadOffset) when the plant bears hanging fruit and there is
+   * gravity. The bend is a
+   * beam's (orders.tropism.stemModulusGpa) under each fruit's weight (fruit mass ×
+   * gravity), small-turn, at most 0.6 rad an axis. */
+  cropLoad?: number[];
+  /** The full crop's mass (kg). */
+  cropMassKg?: number;
+  /** Each material's surface, by the names meshes and template parts use. */
+  materials: { wood: Material; leaves: Material; reproductive: Material; support: Material };
   stats: PlantStats;
 }
 
@@ -212,9 +278,6 @@ export interface PlantOutput {
 // ---------------------------------------------------------------------------
 
 export interface GenerateOptions {
-  /** Bake every instance into meshes.leaves (for a renderer without instancing; the
-   * kept-mesh form). Default false. */
-  bakeInstances?: boolean;
   /** Send progress messages. Default true. */
   progress?: boolean;
 }
@@ -232,7 +295,10 @@ export type ToWorker =
    * interrupted (neither engine yields mid-build): to abandon one, terminate the worker. */
   | { type: 'cancel'; id: number }
   /** The receiver dropped these templates: send them again if a later plant uses them. */
-  | { type: 'forget'; ids: TemplateId[] };
+  | { type: 'forget'; ids: TemplateId[] }
+  /** Twig-cluster pools a worker sent (`clusterPool`), handed to a worker that replaces it
+   * (one terminated mid-build), so it doesn't grow their reference trees again. */
+  | { type: 'clusterPools'; pools: { key: string; pool: unknown }[] };
 
 export interface Described {
   apiVersion: ApiVersion;
@@ -254,4 +320,9 @@ export type FromWorker =
    * worker sends them all again); typed arrays are transferred, not copied. */
   | { type: 'result'; id: number; plant: PlantOutput; templates: Template[] }
   | { type: 'cancelled'; id: number }
-  | { type: 'error'; id: number; message: string };
+  | { type: 'error'; id: number; message: string }
+  /** A twig-cluster pool the worker just built (habit.clusterMaxSizeRatio), opaque: sent
+   * mid-build, before the plant's result. Keep the last few and give them to a worker
+   * that replaces this one (`clusterPools`). (A pool serves every seed and season of the
+   * same other settings: Age moved within a step, a forest's seeds.) */
+  | { type: 'clusterPool'; key: string; pool: unknown };
