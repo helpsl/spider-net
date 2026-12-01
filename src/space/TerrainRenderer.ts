@@ -163,35 +163,6 @@ float tileNoise(vec2 x, int period, int seed) {
   #undef CORNER
 }
 
-// A tile of 'tiles' (texture coordinates uv: 1 a tile; they repeat every
-// 'repeat' tiles), varied cheaply (two texture reads): a slow noise picks one
-// of eight random offsets (and, for textures with no direction, quarter
-// turns), and where it moves from one to the next the two blend over a narrow
-// seam, the darker detail winning so the seam doesn't wash out. Good enough
-// for the rock, sand and snow; the grass, whose tussocks are easy to spot
-// repeating, gets hexSample.
-vec3 bombedSample(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, int repeat, bool turns) {
-  int regions = repeat / 4;   // regions about four tiles across
-  if (regions < 1)
-    return textureGrad(tex, uv, dx, dy).rgb;
-  float k = tileNoise(uv / 4.0, regions, 33) * 8.0;
-  float i = floor(k), f = k - i;
-  vec3 colour[2];
-  for (int side = 0; side < 2; side++) {
-    float index = i + float(side);
-    vec2 offset = fract(sin(vec2(12.9898, 78.233) * (index + 1.0)) * 43758.5453);
-    vec2 u = uv, ux = dx, uy = dy;
-    int quarter = turns ? int(mod(index * 3.0, 4.0)) : 0;
-    // Quarter turns keep the tile seamless.
-    if (quarter == 1) { u = vec2(-u.y, u.x); ux = vec2(-ux.y, ux.x); uy = vec2(-uy.y, uy.x); }
-    else if (quarter == 2) { u = -u; ux = -ux; uy = -uy; }
-    else if (quarter == 3) { u = vec2(u.y, -u.x); ux = vec2(ux.y, -ux.x); uy = vec2(uy.y, -uy.x); }
-    colour[side] = textureGrad(tex, u + offset, ux, uy).rgb;
-  }
-  float blend = smoothstep(0.2, 0.8, f - 0.2 * dot(colour[0] - colour[1], vec3(1.0)));
-  return mix(colour[0], colour[1], blend);
-}
-
 // A tiled texture (texture coordinates uv: 1 a tile; the variation repeats
 // every 'repeat' tiles, so it fits GrassPeriod), varied so it doesn't look
 // tiled: hex tiling (Mikkelsen, "Practical Real-Time Hex-Tiling", JCGT
@@ -246,10 +217,10 @@ vec3 hexSample(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, int repeat, bool turns)
 
 // A texture tiled every 'tile' metres (or 2, 4, 8... times that, further
 // off: see MinTilePixels) at ground point q (2D, metres), varied so the
-// tile doesn't show (hexSample, or the cheaper bombedSample); dx, dy: how q changes across a
+// tile doesn't show (see hexSample); dx, dy: how q changes across a
 // pixel (it's sampled inside branches); turns: whether the texture can be
 // turned (it has no direction, as ripples do).
-vec3 scaledSample(sampler2D tex, vec2 q, vec2 dx, vec2 dy, float tile, bool turns, bool hex) {
+vec3 scaledSample(sampler2D tex, vec2 q, vec2 dx, vec2 dy, float tile, bool turns) {
   float pixel = sqrt(length(dx) * length(dy));
   float level = clamp(log2(pixel * MinTilePixels / tile), 0.0, log2(GrassPeriod / tile) - 1.0);
   float n = floor(level), f = level - n;
@@ -259,11 +230,9 @@ vec3 scaledSample(sampler2D tex, vec2 q, vec2 dx, vec2 dy, float tile, bool turn
   f = smoothstep(0.3, 0.7, f);
   vec3 a = vec3(0.0), b = vec3(0.0);
   if (f < 0.99)
-    a = hex ? hexSample(tex, q / size + fract(vec2(0.618, 0.382) * n), dx / size, dy / size, int(GrassPeriod / size), turns)
-      : bombedSample(tex, q / size + fract(vec2(0.618, 0.382) * n), dx / size, dy / size, int(GrassPeriod / size), turns);
+    a = hexSample(tex, q / size + fract(vec2(0.618, 0.382) * n), dx / size, dy / size, int(GrassPeriod / size), turns);
   if (f > 0.01)
-    b = hex ? hexSample(tex, q / (size * 2.0) + fract(vec2(0.618, 0.382) * (n + 1.0)), dx / (size * 2.0), dy / (size * 2.0), int(GrassPeriod / size / 2.0), turns)
-      : bombedSample(tex, q / (size * 2.0) + fract(vec2(0.618, 0.382) * (n + 1.0)), dx / (size * 2.0), dy / (size * 2.0), int(GrassPeriod / size / 2.0), turns);
+    b = hexSample(tex, q / (size * 2.0) + fract(vec2(0.618, 0.382) * (n + 1.0)), dx / (size * 2.0), dy / (size * 2.0), int(GrassPeriod / size / 2.0), turns);
   return mix(a, b, f);
 }
 
@@ -271,7 +240,7 @@ vec3 scaledSample(sampler2D tex, vec2 q, vec2 dx, vec2 dy, float tile, bool turn
 vec3 soilDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
   vec2 q, dx, dy;
   groundPlane(p, dpdx, dpdy, up, q, dx, dy);
-  return scaledSample(u_soilTexture, q, dx, dy, SoilTile, true, true);
+  return scaledSample(u_soilTexture, q, dx, dy, SoilTile, true);
 }
 
 // The tint for grass at p (from the centre, wrapped by GrassPeriod); dpdx,
@@ -293,9 +262,9 @@ vec3 grassDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
     float far = smoothstep(0.012, 0.022, across);
     vec3 near = vec3(1.0), field = vec3(1.0);
     if (far < 1.0)
-      near = scaledSample(u_grassTexture, q, dx, dy, GrassTile, true, true) / u_grassMean;
+      near = scaledSample(u_grassTexture, q, dx, dy, GrassTile, true) / u_grassMean;
     if (far > 0.0)
-      field = scaledSample(u_meadowTexture, q, dx, dy, MeadowTile, true, true) / u_meadowMean;
+      field = scaledSample(u_meadowTexture, q, dx, dy, MeadowTile, true) / u_meadowMean;
     blades = mix(vec3(1.0), mix(near, field, far), shows);
   }
 
@@ -327,7 +296,7 @@ vec3 groundTint(sampler2D tex, vec3 mean, float tile, vec3 p, vec3 dpdx, vec3 dp
   vec2 q, dx, dy;
   groundPlane(p, dpdx, dpdy, up, q, dx, dy);
   float broad = 1.0 + (tileNoise(q / 32.0, int(GrassPeriod / 32.0), 34) - 0.5) * 0.16;
-  return scaledSample(tex, q, dx, dy, tile, turns, false) / mean * broad;
+  return scaledSample(tex, q, dx, dy, tile, turns) / mean * broad;
 }
 
 // Rock as a tint about 1, projected from all three axes and blended by the
@@ -336,9 +305,9 @@ vec3 rockTint(vec3 p, vec3 dpdx, vec3 dpdy, vec3 n) {
   vec3 w = pow(abs(n), vec3(4.0));
   w /= w.x + w.y + w.z;
   vec3 tint = vec3(0.0);
-  if (w.x > 0.02) tint += w.x * scaledSample(u_rockTexture, p.yz, dpdx.yz, dpdy.yz, RockTile, true, false);
-  if (w.y > 0.02) tint += w.y * scaledSample(u_rockTexture, p.zx, dpdx.zx, dpdy.zx, RockTile, true, false);
-  if (w.z > 0.02) tint += w.z * scaledSample(u_rockTexture, p.xy, dpdx.xy, dpdy.xy, RockTile, true, false);
+  if (w.x > 0.02) tint += w.x * scaledSample(u_rockTexture, p.yz, dpdx.yz, dpdy.yz, RockTile, true);
+  if (w.y > 0.02) tint += w.y * scaledSample(u_rockTexture, p.zx, dpdx.zx, dpdy.zx, RockTile, true);
+  if (w.z > 0.02) tint += w.z * scaledSample(u_rockTexture, p.xy, dpdx.xy, dpdy.xy, RockTile, true);
   return tint / (u_rockMean * (1.0 - (w.x <= 0.02 ? w.x : 0.0) - (w.y <= 0.02 ? w.y : 0.0) - (w.z <= 0.02 ? w.z : 0.0)));
 }
 

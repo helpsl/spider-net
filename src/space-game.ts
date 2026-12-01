@@ -24,7 +24,6 @@ import { ModeCount, ModeId, ModeNames, type GameMode, type ModeContext } from ".
 import DogfightMode from "./space/modes/DogfightMode";
 import LandingMode from "./space/modes/LandingMode";
 import RaceMode from "./space/modes/RaceMode";
-import DynamicResolution from "./space/DynamicResolution";
 import RemoteShip, { WriteWalker } from "./space/RemoteShip";
 import Ship, { type ShipInput } from "./space/Ship";
 import TargetingHud from "./space/TargetingHud";
@@ -94,9 +93,6 @@ export default class SpaceGame extends Game {
   /** Time of day: from the real clock, so everyone in a session shares it. */
   private readonly dayNight = new DayNight();
   private lastDrawDelta = 1 / 60;
-  /** Fewer pixels when frames run slow; timed from one Draw to the next (Updates also run between frames). */
-  private readonly resolution = new DynamicResolution();
-  private lastDrawAt = 0;
   private markers!: HudMarkers;
   /** One of each mode, kept so switching back keeps e.g. best times. */
   private readonly modes: GameMode[] = [new FreeFlightMode(), new RaceMode(), new DogfightMode(), new LandingMode()];
@@ -629,10 +625,6 @@ export default class SpaceGame extends Game {
 
   protected override Draw() {
     const { gl, ship, dayNight } = this;
-    const now = performance.now(), canvas = this.Canvas, dpr = window.devicePixelRatio || 1;
-    if (this.lastDrawAt > 0)
-      this.MaxPixels = this.resolution.Update((now - this.lastDrawAt) / 1000, canvas.clientWidth * dpr * canvas.clientHeight * dpr);
-    this.lastDrawAt = now;
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.LightShips();
