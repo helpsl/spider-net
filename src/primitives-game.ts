@@ -8,7 +8,6 @@
 import { mat4 } from "gl-matrix";
 import BasicEffect from "./core/BasicEffect";
 import Game from "./core/Game";
-import type GraphicsDevice from "./core/GraphicsDevice";
 import PrimitiveMesh from "./core/PrimitiveMesh";
 import SpriteBatch from "./core/SpriteBatch";
 import SpriteFont from "./core/SpriteFont";
@@ -55,24 +54,24 @@ export default class Primitives3DGame extends Game {
   private readonly view = mat4.create();
   private readonly projection = mat4.create();
 
-  constructor(gpu: GraphicsDevice) {
-    super(gpu, Primitives3DGame.screenWidth, Primitives3DGame.screenHeight);
-    this.spriteFont = new SpriteFont(gpu);
+  constructor(gl: WebGL2RenderingContext) {
+    super(gl, Primitives3DGame.screenWidth, Primitives3DGame.screenHeight);
+    this.spriteFont = new SpriteFont(gl);
   }
 
   /// <summary>
   /// Load your graphics content.
   /// </summary>
   protected override async LoadContent() {
-    const { gpu } = this;
-    this.spriteBatch = new SpriteBatch(gpu, this.BackBufferWidth, this.BackBufferHeight);
-    this.effect = new BasicEffect(gpu);
+    const { gl } = this;
+    this.spriteBatch = new SpriteBatch(gl, this.BackBufferWidth, this.BackBufferHeight);
+    this.effect = new BasicEffect(gl);
 
-    this.primitives.push({ mesh: new PrimitiveMesh(gpu, CubePrimitive()), twoSided: false });
-    this.primitives.push({ mesh: new PrimitiveMesh(gpu, SpherePrimitive()), twoSided: false });
-    this.primitives.push({ mesh: new PrimitiveMesh(gpu, CylinderPrimitive()), twoSided: false });
-    this.primitives.push({ mesh: new PrimitiveMesh(gpu, TorusPrimitive()), twoSided: false });
-    this.primitives.push({ mesh: new PrimitiveMesh(gpu, TeapotPrimitive()), twoSided: true });
+    this.primitives.push({ mesh: new PrimitiveMesh(gl, CubePrimitive()), twoSided: false });
+    this.primitives.push({ mesh: new PrimitiveMesh(gl, SpherePrimitive()), twoSided: false });
+    this.primitives.push({ mesh: new PrimitiveMesh(gl, CylinderPrimitive()), twoSided: false });
+    this.primitives.push({ mesh: new PrimitiveMesh(gl, TorusPrimitive()), twoSided: false });
+    this.primitives.push({ mesh: new PrimitiveMesh(gl, TeapotPrimitive()), twoSided: true });
   }
 
   /// <summary>
@@ -86,7 +85,7 @@ export default class Primitives3DGame extends Game {
   /// This is called when the game should draw itself.
   /// </summary>
   protected override Draw(gameTime: GameTime) {
-    const { gpu, effect } = this;
+    const { gl, effect } = this;
 
     // Create camera matrices, making the object spin.
     const time = gameTime.elapsedTime;
@@ -94,23 +93,32 @@ export default class Primitives3DGame extends Game {
     const pitch = time * 0.7;
     const roll = time * 1.1;
 
-    const aspect = gpu.Width / gpu.Height;
+    const aspect = gl.drawingBufferWidth / gl.drawingBufferHeight;
     mat4.fromYRotation(this.world, yaw);
     mat4.rotateX(this.world, this.world, pitch);
     mat4.rotateZ(this.world, this.world, roll);
     mat4.lookAt(this.view, [0, 0, 2.5], [0, 0, 0], [0, 1, 0]);
-    mat4.perspectiveZO(this.projection, 1, aspect, 1, 10);
+    mat4.perspective(this.projection, 1, aspect, 1, 10);
 
-    // The ported primitives wind front faces counter-clockwise, WebGPU's default.
+    // The ported primitives wind front faces counter-clockwise, WebGL's default.
     const current = this.primitives[this.currentPrimitiveIndex];
-    effect.CullMode = this.isWireframe || current.twoSided ? 'none' : 'back';
+    gl.enable(gl.DEPTH_TEST);
+    if (this.isWireframe || current.twoSided)
+      gl.disable(gl.CULL_FACE);
+    else
+      gl.enable(gl.CULL_FACE);
 
     // Draw the current primitive.
     effect.World = this.world;
     effect.View = this.view;
     effect.Projection = this.projection;
     effect.DiffuseColor = this.colors[this.currentColorIndex];
-    effect.Draw(current.mesh, this.isWireframe);
+    effect.Apply();
+    current.mesh.Draw(gl, this.isWireframe);
+
+    // Reset the render state for 2D drawing.
+    gl.enable(gl.CULL_FACE);
+    gl.disable(gl.DEPTH_TEST);
 
     // Draw overlay text.
     const text = "A or click the top half = Change primitive\n" +

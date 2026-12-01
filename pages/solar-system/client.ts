@@ -11,12 +11,12 @@ const fullscreenButton = document.getElementById('shader-fullscreen') as HTMLBut
 const fps = document.getElementById('shader-fps') as HTMLElement;
 const message = document.getElementById('shader-message') as HTMLElement;
 
-async function start() {
+function start() {
   let player: ShadertoyPlayer;
   try {
     // About 1280 × 720 at most: the shader is heavy, and phones' screens have
     // several times that many pixels.
-    player = await ShadertoyPlayer.Create(canvas, SolarSystem, { maxPixels: 1280 * 720, minWidth: StateRowWidth });
+    player = new ShadertoyPlayer(canvas, SolarSystem, { maxPixels: 1280 * 720, minWidth: StateRowWidth });
   } catch (e) {
     message.textContent = e instanceof UnsupportedError ? e.message : 'The shader could not start here.';
     message.hidden = false;
@@ -44,4 +44,4 @@ async function start() {
 
 AttachFullscreenButton(fullscreenButton, frame, canvas);
 
-void start();
+start();

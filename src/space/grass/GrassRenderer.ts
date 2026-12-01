@@ -1,14 +1,15 @@
-import { vec3, type ReadonlyVec3 } from "gl-matrix";
-import type GraphicsDevice from "../../core/GraphicsDevice";
-import { UniformRing } from "../../core/GraphicsDevice";
-import UniformStruct from "../../core/UniformStruct";
+import { vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
+import CreateBuffer from "../../utils/CreateBuffer";
+import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GrassCards from "./GrassCards";
+import CreateVertexArray from "../../utils/CreateVertexArray";
+import GetUniformLocation from "../../utils/GetUniformLocation";
 import type DayNight from "../DayNight";
 import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
 import { SeaLevel, TerrainHeight } from "../TerrainNoise";
-import { LogDepthWGSL, SceneLayout, SceneWGSL, type SceneBinding } from "../Scene";
-import { FloatsPerInstance, FloatsPerVertex, TussockInstanceLayout, TussockVertexLayout, type GrassTussock, type TussockMesh } from "./GrassTypes";
+import { LogDepthGLSL } from "../TerrainRenderer";
+import { FloatsPerVertex, type GrassTussock } from "./GrassTypes";
 import type { MeshStream } from "../../verdant/api/verdant";
 import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
 import { ColourAt, GrowSeason, MeanColours } from "../../verdant/Season";
@@ -18,7 +19,7 @@ import { ColourAt, GrowSeason, MeanColours } from "../../verdant/Season";
  * generator (in its worker: VerdantGenerator), drawn instanced round the
  * player (the ship, or the walker) in three tiers out to 120 m: close,
  * detailed tussocks; then sparser, bigger, simpler ones, twice; then the
- * terrain's own grass (TerrainRenderer's grass detail, matched to the 3D field).
+ * terrain's own grass (GrassDetailGLSL, matched to the 3D field).
  *
  * - Only what's on screen is drawn: each tier keeps its tussocks in 16
  *   wedges round the player, and draws the runs of wedges in view (as
@@ -37,7 +38,7 @@ import { ColourAt, GrowSeason, MeanColours } from "../../verdant/Season";
  *   into the ground over a metre or so), while the next tier's arrive the
  *   same way, so the density stays even and there's no line where one
  *   ends; the last tier thins out over tens of metres into the terrain's
- *   own grass (matched to the 3D field: see TerrainRenderer's grass detail).
+ *   own grass (matched to the 3D field: see GrassDetailGLSL).
  * - Wind sways them as in Verdant (its per-vertex sway, flutter and phase);
  *   the ship's downdraft flattens them when it flies low.
  * - Nothing is drawn, or worked out, with the player (ship or walker) more than MaxHeight
@@ -79,124 +80,127 @@ const FadeWidth = 1.5;
 const VariantsPerTier = 4;
 /** No grass is drawn (or worked out) with the player higher than this above the ground: it would all be past the last tier. */
 const MaxHeight = GrassCards.Reach;
+/** Floats per instance: offset from the anchor (3), up (3), yaw, scale, tint, the ground's slope (3: see cellInstance). */
+const FloatsPerInstance = 12;
 
-/** The tussocks' own uniforms (the rest are the scene's). */
-const Grass = new UniformStruct(`struct Grass {
-  aroundFromCamera: vec3f,   // the player (ship or on foot): the grass is round them
-  downdraft: f32,            // the ship's downdraft flattens the grass while it flies (0 or 1)...
-  shipFromCamera: vec3f,     // ... below the player's ship
-  time: f32,
-  seasonTint: vec3f,         // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
-  wind: f32,
-  moonDirection: vec3f,      // the moon's light's direction (DayNight.LightDirection)
-  fade: vec4f,               // this tier's inner distance and band, outer distance and band
-}`);
+const vertexShader = `#version 300 es
+precision highp float;
+layout (location = 0) in vec3 a_position;
+layout (location = 1) in vec3 a_normal;
+layout (location = 2) in vec3 a_color;
+layout (location = 3) in vec3 a_wind;       // sway, flutter, phase
+layout (location = 4) in float a_ao;
+layout (location = 5) in vec3 a_offset;     // instance: from the anchor's surface point
+layout (location = 6) in vec3 a_up;
+layout (location = 7) in vec3 a_yawScaleTint;
+layout (location = 8) in vec3 a_slope;      // the ground's rise per metre, along the ground (a vector across up)
 
-const shader = `
-${SceneWGSL}
-${Grass.WGSL}
-@group(1) @binding(0) var<uniform> grass: Grass;
-${LogDepthWGSL}
+uniform mat4 u_viewProjection;      // camera-relative
+uniform vec3 u_anchorFromCamera;
+uniform vec3 u_chartX;              // the chart's X axis (for each tussock's heading)
+uniform vec3 u_aroundFromCamera;    // the player (ship or on foot): the grass is round them
+uniform vec3 u_shipFromCamera;      // the player's ship: its downdraft flattens the grass...
+uniform float u_downdraft;          // ... while it flies (0 or 1)
+uniform float u_time;
+uniform float u_wind;
+uniform vec4 u_fade;                // this tier's inner distance and band, outer distance and band
 
-struct In {
-  @location(0) position: vec3f,
-  @location(1) normal: vec3f,
-  @location(2) color: vec3f,
-  @location(3) wind: vec3f,          // sway, flutter, phase
-  @location(4) ao: f32,
-  @location(5) offset: vec3f,        // instance: from the anchor's surface point
-  @location(6) up: vec3f,
-  @location(7) yawScaleTint: vec3f,
-  @location(8) slope: vec3f,         // the ground's rise per metre, along the ground (a vector across up)
-};
+out vec3 v_normal;
+out vec3 v_color;
+out float v_ao;
+out vec3 v_fromCamera;
+out float v_height;   // up the blade: 0 at the root, 1 at a tall blade's tip
+out float v_hue;      // this tussock's own: greener (0) to yellower (1)
 
-struct Out {
-  @builtin(position) position: vec4f,
-  @location(0) normal: vec3f,
-  @location(1) color: vec3f,
-  @location(2) ao: f32,
-  @location(3) fromCamera: vec3f,
-  @location(4) height: f32,   // up the blade: 0 at the root, 1 at a tall blade's tip
-  @location(5) hue: f32,      // this tussock's own: greener (0) to yellower (1)
-};
+${LogDepthGLSL}
 
-@vertex fn vs(in: In) -> Out {
-  let up = in.up;
-  let yaw = in.yawScaleTint.x;
-  var scale = in.yawScaleTint.y;
-  let base = scene.anchorFromCamera + in.offset;
+void main() {
+  vec3 up = a_up;
+  float yaw = a_yawScaleTint.x;
+  float scale = a_yawScaleTint.y;
+  vec3 base = u_anchorFromCamera + a_offset;
 
   // Shrink into the ground near the tier's edges, so tussocks never pop.
-  let distance = length(base - grass.aroundFromCamera);
+  float distance = length(base - u_aroundFromCamera);
   // Leaving (and arriving) one by one, each at its own place in the band:
   // a number from the tussock's yaw, so the next tier's arrive where this
   // one's leave.
-  let order = fract(yaw * 0.1591549 * 13.0);
-  let leaves = grass.fade.z - grass.fade.w * order;
-  var fade = smoothstep(leaves, leaves - ${FadeWidth.toFixed(1)}, distance);
-  if (grass.fade.x > 0.0) {
-    let arrives = grass.fade.x + grass.fade.y * order;
+  float order = fract(yaw * 0.1591549 * 13.0);
+  float leaves = u_fade.z - u_fade.w * order;
+  float fade = smoothstep(leaves, leaves - ${FadeWidth.toFixed(1)}, distance);
+  if (u_fade.x > 0.0) {
+    float arrives = u_fade.x + u_fade.y * order;
     fade *= smoothstep(arrives, arrives + ${FadeWidth.toFixed(1)}, distance);
   }
   scale *= fade;
 
   // The tussock's frame: up, and the chart's X turned by its yaw about up.
-  let chartX = scene.chart[0];
-  let x0 = normalize(chartX - up * dot(chartX, up));
-  let z0 = cross(x0, up);
-  let tx = x0 * cos(yaw) + z0 * sin(yaw);
-  let tz = cross(tx, up);
+  vec3 x0 = normalize(u_chartX - up * dot(u_chartX, up));
+  vec3 z0 = cross(x0, up);
+  vec3 tx = x0 * cos(yaw) + z0 * sin(yaw);
+  vec3 tz = cross(tx, up);
 
   // Verdant's wind: sway rises from the root, with each blade's phase.
-  var p = in.position;
-  let sway = in.wind.x * grass.wind;
-  let flutter = in.wind.y * grass.wind;
-  p.x += sin(grass.time * 1.7 + in.wind.z + p.y * 0.08) * sway * 0.22 + sin(grass.time * 5.2 + in.wind.z * 2.0) * flutter * 0.03;
-  p.z += cos(grass.time * 1.3 + in.wind.z * 1.4) * sway * 0.16;
+  vec3 p = a_position;
+  float sway = a_wind.x * u_wind, flutter = a_wind.y * u_wind;
+  p.x += sin(u_time * 1.7 + a_wind.z + p.y * 0.08) * sway * 0.22 + sin(u_time * 5.2 + a_wind.z * 2.0) * flutter * 0.03;
+  p.z += cos(u_time * 1.3 + a_wind.z * 1.4) * sway * 0.16;
 
   // Sheared to the slope: each point raised by the ground's rise beneath
   // it, so the whole tussock grows from the hillside (its roots on the
   // ground) and its blades still grow straight up.
-  let across = (tx * in.position.x + tz * in.position.z) * scale;
-  var world = base + (tx * p.x + up * p.y + tz * p.z) * scale + up * dot(in.slope, across);
-  let normal = tx * in.normal.x + up * in.normal.y + tz * in.normal.z;
+  vec3 across = (tx * a_position.x + tz * a_position.z) * scale;
+  vec3 world = base + (tx * p.x + up * p.y + tz * p.z) * scale + up * dot(a_slope, across);
+  vec3 normal = tx * a_normal.x + up * a_normal.y + tz * a_normal.z;
 
   // The ship's downdraft: flattened and pushed away right below it, when
   // it flies very low (a gentle wash: the grass round it stays standing).
-  let fromShip = world - grass.shipFromCamera;
-  let below = -dot(fromShip, up);
-  let side = fromShip + up * below;
-  let reach = 7.0;
-  let push = clamp(1.0 - length(side) / reach, 0.0, 1.0) * clamp(1.0 - (below - 3.0) / 7.0, 0.0, 1.0) * step(0.0, below) * grass.downdraft;
-  let height = p.y * scale;
-  world += normalize(side + 1e-4) * push * height * 1.6 * (0.8 + 0.2 * sin(grass.time * 9.0 + in.wind.z));
+  vec3 fromShip = world - u_shipFromCamera;
+  float below = -dot(fromShip, up);
+  vec3 side = fromShip + up * below;
+  float reach = 7.0;
+  float push = clamp(1.0 - length(side) / reach, 0.0, 1.0) * clamp(1.0 - (below - 3.0) / 7.0, 0.0, 1.0) * step(0.0, below) * u_downdraft;
+  float height = p.y * scale;
+  world += normalize(side + 1e-4) * push * height * 1.6 * (0.8 + 0.2 * sin(u_time * 9.0 + a_wind.z));
   world -= up * push * height * 0.6;
 
-  var out: Out;
-  out.normal = normal;
-  out.color = in.color * in.yawScaleTint.z;
-  out.ao = in.ao;
-  out.height = clamp(in.position.y / ${(BladeLength * 0.8).toFixed(3)}, 0.0, 1.0);
-  out.hue = fract(in.yawScaleTint.z * 37.0);
-  out.fromCamera = world;
-  out.position = logDepth(scene.viewProjection * vec4f(world, 1.0));
-  return out;
-}
+  v_normal = normal;
+  v_color = a_color * a_yawScaleTint.z;
+  v_ao = a_ao;
+  v_height = clamp(a_position.y / ${(BladeLength * 0.8).toFixed(3)}, 0.0, 1.0);
+  v_hue = fract(a_yawScaleTint.z * 37.0);
+  v_fromCamera = world;
+  gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
+}`;
 
-@fragment fn fs(in: Out, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4f {
+const fragmentShader = `#version 300 es
+precision highp float;
+in vec3 v_normal;
+in vec3 v_color;
+in float v_ao;
+in vec3 v_fromCamera;
+in float v_height;
+in float v_hue;
+uniform vec3 u_toSun;
+uniform vec3 u_sunColor;     // the sunlight here, after the air (DayNight.SunColor)
+uniform vec3 u_ambient;
+uniform vec3 u_moonDirection;
+uniform vec3 u_moonColor;
+uniform vec3 u_seasonTint;   // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
+out vec4 outColor;
+void main() {
   // Blades are thin: lit from either side, and glowing when the sun's behind them.
-  let n = normalize(select(-in.normal, in.normal, frontFacing));
-  let toEye = normalize(-in.fromCamera);
-  let direct = max(dot(n, scene.toSun), 0.0);
-  let through = pow(max(dot(-toEye, scene.toSun), 0.0), 4.0) * 0.6;
-  let light = scene.ambient * (0.45 + 0.55 * in.ao) + scene.sunColor * (0.78 * direct + through) + scene.moonColor * max(dot(n, -grass.moonDirection), 0.0) * 0.5;
+  vec3 n = normalize(gl_FrontFacing ? v_normal : -v_normal);
+  vec3 toEye = normalize(-v_fromCamera);
+  float direct = max(dot(n, u_toSun), 0.0);
+  float through = pow(max(dot(-toEye, u_toSun), 0.0), 4.0) * 0.6;
+  vec3 light = u_ambient * (0.45 + 0.55 * v_ao) + u_sunColor * (0.78 * direct + through) + u_moonColor * max(dot(n, -u_moonDirection), 0.0) * 0.5;
   // Dark, shaded roots; light tips, from fresh green to straw, so tussocks
   // stand out against the ground they grow from.
-  let tip = mix(vec3f(0.42, 0.62, 0.22), vec3f(0.68, 0.66, 0.30), in.hue);
-  let color = mix(in.color * 0.55, mix(in.color * 1.15, tip, 0.55), smoothstep(0.0, 0.85, in.height));
-  return vec4f(color * grass.seasonTint * light, 1.0);
-}
-`;
+  vec3 tip = mix(vec3(0.42, 0.62, 0.22), vec3(0.68, 0.66, 0.30), v_hue);
+  vec3 color = mix(v_color * 0.55, mix(v_color * 1.15, tip, 0.55), smoothstep(0.0, 0.85, v_height));
+  outColor = vec4(color * u_seasonTint * light, 1.0);
+}`;
 
 interface Instance { offset: [number, number, number]; up: [number, number, number]; yaw: number; scale: number; tint: number; slope: [number, number, number] }
 
@@ -212,12 +216,11 @@ function hash(i: number, j: number, salt: number) {
 }
 
 export default class GrassRenderer {
-  private readonly gpu: GraphicsDevice;
-  private readonly pipeline: GPURenderPipeline;
-  /** Group 1: the tussocks' uniforms (Grass), from the uniform ring. */
-  private readonly bindGroup: GPUBindGroup;
-  /** Per tier, per variant: its mesh's buffers and instance buffer, once the worker has grown it. */
-  private readonly meshes: (TussockMesh & { instances: GPUBuffer, count: number })[][] = [];
+  private readonly gl: WebGL2RenderingContext;
+  private readonly program: WebGLProgram;
+  private readonly uniforms: Record<string, WebGLUniformLocation>;
+  /** Per tier, per variant: its mesh's vertex array and instance buffer, once the worker has grown it. */
+  private readonly meshes: { vao: WebGLVertexArrayObject, instances: WebGLBuffer, indexCount: number, count: number }[][] = [];
   /** Per tier: cell key → instance (null: no grass there), on the current chart. */
   private readonly cells = Tiers.map(() => new Map<number, Instance | null>());
   /** Per tier: the camera's cell when the instances were last gathered. */
@@ -281,27 +284,13 @@ export default class GrassRenderer {
       this.SeasonTint[c] = ColourAt(mean, 0, c, season, this.seasonKeys) / Math.max(1e-4, ColourAt(mean, 0, c, GrowSeason, this.seasonKeys));
   }
 
-  constructor(gpu: GraphicsDevice) {
-    this.gpu = gpu;
-    const device = gpu.Device;
-    this.cards = new GrassCards(gpu);
-    const layout = device.createBindGroupLayout({
-      label: 'grass',
-      entries: [UniformRing.LayoutEntry(0, GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT)],
-    });
-    this.bindGroup = device.createBindGroup({ label: 'grass', layout, entries: [gpu.Uniforms.Binding(0, Grass.Size)] });
-    const module = gpu.CreateShaderModule(shader, 'grass');
-    // Blades are seen from both sides: no culling.
-    const frame = gpu.FrameTargets();
-    this.pipeline = device.createRenderPipeline({
-      label: 'grass',
-      layout: device.createPipelineLayout({ bindGroupLayouts: [SceneLayout(gpu), layout] }),
-      vertex: { module, entryPoint: 'vs', buffers: [TussockVertexLayout, TussockInstanceLayout] },
-      fragment: { module, entryPoint: 'fs', targets: frame.targets },
-      primitive: { topology: 'triangle-list', cullMode: 'none' },
-      depthStencil: frame.depthStencil,
-      multisample: frame.multisample,
-    });
+  constructor(gl: WebGL2RenderingContext) {
+    this.gl = gl;
+    this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
+    this.cards = new GrassCards(gl);
+    this.uniforms = Object.fromEntries(['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
+      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint']
+      .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
   }
 
   /** Starts growing the tussocks on a worker (once), the first time grass could be seen. */
@@ -331,7 +320,7 @@ export default class GrassRenderer {
       // (UpdateSeason): by how their average colour moves from one to the other.
       this.meanColours = MeanColours(tussocks);
       Tiers.forEach((_, t) => {
-        this.meshes[t] = tussocks.slice(t * VariantsPerTier, (t + 1) * VariantsPerTier).map((mesh) => this.upload(Interleave(mesh, GrowSeason, this.seasonKeys), t));
+        this.meshes[t] = tussocks.slice(t * VariantsPerTier, (t + 1) * VariantsPerTier).map((mesh) => this.upload(Interleave(mesh, GrowSeason, this.seasonKeys)));
       });
       // The cards' pictures, of clumps of the near tier's tussocks.
       void this.cards.Bake(this.meshes[0], BladeLength * 0.8, Tiers[0].scale).catch((e) => console.warn('Grass cards:', e));
@@ -339,16 +328,29 @@ export default class GrassRenderer {
     })().catch((e) => console.warn('Grass:', e));
   }
 
-  /** A tussock's mesh on the GPU, with an instance buffer big enough for every cell in tier t's reach. */
-  private upload(tussock: GrassTussock, t: number) {
-    const { gpu } = this;
-    return {
-      vertices: gpu.CreateBuffer(tussock.Vertices, GPUBufferUsage.VERTEX, 'tussock vertices'),
-      indices: gpu.CreateBuffer(tussock.Indices, GPUBufferUsage.INDEX, 'tussock indices'),
-      indexCount: tussock.Indices.length,
-      instances: gpu.Device.createBuffer({ label: 'tussocks', size: this.gathering[t][0].byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }),
-      count: 0,
-    };
+  private upload(tussock: GrassTussock) {
+    const { gl } = this;
+    const vao = CreateVertexArray(gl);
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, CreateBuffer(gl));
+    gl.bufferData(gl.ARRAY_BUFFER, tussock.Vertices, gl.STATIC_DRAW);
+    const stride = FloatsPerVertex * 4;
+    [[0, 3, 0], [1, 3, 3], [2, 3, 6], [3, 3, 9], [4, 1, 12]].forEach(([location, size, offset]) => {
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
+    });
+    const instances = CreateBuffer(gl);
+    gl.bindBuffer(gl.ARRAY_BUFFER, instances);
+    const instanceStride = FloatsPerInstance * 4;
+    [[5, 0], [6, 3], [7, 6], [8, 9]].forEach(([location, offset]) => {
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, 3, gl.FLOAT, false, instanceStride, offset * 4);
+      gl.vertexAttribDivisor(location, 1);
+    });
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, CreateBuffer(gl));
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tussock.Indices, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return { vao, instances, indexCount: tussock.Indices.length, count: 0 };
   }
 
   /**
@@ -365,7 +367,7 @@ export default class GrassRenderer {
       return { up: d.map((x) => x / length) as [number, number, number], land: TerrainHeight(d[0] / length * Radius, d[1] / length * Radius, d[2] / length * Radius) };
     };
     const here = height(0, 0);
-    // Wherever the terrain is green (see TerrainRenderer's grassy): above
+    // Wherever the terrain is green (see GrassDetailGLSL's grassy): above
     // the beach, below the snow, not so steep it's rock: the same limits
     // as the shader's.
     if (here.land < SeaLevel + 2.5 || here.land > 200)
@@ -393,18 +395,17 @@ export default class GrassRenderer {
   }
 
   /**
-   * Draws the grass round `around` (the player: world position, doubles),
-   * in the frame pass. The chart is the terrain's (TerrainRenderer keeps it
-   * up to date), as in the scene's uniforms.
+   * Draws the grass round `around` (the player: world position, doubles). Call after the
+   * terrain (which keeps the chart up to date), with the depth test on.
    */
-  Draw(scene: SceneBinding, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
-    around: ReadonlyVec3, shipPosition: ReadonlyVec3, downdraft: number, dayNight: DayNight, deltaTime: number) {
+  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
+    around: ReadonlyVec3, shipPosition: ReadonlyVec3, downdraft: number, dayNight: DayNight, logDepthFar: number, deltaTime: number) {
     if (HeightAboveGround(around) > MaxHeight)
       return;
     this.startGrowing();
     if (this.meshes.length < Tiers.length)
       return;
-    const { gpu } = this;
+    const { gl, uniforms: u } = this;
     this.time += deltaTime;
     if (chart.Version !== this.chartVersion) {
       // The chart moved: everything on it starts again.
@@ -476,40 +477,44 @@ export default class GrassRenderer {
             cells.delete(cellKey);
         }
       this.meshes[t].forEach((mesh, v) => {
-        if (lengths[v])
-          gpu.Device.queue.writeBuffer(mesh.instances, 0, lists[v], 0, lengths[v]);
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.instances);
+        gl.bufferData(gl.ARRAY_BUFFER, lists[v], gl.DYNAMIC_DRAW, 0, lengths[v]);
         mesh.count = lengths[v] / FloatsPerInstance;
       });
       // Finished only once every cell in reach is known; otherwise gather again next frame.
       this.gatheredAt[t] = complete ? key : NaN;
     });
 
-    const pass = gpu.Pass;
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, scene.group, [scene.offset]);
+    gl.useProgram(this.program);
+    gl.disable(gl.CULL_FACE);
+    gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
+    const anchorPoint = [0, 1, 2].map((k) => Centre[k] + a[k] * Radius - eye[k]);
+    gl.uniform3f(u.u_anchorFromCamera, anchorPoint[0], anchorPoint[1], anchorPoint[2]);
+    gl.uniform3fv(u.u_chartX, chart.AxisX);
+    gl.uniform3f(u.u_aroundFromCamera, around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]);
+    gl.uniform3f(u.u_shipFromCamera, shipPosition[0] - eye[0], shipPosition[1] - eye[1], shipPosition[2] - eye[2]);
+    gl.uniform1f(u.u_downdraft, downdraft);
+    gl.uniform1f(u.u_time, this.time);
+    gl.uniform1f(u.u_wind, 0.6);
+    gl.uniform3fv(u.u_seasonTint, this.SeasonTint);
+    gl.uniform1f(u.u_logDepthFar, logDepthFar);
+    gl.uniform3fv(u.u_toSun, dayNight.ToSun);
+    gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
+    gl.uniform3fv(u.u_ambient, dayNight.Ambient);
+    const moon = dayNight.Daylight < 0.5;
+    gl.uniform3fv(u.u_moonDirection, dayNight.LightDirection);
+    gl.uniform3fv(u.u_moonColor, moon ? dayNight.LightColor : [0, 0, 0]);
     this.TrianglesDrawn = 0;
     Tiers.forEach((tier, t) => {
       if (height > tier.outer)
         return;
-      const { offset, data } = gpu.Uniforms.Alloc(Grass.Size);
-      Grass.Write(data, {
-        aroundFromCamera: [around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]],
-        downdraft,
-        shipFromCamera: [shipPosition[0] - eye[0], shipPosition[1] - eye[1], shipPosition[2] - eye[2]],
-        time: this.time,
-        seasonTint: this.SeasonTint,
-        wind: 0.6,
-        moonDirection: dayNight.LightDirection,
-        fade: [tier.inner, tier.innerBand, tier.outer, tier.outerBand],
-      });
-      pass.setBindGroup(1, this.bindGroup, [offset]);
-      const visible = FindVisibleSectors(this.visibleSectors, scene.viewProjection, tier.inner, tier.outer, around, eye, chart);
+      gl.uniform4f(u.u_fade, tier.inner, tier.innerBand, tier.outer, tier.outerBand);
+      const visible = FindVisibleSectors(this.visibleSectors, viewProjection, tier.inner, tier.outer, around, eye, chart);
       this.meshes[t].forEach((mesh, v) => {
         if (!mesh.count)
           return;
-        pass.setVertexBuffer(0, mesh.vertices);
-        pass.setVertexBuffer(1, mesh.instances);
-        pass.setIndexBuffer(mesh.indices, 'uint16');
+        gl.bindVertexArray(mesh.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.instances);
         // Runs of wedges on screen, each drawn from its place in the instance buffer.
         const counts = this.sectorCounts[t][v];
         let first = 0;
@@ -522,15 +527,20 @@ export default class GrassRenderer {
           while (sector < Sectors && visible[sector])
             count += counts[sector++];
           if (count) {
-            pass.drawIndexed(mesh.indexCount, count, 0, 0, first);
+            const stride = FloatsPerInstance * 4;
+            [[5, 0], [6, 3], [7, 6], [8, 9]].forEach(([location, offset]) =>
+              gl.vertexAttribPointer(location, 3, gl.FLOAT, false, stride, (first * FloatsPerInstance + offset) * 4));
+            gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, count);
             this.TrianglesDrawn += count * mesh.indexCount / 3;
           }
           first += count;
         }
       });
     });
+    gl.bindVertexArray(null);
+    gl.enable(gl.CULL_FACE);
     // Then the cards: behind the near tussocks, so drawn after them.
-    this.cards.Draw(scene, eye, chart, around, deltaTime, 0.6, this.SeasonTint);
+    this.cards.Draw(viewProjection, eye, chart, around, dayNight, logDepthFar, deltaTime, 0.6, this.SeasonTint);
   }
 }
 

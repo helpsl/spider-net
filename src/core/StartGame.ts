@@ -1,5 +1,4 @@
 import type Game from "./Game";
-import GraphicsDevice from "./GraphicsDevice";
 import Keyboard from "./Keyboard";
 import Mouse from "./Mouse";
 import TouchPanel from "./TouchPanel";
@@ -8,36 +7,24 @@ import TouchPanel from "./TouchPanel";
 const ScrollKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'PageUp', 'PageDown']);
 
 /**
- * Starts a game on the page's `#game-canvas`: opens WebGPU on it (see
- * GraphicsDevice), routes keyboard, mouse, touch and paste events to the
- * framework, and runs the game. This is all a game page's script needs to
- * call. Returns the canvas at once, and the game once WebGPU is ready;
- * where WebGPU can't run, says so in place of the canvas.
+ * Starts a game on the page's `#game-canvas`: creates the WebGL 2 context,
+ * routes keyboard, mouse, touch and paste events to the framework, and runs
+ * the game. This is all a game page's script needs to call.
  *
  * Give the canvas `tabindex="0"` (so it can take keyboard focus) and
  * `touch-action: none` (so touches drive the game instead of scrolling).
  */
-export default function StartGame<T extends Game>(create: (gpu: GraphicsDevice) => T): { Canvas: HTMLCanvasElement, Game: Promise<T> } {
+export default function StartGame<T extends Game>(create: (gl: WebGL2RenderingContext) => T): T {
   const canvas = document.getElementById('game-canvas');
   if (!(canvas instanceof HTMLCanvasElement))
     throw new Error('StartGame: no <canvas id="game-canvas"> on the page');
-  const game = GraphicsDevice.Create(canvas).then((gpu) => start(canvas, create(gpu)), (e: unknown) => {
-    ShowUnsupported(canvas, e instanceof Error ? e.message : String(e));
-    throw e;
-  });
-  return { Canvas: canvas, Game: game };
-}
 
-/** In place of a canvas that can't draw: why. */
-export function ShowUnsupported(canvas: HTMLCanvasElement, reason: string) {
-  const message = document.createElement('p');
-  message.className = 'canvas-unsupported';
-  message.textContent = `${reason} This needs a browser with WebGPU (recent Chrome, Edge, Safari or Firefox).`;
-  Object.assign(message.style, { display: 'grid', placeItems: 'center', textAlign: 'center', padding: '24px', margin: '0', aspectRatio: `${canvas.width} / ${canvas.height}`, background: '#111', color: '#eee' });
-  canvas.replaceWith(message);
-}
+  const gl = canvas.getContext('webgl2');
+  if (!gl)
+    throw new Error('StartGame: WebGL 2 is not available');
 
-function start<T extends Game>(canvas: HTMLCanvasElement, game: T): T {
+  const game = create(gl);
+
   canvas.addEventListener('keydown', (e) => {
     // Leave shortcuts such as Ctrl+V to the browser.
     if (e.ctrlKey || e.metaKey || e.altKey)

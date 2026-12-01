@@ -1,15 +1,15 @@
 import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
-import type GraphicsDevice from "../core/GraphicsDevice";
-import { UniformRing } from "../core/GraphicsDevice";
-import UniformStruct from "../core/UniformStruct";
-import { AtmosphereWGSL, ToneMapWGSL } from "./Atmosphere";
+import CreateBuffer from "../utils/CreateBuffer";
+import CreateShaderProgram from "../utils/CreateShaderProgram";
+import CreateVertexArray from "../utils/CreateVertexArray";
+import GetUniformLocation from "../utils/GetUniformLocation";
+import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "./Atmosphere";
 import type DayNight from "./DayNight";
 import { Centre, DistanceFromCentre, HeightAboveGround, LocalFrame, Position, Radius, UpAt } from "./Planet";
-import { ChartWGSL, LogDepthWGSL, SceneLayout, SceneWGSL, type Chart, type SceneBinding } from "./Scene";
-import { TerrainNoiseWGSL } from "./TerrainNoise";
-import { WoodsWGSL } from "./trees/Woods";
+import { TerrainNoiseGLSL } from "./TerrainNoise";
+import { WoodsGLSL } from "./trees/Woods";
 import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
-import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, DetailSampler, MeadowTileMetres, SoilTileMetres, TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
+import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileMetres, SoilTileMetres, TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
 
 /**
  * The planet's land and sea, with level of detail that doesn't pop
@@ -33,8 +33,8 @@ import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, DetailSampl
  *   numbers (the sphere's drop from the chart is computed without
  *   subtracting large ones), then made relative to the camera with a
  *   double-precision offset from the CPU; noise is sampled at exact
- *   positions (see TerrainNoise). Depth is logarithmic (LogDepthWGSL), so near and
- *   far (metres to thousands of kilometres) both keep precision.
+ *   positions (see TerrainNoise). Depth is logarithmic, so near and far
+ *   (metres to thousands of kilometres) both keep precision.
  * - From high up, rings are added (coarser) and the finest skipped; from
  *   far out in space a coarse globe fills in what the chart can't reach.
  */
@@ -46,12 +46,6 @@ const FinestSpacing = 2;
 /** Rings near the ground; more (coarser) are added higher up, up to MaxRings. */
 const Rings = 7;
 const MaxRings = 18;
-/** Each ring is split into blocks this many cells across, and blocks off screen aren't drawn. */
-const BlockCells = 16;
-const BlocksPerSide = RingCells / BlockCells;
-/** The land's height is within this range (water is drawn at sea level): bounds for the blocks. */
-const LowestLand = -5;
-const HighestLand = 1000;
 /** Fraction of each ring, at its outside, over which it blends into the next. */
 const BlendFraction = 0.3;
 /** How far (as an angle at the planet's centre) the camera may get from the anchor before it moves. */
@@ -81,6 +75,17 @@ function RingsFor(height: number): [number, number] {
 }
 
 
+/** Log depth: shared by every shader that draws into the scene's depth buffer. */
+export const LogDepthGLSL = `
+uniform float u_logDepthFar;   // farthest distance drawn; 0 for ordinary depth
+// Rewrites a clip-space position's depth as log2 of its distance, so precision
+// is spread evenly from a metre to thousands of kilometres.
+vec4 logDepth(vec4 clip) {
+  if (u_logDepthFar > 0.0)
+    clip.z = (2.0 * log2(max(1e-6, 1.0 + clip.w)) / log2(1.0 + u_logDepthFar) - 1.0) * clip.w;
+  return clip;
+}`;
+
 /**
  * The grass detail repeats every this many metres (a power of two, so every
  * layer's tile fits it exactly): too far to notice, small enough for floats.
@@ -90,191 +95,72 @@ const GrassPeriod = 256;
 const GrassTint = [0.94, 0.94, 0.88];
 
 /**
- * The terrain's own uniforms, one set per draw (each ring, and the globe),
- * in group 1 with the detail textures. The scene's (camera, sun, chart) are
- * in group 0 (see Scene).
- */
-const Terrain = new UniformStruct(`struct Terrain {
-  camera: vec2f,          // the camera's position on the chart
-  ringOrigin: vec2f,      // chart position of grid index (0, 0)
-  ringSpacing: f32,
-  blendStart: f32,        // chart distance from the camera where blending into the next ring begins
-  blendEnd: f32,          // ... and where it's complete
-  waterTime: f32,         // seconds, for the waves (wrapped now and then: see TerrainRenderer.Draw)
-  eyeGrassPoint: vec3f,   // the camera from the planet's centre, less whole GrassPeriods (see grassPoint)
-  pad0: f32,
-  // Soil under the 3D tussocks: round the player (relative to the camera),
-  // fully within soilReach.x, none past soilReach.y (0: no soil).
-  soilCentre: vec3f,
-  pad1: f32,
-  soilReach: vec2f,
-  pad2: vec2f,
-  grassSeason: vec3f,     // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
-  pad3: f32,
-  // The detail textures' average colours: dividing by them gives a tint about 1.
-  grassMean: vec3f,
-  pad4: f32,
-  meadowMean: vec3f,
-  pad5: f32,
-  sandMean: vec3f,
-  pad6: f32,
-  rockMean: vec3f,
-  pad7: f32,
-  snowMean: vec3f,
-  pad8: f32,
-}`);
-
-/** Group 1: the terrain's uniforms, its detail textures and their sampler. */
-const TerrainBindingsWGSL = `
-${Terrain.WGSL}
-@group(1) @binding(0) var<uniform> t: Terrain;
-@group(1) @binding(1) var grassTexture: texture_2d<f32>;    // blades, close up
-@group(1) @binding(2) var meadowTexture: texture_2d<f32>;   // the field of tussocks, further off
-@group(1) @binding(3) var soilTexture: texture_2d<f32>;     // the ground between the 3D tussocks, close to the player
-@group(1) @binding(4) var sandTexture: texture_2d<f32>;
-@group(1) @binding(5) var rockTexture: texture_2d<f32>;
-@group(1) @binding(6) var snowTexture: texture_2d<f32>;
-@group(1) @binding(7) var detailSampler: sampler;           // repeating, mipmapped
-`;
-
-/**
  * Grass seen from above, in the terrain's own shading: the blades of
  * GrassTexture, sampled twice at different angles and blended by a slow
  * noise so the 1 m tile doesn't show as a repeat, with a coarser sample
  * for clumps; then patches of lighter and drier grass (value noise at 8 to
  * 32 m). The texture's mipmaps fade it to its average colour with distance,
  * so it never shimmers. Close up, the 3D tussocks (GrassRenderer) grow on top.
- * Everything is sampled with explicit gradients (textureSampleGrad), since
- * it's sampled inside branches.
  */
-const GrassDetailWGSL = `
-const GrassPeriod = ${GrassPeriod.toFixed(1)};
-const GrassTile = ${GrassTileMetres.toFixed(1)};
-const MeadowTile = ${MeadowTileMetres.toFixed(1)};
-const SoilTile = ${SoilTileMetres.toFixed(1)};
+const GrassDetailGLSL = `
+const float GrassPeriod = ${GrassPeriod.toFixed(1)};
+const float GrassTile = ${GrassTileMetres.toFixed(1)};
+const float MeadowTile = ${MeadowTileMetres.toFixed(1)};
+uniform sampler2D u_grassTexture;   // blades, close up
+uniform vec3 u_grassMean;           // its average colour: dividing by it gives a tint about 1
+uniform sampler2D u_meadowTexture;  // the field of tussocks, further off
+uniform sampler2D u_soilTexture;    // the ground between the 3D tussocks, close to the player
+const float SoilTile = ${SoilTileMetres.toFixed(1)};
+uniform vec3 u_meadowMean;
 // The meadow's colour overall, against the field drawn all in 3D (matched to renders of it).
-const GrassTint = vec3f(${GrassTint.map((c) => c.toFixed(3)).join(', ')});
+const vec3 GrassTint = vec3(${GrassTint.map((c) => c.toFixed(3)).join(', ')});
 
-fn grassHash(c: vec3i, seed: i32) -> f32 {
-  let u = vec3u(c);
-  var h = (u.x * 73856093u) ^ (u.y * 19349663u) ^ (u.z * 83492791u) ^ (u32(seed) * 2654435761u);
-  h ^= h >> 13u;
-  h *= 0x5bd1e995u;
-  h ^= h >> 15u;
-  return f32(h & 0xffffu) / 65535.0;
+float grassHash(ivec3 c, int seed) {
+  uvec3 u = uvec3(c);
+  uint h = u.x * 73856093u ^ u.y * 19349663u ^ u.z * 83492791u ^ uint(seed) * 2654435761u;
+  h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+  return float(h & 0xffffu) / 65535.0;
 }
 
 // Value noise with cells 'size' metres across, repeating every GrassPeriod.
-fn grassNoise(p: vec3f, size: f32, seed: i32) -> f32 {
-  let q = p / size;
-  let i = floor(q);
-  var f = q - i;
+float grassNoise(vec3 p, float size, int seed) {
+  vec3 q = p / size;
+  vec3 i = floor(q);
+  vec3 f = q - i;
   f = f * f * (3.0 - 2.0 * f);
-  let c = vec3i(i);
-  let m = vec3i(i32(GrassPeriod / size) - 1);
-  let c000 = grassHash(c & m, seed);
-  let c100 = grassHash((c + vec3i(1, 0, 0)) & m, seed);
-  let c010 = grassHash((c + vec3i(0, 1, 0)) & m, seed);
-  let c110 = grassHash((c + vec3i(1, 1, 0)) & m, seed);
-  let c001 = grassHash((c + vec3i(0, 0, 1)) & m, seed);
-  let c101 = grassHash((c + vec3i(1, 0, 1)) & m, seed);
-  let c011 = grassHash((c + vec3i(0, 1, 1)) & m, seed);
-  let c111 = grassHash((c + vec3i(1, 1, 1)) & m, seed);
+  int cells = int(GrassPeriod / size);
+  ivec3 c = ivec3(i);
+  #define CORNER(x, y, z) grassHash((c + ivec3(x, y, z)) & (cells - 1), seed)
   return mix(
-    mix(mix(c000, c100, f.x), mix(c010, c110, f.x), f.y),
-    mix(mix(c001, c101, f.x), mix(c011, c111, f.x), f.y), f.z);
-}
-
-// The same noise and its gradient (per metre): (value, d/dx, d/dy, d/dz).
-fn grassNoiseGrad(p: vec3f, size: f32, seed: i32) -> vec4f {
-  let q = p / size;
-  let i = floor(q);
-  let u = q - i;
-  let f = u * u * (3.0 - 2.0 * u);
-  let df = 6.0 * u * (1.0 - u);
-  let c = vec3i(i);
-  let m = vec3i(i32(GrassPeriod / size) - 1);
-  let c000 = grassHash(c & m, seed);
-  let c100 = grassHash((c + vec3i(1, 0, 0)) & m, seed);
-  let c010 = grassHash((c + vec3i(0, 1, 0)) & m, seed);
-  let c110 = grassHash((c + vec3i(1, 1, 0)) & m, seed);
-  let c001 = grassHash((c + vec3i(0, 0, 1)) & m, seed);
-  let c101 = grassHash((c + vec3i(1, 0, 1)) & m, seed);
-  let c011 = grassHash((c + vec3i(0, 1, 1)) & m, seed);
-  let c111 = grassHash((c + vec3i(1, 1, 1)) & m, seed);
-  // The trilinear blend as a polynomial in f, so it differentiates easily.
-  let k1 = c100 - c000;
-  let k2 = c010 - c000;
-  let k3 = c001 - c000;
-  let k4 = c000 - c100 - c010 + c110;
-  let k5 = c000 - c010 - c001 + c011;
-  let k6 = c000 - c100 - c001 + c101;
-  let k7 = -c000 + c100 + c010 - c110 + c001 - c101 - c011 + c111;
-  let value = c000 + k1 * f.x + k2 * f.y + k3 * f.z + k4 * f.x * f.y + k5 * f.y * f.z + k6 * f.z * f.x + k7 * f.x * f.y * f.z;
-  let gradient = df * vec3f(
-    k1 + k4 * f.y + k6 * f.z + k7 * f.y * f.z,
-    k2 + k5 * f.z + k4 * f.x + k7 * f.z * f.x,
-    k3 + k6 * f.x + k5 * f.y + k7 * f.x * f.y) / size;
-  return vec4f(value, gradient);
+    mix(mix(CORNER(0, 0, 0), CORNER(1, 0, 0), f.x), mix(CORNER(0, 1, 0), CORNER(1, 1, 0), f.x), f.y),
+    mix(mix(CORNER(0, 0, 1), CORNER(1, 0, 1), f.x), mix(CORNER(0, 1, 1), CORNER(1, 1, 1), f.x), f.y), f.z);
+  #undef CORNER
 }
 
 // The textures are 2D, on whichever axis plane the ground faces most (the
 // planet is big: the plane changes thousands of kilometres apart): the
 // point p, and how it changes across a pixel, on that plane.
-struct GroundPlane {
-  q: vec2f,
-  dx: vec2f,
-  dy: vec2f,
-};
-
-fn groundPlane(p: vec3f, dpdx: vec3f, dpdy: vec3f, up: vec3f) -> GroundPlane {
-  let a = abs(up);
-  let alongY = a.y >= a.x && a.y >= a.z;
-  let alongX = !alongY && a.x >= a.z;
-  if (alongY) {
-    return GroundPlane(p.xz, dpdx.xz, dpdy.xz);
-  }
-  if (alongX) {
-    return GroundPlane(p.yz, dpdx.yz, dpdy.yz);
-  }
-  return GroundPlane(p.xy, dpdx.xy, dpdy.xy);
+void groundPlane(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up, out vec2 q, out vec2 dx, out vec2 dy) {
+  vec3 a = abs(up);
+  bool alongY = a.y >= a.x && a.y >= a.z, alongX = !alongY && a.x >= a.z;
+  q = alongY ? p.xz : alongX ? p.yz : p.xy;
+  dx = alongY ? dpdx.xz : alongX ? dpdx.yz : dpdx.xy;
+  dy = alongY ? dpdy.xz : alongX ? dpdy.yz : dpdy.xy;
 }
 
 // A tile is never drawn smaller than this many pixels across: further off,
 // its size doubles (blending smoothly from one size to the next by the mip
 // level), so the repeats never get small enough to line up into a grid.
-const MinTilePixels = 96.0;
+const float MinTilePixels = 96.0;
 
 // Value noise on a 2D grid repeating every 'period' cells (a power of two).
-fn tileNoise(x: vec2f, period: i32, seed: i32) -> f32 {
-  let i = floor(x);
-  var f = x - i;
+float tileNoise(vec2 x, int period, int seed) {
+  vec2 i = floor(x), f = x - i;
   f = f * f * (3.0 - 2.0 * f);
-  let c = vec2i(i);
-  let m = vec2i(period - 1);
-  let c00 = grassHash(vec3i(c & m, 0), seed);
-  let c10 = grassHash(vec3i((c + vec2i(1, 0)) & m, 0), seed);
-  let c01 = grassHash(vec3i((c + vec2i(0, 1)) & m, 0), seed);
-  let c11 = grassHash(vec3i((c + vec2i(1, 1)) & m, 0), seed);
-  return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
-}
-
-// One corner's sample for hexSample: its colour (rgb) and brightness (a).
-fn hexCorner(tex: texture_2d<f32>, corner: vec2i, cells: i32, uv: vec2f, dx: vec2f, dy: vec2f, turns: bool) -> vec4f {
-  let cell = vec3i(corner & vec2i(cells - 1), 0);
-  let offset = vec2f(grassHash(cell, 35), grassHash(cell, 36));
-  var u = uv;
-  var ux = dx;
-  var uy = dy;
-  if (turns) {
-    let angle = grassHash(cell, 37) * 6.2831853;
-    let turn = mat2x2f(cos(angle), sin(angle), -sin(angle), cos(angle));
-    u = turn * u;
-    ux = turn * ux;
-    uy = turn * uy;
-  }
-  let colour = textureSampleGrad(tex, detailSampler, u + offset, ux, uy).rgb;
-  return vec4f(colour, dot(colour, vec3f(0.3, 0.59, 0.11)));
+  ivec2 c = ivec2(i);
+  #define CORNER(a, b) grassHash(ivec3((c + ivec2(a, b)) & (period - 1), 0), seed)
+  return mix(mix(CORNER(0, 0), CORNER(1, 0), f.x), mix(CORNER(0, 1), CORNER(1, 1), f.x), f.y);
+  #undef CORNER
 }
 
 // A tiled texture (texture coordinates uv: 1 a tile; the variation repeats
@@ -289,46 +175,44 @@ fn hexCorner(tex: texture_2d<f32>, corner: vec2i, cells: i32, uv: vec2f, dx: vec
 // texture's contrast instead of washing out).
 // (Square cells split corner to corner, rather than true hexagons, so the
 // corners' random values repeat exactly with the texture's period.)
-fn hexSample(tex: texture_2d<f32>, uv: vec2f, dx: vec2f, dy: vec2f, repeat: i32, turns: bool) -> vec3f {
-  let cells = repeat / 2;
-  if (cells < 2) {
-    return textureSampleGrad(tex, detailSampler, uv, dx, dy).rgb;
-  }
-  let g = uv * 0.5;
-  let i = floor(g);
-  let f = g - i;
-  let upper = f.x + f.y > 1.0;
-  let ci = vec2i(i);
-  let c0 = ci + select(vec2i(0, 0), vec2i(1, 1), upper);
-  let c1 = ci + vec2i(1, 0);
-  let c2 = ci + vec2i(0, 1);
-  let weights = select(vec3f(1.0 - f.x - f.y, f.x, f.y), vec3f(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x), upper);
+vec3 hexSample(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, int repeat, bool turns) {
+  int cells = repeat / 2;
+  if (cells < 2)
+    return textureGrad(tex, uv, dx, dy).rgb;
+  vec2 g = uv * 0.5;
+  vec2 i = floor(g), f = g - i;
+  bool upper = f.x + f.y > 1.0;
+  ivec2 c0 = ivec2(i) + (upper ? ivec2(1, 1) : ivec2(0, 0));
+  ivec2 c1 = ivec2(i) + ivec2(1, 0), c2 = ivec2(i) + ivec2(0, 1);
+  vec3 weights = upper ? vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x) : vec3(1.0 - f.x - f.y, f.x, f.y);
   // Sharpened, so mostly one corner's sample shows. Only the two strongest
   // are read: less the weakest's weight from both, which goes to nothing
   // just where the weakest changes, so there's no seam.
-  var sharp = pow(max(weights, vec3f(0.0)), vec3f(7.0));
+  vec3 sharp = pow(max(weights, 0.0), vec3(7.0));
   sharp /= sharp.x + sharp.y + sharp.z;
-  var weakest = 2;
-  if (sharp.x <= sharp.y && sharp.x <= sharp.z) {
-    weakest = 0;
-  } else if (sharp.y <= sharp.z) {
-    weakest = 1;
+  int weakest = sharp.x <= sharp.y && sharp.x <= sharp.z ? 0 : sharp.y <= sharp.z ? 1 : 2;
+  ivec2 pair[2];
+  pair[0] = weakest == 0 ? c1 : c0;
+  pair[1] = weakest == 2 ? c1 : c2;
+  float least = sharp[weakest];
+  vec2 strength = (weakest == 0 ? sharp.yz : weakest == 1 ? sharp.xz : sharp.xy) - least;
+  vec3 colour[2];
+  vec2 brightness;
+  for (int k = 0; k < 2; k++) {
+    ivec3 cell = ivec3(pair[k] & (cells - 1), 0);
+    vec2 offset = vec2(grassHash(cell, 35), grassHash(cell, 36));
+    vec2 u = uv, ux = dx, uy = dy;
+    if (turns) {
+      float angle = grassHash(cell, 37) * 6.2831853;
+      mat2 turn = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+      u = turn * u; ux = turn * ux; uy = turn * uy;
+    }
+    colour[k] = textureGrad(tex, u + offset, ux, uy).rgb;
+    brightness[k] = dot(colour[k], vec3(0.3, 0.59, 0.11));
   }
-  let pair0 = select(c0, c1, weakest == 0);
-  let pair1 = select(c2, c1, weakest == 2);
-  let least = sharp[weakest];
-  var strength = sharp.xy;
-  if (weakest == 0) {
-    strength = sharp.yz;
-  } else if (weakest == 1) {
-    strength = sharp.xz;
-  }
-  strength -= least;
-  let a = hexCorner(tex, pair0, cells, uv, dx, dy, turns);
-  let b = hexCorner(tex, pair1, cells, uv, dx, dy, turns);
   // Leaning to the brighter detail, so the blend keeps the texture's contrast.
-  let w = strength * mix(vec2f(1.0), vec2f(a.a, b.a), 0.6);
-  return (a.rgb * w.x + b.rgb * w.y) / max(w.x + w.y, 1e-6);
+  vec2 w = strength * mix(vec2(1.0), brightness, 0.6);
+  return (colour[0] * w.x + colour[1] * w.y) / max(w.x + w.y, 1e-6);
 }
 
 // A texture tiled every 'tile' metres (or 2, 4, 8... times that, further
@@ -336,277 +220,456 @@ fn hexSample(tex: texture_2d<f32>, uv: vec2f, dx: vec2f, dy: vec2f, repeat: i32,
 // tile doesn't show (see hexSample); dx, dy: how q changes across a
 // pixel (it's sampled inside branches); turns: whether the texture can be
 // turned (it has no direction, as ripples do).
-fn scaledSample(tex: texture_2d<f32>, q: vec2f, dx: vec2f, dy: vec2f, tile: f32, turns: bool) -> vec3f {
-  let pixel = sqrt(length(dx) * length(dy));
-  let level = clamp(log2(pixel * MinTilePixels / tile), 0.0, log2(GrassPeriod / tile) - 1.0);
-  let n = floor(level);
-  let size = tile * exp2(n);
+vec3 scaledSample(sampler2D tex, vec2 q, vec2 dx, vec2 dy, float tile, bool turns) {
+  float pixel = sqrt(length(dx) * length(dy));
+  float level = clamp(log2(pixel * MinTilePixels / tile), 0.0, log2(GrassPeriod / tile) - 1.0);
+  float n = floor(level), f = level - n;
+  float size = tile * exp2(n);
   // Each size shifted its own way, the same whichever side of the blend it's on.
   // The two sizes cross over in the middle of the step only, so most pixels sample one.
-  let f = smoothstep(0.3, 0.7, level - n);
-  var a = vec3f(0.0);
-  var b = vec3f(0.0);
-  if (f < 0.99) {
-    a = hexSample(tex, q / size + fract(vec2f(0.618, 0.382) * n), dx / size, dy / size, i32(GrassPeriod / size), turns);
-  }
-  if (f > 0.01) {
-    b = hexSample(tex, q / (size * 2.0) + fract(vec2f(0.618, 0.382) * (n + 1.0)), dx / (size * 2.0), dy / (size * 2.0), i32(GrassPeriod / size / 2.0), turns);
-  }
+  f = smoothstep(0.3, 0.7, f);
+  vec3 a = vec3(0.0), b = vec3(0.0);
+  if (f < 0.99)
+    a = hexSample(tex, q / size + fract(vec2(0.618, 0.382) * n), dx / size, dy / size, int(GrassPeriod / size), turns);
+  if (f > 0.01)
+    b = hexSample(tex, q / (size * 2.0) + fract(vec2(0.618, 0.382) * (n + 1.0)), dx / (size * 2.0), dy / (size * 2.0), int(GrassPeriod / size / 2.0), turns);
   return mix(a, b, f);
 }
 
 // The soil under the 3D tussocks (a colour).
-fn soilDetail(p: vec3f, dpdx: vec3f, dpdy: vec3f, up: vec3f) -> vec3f {
-  let g = groundPlane(p, dpdx, dpdy, up);
-  return scaledSample(soilTexture, g.q, g.dx, g.dy, SoilTile, true);
+vec3 soilDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
+  vec2 q, dx, dy;
+  groundPlane(p, dpdx, dpdy, up, q, dx, dy);
+  return scaledSample(u_soilTexture, q, dx, dy, SoilTile, true);
 }
 
 // The tint for grass at p (from the centre, wrapped by GrassPeriod); dpdx,
 // dpdy: how p changes across a pixel, worked out by the caller (so this can
 // sit in a branch); up: the ground's.
-fn grassDetail(p: vec3f, dpdx: vec3f, dpdy: vec3f, up: vec3f) -> vec3f {
-  let pixel = max(length(dpdx), length(dpdy));
-  let g = groundPlane(p, dpdx, dpdy, up);
+vec3 grassDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
+  float pixel = max(length(dpdx), length(dpdy));
+  vec2 q, dx, dy;
+  groundPlane(p, dpdx, dpdy, up, q, dx, dy);
 
-  var blades = vec3f(1.0);
-  let shows = 1.0 - smoothstep(4.0, 12.0, pixel);
+  vec3 blades = vec3(1.0);
+  float shows = 1.0 - smoothstep(4.0, 12.0, pixel);
   if (shows > 0.0) {
     // Blades close up (pixels of a few millimetres); the field of tussocks
     // further off. By the pixel's narrower side: looking along the ground,
     // its long side stretches far beyond how far off the ground is.
-    let across = min(length(dpdx), length(dpdy));
+    float across = min(length(dpdx), length(dpdy));
     // (Over a narrow band, so most pixels read only one of the two.)
-    let far = smoothstep(0.012, 0.022, across);
-    var near = vec3f(1.0);
-    var field = vec3f(1.0);
-    if (far < 1.0) {
-      near = scaledSample(grassTexture, g.q, g.dx, g.dy, GrassTile, true) / t.grassMean;
-    }
-    if (far > 0.0) {
-      field = scaledSample(meadowTexture, g.q, g.dx, g.dy, MeadowTile, true) / t.meadowMean;
-    }
-    blades = mix(vec3f(1.0), mix(near, field, far), shows);
+    float far = smoothstep(0.012, 0.022, across);
+    vec3 near = vec3(1.0), field = vec3(1.0);
+    if (far < 1.0)
+      near = scaledSample(u_grassTexture, q, dx, dy, GrassTile, true) / u_grassMean;
+    if (far > 0.0)
+      field = scaledSample(u_meadowTexture, q, dx, dy, MeadowTile, true) / u_meadowMean;
+    blades = mix(vec3(1.0), mix(near, field, far), shows);
   }
 
   // Each octave's lattice is skewed differently (whole-number mixes of the
   // axes, which keep the GrassPeriod repeat), so their cells don't line up
   // into squares.
-  let patches = 1.0 - smoothstep(4.0, 8.0, pixel);
-  // Each fades out once a pixel spans its cells (further off it would only
-  // shimmer), which saves working it out there.
-  let broadPatches = 1.0 - smoothstep(16.0, 32.0, pixel);
-  let dryPatches = 1.0 - smoothstep(8.0, 16.0, pixel);
-  var shade = 0.0;
-  if (broadPatches > 0.0) {
-    shade = (grassNoise(vec3f(p.x + p.y, p.y + p.z, p.z + p.x), 32.0, 4) - 0.5) * 0.3 * broadPatches;
-  }
-  if (patches > 0.0) {
-    shade += (grassNoise(vec3f(p.x + p.z, p.y - p.x, p.z + p.y), 8.0, 3) - 0.5) * 0.35 * patches;
-  }
-  // Drier, yellower grass in some patches: fading to their average (0.16) further off.
-  var dry = 0.16;
-  if (dryPatches > 0.0) {
-    dry = mix(0.16, smoothstep(0.55, 0.85, grassNoise(vec3f(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5)), dryPatches);
-  }
-  return GrassTint * blades * (1.0 + shade) * mix(vec3f(1.0), vec3f(1.2, 1.08, 0.7), dry * 0.7);
+  float patches = 1.0 - smoothstep(4.0, 8.0, pixel);
+  float shade = (grassNoise(vec3(p.x + p.y, p.y + p.z, p.z + p.x), 32.0, 4) - 0.5) * 0.3;
+  if (patches > 0.0) shade += (grassNoise(vec3(p.x + p.z, p.y - p.x, p.z + p.y), 8.0, 3) - 0.5) * 0.35 * patches;
+  // Drier, yellower grass in some patches.
+  float dry = smoothstep(0.55, 0.85, grassNoise(vec3(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5));
+  return GrassTint * blades * (1.0 + shade) * mix(vec3(1.0), vec3(1.2, 1.08, 0.7), dry * 0.7);
 }
 
 // ---- Sand, rock and snow (see TerrainTextures) ----
-const SandTile = ${SandTileMetres.toFixed(1)};
-const RockTile = ${RockTileMetres.toFixed(1)};
-const SnowTile = ${SnowTileMetres.toFixed(1)};
+uniform sampler2D u_sandTexture;
+uniform vec3 u_sandMean;
+uniform sampler2D u_rockTexture;
+uniform vec3 u_rockMean;
+uniform sampler2D u_snowTexture;
+uniform vec3 u_snowMean;
+const float SandTile = ${SandTileMetres.toFixed(1)};
+const float RockTile = ${RockTileMetres.toFixed(1)};
+const float SnowTile = ${SnowTileMetres.toFixed(1)};
 
 // A detail texture on the ground's plane, as a tint about 1.
 // Large-scale variation too: a little lighter or darker over tens of metres.
-fn groundTint(tex: texture_2d<f32>, mean: vec3f, tile: f32, p: vec3f, dpdx: vec3f, dpdy: vec3f, up: vec3f, turns: bool) -> vec3f {
-  let g = groundPlane(p, dpdx, dpdy, up);
-  let broad = 1.0 + (tileNoise(g.q / 32.0, i32(GrassPeriod / 32.0), 34) - 0.5) * 0.16;
-  return scaledSample(tex, g.q, g.dx, g.dy, tile, turns) / mean * broad;
+vec3 groundTint(sampler2D tex, vec3 mean, float tile, vec3 p, vec3 dpdx, vec3 dpdy, vec3 up, bool turns) {
+  vec2 q, dx, dy;
+  groundPlane(p, dpdx, dpdy, up, q, dx, dy);
+  float broad = 1.0 + (tileNoise(q / 32.0, int(GrassPeriod / 32.0), 34) - 0.5) * 0.16;
+  return scaledSample(tex, q, dx, dy, tile, turns) / mean * broad;
 }
 
 // Rock as a tint about 1, projected from all three axes and blended by the
 // surface's normal n (triplanar), so cliffs don't smear it.
-fn rockTint(p: vec3f, dpdx: vec3f, dpdy: vec3f, n: vec3f) -> vec3f {
-  var w = pow(abs(n), vec3f(4.0));
+vec3 rockTint(vec3 p, vec3 dpdx, vec3 dpdy, vec3 n) {
+  vec3 w = pow(abs(n), vec3(4.0));
   w /= w.x + w.y + w.z;
-  var tint = vec3f(0.0);
-  var skipped = 0.0;
-  if (w.x > 0.02) {
-    tint += w.x * scaledSample(rockTexture, p.yz, dpdx.yz, dpdy.yz, RockTile, true);
-  } else {
-    skipped += w.x;
-  }
-  if (w.y > 0.02) {
-    tint += w.y * scaledSample(rockTexture, p.zx, dpdx.zx, dpdy.zx, RockTile, true);
-  } else {
-    skipped += w.y;
-  }
-  if (w.z > 0.02) {
-    tint += w.z * scaledSample(rockTexture, p.xy, dpdx.xy, dpdy.xy, RockTile, true);
-  } else {
-    skipped += w.z;
-  }
-  return tint / (t.rockMean * (1.0 - skipped));
+  vec3 tint = vec3(0.0);
+  if (w.x > 0.02) tint += w.x * scaledSample(u_rockTexture, p.yz, dpdx.yz, dpdy.yz, RockTile, true);
+  if (w.y > 0.02) tint += w.y * scaledSample(u_rockTexture, p.zx, dpdx.zx, dpdy.zx, RockTile, true);
+  if (w.z > 0.02) tint += w.z * scaledSample(u_rockTexture, p.xy, dpdx.xy, dpdy.xy, RockTile, true);
+  return tint / (u_rockMean * (1.0 - (w.x <= 0.02 ? w.x : 0.0) - (w.y <= 0.02 ? w.y : 0.0) - (w.z <= 0.02 ? w.z : 0.0)));
 }
 
 // Snow sparkle: tiny ice facets (one cell in four, 3 cm across, each tilted
 // at random) catching the sun towards the eye; gone once the cells are
 // smaller than a pixel.
-fn snowSparkle(p: vec3f, n: vec3f, toEye: vec3f, pixel: f32) -> f32 {
-  let shows = 1.0 - smoothstep(0.008, 0.025, pixel);
-  if (shows <= 0.0) {
+float snowSparkle(vec3 p, vec3 n, vec3 toEye, float pixel) {
+  float shows = 1.0 - smoothstep(0.008, 0.025, pixel);
+  if (shows <= 0.0)
     return 0.0;
-  }
-  let c = vec3i(floor(p * 32.0)) & vec3i(8191);
-  if (grassHash(c, 21) < 0.75) {
+  ivec3 c = ivec3(floor(p * 32.0)) & 8191;
+  if (grassHash(c, 21) < 0.75)
     return 0.0;
-  }
-  let facet = normalize(n + (vec3f(grassHash(c, 22), grassHash(c, 23), grassHash(c, 24)) - 0.5) * 0.7);
-  return pow(max(dot(reflect(-scene.toSun, facet), toEye), 0.0), 300.0) * 4.0 * shows;
+  vec3 facet = normalize(n + (vec3(grassHash(c, 22), grassHash(c, 23), grassHash(c, 24)) - 0.5) * 0.7);
+  return pow(max(dot(reflect(-u_toSun, facet), toEye), 0.0), 300.0) * 4.0 * shows;
+}`;
+
+/**
+ * The chart in GLSL: a plane tangent to the planet at the anchor, where
+ * the terrain (and things laid out on it, like grass cards) are placed;
+ * land heights on it. Set its uniforms with SetChartUniforms.
+ */
+export const ChartGLSL = `
+uniform mat3 u_chart;            // columns: the chart's two axes, and up at the anchor
+uniform vec3 u_anchorFromCamera; // the anchor's surface point, relative to the camera
+uniform vec3 u_anchorBase;       // the anchor's surface point from the planet's centre: whole metres...
+uniform vec3 u_anchorFraction;   // ... and the rest
+uniform float u_radius;
+${TerrainNoiseGLSL}
+
+// The sphere's surface point under chart point w, relative to the anchor's
+// surface point (in the chart's axes), and the up direction there. Worked
+// out with small numbers only: q - 1 is computed without subtracting.
+void surfaceFromChart(vec2 w, out vec3 offset, out vec3 up) {
+  float r2 = dot(w, w) / (u_radius * u_radius);
+  float root = sqrt(1.0 + r2);
+  float q = 1.0 / root;
+  float qMinusOne = -r2 / (root * (1.0 + root));
+  offset = u_chart * vec3(w * q, u_radius * qMinusOne);
+  up = u_chart * vec3(w / u_radius * q, q);
+}
+
+// Land height and the surface point (relative to the anchor) at chart point w.
+float landAt(vec2 w, float detail, out vec3 offset, out vec3 up) {
+  surfaceFromChart(w, offset, up);
+  return terrainHeight(u_anchorBase, u_anchorFraction + offset, detail);
+}
+
+// The same, given the land's broad parts (terrainBroad) from a point close by.
+float landAtWith(TerrainBroad broad, vec2 w, float detail, out vec3 offset, out vec3 up) {
+  surfaceFromChart(w, offset, up);
+  return terrainHeightWith(broad, u_anchorBase, u_anchorFraction + offset, detail);
+}`;
+
+/** ChartGLSL's uniforms. */
+export const ChartUniformNames = ['u_chart', 'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius'] as const;
+
+/** Sets ChartGLSL's uniforms (in the current program) for a camera at `eye` (world position, doubles). */
+export function SetChartUniforms(gl: WebGL2RenderingContext, u: Record<string, WebGLUniformLocation>, eye: ReadonlyVec3,
+  chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }) {
+  const a = chart.Anchor;
+  // The anchor's surface point: from the centre (split into whole metres
+  // and the rest, for exact noise) and from the camera (doubles, then small).
+  const anchorFromCentre = [a[0] * Radius, a[1] * Radius, a[2] * Radius];
+  const base = anchorFromCentre.map(Math.round);
+  gl.uniformMatrix3fv(u.u_chart, false, [...chart.AxisX, ...chart.AxisZ, ...a]);
+  gl.uniform3f(u.u_anchorFromCamera, Centre[0] + anchorFromCentre[0] - eye[0], Centre[1] + anchorFromCentre[1] - eye[1], Centre[2] + anchorFromCentre[2] - eye[2]);
+  gl.uniform3f(u.u_anchorBase, base[0], base[1], base[2]);
+  gl.uniform3f(u.u_anchorFraction, anchorFromCentre[0] - base[0], anchorFromCentre[1] - base[1], anchorFromCentre[2] - base[2]);
+  gl.uniform1f(u.u_radius, Radius);
+}
+
+const vertexShader = `#version 300 es
+precision highp float;
+precision highp int;
+
+// Grid index of this vertex within a ring, 0..RingCells on each axis.
+layout (location = 0) in vec2 a_index;
+
+uniform mat4 u_viewProjection;   // camera-relative
+uniform vec2 u_camera;           // the camera's position on the chart
+uniform vec2 u_ringOrigin;       // chart position of grid index (0, 0)
+uniform float u_ringSpacing;
+uniform float u_blendStart;      // chart distance from the camera where blending into the next ring begins
+uniform float u_blendEnd;        // ... and where it's complete
+uniform vec3 u_eyeGrassPoint;    // the camera from the planet's centre, less whole GrassPeriods (see v_grassPoint)
+
+out vec3 v_fromCamera;
+out vec3 v_normal;
+out vec3 v_up;
+out vec2 v_chart;
+out float v_land;
+out float v_relief;    // about how far above (+) or below (-) the land around: ridges and hollows (see terrainHeightWith)
+out float v_variety;   // broad patches of lusher and drier land, about -0.5..0.5
+// The air between the camera and this point: light it scatters towards the
+// camera, and how much of the point's own light gets through; and the
+// sunlight reaching the point (reddened by the air it came through).
+out vec3 v_inscatter;
+out vec3 v_transmittance;
+out vec3 v_sunLight;
+// The point from the planet's centre, less a whole number of GrassPeriods:
+// the grass detail repeats every GrassPeriod, so it's the same pattern
+// whichever anchor the chart has; and it's measured from the camera's own
+// (u_eyeGrassPoint), so it's precise close up, where the blades show.
+out vec3 v_grassPoint;
+
+${ChartGLSL}
+${LogDepthGLSL}
+${AtmosphereGLSL}
+const float GrassPeriod = ${GrassPeriod.toFixed(1)};
+
+void main() {
+  vec2 w = u_ringOrigin + a_index * u_ringSpacing;
+
+  // How far this vertex has blended into the next, coarser ring (0..1), by
+  // its square distance from the camera on the chart: continuous as it moves.
+  vec2 fromCamera = abs(w - u_camera);
+  float blend = clamp((max(fromCamera.x, fromCamera.y) - u_blendStart) / (u_blendEnd - u_blendStart), 0.0, 1.0);
+
+  // Odd vertices slide onto their even neighbour, which is a vertex of the
+  // coarser ring; at blend 1 this ring's surface is the coarser ring's.
+  w -= fract(a_index * 0.5) * 2.0 * u_ringSpacing * blend;
+  // Detail fades towards the coarser ring's level too.
+  float detail = u_ringSpacing * (1.0 + blend);
+
+  // The broad parts of the height once, shared by the point and its neighbours.
+  vec3 offset, up, offsetX, upX, offsetZ, upZ;
+  surfaceFromChart(w, offset, up);
+  TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
+  float relief;
+  float land = terrainHeightWith(broad, u_anchorBase, u_anchorFraction + offset, detail, relief);
+  float landX = landAtWith(broad, w + vec2(detail, 0.0), detail, offsetX, upX);
+  float landZ = landAtWith(broad, w + vec2(0.0, detail), detail, offsetZ, upZ);
+
+  bool water = land < SeaLevel;
+  float height = max(land, SeaLevel);
+  vec3 position = offset + up * height;
+  // The normal from the neighbours (forward differences).
+  vec3 alongX = (offsetX + upX * landX) - (offset + up * land);
+  vec3 alongZ = (offsetZ + upZ * landZ) - (offset + up * land);
+  vec3 normal = normalize(cross(alongZ, alongX));
+  if (dot(normal, up) < 0.0)
+    normal = -normal;
+
+  v_land = land;
+  v_relief = relief;
+  v_variety = fractalNoise(u_anchorBase, u_anchorFraction + offset, 1024.0, 1, 81, detail);
+  v_up = up;
+  v_normal = water ? up : normal;
+  v_chart = w;
+  v_grassPoint = u_eyeGrassPoint + u_anchorFromCamera + position;
+  v_fromCamera = u_anchorFromCamera + position;
+  // Per vertex, not per pixel: the air changes slowly across the land.
+  float distance = length(v_fromCamera);
+  v_inscatter = scattering(v_fromCamera / distance, distance, 5, v_transmittance);
+  v_sunLight = sunTransmittance(u_radius + height, up);
+  gl_Position = logDepth(u_viewProjection * vec4(v_fromCamera, 1.0));
+}`;
+
+const fragmentShader = `#version 300 es
+precision highp float;
+precision highp int;   // the grass detail's hash needs 32-bit integers
+
+in vec3 v_fromCamera;
+in vec3 v_normal;
+in vec3 v_up;
+in vec2 v_chart;
+in float v_land;
+in float v_relief;
+in float v_variety;
+in vec3 v_inscatter;
+in vec3 v_transmittance;
+in vec3 v_sunLight;
+in vec3 v_grassPoint;
+
+uniform vec3 u_toSun;
+// The square the next ring in draws (none for the innermost: half size 0),
+// and how far inside its edge to start leaving pixels to it.
+uniform vec2 u_holeCentre;
+uniform float u_holeHalfSize;
+uniform float u_holeMargin;
+// Soil under the 3D tussocks: round the player (relative to the camera),
+// fully within u_soilReach.x, none past u_soilReach.y (0: no soil).
+uniform vec3 u_soilCentre;
+uniform vec2 u_soilReach;
+uniform float u_waterTime;   // seconds, for the waves (wrapped now and then: see TerrainRenderer.Draw)
+
+out vec4 outColor;
+
+${WoodsGLSL}
+${LandColourGLSL()}
+${ToneMapGLSL}
+
+void main() {
+  // Leave the middle to the finer ring inside this one. Stop a little inside
+  // its edge: right at the edge, rounding could otherwise discard pixels on
+  // both sides and leave cracks. In the overlap both rings draw the same
+  // fully blended surface, so it doesn't show.
+  // With multisampling, a pixel the finer ring only partly covers is still
+  // shaded (or discarded) as a whole, at its centre: so stop at least a
+  // pixel's width inside, or seen at a slant, where a pixel spans metres,
+  // the edge shows gaps (through to the sky).
+  vec2 fromHole = abs(v_chart - u_holeCentre);
+  vec2 pixel = fwidth(v_chart);
+  float margin = clamp(max(pixel.x, pixel.y), u_holeMargin, u_holeMargin * 8.0);
+  if (max(fromHole.x, fromHole.y) < u_holeHalfSize - margin)
+    discard;
+
+  vec3 n = normalize(v_normal);
+  vec3 up = normalize(v_up);
+  vec3 toEye = normalize(-v_fromCamera);
+  float soil = u_soilReach.y > 0.0 ? 1.0 - smoothstep(u_soilReach.x, u_soilReach.y, length(v_fromCamera - u_soilCentre)) : 0.0;
+  // The woods' shade on the ground under them (where TreeCards puts trees: see WoodsGLSL).
+  float canopy = wooded(v_chart) * forestLand(v_land);
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, u_waterTime, v_relief, v_variety);
+  // Seen through the air: dimmed, and with the air's own light added.
+  outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 
 /** Colours and lighting of the land and sea, shared by the rings and the globe. */
-const LandColourWGSL = `
-${GrassDetailWGSL}
+function LandColourGLSL() {
+  return `
+${GrassDetailGLSL}
+uniform vec3 u_grassSeason;   // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
 
 // The sky as the water mirrors it, in direction 'dir': paler towards the
 // horizon, coloured like the sunlight (orange when it's low), dark at night.
-fn skyMirrored(dir: vec3f, up: vec3f, sunColor: vec3f, daylight: f32) -> vec3f {
-  let rise = max(dot(dir, up), 0.0);
-  let day = mix(vec3f(0.60, 0.72, 0.86), vec3f(0.20, 0.38, 0.74), sqrt(rise));
-  return day * mix(vec3f(1.0), sunColor, 0.6) * daylight + vec3f(0.01, 0.015, 0.03);
+vec3 skyMirrored(vec3 dir, vec3 up, vec3 sunColor, float daylight) {
+  float rise = max(dot(dir, up), 0.0);
+  vec3 day = mix(vec3(0.60, 0.72, 0.86), vec3(0.20, 0.38, 0.74), sqrt(rise));
+  return day * mix(vec3(1.0), sunColor, 0.6) * daylight + vec3(0.01, 0.015, 0.03);
 }
 
-// The waves at p (metres from the planet's centre, wrapped by
+// The waves' height at p (metres from the planet's centre, wrapped by
 // GrassPeriod): value noise at three sizes, each in two layers drifting
 // different ways (shifting by whole GrassPeriods, so the wrap is exact), so
-// the crests cross and change. Sizes too small for the pixel are left out.
-// Returns the height's gradient (xyz, per metre) and how much of the waves
-// are left out (w: 'calm', 0 all there, 1 none).
-fn waves(p: vec3f, time: f32, pixel: f32) -> vec4f {
-  var gradient = vec3f(0.0);
-  var calm = 0.0;
-  var size = 16.0;
-  for (var i = 0; i < 3; i++) {
-    let shows = 1.0 - smoothstep(0.15 * size, 0.4 * size, pixel);
-    let share = select(select(0.15, 0.35, i == 1), 0.5, i == 0);
+// the crests cross and change. Sizes too small for the pixel are left out;
+// 'calm' says how much of the waves that is (0 all there, 1 none).
+float waveHeight(vec3 p, float t, float pixel, out float calm) {
+  float height = 0.0;
+  calm = 0.0;
+  float size = 16.0;
+  for (int i = 0; i < 3; i++) {
+    float shows = 1.0 - smoothstep(0.15 * size, 0.4 * size, pixel);
+    float share = i == 0 ? 0.5 : i == 1 ? 0.35 : 0.15;
     calm += share * (1.0 - shows);
     if (shows > 0.0) {
-      let speed = 0.6 * sqrt(size);   // bigger waves travel faster
-      let a = vec3f(1.0, 0.0, 1.0) * fract(time * speed / GrassPeriod) * GrassPeriod;
-      let b = vec3f(0.0, 1.0, -1.0) * fract(time * speed * 0.8 / GrassPeriod) * GrassPeriod;
-      let n = grassNoiseGrad(p + a, size, 40 + i).yzw + grassNoiseGrad(p - b, size, 43 + i).yzw;
-      gradient += n * size * 0.05 * shows;
+      float speed = 0.6 * sqrt(size);   // bigger waves travel faster
+      vec3 a = vec3(1.0, 0.0, 1.0) * fract(t * speed / GrassPeriod) * GrassPeriod;
+      vec3 b = vec3(0.0, 1.0, -1.0) * fract(t * speed * 0.8 / GrassPeriod) * GrassPeriod;
+      float n = grassNoise(p + a, size, 40 + i) + grassNoise(p - b, size, 43 + i) - 1.0;
+      height += n * size * 0.05 * shows;
     }
     size *= 0.25;
   }
-  return vec4f(gradient, calm);
+  return height;
 }
 
 // The sea or a lake at a point 'depth' metres deep: its body darker the
 // deeper (the sand showing through in the shallows), mirroring the sky more
 // at a slant (Fresnel), with the sun glinting off the waves, and surf
 // breaking along the shore. 'bottom': the lit sand under it.
-fn waterSurface(depth: f32, up: vec3f, toEye: vec3f, sunColor: vec3f, ambient: vec3f, moonColor: vec3f, toMoon: vec3f, daylight: f32,
-    bottom: vec3f, detail: bool, p: vec3f, pixel: f32, time: f32) -> vec3f {
-  var n = up;
-  var calm = 1.0;
+vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient, vec3 moonColor, vec3 toMoon, float daylight,
+    vec3 bottom, bool detail, vec3 p, float pixel, float t) {
+  vec3 n = up;
+  float calm = 1.0;
   if (detail) {
-    // Tilted by the waves' slope: their height's gradient along the surface.
-    let w = waves(p, time, pixel);
-    calm = w.w;
-    n = normalize(up - (w.xyz - up * dot(w.xyz, up)));
+    // The waves' slope, by differences along two directions across the surface.
+    vec3 across = normalize(cross(up, abs(up.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 along = cross(across, up);
+    float step_ = 0.08, c0, c1, c2;
+    float h0 = waveHeight(p, t, pixel, c0);
+    float h1 = waveHeight(p + across * step_, t, pixel, c1);
+    float h2 = waveHeight(p + along * step_, t, pixel, c2);
+    calm = c0;
+    n = normalize(up - across * (h1 - h0) / step_ - along * (h2 - h0) / step_);
   }
   // Clear water over sand: the bottom fades into the deep colour.
-  let deep = mix(vec3f(0.05, 0.20, 0.26), vec3f(0.015, 0.06, 0.13), clamp(depth / 40.0, 0.0, 1.0));
-  let lightOn = ambient + 0.78 * (sunColor * max(dot(up, scene.toSun), 0.0) + moonColor * max(dot(up, toMoon), 0.0));
-  let body = mix(deep * lightOn, bottom * vec3f(0.7, 0.85, 0.85), exp(-depth / 1.6));
+  vec3 deep = mix(vec3(0.05, 0.20, 0.26), vec3(0.015, 0.06, 0.13), clamp(depth / 40.0, 0.0, 1.0));
+  vec3 lightOn = ambient + 0.78 * (sunColor * max(dot(up, u_toSun), 0.0) + moonColor * max(dot(up, toMoon), 0.0));
+  vec3 body = mix(deep * lightOn, bottom * vec3(0.7, 0.85, 0.85), exp(-depth / 1.6));
   // Mirroring the sky: little looking down into it, nearly all at a slant.
-  let facing = max(dot(n, toEye), 0.0);
-  let fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
-  let mirrored = reflect(-toEye, n);
-  var colour = mix(body, skyMirrored(mirrored, up, sunColor, daylight), fresnel);
+  float facing = max(dot(n, toEye), 0.0);
+  float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+  vec3 mirrored = reflect(-toEye, n);
+  vec3 colour = mix(body, skyMirrored(mirrored, up, sunColor, daylight), fresnel);
   // The sun on the waves: a tight glint on calm water close up, a broad
   // glitter where the waves are too small to see.
-  let shininess = mix(600.0, 60.0, calm);
-  let glint = pow(max(dot(mirrored, scene.toSun), 0.0), shininess) * shininess * 0.012;
-  colour += sunColor * glint * (0.3 + 0.7 * fresnel) * step(0.0, dot(up, scene.toSun));
+  float shininess = mix(600.0, 60.0, calm);
+  float glint = pow(max(dot(mirrored, u_toSun), 0.0), shininess) * shininess * 0.012;
+  colour += sunColor * glint * (0.3 + 0.7 * fresnel) * step(0.0, dot(up, u_toSun));
   // Surf: lines of foam running in to the shore, breaking up in patches.
   if (detail && depth < 1.6) {
-    let patches = grassNoise(p, 4.0, 47);
-    let lines = sin(depth * 7.0 - time * 1.6 + patches * 5.0);
-    var foam = smoothstep(0.55, 0.95, lines) * (1.0 - smoothstep(0.3, 1.6, depth)) * smoothstep(0.3, 0.6, patches + 0.2);
+    float patches = grassNoise(p, 4.0, 47);
+    float lines = sin(depth * 7.0 - t * 1.6 + patches * 5.0);
+    float foam = smoothstep(0.55, 0.95, lines) * (1.0 - smoothstep(0.3, 1.6, depth)) * smoothstep(0.3, 0.6, patches + 0.2);
     foam = max(foam, 1.0 - smoothstep(0.0, 0.25, depth)) * (1.0 - smoothstep(0.5, 2.0, pixel));
-    colour = mix(colour, vec3f(0.9) * lightOn, foam * 0.8);
+    colour = mix(colour, vec3(0.9) * lightOn, foam * 0.8);
   }
   return colour;
 }
 
 // sunLight: the sun's light reaching this point, after the air (per colour).
 // detail, grassPoint, dpdx, dpdy: whether to draw the grass detail
-// (GrassDetailWGSL), where the point is for it, and how that changes across a pixel.
+// (GrassDetailGLSL), where the point is for it, and how that changes across a pixel.
 // soil: how much the ground shows soil instead of grass (under the 3D tussocks, near the player).
-// canopyIn: how wooded it is here (0..1): the forest floor, shaded by the trees.
+// canopy: how wooded it is here (0..1): the forest floor, shaded by the trees.
 // waterTime: seconds, for the waves (see waterSurface).
 // relief: about how far above the land around, metres (ridges +, hollows -);
 // variety: broad patches of drier (+) and lusher (-) land, about -0.5..0.5.
-fn litSurface(h: f32, n: vec3f, up: vec3f, toEye: vec3f, sunLight: vec3f, detail: bool, grassPoint: vec3f, dpdx: vec3f, dpdy: vec3f, soil: f32, canopyIn: f32, waterTime: f32,
-    relief: f32, variety: f32) -> vec3f {
-  let slope = 1.0 - dot(n, up);
+vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy, float waterTime,
+    float relief, float variety) {
+  float slope = 1.0 - dot(n, up);
 
-  var sand = vec3f(0.76, 0.70, 0.50);
+
+  vec3 sand = vec3(0.76, 0.70, 0.50);
   // Drier on ridges and in some broad patches (yellower), lusher in hollows (deeper green).
-  let dryness = clamp(variety * 1.4 + relief / 50.0, -0.6, 0.8);
-  var meadow = mix(vec3f(0.27, 0.45, 0.20), select(vec3f(0.17, 0.38, 0.15), vec3f(0.42, 0.47, 0.22), dryness > 0.0), abs(dryness));
-  let forest = vec3f(0.16, 0.30, 0.14) * (1.0 - 0.25 * variety);
-  var rock = vec3f(0.42, 0.38, 0.35);
-  var snow = vec3f(0.94, 0.95, 0.98);
+  float dryness = clamp(variety * 1.4 + relief / 50.0, -0.6, 0.8);
+  vec3 meadow = mix(vec3(0.27, 0.45, 0.20), dryness > 0.0 ? vec3(0.42, 0.47, 0.22) : vec3(0.17, 0.38, 0.15), abs(dryness));
+  vec3 forest = vec3(0.16, 0.30, 0.14) * (1.0 - 0.25 * variety);
+  vec3 rock = vec3(0.42, 0.38, 0.35);
+  vec3 snow = vec3(0.94, 0.95, 0.98);
   // Grass wherever the land is green, as GrassRenderer grows tussocks:
   // above the beach, below the snow, not so steep it's rock.
-  let grassy = smoothstep(1.5, 3.0, h) * (1.0 - smoothstep(185.0, 215.0, h)) * (1.0 - smoothstep(0.3, 0.42, slope));
-  if (grassy > 0.0 && detail) {
-    meadow *= mix(vec3f(1.0), grassDetail(grassPoint, dpdx, dpdy, up), grassy);
-  }
+  float grassy = smoothstep(1.5, 3.0, h) * (1.0 - smoothstep(185.0, 215.0, h)) * (1.0 - smoothstep(0.3, 0.42, slope));
+  if (grassy > 0.0 && detail)
+    meadow *= mix(vec3(1.0), grassDetail(grassPoint, dpdx, dpdy, up), grassy);
   // The season's colour, near and far, as the 3D grass and its cards.
-  meadow *= mix(vec3f(1.0), t.grassSeason, grassy);
-  let pixel = max(length(dpdx), length(dpdy));
-  let sandy = 1.0 - smoothstep(0.6, 2.5, h);
-  let rocky = smoothstep(0.25, 0.45, slope);
+  meadow *= mix(vec3(1.0), u_grassSeason, grassy);
+  float pixel = max(length(dpdx), length(dpdy));
+  float sandy = 1.0 - smoothstep(0.6, 2.5, h);
+  float rocky = smoothstep(0.25, 0.45, slope);
   // The snow line: higher or lower from place to place, and lower on flat
   // ground (where snow settles) than on slopes; never below 210 m, so it
   // doesn't bury the 3D grass (which stops at 200 m).
-  var snowLine = 215.0;
-  // (It's never below 210 m, less the blend: no need to work it out lower down.)
-  if (detail && h > 180.0) {
+  float snowLine = 215.0;
+  if (detail)
     snowLine = max(210.0, 230.0 + (grassNoise(grassPoint, 64.0, 7) - 0.5) * 60.0 + (slope - 0.12) * 80.0);
-  }
-  let snowy = smoothstep(snowLine - 25.0, snowLine + 25.0, h) * (1.0 - smoothstep(0.35, 0.6, slope));
+  float snowy = smoothstep(snowLine - 25.0, snowLine + 25.0, h) * (1.0 - smoothstep(0.35, 0.6, slope));
   if (detail) {
     // Sand: ripples and grains; darker where the sea has just left it wet.
-    if (sandy > 0.0) {
-      sand *= mix(vec3f(1.0), groundTint(sandTexture, t.sandMean, SandTile, grassPoint, dpdx, dpdy, up, false), 0.85);
-    }
-    sand = mix(sand, sand * vec3f(0.66, 0.62, 0.6), 1.0 - smoothstep(0.15, 1.1, h));
+    if (sandy > 0.0)
+      sand *= mix(vec3(1.0), groundTint(u_sandTexture, u_sandMean, SandTile, grassPoint, dpdx, dpdy, up, false), 0.85);
+    sand = mix(sand, sand * vec3(0.66, 0.62, 0.6), 1.0 - smoothstep(0.15, 1.1, h));
     // Rock: weathered stone, cracks and lichen; in strata, bands of
     // slightly different stone a few metres deep.
     if (rocky > 0.0) {
       rock *= rockTint(grassPoint, dpdx, dpdy, n);
-      let strata = sin(h * 0.7 + grassNoise(grassPoint, 32.0, 8) * 6.0) * sin(h * 0.23 + 1.7);
-      rock *= mix(vec3f(0.93, 0.93, 0.95), vec3f(1.07, 1.01, 0.93), 0.5 + 0.5 * strata);
+      float strata = sin(h * 0.7 + grassNoise(grassPoint, 32.0, 8) * 6.0) * sin(h * 0.23 + 1.7);
+      rock *= mix(vec3(0.93, 0.93, 0.95), vec3(1.07, 1.01, 0.93), 0.5 + 0.5 * strata);
     }
-    if (snowy > 0.0) {
-      snow *= groundTint(snowTexture, t.snowMean, SnowTile, grassPoint, dpdx, dpdy, up, false);
-    }
+    if (snowy > 0.0)
+      snow *= groundTint(u_snowTexture, u_snowMean, SnowTile, grassPoint, dpdx, dpdy, up, false);
   }
-  var land = mix(sand, meadow, 1.0 - sandy);
+  vec3 land = mix(sand, meadow, 1.0 - sandy);
   land = mix(land, forest, smoothstep(40.0, 90.0, h) * 0.8);
   // Close to the player, the 3D tussocks are the grass: between them, soil and thatch.
-  if (soil > 0.0 && grassy > 0.0) {
+  if (soil > 0.0 && grassy > 0.0)
     land = mix(land, soilDetail(grassPoint, dpdx, dpdy, up), soil * grassy);
-  }
   // Under the woods: leaf litter and moss, darker and browner than the open grass.
-  let canopy = canopyIn * (1.0 - rocky);
-  land = mix(land, vec3f(0.16, 0.2, 0.1), canopy * 0.45);
+  canopy *= 1.0 - rocky;
+  land = mix(land, vec3(0.16, 0.2, 0.1), canopy * 0.45);
   land = mix(land, rock, rocky);
   land = mix(land, snow, snowy);
   // Hollows get less of the sky (darker), ridges more.
@@ -614,185 +677,78 @@ fn litSurface(h: f32, n: vec3f, up: vec3f, toEye: vec3f, sunLight: vec3f, detail
 
   // Lit by the sun where it's up here (coloured by the air: orange when
   // low); by a faint moon (opposite) where it's night; and by the sky.
-  let sunHeight = dot(up, scene.toSun);
-  let sunColor = sunLight * 1.15;
-  let night = 1.0 - smoothstep(-0.05, 0.1, sunHeight);
-  let toMoon = normalize(-scene.toSun + up * max(0.0, 0.4 + sunHeight));
-  let moonColor = vec3f(0.4, 0.48, 0.68) * night;
-  let daylight = smoothstep(-0.12, 0.12, sunHeight);
-  let ambient = vec3f(0.12 + 0.14 * daylight, 0.15 + 0.18 * daylight, 0.25 + 0.24 * daylight);
+  float sunHeight = dot(up, u_toSun);
+  vec3 sunColor = sunLight * 1.15;
+  float night = 1.0 - smoothstep(-0.05, 0.1, sunHeight);
+  vec3 toMoon = normalize(-u_toSun + up * max(0.0, 0.4 + sunHeight));
+  vec3 moonColor = vec3(0.4, 0.48, 0.68) * night;
+  float daylight = smoothstep(-0.12, 0.12, sunHeight);
+  vec3 ambient = vec3(0.12 + 0.14 * daylight, 0.15 + 0.18 * daylight, 0.25 + 0.24 * daylight);
 
-  let light = ambient + 0.78 * (sunColor * max(dot(n, scene.toSun), 0.0) + moonColor * max(dot(n, toMoon), 0.0));
+  vec3 light = ambient + 0.78 * (sunColor * max(dot(n, u_toSun), 0.0) + moonColor * max(dot(n, toMoon), 0.0));
   // ... and in the trees' shade: less sun reaches it.
-  var litLand = land * mix(light, ambient + 0.78 * 0.35 * sunColor * max(dot(n, scene.toSun), 0.0), canopy * 0.6);
+  vec3 litLand = land * mix(light, ambient + 0.78 * 0.35 * sunColor * max(dot(n, u_toSun), 0.0), canopy * 0.6);
   // Snow sparkles in the sun.
-  if (detail && snowy > 0.0) {
+  if (detail && snowy > 0.0)
     litLand += sunColor * snowSparkle(grassPoint, n, toEye, pixel) * snowy * daylight;
-  }
-  var litWater = vec3f(0.0);
-  if (h < 0.4) {
-    litWater = waterSurface(-h, up, toEye, sunColor, ambient, moonColor, toMoon, daylight, sand * light, detail, grassPoint, pixel, waterTime);
-  }
+  vec3 litWater = h < 0.4 ? waterSurface(-h, up, toEye, sunColor, ambient, moonColor, toMoon, daylight, sand * light, detail, grassPoint, pixel, waterTime) : vec3(0.0);
 
   // A soft shoreline over a fraction of a metre, so the coast doesn't
   // flicker between water and land colours as it shifts by part of a pixel.
   return mix(litWater, litLand, smoothstep(-0.4, 0.4, h));
 }`;
-
-const ringShader = `
-${SceneWGSL}
-${TerrainBindingsWGSL}
-${ChartWGSL}
-${LogDepthWGSL}
-${AtmosphereWGSL}
-${ToneMapWGSL}
-${WoodsWGSL}
-${LandColourWGSL}
-
-struct RingOut {
-  @builtin(position) position: vec4f,
-  @location(0) fromCamera: vec3f,
-  @location(1) normal: vec3f,
-  @location(2) up: vec3f,
-  @location(3) chart: vec2f,
-  @location(4) land: f32,
-  @location(5) relief: f32,    // about how far above (+) or below (-) the land around: ridges and hollows (see terrainHeightAndRelief)
-  @location(6) variety: f32,   // broad patches of lusher and drier land, about -0.5..0.5
-  // The air between the camera and this point: light it scatters towards the
-  // camera, and how much of the point's own light gets through; and the
-  // sunlight reaching the point (reddened by the air it came through).
-  @location(7) inscatter: vec3f,
-  @location(8) transmittance: vec3f,
-  @location(9) sunLight: vec3f,
-  // The point from the planet's centre, less a whole number of GrassPeriods:
-  // the grass detail repeats every GrassPeriod, so it's the same pattern
-  // whichever anchor the chart has; and it's measured from the camera's own
-  // (t.eyeGrassPoint), so it's precise close up, where the blades show.
-  @location(10) grassPoint: vec3f,
-};
-
-// index: grid index of this vertex within a ring, 0..RingCells on each axis.
-@vertex fn vs(@location(0) index: vec2f) -> RingOut {
-  var w = t.ringOrigin + index * t.ringSpacing;
-
-  // How far this vertex has blended into the next, coarser ring (0..1), by
-  // its square distance from the camera on the chart: continuous as it moves.
-  let fromCamera = abs(w - t.camera);
-  let blend = clamp((max(fromCamera.x, fromCamera.y) - t.blendStart) / (t.blendEnd - t.blendStart), 0.0, 1.0);
-
-  // Odd vertices slide onto their even neighbour, which is a vertex of the
-  // coarser ring; at blend 1 this ring's surface is the coarser ring's.
-  w -= fract(index * 0.5) * 2.0 * t.ringSpacing * blend;
-  // Detail fades towards the coarser ring's level too.
-  let detail = t.ringSpacing * (1.0 + blend);
-
-  // The broad parts of the height once, shared by the point and its neighbours.
-  let s = surfaceFromChart(w);
-  let broad = terrainBroad(scene.anchorBase, scene.anchorFraction + s.offset, detail);
-  let here = terrainHeightAndRelief(broad, scene.anchorBase, scene.anchorFraction + s.offset, detail);
-  let land = here.height;
-  let x = landAtWith(broad, w + vec2f(detail, 0.0), detail);
-  let z = landAtWith(broad, w + vec2f(0.0, detail), detail);
-
-  let water = land < SeaLevel;
-  let height = max(land, SeaLevel);
-  let position = s.offset + s.up * height;
-  // The normal from the neighbours (forward differences).
-  let alongX = (x.offset + x.up * x.height) - (s.offset + s.up * land);
-  let alongZ = (z.offset + z.up * z.height) - (s.offset + s.up * land);
-  var normal = normalize(cross(alongZ, alongX));
-  if (dot(normal, s.up) < 0.0) {
-    normal = -normal;
-  }
-
-  var out: RingOut;
-  out.land = land;
-  out.relief = here.relief;
-  out.variety = fractalNoise(scene.anchorBase, scene.anchorFraction + s.offset, 1024.0, 1, 81, detail);
-  out.up = s.up;
-  out.normal = select(normal, s.up, water);
-  out.chart = w;
-  out.grassPoint = t.eyeGrassPoint + scene.anchorFromCamera + position;
-  out.fromCamera = scene.anchorFromCamera + position;
-  // Per vertex, not per pixel: the air changes slowly across the land.
-  let dist = length(out.fromCamera);
-  let air = scattering(out.fromCamera / dist, dist, 5);
-  out.inscatter = air.inscatter;
-  out.transmittance = air.transmittance;
-  out.sunLight = sunTransmittance(scene.radius + height, s.up);
-  out.position = logDepth(scene.viewProjection * vec4f(out.fromCamera, 1.0));
-  return out;
 }
-
-@fragment fn fs(in: RingOut) -> @location(0) vec4f {
-  // Derivatives first, while every pixel of the quad is still running.
-  let dpdxGrass = dpdx(in.grassPoint);
-  let dpdyGrass = dpdy(in.grassPoint);
-
-  let n = normalize(in.normal);
-  let up = normalize(in.up);
-  let toEye = normalize(-in.fromCamera);
-  var soil = 0.0;
-  if (t.soilReach.y > 0.0) {
-    soil = 1.0 - smoothstep(t.soilReach.x, t.soilReach.y, length(in.fromCamera - t.soilCentre));
-  }
-  // The woods' shade on the ground under them (where TreeCards puts trees: see WoodsWGSL).
-  let canopy = wooded(in.chart) * forestLand(in.land);
-  let lit = litSurface(in.land, n, up, toEye, in.sunLight, true, in.grassPoint, dpdxGrass, dpdyGrass, soil, canopy, t.waterTime, in.relief, in.variety);
-  // Seen through the air: dimmed, and with the air's own light added.
-  return vec4f(lit * in.transmittance + toneMap(in.inscatter), 1.0);
-}`;
 
 // The globe: a coarse sphere for the view from far out, coloured from the
 // terrain noise per vertex (cheap: under twenty thousand vertices).
-const globeShader = `
-${SceneWGSL}
-${TerrainBindingsWGSL}
-${TerrainNoiseWGSL}
-${LogDepthWGSL}
-${AtmosphereWGSL}
-${ToneMapWGSL}
-${LandColourWGSL}
-
-struct GlobeOut {
-  @builtin(position) position: vec4f,
-  @location(0) fromCamera: vec3f,
-  @location(1) up: vec3f,
-  @location(2) land: f32,
-  @location(3) inscatter: vec3f,
-  @location(4) transmittance: vec3f,
-  @location(5) sunLight: vec3f,
-};
-
-// direction: unit vector from the centre.
-@vertex fn vs(@location(0) direction: vec3f) -> GlobeOut {
-  let surface = direction * scene.radius;
-  let base = floor(surface + 0.5);
-  let land = terrainHeight(base, surface - base, 60000.0);
-  var out: GlobeOut;
-  out.land = land;
-  out.up = direction;
+const globeVertexShader = `#version 300 es
+precision highp float;
+precision highp int;
+layout (location = 0) in vec3 a_direction;   // unit vector from the centre
+uniform mat4 u_viewProjection;
+uniform float u_radius;   // (the centre, u_centreFromCamera, comes with AtmosphereGLSL)
+out vec3 v_fromCamera;
+out vec3 v_up;
+out float v_land;
+out vec3 v_inscatter;
+out vec3 v_transmittance;
+out vec3 v_sunLight;
+${TerrainNoiseGLSL}
+${LogDepthGLSL}
+${AtmosphereGLSL}
+void main() {
+  vec3 surface = a_direction * u_radius;
+  vec3 base = floor(surface + 0.5);
+  float land = terrainHeight(base, surface - base, 60000.0);
+  v_land = land;
+  v_up = a_direction;
   // A little below sea level, so the rings (on top) always win where both are drawn.
-  out.fromCamera = scene.centreFromCamera + direction * (scene.radius + max(land, 0.0) * 30.0 - 4000.0);
+  v_fromCamera = u_centreFromCamera + a_direction * (u_radius + max(land, 0.0) * 30.0 - 4000.0);
   // The air on the way, measured to the surface (just above the globe's lowered sphere).
-  let dist = length(out.fromCamera);
-  let air = scattering(out.fromCamera / dist, dist, 6);
-  out.inscatter = air.inscatter;
-  out.transmittance = air.transmittance;
-  out.sunLight = sunTransmittance(scene.radius, direction);
-  out.position = logDepth(scene.viewProjection * vec4f(out.fromCamera, 1.0));
-  return out;
-}
-
-@fragment fn fs(in: GlobeOut) -> @location(0) vec4f {
-  let up = normalize(in.up);
-  let toEye = normalize(-in.fromCamera);
-  let lit = litSurface(in.land, up, up, toEye, in.sunLight, false, vec3f(0.0), vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0, 0.0, 0.0);
-  return vec4f(lit * in.transmittance + toneMap(in.inscatter), 1.0);
+  float distance = length(v_fromCamera);
+  v_inscatter = scattering(v_fromCamera / distance, distance, 6, v_transmittance);
+  v_sunLight = sunTransmittance(u_radius, a_direction);
+  gl_Position = logDepth(u_viewProjection * vec4(v_fromCamera, 1.0));
 }`;
 
-/** The shaders' text, for checking they compile. */
-export const TerrainShaders = { ring: ringShader, globe: globeShader };
+const globeFragmentShader = `#version 300 es
+precision highp float;
+in vec3 v_fromCamera;
+in vec3 v_up;
+in float v_land;
+in vec3 v_inscatter;
+in vec3 v_transmittance;
+in vec3 v_sunLight;
+uniform vec3 u_toSun;
+out vec4 outColor;
+${LandColourGLSL()}
+${ToneMapGLSL}
+void main() {
+  vec3 up = normalize(v_up);
+  vec3 toEye = normalize(-v_fromCamera);
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0, 0.0, 0.0);
+  outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
+}`;
 
 /**
  * The planet's surface around the camera, drawn as rings on a chart (see
@@ -800,12 +756,9 @@ export const TerrainShaders = { ring: ringShader, globe: globeShader };
  * Heights and colours are computed on the GPU from TerrainNoise.
  */
 export default class TerrainRenderer {
-  private readonly gpu: GraphicsDevice;
-  private readonly ringPipeline: GPURenderPipeline;
-  private readonly globePipeline: GPURenderPipeline;
-  /** Group 1: the terrain's uniforms (dynamic offset), textures and sampler. */
-  private readonly bindGroup: GPUBindGroup;
-  /** Blades for the grassy ground (see GrassDetailWGSL). */
+  private readonly gl;
+  private readonly program;
+  /** Blades for the grassy ground (see GrassDetailGLSL). */
   private readonly grassTexture: GrassTexture;
   private readonly meadowTexture: GrassTexture;
   private readonly soilTexture: GrassTexture;
@@ -813,18 +766,13 @@ export default class TerrainRenderer {
   private readonly sandTexture: DetailTexture;
   private readonly rockTexture: DetailTexture;
   private readonly snowTexture: DetailTexture;
-  private readonly gridVertices: GPUBuffer;
-  private readonly gridIndices: GPUBuffer;
-  /**
-   * Where each ring's triangles are in gridIndices, block by block (see
-   * BlockCells): for the whole grid, then for each of the nine places the
-   * hole can be (see the constructor). Blocks in row order, so a run of
-   * blocks on screen is one draw.
-   */
-  private readonly ringTriangles: { first: number, count: number }[][];
-  private readonly globeVertices: GPUBuffer;
-  private readonly globeIndices: GPUBuffer;
-  private readonly globeIndexCount: number;
+  private readonly vao;
+  private readonly indexCount;
+  private readonly uniforms;
+  private readonly globeProgram;
+  private readonly globeVao;
+  private readonly globeIndexCount;
+  private readonly globeUniforms;
 
   // The chart: anchor (unit vector from the centre, doubles) and its axes.
   private readonly anchor = Position(0, 1, 0);
@@ -837,56 +785,28 @@ export default class TerrainRenderer {
   readonly GrassSeason = vec3.fromValues(1, 1, 1);
 
   /** The chart (see the notes at the top): its anchor (a unit vector from the planet's centre) and axes, doubles. */
-  get Chart(): Chart {
+  get Chart() {
     return { Anchor: this.anchor as ReadonlyVec3, AxisX: this.axisX as ReadonlyVec3, AxisZ: this.axisZ as ReadonlyVec3, Version: this.ChartVersion };
   }
 
-  constructor(gpu: GraphicsDevice) {
-    this.gpu = gpu;
-    const device = gpu.Device;
-    this.grassTexture = CreateGrassTexture(gpu);
-    this.meadowTexture = CreateMeadowTexture(gpu);
-    this.soilTexture = CreateSoilTexture(gpu);
-    this.sandTexture = CreateSandTexture(gpu);
-    this.rockTexture = CreateRockTexture(gpu);
-    this.snowTexture = CreateSnowTexture(gpu);
-
-    const texture = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: GPUShaderStage.FRAGMENT, texture: {} });
-    const layout = device.createBindGroupLayout({
-      label: 'terrain',
-      entries: [
-        UniformRing.LayoutEntry(0, GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT),
-        texture(1), texture(2), texture(3), texture(4), texture(5), texture(6),
-        { binding: 7, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
-      ],
-    });
-    this.bindGroup = device.createBindGroup({
-      label: 'terrain',
-      layout,
-      entries: [
-        gpu.Uniforms.Binding(0, Terrain.Size),
-        ...[this.grassTexture, this.meadowTexture, this.soilTexture, this.sandTexture, this.rockTexture, this.snowTexture]
-          .map((t, i) => ({ binding: i + 1, resource: t.Texture.createView() })),
-        { binding: 7, resource: DetailSampler(gpu) },
-      ],
-    });
-    const pipelineLayout = device.createPipelineLayout({ label: 'terrain', bindGroupLayouts: [SceneLayout(gpu), layout] });
-    const targets = gpu.FrameTargets();
-    const pipeline = (label: string, code: string, buffer: GPUVertexBufferLayout) => {
-      const module = gpu.CreateShaderModule(code, label);
-      return device.createRenderPipeline({
-        label,
-        layout: pipelineLayout,
-        vertex: { module, entryPoint: 'vs', buffers: [buffer] },
-        fragment: { module, entryPoint: 'fs', targets: targets.targets },
-        // Both are wound counter-clockwise seen from outside the planet.
-        primitive: { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' },
-        depthStencil: targets.depthStencil,
-        multisample: targets.multisample,
-      });
-    };
-    this.ringPipeline = pipeline('terrain rings', ringShader, { arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] });
-    this.globePipeline = pipeline('terrain globe', globeShader, { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] });
+  constructor(gl: WebGL2RenderingContext) {
+    this.gl = gl;
+    this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
+    this.grassTexture = CreateGrassTexture(gl);
+    this.meadowTexture = CreateMeadowTexture(gl);
+    this.soilTexture = CreateSoilTexture(gl);
+    this.sandTexture = CreateSandTexture(gl);
+    this.rockTexture = CreateRockTexture(gl);
+    this.snowTexture = CreateSnowTexture(gl);
+    const uniformLocation = (name: string) => GetUniformLocation(gl, this.program, name);
+    this.uniforms = Object.fromEntries([
+      'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
+      'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
+      'u_holeCentre', 'u_holeHalfSize', 'u_holeMargin', 'u_toSun', 'u_logDepthFar', 'u_exposure',
+      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
+      'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
+      'u_waterTime',
+    ].map((name) => [name, uniformLocation(name)]));
 
     // One grid shared by every ring: integer indices, positioned per ring.
     const side = RingCells + 1;
@@ -894,41 +814,31 @@ export default class TerrainRenderer {
     for (let j = 0; j < side; j++)
       for (let i = 0; i < side; i++)
         indices2d.set([i, j], (j * side + i) * 2);
-    // Each ring leaves a hole where the next ring in draws (a real hole,
-    // not discarded pixels, so the depth test can skip hidden pixels before
-    // they're shaded). The ring inside is half the size, and its edge lies
-    // on this ring's grid lines (see Draw), but its centre snaps to a finer
-    // step: the hole can sit a cell either way of the middle. So: the whole
-    // grid (for the innermost ring), then the grid with a hole at each of
-    // the nine places.
-    const cellsHole = RingCells / 2;
-    const triangles: number[] = [];
-    this.ringTriangles = [];
-    const addGrid = (holeI: number, holeJ: number, hole: boolean) => {
-      const blocks: { first: number, count: number }[] = [];
-      for (let bj = 0; bj < BlocksPerSide; bj++)
-        for (let bi = 0; bi < BlocksPerSide; bi++) {
-          const first = triangles.length;
-          for (let j = bj * BlockCells; j < (bj + 1) * BlockCells; j++)
-            for (let i = bi * BlockCells; i < (bi + 1) * BlockCells; i++) {
-              if (hole && i >= holeI && i < holeI + cellsHole && j >= holeJ && j < holeJ + cellsHole)
-                continue;
-              const a = j * side + i, b = a + 1, c = a + side, d = c + 1;
-              // Counter-clockwise seen from above (the chart's axes are east and south).
-              triangles.push(a, c, b, b, c, d);
-            }
-          blocks.push({ first, count: triangles.length - first });
-        }
-      this.ringTriangles.push(blocks);
-    };
-    addGrid(0, 0, false);
-    for (let dj = -1; dj <= 1; dj++)
-      for (let di = -1; di <= 1; di++)
-        addGrid(RingCells / 4 + di, RingCells / 4 + dj, true);
-    this.gridVertices = gpu.CreateBuffer(indices2d, GPUBufferUsage.VERTEX, 'terrain grid');
-    this.gridIndices = gpu.CreateBuffer(new Uint16Array(triangles), GPUBufferUsage.INDEX, 'terrain grid indices');
+    const triangles = new Uint16Array(RingCells * RingCells * 6);
+    let k = 0;
+    for (let j = 0; j < RingCells; j++)
+      for (let i = 0; i < RingCells; i++) {
+        const a = j * side + i, b = a + 1, c = a + side, d = c + 1;
+        // Counter-clockwise seen from above (the chart's axes are east and south).
+        triangles.set([a, c, b, b, c, d], k);
+        k += 6;
+      }
+    this.indexCount = triangles.length;
+    this.vao = CreateVertexArray(gl);
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, CreateBuffer(gl));
+    gl.bufferData(gl.ARRAY_BUFFER, indices2d, gl.STATIC_DRAW);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, CreateBuffer(gl));
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, triangles, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
 
     // The globe: a latitude-longitude sphere of unit directions.
+    this.globeProgram = CreateShaderProgram(gl, globeVertexShader, globeFragmentShader);
+    const g = (name: string) => GetUniformLocation(gl, this.globeProgram, name);
+    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_logDepthFar', 'u_exposure', 'u_grassSeason']
+      .map((name) => [name, g(name)]));
     const rows = 96, columns = 192;
     const directions = new Float32Array((rows + 1) * (columns + 1) * 3);
     for (let r = 0; r <= rows; r++)
@@ -937,7 +847,7 @@ export default class TerrainRenderer {
         directions.set([Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)], (r * (columns + 1) + c) * 3);
       }
     const globeTriangles = new Uint16Array(rows * columns * 6);
-    let k = 0;
+    k = 0;
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < columns; c++) {
         const a = r * (columns + 1) + c, b = a + 1, d = a + columns + 1, e = d + 1;
@@ -946,26 +856,28 @@ export default class TerrainRenderer {
         k += 6;
       }
     this.globeIndexCount = globeTriangles.length;
-    this.globeVertices = gpu.CreateBuffer(directions, GPUBufferUsage.VERTEX, 'terrain globe');
-    this.globeIndices = gpu.CreateBuffer(globeTriangles, GPUBufferUsage.INDEX, 'terrain globe indices');
+    this.globeVao = CreateVertexArray(gl);
+    gl.bindVertexArray(this.globeVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, CreateBuffer(gl));
+    gl.bufferData(gl.ARRAY_BUFFER, directions, gl.STATIC_DRAW);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, CreateBuffer(gl));
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, globeTriangles, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
   }
-
-  /** Whether the land over a rectangle of the chart can be on screen (see blockOnScreenImpl). */
-  private blockOnScreen(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, x0: number, z0: number, x1: number, z1: number) {
-    const a = this.anchor;
-    const anchorFromCamera = this.anchorFromCamera;
-    for (let c = 0; c < 3; c++)
-      anchorFromCamera[c] = Centre[c] + a[c] * Radius - eye[c];
-    return blockOnScreenImpl(viewProjection, anchorFromCamera, this.axisX, this.axisZ, a, x0, z0, x1, z1);
-  }
-  private readonly anchorFromCamera = new Float64Array(3);
 
   /**
-   * Keeps the chart (see Chart) up to date for a camera at `eye`. Call it
-   * each frame before WriteScene (which puts the chart in the scene's
-   * uniforms), with the same eye.
+   * Keeps the chart (see Chart) up to date for a camera at `eye`. Draw does
+   * this too; call it first to draw things laid out on the chart (grass)
+   * before the terrain.
    */
   UpdateChart(eye: ReadonlyVec3) {
+    this.updateAnchor(eye);
+  }
+
+  /** Moves the chart's anchor to the point below `eye` if it's strayed too far (or not set yet). */
+  private updateAnchor(eye: ReadonlyVec3) {
     const below = UpAt(eye);
     if (this.anchored && vec3.dot(below, this.anchor) > Math.cos(MaxAnchorAngle))
       return;
@@ -979,17 +891,16 @@ export default class TerrainRenderer {
   }
 
   /**
-   * Draws the planet's surface for a camera at `eye` (world position,
-   * doubles), into the frame pass. The chart must already be up to date
-   * for this eye (UpdateChart, before the scene was written): the scene's
-   * uniforms carry it, so it can't move here.
-   * @param scene This frame's scene uniforms (camera, sun, chart: see Scene).
-   * @param _dayNight The time of day (its light is in the scene's uniforms).
+   * Draws the planet's surface for a camera at `eye` (world position, doubles).
+   * @param viewProjection Camera-relative: the camera at the origin.
+   * @param logDepthFar Farthest distance drawn, for logarithmic depth.
    * @param soil Where the ground shows soil instead of grass (under the 3D
    *   tussocks round the player: see GrassRenderer.SoilReach), if anywhere.
    */
-  Draw(scene: SceneBinding, eye: ReadonlyVec3, _dayNight: DayNight,
+  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number,
     soil: { Centre: ReadonlyVec3, Reach: readonly [number, number] } | null = null) {
+    const { gl, uniforms: u } = this;
+    this.updateAnchor(eye);
     const height = Math.max(0, HeightAboveGround(eye));
     const [firstRing, lastRing] = RingsFor(height);
     const cameraUp = UpAt(eye);
@@ -999,46 +910,53 @@ export default class TerrainRenderer {
     const along = vec3.dot(cameraUp, a);
     const camera = [Radius * vec3.dot(cameraUp, this.axisX) / along, Radius * vec3.dot(cameraUp, this.axisZ) / along];
 
-    // What every draw shares: written into each one's uniforms (all of them, every time).
-    // The camera from the centre, less whole GrassPeriods (in doubles, so exact).
-    const wrap = (x: number) => ((x % GrassPeriod) + GrassPeriod) % GrassPeriod;
-    const shared = {
-      camera,
-      eyeGrassPoint: [wrap(eye[0] - Centre[0]), wrap(eye[1] - Centre[1]), wrap(eye[2] - Centre[2])],
-      soilCentre: soil ? [soil.Centre[0] - eye[0], soil.Centre[1] - eye[1], soil.Centre[2] - eye[2]] : [0, 0, 0],
-      soilReach: soil ? soil.Reach : [0, 0],
-      // Wrapped every few hours (the waves jump once then), so it keeps a float's precision.
-      waterTime: (performance.now() / 1000) % 10000,
-      grassSeason: this.GrassSeason,
-      grassMean: this.grassTexture.Mean,
-      meadowMean: this.meadowTexture.Mean,
-      sandMean: this.sandTexture.Mean,
-      rockMean: this.rockTexture.Mean,
-      snowMean: this.snowTexture.Mean,
-    };
-    const uniforms = (ring: { ringOrigin: number[], ringSpacing: number, blendStart: number, blendEnd: number }) => {
-      const { offset, data } = this.gpu.Uniforms.Alloc(Terrain.Size);
-      Terrain.Write(data, { ...shared, ...ring });
-      return offset;
-    };
-
-    const pass = this.gpu.Pass;
-    pass.setBindGroup(0, scene.group, [scene.offset]);
 
     // Draw the globe first when far out; the rings go over it.
-    if (height > GlobeHeight) {
-      pass.setPipeline(this.globePipeline);
-      pass.setBindGroup(1, this.bindGroup, [uniforms({ ringOrigin: [0, 0], ringSpacing: 0, blendStart: 0, blendEnd: 0 })]);
-      pass.setVertexBuffer(0, this.globeVertices);
-      pass.setIndexBuffer(this.globeIndices, 'uint16');
-      pass.drawIndexed(this.globeIndexCount);
-    }
+    if (height > GlobeHeight)
+      this.drawGlobe(viewProjection, eye, dayNight, logDepthFar);
 
-    pass.setPipeline(this.ringPipeline);
-    pass.setVertexBuffer(0, this.gridVertices);
-    pass.setIndexBuffer(this.gridIndices, 'uint16');
-    // The centre of the ring just drawn: the hole in the next.
-    let inner: [number, number] | null = null;
+    gl.useProgram(this.program);
+    gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
+    gl.uniform2f(u.u_camera, camera[0], camera[1]);
+    SetChartUniforms(gl, u, eye, this.Chart);
+    gl.uniform3f(u.u_centreFromCamera, Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]);
+    gl.uniform3fv(u.u_toSun, dayNight.ToSun);
+    gl.uniform1f(u.u_logDepthFar, logDepthFar);
+    gl.uniform1f(u.u_exposure, Exposure(dayNight.SunColor));
+    // The camera from the centre, less whole GrassPeriods (in doubles, so exact).
+    const wrap = (x: number) => ((x % GrassPeriod) + GrassPeriod) % GrassPeriod;
+    gl.uniform3f(u.u_eyeGrassPoint, wrap(eye[0] - Centre[0]), wrap(eye[1] - Centre[1]), wrap(eye[2] - Centre[2]));
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.grassTexture.Texture);
+    gl.uniform1i(u.u_grassTexture, 0);
+    gl.uniform3fv(u.u_grassMean, this.grassTexture.Mean);
+    gl.uniform3fv(u.u_grassSeason, this.GrassSeason);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.meadowTexture.Texture);
+    gl.uniform1i(u.u_meadowTexture, 1);
+    gl.uniform3fv(u.u_meadowMean, this.meadowTexture.Mean);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.soilTexture.Texture);
+    gl.uniform1i(u.u_soilTexture, 2);
+    ([[this.sandTexture, u.u_sandTexture, u.u_sandMean], [this.rockTexture, u.u_rockTexture, u.u_rockMean], [this.snowTexture, u.u_snowTexture, u.u_snowMean]] as const)
+      .forEach(([texture, sampler, mean], i) => {
+        gl.activeTexture(gl.TEXTURE3 + i);
+        gl.bindTexture(gl.TEXTURE_2D, texture.Texture);
+        gl.uniform1i(sampler, 3 + i);
+        gl.uniform3fv(mean, texture.Mean);
+      });
+    gl.activeTexture(gl.TEXTURE0);
+    if (soil) {
+      gl.uniform3f(u.u_soilCentre, soil.Centre[0] - eye[0], soil.Centre[1] - eye[1], soil.Centre[2] - eye[2]);
+      gl.uniform2f(u.u_soilReach, soil.Reach[0], soil.Reach[1]);
+    } else
+      gl.uniform2f(u.u_soilReach, 0, 0);
+    // Wrapped every few hours (the waves jump once then), so it keeps a float's precision.
+    gl.uniform1f(u.u_waterTime, (performance.now() / 1000) % 10000);
+    gl.bindVertexArray(this.vao);
+
+    // Centre, half size and spacing of the ring just drawn (the hole in the next).
+    let hole: [number, number, number, number] = [0, 0, 0, 0];
     for (let ring = firstRing; ring <= lastRing; ring++) {
       const spacing = FinestSpacing * 2 ** ring;
       const halfSize = RingHalfSize(ring);
@@ -1049,86 +967,33 @@ export default class TerrainRenderer {
       const cz = Math.round(camera[1] / snap) * snap;
       const blendEnd = halfSize - spacing * 1.5;
       const blendStart = ring < lastRing ? blendEnd - halfSize * BlendFraction : 1e12;
-      pass.setBindGroup(1, this.bindGroup, [uniforms({
-        ringOrigin: [cx - halfSize, cz - halfSize],
-        ringSpacing: spacing,
-        blendStart,
-        blendEnd: ring < lastRing ? blendEnd : 2e12,
-      })]);
-      // The ring inside snaps to this ring's spacing, so its edges are on
-      // this ring's grid lines, and its centre is at most a cell from this
-      // one's. By its edge it has blended fully into this ring's grid (the
-      // blend ends 1.5 cells of its own inside its edge, and the camera is
-      // within a cell of its centre), so the two meet without a crack.
-      let blocks = this.ringTriangles[0];
-      if (inner) {
-        const di = Math.round((inner[0] - cx) / spacing), dj = Math.round((inner[1] - cz) / spacing);
-        blocks = this.ringTriangles[1 + (dj + 1) * 3 + (di + 1)];
-      }
-      // Only the blocks on screen: runs of them (in row order) as one draw each.
-      const blockSize = BlockCells * spacing;
-      let first = 0, count = 0;
-      for (let b = 0; b < blocks.length; b++) {
-        const x0 = cx - halfSize + (b % BlocksPerSide) * blockSize, z0 = cz - halfSize + Math.floor(b / BlocksPerSide) * blockSize;
-        // A cell's margin: blending slides vertices up to a cell.
-        if (blocks[b].count && this.blockOnScreen(scene.viewProjection, eye, x0 - spacing, z0 - spacing, x0 + blockSize + spacing, z0 + blockSize + spacing)) {
-          if (count && first + count !== blocks[b].first) {
-            pass.drawIndexed(count, 1, first);
-            count = 0;
-          }
-          if (!count)
-            first = blocks[b].first;
-          count += blocks[b].count;
-        }
-      }
-      if (count)
-        pass.drawIndexed(count, 1, first);
-      inner = [cx, cz];
+      gl.uniform2f(u.u_ringOrigin, cx - halfSize, cz - halfSize);
+      gl.uniform1f(u.u_ringSpacing, spacing);
+      gl.uniform1f(u.u_blendStart, blendStart);
+      gl.uniform1f(u.u_blendEnd, ring < lastRing ? blendEnd : 2e12);
+      gl.uniform2f(u.u_holeCentre, hole[0], hole[1]);
+      gl.uniform1f(u.u_holeHalfSize, hole[2]);
+      gl.uniform1f(u.u_holeMargin, hole[3] * 0.25);
+      gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
+      hole = [cx, cz, halfSize, spacing];
     }
+    gl.bindVertexArray(null);
   }
-}
 
-/**
- * Whether any of the land over the chart's rectangle (x0, z0)-(x1, z1) can
- * be on screen: its bounds (the corners on the sphere, from the lowest land
- * to the highest, plus the sphere's bulge between them) against the sides
- * and near plane of the view. A block too big for corners to bound it (a
- * good part of the planet) always is.
- */
-const blockPoint = new Float64Array(3);
-function blockOnScreenImpl(viewProjection: ReadonlyMat4, anchorFromCamera: ArrayLike<number>, axisX: ReadonlyVec3, axisZ: ReadonlyVec3, anchor: ReadonlyVec3,
-  x0: number, z0: number, x1: number, z1: number) {
-  const diagonal = Math.hypot(x1 - x0, z1 - z0);
-  if (diagonal > 0.05 * Radius)
-    return true;
-  const bulge = diagonal * diagonal / (8 * Radius);
-  const m = viewProjection;
-  // Bits for each plane every corner is outside so far.
-  let outside = 0b11111;
-  for (let k = 0; k < 8; k++) {
-    const x = k & 1 ? x1 : x0, z = k & 2 ? z1 : z0, h = k & 4 ? HighestLand + bulge : LowestLand;
-    // As surfaceFromChart: the sphere's point under chart point (x, z), and up there.
-    const q = 1 / Math.sqrt(1 + (x * x + z * z) / (Radius * Radius));
-    for (let c = 0; c < 3; c++) {
-      const up = (axisX[c] * x / Radius + axisZ[c] * z / Radius + anchor[c]) * q;
-      blockPoint[c] = anchorFromCamera[c] + (axisX[c] * x + axisZ[c] * z) * q + anchor[c] * Radius * (q - 1) + up * h;
-    }
-    const [px, py, pz] = blockPoint;
-    const cx = m[0] * px + m[4] * py + m[8] * pz + m[12];
-    const cy = m[1] * px + m[5] * py + m[9] * pz + m[13];
-    const cz = m[2] * px + m[6] * py + m[10] * pz + m[14];
-    const cw = m[3] * px + m[7] * py + m[11] * pz + m[15];
-    let out = 0;
-    if (cx < -cw) out |= 1;
-    if (cx > cw) out |= 2;
-    if (cy < -cw) out |= 4;
-    if (cy > cw) out |= 8;
-    if (cz < 0) out |= 16;
-    outside &= out;
-    if (!outside)
-      return true;
+  private drawGlobe(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number) {
+    const { gl, globeUniforms: u } = this;
+    gl.useProgram(this.globeProgram);
+    gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
+    gl.uniform3f(u.u_centreFromCamera, Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]);
+    gl.uniform1f(u.u_radius, Radius);
+    gl.uniform3fv(u.u_toSun, dayNight.ToSun);
+    gl.uniform1f(u.u_logDepthFar, logDepthFar);
+    gl.uniform1f(u.u_exposure, Exposure(dayNight.SunColor));
+    gl.uniform3fv(u.u_grassSeason, this.GrassSeason);
+    gl.bindVertexArray(this.globeVao);
+    gl.drawElements(gl.TRIANGLES, this.globeIndexCount, gl.UNSIGNED_SHORT, 0);
+    gl.bindVertexArray(null);
   }
-  return false;
 }
 
 /** Vertical field of view, radians. */
@@ -1140,11 +1005,12 @@ export function FarDistance(eye: ReadonlyVec3) {
 }
 
 /**
- * A camera-relative perspective projection, with WebGPU's clip depth 0..1.
- * Depth is logarithmic in the shaders (LogDepthWGSL), so the near and far
- * planes only bound what's drawn: near is small enough for the ship 20 m
- * away (closer on foot), far reaches past the planet.
+ * A camera-relative perspective projection. Depth is logarithmic in the
+ * shaders (LogDepthGLSL), so the near and far planes only bound what's
+ * drawn: near is small enough for the ship 20 m away (closer on foot),
+ * far reaches past the planet.
  */
 export function TerrainProjection(out: mat4, aspect: number, eye: ReadonlyVec3, near = 0.5) {
-  return mat4.perspectiveZO(out, FieldOfView, aspect, near, FarDistance(eye));
+  return mat4.perspective(out, FieldOfView, aspect, near, FarDistance(eye));
 }
+

@@ -1,5 +1,4 @@
 import { vec3, type ReadonlyVec3 } from "gl-matrix";
-import type GraphicsDevice from "../core/GraphicsDevice";
 import PrimitiveMesh from "../core/PrimitiveMesh";
 import type { Geometry } from "../core/primitives/GeometricPrimitive";
 import type Color from "../types/Color";
@@ -93,7 +92,7 @@ export interface ShipPart {
  * A small low-poly spaceship, about 9 m long, built in code. It points
  * down -Z with +Y up, centred on its middle.
  */
-export default function ShipModel(gpu: GraphicsDevice): ShipPart[] {
+export default function ShipModel(gl: WebGL2RenderingContext): ShipPart[] {
   // Fuselage: nose, two cross-section rings, flat tail.
   const crossSectionRing = (z: number, w: number, top: number, bottom: number): ReadonlyVec3[] => [
     [0, top, z], [w, top * 0.35, z], [w * 0.85, bottom * 0.6, z], [0, bottom, z],
@@ -118,11 +117,11 @@ export default function ShipModel(gpu: GraphicsDevice): ShipPart[] {
   const hull: Color = [0.82, 0.84, 0.88, 1];
   const trim: Color = [0.85, 0.32, 0.18, 1];
   return [
-    { mesh: new PrimitiveMesh(gpu, ConvexPieceGeometry(fuselage)), color: hull, emissive: false, painted: true },
-    { mesh: new PrimitiveMesh(gpu, ConvexPieceGeometry(SlabBetweenOutlines(wingTop, wingBottom))), color: hull, emissive: false, painted: true },
-    { mesh: new PrimitiveMesh(gpu, ConvexPieceGeometry(SlabBetweenOutlines(mirrorAcrossX(wingTop), mirrorAcrossX(wingBottom)))), color: hull, emissive: false, painted: true },
-    { mesh: new PrimitiveMesh(gpu, ConvexPieceGeometry(fin)), color: trim, emissive: false, painted: false },
-    { mesh: new PrimitiveMesh(gpu, ConvexPieceGeometry(canopy)), color: [0.1, 0.18, 0.3, 1], emissive: false, painted: false },
-    { mesh: new PrimitiveMesh(gpu, ConvexPieceGeometry(engine)), color: [1, 0.62, 0.2, 1], emissive: true, painted: false },
+    { mesh: new PrimitiveMesh(gl, ConvexPieceGeometry(fuselage)), color: hull, emissive: false, painted: true },
+    { mesh: new PrimitiveMesh(gl, ConvexPieceGeometry(SlabBetweenOutlines(wingTop, wingBottom))), color: hull, emissive: false, painted: true },
+    { mesh: new PrimitiveMesh(gl, ConvexPieceGeometry(SlabBetweenOutlines(mirrorAcrossX(wingTop), mirrorAcrossX(wingBottom)))), color: hull, emissive: false, painted: true },
+    { mesh: new PrimitiveMesh(gl, ConvexPieceGeometry(fin)), color: trim, emissive: false, painted: false },
+    { mesh: new PrimitiveMesh(gl, ConvexPieceGeometry(canopy)), color: [0.1, 0.18, 0.3, 1], emissive: false, painted: false },
+    { mesh: new PrimitiveMesh(gl, ConvexPieceGeometry(engine)), color: [1, 0.62, 0.2, 1], emissive: true, painted: false },
   ];
 }
