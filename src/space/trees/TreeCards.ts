@@ -1,18 +1,19 @@
-import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
-import CreateShaderProgram from "../../utils/CreateShaderProgram";
-import GetUniformLocation from "../../utils/GetUniformLocation";
-import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "../Atmosphere";
+import { mat4, vec3, type ReadonlyVec3 } from "gl-matrix";
+import type GraphicsDevice from "../../core/GraphicsDevice";
+import { UniformRing } from "../../core/GraphicsDevice";
+import UniformStruct from "../../core/UniformStruct";
+import { AtmosphereWGSL, ToneMapWGSL } from "../Atmosphere";
 import UploadCardAtlas, { NextFrame, ReadPixelsAsync, UploadBufferAsync } from "../CardAtlas";
 import type DayNight from "../DayNight";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "../grass/Sectors";
 import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
-import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
+import { ChartWGSL, LogDepthWGSL, ModWGSL, SceneLayout, SceneWGSL, type SceneBinding } from "../Scene";
 import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
 import { GrowSeason } from "../../verdant/Season";
-import { TreeFloatsPerVertex, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies } from "./TreeTypes";
-import { WoodsGLSL } from "./Woods";
-import NearTrees from "./NearTrees";
+import { type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies } from "./TreeTypes";
+import { WoodsWGSL } from "./Woods";
+import NearTrees, { BakeFlipY, TreeVertexLayout } from "./NearTrees";
 import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
 
 /**
@@ -30,10 +31,10 @@ import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
  *   Its mipmaps keep each tree's coverage (UploadCardAtlas). A second atlas
  *   holds the crowns' normals, so the cards are lit by the real sun: the
  *   sunny side bright, the far side in shade.
- * - Where they grow is worked out on the GPU (placeVertexShader), as for
- *   the grass cards, but once per cell the player moves into, not every
- *   frame (written out with transform feedback, then read by the cards):
- *   a fixed grid of cells round the player, each cell's
+ * - Where they grow is worked out on the GPU (placeShader, a compute
+ *   shader), as for the grass cards, but once per cell the player moves
+ *   into, not every frame (written into a buffer the cards then read as
+ *   their instances): a fixed grid of cells round the player, each cell's
  *   jittered spot on the terrain's chart, the land there (the terrain's own
  *   noise), and whether a tree stands there: on the forest-coloured land
  *   (from about 50 m above the sea up to the tree line, below the snow),
@@ -42,9 +43,8 @@ import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
  * - Two rings on one grid: every tree nearby; further off, one tree in
  *   nine, grown to stand in for the rest (see Stride), out to 1.6 km. The
  *   same trees at the same places in both, so they hand over invisibly.
- * - Smooth silhouettes: with the canvas multisampled, alpha to coverage
- *   antialiases the cut-out leaves and crossfades pictures and fading
- *   trees (with a dither standing in where it isn't).
+ * - Smooth silhouettes: the frame is multisampled, and alpha to coverage
+ *   antialiases the cut-out leaves and crossfades pictures and fading trees.
  * - Seen through the air (aerial perspective) like the terrain, so distant
  *   woods fade into the haze with it.
  * - Only wedges on screen are drawn (see Sectors).
@@ -68,16 +68,16 @@ export const Species: TreeSpecies[] = [
  * straight down from above (a hemi-octahedral map: see frameDirection). A
  * card shows the three views nearest the direction it's really seen from,
  * blended by how near each is, each lined up through the tree's centre
- * (see cardVertexShader), so a tree keeps its shape as the camera moves
- * round it or over it, with no turning and no switch between views.
+ * (see the cards' vertex shader), so a tree keeps its shape as the camera
+ * moves round it or over it, with no turning and no switch between views.
  */
 const Frames = 8;
 /**
  * Each view's size, pixels: 160 where the GPU takes a 2,560-wide atlas
- * (nearly all do), else 128; mip levels down to 4 or 5 pixels.
+ * (all WebGPU devices do), else 128; mip levels down to 4 or 5 pixels.
  */
-function CellPixelsFor(gl: WebGL2RenderingContext) {
-  return gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 160 * 2 * Frames ? 160 : 128;
+function CellPixelsFor(gpu: GraphicsDevice) {
+  return gpu.Device.limits.maxTextureDimension2D >= 160 * 2 * Frames ? 160 : 128;
 }
 /** The atlas: species in a 2 x 2 block grid, each block Frames x Frames views. */
 const AtlasCells = 2 * Frames;
@@ -91,28 +91,37 @@ function FrameDirection(i: number, j: number): [number, number, number] {
   return [tx / length, y / length, tz / length];
 }
 
-/** The same, and finding the views round a direction, in GLSL. */
-const FramesGLSL = `
-const float Frames = ${Frames.toFixed(1)};
-vec3 frameDirection(vec2 cell) {
-  vec2 e = cell / (Frames - 1.0) * 2.0 - 1.0;
-  vec2 t = vec2(e.x + e.y, e.x - e.y) * 0.5;
-  return normalize(vec3(t.x, max(1.0 - abs(t.x) - abs(t.y), 0.0), t.y));
+/** The same, and finding the views round a direction, in WGSL. */
+const FramesWGSL = `
+const Frames = ${Frames.toFixed(1)};
+fn frameDirection(cell: vec2f) -> vec3f {
+  let e = cell / (Frames - 1.0) * 2.0 - 1.0;
+  let t = vec2f(e.x + e.y, e.x - e.y) * 0.5;
+  return normalize(vec3f(t.x, max(1.0 - abs(t.x) - abs(t.y), 0.0), t.y));
 }
 // A view's picture axes: right and up across it, as it was taken (mat4.lookAt with y up).
-void frameAxes(vec3 d, out vec3 right, out vec3 up) {
-  right = normalize(vec3(d.z, 0.0, -d.x));
-  up = cross(d, right);
+struct FrameAxes {
+  right: vec3f,
+  up: vec3f,
+};
+fn frameAxes(d: vec3f) -> FrameAxes {
+  let right = normalize(vec3f(d.z, 0.0, -d.x));
+  return FrameAxes(right, cross(d, right));
 }
 // Where direction d (y up; below the horizon counts as on it) falls among
 // the views: the corner of its grid square, and how far across it.
-vec2 frameGrid(vec3 d, out vec2 base) {
+struct FrameGrid {
+  base: vec2f,
+  f: vec2f,
+};
+fn frameGrid(direction: vec3f) -> FrameGrid {
+  var d = direction;
   d.y = max(d.y, 0.0);
   d /= abs(d.x) + abs(d.y) + abs(d.z);
-  vec2 e = vec2(d.x + d.z, d.x - d.z);
-  vec2 g = (e * 0.5 + 0.5) * (Frames - 1.0);
-  base = clamp(floor(g), 0.0, Frames - 2.0);
-  return g - base;
+  let e = vec2f(d.x + d.z, d.x - d.z);
+  let g = (e * 0.5 + 0.5) * (Frames - 1.0);
+  let base = clamp(floor(g), vec2f(0.0), vec2f(Frames - 2.0));
+  return FrameGrid(base, g - base);
 }
 `;
 
@@ -159,355 +168,401 @@ const Rings: Ring[] = [
   { stride: 1, inner: 0, outer: Handover, outerBand: 0, haze: false },
   { stride: Stride, inner: Handover, outer: 1600, outerBand: 350, haze: true },
 ];
-/** Floats a tree's placement takes (see placeVertexShader): base, up, (size, species, order, yaw). */
+/** Floats a tree's placement takes (see placeShader): base, up, (size, species, order, yaw). */
 const PlacementFloats = 10;
+/** Threads in a workgroup of placeShader. */
+const PlaceWorkgroup = 64;
 
-const bakeVertexShader = `#version 300 es
-precision highp float;
-layout (location = 0) in vec3 a_position;
-layout (location = 1) in vec3 a_color;
-layout (location = 2) in float a_ao;
-uniform mat4 u_viewProjection;
-uniform vec3 u_crownCentre;
-uniform vec3 u_crownRadii;
-out vec3 v_color;
-out vec3 v_normal;
-void main() {
+/** A view's uniforms while baking (one per view, in one buffer, each at its own 256-byte step). */
+const BakeView = new UniformStruct(`struct BakeView {
+  viewProjection: mat4x4f,
+  crownCentre: vec3f,
+  crownRadii: vec3f,
+}`);
+const BakeViewStep = 256;
+
+const bakeShader = `
+${BakeView.WGSL}
+@group(0) @binding(0) var<uniform> bake: BakeView;
+
+struct BakeOut {
+  @builtin(position) position: vec4f,
+  @location(0) color: vec3f,
+  @location(1) normal: vec3f,
+};
+
+@vertex fn vs(@location(0) position: vec3f, @location(1) color: vec3f, @location(2) ao: f32) -> BakeOut {
+  var out: BakeOut;
   // Unlit (the cards are lit when drawn), with Verdant's ambient occlusion:
   // the inside of the crown darker.
-  v_color = a_color * (0.45 + 0.55 * a_ao);
+  out.color = color * (0.45 + 0.55 * ao);
   // The crown's normal, not the leaf's: a leaf's own normal is mostly the
   // angle it happens to hang at; the crown's (an ellipsoid round it, its
   // surface normal at this point's direction) lights the tree as a rounded
   // mass, as it looks from a distance. In the tree's own frame, so the same
   // spot on the crown has the same normal in every view.
-  vec3 fromCentre = (a_position - u_crownCentre) / (u_crownRadii * u_crownRadii);
-  v_normal = normalize(fromCentre + vec3(0.0, 1e-4, 0.0));
-  gl_Position = u_viewProjection * vec4(a_position, 1.0);
-}`;
+  let fromCentre = (position - bake.crownCentre) / (bake.crownRadii * bake.crownRadii);
+  out.normal = normalize(fromCentre + vec3f(0.0, 1e-4, 0.0));
+  out.position = bake.viewProjection * vec4f(position, 1.0);
+  return out;
+}
 
 // Two pictures at once: colour, and the normal (in the tree's frame, 0..1).
-const bakeFragmentShader = `#version 300 es
-precision highp float;
-in vec3 v_color;
-in vec3 v_normal;
-layout (location = 0) out vec4 outColor;
-layout (location = 1) out vec4 outNormal;
-void main() {
-  outColor = vec4(v_color, 1.0);
-  outNormal = vec4(normalize(v_normal) * 0.5 + 0.5, 1.0);
+struct BakeTargets {
+  @location(0) color: vec4f,
+  @location(1) normal: vec4f,
+};
+
+@fragment fn fs(in: BakeOut) -> BakeTargets {
+  return BakeTargets(vec4f(in.color, 1.0), vec4f(normalize(in.normal) * 0.5 + 0.5, 1.0));
 }`;
+
+/** Placing a ring's trees: its uniforms. */
+const Place = new UniformStruct(`struct Place {
+  playerCell: vec2f,
+  detailCentre: vec2f,   // where the terrain's detail is reckoned from: the same for both rings
+  stride: f32,           // this ring's cells, in fine cells (see Stride)
+  count: u32,            // cells in the ring
+}`);
 
 /**
  * Where the trees stand, worked out once per grid cell the player moves
  * into (not every frame: it's the costly part, the terrain's noise three
- * times a tree): one point per cell, written out with transform feedback.
+ * times a tree): one thread per cell, each writing its placement
+ * (PlacementFloats: the tree's foot, from the anchor's surface point; up;
+ * size (0: no tree here), species (+4 if it stands in for its neighbours
+ * further off), order (when it fades), yaw), read by the cards as instances.
  */
-const placeVertexShader = `#version 300 es
-precision highp float;
-precision highp int;
-layout (location = 1) in vec2 a_cell;     // the cell's offset from the player's (this ring's cells)
-uniform vec2 u_playerCell;
-uniform float u_stride;                   // this ring's cells, in fine cells (see Stride)
-uniform vec2 u_detailCentre;              // where the terrain's detail is reckoned from: the same for both rings
-out vec3 t_base;    // the tree's foot, from the anchor's surface point
-out vec3 t_up;
-out vec4 t_tree;    // size (0: no tree here), species (+4 if it stands in for its neighbours further off), order (when it fades), yaw
-${ChartGLSL}
-${WoodsGLSL}
+const placeShader = `
+${SceneWGSL}
+${ChartWGSL}
+${WoodsWGSL}
+${Place.WGSL}
+@group(1) @binding(0) var<uniform> place: Place;
+@group(1) @binding(1) var<storage, read> cells: array<vec2i>;   // each cell's offset from the player's (this ring's cells)
+@group(1) @binding(2) var<storage, read_write> placements: array<f32>;
 
-void main() {
-  gl_Position = vec4(0.0);
-  t_base = vec3(0.0);
-  t_up = vec3(0.0);
-  t_tree = vec4(0.0);
+fn write(i: u32, base: vec3f, up: vec3f, tree: vec4f) {
+  let k = i * ${PlacementFloats}u;
+  placements[k] = base.x; placements[k + 1u] = base.y; placements[k + 2u] = base.z;
+  placements[k + 3u] = up.x; placements[k + 4u] = up.y; placements[k + 5u] = up.z;
+  placements[k + 6u] = tree.x; placements[k + 7u] = tree.y; placements[k + 8u] = tree.z; placements[k + 9u] = tree.w;
+}
+
+@compute @workgroup_size(${PlaceWorkgroup}) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= place.count) {
+    return;
+  }
+  // No tree, unless one stands here.
+  write(i, vec3f(0.0), vec3f(0.0), vec4f(0.0));
   // The fine cell this is (the far ring's cells are the middle of a block of them):
   // everything about a tree comes from it, so both rings agree.
-  vec2 cell = (u_playerCell + a_cell) * u_stride + floor(u_stride / 2.0);
-  ivec2 c = ivec2(cell);
-  ivec2 inBlock = ((c % ${Stride}) + ${Stride}) % ${Stride};
-  float standsIn = inBlock == ivec2(${Math.floor(Stride / 2)}) ? 4.0 : 0.0;
-  vec2 w = (cell + 0.1 + 0.8 * vec2(cellHash(c, 1), cellHash(c, 2))) * ${FineSpacing.toFixed(1)};
-  // Woods with clearings, on forest land (see WoodsGLSL: the terrain shades the floor under them).
-  if (cellHash(c, 6) > wooded(w))
+  let cell = (place.playerCell + vec2f(cells[i])) * place.stride + floor(place.stride / 2.0);
+  let c = vec2i(cell);
+  let inBlock = ((c % ${Stride}) + ${Stride}) % ${Stride};
+  let standsIn = select(0.0, 4.0, all(inBlock == vec2i(${Math.floor(Stride / 2)})));
+  let w = (cell + 0.1 + 0.8 * vec2f(cellHash(c, 1), cellHash(c, 2))) * ${FineSpacing.toFixed(1)};
+  // Woods with clearings, on forest land (see WoodsWGSL: the terrain shades the floor under them).
+  if (cellHash(c, 6) > wooded(w)) {
     return;
+  }
   // At about the detail the terrain's mesh shows at that distance (so the
   // tree stands on it), coarser still for the slope.
-  float detail = clamp(length(w - u_detailCentre) * 0.04, 1.0, 32.0);
-  vec3 offset, up, o, u;
-  surfaceFromChart(w, offset, up);
-  TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
-  float land = landAtWith(broad, w, detail, offset, up);
-  if (cellHash(c, 7) > forestLand(land))
+  let detail = clamp(length(w - place.detailCentre) * 0.04, 1.0, 32.0);
+  let broad = broadAt(w, detail);
+  let here = landAtWith(broad, w, detail);
+  let land = here.height;
+  if (cellHash(c, 7) > forestLand(land)) {
     return;
-  float coarse = max(detail, 8.0);
-  float rise = length(vec2(landAtWith(broad, w + vec2(6.0, 0.0), coarse, o, u) - land, landAtWith(broad, w + vec2(0.0, 6.0), coarse, o, u) - land)) / 6.0;
-  if (rise > 0.6)
+  }
+  let coarse = max(detail, 8.0);
+  let rise = length(vec2f(landAtWith(broad, w + vec2f(6.0, 0.0), coarse).height - land, landAtWith(broad, w + vec2f(0.0, 6.0), coarse).height - land)) / 6.0;
+  if (rise > 0.6) {
     return;
+  }
   // Broadleaf lower down, conifers higher up (mixed between).
-  float conifer = smoothstep(85.0, 140.0, land + (cellHash(c, 8) - 0.5) * 50.0);
-  float species = (conifer > 0.5 ? 2.0 : 0.0) + step(0.5, cellHash(c, 5));
+  let conifer = smoothstep(85.0, 140.0, land + (cellHash(c, 8) - 0.5) * 50.0);
+  let species = select(0.0, 2.0, conifer > 0.5) + step(0.5, cellHash(c, 5));
   // A little into the ground, so it never stands above it where the terrain's mesh is coarser.
-  t_base = offset + up * (land - 0.4);
-  t_up = up;
-  t_tree = vec4(0.9 + 0.45 * cellHash(c, 4), species + standsIn, cellHash(c, 3), cellHash(c, 9) * 6.2831853);
+  write(i, here.offset + here.up * (land - 0.4), here.up,
+    vec4f(0.9 + 0.45 * cellHash(c, 4), species + standsIn, cellHash(c, 3), cellHash(c, 9) * 6.2831853));
 }`;
 
-const placeFragmentShader = `#version 300 es
-precision mediump float;
-out vec4 outColor;
-void main() { outColor = vec4(0.0); }`;
+/** The cards' own uniforms, per ring. */
+const Cards = new UniformStruct(`struct Cards {
+  trees: array<vec4f, ${Species.length}>,   // per species: the card's half size, its centre's height
+  fade: vec2f,                              // this ring's outer distance and band
+  ring: f32,                                // 0 near, 1 far
+  near: f32,                                // 1 once the trees close up are drawn in 3D (NearTrees)
+  haze: f32,                                // 1: work out the air between
+  cellPixels: f32,                          // a view's size in the atlas, pixels
+  time: f32,
+}`);
 
-const cardVertexShader = `#version 300 es
-precision highp float;
-layout (location = 0) in vec2 a_corner;   // -1..1 across the card
-layout (location = 1) in vec3 a_base;     // instance: the tree's placement (see placeVertexShader)
-layout (location = 2) in vec3 a_up;
-layout (location = 3) in vec4 a_tree;
-uniform mat4 u_viewProjection;            // camera-relative
-uniform vec3 u_anchorFromCamera;          // the anchor's surface point, relative to the camera
-uniform vec3 u_chartX;                    // the chart's X axis: trees' headings are from it
-uniform vec3 u_aroundFromCamera;          // the player
-uniform float u_ring;                     // 0 near, 1 far
-uniform float u_near;                     // 1 once the trees close up are drawn in 3D (NearTrees)
-uniform vec2 u_fade;                      // this ring's outer distance and band
-uniform vec3 u_trees[${Species.length}];  // per species: the card's half size, its centre's height, (unused)
-uniform float u_time;
-uniform float u_haze;                     // 1: work out the air between
-// The three views blended (see FramesGLSL): each one's picture coordinates
+const cardShader = `
+${SceneWGSL}
+${Cards.WGSL}
+@group(1) @binding(0) var<uniform> cards: Cards;
+@group(1) @binding(1) var atlas: texture_2d<f32>;
+@group(1) @binding(2) var normals: texture_2d<f32>;   // the crowns' normals, in the tree's frame (see bakeShader)
+@group(1) @binding(3) var linear: sampler;
+${LogDepthWGSL}
+${AtmosphereWGSL}
+${ToneMapWGSL}
+${ModWGSL}
+${FramesWGSL}
+
+// The three views blended (see FramesWGSL): each one's picture coordinates
 // as a ratio (x, y over z), exact across the card, since both are linear
 // in the point on it; which views (atlas cells, flat); and their weights
 // (and, in w, the dominant one, for the normals).
-out vec3 v_view0;
-out vec3 v_view1;
-out vec3 v_view2;
-flat out vec4 v_cells01;
-flat out vec2 v_cell2;
-flat out vec4 v_weights;
-out vec3 v_up;
-out vec3 v_treeX;                         // the tree's own axes (turned by its heading): its normals are in them
-out vec3 v_treeZ;
-out vec3 v_fromCamera;
-out vec3 v_inscatter;
-out vec3 v_transmittance;
-${LogDepthGLSL}
-${AtmosphereGLSL}
-${FramesGLSL}
+struct CardOut {
+  @builtin(position) position: vec4f,
+  @location(0) view0: vec3f,
+  @location(1) view1: vec3f,
+  @location(2) view2: vec3f,
+  @location(3) @interpolate(flat) cells01: vec4f,
+  @location(4) @interpolate(flat) cell2: vec2f,
+  @location(5) @interpolate(flat) weights: vec4f,
+  @location(6) up: vec3f,
+  @location(7) treeX: vec3f,     // the tree's own axes (turned by its heading): its normals are in them
+  @location(8) treeZ: vec3f,
+  @location(9) fromCamera: vec3f,
+  @location(10) inscatter: vec3f,
+  @location(11) transmittance: vec3f,
+};
 
-void hide() {
-  gl_Position = vec4(0.0, 0.0, 2.0, 1.0);   // outside the view: nothing drawn
-  v_view0 = vec3(0.0, 0.0, 1.0); v_view1 = v_view0; v_view2 = v_view0;
-  v_cells01 = vec4(0.0); v_cell2 = vec2(0.0); v_weights = vec4(0.0);
-  v_up = vec3(0.0); v_treeX = vec3(0.0); v_treeZ = vec3(0.0); v_fromCamera = vec3(0.0);
-  v_inscatter = vec3(0.0); v_transmittance = vec3(0.0);
+fn hidden() -> CardOut {
+  var out: CardOut;
+  out.position = vec4f(0.0, 0.0, 2.0, 1.0);   // outside the view: nothing drawn
+  out.view0 = vec3f(0.0, 0.0, 1.0);
+  out.view1 = out.view0;
+  out.view2 = out.view0;
+  return out;
 }
 
 // View 'cell' of the tree (frame: x, up, z), as a ratio giving its picture
 // coordinates at card point p: where the ray from the camera through p
-// meets the view's plane through the tree's centre c (half: the picture's
-// half size there). Both parts are linear in p, so interpolate exactly.
-vec3 viewAt(vec2 cell, vec3 p, vec3 c, vec3 x, vec3 up, vec3 z, float half_) {
-  vec3 d = frameDirection(cell), r, u;
-  frameAxes(d, r, u);
-  vec3 dW = x * d.x + up * d.y + z * d.z;
-  vec3 rW = x * r.x + up * r.y + z * r.z;
-  vec3 uW = x * u.x + up * u.y + z * u.z;
-  float cd = dot(c, dW), pd = dot(p, dW);
-  return vec3((dot(p, rW) * cd - dot(c, rW) * pd) / half_, (dot(p, uW) * cd - dot(c, uW) * pd) / half_, pd);
+// meets the view's plane through the tree's centre c (halfSize: the
+// picture's half size there). Both parts are linear in p, so interpolate exactly.
+fn viewAt(cell: vec2f, p: vec3f, c: vec3f, x: vec3f, up: vec3f, z: vec3f, halfSize: f32) -> vec3f {
+  let d = frameDirection(cell);
+  let axes = frameAxes(d);
+  let r = axes.right;
+  let u = axes.up;
+  let dW = x * d.x + up * d.y + z * d.z;
+  let rW = x * r.x + up * r.y + z * r.z;
+  let uW = x * u.x + up * u.y + z * u.z;
+  let cd = dot(c, dW);
+  let pd = dot(p, dW);
+  return vec3f((dot(p, rW) * cd - dot(c, rW) * pd) / halfSize, (dot(p, uW) * cd - dot(c, uW) * pd) / halfSize, pd);
 }
 
 // A tree's size as it leaves, gone by distance 'end': shrinking away over the LeaveBand before.
-float leaving(float distance, float end) {
+fn leaving(distance: f32, end: f32) -> f32 {
   return 1.0 - smoothstep(end - ${LeaveBand.toFixed(1)}, end, distance);
 }
 
-void main() {
-  if (a_tree.x <= 0.0) { hide(); return; }
-  vec3 base = u_anchorFromCamera + a_base;
-  vec3 up = a_up;
+@vertex fn vs(
+  @location(0) corner_: vec2f,   // -1..1 across the card
+  @location(1) placedBase: vec3f, // instance: the tree's placement (see placeShader)
+  @location(2) placedUp: vec3f,
+  @location(3) placed: vec4f,
+) -> CardOut {
+  if (placed.x <= 0.0) {
+    return hidden();
+  }
+  let base = scene.anchorFromCamera + placedBase;
+  let up = placedUp;
 
   // Handing over (see Stride): near, a tree that stands in for its
   // neighbours grows towards the hand-over distance, and the rest leave
   // whole, one by one; far, only those trees, at their grown size. Then
   // leaving one by one at the far edge.
-  float distance = length(base - u_aroundFromCamera);
-  float order = a_tree.z;
-  bool standsIn = a_tree.y >= 4.0;
-  float size = 1.0;
-  if (u_ring < 0.5) {
+  let distance = length(base - scene.aroundFromCamera);
+  let order = placed.z;
+  let standsIn = placed.y >= 4.0;
+  var size = 1.0;
+  if (cards.ring < 0.5) {
     if (standsIn) {
-      if (distance >= ${Handover.toFixed(1)}) { hide(); return; }
+      if (distance >= ${Handover.toFixed(1)}) {
+        return hidden();
+      }
       size = 1.0 + ${(StandIn - 1).toFixed(2)} * smoothstep(${(Handover - HandoverBand).toFixed(1)}, ${Handover.toFixed(1)}, distance);
     } else {
       // Leaving at its own distance, shrinking away over a short way (fading
       // by coverage left every tree in the band partly covered, which GPUs
       // show as grain; leaving whole popped).
       size = leaving(distance, ${(Handover - 8).toFixed(1)} - ${(HandoverBand - 8 - LeaveBand).toFixed(1)} * order);
-      if (size <= 0.0) { hide(); return; }
+      if (size <= 0.0) {
+        return hidden();
+      }
     }
     // Close up, the tree is drawn in 3D instead (NearTrees), once that's
     // ready: whole, switching at its own distance (NearSwitch).
-    if (u_near > 0.5 && distance < ${NearFadeStart.toFixed(1)} + ${(NearFadeEnd - NearFadeStart).toFixed(1)} * order) { hide(); return; }
+    if (cards.near > 0.5 && distance < ${NearFadeStart.toFixed(1)} + ${(NearFadeEnd - NearFadeStart).toFixed(1)} * order) {
+      return hidden();
+    }
   } else {
-    if (distance < ${Handover.toFixed(1)}) { hide(); return; }
-    size = ${StandIn.toFixed(2)} * leaving(distance, u_fade.x - (u_fade.y - ${LeaveBand.toFixed(1)}) * order);
-    if (size <= 0.0) { hide(); return; }
+    if (distance < ${Handover.toFixed(1)}) {
+      return hidden();
+    }
+    size = ${StandIn.toFixed(2)} * leaving(distance, cards.fade.x - (cards.fade.y - ${LeaveBand.toFixed(1)}) * order);
+    if (size <= 0.0) {
+      return hidden();
+    }
   }
-  size *= a_tree.x;
-  float species = mod(a_tree.y, 4.0);
-  vec3 tree = u_trees[int(species)];
+  size *= placed.x;
+  let species = mod1(placed.y, 4.0);
+  let tree = cards.trees[i32(species)].xyz;
 
   // The tree's own axes: the chart's, turned by its heading (as NearTrees').
-  vec3 cx = normalize(u_chartX - up * dot(u_chartX, up));
-  vec3 cz = cross(cx, up);
-  float hc = cos(a_tree.w), hs = sin(a_tree.w);
-  vec3 x = cx * hc - cz * hs, z = cx * hs + cz * hc;
+  let chartX = scene.chart[0];
+  let cx = normalize(chartX - up * dot(chartX, up));
+  let cz = cross(cx, up);
+  let hc = cos(placed.w);
+  let hs = sin(placed.w);
+  let x = cx * hc - cz * hs;
+  let z = cx * hs + cz * hc;
 
   // The card: facing the camera, a little bigger than the pictures (a view
   // seen at a slant reaches past them). Brought towards the camera when
   // looked down on (and shrunk to match), so the ground doesn't cut it.
-  vec3 centre = base + up * tree.y * size;
-  float toCentre = length(centre);
-  vec3 toCamera = -centre / toCentre;
-  vec3 right = cross(up, toCamera);
-  right = length(right) > 1e-3 ? normalize(right) : x;
-  vec3 cardUp = cross(toCamera, right);
-  vec2 corner = a_corner * 1.12;
+  let centre = base + up * tree.y * size;
+  let toCentre = length(centre);
+  let toCamera = -centre / toCentre;
+  var right = cross(up, toCamera);
+  right = select(x, normalize(right), length(right) > 1e-3);
+  let cardUp = cross(toCamera, right);
+  var corner = corner_ * 1.12;
   // Swaying a little at the top.
-  corner.x += step(0.0, corner.y) * sin(u_time * 0.8 + order * 6.283) * 0.012;
-  float pull = min(tree.x * size, toCentre * 0.5) * smoothstep(0.15, 0.6, dot(toCamera, up));
-  float shrink = (toCentre - pull) / toCentre;
-  vec3 world = centre + toCamera * pull + (right * corner.x + cardUp * corner.y) * tree.x * size * shrink;
+  corner.x += step(0.0, corner.y) * sin(cards.time * 0.8 + order * 6.283) * 0.012;
+  let pull = min(tree.x * size, toCentre * 0.5) * smoothstep(0.15, 0.6, dot(toCamera, up));
+  let shrink = (toCentre - pull) / toCentre;
+  let world = centre + toCamera * pull + (right * corner.x + cardUp * corner.y) * tree.x * size * shrink;
 
   // The three views round the direction it's seen from (in the tree's
   // frame), and their weights: where it falls in a triangle of the grid.
-  vec3 seen = vec3(dot(toCamera, x), dot(toCamera, up), dot(toCamera, z));
-  vec2 cellBase;
-  vec2 f = frameGrid(seen, cellBase);
-  vec2 c0, c1, c2;
-  vec3 w;
+  let seen = vec3f(dot(toCamera, x), dot(toCamera, up), dot(toCamera, z));
+  let grid = frameGrid(seen);
+  let cellBase = grid.base;
+  let f = grid.f;
+  var c0: vec2f;
+  let c1 = cellBase + vec2f(1.0, 0.0);
+  let c2 = cellBase + vec2f(0.0, 1.0);
+  var w: vec3f;
   if (f.x + f.y < 1.0) {
-    c0 = cellBase; c1 = cellBase + vec2(1.0, 0.0); c2 = cellBase + vec2(0.0, 1.0);
-    w = vec3(1.0 - f.x - f.y, f.x, f.y);
+    c0 = cellBase;
+    w = vec3f(1.0 - f.x - f.y, f.x, f.y);
   } else {
-    c0 = cellBase + vec2(1.0); c1 = cellBase + vec2(1.0, 0.0); c2 = cellBase + vec2(0.0, 1.0);
-    w = vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
+    c0 = cellBase + vec2f(1.0);
+    w = vec3f(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
   }
-  float half_ = tree.x * size;
-  v_view0 = viewAt(c0, world, centre, x, up, z, half_);
-  v_view1 = viewAt(c1, world, centre, x, up, z, half_);
-  v_view2 = viewAt(c2, world, centre, x, up, z, half_);
-  vec2 block = vec2(mod(species, 2.0), floor(species / 2.0)) * Frames;
-  v_cells01 = vec4(block + c0, block + c1);
-  v_cell2 = block + c2;
-  v_weights = vec4(w, w.x >= w.y && w.x >= w.z ? 0.0 : w.y >= w.z ? 1.0 : 2.0);
+  var out: CardOut;
+  let halfSize = tree.x * size;
+  out.view0 = viewAt(c0, world, centre, x, up, z, halfSize);
+  out.view1 = viewAt(c1, world, centre, x, up, z, halfSize);
+  out.view2 = viewAt(c2, world, centre, x, up, z, halfSize);
+  let block = vec2f(mod1(species, 2.0), floor(species / 2.0)) * Frames;
+  out.cells01 = vec4f(block + c0, block + c1);
+  out.cell2 = block + c2;
+  out.weights = vec4f(w, select(select(2.0, 1.0, w.y >= w.z), 0.0, w.x >= w.y && w.x >= w.z));
 
-  v_up = up;
-  v_treeX = x;
-  v_treeZ = z;
-  v_fromCamera = world;
+  out.up = up;
+  out.treeX = x;
+  out.treeZ = z;
+  out.fromCamera = world;
   // The air between, for the far ring: per vertex, as the terrain's.
-  float far = length(world);
-  v_transmittance = vec3(1.0);
-  v_inscatter = u_haze > 0.0 ? scattering(world / far, far, 2, v_transmittance) : vec3(0.0);
-  gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
-}`;
-
-const cardFragmentShader = `#version 300 es
-precision highp float;
-in vec3 v_view0;
-in vec3 v_view1;
-in vec3 v_view2;
-flat in vec4 v_cells01;
-flat in vec2 v_cell2;
-flat in vec4 v_weights;
-in vec3 v_up;
-in vec3 v_treeX;
-in vec3 v_treeZ;
-in vec3 v_fromCamera;
-in vec3 v_inscatter;
-in vec3 v_transmittance;
-uniform sampler2D u_atlas;
-uniform sampler2D u_normals;   // the crowns' normals, in the tree's frame (see bakeVertexShader)
-uniform float u_cellPixels;    // a view's size in the atlas, pixels
-uniform float u_coverage;      // 1: alpha to coverage is on (the canvas is multisampled), else a dither stands in
-uniform vec3 u_toSun;
-uniform vec3 u_sunColor;
-uniform vec3 u_ambient;
-uniform vec3 u_moonColor;
-out vec4 outColor;
-${ToneMapGLSL}
+  let far = length(world);
+  out.transmittance = vec3f(1.0);
+  if (cards.haze > 0.0) {
+    let air = scattering(world / far, far, 2);
+    out.inscatter = air.inscatter;
+    out.transmittance = air.transmittance;
+  }
+  out.position = logDepth(scene.viewProjection * vec4f(world, 1.0));
+  return out;
+}
 
 // A view's picture coordinates (0..1 across it) at this pixel, and where that is in the atlas.
-vec2 viewUv(vec3 view) {
-  return clamp(view.xy / view.z * 0.5 + 0.5, 0.0, 1.0);
+fn viewUv(view: vec3f) -> vec2f {
+  return clamp(view.xy / view.z * 0.5 + 0.5, vec2f(0.0), vec2f(1.0));
 }
-vec2 atlasAt(vec2 cell, vec2 uv) {
+fn atlasAt(cell: vec2f, uv: vec2f) -> vec2f {
   return (cell + uv) / ${AtlasCells.toFixed(1)};
 }
 
-void main() {
-  vec2 uv0 = viewUv(v_view0), uv1 = viewUv(v_view1), uv2 = viewUv(v_view2);
-  vec4 p0 = texture(u_atlas, atlasAt(v_cells01.xy, uv0));
-  vec4 p1 = texture(u_atlas, atlasAt(v_cells01.zw, uv1));
-  vec4 p2 = texture(u_atlas, atlasAt(v_cell2, uv2));
+@fragment fn fs(in: CardOut) -> @location(0) vec4f {
+  let uv0 = viewUv(in.view0);
+  let uv1 = viewUv(in.view1);
+  let uv2 = viewUv(in.view2);
+  let at0 = atlasAt(in.cells01.xy, uv0);
+  let at1 = atlasAt(in.cells01.zw, uv1);
+  let at2 = atlasAt(in.cell2, uv2);
+  let p0 = textureSample(atlas, linear, at0);
+  let p1 = textureSample(atlas, linear, at1);
+  let p2 = textureSample(atlas, linear, at2);
+  // The normal from the dominant view (the same spot on the crown has the
+  // same normal in each: they're in the tree's frame).
+  let dominant = select(select(at2, at1, in.weights.w < 1.5), at0, in.weights.w < 0.5);
+  let local = textureSample(normals, linear, dominant).xyz * 2.0 - 1.0;
+  let texels = min(length(dpdx(uv0)), length(dpdy(uv0))) * cards.cellPixels;
+
   // The three views blended: their coverage by weight (one outline,
   // between theirs, not the union or a dither), their colours by weight
   // and coverage.
-  vec3 w = v_weights.xyz;
-  float a = dot(w, vec3(p0.a, p1.a, p2.a));
-  vec3 colour = (p0.rgb * w.x * p0.a + p1.rgb * w.y * p1.a + p2.rgb * w.z * p2.a) / max(a, 1e-4);
+  let w = in.weights.xyz;
+  let a = dot(w, vec3f(p0.a, p1.a, p2.a));
+  let colour = (p0.rgb * w.x * p0.a + p1.rgb * w.y * p1.a + p2.rgb * w.z * p2.a) / max(a, 1e-4);
   // Cut out about a pixel wide (antialiased, by coverage); sharper still
   // when the picture is small on screen, where a soft edge leaves much of
   // a crown partly covered, which phones show as grain against the sky.
-  float texels = min(length(dFdx(uv0)), length(dFdy(uv0))) * u_cellPixels;
-  float edge = texels >= 1.0 ? 0.15 : max(texels * 0.3, 1e-3);
-  float alpha = clamp((a - 0.5) / edge + 0.5, 0.0, 1.0);
-  // Without multisampling, a fixed dither stands in for coverage.
-  float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  if (alpha < (u_coverage > 0.5 ? 0.02 : dither))
+  let edge = select(max(texels * 0.3, 1e-3), 0.15, texels >= 1.0);
+  let alpha = clamp((a - 0.5) / edge + 0.5, 0.0, 1.0);
+  if (alpha < 0.02) {
     discard;
+  }
 
-  // The normal from the dominant view (the same spot on the crown has the
-  // same normal in each: they're in the tree's frame), into the world.
-  vec2 dominant = v_weights.w < 0.5 ? atlasAt(v_cells01.xy, uv0) : v_weights.w < 1.5 ? atlasAt(v_cells01.zw, uv1) : atlasAt(v_cell2, uv2);
-  vec3 local = texture(u_normals, dominant).xyz * 2.0 - 1.0;
-  vec3 up = normalize(v_up);
-  vec3 n = normalize(normalize(v_treeX) * local.x + up * local.y + normalize(v_treeZ) * local.z);
+  // The normal into the world.
+  let up = normalize(in.up);
+  let n = normalize(normalize(in.treeX) * local.x + up * local.y + normalize(in.treeZ) * local.z);
   // Lit as a crown of leaves, by the real sun: the sunny side bright, the
   // far side in shade (light still wraps a little round, through the
   // leaves); the sky from above; a little glow when the sun's behind it.
-  vec3 toEye = normalize(-v_fromCamera);
-  float sun = max(dot(n, u_toSun) * 0.6 + 0.4, 0.0);
-  float sky = 0.8 + 0.3 * dot(n, up);
-  float through = pow(max(dot(-toEye, u_toSun), 0.0), 6.0) * 0.2;
-  vec3 light = u_ambient * sky + u_sunColor * (0.95 * sun + through) + u_moonColor * 0.35 * (0.5 + 0.5 * max(dot(n, up), 0.0));
-  outColor = vec4(colour * light * v_transmittance + toneMap(v_inscatter), u_coverage > 0.5 ? alpha : 1.0);
+  let toEye = normalize(-in.fromCamera);
+  let sun = max(dot(n, scene.toSun) * 0.6 + 0.4, 0.0);
+  let sky = 0.8 + 0.3 * dot(n, up);
+  let through = pow(max(dot(-toEye, scene.toSun), 0.0), 6.0) * 0.2;
+  let light = scene.ambient * sky + scene.sunColor * (0.95 * sun + through) + scene.moonColor * 0.35 * (0.5 + 0.5 * max(dot(n, up), 0.0));
+  return vec4f(colour * light * in.transmittance + toneMap(in.inscatter), alpha);
 }`;
 
+/** The shaders, for checking they compile (see scratchpad tools). */
+export const TreeCardsShaders = { bakeShader, placeShader, cardShader };
+
 export default class TreeCards {
-  private readonly gl: WebGL2RenderingContext;
-  private readonly program: WebGLProgram;
-  private readonly uniforms: Record<string, WebGLUniformLocation>;
-  private readonly placeProgram: WebGLProgram;
-  private readonly placeUniforms: Record<string, WebGLUniformLocation | null>;
-  private readonly feedback: WebGLTransformFeedback;
+  private readonly gpu: GraphicsDevice;
+  private readonly cardPipeline: GPURenderPipeline;
+  private readonly cardLayout: GPUBindGroupLayout;
+  private cardGroup: GPUBindGroup | null = null;
+  private readonly placePipeline: GPUComputePipeline;
+  private readonly corners: GPUBuffer;
   /**
-   * Per ring: its cells round the player (SectorOffsets), a vertex array of
-   * them for placing, the placements (PlacementFloats a cell, in the same
-   * order, written by placeVertexShader), a vertex array drawing cards from
-   * them, and the player's cell and chart they were placed for.
+   * Per ring: its cells round the player (SectorOffsets), the placements
+   * (PlacementFloats a cell, in the same order, written by placeShader and
+   * drawn as the cards' instances), the bind group placing them, and the
+   * player's cell and chart they were placed for.
    */
   private readonly rings: {
-    ring: Ring, offsets: ReturnType<typeof SectorOffsets>, cellArray: WebGLVertexArrayObject, placements: WebGLBuffer,
-    cardArray: WebGLVertexArrayObject, placedFor: string,
+    ring: Ring, offsets: ReturnType<typeof SectorOffsets>, count: number, placements: GPUBuffer, placeGroup: GPUBindGroup, placedFor: string,
   }[];
   private readonly visible = new Uint8Array(Sectors);
-  private atlas: WebGLTexture | null = null;
-  private normals: WebGLTexture | null = null;
+  private atlas: GPUTexture | null = null;
+  private normals: GPUTexture | null = null;
   private cellPixels = 1;
-  /** Per species: card half size, centre height, unused (u_trees). */
-  private readonly trees = new Float32Array(Species.length * 3);
+  /** Per species: card half size, centre height, unused, unused (Cards.trees). */
+  private readonly trees = new Float32Array(Species.length * 4);
   private worker: Worker | null = null;
   /** The plants are with the worker; a season's trees are being asked for or baked; the season the pictures are of (NaN: none yet). */
   private grown = false;
@@ -520,51 +575,71 @@ export default class TreeCards {
   private readonly near: NearTrees;
   private nearReady = false;
 
-  constructor(gl: WebGL2RenderingContext) {
-    this.gl = gl;
-    this.program = CreateShaderProgram(gl, cardVertexShader, cardFragmentShader);
-    this.near = new NearTrees(gl);
-    this.uniforms = Object.fromEntries(['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_near', 'u_fade', 'u_trees', 'u_time', 'u_haze',
-      'u_logDepthFar', 'u_centreFromCamera', 'u_exposure', 'u_atlas', 'u_normals', 'u_cellPixels', 'u_coverage', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor']
-      .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
-    this.placeProgram = CreateShaderProgram(gl, placeVertexShader, placeFragmentShader,
-      [{ varyings: ['t_base', 't_up', 't_tree'], bufferMode: gl.INTERLEAVED_ATTRIBS }]);
-    // (Placing doesn't use the anchor's position relative to the camera: placements are relative to the anchor.)
-    this.placeUniforms = {
-      u_anchorFromCamera: null,
-      ...Object.fromEntries(['u_playerCell', 'u_stride', 'u_detailCentre', ...ChartUniformNames.filter((name) => name !== 'u_anchorFromCamera')]
-        .map((name) => [name, GetUniformLocation(gl, this.placeProgram, name)])),
-    };
-    this.feedback = gl.createTransformFeedback()!;
+  constructor(gpu: GraphicsDevice) {
+    this.gpu = gpu;
+    const device = gpu.Device;
+    this.near = new NearTrees(gpu);
 
-    const corners = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, corners);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    this.cardLayout = device.createBindGroupLayout({
+      label: 'tree cards',
+      entries: [
+        UniformRing.LayoutEntry(0, GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT),
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+        { binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+      ],
+    });
+    const cardModule = gpu.CreateShaderModule(cardShader, 'tree cards');
+    // Alpha to coverage: smooth leaf edges and crossfades. (The alpha isn't
+    // written: it's coverage, not see-through.)
+    const targets = gpu.FrameTargets({ alphaToCoverage: true, writeMask: GPUColorWrite.RED | GPUColorWrite.GREEN | GPUColorWrite.BLUE });
+    this.cardPipeline = device.createRenderPipeline({
+      label: 'tree cards',
+      layout: device.createPipelineLayout({ bindGroupLayouts: [SceneLayout(gpu), this.cardLayout] }),
+      vertex: {
+        module: cardModule, entryPoint: 'vs',
+        buffers: [
+          { arrayStride: 8, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x2' }] },
+          {
+            arrayStride: PlacementFloats * 4, stepMode: 'instance', attributes: [
+              { shaderLocation: 1, offset: 0, format: 'float32x3' },
+              { shaderLocation: 2, offset: 12, format: 'float32x3' },
+              { shaderLocation: 3, offset: 24, format: 'float32x4' },
+            ],
+          },
+        ],
+      },
+      fragment: { module: cardModule, entryPoint: 'fs', targets: targets.targets },
+      primitive: { topology: 'triangle-strip', cullMode: 'none' },
+      depthStencil: targets.depthStencil,
+      multisample: targets.multisample,
+    });
+
+    const placeLayout = device.createBindGroupLayout({
+      label: 'tree placing',
+      entries: [
+        UniformRing.LayoutEntry(0, GPUShaderStage.COMPUTE),
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+      ],
+    });
+    this.placePipeline = device.createComputePipeline({
+      label: 'tree placing',
+      layout: device.createPipelineLayout({ bindGroupLayouts: [SceneLayout(gpu), placeLayout] }),
+      compute: { module: gpu.CreateShaderModule(placeShader, 'tree placing'), entryPoint: 'main' },
+    });
+
+    this.corners = gpu.CreateBuffer(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), GPUBufferUsage.VERTEX, 'tree card corners');
     this.rings = Rings.map((ring) => {
       const offsets = SectorOffsets(FineSpacing * ring.stride, ring.inner, ring.outer);
       const count = offsets.cells.length / 2;
-      const cellArray = gl.createVertexArray()!;
-      gl.bindVertexArray(cellArray);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(gl.ARRAY_BUFFER, offsets.cells, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(1);
-      gl.vertexAttribPointer(1, 2, gl.SHORT, false, 4, 0);
-      const placements = gl.createBuffer()!;
-      gl.bindBuffer(gl.ARRAY_BUFFER, placements);
-      gl.bufferData(gl.ARRAY_BUFFER, count * PlacementFloats * 4, gl.DYNAMIC_COPY);
-      const cardArray = gl.createVertexArray()!;
-      gl.bindVertexArray(cardArray);
-      gl.bindBuffer(gl.ARRAY_BUFFER, corners);
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, placements);
-      for (const location of [1, 2, 3]) {
-        gl.enableVertexAttribArray(location);
-        gl.vertexAttribDivisor(location, 1);
-      }
-      gl.bindVertexArray(null);
-      gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      return { ring, offsets, cellArray, placements, cardArray, placedFor: '' };
+      const cells = gpu.CreateBuffer(Int32Array.from(offsets.cells), GPUBufferUsage.STORAGE, 'tree cells');
+      const placements = device.createBuffer({ label: 'tree placements', size: count * PlacementFloats * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX });
+      const placeGroup = device.createBindGroup({
+        layout: placeLayout,
+        entries: [gpu.Uniforms.Binding(0, Place.Size), { binding: 1, resource: { buffer: cells } }, { binding: 2, resource: { buffer: placements } }],
+      });
+      return { ring, offsets, count, placements, placeGroup, placedFor: '' };
     });
   }
 
@@ -615,38 +690,77 @@ export default class TreeCards {
   /**
    * Renders the atlases: each tree seen from each of its views (see
    * Frames: colour, and the crown's normals), framed by its size; then
-   * their mipmaps. Leaves the default framebuffer and viewport bound.
+   * their mipmaps.
+   *
+   * The atlases are laid out as the cards sample them: view (i, j) of the
+   * species in block (bx, by) at cell (bx * Frames + i, by * Frames + j),
+   * counted from texel (0, 0) (u, v = 0), with each picture's up towards
+   * larger v. WebGPU's first texel row is the top of the viewport (clip
+   * y = +1), so the bake's projection is flipped upside down (BakeFlipY)
+   * to put each picture's up at larger v: the same texels as WebGL's
+   * bottom-up rows held.
    */
   private async bake(trees: TreeMesh[]) {
-    const { gl } = this;
-    const cellPixels = CellPixelsFor(gl), maxLevel = 5;
+    const { gpu } = this;
+    const device = gpu.Device;
+    const cellPixels = CellPixelsFor(gpu), maxLevel = 5;
     const width = cellPixels * AtlasCells, height = cellPixels * AtlasCells;
-    const targets = [0, 1].map(() => {
-      const texture = gl.createTexture()!;
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
-      return texture;
+    const targets = [0, 1].map(() => device.createTexture({
+      label: 'tree bake', size: [width, height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    }));
+    const depth = device.createTexture({ label: 'tree bake depth', size: [width, height], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    const attachments = (load: GPULoadOp): GPURenderPassDescriptor => ({
+      label: 'tree bake',
+      colorAttachments: [
+        { view: targets[0].createView(), loadOp: load, storeOp: 'store', clearValue: [...Background, 0] },
+        { view: targets[1].createView(), loadOp: load, storeOp: 'store', clearValue: [...NormalBackground, 0] },
+      ],
+      depthStencilAttachment: { view: depth.createView(), depthLoadOp: load, depthStoreOp: 'store', depthClearValue: 1 },
     });
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    const depth = gl.createRenderbuffer()!;
-    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
-    const framebuffer = gl.createFramebuffer()!;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, targets[0], 0);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, targets[1], 0);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-    gl.clearBufferfv(gl.COLOR, 0, [Background[0], Background[1], Background[2], 0]);
-    gl.clearBufferfv(gl.COLOR, 1, [...NormalBackground, 0]);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const program = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
-    const location = (name: string) => GetUniformLocation(gl, program, name);
-    const viewProjectionLocation = location('u_viewProjection');
-    const crownCentreLocation = location('u_crownCentre'), crownRadiiLocation = location('u_crownRadii');
+    gpu.RunNow((encoder) => encoder.beginRenderPass(attachments('clear')).end(), 'tree bake clear');
+
+    const viewLayout = device.createBindGroupLayout({
+      entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform', hasDynamicOffset: true } }],
+    });
+    const module = gpu.CreateShaderModule(bakeShader, 'tree bake');
+    const pipeline = device.createRenderPipeline({
+      label: 'tree bake',
+      layout: device.createPipelineLayout({ bindGroupLayouts: [viewLayout] }),
+      vertex: { module, entryPoint: 'vs', buffers: [TreeVertexLayout] },
+      fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }, { format: 'rgba8unorm' }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+      depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
+    });
+
+    // Every view's uniforms, worked out up front into one buffer.
+    const views = Frames * Frames;
+    const viewData = new Float32Array(trees.length * views * BakeViewStep / 4);
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
     const cardSizes = new Float32Array(this.trees.length);
+    for (const [species, tree] of trees.entries()) {
+      // The card: square, round the tree's middle, big enough for its crown.
+      const half = Math.max(tree.Height / 2, tree.Radius) * 1.06;
+      const centreHeight = tree.Height / 2;
+      cardSizes.set([half, centreHeight, 0, 0], species * 4);
+      mat4.orthoZO(projection, -half, half, -half, half, 0.1, half * 6);
+      mat4.multiply(projection, BakeFlipY, projection);
+      for (let k = 0; k < views; k++) {
+        const i = k % Frames, j = Math.floor(k / Frames);
+        // From view (i, j)'s direction, its picture axes as the card shader
+        // works them out (frameAxes: lookAt with y up).
+        const d = FrameDirection(i, j);
+        const distance = half * 3;
+        mat4.lookAt(view, [d[0] * distance, centreHeight + d[1] * distance, d[2] * distance], [0, centreHeight, 0], [0, 1, 0]);
+        mat4.multiply(viewProjection, projection, view);
+        // The crown: an ellipsoid round the upper part of the tree.
+        const crownRadius = Math.max(tree.Radius, tree.Height * 0.2);
+        BakeView.Write(viewData.subarray((species * views + k) * BakeViewStep / 4), {
+          viewProjection, crownCentre: [0, tree.Height * 0.6, 0], crownRadii: [crownRadius, tree.Height * 0.45, crownRadius],
+        });
+      }
+    }
+    const viewBuffer = gpu.CreateBuffer(viewData, GPUBufferUsage.UNIFORM, 'tree bake views');
+    const viewGroup = device.createBindGroup({ layout: viewLayout, entries: [{ binding: 0, resource: { buffer: viewBuffer, size: BakeView.Size } }] });
 
     // A few views a frame (`budget` triangles' worth), not all at once: a
     // whole tree's triangles 256 times over held up one frame for a long
@@ -654,82 +768,65 @@ export default class TreeCards {
     // to draw meanwhile.
     const budget = this.atlas ? SeasonBakeTriangles : BakeTriangles;
     for (const [species, tree] of trees.entries()) {
-      // The card: square, round the tree's middle, big enough for its crown.
-      const half = Math.max(tree.Height / 2, tree.Radius) * 1.06;
-      const centreHeight = tree.Height / 2;
-      cardSizes.set([half, centreHeight, 0], species * 3);
-      const vertices = await UploadBufferAsync(gl, tree.Vertices), indices = await UploadBufferAsync(gl, tree.Indices);
-      const vao = gl.createVertexArray()!;
-      gl.bindVertexArray(vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
-      const stride = TreeFloatsPerVertex * 4;
-      [[0, 3, 0], [1, 3, 3], [2, 1, 6]].forEach(([attribute, size, offset]) => {
-        gl.enableVertexAttribArray(attribute);
-        gl.vertexAttribPointer(attribute, size, gl.FLOAT, false, stride, offset * 4);
-      });
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
-      gl.bindVertexArray(null);
-      mat4.ortho(projection, -half, half, -half, half, 0.1, half * 6);
+      const vertices = await UploadBufferAsync(gpu, tree.Vertices, GPUBufferUsage.VERTEX);
+      const indices = await UploadBufferAsync(gpu, tree.Indices, GPUBufferUsage.INDEX);
       const block = [species % 2, Math.floor(species / 2)];
       // Each view drawn in parts (its triangles a range at a time) when a
       // whole one is more than a frame's budget, or several views a frame.
       const triangles = tree.Indices.length / 3;
       const part = Math.min(triangles, budget), parts = Math.ceil(triangles / part);
       const viewsAtOnce = Math.max(1, Math.floor(budget / triangles));
-      for (let step = 0; step < Frames * Frames * parts; step += parts > 1 ? 1 : viewsAtOnce) {
+      for (let step = 0; step < views * parts; step += parts > 1 ? 1 : viewsAtOnce) {
         await NextFrame();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-        gl.enable(gl.DEPTH_TEST);
-        gl.disable(gl.CULL_FACE);
-        gl.disable(gl.BLEND);
-        gl.useProgram(program);
-        // The crown: an ellipsoid round the upper part of the tree.
-        gl.uniform3f(crownCentreLocation, 0, tree.Height * 0.6, 0);
-        gl.uniform3f(crownRadiiLocation, Math.max(tree.Radius, tree.Height * 0.2), tree.Height * 0.45, Math.max(tree.Radius, tree.Height * 0.2));
-        gl.bindVertexArray(vao);
-        const first = Math.floor(step / parts), last = parts > 1 ? first + 1 : Math.min(first + viewsAtOnce, Frames * Frames);
+        const first = Math.floor(step / parts), last = parts > 1 ? first + 1 : Math.min(first + viewsAtOnce, views);
         const from = parts > 1 ? (step % parts) * part : 0, count = parts > 1 ? Math.min(part, triangles - from) : triangles;
-        for (let k = first; k < last; k++) {
-          const i = k % Frames, j = Math.floor(k / Frames);
-          // From view (i, j)'s direction, its picture axes as the card shader
-          // works them out (frameAxes: lookAt with y up).
-          const d = FrameDirection(i, j);
-          const distance = half * 3;
-          mat4.lookAt(view, [d[0] * distance, centreHeight + d[1] * distance, d[2] * distance], [0, centreHeight, 0], [0, 1, 0]);
-          mat4.multiply(viewProjection, projection, view);
-          gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
-          gl.viewport((block[0] * Frames + i) * cellPixels, (block[1] * Frames + j) * cellPixels, cellPixels, cellPixels);
-          gl.drawElements(gl.TRIANGLES, count * 3, gl.UNSIGNED_INT, from * 3 * 4);
-        }
-        gl.bindVertexArray(null);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-        gl.enable(gl.CULL_FACE);
+        gpu.RunNow((encoder) => {
+          const pass = encoder.beginRenderPass(attachments('load'));
+          pass.setPipeline(pipeline);
+          pass.setVertexBuffer(0, vertices);
+          pass.setIndexBuffer(indices, 'uint32');
+          for (let k = first; k < last; k++) {
+            const i = k % Frames, j = Math.floor(k / Frames);
+            const x = (block[0] * Frames + i) * cellPixels, y = (block[1] * Frames + j) * cellPixels;
+            pass.setBindGroup(0, viewGroup, [(species * views + k) * BakeViewStep]);
+            pass.setViewport(x, y, cellPixels, cellPixels, 0, 1);
+            pass.setScissorRect(x, y, cellPixels, cellPixels);
+            pass.drawIndexed(count * 3, 1, from * 3);
+          }
+          pass.end();
+        }, 'tree bake');
       }
-      gl.deleteVertexArray(vao);
-      gl.deleteBuffer(vertices);
-      gl.deleteBuffer(indices);
+      vertices.destroy();
+      indices.destroy();
     }
-    gl.deleteProgram(program);
+    viewBuffer.destroy();
 
-    const pixels = await ReadPixelsAsync(gl, framebuffer, 2, width, height);
-    gl.deleteFramebuffer(framebuffer);
-    gl.deleteRenderbuffer(depth);
-    targets.forEach((texture) => gl.deleteTexture(texture));
+    // Rows top first: texture order, as UploadCardAtlas takes them.
+    const pixels = await ReadPixelsAsync(gpu, targets);
+    targets.forEach((texture) => texture.destroy());
+    depth.destroy();
     const [atlas, normals] = await Promise.all([
-      UploadCardAtlas(gl, pixels[0], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, Background, TreeFill),
-      UploadCardAtlas(gl, pixels[1], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, NormalBackground, TreeFill),
+      UploadCardAtlas(gpu, pixels[0], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, Background, TreeFill),
+      UploadCardAtlas(gpu, pixels[1], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, NormalBackground, TreeFill),
     ]);
     // The same trees, for drawing close up; then both swapped in at once
     // (the pictures of one season with the near trees of the same one), and
     // the old ones let go.
     const commitNear = await this.near.Bake(trees);
-    if (this.atlas)
-      gl.deleteTexture(this.atlas);
-    if (this.normals)
-      gl.deleteTexture(this.normals);
+    this.atlas?.destroy();
+    this.normals?.destroy();
     this.atlas = atlas;
     this.normals = normals;
+    this.cardGroup = device.createBindGroup({
+      label: 'tree cards',
+      layout: this.cardLayout,
+      entries: [
+        gpu.Uniforms.Binding(0, Cards.Size),
+        { binding: 1, resource: atlas.createView() },
+        { binding: 2, resource: normals.createView() },
+        { binding: 3, resource: gpu.Sampler({ minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear' }) },
+      ],
+    });
     this.cellPixels = cellPixels;
     this.trees.set(cardSizes);
     commitNear();
@@ -738,44 +835,38 @@ export default class TreeCards {
 
   /**
    * Works out where a ring's trees stand round the player's cell (see
-   * placeVertexShader), into its placements buffer.
+   * placeShader), into its placements buffer: a compute pass, submitted
+   * now (before the frame that draws them).
    */
-  private place(r: TreeCards['rings'][number], playerCell: [number, number], detailCentre: [number, number], eye: ReadonlyVec3,
-    chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }) {
-    const { gl } = this;
-    const u = this.placeUniforms as Record<string, WebGLUniformLocation>;
-    gl.useProgram(this.placeProgram);
-    gl.uniform2f(u.u_playerCell, playerCell[0], playerCell[1]);
-    gl.uniform1f(u.u_stride, r.ring.stride);
-    gl.uniform2f(u.u_detailCentre, detailCentre[0], detailCentre[1]);
-    SetChartUniforms(gl, u, eye, chart);
-    gl.bindVertexArray(r.cellArray);
-    gl.enable(gl.RASTERIZER_DISCARD);
-    gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, this.feedback);
-    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, r.placements);
-    gl.beginTransformFeedback(gl.POINTS);
-    gl.drawArrays(gl.POINTS, 0, r.offsets.cells.length / 2);
-    gl.endTransformFeedback();
-    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
-    gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
-    gl.disable(gl.RASTERIZER_DISCARD);
-    gl.bindVertexArray(null);
+  private place(scene: SceneBinding, r: TreeCards['rings'][number], playerCell: [number, number], detailCentre: [number, number]) {
+    const { gpu } = this;
+    const { offset, data } = gpu.Uniforms.Alloc(Place.Size);
+    Place.Write(data, { playerCell, detailCentre, stride: r.ring.stride, count: r.count });
+    gpu.RunNow((encoder) => {
+      const pass = encoder.beginComputePass({ label: 'tree placing' });
+      pass.setPipeline(this.placePipeline);
+      pass.setBindGroup(0, scene.group, [scene.offset]);
+      pass.setBindGroup(1, r.placeGroup, [offset]);
+      pass.dispatchWorkgroups(Math.ceil(r.count / PlaceWorkgroup));
+      pass.end();
+    }, 'tree placing');
   }
 
   /**
-   * Draws the trees round `around` (the player; world position, doubles).
-   * @param viewProjection Camera-relative (the camera at `eye`).
+   * Draws the trees round `around` (the player; world position, doubles),
+   * into the frame pass.
+   * @param scene This frame's scene uniforms (the camera at `eye`).
    */
-  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
-    around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number) {
+  Draw(scene: SceneBinding, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
+    around: ReadonlyVec3, dayNight: DayNight, deltaTime: number) {
     this.CardsDrawn = 0;
     if (HeightAboveGround(around) > TreeCards.Reach)
       return;
     this.startGrowing();
     this.followSeason(dayNight.Season);
-    if (!this.atlas)
+    if (!this.atlas || !this.cardGroup)
       return;
-    const { gl, uniforms: u } = this;
+    const { gpu } = this;
     this.time += deltaTime;
 
     // The player on the chart; each ring's trees placed again whenever the
@@ -795,51 +886,25 @@ export default class TreeCards {
       const cell: [number, number] = [Math.round(pu / spacing), Math.round(pv / spacing)];
       const key = `${chart.Version} ${cell[0]} ${cell[1]} ${detailCentre[0]} ${detailCentre[1]}`;
       if (r.placedFor !== key) {
-        this.place(r, cell, detailCentre, eye, chart);
+        this.place(scene, r, cell, detailCentre);
         r.placedFor = key;
       }
     }
 
-    gl.useProgram(this.program);
-    gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
-    gl.uniform3f(u.u_anchorFromCamera, Centre[0] + a[0] * Radius - eye[0], Centre[1] + a[1] * Radius - eye[1], Centre[2] + a[2] * Radius - eye[2]);
-    gl.uniform3fv(u.u_chartX, chart.AxisX);
-    gl.uniform3f(u.u_aroundFromCamera, around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]);
-    gl.uniform3fv(u.u_trees, this.trees);
-    gl.uniform1f(u.u_time, this.time);
-    gl.uniform1f(u.u_logDepthFar, logDepthFar);
-    gl.uniform3f(u.u_centreFromCamera, Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]);
-    gl.uniform1f(u.u_exposure, Exposure(dayNight.SunColor));
-    gl.uniform3fv(u.u_toSun, dayNight.ToSun);
-    gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
-    gl.uniform3fv(u.u_ambient, dayNight.Ambient);
-    gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LightColor : [0, 0, 0]);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.atlas);
-    gl.uniform1i(u.u_atlas, 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.normals);
-    gl.uniform1i(u.u_normals, 1);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1f(u.u_cellPixels, this.cellPixels);
-    gl.disable(gl.CULL_FACE);
-    // Alpha to coverage, where the canvas is multisampled: smooth leaf edges
-    // and crossfades. (The alpha isn't written: the canvas would show the page through.)
-    const coverage = gl.getParameter(gl.SAMPLES) > 1;
-    gl.uniform1f(u.u_coverage, coverage ? 1 : 0);
-    if (coverage)
-      gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    gl.colorMask(true, true, true, false);
-
-    for (const { ring, offsets, placements, cardArray } of this.rings) {
-      gl.uniform1f(u.u_ring, ring === Rings[0] ? 0 : 1);
-      gl.uniform1f(u.u_near, this.nearReady ? 1 : 0);
-      gl.uniform2f(u.u_fade, ring.outer, ring.outerBand);
-      gl.uniform1f(u.u_haze, ring.haze ? 1 : 0);
-      gl.bindVertexArray(cardArray);
-      gl.bindBuffer(gl.ARRAY_BUFFER, placements);
+    const pass = gpu.Pass;
+    pass.setPipeline(this.cardPipeline);
+    pass.setBindGroup(0, scene.group, [scene.offset]);
+    pass.setVertexBuffer(0, this.corners);
+    for (const { ring, offsets, placements } of this.rings) {
+      const { offset, data } = gpu.Uniforms.Alloc(Cards.Size);
+      Cards.Write(data, {
+        trees: this.trees, fade: [ring.outer, ring.outerBand], ring: ring === Rings[0] ? 0 : 1, near: this.nearReady ? 1 : 0,
+        haze: ring.haze ? 1 : 0, cellPixels: this.cellPixels, time: this.time,
+      });
+      pass.setBindGroup(1, this.cardGroup, [offset]);
+      pass.setVertexBuffer(1, placements);
       // Runs of wedges on screen, each drawn from its place in the placements.
-      const visible = FindVisibleSectors(this.visible, viewProjection, ring.inner, ring.outer, around, eye, chart, -220, 260);
+      const visible = FindVisibleSectors(this.visible, scene.viewProjection, ring.inner, ring.outer, around, eye, chart, -220, 260);
       let first = 0;
       for (let sector = 0; sector < Sectors;) {
         if (!visible[sector]) {
@@ -849,21 +914,12 @@ export default class TreeCards {
         let count = 0;
         while (sector < Sectors && visible[sector])
           count += offsets.counts[sector++];
-        const stride = PlacementFloats * 4, start = first * stride;
-        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, start);
-        gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, start + 12);
-        gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, start + 24);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+        pass.draw(4, count, 0, first);
         this.CardsDrawn += count;
         first += count;
       }
     }
-    gl.bindVertexArray(null);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    gl.colorMask(true, true, true, true);
-    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    gl.enable(gl.CULL_FACE);
     // The trees close up, in 3D.
-    this.near.Draw(viewProjection, eye, chart, around, dayNight, logDepthFar);
+    this.near.Draw(scene, eye, chart, around);
   }
 }
