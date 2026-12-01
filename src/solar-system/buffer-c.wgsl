@@ -32,13 +32,13 @@
 //   1  mag <= 4.0    523 stars   <= 13 per pixel     2.9 KB
 //   2  mag <= 4.5    925 stars   <= 12 per pixel     5.5 KB
 //   3  mag <= 5.0   1637 stars   <= 15 per pixel    10.1 KB
-const float STAR_BIN_MARGIN = 0.00611;   // 0.35 deg, bounds the catalogue cull
+const STAR_BIN_MARGIN: f32 = 0.00611;    // 0.35 deg, bounds the catalogue cull
 
 #if   STAR_QUALITY == 0
-const int STAR_OCT_N = 16;
-const int STAR_BIN_MAX = 7;   // worst-case per-pixel loop
-const float STAR_OFF_SCALE = 0.193812;
-const uint STAR_CELL[304] = uint[304](
+const STAR_OCT_N: i32 = 16;
+const STAR_BIN_MAX: i32 = 7;  // worst-case per-pixel loop
+const STAR_OFF_SCALE: f32 = 0.193812;
+const STAR_CELL = array<u32, 304>(
     3296094771u, 3313961462u,  495117835u, 3453498004u,  503816683u,  338146533u,   // Atria
     1416137202u,  487132473u,  492260592u,  495467315u, 1706675561u, 1578451476u,   // Sargas
      338122474u,  487107392u, 2917772001u,  503636164u, 2507787874u, 2510695235u,   // Fuyue
@@ -91,7 +91,7 @@ const uint STAR_CELL[304] = uint[304](
      505998124u,  713604322u,  480813667u,  359332286u,  371011879u, 1161642414u,   // Meissa
     2239433104u,  638447816u,  625751580u, 2782601870u   // Nihal
 );
-const uint STAR_BIN[129] = uint[129](
+const STAR_BIN = array<u32, 129>(
              0u,         0u,    327681u,   1048588u,   1179664u,   1507351u,   1507351u,   1572887u,
        1703960u,   2162715u,   2424869u,   2883625u,   3014701u,   3342385u,   3407923u,   3473460u,
        3801141u,   4456512u,   4980810u,   5439568u,   5505107u,   5505108u,   5570644u,   5767256u,
@@ -112,13 +112,13 @@ const uint STAR_BIN[129] = uint[129](
 );
 #define STAR_FIELD_N 1
 #define STAR_FIELD_P0 46, 3.40, 9.4718, 0.746, 0x9e37u   // mag 3.40-5.10, 1579 real, 2116 cells
-const float STAR_FIELD_INNER = 0.70;
-const float STAR_FIELD_MARGIN = 0.00501;   // 0.287 deg, the gap INNER leaves to a cell edge
+const STAR_FIELD_INNER: f32 = 0.70;
+const STAR_FIELD_MARGIN: f32 = 0.00501;    // 0.287 deg, the gap INNER leaves to a cell edge
 #elif STAR_QUALITY == 1
-const int STAR_OCT_N = 16;
-const int STAR_BIN_MAX = 13;   // worst-case per-pixel loop
-const float STAR_OFF_SCALE = 0.230140;
-const uint STAR_CELL[606] = uint[606](
+const STAR_OCT_N: i32 = 16;
+const STAR_BIN_MAX: i32 = 13;  // worst-case per-pixel loop
+const STAR_OFF_SCALE: f32 = 0.230140;
+const STAR_CELL = array<u32, 606>(
     2526517821u, 2529549953u, 2127099508u, 3332736637u, 3296111146u, 2661587706u,   // Atria
     2393664951u, 3313971704u,  495171081u, 3453495933u,  503820783u,  644487593u,
     2792115527u, 3466208892u,  338149650u, 1416131060u,  487122264u,  492267803u,   // Shaula
@@ -221,7 +221,7 @@ const uint STAR_CELL[606] = uint[606](
      513578452u, 1161588155u, 2239401378u,  638386425u, 1582944827u, 2526732915u,   // Arneb
      625708567u, 2782570103u, 2796197339u, 2798021317u, 1051255396u, 1855448616u   // Phact
 );
-const uint STAR_BIN[129] = uint[129](
+const STAR_BIN = array<u32, 129>(
         196608u,    262147u,    917511u,   1638421u,   1835033u,   2293793u,   2359331u,   2490405u,
        2752550u,   3473453u,   3997755u,   4587587u,   4784200u,   5242958u,   5636178u,   5701718u,
        6488152u,   7798896u,   8978561u,   9568399u,   9896084u,  10027160u,  10092697u,  10420383u,
@@ -242,13 +242,13 @@ const uint STAR_BIN[129] = uint[129](
 );
 #define STAR_FIELD_N 1
 #define STAR_FIELD_P0 42, 4.00, 3.5710, 0.746, 0x9e37u   // mag 4.00-5.10, 1316 real, 1764 cells
-const float STAR_FIELD_INNER = 0.70;
-const float STAR_FIELD_MARGIN = 0.00553;   // 0.317 deg, the gap INNER leaves to a cell edge
+const STAR_FIELD_INNER: f32 = 0.70;
+const STAR_FIELD_MARGIN: f32 = 0.00553;    // 0.317 deg, the gap INNER leaves to a cell edge
 #elif STAR_QUALITY == 2
-const int STAR_OCT_N = 24;
-const int STAR_BIN_MAX = 12;   // worst-case per-pixel loop
-const float STAR_OFF_SCALE = 0.161045;
-const uint STAR_CELL[1109] = uint[1109](
+const STAR_OCT_N: i32 = 24;
+const STAR_BIN_MAX: i32 = 12;  // worst-case per-pixel loop
+const STAR_OFF_SCALE: f32 = 0.161045;
+const STAR_CELL = array<u32, 1109>(
     2526422698u, 3072649833u, 2393316901u, 2669009449u, 3296153244u, 3313738341u,   // Atria
      503601754u,  644343298u, 2792037763u,  495379016u,  338046154u, 1416047118u,   // Shaula
      487050543u,  492155095u, 1706602857u, 2670118173u,  338034284u,  487037649u,   // Lesath
@@ -435,7 +435,7 @@ const uint STAR_CELL[1109] = uint[1109](
     1582913014u, 2526727752u,  625453525u, 2782288477u, 2795917693u,  523687589u,   // Phact
     2798135980u, 1051193915u, 2674498125u, 1855529447u, 1194748473u
 );
-const uint STAR_BIN[289] = uint[289](
+const STAR_BIN = array<u32, 289>(
          65536u,     65537u,    262146u,    589829u,   1048586u,   1245203u,   1310739u,   1638422u,
        1900570u,   2228256u,   2228258u,   2228258u,   2424866u,   2883624u,   3145773u,   3473458u,
        3735609u,   4063291u,   4128830u,   4259904u,   4653122u,   4849737u,   5111884u,   5242959u,
@@ -476,13 +476,13 @@ const uint STAR_BIN[289] = uint[289](
 );
 #define STAR_FIELD_N 1
 #define STAR_FIELD_P0 35, 4.50, 1.2909, 0.746, 0x9e37u   // mag 4.50-5.10, 914 real, 1225 cells
-const float STAR_FIELD_INNER = 0.70;
-const float STAR_FIELD_MARGIN = 0.00652;   // 0.373 deg, the gap INNER leaves to a cell edge
+const STAR_FIELD_INNER: f32 = 0.70;
+const STAR_FIELD_MARGIN: f32 = 0.00652;    // 0.373 deg, the gap INNER leaves to a cell edge
 #else
-const int STAR_OCT_N = 32;
-const int STAR_BIN_MAX = 15;   // worst-case per-pixel loop
-const float STAR_OFF_SCALE = 0.120380;
-const uint STAR_CELL[2072] = uint[2072](
+const STAR_OCT_N: i32 = 32;
+const STAR_BIN_MAX: i32 = 15;  // worst-case per-pixel loop
+const STAR_OFF_SCALE: f32 = 0.120380;
+const STAR_CELL = array<u32, 2072>(
     3072975547u, 3750912687u, 2393535081u, 2669198958u, 3751447195u, 2947905103u,
      644200013u, 2791969192u, 3314046637u,  495037105u,  503925408u,  495295063u,
      796261722u, 1605839405u, 1415966246u,  486982908u, 1706555722u, 2670029027u,   // Sargas
@@ -830,7 +830,7 @@ const uint STAR_CELL[2072] = uint[2072](
     2682832502u, 2798241445u, 1051136534u, 2674353719u, 1855287733u, 1855607211u,
     1194766873u, 2543439451u
 );
-const uint STAR_BIN[513] = uint[513](
+const STAR_BIN = array<u32, 513>(
              0u,         0u,         0u,    327682u,    524294u,    917515u,   1638421u,   1835034u,
        2031645u,   2490404u,   2687015u,   2949165u,   3407921u,   3407924u,   3407924u,   3407924u,
        3473460u,   3735607u,   3932219u,   4194367u,   4522050u,   4653126u,   4980810u,   5308494u,
@@ -898,8 +898,8 @@ const uint STAR_BIN[513] = uint[513](
           2072u
 );
 #define STAR_FIELD_N 0
-const float STAR_FIELD_INNER = 0.70;
-const float STAR_FIELD_MARGIN = 0.01000;   // 0.573 deg, the gap INNER leaves to a cell edge
+const STAR_FIELD_INNER: f32 = 0.70;
+const STAR_FIELD_MARGIN: f32 = 0.01000;    // 0.573 deg, the gap INNER leaves to a cell edge
 #endif
 // <<< END GENERATED STAR TABLE
 
@@ -909,24 +909,25 @@ const float STAR_FIELD_MARGIN = 0.01000;   // 0.573 deg, the gap INNER leaves to
 
 // B-V index (normalised to 0..1 by the table's packing) -> linear RGB. Empirical
 // fit: blue at -0.4, white near 0, solar 0.65, red at 2.0. Unit peak.
-vec3 starColour(float t) {
-    return mix(mix(vec3(0.61, 0.71, 1.00), vec3(1.00, 0.98, 0.96), smoothstep(0.0, 0.35, t)),
-               vec3(1.00, 0.72, 0.48), smoothstep(0.35, 1.0, t));
+fn starColour(t: f32) -> vec3f {
+    return mix(mix(vec3f(0.61, 0.71, 1.00), vec3f(1.00, 0.98, 0.96), smoothstep(0.0, 0.35, t)),
+               vec3f(1.00, 0.72, 0.48), smoothstep(0.35, 1.0, t));
 }
 
 // Must match oct_encode() in gen_stars.py exactly -- that decided which bin each
 // star landed in. step() not sign(), so an exact zero maps positive as there.
-vec2 octEncode(vec3 v) {
+fn octEncode(vIn: vec3f) -> vec2f {
+    var v = vIn;
     v /= abs(v.x) + abs(v.y) + abs(v.z);
-    vec2 p = v.xy;
-    if (v.z < 0.0) p = (1.0 - abs(p.yx)) * (step(0.0, p) * 2.0 - 1.0);
+    var p: vec2f = v.xy;
+    if (v.z < 0.0) { p = (1.0 - abs(p.yx)) * (step(vec2f(0.0), p) * 2.0 - 1.0); }
     return p * 0.5 + 0.5;
 }
 
-vec3 octDecode(vec2 e) {
-    vec2 p = e * 2.0 - 1.0;
-    vec3 v = vec3(p, 1.0 - abs(p.x) - abs(p.y));
-    if (v.z < 0.0) v.xy = (1.0 - abs(v.yx)) * (step(0.0, v.xy) * 2.0 - 1.0);
+fn octDecode(e: vec2f) -> vec3f {
+    let p: vec2f = e * 2.0 - 1.0;
+    var v = vec3f(p, 1.0 - abs(p.x) - abs(p.y));
+    if (v.z < 0.0) { v = vec3f((1.0 - abs(v.yx)) * (step(vec2f(0.0), v.xy) * 2.0 - 1.0), v.z); }
     return normalize(v);
 }
 
@@ -942,7 +943,8 @@ vec3 octDecode(vec2 e) {
 
 // lowbias32 (Wellons). Integer, because fract(sin(dot(...))) is driver-dependent
 // on exactly the mobile paths this codebase already works around.
-uint starHash(uint x) {
+fn starHash(xIn: u32) -> u32 {
+    var x = xIn;
     x ^= x >> 16; x *= 0x7feb352du;
     x ^= x >> 15; x *= 0x846ca68bu;
     x ^= x >> 16; return x;
@@ -952,10 +954,9 @@ uint starHash(uint x) {
 // carrying a star. `span` = 10^(0.6w) - 1 turns a uniform hash into the real
 // magnitude distribution across a band of width w. All from the generator.
 // kScale is the galactic weighting of `keep`; see MW_FIELD_K.
-vec3 starOctave(vec3 dir, vec2 oct, int n, float m0, float span, float keep, uint seed,
-                float inv2s2, float cull, float kScale) {
-    vec2 c = floor(oct * float(n));
-    uint h = starHash((uint(c.y) * uint(n) + uint(c.x)) ^ seed);
+fn starOctave(dir: vec3f, oct: vec2f, n: i32, m0: f32, span: f32, keep: f32, seed: u32, inv2s2: f32, cull: f32, kScale: f32) -> vec3f {
+    let c: vec2f = floor(oct * f32(n));
+    let h: u32 = starHash((u32(c.y) * u32(n) + u32(c.x)) ^ seed);
 
     // One hash, sliced. keep is read FIRST so an empty cell -- 30% of them --
     // stops there rather than paying for a decode and a distance.
@@ -963,19 +964,19 @@ vec3 starOctave(vec3 dir, vec2 oct, int n, float m0, float span, float keep, uin
     //   6-21  sub u,v   cell/256, 0.011 deg at n=64
     //   22-26 magnitude 0.027 mag within a band
     //   27-31 colour    32 B-V levels
-    if (float(h & 0x3fu) * (1.0 / 64.0) > keep * kScale) return vec3(0.0);
+    if (f32(h & 0x3fu) * (1.0 / 64.0) > keep * kScale) { return vec3f(0.0); }
 
-    vec2  sub = vec2(float((h >>  6) & 0xffu),
-                     float((h >> 14) & 0xffu)) * (1.0 / 256.0);
-    float lo  = (1.0 - STAR_FIELD_INNER) * 0.5;
-    vec3  dv  = dir - octDecode((c + lo + sub * STAR_FIELD_INNER) / float(n));
-    float d2  = dot(dv, dv);
-    if (d2 > cull) return vec3(0.0);
+    let sub = vec2f(f32((h >>  6) & 0xffu),
+                   f32((h >> 14) & 0xffu)) * (1.0 / 256.0);
+    let lo: f32 = (1.0 - STAR_FIELD_INNER) * 0.5;
+    let dv: vec3f = dir - octDecode((c + lo + sub * STAR_FIELD_INNER) / f32(n));
+    let d2: f32 = dot(dv, dv);
+    if (d2 > cull) { return vec3f(0.0); }
 
     // Counts rise tenfold per 1.67 magnitudes; uniform would read too bright.
-    float u   = float((h >> 22) & 0x1fu) * (1.0 / 32.0);
-    float mag = m0 + log2(1.0 + u * span) * (1.0 / 1.9932);
-    float t   = float(h >> 27) * (1.0 / 32.0);
+    let u = f32((h >> 22) & 0x1fu) * (1.0 / 32.0);
+    let mag: f32 = m0 + log2(1.0 + u * span) * (1.0 / 1.9932);
+    let t = f32(h >> 27) * (1.0 / 32.0);
     return starColour(t) * (STAR_MAG0_PEAK * exp2(-1.32877 * mag)) * exp(-d2 * inv2s2);
 }
 
@@ -983,61 +984,61 @@ vec3 starOctave(vec3 dir, vec2 oct, int n, float m0, float span, float keep, uin
 // See the ZL_* block in Common. The plane band widens away from the sun, as
 // the real one does -- near the sun you look along the dust disc, opposite it
 // you look across; the gegenschein rides on top, ~11 deg wide.
-vec3 zodiacalLight(vec3 rd, vec3 sunDir, float irr) {
-    vec3  d    = worldToEcliptic(rd);
-    vec3  s    = worldToEcliptic(sunDir);
-    float eps  = acos(clamp(dot(d, s), -1.0, 1.0));
-    float wid  = 0.25 + 0.35 * (eps / pi);
+fn zodiacalLight(rd: vec3f, sunDir: vec3f, irr: f32) -> vec3f {
+    let d: vec3f = worldToEcliptic(rd);
+    let s: vec3f = worldToEcliptic(sunDir);
+    let eps: f32 = acos(clamp(dot(d, s), -1.0, 1.0));
+    let wid: f32 = 0.25 + 0.35 * (eps / pi);
     // The 0.6 rad floor plateaus the cone inside ~34 deg at ~11x the 90 deg
     // level; nearer the sun the glare veil owns the sky anyway.
     // x^-2.5 as rsqrt(x)/x^2: cheaper than pow's exp/log pair, same result.
-    float x    = max(eps, 0.6) * (1.0 / 1.5708);
-    float band = exp(-(d.z * d.z) / (wid * wid))
-               * (inversesqrt(x) / (x * x)) * ZL_LEVEL;
-    float geg  = ZL_GEG * exp(-(pi - eps) * (pi - eps) * 25.0 - d.z * d.z * 25.0);
+    let x: f32 = max(eps, 0.6) * (1.0 / 1.5708);
+    let band: f32 = exp(-(d.z * d.z) / (wid * wid))
+                  * (inverseSqrt(x) / (x * x)) * ZL_LEVEL;
+    let geg: f32 = ZL_GEG * exp(-(pi - eps) * (pi - eps) * 25.0 - d.z * d.z * 25.0);
     return ZL_COL * ((band + geg) * irr);
 }
 
-int starBinAt(int i) {
-    uint w = STAR_BIN[i >> 1];
-    return int((i & 1) == 0 ? (w & 0xffffu) : (w >> 16));
+fn starBinAt(i: i32) -> i32 {
+    let w: u32 = STAR_BIN[i >> 1];
+    return i32(select((w >> 16), (w & 0xffffu), (i & 1) == 0));
 }
 
-vec3 starRadiance(vec3 rd) {
-    vec3 dir = worldToEcliptic(rd);
-    vec2 oct = octEncode(dir);
-    ivec2 cc = clamp(ivec2(oct * float(STAR_OCT_N)), ivec2(0), ivec2(STAR_OCT_N - 1));
-    int c  = cc.y * STAR_OCT_N + cc.x;
-    int i0 = starBinAt(c), i1 = starBinAt(c + 1);
+fn starRadiance(rd: vec3f) -> vec3f {
+    let dir: vec3f = worldToEcliptic(rd);
+    let oct: vec2f = octEncode(dir);
+    let cc: vec2i = clamp(vec2i(oct * f32(STAR_OCT_N)), vec2i(0), vec2i(STAR_OCT_N - 1));
+    let c: i32 = cc.y * STAR_OCT_N + cc.x;
+    let i0: i32 = starBinAt(c); let i1: i32 = starBinAt(c + 1);
 
-    float sigma  = STAR_PSF;
-    float inv2s2 = 0.5 / (sigma * sigma);
+    let sigma: f32 = STAR_PSF;
+    let inv2s2: f32 = 0.5 / (sigma * sigma);
     // Bounded by the bin margin so a star near a boundary cannot have its tail
     // cut asymmetrically. Every margin exceeds 5 sigma, so this is a guard.
-    float cull   = min(25.0 * sigma * sigma, STAR_BIN_MARGIN * STAR_BIN_MARGIN);
+    let cull: f32 = min(25.0 * sigma * sigma, STAR_BIN_MARGIN * STAR_BIN_MARGIN);
 
     // Cell tangent frame the packed offsets are relative to; layout is in the
     // table header. Per pixel, not per star, keeping octDecode out of the loop.
-    vec3 cn = octDecode((vec2(cc) + 0.5) * (1.0 / float(STAR_OCT_N)));
-    vec3 ca = abs(cn.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    vec3 ct = normalize(cross(ca, cn));
-    vec3 cb = cross(cn, ct);
+    let cn: vec3f = octDecode((vec2f(cc) + 0.5) * (1.0 / f32(STAR_OCT_N)));
+    let ca: vec3f = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(cn.y) < 0.9);
+    let ct: vec3f = normalize(cross(ca, cn));
+    let cb: vec3f = cross(cn, ct);
 
-    vec3 acc = vec3(0.0);
-    for (int k = 0; k < STAR_BIN_MAX; k++) {
-        if (i0 + k >= i1) break;
+    var acc = vec3f(0.0);
+    for (var k: i32 = 0; k < STAR_BIN_MAX; k++) {
+        if (i0 + k >= i1) { break; }
         // Bin order, not behind an index: one load, not a dependent pair.
-        uint s = STAR_CELL[i0 + k];
-        vec2 o = (vec2(float(s & 0x3ffu), float((s >> 10) & 0x3ffu)) * (2.0 / 1023.0) - 1.0)
-               * STAR_OFF_SCALE;
-        vec3 sd = normalize(cn + o.x * ct + o.y * cb);
+        let s: u32 = STAR_CELL[i0 + k];
+        let o: vec2f = (vec2f(f32(s & 0x3ffu), f32((s >> 10) & 0x3ffu)) * (2.0 / 1023.0) - 1.0)
+                     * STAR_OFF_SCALE;
+        let sd: vec3f = normalize(cn + o.x * ct + o.y * cb);
         // Squared chord: equals the squared angle to well inside the table's
         // precision, where acos would lose most of its digits.
-        vec3 dv = dir - sd;
-        float d2 = dot(dv, dv);
-        if (d2 > cull) continue;
-        float mag = float((s >> 20) & 0x7fu) * (7.0 / 127.0) - 2.0;
-        acc += starColour(float(s >> 27) * (1.0 / 31.0))
+        let dv: vec3f = dir - sd;
+        let d2: f32 = dot(dv, dv);
+        if (d2 > cull) { continue; }
+        let mag = f32((s >> 20) & 0x7fu) * (7.0 / 127.0) - 2.0;
+        acc += starColour(f32(s >> 27) * (1.0 / 31.0))
              * (STAR_MAG0_PEAK * exp2(-1.32877 * mag))         // 10^(-0.4 m)
              * exp(-d2 * inv2s2);
     }
@@ -1048,11 +1049,11 @@ vec3 starRadiance(vec3 rd) {
     // STAR_QUALITY converts procedural stars to real ones at equal density.
     // Weighted toward the galactic plane as the real faint counts are; the
     // catalogue needs nothing, its stars already sit where they sit.
-    float sinb = dot(dir, MW_POLE);
-    float wGal = MW_FIELD_NORM * exp(-abs(sinb) * MW_FIELD_K);
+    let sinb: f32 = dot(dir, MW_POLE);
+    let wGal: f32 = MW_FIELD_NORM * exp(-abs(sinb) * MW_FIELD_K);
 #if STAR_FIELD_N >= 1
     // Bounded here rather than per octave, so the min is paid once.
-    float fCull = min(cull, STAR_FIELD_MARGIN * STAR_FIELD_MARGIN);
+    let fCull: f32 = min(cull, STAR_FIELD_MARGIN * STAR_FIELD_MARGIN);
     acc += starOctave(dir, oct, STAR_FIELD_P0, inv2s2, fCull, wGal);
 #endif
 #if STAR_FIELD_N >= 2
@@ -1077,28 +1078,28 @@ vec3 starRadiance(vec3 rd) {
 // world-fixed so the field parallaxes correctly under flight, brightness
 // follows the local irradiance, and the whole term vanishes outside the torus
 // through Buffer A's window factor.
-uint beltHash(uvec3 q) {
-    uint n = q.x * 1973u + q.y * 9277u + q.z * 26699u;
+fn beltHash(q: vec3u) -> u32 {
+    var n: u32 = q.x * 1973u + q.y * 9277u + q.z * 26699u;
     n ^= n >> 15; n *= 2246822519u; n ^= n >> 13;
     return n;
 }
 
-vec3 beltField(vec3 rd, vec3 camHel, float fac) {
-    vec3 col = vec3(0.0);
-    float t = BELT_CELL * 0.5;
-    for (int i = 0; i < BELT_STEPS; i++) {
-        vec3 cid = floor((camHel + rd * t) / BELT_CELL);
-        uint h0 = beltHash(uvec3(ivec3(cid) + 4096));
-        uint h1 = beltHash(uvec3(h0, h0 >> 8, h0 >> 16));
-        vec3 h  = vec3(uvec3(h0, h1, h0 ^ h1) & 1023u) * (1.0 / 1023.0);
-        vec3 rock = (cid + h) * BELT_CELL;
-        vec3 rel  = rock - camHel;
-        float d   = max(length(rel), 1.0);
-        float ang = acos(clamp(dot(rd, rel / d), -1.0, 1.0));
+fn beltField(rd: vec3f, camHel: vec3f, fac: f32) -> vec3f {
+    var col = vec3f(0.0);
+    var t: f32 = BELT_CELL * 0.5;
+    for (var i: i32 = 0; i < BELT_STEPS; i++) {
+        let cid: vec3f = floor((camHel + rd * t) / BELT_CELL);
+        let h0: u32 = beltHash(vec3u(vec3i(cid) + 4096));
+        let h1: u32 = beltHash(vec3u(h0, h0 >> 8, h0 >> 16));
+        let h = vec3f(vec3u(h0, h1, h0 ^ h1) & 1023u) * (1.0 / 1023.0);
+        let rock: vec3f = (cid + h) * BELT_CELL;
+        let rel: vec3f = rock - camHel;
+        let d: f32 = max(length(rel), 1.0);
+        let ang: f32 = acos(clamp(dot(rd, rel / d), -1.0, 1.0));
         if (ang < DOT_R) {
             // 1-15 km rocks; the dot floor is what keeps them visible at all.
-            float angR = (1000.0 + 14000.0 * h.x) / d;
-            float irr  = sunIrradianceRel(length(rock));
+            let angR: f32 = (1000.0 + 14000.0 * h.x) / d;
+            let irr: f32 = sunIrradianceRel(length(rock));
             col += BELT_COL * clamp(angR / DOT_FULL_R, 0.05, 1.0) * 6.0 * irr
                  * smoothstep(DOT_R, DOT_R * 0.3, ang) * fac;
         }
@@ -1118,43 +1119,43 @@ vec3 beltField(vec3 rd, vec3 camHel, float fac) {
 // content survives (a halo paints across its own body's limb), the stars
 // stay skipped.
 struct BodyInst {
-    int   idx;
-    vec3  rel;        // camera-relative position
-    float dist;
-    float pxSize;
-    float irr;        // incident sunlight relative to 1 AU
-    vec3  tint;       // apparent colour as a dot, resolved in Buffer A
-    vec3  surf;       // diffuse surface response less the cosine, likewise
-    float glareVis;   // 1 = unobscured, 0 = hidden behind a nearer body
-    float angR;       // angular radius
-    float phase;      // disc-integrated Lambert phase, 1 at opposition
-    float castShadow; // packed transiting-moon indices; see moonShadow
-    float illScale;   // moon-illusion drawn-size factor, resolved in Buffer A
-    float radius;     // the authored body radius; record data, filled by the
+    idx: i32,
+    rel: vec3f,       // camera-relative position
+    dist: f32,
+    pxSize: f32,
+    irr: f32,         // incident sunlight relative to 1 AU
+    tint: vec3f,      // apparent colour as a dot, resolved in Buffer A
+    surf: vec3f,      // diffuse surface response less the cosine, likewise
+    glareVis: f32,    // 1 = unobscured, 0 = hidden behind a nearer body
+    angR: f32,        // angular radius
+    phase: f32,       // disc-integrated Lambert phase, 1 at opposition
+    castShadow: f32,  // packed transiting-moon indices; see moonShadow
+    illScale: f32,    // moon-illusion drawn-size factor, resolved in Buffer A
+    radius: f32,      // the authored body radius; record data, filled by the
                       // loaders -- render code never consults bodyRad itself
-};
+}
 
-vec4 bodyReject(int i)  { return fetchHP(iChannel0, TX_BDIR0 + i); }
-vec4 bodyPoleK(int i)   { return fetchHP(iChannel0, TX_POLE0 + i); }
-vec4 clusterCone(int c) { return fetchHP(iChannel0, TX_CLUST0 + (c - 1)); }
+fn bodyReject(i: i32) -> vec4f  { return fetchHP(iChannel0, TX_BDIR0 + i); }
+fn bodyPoleK(i: i32) -> vec4f   { return fetchHP(iChannel0, TX_POLE0 + i); }
+fn clusterCone(c: i32) -> vec4f { return fetchHP(iChannel0, TX_CLUST0 + (c - 1)); }
 
 // loadBody without the wide position decode, for consumers that only need
 // the halo's geometry: the position reconstructs from the direction texel
 // and the angular radius, moonShadow's trick -- 0.05% of distance, a
 // fraction of a halo width. This path can run at every pixel (the body
 // underfoot passes the whole sky's cones), so the decode it avoids matters.
-BodyInst loadBodyGlare(int i) {
-    BodyInst b;
+fn loadBodyGlare(i: i32) -> BodyInst {
+    var b: BodyInst;
     b.idx = i;
     b.radius = bodyRad(i);
-    vec4 c  = fetchHP(iChannel0, TX_BODY0 + i);
+    let c: vec4f = fetchHP(iChannel0, TX_BODY0 + i);
     b.pxSize = c.x; b.irr = c.y; b.angR = c.z; b.phase = c.w;
     b.dist  = b.radius / max(sin(c.z), 1e-9);
     b.rel   = fetchHP(iChannel0, TX_BDIR0 + i).xyz * b.dist;
-    vec4 tn = fetchHP(iChannel0, TX_TINT0 + i);
+    let tn: vec4f = fetchHP(iChannel0, TX_TINT0 + i);
     b.tint = tn.rgb; b.illScale = tn.w;
-    b.surf = vec3(0.0); b.castShadow = 0.0;
-    int t = i / 4;
+    b.surf = vec3f(0.0); b.castShadow = 0.0;
+    let t: i32 = i / 4;
     b.glareVis = fetchHP(iChannel0, TX_GLARE0 + t)[i - t * 4];
     return b;
 }
@@ -1163,37 +1164,36 @@ BodyInst loadBodyGlare(int i) {
 // body becomes a dot, so it stays continuous across that promotion. The gate
 // keeps it AROUND the source: gDist is 0 for every ray landing on the disc, so
 // ungated it paints full amplitude flat over the body, ~17x its own night side.
-vec3 bodyGlare(BodyInst b, float ill, vec3 rd, vec3 sunPos, float pixelAng) {
+fn bodyGlare(b: BodyInst, ill: f32, rd: vec3f, sunPos: vec3f, pixelAng: f32) -> vec3f {
     // Silhouette geometry in the OBLATE frame, like the safety net: on the
     // raw sphere the halo rings the bounding sphere, not the limb -- from a
     // squashed body's ground, a glow band floating above the true horizon.
     // The moon illusion arrives as `ill` and scales the recomputed radius
     // exactly as it scales the drawn disc.
-    vec4  pk   = bodyPoleK(b.idx);
-    vec3  bs   = oblScale(b.rel, pk.xyz, pk.w);
-    float dsS  = max(length(bs), 1.0);
-    vec3  bdir = bs / dsS;
-    vec3  rs   = normalize(oblScale(rd, pk.xyz, pk.w));
-    float angR = asin(clamp(b.radius / dsS, 0.0, 1.0)) * ill;
-    float ang  = acos(clamp(dot(rs, bdir), -1.0, 1.0));
-    float gDist = max(ang - angR, 0.0);
+    let pk: vec4f = bodyPoleK(b.idx);
+    let bs: vec3f = oblScale(b.rel, pk.xyz, pk.w);
+    let dsS: f32 = max(length(bs), 1.0);
+    let bdir: vec3f = bs / dsS;
+    let rs: vec3f = normalize(oblScale(rd, pk.xyz, pk.w));
+    let angR: f32 = asin(clamp(b.radius / dsS, 0.0, 1.0)) * ill;
+    let ang: f32 = acos(clamp(dot(rs, bdir), -1.0, 1.0));
+    let gDist: f32 = max(ang - angR, 0.0);
 
     // Lambert term for the piece of silhouette this ray sits outside of; the limb
     // normal is the sky-plane component of the ray. Zero right round the unlit
     // side, which is what stops the halo ringing a crescent. A lighting
     // weight, not silhouette geometry, so it stays in the unscaled frame.
-    vec3  bdirW = b.rel / b.dist;
-    vec3  perp = rd - bdirW * dot(rd, bdirW);
-    float pl   = length(perp);
-    float limb = (pl > 1e-5) ? max(dot(perp / pl, normalize(sunPos - b.rel)), 0.0)
-                             : 0.0;
+    let bdirW: vec3f = b.rel / b.dist;
+    let perp: vec3f = rd - bdirW * dot(rd, bdirW);
+    let pl: f32 = length(perp);
+    let limb: f32 = select(0.0, max(dot(perp / pl, normalize(sunPos - b.rel)), 0.0), (pl > 1e-5));
 
     // The tight lobe carries whatever it overlaps: the limb once the body is
     // wider than the lobe, the whole disc while it is narrower -- the case that
     // matches bodyDot. The wide lobe is the smeared disc either way.
-    float near = mix(b.phase, limb, smoothstep(0.5, 3.0, angR * 80.0));
-    float g = exp(-gDist * 80.0) * 0.2 * near
-            + exp(-gDist * 15.0) * 0.05 * b.phase;
+    let near: f32 = mix(b.phase, limb, smoothstep(0.5, 3.0, angR * 80.0));
+    var g: f32 = exp(-gDist * 80.0) * 0.2 * near
+               + exp(-gDist * 15.0) * 0.05 * b.phase;
     // A halo is eye scatter from a COMPACT bright source; past ~20 deg of
     // radius the body is a landscape, not a light. Without this the own-limb
     // strip below rides every horizon: it is authored to hide under the
@@ -1210,63 +1210,62 @@ vec3 bodyGlare(BodyInst b, float ill, vec3 rd, vec3 sunPos, float pixelAng) {
 }
 
 // Unresolved body: an antialiased point of fixed angular radius.
-vec3 bodyDot(BodyInst b, vec3 rd) {
+fn bodyDot(b: BodyInst, rd: vec3f) -> vec3f {
     // normalize is load-bearing: b.rel is built on the raw fp16 direction
     // texel, and with its length rounding above 1 the clamp pins the acos at
     // zero over a whole cone -- the dot smears into a degree-wide flat disc.
-    float ang = acos(clamp(dot(rd, normalize(b.rel)), -1.0, 1.0));
+    let ang: f32 = acos(clamp(dot(rd, normalize(b.rel)), -1.0, 1.0));
     return b.tint * b.phase * smoothstep(DOT_R, DOT_R * 0.3, ang);
 }
 
-void mainImage(out vec4 fragColor, in vec2 fragCoord) {
-    vec4  vis     = fetchHP(iChannel1, ivec2(fragCoord));
-    bool  covered = vis.w >= 63.5;
-    float depth   = visUnpackDepth(vis.xyz);
+fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
+    let vis: vec4f = textureLoad(iChannel1, vec2i(fragCoord), 0);
+    let covered: bool = vis.w >= 63.5;
+    let depth: f32 = visUnpackDepth(vis.xyz);
 
     // The renderer's camera reconstruction, orientation only -- everything
     // this pass draws is direction-class (the sprite loader rebuilds
     // position from the direction texel and the angular radius).
-    vec3 up, baseFwd, baseSide;
-    baseFrame(fetchHP(iChannel0, TX_UP), fetchHP(iChannel0, TX_BASEFWD),
-              up, baseFwd, baseSide);
-    vec4 p7 = fetchHP(iChannel0, TX_ORIENT);
-    vec3 forward = dirFromAngles(orientYaw(p7), orientPitch(p7),
-                                 baseFwd, up, baseSide);
-    vec3 right = normalize(cross(forward, up));
+    var up: vec3f; var baseFwd: vec3f; var baseSide: vec3f;
+    baseFrame(fetchHP(iChannel0, TX_UP), fetchHP(iChannel0, TX_BASEFWD), &up, &baseFwd, &baseSide);
+    let p7: vec4f = fetchHP(iChannel0, TX_ORIENT);
+    let forward: vec3f = dirFromAngles(orientYaw(p7), orientPitch(p7),
+                                       baseFwd, up, baseSide);
+    let right: vec3f = normalize(cross(forward, up));
     up = cross(right, forward);
-    vec2 uv = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
-    vec3 rd = normalize(uv.x * right + uv.y * up + forward);
-    float pixelAng = 1.0 / iResolution.y;
+    let uv: vec2f = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
+    let rd: vec3f = normalize(uv.x * right + uv.y * up + forward);
+    let pixelAng: f32 = 1.0 / iResolution.y;
 
-    vec3  sunDir  = fetchHP(iChannel0, TX_BDIR0).xyz;
-    float sunAngR = fetchHP(iChannel0, TX_BODY0).z;
-    float sunDist = bodyRad(0) / max(sin(sunAngR), 1e-9);
-    vec3  sunPos  = sunDir * sunDist;
+    let sunDir: vec3f = fetchHP(iChannel0, TX_BDIR0).xyz;
+    let sunAngR: f32 = fetchHP(iChannel0, TX_BODY0).z;
+    let sunDist: f32 = bodyRad(0) / max(sin(sunAngR), 1e-9);
+    let sunPos: vec3f = sunDir * sunDist;
 
     // Sprites first: dots gate against the final depth, halos get their two
     // radii of slack so the own-limb fade stays alive across a disc -- the
     // one content this pass still owes a COVERED pixel. Scheduling: walked
     // as SYSTEM CLUSTERS (see TX_CLUST0); the port draws these as per-body
     // passes against the depth buffer.
-    vec3 col = vec3(0.0);
+    var col = vec3f(0.0);
 #if PERF_MUTE != 1 && PERF_MUTE != 5
-    for (int c = 1; c < FIRST_MOON; c++) {
-        vec4 cl = clusterCone(c);
-        if (!coneHas(cl, rd)) continue;
-        int mf = moonFirst(c), ml = moonLast(c);
-        for (int k = 0; k <= ml - mf + 1; k++) {
-            int i = (k == 0) ? c : mf + k - 1;
-            vec4 dr = bodyReject(i);
-            if (!coneHas(dr, rd)) continue;
-            BodyInst b = loadBodyGlare(i);
+    for (var c: i32 = 1; c < FIRST_MOON; c++) {
+        let cl: vec4f = clusterCone(c);
+        if (!coneHas(cl, rd)) { continue; }
+        let mf: i32 = moonFirst(c); let ml: i32 = moonLast(c);
+        for (var k: i32 = 0; k <= ml - mf + 1; k++) {
+            let i: i32 = select(mf + k - 1, c, (k == 0));
+            let dr: vec4f = bodyReject(i);
+            if (!coneHas(dr, rd)) { continue; }
+            let b: BodyInst = loadBodyGlare(i);
             if (b.pxSize < DOT_PX && b.dist < depth)
-                col += bodyDot(b, rd);
+                { col += bodyDot(b, rd); }
             // Past 0.55 rad the landscape fade inside bodyGlare is exactly
             // zero, so the whole evaluation is skipped rather than computed
             // and multiplied away.
 #if PERF_MUTE != 4
             if (b.angR < 0.55 && b.dist < depth + b.radius * 2.0)
-                col += bodyGlare(b, b.illScale, rd, sunPos, pixelAng);
+                { col += bodyGlare(b, b.illScale, rd, sunPos, pixelAng); }
 #endif
         }
     }
@@ -1279,9 +1278,9 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         col += starRadiance(rd)
              + zodiacalLight(rd, sunDir, sunIrradianceRel(sunDist));
 #if BELT_FIELD
-        float beltFac = fetchHP(iChannel0, TX_ADAPT).w;
-        if (beltFac > 0.0) col += beltField(rd, -(sunDir * sunDist), beltFac);
+        let beltFac: f32 = fetchHP(iChannel0, TX_ADAPT).w;
+        if (beltFac > 0.0) { col += beltField(rd, -(sunDir * sunDist), beltFac); }
 #endif
     }
-    fragColor = vec4(col, 1.0);
+    *fragColor = vec4f(col, 1.0);
 }
