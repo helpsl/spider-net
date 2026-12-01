@@ -36,10 +36,14 @@ export const MaxLandingSlope = 0.12;
 const MaxTouchdownDive = 0.3;
 /** Rolling resistance on the ground, metres per second² (as well as the air's drag). */
 const RollingResistance = 0.5;
+/** With the throttle closed on the ground, the brakes come on this hard by themselves (released as soon as it opens), metres per second². */
+const AutoBrake = 5;
 /** The wheel brakes, fully on (the airbrake pulled all the way back), metres per second². */
 const WheelBrake = 14;
 /** On the takeoff roll, the ship lifts off at this speed: comfortably above the stall. */
 const RotateSpeed = StallSpeed * 1.15;
+/** For this long after lifting off, meeting the ground (rising ahead) pulls the ship up instead of landing it again, seconds. */
+const LiftOffGrace = 2;
 /** Below the stall, the stick's pitch and turn are this fraction of full at the least (none of the wings' bite, just a little from the engine). */
 const MinControl = 0.2;
 /** Steering while rolling, radians per second at full stick. */
@@ -95,6 +99,8 @@ export default class Ship {
   CanLand = true;
   /** Whether the last Update had to hold the ship up off the ground (it touched down). */
   TouchedGround = false;
+  /** Seconds since the ship last lifted off the ground. */
+  private sinceLiftOff = Infinity;
   /** The throttle of the last Update's input. */
   Throttle = 0;
 
@@ -241,6 +247,7 @@ export default class Ship {
       this.rollOn(input, dt);
       if (this.Speed >= RotateSpeed && input.Throttle > 0) {
         this.Landed = false;
+        this.sinceLiftOff = 0;
         quat.rotateX(this.Attitude, this.Attitude, 0.15);
         SetHeightAboveGround(this.Position, Clearance + 0.5);
         this.updateOrientation();
@@ -287,11 +294,14 @@ export default class Ship {
     this.updateOrientation();
 
     // Stay above the ground: land if this is a gentle touchdown on level,
-    // dry ground; otherwise pull up instead of crashing.
+    // dry ground; otherwise pull up instead of crashing. (Just after lifting
+    // off, ground rising ahead only pulls the ship up: it isn't a touchdown.)
+    this.sinceLiftOff += dt;
     if (HeightAboveGround(this.Position) < Clearance) {
       SetHeightAboveGround(this.Position, Clearance);
-      this.TouchedGround = true;
-      if (this.CanLandHere())
+      const liftingOff = this.sinceLiftOff < LiftOffGrace;
+      this.TouchedGround = !liftingOff;
+      if (!liftingOff && this.CanLandHere())
         this.touchDown();
       else
         this.pullUpTo(0.1);
@@ -343,13 +353,14 @@ export default class Ship {
   /**
    * Landed: rolls along the ground, steered by the stick. The throttle
    * pushes it along (the takeoff roll); the air's drag and the wheels slow
-   * it, and pulling the airbrake back puts the wheel brakes on too.
+   * it. With the throttle closed the brakes come on by themselves, and
+   * pulling the airbrake back puts them on hard.
    */
   private rollOn(input: ShipInput, dt: number) {
     // (Landed, the attitude is level on the ground: Forward is along it.)
-    const brakes = Math.max(0, -input.Throttle);
+    const brakes = input.Throttle > 0 ? 0 : AutoBrake + Math.max(0, -input.Throttle) * WheelBrake;
     const speed = Ship.SpeedAfter(this.Position, this.Forward, this.Speed, input.Throttle, dt);
-    this.Speed = Math.max(0, speed - (RollingResistance + brakes * WheelBrake) * dt);
+    this.Speed = Math.max(0, speed - (RollingResistance + brakes) * dt);
     if (this.Speed <= 0)
       return;
     // Steering bites less as the ship slows.
