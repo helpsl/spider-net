@@ -124,9 +124,11 @@ void main() {
   // 3D tussocks' rules: above the beach, below the snow, not steep.
   float detail = clamp(length(a_cell) * ${(Spacing * 0.05).toFixed(3)}, 1.0, 16.0);
   vec3 offset, up, o, u;
-  float land = landAt(w, detail, offset, up);
+  surfaceFromChart(w, offset, up);
+  TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
+  float land = landAtWith(broad, w, detail, offset, up);
   float coarse = max(detail, 6.0);
-  vec2 slope = vec2(landAt(w + vec2(3.0, 0.0), coarse, o, u) - land, landAt(w + vec2(0.0, 3.0), coarse, o, u) - land) / 3.0;
+  vec2 slope = vec2(landAtWith(broad, w + vec2(3.0, 0.0), coarse, o, u) - land, landAtWith(broad, w + vec2(0.0, 3.0), coarse, o, u) - land) / 3.0;
   float rise = length(slope);
   vec3 base = u_anchorFromCamera + offset + up * land;
 

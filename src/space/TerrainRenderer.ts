@@ -169,12 +169,13 @@ float tileNoise(vec2 x, int period, int seed) {
 // 2022, after Heitz and Neyret's by-example noise). The ground is split into
 // triangles two tiles across; each corner has its own random offset into the
 // texture and, for textures with no direction ('turns'), its own random turn.
-// A point blends the three samples of its triangle's corners by how near it
-// is to each, sharpened (so mostly one shows) and leaning to the brighter
-// detail (so the blend keeps the texture's contrast instead of washing out).
+// A point blends the samples of its triangle's corners by how near it is to
+// each, sharpened (so mostly one shows; and only the two that show most are
+// read) and leaning to the brighter detail (so the blend keeps the
+// texture's contrast instead of washing out).
 // (Square cells split corner to corner, rather than true hexagons, so the
 // corners' random values repeat exactly with the texture's period.)
-vec3 variedSample(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, int repeat, bool turns) {
+vec3 hexSample(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, int repeat, bool turns) {
   int cells = repeat / 2;
   if (cells < 2)
     return textureGrad(tex, uv, dx, dy).rgb;
@@ -184,11 +185,21 @@ vec3 variedSample(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, int repeat, bool tur
   ivec2 c0 = ivec2(i) + (upper ? ivec2(1, 1) : ivec2(0, 0));
   ivec2 c1 = ivec2(i) + ivec2(1, 0), c2 = ivec2(i) + ivec2(0, 1);
   vec3 weights = upper ? vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x) : vec3(1.0 - f.x - f.y, f.x, f.y);
-  ivec2 corners[3] = ivec2[3](c0, c1, c2);
-  vec3 colour[3];
-  vec3 brightness;
-  for (int k = 0; k < 3; k++) {
-    ivec3 cell = ivec3(corners[k] & (cells - 1), 0);
+  // Sharpened, so mostly one corner's sample shows. Only the two strongest
+  // are read: less the weakest's weight from both, which goes to nothing
+  // just where the weakest changes, so there's no seam.
+  vec3 sharp = pow(max(weights, 0.0), vec3(7.0));
+  sharp /= sharp.x + sharp.y + sharp.z;
+  int weakest = sharp.x <= sharp.y && sharp.x <= sharp.z ? 0 : sharp.y <= sharp.z ? 1 : 2;
+  ivec2 pair[2];
+  pair[0] = weakest == 0 ? c1 : c0;
+  pair[1] = weakest == 2 ? c1 : c2;
+  float least = sharp[weakest];
+  vec2 strength = (weakest == 0 ? sharp.yz : weakest == 1 ? sharp.xz : sharp.xy) - least;
+  vec3 colour[2];
+  vec2 brightness;
+  for (int k = 0; k < 2; k++) {
+    ivec3 cell = ivec3(pair[k] & (cells - 1), 0);
     vec2 offset = vec2(grassHash(cell, 35), grassHash(cell, 36));
     vec2 u = uv, ux = dx, uy = dy;
     if (turns) {
@@ -199,14 +210,14 @@ vec3 variedSample(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, int repeat, bool tur
     colour[k] = textureGrad(tex, u + offset, ux, uy).rgb;
     brightness[k] = dot(colour[k], vec3(0.3, 0.59, 0.11));
   }
-  vec3 w = pow(max(weights, 0.0), vec3(7.0)) * mix(vec3(1.0), brightness, 0.6);
-  w /= max(w.x + w.y + w.z, 1e-6);
-  return colour[0] * w.x + colour[1] * w.y + colour[2] * w.z;
+  // Leaning to the brighter detail, so the blend keeps the texture's contrast.
+  vec2 w = strength * mix(vec2(1.0), brightness, 0.6);
+  return (colour[0] * w.x + colour[1] * w.y) / max(w.x + w.y, 1e-6);
 }
 
 // A texture tiled every 'tile' metres (or 2, 4, 8... times that, further
 // off: see MinTilePixels) at ground point q (2D, metres), varied so the
-// tile doesn't show (see variedSample); dx, dy: how q changes across a
+// tile doesn't show (see hexSample); dx, dy: how q changes across a
 // pixel (it's sampled inside branches); turns: whether the texture can be
 // turned (it has no direction, as ripples do).
 vec3 scaledSample(sampler2D tex, vec2 q, vec2 dx, vec2 dy, float tile, bool turns) {
@@ -215,10 +226,13 @@ vec3 scaledSample(sampler2D tex, vec2 q, vec2 dx, vec2 dy, float tile, bool turn
   float n = floor(level), f = level - n;
   float size = tile * exp2(n);
   // Each size shifted its own way, the same whichever side of the blend it's on.
-  vec3 a = variedSample(tex, q / size + fract(vec2(0.618, 0.382) * n), dx / size, dy / size, int(GrassPeriod / size), turns);
-  if (f < 0.01)
-    return a;
-  vec3 b = variedSample(tex, q / (size * 2.0) + fract(vec2(0.618, 0.382) * (n + 1.0)), dx / (size * 2.0), dy / (size * 2.0), int(GrassPeriod / size / 2.0), turns);
+  // The two sizes cross over in the middle of the step only, so most pixels sample one.
+  f = smoothstep(0.3, 0.7, f);
+  vec3 a = vec3(0.0), b = vec3(0.0);
+  if (f < 0.99)
+    a = hexSample(tex, q / size + fract(vec2(0.618, 0.382) * n), dx / size, dy / size, int(GrassPeriod / size), turns);
+  if (f > 0.01)
+    b = hexSample(tex, q / (size * 2.0) + fract(vec2(0.618, 0.382) * (n + 1.0)), dx / (size * 2.0), dy / (size * 2.0), int(GrassPeriod / size / 2.0), turns);
   return mix(a, b, f);
 }
 
@@ -244,7 +258,8 @@ vec3 grassDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
     // further off. By the pixel's narrower side: looking along the ground,
     // its long side stretches far beyond how far off the ground is.
     float across = min(length(dpdx), length(dpdy));
-    float far = smoothstep(0.008, 0.03, across);
+    // (Over a narrow band, so most pixels read only one of the two.)
+    float far = smoothstep(0.012, 0.022, across);
     vec3 near = vec3(1.0), field = vec3(1.0);
     if (far < 1.0)
       near = scaledSample(u_grassTexture, q, dx, dy, GrassTile, true) / u_grassMean;
@@ -339,6 +354,12 @@ void surfaceFromChart(vec2 w, out vec3 offset, out vec3 up) {
 float landAt(vec2 w, float detail, out vec3 offset, out vec3 up) {
   surfaceFromChart(w, offset, up);
   return terrainHeight(u_anchorBase, u_anchorFraction + offset, detail);
+}
+
+// The same, given the land's broad parts (terrainBroad) from a point close by.
+float landAtWith(TerrainBroad broad, vec2 w, float detail, out vec3 offset, out vec3 up) {
+  surfaceFromChart(w, offset, up);
+  return terrainHeightWith(broad, u_anchorBase, u_anchorFraction + offset, detail);
 }`;
 
 /** ChartGLSL's uniforms. */
@@ -379,7 +400,7 @@ out vec3 v_normal;
 out vec3 v_up;
 out vec2 v_chart;
 out float v_land;
-out float v_relief;    // metres above (+) or below (-) the land smoothed over ~100 m: ridges and hollows
+out float v_relief;    // about how far above (+) or below (-) the land around: ridges and hollows (see terrainHeightWith)
 out float v_variety;   // broad patches of lusher and drier land, about -0.5..0.5
 // The air between the camera and this point: light it scatters towards the
 // camera, and how much of the point's own light gets through; and the
@@ -412,10 +433,14 @@ void main() {
   // Detail fades towards the coarser ring's level too.
   float detail = u_ringSpacing * (1.0 + blend);
 
+  // The broad parts of the height once, shared by the point and its neighbours.
   vec3 offset, up, offsetX, upX, offsetZ, upZ;
-  float land = landAt(w, detail, offset, up);
-  float landX = landAt(w + vec2(detail, 0.0), detail, offsetX, upX);
-  float landZ = landAt(w + vec2(0.0, detail), detail, offsetZ, upZ);
+  surfaceFromChart(w, offset, up);
+  TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
+  float relief;
+  float land = terrainHeightWith(broad, u_anchorBase, u_anchorFraction + offset, detail, relief);
+  float landX = landAtWith(broad, w + vec2(detail, 0.0), detail, offsetX, upX);
+  float landZ = landAtWith(broad, w + vec2(0.0, detail), detail, offsetZ, upZ);
 
   bool water = land < SeaLevel;
   float height = max(land, SeaLevel);
@@ -428,10 +453,8 @@ void main() {
     normal = -normal;
 
   v_land = land;
-  // The land smoothed (far coarser detail), to tell ridges from hollows.
-  vec3 o, u;
-  v_relief = land - landAt(w, max(detail * 8.0, 64.0), o, u);
-  v_variety = fractalNoise(u_anchorBase, u_anchorFraction + offset, 1024.0, 2, 81, detail);
+  v_relief = relief;
+  v_variety = fractalNoise(u_anchorBase, u_anchorFraction + offset, 1024.0, 1, 81, detail);
   v_up = up;
   v_normal = water ? up : normal;
   v_chart = w;
@@ -593,7 +616,7 @@ vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient,
 // soil: how much the ground shows soil instead of grass (under the 3D tussocks, near the player).
 // canopy: how wooded it is here (0..1): the forest floor, shaded by the trees.
 // waterTime: seconds, for the waves (see waterSurface).
-// relief: metres above the land smoothed over ~100 m (ridges +, hollows -);
+// relief: about how far above the land around, metres (ridges +, hollows -);
 // variety: broad patches of drier (+) and lusher (-) land, about -0.5..0.5.
 vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy, float waterTime,
     float relief, float variety) {
