@@ -32,7 +32,7 @@ export function Page() {
       <h1>3D primitives</h1>
       <p>
         Cubes, spheres, cylinders, a torus and the Utah teapot, built in code and drawn with
-        WebGPU. The shapes and this demo are ported from XNA&apos;s Primitives3D sample, running
+        WebGL. The shapes and this demo are ported from XNA&apos;s Primitives3D sample, running
         on the same browser framework as the <a href={withBasePath("/tank/")}>tanks game</a>.
       </p>
       <ul>

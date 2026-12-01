@@ -154,8 +154,9 @@ export default class RaceMode implements GameMode {
   }
 
   Draw3D(ctx: ModeContext) {
+    const { gl } = ctx;
     // Rings show from both sides.
-    ctx.Effect.CullMode = 'none';
+    gl.disable(gl.CULL_FACE);
     for (let i = this.next; i < this.rings.length; i++) {
       const last = i === this.rings.length - 1;
       const color = i === this.next ? (last ? FinishColor : NextColor) : LaterColor;
@@ -163,7 +164,7 @@ export default class RaceMode implements GameMode {
       const fade = i === this.next ? 1 : Math.max(0.25, 0.7 - (i - this.next) * 0.1);
       ctx.DrawMesh(ctx.Meshes.Torus, this.rings[i].World, [color[0] * fade, color[1] * fade, color[2] * fade, 1], true);
     }
-    ctx.Effect.CullMode = 'back';
+    gl.enable(gl.CULL_FACE);
   }
 
   DrawHud(ctx: ModeContext) {

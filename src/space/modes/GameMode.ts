@@ -28,6 +28,7 @@ export const ModeNames = ['Free flight', 'Ring race', 'Dogfight', 'Landing'];
 
 /** What the game gives a mode to work with. */
 export interface ModeContext {
+  readonly gl: WebGL2RenderingContext;
   readonly Ship: Ship;
   readonly Effect: BasicEffect;
   readonly Meshes: { Torus: PrimitiveMesh, Cube: PrimitiveMesh, Sphere: PrimitiveMesh, Cylinder: PrimitiveMesh };

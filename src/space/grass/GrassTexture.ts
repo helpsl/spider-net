@@ -1,12 +1,10 @@
-import GraphicsDevice from "../../core/GraphicsDevice";
-
 /**
  * A tileable picture of grass seen from above, for the terrain's grassy
- * ground (see GrassDetailWGSL in TerrainRenderer): thousands of thin blades
+ * ground (see GrassDetailGLSL in TerrainRenderer): thousands of thin blades
  * drawn in layers, the lower ones darker (shaded by those above), the top
  * ones lighter, in greens with a little straw, over dark ground. It's made
- * once at load on a 2D canvas, with mipmaps (and anisotropic filtering: see
- * DetailSampler) so it fades to its average colour with distance instead of
+ * once at load on a 2D canvas, with mipmaps (and anisotropic filtering where
+ * the GPU has it) so it fades to its average colour with distance instead of
  * shimmering.
  *
  * The same blades every time (a seeded random), so every player sees the
@@ -30,12 +28,12 @@ const Palette: [number, number, number, number][] = [
 const Layers: [number, number][] = [[3200, 0.5], [2800, 0.68], [2400, 0.85], [1800, 1.05]];
 
 export interface GrassTexture {
-  Texture: GPUTexture;
+  Texture: WebGLTexture;
   /** The tile's average colour (linear 0..1 of the sRGB values), to turn samples into a tint about 1. */
   Mean: [number, number, number];
 }
 
-export default function CreateGrassTexture(gpu: GraphicsDevice): GrassTexture {
+export default function CreateGrassTexture(gl: WebGL2RenderingContext): GrassTexture {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = Size;
   const ctx = canvas.getContext('2d')!;
@@ -91,14 +89,13 @@ export default function CreateGrassTexture(gpu: GraphicsDevice): GrassTexture {
     }
   }
 
-  return Upload(gpu, canvas);
+  return Upload(gl, canvas);
 }
 
-/** Uploads a tile drawn on `canvas` as a mipmapped texture (sample it with DetailSampler, which repeats it), with its average colour. */
-export function Upload(gpu: GraphicsDevice, canvas: HTMLCanvasElement): GrassTexture {
+/** Uploads a tile drawn on `canvas` as a repeating, mipmapped texture, with its average colour. */
+export function Upload(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement): GrassTexture {
   const ctx = canvas.getContext('2d')!;
-  const { width, height } = canvas;
-  const pixels = ctx.getImageData(0, 0, width, height).data;
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   const sum = [0, 0, 0];
   for (let i = 0; i < pixels.length; i += 4)
     for (let c = 0; c < 3; c++)
@@ -106,27 +103,19 @@ export function Upload(gpu: GraphicsDevice, canvas: HTMLCanvasElement): GrassTex
   const count = pixels.length / 4;
   const mean = sum.map((s) => s / count / 255) as [number, number, number];
 
-  // Plain rgba8 (not sRGB), as before: the shader divides by Mean, worked out from these bytes.
-  // The canvas's first row is the texture's first (v 0).
-  const texture = gpu.Device.createTexture({
-    label: 'terrain detail',
-    size: [width, height],
-    format: 'rgba8unorm',
-    mipLevelCount: GraphicsDevice.MipLevels(width, height),
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
-  });
-  gpu.Device.queue.writeTexture({ texture }, pixels, { bytesPerRow: width * 4 }, [width, height]);
-  gpu.GenerateMipmaps(texture);
+  const texture = gl.createTexture()!;
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  const anisotropic = gl.getExtension('EXT_texture_filter_anisotropic');
+  if (anisotropic)
+    gl.texParameterf(gl.TEXTURE_2D, anisotropic.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(anisotropic.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.bindTexture(gl.TEXTURE_2D, null);
   return { Texture: texture, Mean: mean };
-}
-
-/** The sampler for the detail textures: repeating, mipmapped, anisotropic. */
-export function DetailSampler(gpu: GraphicsDevice): GPUSampler {
-  return gpu.Sampler({
-    addressModeU: 'repeat', addressModeV: 'repeat',
-    magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
-    maxAnisotropy: 8,
-  });
 }
 
 /** A seeded random number generator (mulberry32), 0..1. */
@@ -154,7 +143,7 @@ const MeadowCells = 5;
  * arch over, each tussock its own shade from fresh green to straw (as the
  * 3D tussocks' tips are).
  */
-export function CreateMeadowTexture(gpu: GraphicsDevice): GrassTexture {
+export function CreateMeadowTexture(gl: WebGL2RenderingContext): GrassTexture {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = MeadowSize;
   const ctx = canvas.getContext('2d')!;
@@ -219,7 +208,7 @@ export function CreateMeadowTexture(gpu: GraphicsDevice): GrassTexture {
           }
     }
   }
-  return Upload(gpu, canvas);
+  return Upload(gl, canvas);
 }
 
 /** The ground the soil tile covers, metres (a power of two: see GrassPeriod). */
@@ -230,9 +219,9 @@ const SoilSize = 512;
  * The ground under the 3D tussocks, close to the player, where they hide
  * most of it and the gaps between them should show what's really there:
  * earth in blotchy browns, small stones, and a thatch of dead, flattened
- * grass, with the odd green shoot. Colours, not a tint (see GrassDetailWGSL).
+ * grass, with the odd green shoot. Colours, not a tint (see GrassDetailGLSL).
  */
-export function CreateSoilTexture(gpu: GraphicsDevice): GrassTexture {
+export function CreateSoilTexture(gl: WebGL2RenderingContext): GrassTexture {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SoilSize;
   const ctx = canvas.getContext('2d')!;
@@ -277,5 +266,5 @@ export function CreateSoilTexture(gpu: GraphicsDevice): GrassTexture {
       const ex = Math.cos(angle) * length, ey = Math.sin(angle) * length;
       wrapped(x, y, length + 2, (px, py) => { ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + ex, py + ey); ctx.stroke(); });
     }
-  return Upload(gpu, canvas);
+  return Upload(gl, canvas);
 }

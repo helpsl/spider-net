@@ -1,10 +1,11 @@
 import { mat4, type ReadonlyVec2 } from "gl-matrix";
 import type Color from "../types/Color";
 import type Texture2D from "../types/Texture2D";
-import type GraphicsDevice from "./GraphicsDevice";
-import { UniformRing } from "./GraphicsDevice";
+import CreateBuffer from "../utils/CreateBuffer";
+import CreateShaderProgram from "../utils/CreateShaderProgram";
+import CreateVertexArray from "../utils/CreateVertexArray";
+import GetUniformLocation from "../utils/GetUniformLocation";
 import type SpriteFont from "./SpriteFont";
-import UniformStruct from "./UniformStruct";
 
 export const enum SpriteEffects {
   None,
@@ -24,189 +25,181 @@ function toScaleVector(scale: number | ReadonlyVec2 | undefined): ReadonlyVec2 {
   return typeof scale === 'number' ? [scale, scale] : scale;
 }
 
-/** Quads per draw: a string's glyphs go in one draw (longer strings in several). */
+/**
+ * Quads per draw: a string's glyphs go in one draw (longer strings in
+ * several). They're passed as uniform arrays, not a buffer: updating a
+ * buffer the frame has already drawn from can make the GPU process end and
+ * restart its render pass (costly on phones' tiled GPUs); uniforms don't.
+ * 64 quads is 144 vectors, within the 256 every WebGL2 vertex shader has.
+ */
 const QuadsPerDraw = 64;
 
-/**
- * One draw's quads, sharing a transform and tint: each quad's rectangle in
- * sprite space, the part of the texture it shows, and (fonts) its layer.
- */
-const Sprites = new UniformStruct(`struct Sprites {
-  matrix: mat4x4f,
-  color: vec4f,                         // tint, premultiplied by its alpha (textures are premultiplied too)
-  rects: array<vec4f, ${QuadsPerDraw}>,  // x, y, width, height in sprite space
-  texRects: array<vec4f, ${QuadsPerDraw}>,  // the part of the texture: offset and scale of 0..1
-  layers: array<vec4f, ${QuadsPerDraw / 4}>,  // the texture array's layer (fonts), four to a vec4
-}`);
-const RectsAt = Sprites.OffsetOf('rects'), TexRectsAt = Sprites.OffsetOf('texRects'), LayersAt = Sprites.OffsetOf('layers');
-
-function shader(array: boolean) {
-  return `
-${Sprites.WGSL}
-@group(0) @binding(0) var<uniform> sprites: Sprites;
-@group(1) @binding(0) var picture: ${array ? 'texture_2d_array<f32>' : 'texture_2d<f32>'};
-@group(1) @binding(1) var pictureSampler: sampler;
-
-struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) layer: i32 };
-
-@vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) quad: u32) -> Out {
-  // A unit quad, (0,0) to (1,1), as a strip; placed as this quad's rectangle.
-  let corner = vec2f(f32(i >> 1u), f32(i & 1u));
-  let rect = sprites.rects[quad];
-  let tex = sprites.texRects[quad];
-  var out: Out;
-  out.position = sprites.matrix * vec4f(rect.xy + corner * rect.zw, 0.0, 1.0);
-  out.uv = tex.xy + tex.zw * corner;
-  out.layer = i32(sprites.layers[quad / 4u][quad % 4u]);
-  return out;
-}
-
-@fragment fn fs(in: Out) -> @location(0) vec4f {
-  return ${array ? 'textureSample(picture, pictureSampler, in.uv, in.layer)' : 'textureSample(picture, pictureSampler, in.uv)'} * sprites.color;
+function shaders(array: boolean) {
+  const vertex = `#version 300 es
+layout(location = 0) in vec2 a_corner;   // a unit quad, (0,0) to (1,1)
+uniform mat4 u_matrix;
+// Per quad (the instance): its rectangle in sprite space (x, y, width,
+// height); the part of the texture it shows (offset and scale of 0..1); its
+// layer in a texture array (fonts), four to a vector.
+uniform vec4 u_rects[${QuadsPerDraw}];
+uniform vec4 u_texRects[${QuadsPerDraw}];
+uniform vec4 u_layers[${QuadsPerDraw / 4}];
+out vec2 v_texcoord;
+flat out float v_layer;
+void main() {
+  vec4 rect = u_rects[gl_InstanceID], tex = u_texRects[gl_InstanceID];
+  gl_Position = u_matrix * vec4(rect.xy + a_corner * rect.zw, 0.0, 1.0);
+  v_texcoord = tex.xy + tex.zw * a_corner;
+  v_layer = u_layers[gl_InstanceID / 4][gl_InstanceID % 4];
 }`;
+  const fragment = `#version 300 es
+precision highp float;
+precision highp sampler2DArray;
+in vec2 v_texcoord;
+flat in float v_layer;
+uniform ${array ? 'sampler2DArray' : 'sampler2D'} u_texture;
+// Tint, premultiplied by its alpha. Textures are premultiplied too.
+uniform vec4 u_color;
+out vec4 outColor;
+void main() {
+  outColor = texture(u_texture, ${array ? 'vec3(v_texcoord, v_layer)' : 'v_texcoord'}) * u_color;
+}`;
+  return [vertex, fragment] as const;
 }
 
 /**
- * Draws textured and text sprites in screen pixels, (0,0) at the top left,
- * into the frame pass (GraphicsDevice.Pass), over whatever's there.
+ * Draws textured and text sprites in screen pixels, (0,0) at the top left.
+ * A string's glyphs are drawn together: one instanced draw (the glyphs in
+ * uniforms), the transform worked out once.
  *
  * Coordinates follow XNA's SpriteBatch: `origin` is a point in the sprite's
  * own pixels that is placed at `position`; rotation (radians, clockwise on
  * screen) and scale are applied around it.
  */
 export default class SpriteBatch {
-  private readonly pipeline;
-  private readonly fontPipeline;
-  private readonly uniformsGroup;
-  private readonly pictures = new WeakMap<GPUTextureView, GPUBindGroup>();
+  private readonly gl;
+  private readonly vao;
+  /** This draw's quads: rectangles, texture rectangles, layers (see the vertex shader). */
+  private readonly rects = new Float32Array(QuadsPerDraw * 4);
+  private readonly texRects = new Float32Array(QuadsPerDraw * 4);
+  private readonly layers = new Float32Array(QuadsPerDraw);
+  private quadCount = 0;
+  private program: typeof this.programs.sprite | null = null;
+  private readonly programs;
   private readonly projection = mat4.create();
   private readonly matrix = mat4.create();
+  private cullFaceWasEnabled = false;
 
   /**
    * @param width,height The screen coordinates sprites are drawn in
    * (Game.BackBufferWidth/Height); they're scaled to the drawing buffer.
    * Without them, drawing-buffer pixels.
    */
-  constructor(private readonly gpu: GraphicsDevice, private readonly width?: number, private readonly height?: number) {
-    const device = gpu.Device;
-    const uniformsLayout = device.createBindGroupLayout({ entries: [UniformRing.LayoutEntry(0, GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT)] });
-    const pictureLayout = (array: boolean) => device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: array ? '2d-array' : '2d' } },
-        { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
-      ],
-    });
-    const blend: GPUBlendState = {
-      color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
-      alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
-    };
+  constructor(gl: WebGL2RenderingContext, private readonly width?: number, private readonly height?: number) {
+    this.gl = gl;
     const make = (array: boolean) => {
-      const module = gpu.CreateShaderModule(shader(array), array ? 'sprite font' : 'sprite');
-      const layout = pictureLayout(array);
-      return {
-        layout,
-        pipeline: device.createRenderPipeline({
-          label: array ? 'sprite font' : 'sprite',
-          layout: device.createPipelineLayout({ bindGroupLayouts: [uniformsLayout, layout] }),
-          vertex: { module, entryPoint: 'vs' },
-          fragment: { module, entryPoint: 'fs', ...gpu.FrameTargets({ blend }) },
-          primitive: { topology: 'triangle-strip' },
-          depthStencil: gpu.FrameTargets({ depthWrite: false, depthCompare: 'always' }).depthStencil,
-          multisample: gpu.FrameTargets().multisample,
-        }),
-      };
+      const program = CreateShaderProgram(gl, ...shaders(array));
+      const u = (name: string) => GetUniformLocation(gl, program, name);
+      return { program, matrix: u('u_matrix'), color: u('u_color'), texture: u('u_texture'), rects: u('u_rects'), texRects: u('u_texRects'),
+        // (Only fonts use the layer: elsewhere the compiler may drop it.)
+        layers: gl.getUniformLocation(program, 'u_layers') };
     };
-    this.pipeline = make(false);
-    this.fontPipeline = make(true);
-    this.uniformsGroup = device.createBindGroup({ layout: uniformsLayout, entries: [gpu.Uniforms.Binding(0, Sprites.Size)] });
+    this.programs = { sprite: make(false), font: make(true) };
+
+    this.vao = CreateVertexArray(gl);
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, CreateBuffer(gl));
+    gl.bufferData(gl.ARRAY_BUFFER, new Int8Array([0, 0, 0, 1, 1, 0, 1, 1]), gl.STATIC_DRAW);
+    gl.vertexAttribPointer(0, 2, gl.BYTE, false, 2, 0);
+    gl.enableVertexAttribArray(0);
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
 
   Begin() {
-    mat4.orthoZO(this.projection, 0, this.width ?? this.gpu.Width, this.height ?? this.gpu.Height, 0, -1, 1);
+    const { gl } = this;
+    mat4.ortho(this.projection, 0, this.width ?? gl.drawingBufferWidth, this.height ?? gl.drawingBufferHeight, 0, -1, 1);
+    // Flipping Y for screen space reverses triangle winding, so sprites
+    // would be culled; turn culling off for the batch.
+    this.cullFaceWasEnabled = gl.isEnabled(gl.CULL_FACE);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
   }
 
-  End() { }
-
-  private pictureGroup(texture: Texture2D, font: boolean) {
-    let group = this.pictures.get(texture.view);
-    if (!group) {
-      group = this.gpu.Device.createBindGroup({
-        layout: (font ? this.fontPipeline : this.pipeline).layout,
-        entries: [
-          { binding: 0, resource: texture.view },
-          { binding: 1, resource: this.gpu.Sampler(font ? { minFilter: 'linear', magFilter: 'linear' } : { minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear' }) },
-        ],
-      });
-      this.pictures.set(texture.view, group);
-    }
-    return group;
+  End() {
+    const { gl } = this;
+    gl.disable(gl.BLEND);
+    if (this.cullFaceWasEnabled)
+      gl.enable(gl.CULL_FACE);
   }
 
-  /**
-   * Starts a draw of up to QuadsPerDraw quads with `placement` and `color`:
-   * add them with addQuad, then drawQuads.
-   */
-  private beginQuads(placement: Placement, color: Color) {
+  /** Sets up a draw with `placement` and `color` in `program` (sprite or font), its texture bound. */
+  private beginQuads(program: typeof this.programs.sprite, placement: Placement, color: Color) {
+    const { gl } = this;
+    gl.useProgram(program.program);
+    gl.uniform1i(program.texture, 0);
     const m = this.matrix;
     mat4.translate(m, this.projection, [placement.position[0], placement.position[1], 0]);
     mat4.rotateZ(m, m, placement.rotation);
     mat4.scale(m, m, [placement.scale[0], placement.scale[1], 1]);
     mat4.translate(m, m, [-placement.origin[0], -placement.origin[1], 0]);
+    gl.uniformMatrix4fv(program.matrix, false, m);
     const [r, g, b, a] = color;
-    const { offset, data } = this.gpu.Uniforms.Alloc(Sprites.Size);
-    Sprites.Write(data, { matrix: m, color: [r * a, g * a, b * a, a] });
-    this.quads = { offset, data, count: 0 };
+    gl.uniform4f(program.color, r * a, g * a, b * a, a);
+    this.program = program;
+    this.quadCount = 0;
   }
 
   /** One quad: `width` x `height` pixels at (x, y) in sprite space, showing part of the texture (offset and scale of 0..1). */
   private addQuad(x: number, y: number, width: number, height: number, u: number, v: number, uScale: number, vScale: number, layer: number) {
-    const { data, count } = this.quads!;
-    const r = RectsAt + count * 4, t = TexRectsAt + count * 4;
-    data[r] = x; data[r + 1] = y; data[r + 2] = width; data[r + 3] = height;
-    data[t] = u; data[t + 1] = v; data[t + 2] = uScale; data[t + 3] = vScale;
-    data[LayersAt + count] = layer;
-    this.quads!.count++;
+    const o = this.quadCount * 4, r = this.rects, t = this.texRects;
+    r[o] = x; r[o + 1] = y; r[o + 2] = width; r[o + 3] = height;
+    t[o] = u; t[o + 1] = v; t[o + 2] = uScale; t[o + 3] = vScale;
+    this.layers[this.quadCount] = layer;
+    this.quadCount++;
   }
 
   private drawQuads() {
-    const quads = this.quads;
-    this.quads = null;
-    if (!quads?.count)
+    const { gl, program } = this;
+    if (!this.quadCount || !program)
       return;
-    const pass = this.gpu.Pass;
-    pass.setBindGroup(0, this.uniformsGroup, [quads.offset]);
-    pass.draw(4, quads.count);
+    const n = this.quadCount;
+    gl.uniform4fv(program.rects, this.rects, 0, n * 4);
+    gl.uniform4fv(program.texRects, this.texRects, 0, n * 4);
+    if (program.layers)
+      gl.uniform4fv(program.layers, this.layers, 0, Math.ceil(n / 4) * 4);
+    gl.bindVertexArray(this.vao);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.quadCount);
+    gl.bindVertexArray(null);
+    this.quadCount = 0;
   }
 
-  private quads: { offset: number, data: Float32Array, count: number } | null = null;
-
   Draw(texture: Texture2D, position: ReadonlyVec2, _sourceRectangle: null, color: Color, rotation = 0, origin: ReadonlyVec2 = [0, 0], scale?: number | ReadonlyVec2, _effects = SpriteEffects.None, _layerDepth = 0) {
-    const pass = this.gpu.Pass;
-    pass.setPipeline(this.pipeline.pipeline);
-    pass.setBindGroup(1, this.pictureGroup(texture, false));
-    this.beginQuads({ position, rotation, origin, scale: toScaleVector(scale) }, color);
+    const { gl } = this;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture.obj);
+    this.beginQuads(this.programs.sprite, { position, rotation, origin, scale: toScaleVector(scale) }, color);
     this.addQuad(0, 0, texture.Width, texture.Height, 0, 0, 1, 1, 0);
     this.drawQuads();
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
   DrawString(spriteFont: SpriteFont, text: string, position: ReadonlyVec2, color: Color, rotation = 0, origin: ReadonlyVec2 = [0, 0], scale?: number | ReadonlyVec2, _effects = SpriteEffects.None, _layerDepth = 0) {
+    const { gl } = this;
     const { Texture } = spriteFont;
-    const pass = this.gpu.Pass;
-    pass.setPipeline(this.fontPipeline.pipeline);
-    pass.setBindGroup(1, this.pictureGroup(Texture, true));
-    const placement: Placement = { position, rotation, origin, scale: toScaleVector(scale) };
-    // The string's glyphs in as few draws as possible: QuadsPerDraw at a time.
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, Texture.obj);
+    this.beginQuads(this.programs.font, { position, rotation, origin, scale: toScaleVector(scale) }, color);
     for (const { glyph, x, y } of spriteFont.LayoutGlyphs(text)) {
       const { BoundsInTexture: bounds } = glyph;
       if (bounds.Width === 0 || bounds.Height === 0)
         continue;
-      if (!this.quads)
-        this.beginQuads(placement, color);
       this.addQuad(x, y, bounds.Width, bounds.Height,
         bounds.X * Texture.TexelWidth, bounds.Y * Texture.TexelHeight, bounds.Width * Texture.TexelWidth, bounds.Height * Texture.TexelHeight, glyph.Index);
-      if (this.quads!.count === QuadsPerDraw)
+      if (this.quadCount === QuadsPerDraw)
         this.drawQuads();
     }
     this.drawQuads();
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
   }
 }

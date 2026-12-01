@@ -53,7 +53,7 @@ export default function CylinderPrimitive(height = 1.0, diameter = 1.0, tessella
     vec3.scaleAndAdd(tmp, pos, Vector3.Down, height);
     prim.AddVertex({ pos: tmp, nrm: normal });
 
-    // Counter-clockwise (WebGPU's default front face); XNA's original is clockwise.
+    // Counter-clockwise (WebGL's front face); XNA's original is clockwise.
     prim.AddIndex(i * 2);
     prim.AddIndex((i * 2 + 2) % (tessellation * 2));
     prim.AddIndex(i * 2 + 1);

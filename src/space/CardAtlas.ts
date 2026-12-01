@@ -1,10 +1,9 @@
-import type GraphicsDevice from "../core/GraphicsDevice";
 import type { CardMipsRequest } from "./CardMipsWorker";
 import CardMipsWorkerUrl from "./CardMipsWorker.ts?worker";
 
 /**
  * Uploads an atlas of cut-out pictures (cards: see GrassCards, TreeCards),
- * drawn into `pixels` (RGBA, rows in texture order: the first is v = 0) as `columns` x `rows` cells
+ * drawn into `pixels` (RGBA, rows bottom first) as `columns` x `rows` cells
  * of `cellPixels`; resolves with the texture once it's all uploaded.
  *
  * None of it holds up a frame: the mipmaps (CardMips) are made in a
@@ -24,8 +23,8 @@ import CardMipsWorkerUrl from "./CardMipsWorker.ts?worker";
  * look solid; kept as they were, the gaps show as holes. Never beyond the
  * outline (texels with nothing in them stay empty).
  */
-export default async function UploadCardAtlas(gpu: GraphicsDevice, pixels: Uint8Array, width: number, height: number,
-  columns: number, rows: number, cellPixels: number, maxLevel: number, background: readonly [number, number, number], fill = 0): Promise<GPUTexture> {
+export default async function UploadCardAtlas(gl: WebGL2RenderingContext, pixels: Uint8Array, width: number, height: number,
+  columns: number, rows: number, cellPixels: number, maxLevel: number, background: readonly [number, number, number], fill = 0): Promise<WebGLTexture> {
   const worker = new Worker(CardMipsWorkerUrl);
   const levels = await new Promise<Uint8Array[]>((resolve, reject) => {
     worker.onmessage = (event: MessageEvent<Uint8Array[]>) => resolve(event.data);
@@ -34,13 +33,15 @@ export default async function UploadCardAtlas(gpu: GraphicsDevice, pixels: Uint8
     worker.postMessage(request, [pixels.buffer]);
   }).finally(() => worker.terminate());
 
-  const texture = gpu.Device.createTexture({
-    label: 'card atlas',
-    size: [width, height],
-    format: 'rgba8unorm',
-    mipLevelCount: levels.length,
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
-  });
+  const texture = gl.createTexture()!;
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texStorage2D(gl.TEXTURE_2D, levels.length, gl.RGBA8, width, height);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels.length - 1);
+  gl.bindTexture(gl.TEXTURE_2D, null);
   // A band of rows at a time, UploadBudget bytes a frame.
   let budget = UploadBudget;
   for (let l = 0; l < levels.length; l++) {
@@ -52,7 +53,9 @@ export default async function UploadCardAtlas(gpu: GraphicsDevice, pixels: Uint8
         budget = UploadBudget;
       }
       const n = Math.min(rowsAtOnce, h - y);
-      gpu.Device.queue.writeTexture({ texture, mipLevel: l, origin: [0, y] }, levels[l], { offset: y * w * 4, bytesPerRow: w * 4, rowsPerImage: n }, [w, n]);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texSubImage2D(gl.TEXTURE_2D, l, 0, y, w, n, gl.RGBA, gl.UNSIGNED_BYTE, levels[l].subarray(y * w * 4, (y + n) * w * 4));
+      gl.bindTexture(gl.TEXTURE_2D, null);
       budget -= w * n * 4;
     }
   }
@@ -64,16 +67,30 @@ const UploadBudget = 4 * 1024 * 1024;
 
 /**
  * A buffer holding `data`, uploaded UploadBudget bytes a frame (a big
- * tree's vertices are tens of megabytes: all at once held up a frame).
- * `usage`: what it's for (GPUBufferUsage.VERTEX, INDEX, STORAGE...).
+ * tree's vertices are tens of megabytes: all at once held up a frame):
+ * vertices (Float32Array) for ARRAY_BUFFER, indices (Uint32Array) for
+ * ELEMENT_ARRAY_BUFFER. (WebGL fixes a buffer's kind when it's first bound,
+ * so each is uploaded through its own target; indices with no vertex array
+ * bound, the one that was put back after.)
  */
-export async function UploadBufferAsync(gpu: GraphicsDevice, data: Float32Array | Uint32Array, usage: number): Promise<GPUBuffer> {
-  const buffer = gpu.Device.createBuffer({ size: Math.max(4, data.byteLength), usage: usage | GPUBufferUsage.COPY_DST });
+export async function UploadBufferAsync(gl: WebGL2RenderingContext, data: Float32Array | Uint32Array): Promise<WebGLBuffer> {
+  const buffer = gl.createBuffer()!;
+  const target = data instanceof Uint32Array ? gl.ELEMENT_ARRAY_BUFFER : gl.ARRAY_BUFFER;
   const step = UploadBudget / data.BYTES_PER_ELEMENT;
-  for (let first = 0; first < data.length; first += step) {
+  for (let first = 0; first < data.length || first === 0; first += step) {
     if (first > 0)
       await NextFrame();
-    gpu.Device.queue.writeBuffer(buffer, first * data.BYTES_PER_ELEMENT, data, first, Math.min(step, data.length - first));
+    const vertexArray = target === gl.ELEMENT_ARRAY_BUFFER ? gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null : null;
+    if (target === gl.ELEMENT_ARRAY_BUFFER)
+      gl.bindVertexArray(null);
+    gl.bindBuffer(target, buffer);
+    if (first === 0)
+      gl.bufferData(target, data.byteLength, gl.STATIC_DRAW);
+    if (data.length)
+      gl.bufferSubData(target, first * data.BYTES_PER_ELEMENT, data, first, Math.min(step, data.length - first));
+    gl.bindBuffer(target, null);
+    if (target === gl.ELEMENT_ARRAY_BUFFER)
+      gl.bindVertexArray(vertexArray);
   }
   return buffer;
 }
@@ -84,11 +101,36 @@ export function NextFrame(): Promise<void> {
 }
 
 /**
- * Reads textures back (RGBA bytes; rows top first, as drawn: the first row
- * is clip y = +1, which samples at v = 0) without stalling: copied on the
- * GPU, then mapped once done, a frame or more later. Each texture needs
- * COPY_SRC usage and an rgba8unorm format.
+ * Reads `framebuffer`'s colour attachments back (RGBA bytes, rows bottom
+ * first) without stalling: copied into buffers on the GPU, then fetched
+ * once a fence says the copy's done, a frame or more later.
  */
-export async function ReadPixelsAsync(gpu: GraphicsDevice, textures: GPUTexture[]): Promise<Uint8Array[]> {
-  return Promise.all(textures.map((texture) => gpu.ReadTexture(texture)));
+export async function ReadPixelsAsync(gl: WebGL2RenderingContext, framebuffer: WebGLFramebuffer, attachments: number,
+  width: number, height: number): Promise<Uint8Array[]> {
+  const size = width * height * 4;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  const buffers = Array.from({ length: attachments }, (_, i) => {
+    const buffer = gl.createBuffer()!;
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, size, gl.STREAM_READ);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0 + i);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    return buffer;
+  });
+  gl.readBuffer(gl.COLOR_ATTACHMENT0);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+  gl.flush();
+  while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED)
+    await NextFrame();
+  gl.deleteSync(fence);
+  return buffers.map((buffer) => {
+    const data = new Uint8Array(size);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, data);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.deleteBuffer(buffer);
+    return data;
+  });
 }

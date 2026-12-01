@@ -1,10 +1,10 @@
 import type { ShaderProject } from '../shadertoy/ShadertoyPlayer';
-import common from './common.wgsl?raw';
-import bufferA from './buffer-a.wgsl?raw';
-import bufferB from './buffer-b.wgsl?raw';
-import bufferC from './buffer-c.wgsl?raw';
-import bufferD from './buffer-d.wgsl?raw';
-import image from './image.wgsl?raw';
+import common from './common.glsl?raw';
+import bufferA from './buffer-a.glsl?raw';
+import bufferB from './buffer-b.glsl?raw';
+import bufferC from './buffer-c.glsl?raw';
+import bufferD from './buffer-d.glsl?raw';
+import image from './image.glsl?raw';
 
 /**
  * "Space the simulator", as published on Shadertoy (shadertoy.com/view/sc3GR8),
@@ -25,5 +25,5 @@ const SolarSystem: ShaderProject = {
 };
 export default SolarSystem;
 
-/** Buffer A keeps its state in row 0, texels 0 to 381 (TX_LAST in common.wgsl). */
+/** Buffer A keeps its state in row 0, texels 0 to 381 (TX_LAST in common.glsl). */
 export const StateRowWidth = 382;

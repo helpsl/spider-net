@@ -1,9 +1,8 @@
-import type GraphicsDevice from "../core/GraphicsDevice";
 import { SeededRandom, Upload, type GrassTexture } from "./grass/GrassTexture";
 
 /**
  * Detail textures for the terrain's sand, rock and snow (see
- * GrassDetailWGSL in TerrainRenderer), made once at load on a 2D canvas
+ * TerrainDetailGLSL in TerrainRenderer), made once at load on a 2D canvas
  * like the grass's: tileable, mipmapped (so they fade to their average with
  * distance, without shimmer), and the same for every player (seeded). The
  * shader uses them as tints about 1 (dividing by their average colour) on
@@ -47,7 +46,7 @@ function Tile(fill: string) {
  * Sand: wind ripples about 8 cm apart (wavy, each a lit crest and a shaded
  * trough), over grains of mixed tones, with the odd shell fragment.
  */
-export function CreateSandTexture(gpu: GraphicsDevice): DetailTexture {
+export function CreateSandTexture(gl: WebGL2RenderingContext): DetailTexture {
   const { canvas, ctx, wrapped, blot } = Tile('rgb(196, 180, 132)');
   const random = SeededRandom(0x5a4d);
   // Patches a little lighter and darker.
@@ -86,14 +85,14 @@ export function CreateSandTexture(gpu: GraphicsDevice): DetailTexture {
       ctx.beginPath(); ctx.ellipse(px, py, r * 1.6, r, random() * Math.PI, 0, Math.PI * 2); ctx.fill();
     });
   }
-  return Upload(gpu, canvas);
+  return Upload(gl, canvas);
 }
 
 /**
  * Rock: weathered stone in blotchy greys and browns, cracks (dark, with a
  * lit edge), grit, and patches of pale lichen.
  */
-export function CreateRockTexture(gpu: GraphicsDevice): DetailTexture {
+export function CreateRockTexture(gl: WebGL2RenderingContext): DetailTexture {
   const { canvas, ctx, blot } = Tile('rgb(108, 100, 92)');
   const random = SeededRandom(0x40c4);
   // Weathering: soft blotches, big to small.
@@ -139,14 +138,14 @@ export function CreateRockTexture(gpu: GraphicsDevice): DetailTexture {
       blot(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 1 + 3 * random(), colour);
     }
   }
-  return Upload(gpu, canvas);
+  return Upload(gl, canvas);
 }
 
 /**
  * Snow: soft drifts (bluish where they dip into shade) and long, low wind
  * ridges, with a faint grain. Its sparkle is in the shader.
  */
-export function CreateSnowTexture(gpu: GraphicsDevice): DetailTexture {
+export function CreateSnowTexture(gl: WebGL2RenderingContext): DetailTexture {
   const { canvas, ctx, blot } = Tile('rgb(236, 240, 246)');
   const random = SeededRandom(0x5e0f);
   // Drifts: soft hollows (shaded, bluish) and mounds (bright).
@@ -175,5 +174,5 @@ export function CreateSnowTexture(gpu: GraphicsDevice): DetailTexture {
     ctx.fillStyle = random() < 0.5 ? 'rgba(210, 220, 236, 0.4)' : 'rgba(255, 255, 255, 0.6)';
     ctx.fillRect(random() * Size, random() * Size, 1, 1);
   }
-  return Upload(gpu, canvas);
+  return Upload(gl, canvas);
 }
