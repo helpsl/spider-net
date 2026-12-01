@@ -46,6 +46,12 @@ const FinestSpacing = 2;
 /** Rings near the ground; more (coarser) are added higher up, up to MaxRings. */
 const Rings = 7;
 const MaxRings = 18;
+/** Each ring is split into blocks this many cells across, and blocks off screen aren't drawn. */
+const BlockCells = 16;
+const BlocksPerSide = RingCells / BlockCells;
+/** The land's height is within this range (water is drawn at sea level): bounds for the blocks. */
+const LowestLand = -5;
+const HighestLand = 1000;
 /** Fraction of each ring, at its outside, over which it blends into the next. */
 const BlendFraction = 0.3;
 /** How far (as an angle at the planet's centre) the camera may get from the anchor before it moves. */
@@ -135,6 +141,31 @@ float grassNoise(vec3 p, float size, int seed) {
     mix(mix(CORNER(0, 0, 0), CORNER(1, 0, 0), f.x), mix(CORNER(0, 1, 0), CORNER(1, 1, 0), f.x), f.y),
     mix(mix(CORNER(0, 0, 1), CORNER(1, 0, 1), f.x), mix(CORNER(0, 1, 1), CORNER(1, 1, 1), f.x), f.y), f.z);
   #undef CORNER
+}
+
+// The same noise and its gradient (per metre): (value, d/dx, d/dy, d/dz).
+vec4 grassNoiseGrad(vec3 p, float size, int seed) {
+  vec3 q = p / size;
+  vec3 i = floor(q);
+  vec3 u = q - i;
+  vec3 f = u * u * (3.0 - 2.0 * u);
+  vec3 df = 6.0 * u * (1.0 - u);
+  int cells = int(GrassPeriod / size);
+  ivec3 c = ivec3(i);
+  #define CORNER(x, y, z) grassHash((c + ivec3(x, y, z)) & (cells - 1), seed)
+  float c000 = CORNER(0, 0, 0), c100 = CORNER(1, 0, 0), c010 = CORNER(0, 1, 0), c110 = CORNER(1, 1, 0);
+  float c001 = CORNER(0, 0, 1), c101 = CORNER(1, 0, 1), c011 = CORNER(0, 1, 1), c111 = CORNER(1, 1, 1);
+  #undef CORNER
+  // The trilinear blend as a polynomial in f, so it differentiates easily.
+  float k1 = c100 - c000, k2 = c010 - c000, k3 = c001 - c000;
+  float k4 = c000 - c100 - c010 + c110, k5 = c000 - c010 - c001 + c011, k6 = c000 - c100 - c001 + c101;
+  float k7 = -c000 + c100 + c010 - c110 + c001 - c101 - c011 + c111;
+  float value = c000 + k1 * f.x + k2 * f.y + k3 * f.z + k4 * f.x * f.y + k5 * f.y * f.z + k6 * f.z * f.x + k7 * f.x * f.y * f.z;
+  vec3 gradient = df * vec3(
+    k1 + k4 * f.y + k6 * f.z + k7 * f.y * f.z,
+    k2 + k5 * f.z + k4 * f.x + k7 * f.z * f.x,
+    k3 + k6 * f.x + k5 * f.y + k7 * f.x * f.y) / size;
+  return vec4(value, gradient);
 }
 
 // The textures are 2D, on whichever axis plane the ground faces most (the
@@ -272,10 +303,16 @@ vec3 grassDetail(vec3 p, vec3 dpdx, vec3 dpdy, vec3 up) {
   // axes, which keep the GrassPeriod repeat), so their cells don't line up
   // into squares.
   float patches = 1.0 - smoothstep(4.0, 8.0, pixel);
-  float shade = (grassNoise(vec3(p.x + p.y, p.y + p.z, p.z + p.x), 32.0, 4) - 0.5) * 0.3;
+  // Each fades out once a pixel spans its cells (further off it would only
+  // shimmer), which saves working it out there.
+  float broadPatches = 1.0 - smoothstep(16.0, 32.0, pixel);
+  float dryPatches = 1.0 - smoothstep(8.0, 16.0, pixel);
+  float shade = 0.0;
+  if (broadPatches > 0.0) shade = (grassNoise(vec3(p.x + p.y, p.y + p.z, p.z + p.x), 32.0, 4) - 0.5) * 0.3 * broadPatches;
   if (patches > 0.0) shade += (grassNoise(vec3(p.x + p.z, p.y - p.x, p.z + p.y), 8.0, 3) - 0.5) * 0.35 * patches;
-  // Drier, yellower grass in some patches.
-  float dry = smoothstep(0.55, 0.85, grassNoise(vec3(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5));
+  // Drier, yellower grass in some patches: fading to their average (0.16) further off.
+  float dry = 0.16;
+  if (dryPatches > 0.0) dry = mix(0.16, smoothstep(0.55, 0.85, grassNoise(vec3(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5)), dryPatches);
   return GrassTint * blades * (1.0 + shade) * mix(vec3(1.0), vec3(1.2, 1.08, 0.7), dry * 0.7);
 }
 
@@ -484,11 +521,6 @@ in vec3 v_sunLight;
 in vec3 v_grassPoint;
 
 uniform vec3 u_toSun;
-// The square the next ring in draws (none for the innermost: half size 0),
-// and how far inside its edge to start leaving pixels to it.
-uniform vec2 u_holeCentre;
-uniform float u_holeHalfSize;
-uniform float u_holeMargin;
 // Soil under the 3D tussocks: round the player (relative to the camera),
 // fully within u_soilReach.x, none past u_soilReach.y (0: no soil).
 uniform vec3 u_soilCentre;
@@ -502,20 +534,6 @@ ${LandColourGLSL()}
 ${ToneMapGLSL}
 
 void main() {
-  // Leave the middle to the finer ring inside this one. Stop a little inside
-  // its edge: right at the edge, rounding could otherwise discard pixels on
-  // both sides and leave cracks. In the overlap both rings draw the same
-  // fully blended surface, so it doesn't show.
-  // With multisampling, a pixel the finer ring only partly covers is still
-  // shaded (or discarded) as a whole, at its centre: so stop at least a
-  // pixel's width inside, or seen at a slant, where a pixel spans metres,
-  // the edge shows gaps (through to the sky).
-  vec2 fromHole = abs(v_chart - u_holeCentre);
-  vec2 pixel = fwidth(v_chart);
-  float margin = clamp(max(pixel.x, pixel.y), u_holeMargin, u_holeMargin * 8.0);
-  if (max(fromHole.x, fromHole.y) < u_holeHalfSize - margin)
-    discard;
-
   vec3 n = normalize(v_normal);
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
@@ -541,13 +559,14 @@ vec3 skyMirrored(vec3 dir, vec3 up, vec3 sunColor, float daylight) {
   return day * mix(vec3(1.0), sunColor, 0.6) * daylight + vec3(0.01, 0.015, 0.03);
 }
 
-// The waves' height at p (metres from the planet's centre, wrapped by
+// The waves at p (metres from the planet's centre, wrapped by
 // GrassPeriod): value noise at three sizes, each in two layers drifting
 // different ways (shifting by whole GrassPeriods, so the wrap is exact), so
 // the crests cross and change. Sizes too small for the pixel are left out;
-// 'calm' says how much of the waves that is (0 all there, 1 none).
-float waveHeight(vec3 p, float t, float pixel, out float calm) {
-  float height = 0.0;
+// 'calm' says how much of the waves that is (0 all there, 1 none). Returns
+// the height's gradient (per metre).
+vec3 waves(vec3 p, float t, float pixel, out float calm) {
+  vec3 gradient = vec3(0.0);
   calm = 0.0;
   float size = 16.0;
   for (int i = 0; i < 3; i++) {
@@ -558,12 +577,12 @@ float waveHeight(vec3 p, float t, float pixel, out float calm) {
       float speed = 0.6 * sqrt(size);   // bigger waves travel faster
       vec3 a = vec3(1.0, 0.0, 1.0) * fract(t * speed / GrassPeriod) * GrassPeriod;
       vec3 b = vec3(0.0, 1.0, -1.0) * fract(t * speed * 0.8 / GrassPeriod) * GrassPeriod;
-      float n = grassNoise(p + a, size, 40 + i) + grassNoise(p - b, size, 43 + i) - 1.0;
-      height += n * size * 0.05 * shows;
+      vec3 n = grassNoiseGrad(p + a, size, 40 + i).yzw + grassNoiseGrad(p - b, size, 43 + i).yzw;
+      gradient += n * size * 0.05 * shows;
     }
     size *= 0.25;
   }
-  return height;
+  return gradient;
 }
 
 // The sea or a lake at a point 'depth' metres deep: its body darker the
@@ -575,15 +594,9 @@ vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient,
   vec3 n = up;
   float calm = 1.0;
   if (detail) {
-    // The waves' slope, by differences along two directions across the surface.
-    vec3 across = normalize(cross(up, abs(up.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-    vec3 along = cross(across, up);
-    float step_ = 0.08, c0, c1, c2;
-    float h0 = waveHeight(p, t, pixel, c0);
-    float h1 = waveHeight(p + across * step_, t, pixel, c1);
-    float h2 = waveHeight(p + along * step_, t, pixel, c2);
-    calm = c0;
-    n = normalize(up - across * (h1 - h0) / step_ - along * (h2 - h0) / step_);
+    // Tilted by the waves' slope: their height's gradient along the surface.
+    vec3 gradient = waves(p, t, pixel, calm);
+    n = normalize(up - (gradient - up * dot(gradient, up)));
   }
   // Clear water over sand: the bottom fades into the deep colour.
   vec3 deep = mix(vec3(0.05, 0.20, 0.26), vec3(0.015, 0.06, 0.13), clamp(depth / 40.0, 0.0, 1.0));
@@ -644,7 +657,8 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // ground (where snow settles) than on slopes; never below 210 m, so it
   // doesn't bury the 3D grass (which stops at 200 m).
   float snowLine = 215.0;
-  if (detail)
+  // (It's never below 210 m, less the blend: no need to work it out lower down.)
+  if (detail && h > 180.0)
     snowLine = max(210.0, 230.0 + (grassNoise(grassPoint, 64.0, 7) - 0.5) * 60.0 + (slope - 0.12) * 80.0);
   float snowy = smoothstep(snowLine - 25.0, snowLine + 25.0, h) * (1.0 - smoothstep(0.35, 0.6, slope));
   if (detail) {
@@ -767,7 +781,13 @@ export default class TerrainRenderer {
   private readonly rockTexture: DetailTexture;
   private readonly snowTexture: DetailTexture;
   private readonly vao;
-  private readonly indexCount;
+  /**
+   * Where each ring's triangles are in the index buffer, block by block (see
+   * BlockCells): for the whole grid, then for each of the nine places the
+   * hole can be (see the constructor). Blocks in row order, so a run of
+   * blocks on screen is one draw.
+   */
+  private readonly ringTriangles: { first: number, count: number }[][] = [];
   private readonly uniforms;
   private readonly globeProgram;
   private readonly globeVao;
@@ -802,7 +822,7 @@ export default class TerrainRenderer {
     this.uniforms = Object.fromEntries([
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
-      'u_holeCentre', 'u_holeHalfSize', 'u_holeMargin', 'u_toSun', 'u_logDepthFar', 'u_exposure',
+      'u_toSun', 'u_logDepthFar', 'u_exposure',
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
       'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
       'u_waterTime',
@@ -814,16 +834,37 @@ export default class TerrainRenderer {
     for (let j = 0; j < side; j++)
       for (let i = 0; i < side; i++)
         indices2d.set([i, j], (j * side + i) * 2);
-    const triangles = new Uint16Array(RingCells * RingCells * 6);
-    let k = 0;
-    for (let j = 0; j < RingCells; j++)
-      for (let i = 0; i < RingCells; i++) {
-        const a = j * side + i, b = a + 1, c = a + side, d = c + 1;
-        // Counter-clockwise seen from above (the chart's axes are east and south).
-        triangles.set([a, c, b, b, c, d], k);
-        k += 6;
-      }
-    this.indexCount = triangles.length;
+    // Each ring leaves a hole where the next ring in draws (a real hole,
+    // not discarded pixels, so the depth test can skip hidden pixels before
+    // they're shaded). The ring inside is half the size, and its edge lies
+    // on this ring's grid lines (see Draw), but its centre snaps to a finer
+    // step: the hole can sit a cell either way of the middle. So: the whole
+    // grid (for the innermost ring), then the grid with a hole at each of
+    // the nine places.
+    const cellsHole = RingCells / 2;
+    const indexList: number[] = [];
+    const addGrid = (holeI: number, holeJ: number, hole: boolean) => {
+      const blocks: { first: number, count: number }[] = [];
+      for (let bj = 0; bj < BlocksPerSide; bj++)
+        for (let bi = 0; bi < BlocksPerSide; bi++) {
+          const first = indexList.length;
+          for (let j = bj * BlockCells; j < (bj + 1) * BlockCells; j++)
+            for (let i = bi * BlockCells; i < (bi + 1) * BlockCells; i++) {
+              if (hole && i >= holeI && i < holeI + cellsHole && j >= holeJ && j < holeJ + cellsHole)
+                continue;
+              const a = j * side + i, b = a + 1, c = a + side, d = c + 1;
+              // Counter-clockwise seen from above (the chart's axes are east and south).
+              indexList.push(a, c, b, b, c, d);
+            }
+          blocks.push({ first, count: indexList.length - first });
+        }
+      this.ringTriangles.push(blocks);
+    };
+    addGrid(0, 0, false);
+    for (let dj = -1; dj <= 1; dj++)
+      for (let di = -1; di <= 1; di++)
+        addGrid(RingCells / 4 + di, RingCells / 4 + dj, true);
+    const triangles = new Uint16Array(indexList);
     this.vao = CreateVertexArray(gl);
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, CreateBuffer(gl));
@@ -847,7 +888,7 @@ export default class TerrainRenderer {
         directions.set([Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)], (r * (columns + 1) + c) * 3);
       }
     const globeTriangles = new Uint16Array(rows * columns * 6);
-    k = 0;
+    let k = 0;
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < columns; c++) {
         const a = r * (columns + 1) + c, b = a + 1, d = a + columns + 1, e = d + 1;
@@ -955,8 +996,8 @@ export default class TerrainRenderer {
     gl.uniform1f(u.u_waterTime, (performance.now() / 1000) % 10000);
     gl.bindVertexArray(this.vao);
 
-    // Centre, half size and spacing of the ring just drawn (the hole in the next).
-    let hole: [number, number, number, number] = [0, 0, 0, 0];
+    // The centre of the ring just drawn: the hole in the next.
+    let inner: [number, number] | null = null;
     for (let ring = firstRing; ring <= lastRing; ring++) {
       const spacing = FinestSpacing * 2 ** ring;
       const halfSize = RingHalfSize(ring);
@@ -971,14 +1012,48 @@ export default class TerrainRenderer {
       gl.uniform1f(u.u_ringSpacing, spacing);
       gl.uniform1f(u.u_blendStart, blendStart);
       gl.uniform1f(u.u_blendEnd, ring < lastRing ? blendEnd : 2e12);
-      gl.uniform2f(u.u_holeCentre, hole[0], hole[1]);
-      gl.uniform1f(u.u_holeHalfSize, hole[2]);
-      gl.uniform1f(u.u_holeMargin, hole[3] * 0.25);
-      gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
-      hole = [cx, cz, halfSize, spacing];
+      // The ring inside snaps to this ring's spacing, so its edges are on
+      // this ring's grid lines, and its centre is at most a cell from this
+      // one's. By its edge it has blended fully into this ring's grid (the
+      // blend ends 1.5 cells of its own inside its edge, and the camera is
+      // within a cell of its centre), so the two meet without a crack.
+      let blocks = this.ringTriangles[0];
+      if (inner) {
+        const di = Math.round((inner[0] - cx) / spacing), dj = Math.round((inner[1] - cz) / spacing);
+        blocks = this.ringTriangles[1 + (dj + 1) * 3 + (di + 1)];
+      }
+      // Only the blocks on screen: runs of them (in row order) as one draw each.
+      const blockSize = BlockCells * spacing;
+      let first = 0, count = 0;
+      for (let b = 0; b < blocks.length; b++) {
+        const x0 = cx - halfSize + (b % BlocksPerSide) * blockSize, z0 = cz - halfSize + Math.floor(b / BlocksPerSide) * blockSize;
+        // A cell's margin: blending slides vertices up to a cell.
+        if (blocks[b].count && this.blockOnScreen(viewProjection, eye, x0 - spacing, z0 - spacing, x0 + blockSize + spacing, z0 + blockSize + spacing)) {
+          if (count && first + count !== blocks[b].first) {
+            gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, first * 2);
+            count = 0;
+          }
+          if (!count)
+            first = blocks[b].first;
+          count += blocks[b].count;
+        }
+      }
+      if (count)
+        gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, first * 2);
+      inner = [cx, cz];
     }
     gl.bindVertexArray(null);
   }
+
+  /** Whether the land over a rectangle of the chart can be on screen (see blockOnScreenImpl). */
+  private blockOnScreen(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, x0: number, z0: number, x1: number, z1: number) {
+    const a = this.anchor;
+    const anchorFromCamera = this.anchorFromCamera;
+    for (let c = 0; c < 3; c++)
+      anchorFromCamera[c] = Centre[c] + a[c] * Radius - eye[c];
+    return blockOnScreenImpl(viewProjection, anchorFromCamera, this.axisX, this.axisZ, a, x0, z0, x1, z1);
+  }
+  private readonly anchorFromCamera = new Float64Array(3);
 
   private drawGlobe(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number) {
     const { gl, globeUniforms: u } = this;
@@ -994,6 +1069,50 @@ export default class TerrainRenderer {
     gl.drawElements(gl.TRIANGLES, this.globeIndexCount, gl.UNSIGNED_SHORT, 0);
     gl.bindVertexArray(null);
   }
+}
+
+/**
+ * Whether any of the land over the chart's rectangle (x0, z0)-(x1, z1) can
+ * be on screen: its bounds (the corners on the sphere, from the lowest land
+ * to the highest, plus the sphere's bulge between them) against the sides
+ * and near plane of the view. A block too big for corners to bound it (a
+ * good part of the planet) always is.
+ */
+const blockPoint = new Float64Array(3);
+function blockOnScreenImpl(viewProjection: ReadonlyMat4, anchorFromCamera: ArrayLike<number>, axisX: ReadonlyVec3, axisZ: ReadonlyVec3, anchor: ReadonlyVec3,
+  x0: number, z0: number, x1: number, z1: number) {
+  const diagonal = Math.hypot(x1 - x0, z1 - z0);
+  if (diagonal > 0.05 * Radius)
+    return true;
+  const bulge = diagonal * diagonal / (8 * Radius);
+  const m = viewProjection;
+  // Bits for each plane every corner is outside so far.
+  let outside = 0b11111;
+  for (let k = 0; k < 8; k++) {
+    const x = k & 1 ? x1 : x0, z = k & 2 ? z1 : z0, h = k & 4 ? HighestLand + bulge : LowestLand;
+    // As surfaceFromChart: the sphere's point under chart point (x, z), and up there.
+    const q = 1 / Math.sqrt(1 + (x * x + z * z) / (Radius * Radius));
+    for (let c = 0; c < 3; c++) {
+      const up = (axisX[c] * x / Radius + axisZ[c] * z / Radius + anchor[c]) * q;
+      blockPoint[c] = anchorFromCamera[c] + (axisX[c] * x + axisZ[c] * z) * q + anchor[c] * Radius * (q - 1) + up * h;
+    }
+    const [px, py, pz] = blockPoint;
+    const cx = m[0] * px + m[4] * py + m[8] * pz + m[12];
+    const cy = m[1] * px + m[5] * py + m[9] * pz + m[13];
+    const cz = m[2] * px + m[6] * py + m[10] * pz + m[14];
+    const cw = m[3] * px + m[7] * py + m[11] * pz + m[15];
+    let out = 0;
+    if (cx < -cw) out |= 1;
+    if (cx > cw) out |= 2;
+    if (cy < -cw) out |= 4;
+    if (cy > cw) out |= 8;
+    // (WebGL's clip depth is -w..w.)
+    if (cz < -cw) out |= 16;
+    outside &= out;
+    if (!outside)
+      return true;
+  }
+  return false;
 }
 
 /** Vertical field of view, radians. */
