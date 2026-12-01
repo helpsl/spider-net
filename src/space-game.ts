@@ -628,7 +628,7 @@ export default class SpaceGame extends Game {
     const eye = this.Eye;
     const around = this.walker?.Position ?? this.ship.Position;
     this.terrain.UpdateChart(eye);
-    this.grass.Prepare(this.terrain.Chart, around);
+    this.grass.Prepare(this.terrain.Chart, around, this.dayNight.Season);
     this.trees.Prepare(eye, this.terrain.Chart, around, this.dayNight);
   }
 

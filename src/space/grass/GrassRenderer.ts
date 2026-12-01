@@ -9,7 +9,7 @@ import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
 import { SeaLevel, TerrainHeight } from "../TerrainNoise";
 import { LogDepthGLSL } from "../TerrainRenderer";
-import { FloatsPerVertex, type GrassTussock } from "./GrassTypes";
+import { BindTussockVertices, FloatsPerVertex, SeasonColourGLSL, type GrassTussock } from "./GrassTypes";
 import type { MeshStream } from "../../verdant/api/verdant";
 import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
 import { ColourAt, GrowSeason, MeanColours } from "../../verdant/Season";
@@ -94,6 +94,8 @@ layout (location = 5) in vec3 a_offset;     // instance: from the anchor's surfa
 layout (location = 6) in vec3 a_up;
 layout (location = 7) in vec3 a_yawScaleTint;
 layout (location = 8) in vec3 a_slope;      // the ground's rise per metre, along the ground (a vector across up)
+layout (location = 9) in vec3 a_summer;     // the blade's colour in summer (a_color: in spring)...
+layout (location = 10) in vec3 a_autumn;    // ... and in autumn
 
 uniform mat4 u_viewProjection;      // camera-relative
 uniform vec3 u_anchorFromCamera;
@@ -113,6 +115,7 @@ out float v_height;   // up the blade: 0 at the root, 1 at a tall blade's tip
 out float v_hue;      // this tussock's own: greener (0) to yellower (1)
 
 ${LogDepthGLSL}
+${SeasonColourGLSL}
 
 void main() {
   vec3 up = a_up;
@@ -165,7 +168,8 @@ void main() {
   world -= up * push * height * 0.6;
 
   v_normal = normal;
-  v_color = a_color * a_yawScaleTint.z;
+  // Each blade's own colour this season (yellowing at its own pace in autumn).
+  v_color = seasonColour(a_color, a_summer, a_autumn) * a_yawScaleTint.z;
   v_ao = a_ao;
   v_height = clamp(a_position.y / ${(BladeLength * 0.8).toFixed(3)}, 0.0, 1.0);
   v_hue = fract(a_yawScaleTint.z * 37.0);
@@ -186,7 +190,7 @@ uniform vec3 u_sunColor;     // the sunlight here, after the air (DayNight.SunCo
 uniform vec3 u_ambient;
 uniform vec3 u_moonDirection;
 uniform vec3 u_moonColor;
-uniform vec3 u_seasonTint;   // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
+uniform vec3 u_seasonTint;   // the grass's colour now over its colour as grown, on average (GrassRenderer.SeasonTint)
 out vec4 outColor;
 void main() {
   // Blades are thin: lit from either side, and glowing when the sun's behind them.
@@ -197,9 +201,10 @@ void main() {
   vec3 light = u_ambient * (0.45 + 0.55 * v_ao) + u_sunColor * (0.78 * direct + through) + u_moonColor * max(dot(n, -u_moonDirection), 0.0) * 0.5;
   // Dark, shaded roots; light tips, from fresh green to straw, so tussocks
   // stand out against the ground they grow from.
-  vec3 tip = mix(vec3(0.42, 0.62, 0.22), vec3(0.68, 0.66, 0.30), v_hue);
+  // (The blades' own colours follow the season; the tips' highlight, the season on average.)
+  vec3 tip = mix(vec3(0.42, 0.62, 0.22), vec3(0.68, 0.66, 0.30), v_hue) * u_seasonTint;
   vec3 color = mix(v_color * 0.55, mix(v_color * 1.15, tip, 0.55), smoothstep(0.0, 0.85, v_height));
-  outColor = vec4(color * u_seasonTint * light, 1.0);
+  outColor = vec4(color * light, 1.0);
 }`;
 
 interface Instance { offset: [number, number, number]; up: [number, number, number]; yaw: number; scale: number; tint: number; slope: [number, number, number] }
@@ -220,7 +225,7 @@ export default class GrassRenderer {
   private readonly program: WebGLProgram;
   private readonly uniforms: Record<string, WebGLUniformLocation>;
   /** Per tier, per variant: its mesh's vertex array and instance buffer, once the worker has grown it. */
-  private readonly meshes: { vao: WebGLVertexArrayObject, instances: WebGLBuffer, indexCount: number, count: number }[][] = [];
+  private readonly meshes: { vao: WebGLVertexArrayObject, instances: WebGLBuffer, vertices: WebGLBuffer, indices: WebGLBuffer, indexCount: number, count: number }[][] = [];
   /** Per tier: cell key → instance (null: no grass there), on the current chart. */
   private readonly cells = Tiers.map(() => new Map<number, Instance | null>());
   /** Per tier: the camera's cell when the instances were last gathered. */
@@ -289,7 +294,7 @@ export default class GrassRenderer {
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.cards = new GrassCards(gl);
     this.uniforms = Object.fromEntries(['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
-      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint']
+      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
   }
 
@@ -320,10 +325,16 @@ export default class GrassRenderer {
       // (UpdateSeason): by how their average colour moves from one to the other.
       this.meanColours = MeanColours(tussocks);
       Tiers.forEach((_, t) => {
-        this.meshes[t] = tussocks.slice(t * VariantsPerTier, (t + 1) * VariantsPerTier).map((mesh) => this.upload(Interleave(mesh, GrowSeason, this.seasonKeys)));
+        this.meshes[t] = tussocks.slice(t * VariantsPerTier, (t + 1) * VariantsPerTier).map((mesh) => this.upload(Interleave(mesh)));
       });
-      // The cards' pictures, of clumps of the near tier's tussocks.
-      void this.cards.Bake(this.meshes[0], BladeLength * 0.8, Tiers[0].scale).catch((e) => console.warn('Grass cards:', e));
+      // The cards' pictures, of clumps of the near tier's tussocks (rendered
+      // in Prepare, for the season, and again as it changes).
+      const tint = vec3.create();
+      this.cards.SetTussocks(this.meshes[0], BladeLength * 0.8, Tiers[0].scale, this.seasonKeys, (season) => {
+        for (let c = 0; c < 3; c++)
+          tint[c] = ColourAt(this.meanColours!, 0, c, season, this.seasonKeys) / Math.max(1e-4, ColourAt(this.meanColours!, 0, c, GrowSeason, this.seasonKeys));
+        return tint;
+      });
       this.gatheredAt.fill(NaN);
     })().catch((e) => console.warn('Grass:', e));
   }
@@ -332,13 +343,10 @@ export default class GrassRenderer {
     const { gl } = this;
     const vao = CreateVertexArray(gl);
     gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, CreateBuffer(gl));
+    const vertices = CreateBuffer(gl);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
     gl.bufferData(gl.ARRAY_BUFFER, tussock.Vertices, gl.STATIC_DRAW);
-    const stride = FloatsPerVertex * 4;
-    [[0, 3, 0], [1, 3, 3], [2, 3, 6], [3, 3, 9], [4, 1, 12]].forEach(([location, size, offset]) => {
-      gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
-    });
+    BindTussockVertices(gl, vertices);
     const instances = CreateBuffer(gl);
     gl.bindBuffer(gl.ARRAY_BUFFER, instances);
     const instanceStride = FloatsPerInstance * 4;
@@ -347,10 +355,11 @@ export default class GrassRenderer {
       gl.vertexAttribPointer(location, 3, gl.FLOAT, false, instanceStride, offset * 4);
       gl.vertexAttribDivisor(location, 1);
     });
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, CreateBuffer(gl));
+    const indices = CreateBuffer(gl);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tussock.Indices, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
-    return { vao, instances, indexCount: tussock.Indices.length, count: 0 };
+    return { vao, instances, vertices, indices, indexCount: tussock.Indices.length, count: 0 };
   }
 
   /**
@@ -399,12 +408,14 @@ export default class GrassRenderer {
    * before the frame's drawing begins (see Game.PrepareDraw), so no buffer
    * changes while the frame is drawn.
    */
-  Prepare(chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, around: ReadonlyVec3) {
+  Prepare(chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, around: ReadonlyVec3, season: number) {
     if (HeightAboveGround(around) > MaxHeight)
       return;
     this.startGrowing();
     if (this.meshes.length < Tiers.length)
       return;
+    // The cards' pictures in this season (rendered again as it moves on).
+    this.cards.FollowSeason(season);
     const { gl } = this;
     if (chart.Version !== this.chartVersion) {
       // The chart moved: everything on it starts again.
@@ -512,6 +523,8 @@ export default class GrassRenderer {
     gl.uniform1f(u.u_time, this.time);
     gl.uniform1f(u.u_wind, 0.6);
     gl.uniform3fv(u.u_seasonTint, this.SeasonTint);
+    gl.uniform1f(u.u_season, dayNight.Season);
+    gl.uniform4fv(u.u_seasonKeys, this.seasonKeys);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
     gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
@@ -555,24 +568,24 @@ export default class GrassRenderer {
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
     // Then the cards: behind the near tussocks, so drawn after them.
-    this.cards.Draw(viewProjection, eye, chart, around, dayNight, logDepthFar, deltaTime, 0.6, this.SeasonTint);
+    this.cards.Draw(viewProjection, eye, chart, around, dayNight, logDepthFar, deltaTime, 0.6);
   }
 }
 
 /** A tussock's mesh from Verdant, interleaved for the GPU: position, normal, colour, wind (sway, flutter, phase), ambient occlusion. */
-function Interleave(mesh: MeshStream, season: number, seasonKeys: readonly number[]): GrassTussock {
+function Interleave(mesh: MeshStream): GrassTussock {
   const vertices = new Float32Array(mesh.vertexCount * FloatsPerVertex);
+  // Its colours through the year: Verdant's spring, summer and autumn keys
+  // (or the one colour all year, unkeyed).
+  const keys = mesh.color ? [mesh.color, mesh.color2 ?? mesh.color, mesh.color3 ?? mesh.color2 ?? mesh.color] : null;
   for (let i = 0; i < mesh.vertexCount; i++) {
     const o = i * FloatsPerVertex;
     vertices.set(mesh.position.subarray(i * 3, i * 3 + 3), o);
     vertices.set(mesh.normal.subarray(i * 3, i * 3 + 3), o + 3);
-    // Its colour in the season it was grown for (Verdant keys spring, summer and autumn).
-    if (mesh.color)
-      for (let c = 0; c < 3; c++)
-        vertices[o + 6 + c] = ColourAt(mesh, i, c, season, seasonKeys);
     if (mesh.wind)
       vertices.set(mesh.wind.subarray(i * 3, i * 3 + 3), o + 9);
     vertices[o + 12] = mesh.ao ? mesh.ao[i] : 1;
+    [6, 13, 16].forEach((at, k) => vertices.set(keys ? keys[k].subarray(i * 3, i * 3 + 3) : [0.3, 0.3, 0.3], o + at));
   }
   return { Vertices: vertices, Indices: Uint16Array.from(mesh.index) };
 }
