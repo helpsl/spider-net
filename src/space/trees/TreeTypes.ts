@@ -18,7 +18,16 @@ export interface TreeSpecies {
   trunkOrders: number;
 }
 
-/** Trees grown by Verdant (VerdantGenerator), one per species, to prepare for drawing (sent once, and kept). */
+/**
+ * Trees grown of each species, each from its own seed, so a wood isn't the
+ * same tree over and over (TreeCards.Trees: tree index = species × Variants
+ * + variant). Verdant shares their twig clusters (small branches:
+ * habit.clusterMaxSizeRatio) across seeds, so each one after the first
+ * costs less to grow.
+ */
+export const Variants = 2;
+
+/** Trees grown by Verdant (VerdantGenerator), each species' variants in turn, to prepare for drawing (sent once, and kept). */
 export interface TreePlants {
   plants: Plant[];
   species: TreeSpecies[];

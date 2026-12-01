@@ -6,7 +6,7 @@ import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { TerrainHeight } from "../TerrainNoise";
-import { ClusterFloats, NearFadeEnd, NearSwitch, TreeFloatsPerVertex, type TreeMesh } from "./TreeTypes";
+import { ClusterFloats, NearFadeEnd, NearSwitch, TreeFloatsPerVertex, Variants, type TreeMesh } from "./TreeTypes";
 
 /**
  * Trees close up (within NearFadeEnd), in 3D, as engines draw them between
@@ -267,7 +267,7 @@ export default class NearTrees {
 
   /**
    * Bakes the cluster pictures and uploads each tree's trunk and limbs,
-   * from the tree worker's meshes (in Species order), a tree a frame; the
+   * from the tree worker's meshes (in TreeCards.Trees order), a tree a frame; the
    * trees drawn meanwhile are the ones before (if any). Resolves to a
    * function that swaps the new ones in and lets the old ones go, for
    * TreeCards to call when its pictures of the same trees are ready too.
@@ -432,7 +432,8 @@ export default class NearTrees {
         this.placed.push({
           base: Position(Centre[0] + up[0] * r, Centre[1] + up[1] * r, Centre[2] + up[2] * r),
           up: vec3.fromValues(up[0], up[1], up[2]),
-          species: (conifer > 0.5 ? 2 : 0) + (cellHash(i, j, 5) >= 0.5 ? 1 : 0),
+          // The tree (species and variant) as the cards' placement shader picks it.
+          species: ((conifer > 0.5 ? 2 : 0) + (cellHash(i, j, 5) >= 0.5 ? 1 : 0)) * Variants + Math.min(Math.floor(cellHash(i, j, 10) * Variants), Variants - 1),
           yaw: cellHash(i, j, 9) * Math.PI * 2,
           size: 0.9 + 0.45 * cellHash(i, j, 4),
           order: cellHash(i, j, 3),

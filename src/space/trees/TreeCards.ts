@@ -10,7 +10,7 @@ import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "..
 import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
 import { GrowSeason } from "../../verdant/Season";
-import { TreeFloatsPerVertex, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies } from "./TreeTypes";
+import { TreeFloatsPerVertex, Variants, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies } from "./TreeTypes";
 import { WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
 import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
@@ -53,7 +53,7 @@ import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
 /** Steps of the year the trees' pictures are rendered again at (every 3 minutes: see DayNight.DaysPerYear). */
 const SeasonSteps = 32;
 
-/** The trees grown: two broadleaf, two conifers (columns 0-1 and 2-3 of the atlas; see the vertex shader). */
+/** The species grown: two broadleaf, two conifers (see the placement shader). */
 export const Species: TreeSpecies[] = [
   { preset: 'oak', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 1.7, tint: 1, trunkOrders: 1 },
   { preset: 'birch', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 2.2, tint: 0.72, trunkOrders: 1 },
@@ -62,6 +62,13 @@ export const Species: TreeSpecies[] = [
   { preset: 'pine', settings: { orderCount: 4, orders: [{ segmentsPerM: 2, needles: { perM: 1200 }, leaf: { abscission01: 0 } }] }, leafScale: 2.4, tint: 1, trunkOrders: 1 },
   { preset: 'spruce', settings: { orderCount: 3, orders: [{ segmentsPerM: 2, needles: { perM: 800 } }] }, leafScale: 2.9, tint: 1, trunkOrders: 0 },
 ];
+/** Every tree grown: species by species, its variants in turn (tree index = species × Variants + variant). */
+export const Trees: TreeSpecies[] = Species.flatMap((species) => Array.from({ length: Variants }, () => species));
+/** The seed of a species' variant: its preset's for the first, then others. */
+function SeedFor(presetSeed: number | undefined, variant: number) {
+  return ((presetSeed ?? 1) + variant * 7919) % 1_000_003;
+}
+
 /**
  * Each tree's pictures (octahedral impostors): Frames x Frames views spread
  * evenly over the hemisphere above it, from the horizon all round to
@@ -72,15 +79,17 @@ export const Species: TreeSpecies[] = [
  * round it or over it, with no turning and no switch between views.
  */
 const Frames = 8;
+/** The atlas: the trees in a grid of blocks this many across (and as many rows as they need), each block Frames x Frames views. */
+const AtlasBlocks = 4;
+const AtlasColumns = AtlasBlocks * Frames, AtlasRows = Math.ceil(Trees.length / AtlasBlocks) * Frames;
 /**
- * Each view's size, pixels: 160 where the GPU takes a 2,560-wide atlas
- * (nearly all do), else 128; mip levels down to 4 or 5 pixels.
+ * Each view's size, pixels: 128 (a 4,096-wide atlas, which nearly every GPU
+ * takes, and two of them, colour and normals, about 90 MB with mipmaps),
+ * else 64; mip levels down to 4 or 5 pixels.
  */
 function CellPixelsFor(gl: WebGL2RenderingContext) {
-  return gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 160 * 2 * Frames ? 160 : 128;
+  return gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 128 * AtlasColumns ? 128 : 64;
 }
-/** The atlas: species in a 2 x 2 block grid, each block Frames x Frames views. */
-const AtlasCells = 2 * Frames;
 
 /** The direction (tree frame: y up) that view (i, j) is taken from: the hemi-octahedral map, decoded. */
 function FrameDirection(i: number, j: number): [number, number, number] {
@@ -212,7 +221,7 @@ uniform float u_stride;                   // this ring's cells, in fine cells (s
 uniform vec2 u_detailCentre;              // where the terrain's detail is reckoned from: the same for both rings
 out vec3 t_base;    // the tree's foot, from the anchor's surface point
 out vec3 t_up;
-out vec4 t_tree;    // size (0: no tree here), species (+4 if it stands in for its neighbours further off), order (when it fades), yaw
+out vec4 t_tree;    // size (0: no tree here), tree (see Trees; + Trees.length if it stands in for its neighbours further off), order (when it fades), yaw
 ${ChartGLSL}
 ${WoodsGLSL}
 
@@ -226,7 +235,7 @@ void main() {
   vec2 cell = (u_playerCell + a_cell) * u_stride + floor(u_stride / 2.0);
   ivec2 c = ivec2(cell);
   ivec2 inBlock = ((c % ${Stride}) + ${Stride}) % ${Stride};
-  float standsIn = inBlock == ivec2(${Math.floor(Stride / 2)}) ? 4.0 : 0.0;
+  float standsIn = inBlock == ivec2(${Math.floor(Stride / 2)}) ? ${Trees.length.toFixed(1)} : 0.0;
   vec2 w = (cell + 0.1 + 0.8 * vec2(cellHash(c, 1), cellHash(c, 2))) * ${FineSpacing.toFixed(1)};
   // Woods with clearings, on forest land (see WoodsGLSL: the terrain shades the floor under them).
   if (cellHash(c, 6) > wooded(w))
@@ -247,10 +256,12 @@ void main() {
   // Broadleaf lower down, conifers higher up (mixed between).
   float conifer = smoothstep(85.0, 140.0, land + (cellHash(c, 8) - 0.5) * 50.0);
   float species = (conifer > 0.5 ? 2.0 : 0.0) + step(0.5, cellHash(c, 5));
+  // Which of the species' trees (its variants: see Trees).
+  float tree = species * ${Variants.toFixed(1)} + min(floor(cellHash(c, 10) * ${Variants.toFixed(1)}), ${(Variants - 1).toFixed(1)});
   // A little into the ground, so it never stands above it where the terrain's mesh is coarser.
   t_base = offset + up * (land - 0.4);
   t_up = up;
-  t_tree = vec4(0.9 + 0.45 * cellHash(c, 4), species + standsIn, cellHash(c, 3), cellHash(c, 9) * 6.2831853);
+  t_tree = vec4(0.9 + 0.45 * cellHash(c, 4), tree + standsIn, cellHash(c, 3), cellHash(c, 9) * 6.2831853);
 }`;
 
 const placeFragmentShader = `#version 300 es
@@ -271,7 +282,7 @@ uniform vec3 u_aroundFromCamera;          // the player
 uniform float u_ring;                     // 0 near, 1 far
 uniform float u_near;                     // 1 once the trees close up are drawn in 3D (NearTrees)
 uniform vec2 u_fade;                      // this ring's outer distance and band
-uniform vec3 u_trees[${Species.length}];  // per species: the card's half size, its centre's height, (unused)
+uniform vec3 u_trees[${Trees.length}];  // per tree (see Trees): the card's half size, its centre's height, (unused)
 uniform float u_time;
 uniform float u_haze;                     // 1: work out the air between
 // The three views blended (see FramesGLSL): each one's picture coordinates
@@ -332,7 +343,7 @@ void main() {
   // leaving one by one at the far edge.
   float distance = length(base - u_aroundFromCamera);
   float order = a_tree.z;
-  bool standsIn = a_tree.y >= 4.0;
+  bool standsIn = a_tree.y >= ${Trees.length.toFixed(1)};
   float size = 1.0;
   if (u_ring < 0.5) {
     if (standsIn) {
@@ -354,7 +365,7 @@ void main() {
     if (size <= 0.0) { hide(); return; }
   }
   size *= a_tree.x;
-  float species = mod(a_tree.y, 4.0);
+  float species = mod(a_tree.y, ${Trees.length.toFixed(1)});   // (the tree: species and variant, see Trees)
   vec3 tree = u_trees[int(species)];
 
   // The tree's own axes: the chart's, turned by its heading (as NearTrees').
@@ -397,7 +408,7 @@ void main() {
   v_view0 = viewAt(c0, world, centre, x, up, z, half_);
   v_view1 = viewAt(c1, world, centre, x, up, z, half_);
   v_view2 = viewAt(c2, world, centre, x, up, z, half_);
-  vec2 block = vec2(mod(species, 2.0), floor(species / 2.0)) * Frames;
+  vec2 block = vec2(mod(species, ${AtlasBlocks.toFixed(1)}), floor(species / ${AtlasBlocks.toFixed(1)})) * Frames;
   v_cells01 = vec4(block + c0, block + c1);
   v_cell2 = block + c2;
   v_weights = vec4(w, w.x >= w.y && w.x >= w.z ? 0.0 : w.y >= w.z ? 1.0 : 2.0);
@@ -443,7 +454,7 @@ vec2 viewUv(vec3 view) {
   return clamp(view.xy / view.z * 0.5 + 0.5, 0.0, 1.0);
 }
 vec2 atlasAt(vec2 cell, vec2 uv) {
-  return (cell + uv) / ${AtlasCells.toFixed(1)};
+  return (cell + uv) / vec2(${AtlasColumns.toFixed(1)}, ${AtlasRows.toFixed(1)});
 }
 
 void main() {
@@ -507,7 +518,7 @@ export default class TreeCards {
   private normals: WebGLTexture | null = null;
   private cellPixels = 1;
   /** Per species: card half size, centre height, unused (u_trees). */
-  private readonly trees = new Float32Array(Species.length * 3);
+  private readonly trees = new Float32Array(Trees.length * 3);
   private worker: Worker | null = null;
   /** The plants are with the worker; a season's trees are being asked for or baked; the season the pictures are of (NaN: none yet). */
   private grown = false;
@@ -598,8 +609,9 @@ export default class TreeCards {
     };
     void (async () => {
       const { presets } = await Verdant.Describe();
-      const plants = await Promise.all(Species.map((species) => Verdant.Generate(WithSettings(presets[species.preset], { ...species.settings, environment: { season01: GrowSeason } }), undefined, 1)));
-      const request: TreeRequest = { plants, species: Species };
+      const plants = await Promise.all(Trees.map((tree, t) => Verdant.Generate(WithSettings(presets[tree.preset],
+        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason } }), undefined, 1)));
+      const request: TreeRequest = { plants, species: Trees };
       worker.postMessage(request, plants.flatMap(PlantBuffers));
       this.grown = true;
     })().catch((e) => console.warn('Trees:', e));
@@ -628,7 +640,7 @@ export default class TreeCards {
   private async bake(trees: TreeMesh[]) {
     const { gl } = this;
     const cellPixels = CellPixelsFor(gl), maxLevel = 5;
-    const width = cellPixels * AtlasCells, height = cellPixels * AtlasCells;
+    const width = cellPixels * AtlasColumns, height = cellPixels * AtlasRows;
     const targets = [0, 1].map(() => {
       const texture = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -678,7 +690,7 @@ export default class TreeCards {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
       gl.bindVertexArray(null);
       mat4.ortho(projection, -half, half, -half, half, 0.1, half * 6);
-      const block = [species % 2, Math.floor(species / 2)];
+      const block = [species % AtlasBlocks, Math.floor(species / AtlasBlocks)];
       // Each view drawn in parts (its triangles a range at a time) when a
       // whole one is more than a frame's budget, or several views a frame.
       const triangles = tree.Indices.length / 3;
@@ -725,8 +737,8 @@ export default class TreeCards {
     gl.deleteRenderbuffer(depth);
     targets.forEach((texture) => gl.deleteTexture(texture));
     const [atlas, normals] = await Promise.all([
-      UploadCardAtlas(gl, pixels[0], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, Background, TreeFill),
-      UploadCardAtlas(gl, pixels[1], width, height, AtlasCells, AtlasCells, cellPixels, maxLevel, NormalBackground, TreeFill),
+      UploadCardAtlas(gl, pixels[0], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, Background, TreeFill),
+      UploadCardAtlas(gl, pixels[1], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, NormalBackground, TreeFill),
     ]);
     // The same trees, for drawing close up; then both swapped in at once
     // (the pictures of one season with the near trees of the same one), and
