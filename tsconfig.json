@@ -14,7 +14,7 @@
     "jsxImportSource": "@site/jsx",
     "paths": { "@site/jsx/jsx-runtime": [ "./pages/jsx/jsx-runtime.ts" ] },
     /* Browser and page code: no Node.js globals. */
-    "types": [],
+    "types": [ "@webgpu/types" ],
     "noEmit": true,
     "isolatedModules": true,
 

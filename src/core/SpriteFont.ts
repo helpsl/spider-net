@@ -1,7 +1,7 @@
 import { vec2 } from "gl-matrix";
 import type Texture2D from "../types/Texture2D";
 import type Glyph from "../types/Glyph";
-import CreateTexture from "../utils/CreateTexture";
+import type GraphicsDevice from "./GraphicsDevice";
 
 /** Printable ASCII, plus £, ° and the replacement glyph used for anything missing. */
 const DefaultCharacters = (() => {
@@ -35,7 +35,7 @@ export default class SpriteFont {
   readonly DefaultCharacter = '\u{FFFD}';
   private readonly glyphs = new Map<string, Glyph>();
 
-  constructor(gl: WebGL2RenderingContext, font = '28px system-ui, sans-serif', characters = DefaultCharacters) {
+  constructor(gpu: GraphicsDevice, font = '28px system-ui, sans-serif', characters = DefaultCharacters) {
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx)
@@ -85,14 +85,12 @@ export default class SpriteFont {
     // Rasterise each glyph into its own layer, white on transparent.
     canvas.width = layerWidth;
     canvas.height = layerHeight;
-    const texture = CreateTexture(gl);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, layerWidth, layerHeight, index);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    const texture = gpu.Device.createTexture({
+      label: 'sprite font',
+      size: [layerWidth, layerHeight, index],
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+    });
     for (const glyph of this.glyphs.values()) {
       if (!glyph.BoundsInTexture.Width)
         continue;
@@ -103,13 +101,12 @@ export default class SpriteFont {
       ctx.fillStyle = "white";
       // Pen position that puts the ink box's top-left at (Padding, Padding).
       ctx.fillText(glyph.Character, -glyph.Cropping.X, fontAscent - glyph.Cropping.Y);
-      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, glyph.Index, layerWidth, layerHeight, 1, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+      gpu.Device.queue.copyExternalImageToTexture({ source: canvas }, { texture, origin: [0, 0, glyph.Index], premultipliedAlpha: true }, [layerWidth, layerHeight]);
     }
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
 
     this.Texture = {
       obj: texture,
+      view: texture.createView({ dimension: '2d-array' }),
       TexelWidth: 1 / layerWidth,
       TexelHeight: 1 / layerHeight,
       Width: layerWidth,

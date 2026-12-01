@@ -1,19 +1,20 @@
-import { UploadGeometryToGpu, type Geometry } from "./primitives/GeometricPrimitive";
+import type GraphicsDevice from "./GraphicsDevice";
+import { UploadGeometryToGpu, type Geometry, type GpuGeometry } from "./primitives/GeometricPrimitive";
 
 /**
  * A geometric primitive uploaded to the GPU, drawable solid or as a
- * wireframe. WebGL has no wireframe fill mode, so the wireframe is a second
- * index buffer holding each triangle edge once, drawn as lines.
+ * wireframe (a second index buffer holding each triangle edge once, drawn
+ * as lines). Draw it with an effect (BasicEffect.Draw).
  */
 export default class PrimitiveMesh {
-  private readonly solid;
-  private readonly wire;
+  readonly Solid: GpuGeometry;
+  readonly Wire: GpuGeometry;
 
-  constructor(gl: WebGL2RenderingContext, geometry: Readonly<Geometry>) {
+  constructor(gpu: GraphicsDevice, geometry: Readonly<Geometry>) {
     if (geometry.mode !== 'TRIANGLES' || !geometry.indexBuffer)
       throw new Error("PrimitiveMesh expects indexed triangles");
-    this.solid = UploadGeometryToGpu(gl, geometry);
-    this.wire = UploadGeometryToGpu(gl, { ...geometry, mode: 'LINES', indexBuffer: PrimitiveMesh.buildEdgeIndices(geometry.indexBuffer) });
+    this.Solid = UploadGeometryToGpu(gpu.Device, geometry);
+    this.Wire = UploadGeometryToGpu(gpu.Device, { ...geometry, mode: 'LINES', indexBuffer: PrimitiveMesh.buildEdgeIndices(geometry.indexBuffer) });
   }
 
   /** Each edge of the triangle list, once. */
@@ -32,11 +33,14 @@ export default class PrimitiveMesh {
     return new Uint16Array(lines);
   }
 
-  /** Draws with whatever program is in use. */
-  Draw(gl: WebGL2RenderingContext, wireframe = false) {
-    const mesh = wireframe ? this.wire : this.solid;
-    gl.bindVertexArray(mesh.vao);
-    gl.drawElements(mesh.mode, mesh.count, gl.UNSIGNED_SHORT, 0);
-    gl.bindVertexArray(null);
+  /** Records drawing it, with whatever pipeline and bind groups are set. */
+  Draw(pass: GPURenderPassEncoder, wireframe = false) {
+    const mesh = wireframe ? this.Wire : this.Solid;
+    pass.setVertexBuffer(0, mesh.vertexBuffer);
+    if (mesh.indexBuffer) {
+      pass.setIndexBuffer(mesh.indexBuffer, 'uint16');
+      pass.drawIndexed(mesh.count);
+    } else
+      pass.draw(mesh.count);
   }
 }

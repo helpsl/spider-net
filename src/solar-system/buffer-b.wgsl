@@ -8,37 +8,37 @@
 //
 // The record survives half-float storage by construction: see visPackDepth.
 
-void mainImage(out vec4 fragColor, in vec2 fragCoord) {
-    vec3 camLocal = fetchHP(iChannel0, TX_CAM_INT).xyz
-                  + fetchHP(iChannel0, TX_CAM_FRAC).xyz;
-    vec4 upTex = fetchHP(iChannel0, TX_UP);
-    vec3 up, baseFwd, baseSide;
-    baseFrame(upTex, fetchHP(iChannel0, TX_BASEFWD), up, baseFwd, baseSide);
-    vec4 p7  = fetchHP(iChannel0, TX_ORIENT);
-    vec3 fwd = dirFromAngles(orientYaw(p7), orientPitch(p7), baseFwd, up, baseSide);
-    vec3 right = normalize(cross(fwd, up));
-    vec3 upv   = cross(right, fwd);
-    vec2 uv = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
-    vec3 rd = normalize(uv.x * right + uv.y * upv + fwd);
+fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
+    let camLocal: vec3f = fetchHP(iChannel0, TX_CAM_INT).xyz
+                        + fetchHP(iChannel0, TX_CAM_FRAC).xyz;
+    let upTex: vec4f = fetchHP(iChannel0, TX_UP);
+    var up: vec3f; var baseFwd: vec3f; var baseSide: vec3f;
+    baseFrame(upTex, fetchHP(iChannel0, TX_BASEFWD), &up, &baseFwd, &baseSide);
+    let p7: vec4f = fetchHP(iChannel0, TX_ORIENT);
+    let fwd: vec3f = dirFromAngles(orientYaw(p7), orientPitch(p7), baseFwd, up, baseSide);
+    let right: vec3f = normalize(cross(fwd, up));
+    let upv: vec3f = cross(right, fwd);
+    let uv: vec2f = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
+    let rd: vec3f = normalize(uv.x * right + uv.y * upv + fwd);
 
     // The sun's drawn size, moon illusion included -- identical arithmetic to
     // the renderer's, so coverage and shading agree exactly. sunDir stays the
     // raw texel, NOT normalized, for the same reason: the renderer's mask
     // uses it raw, and coverage must share its boundary bit for bit.
-    vec3  sunDir  = fetchHP(iChannel0, TX_BDIR0).xyz;
-    float sunAngR = fetchHP(iChannel0, TX_BODY0).z;
-    float sunDist = bodyRad(0) / max(sin(sunAngR), 1e-9);
-    vec4  hud   = fetchHP(iChannel0, TX_HUD);
-    int   illB  = int(hud.y + 0.5);
-    float illK  = hud.z * (1.0 - hud.w) * MOON_ILLUSION;
-    vec3  illUp = -fetchHP(iChannel0, TX_BDIR0 + illB).xyz;
-    float sinSunR = sin(sunAngR);
+    let sunDir: vec3f = fetchHP(iChannel0, TX_BDIR0).xyz;
+    let sunAngR: f32 = fetchHP(iChannel0, TX_BODY0).z;
+    let sunDist: f32 = bodyRad(0) / max(sin(sunAngR), 1e-9);
+    let hud: vec4f = fetchHP(iChannel0, TX_HUD);
+    let illB = i32(hud.y + 0.5);
+    let illK: f32 = hud.z * (1.0 - hud.w) * MOON_ILLUSION;
+    let illUp: vec3f = -fetchHP(iChannel0, TX_BDIR0 + illB).xyz;
+    var sinSunR: f32 = sin(sunAngR);
     sinSunR *= 1.0 + illK
              * exp(-max(dot(sunDir, illUp), 0.0) * (1.0 / MOON_ILLUSION_ALT));
 
-    float depth = 1e20;
-    float id    = -1.0;
-    float kind  = VIS_SKY;
+    var depth: f32 = 1e20;
+    var id: f32 = -1.0;
+    var kind: f32 = VIS_SKY;
 
     // The sun's disc: depth only, claimed over exactly the support of the
     // renderer's limb-darkened mask.
@@ -53,24 +53,24 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     // sprites in Buffer D. The illusion factor scales drawn size only, and
     // the intersect takes it exactly as the renderer draws it.
 #if PERF_MUTE != 1
-    for (int c = 1; c < FIRST_MOON; c++) {
-        if (!coneHas(fetchHP(iChannel0, TX_CLUST0 + (c - 1)), rd)) continue;
-        int mf = moonFirst(c), ml = moonLast(c);
-        for (int k = 0; k <= ml - mf + 1; k++) {
-            int i = (k == 0) ? c : mf + k - 1;
-            if (!coneHas(fetchHP(iChannel0, TX_BDIR0 + i), rd)) continue;
-            if (fetchHP(iChannel0, TX_BODY0 + i).x < DOT_PX) continue;
-            vec3 rel = fo_decode(fetchHP(iChannel0, BODY_TEX0 + i * 3    ),
-                                 fetchHP(iChannel0, BODY_TEX0 + i * 3 + 1),
-                                 fetchHP(iChannel0, BODY_TEX0 + i * 3 + 2)) - camLocal;
+    for (var c: i32 = 1; c < FIRST_MOON; c++) {
+        if (!coneHas(fetchHP(iChannel0, TX_CLUST0 + (c - 1)), rd)) { continue; }
+        let mf: i32 = moonFirst(c); let ml: i32 = moonLast(c);
+        for (var k: i32 = 0; k <= ml - mf + 1; k++) {
+            let i: i32 = select(mf + k - 1, c, (k == 0));
+            if (!coneHas(fetchHP(iChannel0, TX_BDIR0 + i), rd)) { continue; }
+            if (fetchHP(iChannel0, TX_BODY0 + i).x < DOT_PX) { continue; }
+            let rel: vec3f = fo_decode(fetchHP(iChannel0, BODY_TEX0 + i * 3    ),
+                                       fetchHP(iChannel0, BODY_TEX0 + i * 3 + 1),
+                                       fetchHP(iChannel0, BODY_TEX0 + i * 3 + 2)) - camLocal;
             // k folds to 1 off the giants and the intersect reduces to the
             // sphere exactly.
-            vec4 pk = fetchHP(iChannel0, TX_POLE0 + i);
-            vec2 hit = rayOblateIntersect(vec3(0.0), rd, rel,
-                                          bodyRad(i) * fetchHP(iChannel0, TX_TINT0 + i).w,
-                                          pk.xyz, pk.w);
+            let pk: vec4f = fetchHP(iChannel0, TX_POLE0 + i);
+            let hit: vec2f = rayOblateIntersect(vec3f(0.0), rd, rel,
+                                                bodyRad(i) * fetchHP(iChannel0, TX_TINT0 + i).w,
+                                                pk.xyz, pk.w);
             if (hit.x > 0.0 && hit.x < depth) {
-                depth = hit.x; id = float(i); kind = VIS_BODY;
+                depth = hit.x; id = f32(i); kind = VIS_BODY;
             }
         }
     }
@@ -84,15 +84,15 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     // is its bounding sphere. The silhouette arrives as a scaled versine (see
     // CONE_VERS_SCALE); the whole net dies with rasterisation.
     if (illB != 0) {
-        vec4 nr = fetchHP(iChannel0, TX_NEAR);
-        vec4 pk = fetchHP(iChannel0, TX_POLE0 + illB);
-        vec3 rs = normalize(oblScale(rd, pk.xyz, pk.w));
-        float nv = nr.w * (1.0 / CONE_VERS_SCALE);
+        let nr: vec4f = fetchHP(iChannel0, TX_NEAR);
+        let pk: vec4f = fetchHP(iChannel0, TX_POLE0 + illB);
+        let rs: vec3f = normalize(oblScale(rd, pk.xyz, pk.w));
+        let nv: f32 = nr.w * (1.0 / CONE_VERS_SCALE);
         // normalize is load-bearing: the fp16-stored axis carries a length
         // error comparable to the versine itself, and an occluder that
         // inherits it paints sky black past the limb (see CONE_LEN_PAD --
         // cull cones pad instead, occluders normalize).
-        float rdotb = dot(rs, normalize(nr.xyz));
+        let rdotb: f32 = dot(rs, normalize(nr.xyz));
         if (rdotb > 1.0 - nv) {
             // Fire on the CENTRE distance, hand over the CLOSEST APPROACH:
             // every real hit is nearer than the centre, so the centre
@@ -100,14 +100,14 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
             // must be what a grazing ray actually meets, or the atmosphere
             // march integrates sea-level density to the core and extinguishes
             // the ground this net exists to veil.
-            float gDist = bodyRad(illB) * upTex.w
-                        / max(sqrt(max(nv * (2.0 - nv), 0.0)), 1e-4);
+            let gDist: f32 = bodyRad(illB) * upTex.w
+                           / max(sqrt(max(nv * (2.0 - nv), 0.0)), 1e-4);
             if (depth > gDist) {
                 depth = gDist * max(rdotb, 0.0);
-                id = float(illB); kind = VIS_NET;
+                id = f32(illB); kind = VIS_NET;
             }
         }
     }
 
-    fragColor = vec4(visPackDepth(depth), visPackTag(id, kind));
+    *fragColor = vec4f(visPackDepth(depth), visPackTag(id, kind));
 }

@@ -1,6 +1,7 @@
 import Color from "../types/Color";
 import type GameTime from "../types/GameTime";
 import ContentManager from "./ContentManager";
+import type GraphicsDevice from "./GraphicsDevice";
 import InputState from "./InputState";
 
 /** Most game time one update (or catch-up) may cover, e.g. after a background tab. */
@@ -12,7 +13,7 @@ const MaxCatchUpMs = 250;
 const IdleUpdateMs = 100;
 
 /**
- * Base class for a game: owns the WebGL context, the back buffer, the
+ * Base class for a game: owns the WebGPU device (GraphicsDevice), the back buffer, the
  * content manager, input, and the update/draw loop.
  *
  * Screen coordinates (sprites, text, mouse and touch) are in a fixed
@@ -36,7 +37,8 @@ const IdleUpdateMs = 100;
  * Start a game on a page with StartGame, which also wires up input events.
  */
 export default abstract class Game {
-  protected readonly gl: WebGL2RenderingContext;
+  /** The WebGPU device and canvas (see GraphicsDevice): each Draw records into its frame. */
+  protected readonly gpu: GraphicsDevice;
   /** Loads and holds textures; asset names resolve under Content.RootDirectory. */
   readonly Content: ContentManager;
   /** This update's keyboard, mouse, touch and gamepad state. */
@@ -58,20 +60,18 @@ export default abstract class Game {
    * @param width,height The game's screen size: the coordinates sprites,
    * text and input use. The canvas should have this shape on the page.
    */
-  constructor(gl: WebGL2RenderingContext, width: number, height: number) {
-    this.gl = gl;
+  constructor(gpu: GraphicsDevice, width: number, height: number) {
+    this.gpu = gpu;
     this.screenWidth = width;
     this.screenHeight = height;
-    gl.canvas.width = width;
-    gl.canvas.height = height;
+    gpu.Canvas.width = width;
+    gpu.Canvas.height = height;
     // For Mouse and TouchPanel, which map pointer events into these coordinates.
-    const canvas = gl.canvas as HTMLCanvasElement;
+    const canvas = gpu.Canvas;
     canvas.dataset.screenWidth = String(width);
     canvas.dataset.screenHeight = String(height);
-    gl.clearColor(...Color.CornflowerBlue);
-    gl.enable(gl.CULL_FACE);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    this.Content = new ContentManager(gl);
+    gpu.ClearColor = Color.CornflowerBlue;
+    this.Content = new ContentManager(gpu);
   }
 
   /** The game's screen width in its own coordinates (not the drawing buffer's pixels). */
@@ -85,7 +85,7 @@ export default abstract class Game {
 
   /** Sizes the drawing buffer to the canvas in device pixels (within MaxPixels, if set). */
   private resizeDrawingBuffer() {
-    const canvas = this.gl.canvas as HTMLCanvasElement;
+    const canvas = this.gpu.Canvas;
     const dpr = window.devicePixelRatio || 1;
     let width = canvas.clientWidth * dpr, height = canvas.clientHeight * dpr;
     if (width <= 0 || height <= 0)
@@ -101,12 +101,12 @@ export default abstract class Game {
 
   /** Whether the canvas has keyboard focus. */
   get IsActive() {
-    return document.activeElement === this.gl.canvas;
+    return document.activeElement === this.gpu.Canvas;
   }
 
   /** The canvas element, for games that need to focus it. */
   get Canvas() {
-    return this.gl.canvas as HTMLCanvasElement;
+    return this.gpu.Canvas;
   }
 
   /**
@@ -144,7 +144,7 @@ export default abstract class Game {
   async Run() {
     await this.LoadContent?.();
 
-    const { gl } = this;
+    const { gpu } = this;
     this.startedAt = this.lastUpdateAt = performance.now();
     let nextFixedUpdateAt = this.startedAt;
     let fixedUpdatesRun = 0;
@@ -201,9 +201,12 @@ export default abstract class Game {
       const previousUpdateAt = this.lastUpdateAt;
       updateBeforeDraw();
       this.resizeDrawingBuffer();
-      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      this.Draw({ elapsedTime: (now - this.startedAt) / 1000, deltaTime: (this.lastUpdateAt - previousUpdateAt) / 1000 });
+      gpu.BeginFrame();
+      try {
+        this.Draw({ elapsedTime: (now - this.startedAt) / 1000, deltaTime: (this.lastUpdateAt - previousUpdateAt) / 1000 });
+      } finally {
+        gpu.EndFrame();
+      }
       animationId = requestAnimationFrame(drawFrame);
     };
 
