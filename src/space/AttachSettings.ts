@@ -1,0 +1,73 @@
+import { ChangeSetting, Settings, type GameSettings } from "./Settings";
+
+/** The settings shown, each a switch: its label and what it does. */
+const Switches: { key: keyof GameSettings, label: string, detail: string }[] = [
+  {
+    key: 'DetailedTrees', label: 'Detailed trees close up',
+    detail: 'Draws nearby trees whole in 3D, every leaf and twig, instead of their foliage as pictures. Slower: for fast graphics cards.',
+  },
+];
+
+/**
+ * Makes `button` open the game's settings: a panel over the game (inside
+ * `frame`, so it shows in full screen too). Changes apply at once and are
+ * kept (see Settings).
+ */
+export default function AttachSettings(button: HTMLButtonElement, frame: HTMLElement, canvas: HTMLElement) {
+  const panel = document.createElement('div');
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'Settings');
+  Object.assign(panel.style, {
+    position: 'absolute', inset: '0', display: 'none', placeItems: 'center', background: 'rgba(0, 0, 0, 0.55)', zIndex: '2',
+  });
+  const box = document.createElement('div');
+  Object.assign(box.style, {
+    background: '#1b2130', color: '#eee', borderRadius: '12px', padding: '16px 20px', maxWidth: 'min(440px, calc(100% - 32px))',
+    maxHeight: 'calc(100% - 32px)', overflow: 'auto', font: '15px/1.4 system-ui, sans-serif',
+  });
+  const heading = document.createElement('h2');
+  heading.textContent = 'Settings';
+  Object.assign(heading.style, { margin: '0 0 12px', fontSize: '18px' });
+  box.append(heading);
+  for (const { key, label, detail } of Switches) {
+    const row = document.createElement('label');
+    Object.assign(row.style, { display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 10px', alignItems: 'start', cursor: 'pointer', margin: '0 0 12px' });
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = Settings[key];
+    Object.assign(input.style, { width: '20px', height: '20px', margin: '1px 0 0' });
+    input.addEventListener('change', () => ChangeSetting(key, input.checked));
+    const name = document.createElement('span');
+    name.textContent = label;
+    name.style.fontWeight = '600';
+    const note = document.createElement('span');
+    note.textContent = detail;
+    Object.assign(note.style, { gridColumn: '2', fontSize: '13px', opacity: '0.8' });
+    row.append(input, name, note);
+    box.append(row);
+  }
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = 'Done';
+  box.append(close);
+  panel.append(box);
+  frame.append(panel);
+
+  const isOpen = () => panel.style.display !== 'none';
+  const show = (open: boolean) => {
+    panel.style.display = open ? 'grid' : 'none';
+    button.setAttribute('aria-expanded', String(open));
+    if (open)
+      (box.querySelector('input') as HTMLElement | null)?.focus();
+    else
+      canvas.focus({ preventScroll: true });
+  };
+  button.addEventListener('click', () => show(!isOpen()));
+  close.addEventListener('click', () => show(false));
+  // Outside the box, or Escape, closes it too.
+  panel.addEventListener('click', (e) => { if (e.target === panel) show(false); });
+  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') show(false); });
+  // The game's own keys and touches don't reach it while it's open.
+  for (const type of ['keydown', 'keyup', 'pointerdown', 'touchstart'])
+    panel.addEventListener(type, (e) => e.stopPropagation());
+}
