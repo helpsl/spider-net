@@ -520,7 +520,15 @@ export default class TreeCards {
   private readonly near: NearTrees;
   private nearReady = false;
 
+  /**
+   * Whether the canvas is multisampled (for alpha to coverage). Asked once:
+   * a query like getParameter makes the page wait for the GPU process to
+   * catch up, which on some phones cost most of a frame when done each one.
+   */
+  private readonly multisampled: boolean;
+
   constructor(gl: WebGL2RenderingContext) {
+    this.multisampled = !!gl.getContextAttributes()?.antialias;
     this.gl = gl;
     this.program = CreateShaderProgram(gl, cardVertexShader, cardFragmentShader);
     this.near = new NearTrees(gl);
@@ -825,7 +833,7 @@ export default class TreeCards {
     gl.disable(gl.CULL_FACE);
     // Alpha to coverage, where the canvas is multisampled: smooth leaf edges
     // and crossfades. (The alpha isn't written: the canvas would show the page through.)
-    const coverage = gl.getParameter(gl.SAMPLES) > 1;
+    const coverage = this.multisampled;
     gl.uniform1f(u.u_coverage, coverage ? 1 : 0);
     if (coverage)
       gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);

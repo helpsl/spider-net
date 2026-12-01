@@ -247,7 +247,15 @@ export default class NearTrees {
   /** Trees drawn last frame. */
   TreesDrawn = 0;
 
+  /**
+   * Whether the canvas is multisampled (for alpha to coverage). Asked once:
+   * a query like getParameter makes the page wait for the GPU process to
+   * catch up, which on some phones cost most of a frame when done each one.
+   */
+  private readonly multisampled: boolean;
+
   constructor(gl: WebGL2RenderingContext) {
+    this.multisampled = !!gl.getContextAttributes()?.antialias;
     this.gl = gl;
     this.spriteProgram = CreateShaderProgram(gl, spriteVertexShader, spriteFragmentShader);
     this.woodProgram = CreateShaderProgram(gl, woodVertexShader, woodFragmentShader);
@@ -465,7 +473,7 @@ export default class NearTrees {
       counts[tree.species]++;
     }
 
-    const coverage = gl.getParameter(gl.SAMPLES) > 1;
+    const coverage = this.multisampled;
     gl.disable(gl.CULL_FACE);
     if (coverage)
       gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
