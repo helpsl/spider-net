@@ -8,7 +8,7 @@
 // bulk lane. At the port, simulation becomes game code, render prep becomes
 // the code that fills the frame's uniform buffers, and the texel OUTPUT
 // branch becomes those buffers' upload.
- const AP_CRUISE: f32 = 0.0; const AP_LIMB: f32 = 1.0; const AP_DESCEND: f32 = 2.0; const AP_SURFACE: f32 = 3.0; const AP_CLIMB: f32 = 4.0; const AP_OPEN: f32 = 5.0;   // spawn only; the tour never cycles back to it
+const AP_CRUISE: f32 = 0.0; const AP_LIMB: f32 = 1.0; const AP_DESCEND: f32 = 2.0; const AP_SURFACE: f32 = 3.0; const AP_CLIMB: f32 = 4.0; const AP_OPEN: f32 = 5.0;   // spawn only; the tour never cycles back to it
 
 // ---- Host input adapter (Shadertoy-only) ----
 // Keyboard state rides a texture, one texel per JS keycode; the engine's
@@ -20,9 +20,9 @@ fn keyDown(code: i32) -> bool { return textureLoad(iChannel1, vec2i(code, 0), 0)
 // Signed sun->moon elongation seen from Earth; +pi is full moon. About the
 // ecliptic north pole, which is world (0,1,0) under keplerToWorld's map.
 fn moonElong() -> f32 {
-    var pe: vec3f = bodyPos(3);
-    var s: vec3f = normalize(-pe);
-    var m: vec3f = normalize(bodyPos(IDX_LUNA) - pe);
+    let pe: vec3f = bodyPos(3);
+    let s: vec3f = normalize(-pe);
+    let m: vec3f = normalize(bodyPos(IDX_LUNA) - pe);
     return atan2(dot(cross(s, m), vec3f(0.0, 1.0, 0.0)), dot(s, m));
 }
 
@@ -37,15 +37,15 @@ fn moonElong() -> f32 {
 // width from there, a real penumbra. A scalar assumes in or out. relP is the
 // primary's position for moons, ignored otherwise.
 fn bodyIrrAt(i: i32, relSun: vec3f, relI: vec3f, relP: vec3f) -> f32 {
-    var toSun: vec3f = relSun - relI;
-    var dSun: f32 = max(length(toSun), 1.0);
+    let toSun: vec3f = relSun - relI;
+    let dSun: f32 = max(length(toSun), 1.0);
     var irr: f32 = sunIrradianceRel(dSun);
     if (i >= FIRST_MOON) {
-        var toP: vec3f = relP - relI;
-        var dP: f32 = max(length(toP), 1.0);
-        var aP: f32 = asin(clamp(bodyRad(moonPrimary(i)) / dP, 0.0, 1.0));
-        var aS: f32 = asin(clamp(bodyRad(0) / dSun, 0.0, 1.0));
-        var sep: f32 = acos(clamp(dot(toP / dP, toSun / dSun), -1.0, 1.0));
+        let toP: vec3f = relP - relI;
+        let dP: f32 = max(length(toP), 1.0);
+        let aP: f32 = asin(clamp(bodyRad(moonPrimary(i)) / dP, 0.0, 1.0));
+        let aS: f32 = asin(clamp(bodyRad(0) / dSun, 0.0, 1.0));
+        let sep: f32 = acos(clamp(dot(toP / dP, toSun / dSun), -1.0, 1.0));
         irr *= smoothstep(aP - aS, aP + aS, sep);
     }
     return irr;
@@ -64,14 +64,14 @@ fn bodyConeAng(i: i32, angR: f32, tint: vec3f, isNearest: bool) -> f32 {
     // bodyGlare's smoothstep(0.35, 0.55, angR)); the reach reserved here must
     // fade with it, or a resolved body keeps a cone every pixel pays for a
     // halo that multiplies to zero.
-    var fade: f32 = 1.0 - smoothstep(0.35, 0.55, angR);
-    var tMax: f32 = max(max(tint.r, tint.g), tint.b) * max(fade, 1.0e-6);
-    var halo: f32 = clamp(log(tMax * (0.2 / BODY_CULL_LEVEL)) * (1.0 / 15.0),
-                       0.01, BODY_GLARE_REACH);
+    let fade: f32 = 1.0 - smoothstep(0.35, 0.55, angR);
+    let tMax: f32 = max(max(tint.r, tint.g), tint.b) * max(fade, 1.0e-6);
+    let halo: f32 = clamp(log(tMax * (0.2 / BODY_CULL_LEVEL)) * (1.0 / 15.0),
+                          0.01, BODY_GLARE_REACH);
     // Moon-illusion headroom only for bodies the illusion can actually scale:
     // the tint writer excludes the nearest body, whose drawn disc is exactly
     // angR -- and which is the body most likely to be filling the screen.
-    var disc: f32 = angR * (select(1.0 + MOON_ILLUSION, 1.0, (bodyHasAtmosphere(i) || isNearest)));
+    let disc: f32 = angR * (select(1.0 + MOON_ILLUSION, 1.0, (bodyHasAtmosphere(i) || isNearest)));
     return disc + halo;
 }
 
@@ -80,9 +80,9 @@ fn bodyConeAng(i: i32, angR: f32, tint: vec3f, isNearest: bool) -> f32 {
 // the renderer's bodyShade.
 fn bodyPhsAt(i: i32, relSun: vec3f, relI: vec3f) -> f32 {
     if (i == 0) { return 1.0; }
-    var toSun: vec3f = relSun - relI;
-    var dSun: f32 = max(length(toSun), 1.0);
-    var cosA: f32 = dot(toSun / dSun, -relI / max(length(relI), 1.0));
+    let toSun: vec3f = relSun - relI;
+    let dSun: f32 = max(length(toSun), 1.0);
+    let cosA: f32 = dot(toSun / dSun, -relI / max(length(relI), 1.0));
     return select(lsPhase(cosA) * oppositionSurge(cosA), lambertPhase(cosA), bodyHasAtmosphere(i));
 }
 
@@ -103,7 +103,7 @@ fn bodyIrr(b: i32, gRel: ptr<function, array<vec3f, NUM_BODIES>>) -> f32 {
 }
 
 fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
-    var px: vec2i = vec2i(fragCoord);
+    let px: vec2i = vec2i(fragCoord);
     if (px.x > TX_LAST || px.y > 0) { *fragColor = vec4f(0.0); return; }
 
     // ---- PER-BODY FAST PATH ----
@@ -121,56 +121,59 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     // owns the respawn.
     if ((px.x >= TX_BODY0 && px.x < BODY_TEX0) || px.x >= TX_POLE0) {
         if (px.x >= TX_POLE0) {          // constants; no state at all
-            var b: i32 = px.x - TX_POLE0;
+            let b: i32 = px.x - TX_POLE0;
             *fragColor = vec4f(bodyPole(b), 1.0 / (1.0 - bodyOblate(b)));
             return;
         }
         if (px.x >= TX_ATMO0 && px.x < TX_ATMO0 + NUM_BODIES) {
-            var a: BodyDesc = bodyDesc(px.x - TX_ATMO0);
+            let a: BodyDesc = bodyDesc(px.x - TX_ATMO0);
             *fragColor = vec4f(a.betaR * BETA_SCALE, a.hR);
             return;
         }
         if (px.x >= TX_ATMO1 && px.x < TX_ATMO1 + NUM_BODIES) {
-            var a: BodyDesc = bodyDesc(px.x - TX_ATMO1);
+            let a: BodyDesc = bodyDesc(px.x - TX_ATMO1);
             *fragColor = vec4f(a.betaM * BETA_SCALE, a.hM);
             return;
         }
-        var f0: vec4f = fetchHP(iChannel0, 0);
+        let f0: vec4f = fetchHP(iChannel0, 0);
         if (f0.w == STATE_MAGIC) {
-            var org: FixedPos = FixedPos(f0.xyz,
-                                    fetchHP(iChannel0, 1).xyz,
-                                    fetchHP(iChannel0, 2).xyz,
-                                    d3_unpack(fetchHP(iChannel0, 3),
-                                              fetchHP(iChannel0, 4).w),
-                                    fetchHP(iChannel0, 4).xyz);
-            var cam: vec3f = fetchHP(iChannel0, TX_CAM_INT).xyz
-                     + fetchHP(iChannel0, TX_CAM_FRAC).xyz;
+            let org: FixedPos = FixedPos(f0.xyz,
+                                         fetchHP(iChannel0, 1).xyz,
+                                         fetchHP(iChannel0, 2).xyz,
+                                         d3_unpack(fetchHP(iChannel0, 3),
+                                                   fetchHP(iChannel0, 4).w),
+                                         fetchHP(iChannel0, 4).xyz);
+            let cam: vec3f = fetchHP(iChannel0, TX_CAM_INT).xyz
+                           + fetchHP(iChannel0, TX_CAM_FRAC).xyz;
             simClockSet(fetchHP(iChannel0, TX_TIME));
-            var pxAng: f32 = 1.0 / iResolution.y;
+            let pxAng: f32 = 1.0 / iResolution.y;
 
-            var b: i32 = select(select(select(px.x - TX_BODY0, px.x - TX_BDIR0, (px.x >= TX_BDIR0)), px.x - TX_TINT0, (px.x >= TX_TINT0)), px.x - TX_SURF0, (px.x >= TX_SURF0));
-            var relB: vec3f = fp_relTo(org, fp_fromWorld(bodyPos(b))) - cam;
-            var relS: vec3f = fp_relTo(org, fp_fromWorld(bodyPos(0))) - cam;
-            var relP: vec3f = select(relS, fp_relTo(org, fp_fromWorld(bodyPos(moonPrimary(b)))) - cam, (b >= FIRST_MOON));
-            var dB: f32 = max(length(relB), 1.0);
-            var angR: f32 = asin(clamp(bodyRad(b) / dB, 0.0, 1.0));
-            var irr: f32 = bodyIrrAt(b, relS, relB, relP);
+            var b = px.x - TX_BODY0;
+            if (px.x >= TX_SURF0)      { b = px.x - TX_SURF0; }
+            else if (px.x >= TX_TINT0) { b = px.x - TX_TINT0; }
+            else if (px.x >= TX_BDIR0) { b = px.x - TX_BDIR0; }
+            let relB: vec3f = fp_relTo(org, fp_fromWorld(bodyPos(b))) - cam;
+            let relS: vec3f = fp_relTo(org, fp_fromWorld(bodyPos(0))) - cam;
+            let relP: vec3f = select(relS, fp_relTo(org, fp_fromWorld(bodyPos(moonPrimary(b)))) - cam, (b >= FIRST_MOON));
+            let dB: f32 = max(length(relB), 1.0);
+            let angR: f32 = asin(clamp(bodyRad(b) / dB, 0.0, 1.0));
+            let irr: f32 = bodyIrrAt(b, relS, relB, relP);
 
             if (px.x < TX_BDIR0) {           // TX_BODY: px, irr, angR, phase
                 *fragColor = vec4f(min((bodyRad(b) / dB) / pxAng, 4096.0), irr,
                                  angR, bodyPhsAt(b, relS, relB));
             } else if (px.x < TX_TINT0) {    // TX_BDIR: direction + reject
-                var tint: vec3f = bodyDotTint(b, angR, irr);
-                var nearB: bool = b == i32(fetchHP(iChannel0, TX_HUD).y + 0.5);
-                var reach: f32 = select(conePack(bodyConeAng(b, angR, tint,
-                                                                 nearB)), CONE_CULLED, (max(max(tint.r, tint.g), tint.b) < BODY_CULL_LEVEL));
+                let tint: vec3f = bodyDotTint(b, angR, irr);
+                let nearB: bool = b == i32(fetchHP(iChannel0, TX_HUD).y + 0.5);
+                let reach: f32 = select(conePack(bodyConeAng(b, angR, tint,
+                                                                    nearB)), CONE_CULLED, (max(max(tint.r, tint.g), tint.b) < BODY_CULL_LEVEL));
                 *fragColor = vec4f(relB / dB, reach);
             } else if (px.x < TX_SURF0) {    // TX_TINT: tint + illusion factor
-                var hud: vec4f = fetchHP(iChannel0, TX_HUD);
-                var nI: i32 = i32(hud.y + 0.5);
+                let hud: vec4f = fetchHP(iChannel0, TX_HUD);
+                let nI: i32 = i32(hud.y + 0.5);
                 var ill: f32 = 1.0;
                 if (b != 0 && b != nI && !bodyHasAtmosphere(b)) {
-                    var relN: vec3f = fp_relTo(org, fp_fromWorld(bodyPos(nI))) - cam;
+                    let relN: vec3f = fp_relTo(org, fp_fromWorld(bodyPos(nI))) - cam;
                     ill += hud.z * (1.0 - hud.w) * MOON_ILLUSION
                          * exp(-max(dot(relB / dB, -normalize(relN)), 0.0)
                                * (1.0 / MOON_ILLUSION_ALT));
@@ -179,9 +182,9 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
             } else {                         // TX_SURF: surf tint + transits
                 var castPk: f32 = 0.0;
                 for (var m: i32 = moonFirst(b); m <= moonLast(b); m++) {
-                    var relM: vec3f = fp_relTo(org, fp_fromWorld(bodyPos(m))) - cam;
-                    var s: vec3f = normalize(relS - relM);
-                    var d: vec3f = relB - relM;
+                    let relM: vec3f = fp_relTo(org, fp_fromWorld(bodyPos(m))) - cam;
+                    let s: vec3f = normalize(relS - relM);
+                    let d: vec3f = relB - relM;
                     var t: f32 = dot(d, s);
                     if (t <= 0.0) { continue; }
                     if (length(d - s * t) < bodyRad(b) + bodyRad(m)) {
@@ -195,35 +198,35 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
         }
     }
 
-    var aspect: f32 = iResolution.x / iResolution.y;
+    let aspect: f32 = iResolution.x / iResolution.y;
 
-    var p0: vec4f = fetchHP(iChannel0, 0);
-    var p1: vec4f = fetchHP(iChannel0, 1);
-    var p2: vec4f = fetchHP(iChannel0, 2);
-    var p3: vec4f = fetchHP(iChannel0, 3);
-    var p4: vec4f = fetchHP(iChannel0, 4);
-    var p5: vec4f = fetchHP(iChannel0, TX_CAM_INT);
-    var p6: vec4f = fetchHP(iChannel0, TX_CAM_FRAC);
-    var p7: vec4f = fetchHP(iChannel0, TX_ORIENT);
-    var p8: vec4f = fetchHP(iChannel0, TX_NAV);
-    var p9: vec4f = fetchHP(iChannel0, TX_UP);
-    var pL: vec4f = fetchHP(iChannel0, TX_LOCK);
-    var pA: vec4f = fetchHP(iChannel0, TX_ATTRACT);
-    var pM: vec4f = fetchHP(iChannel0, TX_MOUSE);
-    var pB: vec4f = fetchHP(iChannel0, TX_BASEFWD);
-    var pI2: vec4f = fetchHP(iChannel0, TX_INFO2);
+    let p0: vec4f = fetchHP(iChannel0, 0);
+    let p1: vec4f = fetchHP(iChannel0, 1);
+    let p2: vec4f = fetchHP(iChannel0, 2);
+    let p3: vec4f = fetchHP(iChannel0, 3);
+    let p4: vec4f = fetchHP(iChannel0, 4);
+    let p5: vec4f = fetchHP(iChannel0, TX_CAM_INT);
+    let p6: vec4f = fetchHP(iChannel0, TX_CAM_FRAC);
+    let p7: vec4f = fetchHP(iChannel0, TX_ORIENT);
+    let p8: vec4f = fetchHP(iChannel0, TX_NAV);
+    let p9: vec4f = fetchHP(iChannel0, TX_UP);
+    let pL: vec4f = fetchHP(iChannel0, TX_LOCK);
+    let pA: vec4f = fetchHP(iChannel0, TX_ATTRACT);
+    let pM: vec4f = fetchHP(iChannel0, TX_MOUSE);
+    let pB: vec4f = fetchHP(iChannel0, TX_BASEFWD);
+    let pI2: vec4f = fetchHP(iChannel0, TX_INFO2);
 
     var origin: FixedPos = FixedPos(p0.xyz, p1.xyz, p2.xyz, d3_unpack(p3, p4.w), p4.xyz);
     var camLocal: vec3f = p5.xyz + p6.xyz;
     var rebaseCount: f32 = p5.w;
 
     // STATE_MAGIC keys the check to the texel layout; see its definition.
-    var valid: bool = (p0.w == STATE_MAGIC)
-        && all((origin.d0 < vec3f(B))) && all((origin.d0 >= vec3f(0.0)))
-        && all((origin.d1 < vec3f(B))) && all((origin.d1 >= vec3f(0.0)))
-        && all((origin.d2 < vec3f(B))) && all((origin.d2 >= vec3f(0.0)))
-        && (abs(p7.z) < 2.0 * YAW_SCALE) && (abs(p7.x) < 4.0 * YAW_SCALE)
-        && (length(p5.xyz) < 8192.0);
+    let valid: bool = (p0.w == STATE_MAGIC)
+             && all((origin.d0 < vec3f(B))) && all((origin.d0 >= vec3f(0.0)))
+             && all((origin.d1 < vec3f(B))) && all((origin.d1 >= vec3f(0.0)))
+             && all((origin.d2 < vec3f(B))) && all((origin.d2 >= vec3f(0.0)))
+             && (abs(p7.z) < 2.0 * YAW_SCALE) && (abs(p7.x) < 4.0 * YAW_SCALE)
+             && (length(p5.xyz) < 8192.0);
 
     // ======== SIMULATION ========
     // The engine's CPU update(): clock, input, camera, autopilot, collision.
@@ -237,14 +240,14 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     var pT: vec4f = fetchHP(iChannel0, TX_TIME);
     var pT2: vec4f = fetchHP(iChannel0, TX_TIME2);
     if (iFrame == 0 || !valid) { pT = vec4f(0.0); pT2 = vec4f(0.0); }
-    var cKey: bool = keyDown(188); var pKey: bool = keyDown(190);
+    let cKey: bool = keyDown(188); let pKey: bool = keyDown(190);
     var wIdx: f32 = pT2.x;
     if (cKey && pT2.y < 0.5) {
         if (wIdx > 0.5) { wIdx -= 1.0; }
-        else            { pT = vec4f(0.0); }   // already at 1x: back to now
+        else            { pT = vec4f(0.0); }  // already at 1x: back to now
     }
     if (pKey && pT2.z < 0.5) { wIdx = min(wIdx + 1.0, 6.0); }
-    var warp: f32 = TIME_WARPS[i32(wIdx + 0.5)];
+    let warp: f32 = TIME_WARPS[i32(wIdx + 0.5)];
     // ~172-year ceiling on the offset (w carries base-2048 high days), frozen
     // at the cap, not wrapped -- enough for Halley's 2061 and 2134 returns.
     if (warp > 1.0 && (pT.w * 2048.0 + pT.x) < 62800.0) {
@@ -271,9 +274,9 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
         // warp, so `,` at 1x still returns to now, and the date row shows it.
         var dFull: f32 = 0.0;
         for (var k: i32 = 0; k < 3; k++) {
-            var e: f32 = pi - moonElong();
+            let e: f32 = pi - moonElong();
             dFull += (select(modF(e + pi, 2.0 * pi) - pi, modF(e, 2.0 * pi), (k == 0))) * (1.0 / 0.212769);
-            var w: f32 = floor(dFull); var f: f32 = (dFull - w) * 1024.0;
+            let w: f32 = floor(dFull); let f: f32 = (dFull - w) * 1024.0;
             pT = vec4f(w, floor(f), (f - floor(f)) * 1024.0, 0.0);
             simClockSet(pT);
         }
@@ -281,23 +284,23 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
         // Earth backlit, the sun a bead on the rim. Placed ON the limb curve so
         // the hold below inherits it with nothing to correct -- anywhere off it
         // and the 0.4 s approach constant yanks the shot away.
-        var bp: vec3f = bodyPos(3);
-        var R: f32 = bodyRad(3);
-        var s: vec3f = normalize(-bp);                        // body -> sun
-        var sunAngR: f32 = asin(bodyRad(0) / length(bp));
+        let bp: vec3f = bodyPos(3);
+        let R: f32 = bodyRad(3);
+        let s: vec3f = normalize(-bp);                    // body -> sun
+        let sunAngR: f32 = asin(bodyRad(0) / length(bp));
 
         var u: f32 = limbShotParam(sunAngR, SPAWN_SUN_BEAD);
-        var rho: f32 = mix(AP_R_CRUISE, AP_R_LIMB, u);
+        let rho: f32 = mix(AP_R_CRUISE, AP_R_LIMB, u);
         var th: f32 = radians(mix(AP_TH_CRUISE, AP_TH_LIMB, u));
-        var t: vec3f = normalize(vec3f(0.0, 1.0, 0.0) - s * s.y);   // polar plane through north
+        var t: vec3f = normalize(vec3f(0.0, 1.0, 0.0) - s * s.y); // polar plane through north
         spawnUp   = s * cos(th) + t * sin(th);                  // body -> camera
         origin    = fp_fromWorld(bp + spawnUp * (rho * R));
         camLocal  = vec3f(0.0);
 
         // The tour's own framing, so this is the pose it would have arrived at.
-        var horizonAz: vec3f = normalize(s * sin(th) - t * cos(th));
-        var phi: f32 = -pi * 0.5 + max(asin(1.0 / rho) * AP_COMPOSE, AP_MIN_TILT);
-        var lookDir: vec3f = horizonAz * cos(phi) + spawnUp * sin(phi);
+        let horizonAz: vec3f = normalize(s * sin(th) - t * cos(th));
+        let phi: f32 = -pi * 0.5 + max(asin(1.0 / rho) * AP_COMPOSE, AP_MIN_TILT);
+        let lookDir: vec3f = horizonAz * cos(phi) + spawnUp * sin(phi);
         var sbx: vec3f; var sbz: vec3f; buildFrame(spawnUp, &sbx, &sbz);
         yaw   = atan2(dot(lookDir, sbz), dot(lookDir, sbx));
         pitch = asin(clamp(dot(lookDir, spawnUp), -1.0, 1.0));
@@ -330,22 +333,22 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     // attract. A planet button retargets rather than overrides, but is still input.
     // Hit-tested where the press STARTED, so a look-drag across a widget cannot
     // hijack it. abs() because Shadertoy negates iMouse.w after the first frame.
-    var clickUV: vec2f = abs(iMouse.zw) / iResolution.xy;
-    var hudClicked: bool = (iMouse.z > 0.0) && railHit(clickUV, HUD_TOGGLE_C, aspect);
-    var tgtClicked: bool = (iMouse.z > 0.0) && leftBtnHit(clickUV, 1, aspect);
-    var fpvClicked: bool = (iMouse.z > 0.0) && leftBtnHit(clickUV, 2, aspect);
-    var illClicked: bool = (iMouse.z > 0.0) && leftBtnHit(clickUV, 3, aspect);
-    var adpClicked: bool = (iMouse.z > 0.0) && leftBtnHit(clickUV, 4, aspect);
+    let clickUV: vec2f = abs(iMouse.zw) / iResolution.xy;
+    let hudClicked: bool = (iMouse.z > 0.0) && railHit(clickUV, HUD_TOGGLE_C, aspect);
+    let tgtClicked: bool = (iMouse.z > 0.0) && leftBtnHit(clickUV, 1, aspect);
+    let fpvClicked: bool = (iMouse.z > 0.0) && leftBtnHit(clickUV, 2, aspect);
+    let illClicked: bool = (iMouse.z > 0.0) && leftBtnHit(clickUV, 3, aspect);
+    let adpClicked: bool = (iMouse.z > 0.0) && leftBtnHit(clickUV, 4, aspect);
 
     var manualOverride: bool = false;
     // Any press retires attract -- except the overlay toggles, which are what you
     // press in order to WATCH the tour.
     var userInput: bool = (iMouse.z > 0.0) && !hudClicked && !tgtClicked && !fpvClicked
-                  && !illClicked && !adpClicked;
-    var lookInput: bool = false;              // look-drag only; cancels the align settle
+                       && !illClicked && !adpClicked;
+    var lookInput: bool = false;         // look-drag only; cancels the align settle
     var alignClicked: bool = false;
     if (iMouse.z > 0.0) {
-        var btn: i32 = planetButtonAt(clickUV, aspect);
+        let btn: i32 = planetButtonAt(clickUV, aspect);
         if (hudClicked || tgtClicked || fpvClicked || illClicked || adpClicked) {
             // Ahead of the slider, which claims all of x > 0.92 regardless of y
         } else if (btn > 0) {
@@ -373,34 +376,34 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     var minScore: f32 = 1e30;
     var minAlt: f32 = 0.0; var nearRel: vec3f = vec3f(0.0); var nearRad: f32 = 1.0; var nearIdx: i32 = 0;
     for (var i: i32 = 0; i < NUM_BODIES; i++) {
-        var rel: vec3f = bodyRel(i, rebased, origin, camLocal);
-        var alt: f32 = oblLen(rel, bodyPole(i), 1.0 / (1.0 - bodyOblate(i))) - bodyRad(i);
-        var score: f32 = alt / bodyRad(i);
+        let rel: vec3f = bodyRel(i, rebased, origin, camLocal);
+        let alt: f32 = oblLen(rel, bodyPole(i), 1.0 / (1.0 - bodyOblate(i))) - bodyRad(i);
+        let score: f32 = alt / bodyRad(i);
         if (score < minScore) {
             minScore = score;
             minAlt = alt; nearRel = rel; nearRad = bodyRad(i); nearIdx = i;
         }
     }
     minAlt = max(minAlt, 0.0);
-    var influence: f32 = 1.0 - smoothstep(4.0 * nearRad, 8.0 * nearRad, minAlt);
+    let influence: f32 = 1.0 - smoothstep(4.0 * nearRad, 8.0 * nearRad, minAlt);
 
     // ---- HUD VISIBILITY: H key or the top-right button ----
     // Rising edge: iMouse.z stays set for the whole press, so a level test would
     // toggle every frame. Not userInput -- see above.
-    var hudInputActive: bool = keyDown(72) || hudClicked;
+    let hudInputActive: bool = keyDown(72) || hudClicked;
     if (hudInputActive && prevH < 0.5) { hudOn = 1.0 - hudOn; }
-    prevH = select(0.0, 1.0, hudInputActive);
+    prevH = f32(hudInputActive);
 
     // ---- TARGET MARKERS: T key or the second left button ----
     // Same latch, same reason it is not userInput.
-    var tgtInputActive: bool = keyDown(84) || tgtClicked;
+    let tgtInputActive: bool = keyDown(84) || tgtClicked;
     if (tgtInputActive && prevT < 0.5) { targetsOn = 1.0 - targetsOn; }
-    prevT = select(0.0, 1.0, tgtInputActive);
+    prevT = f32(tgtInputActive);
 
     // ---- FLIGHT PATH VECTOR: F key or the third left button ----
-    var fpvInputActive: bool = keyDown(70) || fpvClicked;
+    let fpvInputActive: bool = keyDown(70) || fpvClicked;
     if (fpvInputActive && prevF < 0.5) { fpvOn = 1.0 - fpvOn; }
-    prevF = select(0.0, 1.0, fpvInputActive);
+    prevF = f32(fpvInputActive);
 
     // ---- MOON ILLUSION: M key or the fourth left button ----
     // State rides TX_HUD.w, the texel Buffer B already reads for the effect;
@@ -408,39 +411,39 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     // state buffer reads 0, so the effect is on by default even across a live
     // recompile, which keeps the old buffer and skips the spawn defaults.
     var illOff: f32 = select(fetchHP(iChannel0, TX_HUD).w, 0.0, (iFrame == 0 || !valid));
-    var illInputActive: bool = keyDown(77) || illClicked;
+    let illInputActive: bool = keyDown(77) || illClicked;
     if (illInputActive && pT2.w < 0.5) { illOff = 1.0 - illOff; }
-    var prevM: f32 = select(0.0, 1.0, illInputActive);
+    let prevM: f32 = f32(illInputActive);
 
     // ---- NIGHT ADAPTATION TOGGLE: N key or the fifth left button ----
     // Same inverted-storage trick as the illusion: zero state means on.
-    var pAd: vec4f = fetchHP(iChannel0, TX_ADAPT);
+    let pAd: vec4f = fetchHP(iChannel0, TX_ADAPT);
     var adpOff: f32 = select(pAd.x, 0.0, (iFrame == 0 || !valid));
-    var adpInputActive: bool = keyDown(78) || adpClicked;
+    let adpInputActive: bool = keyDown(78) || adpClicked;
     if (adpInputActive && pAd.y < 0.5) { adpOff = 1.0 - adpOff; }
 
     // ---- ALIGN LOCK: R key or the first left button, context-sensitive, auto-release ----
     // ---- DEBUG STATE READOUT: V key ----
     // Prints the camera state and the near-silhouette angles on the HUD, so a
     // view can be quoted verbatim in a bug report and replayed offline.
-    var pDbg: vec4f = fetchHP(iChannel0, TX_DBG);
+    let pDbg: vec4f = fetchHP(iChannel0, TX_DBG);
     var dbgOn: f32 = select(pDbg.x, 0.0, (iFrame == 0 || !valid));
-    var dbgInputActive: bool = keyDown(86);
+    let dbgInputActive: bool = keyDown(86);
     if (dbgInputActive && pDbg.y < 0.5) { dbgOn = 1.0 - dbgOn; }
 
-    var alignInputActive: bool = keyDown(82) || alignClicked;
+    let alignInputActive: bool = keyDown(82) || alignClicked;
     if (alignInputActive) { userInput = true; }
-    var rPressed: bool = alignInputActive && (prevR < 0.5);
-    prevR = select(0.0, 1.0, alignInputActive);
+    let rPressed: bool = alignInputActive && (prevR < 0.5);
+    prevR = f32(alignInputActive);
 
     if (rPressed) {
         if (lockState > 0.0)      { lockState = 0.0; }
         else if (influence > 0.0) { lockState = 1.0; }
         else                      { lockState = 2.0; }
-        if (lockState > 0.0) { alignT = 0.0; }         // arm the pitch settle
+        if (lockState > 0.0) { alignT = 0.0; }     // arm the pitch settle
     }
     if (lockState == 1.0 && influence <= 0.0) { lockState = 0.0; }
-    if (lookInput) { alignT = ALIGN_PITCH_TIME; }      // manual look cancels the settle
+    if (lookInput) { alignT = ALIGN_PITCH_TIME; }  // manual look cancels the settle
 
     // ---- BASE FRAME ----
     // Two stacked transforms: this base carries the alignment, yaw/pitch ride on
@@ -459,39 +462,39 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     if (lockState == 2.0) { desiredUp = vec3f(0.0, 1.0, 0.0); rate = 1.0; }
 
     var axis: vec3f = cross(up, desiredUp);
-    var sn: f32 = length(axis);
+    let sn: f32 = length(axis);
     if (rate > 0.0 && sn > 1e-6) {
         axis /= sn;
         // Rate floor: the stored axes quantise at ~4.9e-4 rad, and a purely
         // proportional step falls under that near convergence, stranding the
         // horizon ~0.5 deg off level.
-        var remain: f32 = atan2(sn, dot(up, desiredUp));
-        var ang: f32 = min(max(remain * min(iTimeDelta * rate, 1.0),
-                            ALIGN_MIN_RATE * iTimeDelta), remain);
+        let remain: f32 = atan2(sn, dot(up, desiredUp));
+        let ang: f32 = min(max(remain * min(iTimeDelta * rate, 1.0),
+                               ALIGN_MIN_RATE * iTimeDelta), remain);
         up      = normalize(rotAxis(up, axis, ang));
         baseFwd = rotAxis(baseFwd, axis, ang);
         baseFwd = normalize(baseFwd - up * dot(baseFwd, up));
         baseSide = cross(baseFwd, up);
     }
-    var alignMode: f32 = lockState;
+    let alignMode: f32 = lockState;
 
     // ---- PITCH SETTLE ----
     // Nadir from orbit, level on the ground, blended across the last radius of
     // descent. Interpolating against the REMAINING time lands on target exactly as
     // the timer expires. Yaw is never driven here.
     if (alignT < ALIGN_PITCH_TIME) {
-        var bodyPitch: f32 = asin(clamp(dot(normalize(nearRel), up), -1.0, 1.0));
-        var nadir: f32 = smoothstep(0.02 * nearRad, 1.0 * nearRad, minAlt);
-        var pitchTarget: f32 = bodyPitch * nadir;
+        let bodyPitch: f32 = asin(clamp(dot(normalize(nearRel), up), -1.0, 1.0));
+        let nadir: f32 = smoothstep(0.02 * nearRad, 1.0 * nearRad, minAlt);
+        let pitchTarget: f32 = bodyPitch * nadir;
         pitch = mix(pitch, pitchTarget,
                     clamp(iTimeDelta / max(ALIGN_PITCH_TIME - alignT, 1e-4), 0.0, 1.0));
         alignT = min(alignT + iTimeDelta, ALIGN_PITCH_TIME);
     }
     pitch = clamp(pitch, -pi/2.0 + 0.01, pi/2.0 - 0.01);   // sole bound on pitch
 
-    var forward: vec3f = dirFromAngles(yaw, pitch, baseFwd, up, baseSide);
-    var right: vec3f = normalize(cross(forward, up));
-    var upC: vec3f = cross(right, forward);   // camera-space up, for the FPV projection
+    let forward: vec3f = dirFromAngles(yaw, pitch, baseFwd, up, baseSide);
+    let right: vec3f = normalize(cross(forward, up));
+    let upC: vec3f = cross(right, forward); // camera-space up, for the FPV projection
 
     // ---- MOVEMENT ----
     var speed: f32 = exp2(mix(log2(BASE_SPEED), log2(BOOST_SPEED), speedFactor));
@@ -517,34 +520,34 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     if (manualOverride || userInput) { attractOn = 0.0; }
     if (attractOn > 0.5) {
         var tb: i32 = i32(attractTour);
-        if (!onTour(tb)) { tb = 3; }              // stale texel -> resume at Earth
+        if (!onTour(tb)) { tb = 3; }          // stale texel -> resume at Earth
         attractTour = f32(tb);
         targetPlanet = tb;                    // HUD readout and button highlight only
         attractT += iTimeDelta;
 
-        var P: vec3f = bodyRel(tb, rebased, origin, camLocal);               // camera -> body
-        var R: f32 = bodyRad(tb);
-        var rLand: f32 = R + EYE_HEIGHT + 1.0;
+        let P: vec3f = bodyRel(tb, rebased, origin, camLocal);          // camera -> body
+        let R: f32 = bodyRad(tb);
+        let rLand: f32 = R + EYE_HEIGHT + 1.0;
         // Spherical on purpose: the path rides bodyRad, which circumscribes the
         // oblate ground, so it can never penetrate; the collision pass is oblate.
-        var d: f32 = max(length(P), R + EYE_HEIGHT);
-        var up0: vec3f = -P / d;                          // body -> camera: local up here
-        var s: vec3f = normalize(bodyRel(0, rebased, origin, camLocal) - P);      // body -> sun
+        let d: f32 = max(length(P), R + EYE_HEIGHT);
+        let up0: vec3f = -P / d;                     // body -> camera: local up here
+        let s: vec3f = normalize(bodyRel(0, rebased, origin, camLocal) - P);   // body -> sun
 
         // Orbital plane through the camera; fallback for the sun-body line.
-        var north: vec3f = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), (abs(s.y) < 0.98));
-        var tang: vec3f = up0 - s * dot(up0, s);
+        let north: vec3f = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), (abs(s.y) < 0.98));
+        let tang: vec3f = up0 - s * dot(up0, s);
         var t: vec3f = select(normalize(north - s * dot(north, s)), normalize(tang), (length(tang) > 1e-3));
 
-        var thT: f32; var rT: f32;                        // shot target, polar about the body
+        var thT: f32; var rT: f32;            // shot target, polar about the body
         if (attractPhase == AP_OPEN) {
             // The sun sets behind the limb, SPAWN_SUN_BEAD deep to occulted --
             // ground the limb sweep below covers in about one frame, hence its
             // own phase.
-            var sunAngR: f32 = asin(clamp(bodyRad(0) / length(bodyRel(0, rebased, origin, camLocal) - P), 0.0, 1.0));
-            var u1: f32 = limbShotParam(sunAngR, 1.0);           // sun fully behind
+            let sunAngR: f32 = asin(clamp(bodyRad(0) / length(bodyRel(0, rebased, origin, camLocal) - P), 0.0, 1.0));
+            let u1: f32 = limbShotParam(sunAngR, 1.0);        // sun fully behind
             var u: f32 = mix(limbShotParam(sunAngR, SPAWN_SUN_BEAD), u1,
-                           clamp(attractT / AP_T_OPEN, 0.0, 1.0));
+                             clamp(attractT / AP_T_OPEN, 0.0, 1.0));
             thT = mix(AP_TH_CRUISE, AP_TH_LIMB, u);
             rT  = mix(AP_R_CRUISE, AP_R_LIMB, u) * R;
             if (attractT > AP_T_OPEN) {       // resume the sweep from this pose
@@ -573,8 +576,8 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
         }
 
         var th: f32 = radians(thT);
-        var wp: vec3f = P + (s * cos(th) + t * sin(th)) * rT;
-        var dw: f32 = length(wp);
+        let wp: vec3f = P + (s * cos(th) + t * sin(th)) * rT;
+        let dw: f32 = length(wp);
 
         var rate: f32 = select(ATTRACT_MOVE_RATE, ATTRACT_CRUISE_RATE, (attractPhase == AP_CRUISE));
         moveDir  = select(vec3f(0.0), wp / dw, (dw > 1.0));
@@ -592,27 +595,27 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
             attractPhase = AP_CLIMB; attractT = 0.0;
         } else if (attractPhase == AP_CLIMB && attractT > AP_T_CLIMB) {
             attractPhase = AP_CRUISE; attractT = 0.0;
-            attractTour  = f32(tourNext(tb));   // cycles the PBTN_BODY route
+            attractTour  = f32(tourNext(tb));     // cycles the PBTN_BODY route
         }
 
         // Framed from the camera's own polar position, so it stays continuous
         // whatever the waypoint does. horizonAz points sun-ward along the local
         // horizon, which is also the descent's direction of travel.
-        var cth: f32 = clamp(dot(up0, s), -1.0, 1.0);
-        var sth: f32 = sqrt(max(1.0 - cth * cth, 0.0));
-        var horizonAz: vec3f = normalize(s * sth - t * cth);
-        var angR: f32 = asin(clamp(R / d, 0.0, 1.0));
-        var phi: f32 = -pi * 0.5 + max(angR * AP_COMPOSE, AP_MIN_TILT);
-        var lookDir: vec3f = normalize(horizonAz * cos(phi) + up0 * sin(phi));
+        let cth: f32 = clamp(dot(up0, s), -1.0, 1.0);
+        let sth: f32 = sqrt(max(1.0 - cth * cth, 0.0));
+        let horizonAz: vec3f = normalize(s * sth - t * cth);
+        let angR: f32 = asin(clamp(R / d, 0.0, 1.0));
+        let phi: f32 = -pi * 0.5 + max(angR * AP_COMPOSE, AP_MIN_TILT);
+        let lookDir: vec3f = normalize(horizonAz * cos(phi) + up0 * sin(phi));
 
         // In the base frame, so the aim survives whatever the align lock does.
-        var fL: vec3f = vec3f(dot(lookDir, baseFwd), dot(lookDir, up), dot(lookDir, baseSide));
+        let fL: vec3f = vec3f(dot(lookDir, baseFwd), dot(lookDir, up), dot(lookDir, baseSide));
         var k: f32 = min(iTimeDelta * ATTRACT_TURN, 1.0);
         yaw  += (modF(atan2(fL.z, fL.x) - yaw + pi, 2.0 * pi) - pi) * k;
         pitch = mix(pitch, asin(clamp(fL.y, -1.0, 1.0)), k);
 
         // Ground shots only. Attract owns pitch, so the settle stays closed.
-        lockState = select(0.0, 1.0, (attractPhase == AP_DESCEND || attractPhase == AP_SURFACE));
+        lockState = f32(attractPhase == AP_DESCEND || attractPhase == AP_SURFACE);
         alignT = ALIGN_PITCH_TIME;
     }
 
@@ -625,33 +628,33 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
         // base-frame rotation, shows grey, clears on R like any lock, and
         // re-arms below.
         if (lockState == 1.0 || lockState == 2.0) { lockState = 3.0; }
-        if (lockState == 3.0) { alignT = ALIGN_PITCH_TIME; }   // settle stays closed
+        if (lockState == 3.0) { alignT = ALIGN_PITCH_TIME; } // settle stays closed
 
-        var b: i32 = targetPlanet;
-        var viewOffset: vec3f = normalize(vec3f(0.1, 0.05, -0.99));
-        var relTarget: vec3f = bodyRel(b, rebased, origin, camLocal) + viewOffset * (bodyRad(b) * 3.5);
-        var dist: f32 = length(relTarget);
+        let b: i32 = targetPlanet;
+        let viewOffset: vec3f = normalize(vec3f(0.1, 0.05, -0.99));
+        let relTarget: vec3f = bodyRel(b, rebased, origin, camLocal) + viewOffset * (bodyRad(b) * 3.5);
+        let dist: f32 = length(relTarget);
 
         if (dist > 500.0) {
-            var localUp: vec3f = -normalize(nearRel);
-            var ascend: f32 = 1.0 - smoothstep(0.02 * nearRad, 1.0 * nearRad, minAlt);
-            var travelDir: vec3f = normalize(mix(relTarget / dist, localUp, ascend));
+            let localUp: vec3f = -normalize(nearRel);
+            let ascend: f32 = 1.0 - smoothstep(0.02 * nearRad, 1.0 * nearRad, minAlt);
+            let travelDir: vec3f = normalize(mix(relTarget / dist, localUp, ascend));
 
-            var lookDir: vec3f = normalize(mix(normalize(bodyRel(b, rebased, origin, camLocal)), travelDir, ascend));
-            var fL: vec3f = vec3f(dot(lookDir, baseFwd), dot(lookDir, up), dot(lookDir, baseSide));
-            var targetPitch: f32 = asin(clamp(fL.y, -1.0, 1.0));
-            var targetYaw: f32 = atan2(fL.z, fL.x);
-            var yawDiff: f32 = modF(targetYaw - yaw + pi, pi * 2.0) - pi;
-            var turnRate: f32 = min(iTimeDelta * 2.5, 1.0);
+            let lookDir: vec3f = normalize(mix(normalize(bodyRel(b, rebased, origin, camLocal)), travelDir, ascend));
+            let fL: vec3f = vec3f(dot(lookDir, baseFwd), dot(lookDir, up), dot(lookDir, baseSide));
+            let targetPitch: f32 = asin(clamp(fL.y, -1.0, 1.0));
+            let targetYaw: f32 = atan2(fL.z, fL.x);
+            let yawDiff: f32 = modF(targetYaw - yaw + pi, pi * 2.0) - pi;
+            let turnRate: f32 = min(iTimeDelta * 2.5, 1.0);
             yaw  += yawDiff * turnRate;
             pitch = mix(pitch, targetPitch, turnRate);
 
-            var err: f32 = abs(modF(targetYaw - yaw + pi, pi * 2.0) - pi)
-                      + abs(targetPitch - pitch);
-            var alignFactor: f32 = smoothstep(0.5, 0.1, err);
+            let err: f32 = abs(modF(targetYaw - yaw + pi, pi * 2.0) - pi)
+                         + abs(targetPitch - pitch);
+            let alignFactor: f32 = smoothstep(0.5, 0.1, err);
 
-            var departSpeed: f32 = max(minAlt, 50.0) * 1.5 + BASE_SPEED * 0.02;
-            var arriveSpeed: f32 = dist * 0.9;
+            let departSpeed: f32 = max(minAlt, 50.0) * 1.5 + BASE_SPEED * 0.02;
+            let arriveSpeed: f32 = dist * 0.9;
             speed = clamp(min(arriveSpeed, departSpeed) * alignFactor, 0.0, 5000000000000.0);
             moveDir  = travelDir;
         } else {
@@ -667,16 +670,16 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     }
 
     camLocal += moveDir * speed * min(iTimeDelta, 0.05);
-    var velocity: vec3f = moveDir * speed;
+    let velocity: vec3f = moveDir * speed;
 
     // ---- COLLISION ----
     // In the oblate frame, or the floor sits 5,700 km above Saturn's poles.
     // Radial pushout: scaling rel by minD/d in the scaled frame maps back to
     // the same scalar on rel, since oblScale is linear.
     for (var i: i32 = 0; i < NUM_BODIES; i++) {
-        var rel: vec3f = bodyRel(i, rebased, origin, camLocal);
-        var d: f32 = oblLen(rel, bodyPole(i), 1.0 / (1.0 - bodyOblate(i)));
-        var minD: f32 = bodyRad(i) + EYE_HEIGHT;
+        let rel: vec3f = bodyRel(i, rebased, origin, camLocal);
+        let d: f32 = oblLen(rel, bodyPole(i), 1.0 / (1.0 - bodyOblate(i)));
+        let minD: f32 = bodyRad(i) + EYE_HEIGHT;
         if (d < minD) {
             if (d > 0.001) { camLocal -= rel * (minD / d - 1.0); }
             else           { camLocal -= vec3f(0.0, -1.0, 0.0) * minD; }
@@ -692,19 +695,19 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     // heliocentric magnitudes; skipped when `rebased`, whose table is against
     // the previous origin.
     if (!rebased) {
-        var newRel: vec3f = fp_relTo(origin, fp_fromWorld(bodyPos(nearIdx)));
-        var oldRel: vec3f = fo_decode(fetchHP(iChannel0, BODY_TEX0 + nearIdx * 3),
-                                fetchHP(iChannel0, BODY_TEX0 + nearIdx * 3 + 1),
-                                fetchHP(iChannel0, BODY_TEX0 + nearIdx * 3 + 2));
+        let newRel: vec3f = fp_relTo(origin, fp_fromWorld(bodyPos(nearIdx)));
+        let oldRel: vec3f = fo_decode(fetchHP(iChannel0, BODY_TEX0 + nearIdx * 3),
+                                      fetchHP(iChannel0, BODY_TEX0 + nearIdx * 3 + 1),
+                                      fetchHP(iChannel0, BODY_TEX0 + nearIdx * 3 + 2));
         camLocal += newRel - oldRel;
     }
 
     // ---- REBASE ----
     if (any((abs(camLocal) > vec3f(REBASE_DIST)))) {
-        var shift: vec3f = floor(camLocal);
+        let shift: vec3f = floor(camLocal);
         origin   = fp_add(origin, shift);
         camLocal -= shift;
-        rebased = true; rebaseCount = modF(rebaseCount + 1.0, 1024.0);  // stays fp16-exact
+        rebased = true; rebaseCount = modF(rebaseCount + 1.0, 1024.0); // stays fp16-exact
     }
 
     // ======== RENDER PREP ========
@@ -718,7 +721,7 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     // about to write; the stored one is still against the pre-rebase origin.
     // Everything else per-body derives on demand in its output branch -- see
     // bodyIrrAt above for why staging arrays here is a cost the whole pass pays.
-    var pixAng: f32 = 1.0 / iResolution.y;
+    let pixAng: f32 = 1.0 / iResolution.y;
     var gRel: array<vec3f, NUM_BODIES>;
     var gDist: array<f32, NUM_BODIES>;
     var gAngR: array<f32, NUM_BODIES>;
@@ -731,11 +734,11 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     // Extinction along the sun's path to the camera, for the glare halo. Only an
     // atmosphere the camera is inside contributes; from space this is 1.
     var sunTrans: vec3f = vec3f(1.0);
-    var sunDirA: vec3f = gRel[0] / gDist[0];
+    let sunDirA: vec3f = gRel[0] / gDist[0];
     for (var i: i32 = 1; i < NUM_BODIES; i++) {
-        var bd: BodyDesc = bodyDesc(i);
+        let bd: BodyDesc = bodyDesc(i);
         if (!bd.hasAtmosphere || gDist[i] >= bd.rAtm) { continue; }
-        var mu: f32 = dot(-gRel[i] / gDist[i], sunDirA);   // sun's zenith cosine
+        let mu: f32 = dot(-gRel[i] / gDist[i], sunDirA); // sun's zenith cosine
         sunTrans *= exp(-(bd.betaR * getOptDepth(gDist[i], mu, bd.rGround, bd.hR)
                         + bd.betaM * getOptDepth(gDist[i], mu, bd.rGround, bd.hM)));
     }
@@ -753,18 +756,18 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     // TX_SUNTRANS.w. The N toggle zeroes the TARGET, so switching off fades
     // over the light constant, not a snap.
     {
-        var upA: vec3f = -nearRel / max(length(nearRel), 1.0);
-        var dElev: f32 = smoothstep(-0.25, 0.0, dot(sunDirA, upA));
-        var tSun: f32 = dot(nearRel, sunDirA);
-        var perp: f32 = length(nearRel - sunDirA * tSun);
+        let upA: vec3f = -nearRel / max(length(nearRel), 1.0);
+        let dElev: f32 = smoothstep(-0.25, 0.0, dot(sunDirA, upA));
+        let tSun: f32 = dot(nearRel, sunDirA);
+        let perp: f32 = length(nearRel - sunDirA * tSun);
         // The sun itself can be nearest (heliocentric cruise); "inside the
         // sun's own shadow" is degenerate here and must read fully lit.
-        var dShad: f32 = select(1.0, smoothstep(nearRad * 0.9, nearRad * 1.05, perp), (tSun > 0.0 && nearIdx != 0));
-        var sFac: f32 = 1.0 - smoothstep(0.0, 0.25 * nearRad, minAlt);
-        var D: f32 = mix(dShad, dElev, sFac);
-        var aTgt: f32 = ADAPT_STOPS * (1.0 - D) * (1.0 - adpOff);
-        var aPrev: f32 = select(fetchHP(iChannel0, TX_SUNTRANS).w, aTgt, (iFrame == 0 || !valid));
-        var tau: f32 = select(ADAPT_LIGHT_T, ADAPT_DARK_T, (aTgt > aPrev));
+        let dShad: f32 = select(1.0, smoothstep(nearRad * 0.9, nearRad * 1.05, perp), (tSun > 0.0 && nearIdx != 0));
+        let sFac: f32 = 1.0 - smoothstep(0.0, 0.25 * nearRad, minAlt);
+        let D: f32 = mix(dShad, dElev, sFac);
+        let aTgt: f32 = ADAPT_STOPS * (1.0 - D) * (1.0 - adpOff);
+        let aPrev: f32 = select(fetchHP(iChannel0, TX_SUNTRANS).w, aTgt, (iFrame == 0 || !valid));
+        let tau: f32 = select(ADAPT_LIGHT_T, ADAPT_DARK_T, (aTgt > aPrev));
         adaptStops   = mix(aTgt, aPrev, exp(-iTimeDelta / tau));
     }
 
@@ -774,30 +777,30 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     // the field is compiled in. World Y is the ecliptic pole.
     var beltFac: f32;
     {
-        var pHel: vec3f = -gRel[0];                       // camera, sun-centred
-        var rP: f32 = length(pHel.xz) * (1.0 / AU_M);
-        var hP: f32 = abs(pHel.y) * (1.0 / AU_M);
+        let pHel: vec3f = -gRel[0];                  // camera, sun-centred
+        let rP: f32 = length(pHel.xz) * (1.0 / AU_M);
+        let hP: f32 = abs(pHel.y) * (1.0 / AU_M);
         beltFac = (smoothstep(BELT_R0 - 0.3, BELT_R0, rP)
                  - smoothstep(BELT_R1, BELT_R1 + 0.3, rP))
                 * (1.0 - smoothstep(0.5 * BELT_H, 2.0 * BELT_H, hP));
     }
 
     // ---- ILLUSION FRAME + NEAR SILHOUETTE (scalars; see TX_NEAR) ----
-    var illKA: f32 = influence * (1.0 - illOff) * MOON_ILLUSION;
-    var illUpA: vec3f = -gRel[nearIdx] / gDist[nearIdx];
-    var nBs: vec3f = oblScale(gRel[nearIdx], bodyPole(nearIdx),
-                            1.0 / (1.0 - bodyOblate(nearIdx)));
-    var nDs: f32 = max(length(nBs), 1.0);
+    let illKA: f32 = influence * (1.0 - illOff) * MOON_ILLUSION;
+    let illUpA: vec3f = -gRel[nearIdx] / gDist[nearIdx];
+    let nBs: vec3f = oblScale(gRel[nearIdx], bodyPole(nearIdx),
+                              1.0 / (1.0 - bodyOblate(nearIdx)));
+    let nDs: f32 = max(length(nBs), 1.0);
     // Stored as a scaled versine; see CONE_VERS_SCALE for why neither a sine
     // nor a cosine survives this texel. The cosine comes off the geometry as
     // sqrt((d-R)(d+R))/d rather than sqrt(1 - sin^2), which cancels to nothing
     // from the surface, where d - R is meters against a 3400 km radius.
-    var nRad: f32 = bodyRad(nearIdx);
-    var nCos: f32 = select(0.0, sqrt((nDs - nRad) * (nDs + nRad)) / nDs, (nDs > nRad));
+    let nRad: f32 = bodyRad(nearIdx);
+    let nCos: f32 = select(0.0, sqrt((nDs - nRad) * (nDs + nRad)) / nDs, (nDs > nRad));
     // Shrunk by CONE_DIR_ERR in the same step: cos(t - e) ~ cos t + e sin t.
-    var nSin: f32 = clamp(nRad / nDs, 0.0, 1.0);
-    var nVers: f32 = (1.0 - min(nCos + CONE_DIR_ERR * nSin, 1.0)) * CONE_VERS_SCALE;
-    var nRatio: f32 = gDist[nearIdx] / nDs;
+    let nSin: f32 = clamp(nRad / nDs, 0.0, 1.0);
+    let nVers: f32 = (1.0 - min(nCos + CONE_DIR_ERR * nSin, 1.0)) * CONE_VERS_SCALE;
+    let nRatio: f32 = gDist[nearIdx] / nDs;
 
     // ---- COMET STATE (constants at the comet CONFIG block) ----
     // Tail frame and activity are per-frame scene state, so they resolve here
@@ -807,41 +810,41 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     // anomaly over that step, well under the tail's own width.
     var cIon: vec3f; var cDust: vec3f; var cAct: f32; var cReach: f32;
     {
-        var hHel: vec3f = gRel[IDX_HALLEY] - gRel[0];         // sun -> nucleus
-        var rSun: f32 = max(length(hHel), 1.0);
+        let hHel: vec3f = gRel[IDX_HALLEY] - gRel[0];    // sun -> nucleus
+        let rSun: f32 = max(length(hHel), 1.0);
         cIon = hHel / rSun;                              // anti-sunward
         cAct = pow(clamp(COMET_ACT_R * AU_M / rSun, 0.0, 1.0), 4.0);
         var ca: f32; var ce: f32; var ci: f32; var cN: f32; var cw: f32; var cM: f32;
         planetElements(IDX_HALLEY, simDays(), &ca, &ce, &ci, &cN, &cw, &cM);
-        var h0: vec3f = keplerToWorld(ca, ce, radians(ci), radians(cN), radians(cw),
-                                radians(modF(cM, 360.0)));
+        let h0: vec3f = keplerToWorld(ca, ce, radians(ci), radians(cN), radians(cw),
+                                      radians(modF(cM, 360.0)));
         planetElements(IDX_HALLEY, simDays() + 2.0, &ca, &ce, &ci, &cN, &cw, &cM);
-        var h1: vec3f = keplerToWorld(ca, ce, radians(ci), radians(cN), radians(cw),
-                                radians(modF(cM, 360.0)));
-        var dv: vec3f = h1 - h0;
-        var vHat: vec3f = dv / max(length(dv), 1.0);
+        let h1: vec3f = keplerToWorld(ca, ce, radians(ci), radians(cN), radians(cw),
+                                      radians(modF(cM, 360.0)));
+        let dv: vec3f = h1 - h0;
+        let vHat: vec3f = dv / max(length(dv), 1.0);
         cDust = normalize(cIon - vHat * 0.35);
         // Ray-reject cone about the nucleus direction, covering both tails
         // plus margin; 2.0 parks the comet culled while dormant, exactly as
         // TX_BDIR's unsatisfiable bound does for a culled body.
-        var L: f32 = COMET_L_ION * 1.3 * sqrt(max(cAct, 1.0e-4));
+        let L: f32 = COMET_L_ION * 1.3 * sqrt(max(cAct, 1.0e-4));
         cReach = select(cos(min(atan2(L, max(gDist[IDX_HALLEY] - L, 1.0)) + 0.1, pi)), 2.0, (cAct < 1.0e-4));
     }
 
-    var tgtDist: f32 = select(0.0, max(oblLen(gRel[targetPlanet], bodyPole(targetPlanet),
-                               1.0 / (1.0 - bodyOblate(targetPlanet)))
-                        - bodyRad(targetPlanet), 0.0), (targetPlanet > 0));
+    let tgtDist: f32 = select(0.0, max(oblLen(gRel[targetPlanet], bodyPole(targetPlanet),
+                                  1.0 / (1.0 - bodyOblate(targetPlanet)))
+                           - bodyRad(targetPlanet), 0.0), (targetPlanet > 0));
 
     // Keeps yaw * YAW_SCALE inside fp16's exact integer range however the turn
     // accumulated. Every consumer takes yaw through cos/sin, so the wrap is free.
     yaw = modF(yaw + pi, 2.0 * pi) - pi;
 
     var ci: vec3f = floor(camLocal);
-    var cf: vec3f = camLocal - ci;
+    let cf: vec3f = camLocal - ci;
 
     // ---- OUTPUT ----
-    var d3hiZ: f32;   // d3's third hi digit rides the fraction texel's spare lane
-    var d3tex: vec4f = d3_pack(origin.d3, &d3hiZ);
+    var d3hiZ: f32; // d3's third hi digit rides the fraction texel's spare lane
+    let d3tex: vec4f = d3_pack(origin.d3, &d3hiZ);
     if      (px.x == 0) { *fragColor = vec4f(origin.d0, STATE_MAGIC); }
     else if (px.x == 1) { *fragColor = vec4f(origin.d1, 0.0); }
     else if (px.x == 2) { *fragColor = vec4f(origin.d2, 0.0); }
@@ -875,14 +878,14 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
         // cone -- conservative by construction, members re-test behind it.
         // Cull criterion identical to TX_BDIR's below.
         var c: i32 = px.x - TX_CLUST0 + 1;
-        var dirP: vec3f = gRel[c] / gDist[c];
+        let dirP: vec3f = gRel[c] / gDist[c];
         var th: f32 = -1.0;
-        var mf: i32 = moonFirst(c); var ml: i32 = moonLast(c);
+        let mf: i32 = moonFirst(c); let ml: i32 = moonLast(c);
         for (var k: i32 = 0; k <= ml - mf + 1; k++) {
             var i: i32 = select(mf + k - 1, c, (k == 0));
-            var tint: vec3f = bodyDotTint(i, gAngR[i], bodyIrr(i, &gRel));
+            let tint: vec3f = bodyDotTint(i, gAngR[i], bodyIrr(i, &gRel));
             if (max(max(tint.r, tint.g), tint.b) < BODY_CULL_LEVEL) { continue; }
-            var sep: f32 = select(acos(clamp(dot(dirP, gRel[i] / gDist[i]), -1.0, 1.0)), 0.0, (k == 0));
+            let sep: f32 = select(acos(clamp(dot(dirP, gRel[i] / gDist[i]), -1.0, 1.0)), 0.0, (k == 0));
             th = max(th, sep + bodyConeAng(i, gAngR[i], tint, i == nearIdx));
         }
         // The comet's cluster also carries its tail cone while active, so the
@@ -893,16 +896,16 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
         *fragColor = vec4f(dirP, select(conePack(th), CONE_CULLED, (th < 0.0)));
     }
     else if (px.x >= TX_BDIR0 && px.x < TX_BDIR0 + NUM_BODIES) {
-        var b: i32 = px.x - TX_BDIR0;
+        let b: i32 = px.x - TX_BDIR0;
         // Peak level anywhere on the body, which bounds its glare too. Under the
         // cull level the reject bound goes to 2.0 and Buffer B never looks again.
-        var tint: vec3f = bodyDotTint(b, gAngR[b], bodyIrr(b, &gRel));
-        var reach: f32 = select(conePack(bodyConeAng(b, gAngR[b], tint,
-                                                         b == nearIdx)), CONE_CULLED, (max(max(tint.r, tint.g), tint.b) < BODY_CULL_LEVEL));
+        let tint: vec3f = bodyDotTint(b, gAngR[b], bodyIrr(b, &gRel));
+        let reach: f32 = select(conePack(bodyConeAng(b, gAngR[b], tint,
+                                                            b == nearIdx)), CONE_CULLED, (max(max(tint.r, tint.g), tint.b) < BODY_CULL_LEVEL));
         *fragColor = vec4f(gRel[b] / gDist[b], reach);
     }
     else if (px.x >= TX_TINT0 && px.x < TX_TINT0 + NUM_BODIES) {
-        var b: i32 = px.x - TX_TINT0;
+        let b: i32 = px.x - TX_TINT0;
         var ill: f32 = 1.0;
         if (b != 0 && b != nearIdx && !bodyHasAtmosphere(b))
             { ill += illKA * exp(-max(dot(gRel[b] / gDist[b], illUpA), 0.0)
@@ -910,7 +913,7 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
         *fragColor = vec4f(bodyDotTint(b, gAngR[b], bodyIrr(b, &gRel)), ill);
     }
     else if (px.x >= TX_SURF0 && px.x < TX_SURF0 + NUM_BODIES) {
-        var b: i32 = px.x - TX_SURF0;
+        let b: i32 = px.x - TX_SURF0;
         // Transiting moons over this body -- the shadow spots on Jupiter --
         // packed hi*45+lo (0 = none, hi = 0 when only one): the renderer
         // resolves at most two shadows directly instead of scanning the
@@ -918,10 +921,10 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
         var castPk: f32 = 0.0;
         for (var m: i32 = FIRST_MOON; m < NUM_BODIES; m++) {
             if (moonPrimary(m) != b) { continue; }
-            var s: vec3f = normalize(gRel[0] - gRel[m]);
-            var d: vec3f = gRel[b] - gRel[m];
+            let s: vec3f = normalize(gRel[0] - gRel[m]);
+            let d: vec3f = gRel[b] - gRel[m];
             var t: f32 = dot(d, s);
-            if (t <= 0.0) { continue; }                 // primary is not sunward
+            if (t <= 0.0) { continue; }             // primary is not sunward
             if (length(d - s * t) < bodyRad(b) + bodyRad(m)) {
                 if      (castPk == 0.0) { castPk = f32(m); }
                 else if (castPk < 45.0) { castPk = castPk * 45.0 + f32(m); }
@@ -930,15 +933,15 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
         *fragColor = vec4f(bodySurfTint(b, bodyIrr(b, &gRel)), castPk);
     }
     else if (px.x >= TX_ATMO0 && px.x < TX_ATMO0 + NUM_BODIES) {
-        var a: BodyDesc = bodyDesc(px.x - TX_ATMO0);
+        let a: BodyDesc = bodyDesc(px.x - TX_ATMO0);
         *fragColor = vec4f(a.betaR * BETA_SCALE, a.hR);
     }
     else if (px.x >= TX_ATMO1 && px.x < TX_ATMO1 + NUM_BODIES) {
-        var a: BodyDesc = bodyDesc(px.x - TX_ATMO1);
+        let a: BodyDesc = bodyDesc(px.x - TX_ATMO1);
         *fragColor = vec4f(a.betaM * BETA_SCALE, a.hM);
     }
     else if (px.x >= TX_BODY0 && px.x < TX_BODY0 + NUM_BODIES) {
-        var b: i32 = px.x - TX_BODY0;
+        let b: i32 = px.x - TX_BODY0;
         // pxSize is capped because gDist is floored at 1 m, which would
         // otherwise overflow fp16 if the camera ended up inside a body.
         *fragColor = vec4f(min((bodyRad(b) / gDist[b]) / pixAng, 4096.0),
@@ -946,25 +949,25 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     }
     else if (px.x == TX_HUD)      { *fragColor = vec4f(alignMode, f32(nearIdx), influence, illOff); }
     else if (px.x >= TX_POLE0 && px.x < TX_POLE0 + NUM_BODIES) {
-        var b: i32 = px.x - TX_POLE0;
+        let b: i32 = px.x - TX_POLE0;
         *fragColor = vec4f(bodyPole(b), 1.0 / (1.0 - bodyOblate(b)));
     }
     else if (px.x == TX_TIME)     { *fragColor = pT; }
-    else if (px.x == TX_TIME2)    { *fragColor = vec4f(wIdx, select(0.0, 1.0, cKey),
-                                                   select(0.0, 1.0, pKey), prevM); }
-    else if (px.x == TX_ADAPT)    { *fragColor = vec4f(adpOff, select(0.0, 1.0, adpInputActive),
+    else if (px.x == TX_TIME2)    { *fragColor = vec4f(wIdx, f32(cKey),
+                                                   f32(pKey), prevM); }
+    else if (px.x == TX_ADAPT)    { *fragColor = vec4f(adpOff, f32(adpInputActive),
                                                    phaseTurns(GRS_TPD, gSimWhole - MOON_EPOCH,
                                                               gSimFrac), beltFac); }
     else if (px.x == TX_LOCK)     { *fragColor = vec4f(lockState, prevR, hudOn, prevH); }
-    else if (px.x == TX_DBG)      { *fragColor = vec4f(dbgOn, select(0.0, 1.0, dbgInputActive),
+    else if (px.x == TX_DBG)      { *fragColor = vec4f(dbgOn, f32(dbgInputActive),
                                                    0.0, 0.0); }
     // Speed doubles as a visibility gate. The /vz divide happens here at fp32:
     // dividing a half-float direction by a small vz downstream amplifies rounding
     // into a visibly jittering marker. Speed is clamped off fp16's ceiling.
     else if (px.x == TX_VEL) {
-        var vzFpv: f32 = dot(moveDir, forward);
-        var fpvVisible: bool = length(moveDir) > 0.0 && vzFpv > 0.05;
-        var fpvProj: vec2f = select(vec2f(0.0), vec2f(dot(moveDir, right), dot(moveDir, upC)) / vzFpv, fpvVisible);
+        let vzFpv: f32 = dot(moveDir, forward);
+        let fpvVisible: bool = length(moveDir) > 0.0 && vzFpv > 0.05;
+        let fpvProj: vec2f = select(vec2f(0.0), vec2f(dot(moveDir, right), dot(moveDir, upC)) / vzFpv, fpvVisible);
         *fragColor = vec4f(fpvProj, 0.0, select(0.0, min(speed, 60000.0), fpvVisible));
     }
     else if (px.x >= TX_GLARE0 && px.x < TX_GLARE0 + NUM_GLARE) {
@@ -975,22 +978,22 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
         // Each occluder tests in its own OBLATE frame, where it is a sphere:
         // the raw bounding sphere over-occludes near a squashed body's
         // horizon.
-        var g: i32 = (px.x - TX_GLARE0) * 4;
+        let g: i32 = (px.x - TX_GLARE0) * 4;
         var gl: vec4f = vec4f(0.0);
         for (var c: i32 = 0; c < 4; c++) {
             var i: i32 = g + c;
             if (i >= NUM_BODIES) { break; }
-            var w: f32 = max(gAngR[i], pixAng);
+            let w: f32 = max(gAngR[i], pixAng);
             var v: f32 = 1.0;
             for (var j: i32 = 0; j < NUM_BODIES; j++) {
-                if (j == i || gDist[j] >= gDist[i]) { continue; }   // nearer occludes
-                var aj: vec3f = bodyPole(j);
-                var kj: f32 = 1.0 / (1.0 - bodyOblate(j));
-                var pj: vec3f = oblScale(gRel[j], aj, kj);
-                var pi: vec3f = oblScale(gRel[i], aj, kj);
-                var dj: f32 = max(length(pj), 1.0);
-                var aRj: f32 = asin(clamp(bodyRad(j) / dj, 0.0, 1.0));
-                var sep: f32 = acos(clamp(dot(normalize(pi), pj / dj), -1.0, 1.0));
+                if (j == i || gDist[j] >= gDist[i]) { continue; } // nearer occludes
+                let aj: vec3f = bodyPole(j);
+                let kj: f32 = 1.0 / (1.0 - bodyOblate(j));
+                let pj: vec3f = oblScale(gRel[j], aj, kj);
+                let pi: vec3f = oblScale(gRel[i], aj, kj);
+                let dj: f32 = max(length(pj), 1.0);
+                let aRj: f32 = asin(clamp(bodyRad(j) / dj, 0.0, 1.0));
+                let sep: f32 = acos(clamp(dot(normalize(pi), pj / dj), -1.0, 1.0));
                 v *= smoothstep(aRj - w, aRj + w, sep);
             }
             if      (c == 0) { gl.x = v; }
@@ -1006,8 +1009,8 @@ fn mainImage(fragColor: ptr<function, vec4f>, fragCoord: vec2f) {
     else {
         // Positions follow the ephemeris, so they drift every frame and not just
         // on rebase -- recompute rather than passing through.
-        var slot: i32 = px.x - BODY_TEX0;
-        var bIdx: i32 = slot / 3; var lvl: i32 = slot - bIdx * 3;
+        let slot: i32 = px.x - BODY_TEX0;
+        let bIdx: i32 = slot / 3; let lvl: i32 = slot - bIdx * 3;
         var t0: vec4f; var t1: vec4f; var t2: vec4f;
         fo_encode(fp_relTo(origin, fp_fromWorld(bodyPos(bIdx))), &t0, &t1, &t2);
         *fragColor = select(select(t2, t1, (lvl == 1)), t0, (lvl == 0));
