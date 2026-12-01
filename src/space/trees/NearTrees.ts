@@ -4,6 +4,7 @@ import GetUniformLocation from "../../utils/GetUniformLocation";
 import UploadCardAtlas, { NextFrame, ReadPixelsAsync, UploadBufferAsync } from "../CardAtlas";
 import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
+import { Settings } from "../Settings";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { TerrainHeight } from "../TerrainNoise";
 import { ClusterFloats, NearFadeEnd, NearSwitch, TreeFloatsPerVertex, Variants, type TreeMesh } from "./TreeTypes";
@@ -236,9 +237,16 @@ export default class NearTrees {
   private readonly woodProgram: WebGLProgram;
   private readonly spriteUniforms: Record<string, WebGLUniformLocation>;
   private readonly woodUniforms: Record<string, WebGLUniformLocation>;
-  /** Per species, once baked: sprite and wood vertex arrays, counts, instances buffer, crown height. */
+  /**
+   * Per tree, once baked: sprite and wood vertex arrays, counts, instances
+   * buffer, crown height; and for drawing it whole (Settings.DetailedTrees),
+   * its buffers, its true positions and index count, and (while the setting
+   * is on) the whole tree's vertex array.
+   */
   private species: { sprites: WebGLVertexArrayObject, spriteCount: number, wood: WebGLVertexArrayObject, woodCount: number,
-    instances: WebGLBuffer, crownHeight: number, buffers: WebGLBuffer[] }[] = [];
+    instances: WebGLBuffer, crownHeight: number, buffers: WebGLBuffer[],
+    vertices: WebGLBuffer, indices: WebGLBuffer, truePositions: Float32Array, indexCount: number,
+    whole: { array: WebGLVertexArrayObject, positions: WebGLBuffer } | null }[] = [];
   private atlas: WebGLTexture | null = null;
   private atlasCells: [number, number] = [1, 1];
   private placed: Placed[] = [];
@@ -363,6 +371,7 @@ export default class NearTrees {
         wood, woodCount: tree.WoodIndexCount,
         instances, crownHeight: tree.Height * 0.6,
         buffers: [vertices, indices, instances, spriteVertices],
+        vertices, indices, truePositions: tree.TruePositions, indexCount: tree.Indices.length, whole: null,
       });
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
@@ -377,6 +386,7 @@ export default class NearTrees {
     const atlas = await UploadCardAtlas(gl, pixels, width, height, AtlasColumns, rows, CellPixels, MaxLevel, Background, 0.6);
     return () => {
       for (const old of this.species) {
+        this.dropWhole(old);
         gl.deleteVertexArray(old.sprites);
         gl.deleteVertexArray(old.wood);
         old.buffers.forEach((buffer) => gl.deleteBuffer(buffer));
@@ -387,6 +397,37 @@ export default class NearTrees {
       this.atlas = atlas;
       this.atlasCells = [AtlasColumns, rows];
     };
+  }
+
+  /** A tree whole: its true positions, its colours from its vertices, all its triangles, its instances. */
+  private wholeArray(tree: NearTrees['species'][number]) {
+    const { gl } = this;
+    const positions = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, positions);
+    gl.bufferData(gl.ARRAY_BUFFER, tree.truePositions, gl.STATIC_DRAW);
+    const array = gl.createVertexArray()!;
+    gl.bindVertexArray(array);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, tree.vertices);
+    const stride = TreeFloatsPerVertex * 4;
+    [[1, 3, 3], [2, 1, 6]].forEach(([location, size, offset]) => {
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
+    });
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tree.indices);
+    this.bindInstances(tree.instances);
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    return { array, positions };
+  }
+
+  private dropWhole(tree: NearTrees['species'][number]) {
+    if (!tree.whole)
+      return;
+    this.gl.deleteVertexArray(tree.whole.array);
+    this.gl.deleteBuffer(tree.whole.positions);
+    tree.whole = null;
   }
 
   /** Per-tree attributes (locations 4-6) from `instances`, one per instance. */
@@ -454,6 +495,14 @@ export default class NearTrees {
     if (!this.atlas)
       return;
     const { gl } = this;
+    // The whole trees' vertex arrays, while they're wanted (their true
+    // positions are a lot of memory: let go when the setting's off).
+    for (const tree of this.species) {
+      if (Settings.DetailedTrees && !tree.whole)
+        tree.whole = this.wholeArray(tree);
+      else if (!Settings.DetailedTrees)
+        this.dropWhole(tree);
+    }
     const a = chart.Anchor;
     const fromCentre = vec3.sub(Position(), around, Centre);
     const along = vec3.dot(fromCentre, a);
@@ -519,6 +568,12 @@ export default class NearTrees {
 
       gl.useProgram(this.woodProgram);
       setCommon(this.woodUniforms);
+      if (species.whole) {
+        // The whole tree in 3D: wood, leaves and all (Settings.DetailedTrees).
+        gl.bindVertexArray(species.whole.array);
+        gl.drawElementsInstanced(gl.TRIANGLES, species.indexCount, gl.UNSIGNED_INT, 0, count);
+        return;
+      }
       gl.bindVertexArray(species.wood);
       gl.drawElementsInstanced(gl.TRIANGLES, species.woodCount, gl.UNSIGNED_INT, 0, count);
 

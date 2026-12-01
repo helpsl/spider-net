@@ -35,7 +35,7 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
   const { plants, species } = request;
   const trees = plants.map((plant, s) => Merge(plant, message.season, species[s].leafScale, species[s].tint, species[s].trunkOrders));
   const reply: TreeReply = { season: message.season, trees };
-  (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, t.Clusters.buffer]));
+  (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, trees.flatMap((t) => [t.Vertices.buffer, t.TruePositions.buffer, t.Indices.buffer, t.Clusters.buffer]));
 };
 
 /** Floats per leaf instance in Verdant's leaf sets: a basis (position, three axes), bend, colour, order, ambient occlusion, wind. */
@@ -56,8 +56,11 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   const foliage: number[] = [];
   let height = 0, radius = 0;
   /** A vertex; `full` is where it is when everything's out (the tree's size is from that, the same all year). */
-  const add = (p: number[], full: number[], r: number, g: number, b: number, ao: number) => {
+  /** Where each vertex really is: leaves at their own size, not scaled up for the pictures (for the whole tree close up, NearTrees). */
+  const truePositions: number[] = [];
+  const add = (p: number[], full: number[], r: number, g: number, b: number, ao: number, truly = p) => {
     vertices.push(p[0], p[1], p[2], r * tint, g * tint, b * tint, ao);
+    truePositions.push(truly[0], truly[1], truly[2]);
     height = Math.max(height, full[1]);
     radius = Math.max(radius, Math.hypot(full[0], full[2]));
   };
@@ -120,7 +123,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       for (let v = 0; v < mesh.vertexCount; v++) {
         const [px, py, pz] = Bend(tp[v * 3], tp[v * 3 + 1], tp[v * 3 + 2], bx, by, th);
         const place = (s: number) => [0, 1, 2].map((a) => I[o + a] + (load ? load[j * 3 + a] * crop : 0) + (I[o + 3 + a] * px + I[o + 6 + a] * py + I[o + 9 + a] * pz) * s);
-        add(place(scale * (there ? size : 1)), place(scale), tinted(v, 0), tinted(v, 1), tinted(v, 2), I[o + 18] * (mesh.ao ? mesh.ao[v] : 1));
+        add(place(scale * (there ? size : 1)), place(scale), tinted(v, 0), tinted(v, 1), tinted(v, 2), I[o + 18] * (mesh.ao ? mesh.ao[v] : 1), place(there ? size : 1));
       }
       const leafAt = [I[o], I[o + 1], I[o + 2]];
       foliage.push(...leafAt);
@@ -190,7 +193,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     clusters.push(...centres[c], reach, out > 1e-3 ? centres[c][0] / out : 0, out > 1e-3 ? centres[c][2] / out : 1, first, indices.length - first);
   });
   return {
-    Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Height: height, Radius: radius,
+    Vertices: Float32Array.from(vertices), TruePositions: Float32Array.from(truePositions), Indices: Uint32Array.from(indices), Height: height, Radius: radius,
     WoodIndexCount: wood.length, Clusters: Float32Array.from(clusters),
   };
 }

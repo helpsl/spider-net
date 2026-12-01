@@ -44,6 +44,8 @@ export type TreeRequest = TreePlants | { season: number };
  */
 export interface TreeMesh {
   Vertices: Float32Array;
+  /** Each vertex's position (3 floats) with its leaf at its own size: Vertices scales leaves up so crowns fill in as pictures (TreeSpecies.leafScale); drawn whole close up, they're true to size. */
+  TruePositions: Float32Array;
   Indices: Uint32Array;
   /** Height of its top above its base, and how far its widest part spreads from the trunk, metres. */
   Height: number;
