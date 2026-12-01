@@ -627,9 +627,23 @@ export default class SpaceGame extends Game {
   protected override PrepareDraw() {
     const eye = this.Eye;
     const around = this.walker?.Position ?? this.ship.Position;
+    this.updateCamera(eye);
     this.terrain.UpdateChart(eye);
     this.grass.Prepare(this.terrain.Chart, around, this.dayNight.Season);
-    this.trees.Prepare(eye, this.terrain.Chart, around, this.dayNight);
+    this.trees.Prepare(this.viewProjection, eye, this.terrain.Chart, around, this.dayNight);
+  }
+
+  /** The camera's matrices this frame, for a camera at `eye` (Draw's, and Prepare's for culling). */
+  private updateCamera(eye: ReadonlyVec3) {
+    const { ship, walker } = this;
+    // On foot, grass is right in front of the eyes: a nearer near plane.
+    TerrainProjection(this.projection, this.BackBufferWidth / this.BackBufferHeight, eye, walker ? 0.05 : 0.5);
+    const target = vec3.sub(vec3.create(), walker?.Target ?? ship.CameraTarget, eye);
+    mat4.lookAt(this.view, [0, 0, 0], target, walker?.Up ?? ship.CameraUp);
+    mat4.multiply(this.viewProjection, this.projection, this.view);
+    const toCamera = new Float64Array(16) as unknown as mat4;
+    mat4.fromTranslation(toCamera, [-eye[0], -eye[1], -eye[2]]);
+    mat4.multiply(this.worldViewProjection, this.viewProjection, toCamera);
   }
 
   protected override Draw() {
@@ -645,14 +659,7 @@ export default class SpaceGame extends Game {
     const up = UpAt(eye);
     const space = SpaceFactor(HeightAboveSea(eye));
     const logDepthFar = FarDistance(eye);
-    // On foot, grass is right in front of the eyes: a nearer near plane.
-    TerrainProjection(this.projection, this.BackBufferWidth / this.BackBufferHeight, eye, walker ? 0.05 : 0.5);
-    const target = vec3.sub(vec3.create(), walker?.Target ?? ship.CameraTarget, eye);
-    mat4.lookAt(this.view, [0, 0, 0], target, walker?.Up ?? ship.CameraUp);
-    mat4.multiply(this.viewProjection, this.projection, this.view);
-    const toCamera = new Float64Array(16) as unknown as mat4;
-    mat4.fromTranslation(toCamera, [-eye[0], -eye[1], -eye[2]]);
-    mat4.multiply(this.worldViewProjection, this.viewProjection, toCamera);
+    // (The camera's matrices: worked out in PrepareDraw, for this same eye.)
     this.effect.LogDepthFar = logDepthFar;
 
     gl.enable(gl.DEPTH_TEST);

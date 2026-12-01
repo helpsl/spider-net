@@ -43,6 +43,8 @@ const Spacing = 9;
 const SpriteFloats = 8;
 /** Trees drawn whole (Settings.DetailedTrees) at most, the nearest, and only within this many metres of the player. */
 const MaxDetailed = 2, DetailRange = 15;
+/** ... and past the nearest, only while they all come to this many triangles at most (a pine alone is about 2 million). */
+const DetailedTriangles = 1_500_000;
 /** Kinds of tree whose whole buffers are kept (the ones drawn whole most recently): up to about 23 MB each. */
 const DetailedKept = 4;
 
@@ -272,6 +274,25 @@ void main() {
   place(local, min(colour * a_look.x, vec3(1.0)) * u_tint, a_look.y * a_ao);
 }`;
 
+// Trees drawn whole are solid: no discard (nor alpha to coverage), so the
+// GPU can skip pixels hidden behind nearer leaves before shading them (a
+// shader that can discard turns that off, and a crown is many layers deep).
+const detailFragmentShader = `#version 300 es
+precision highp float;
+in vec3 v_color;
+in vec3 v_up;
+in vec3 v_fromCamera;
+in float v_fade;
+out vec4 outColor;
+${lightingGLSL}
+void main() {
+  // Faceted: the normal from how the surface turns across the pixel.
+  vec3 n = normalize(cross(dFdx(v_fromCamera), dFdy(v_fromCamera)));
+  vec3 toEye = normalize(-v_fromCamera);
+  if (dot(n, toEye) < 0.0) n = -n;
+  outColor = vec4(v_color * light(n, normalize(v_up), toEye), 1.0);
+}`;
+
 const bakeVertexShader = `#version 300 es
 precision highp float;
 layout (location = 0) in vec3 a_position;
@@ -332,7 +353,7 @@ export default class NearTrees {
   private readonly woodUniforms: Record<string, WebGLUniformLocation>;
   /** Per tree, once baked: sprite and wood (trunk and limbs) vertex arrays, counts, instances buffer, crown height, buffers. */
   private species: { sprites: WebGLVertexArrayObject, spriteCount: number, wood: WebGLVertexArrayObject, woodCount: number,
-    instances: WebGLBuffer, crownHeight: number, buffers: WebGLBuffer[] }[] = [];
+    instances: WebGLBuffer, crownHeight: number, height: number, radius: number, buffers: WebGLBuffer[] }[] = [];
   private atlas: WebGLTexture | null = null;
   private atlasCells: [number, number] = [1, 1];
   private placed: Placed[] = [];
@@ -355,7 +376,7 @@ export default class NearTrees {
    * that kind is drawn whole, and let go when the setting goes off or the
    * season moves on; and this frame's (see Prepare).
    */
-  private detailed: { season: number, trees: DetailedTree[] } | null = null;
+  private detailed: { season: number, trees: DetailedTree[], triangles: number[] } | null = null;
   private detailedRequested = NaN;
   private readonly templates = new Map<string, DetailedTemplate>();
   private readonly templateBuffers = new Map<string, { fruit: boolean, parts: { vertices: WebGLBuffer, indices: WebGLBuffer, count: number }[] }>();
@@ -376,10 +397,11 @@ export default class NearTrees {
     this.gl = gl;
     this.spriteProgram = CreateShaderProgram(gl, spriteVertexShader, spriteFragmentShader);
     this.woodProgram = CreateShaderProgram(gl, woodVertexShader, woodFragmentShader);
-    this.detailWoodProgram = CreateShaderProgram(gl, detailWoodVertexShader, woodFragmentShader);
-    this.detailTemplateProgram = CreateShaderProgram(gl, detailTemplateVertexShader, woodFragmentShader);
+    this.detailWoodProgram = CreateShaderProgram(gl, detailWoodVertexShader, detailFragmentShader);
+    this.detailTemplateProgram = CreateShaderProgram(gl, detailTemplateVertexShader, detailFragmentShader);
     const common = ['u_viewProjection', 'u_chartX', 'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor', 'u_coverage'];
-    const detail = [...common, 'u_base', 'u_up', 'u_tree'];
+    // (Whole trees are solid: no u_coverage.)
+    const detail = [...common.filter((name) => name !== 'u_coverage'), 'u_base', 'u_up', 'u_tree'];
     this.detailWoodUniforms = Object.fromEntries(detail.map((name) => [name, GetUniformLocation(gl, this.detailWoodProgram, name)]));
     this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint']
       .map((name) => [name, GetUniformLocation(gl, this.detailTemplateProgram, name)]));
@@ -496,7 +518,7 @@ export default class NearTrees {
       species.push({
         sprites: spriteArray, spriteCount: sprites.length / SpriteFloats,
         wood, woodCount: tree.WoodIndexCount,
-        instances, crownHeight: tree.Height * 0.6,
+        instances, crownHeight: tree.Height * 0.6, height: tree.Height, radius: tree.Radius,
         buffers: [woodVertexBuffer, woodIndexBuffer, instances, spriteVertices],
       });
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -529,9 +551,12 @@ export default class NearTrees {
     if (reply.detailedSeason !== this.detailedRequested || !Settings.DetailedTrees)
       return;
     this.dropDetailed(false);
-    this.detailed = { season: reply.detailedSeason, trees: reply.trees };
     for (const template of reply.templates)
       this.templates.set(template.Id, template);
+    // Each tree's triangles drawn whole: its own, and its templates' times their instances.
+    const templateTriangles = (id: string) => this.templates.get(id)?.Parts.reduce((n, part) => n + part.Indices.length / 3, 0) ?? 0;
+    const triangles = reply.trees.map((tree) => tree.Indices.length / 3 + tree.Sets.reduce((n, set) => n + templateTriangles(set.Template) * set.Count, 0));
+    this.detailed = { season: reply.detailedSeason, trees: reply.trees, triangles };
   }
 
   /** Uploads tree `index`'s meshes and instances (and any templates of its not yet uploaded), if they aren't already. */
@@ -697,7 +722,7 @@ export default class NearTrees {
    * to the camera at `eye`: before the frame's drawing begins (see
    * Game.PrepareDraw), so no buffer changes while the frame is drawn.
    */
-  Prepare(eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, around: ReadonlyVec3, season: number) {
+  Prepare(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, around: ReadonlyVec3, season: number) {
     this.drawCounts.length = 0;
     this.detailedNow = [];
     if (!this.atlas)
@@ -724,13 +749,31 @@ export default class NearTrees {
       this.placedFor = key;
     }
 
-    // The nearest few within DetailRange, drawn whole (if there's data for them).
+    // Each tree's bounds (a sphere round its crown, relative to the camera),
+    // and whether any of it is on screen: trees off screen aren't drawn.
+    const bounds = new Map<Placed, { centre: number[], radius: number, onScreen: boolean }>();
+    for (const tree of this.placed) {
+      const kind = this.species[tree.species];
+      if (!kind)
+        continue;
+      const half = kind.height / 2 * tree.size, radius = Math.max(half, kind.radius * tree.size) * 1.1;
+      const centre = [0, 1, 2].map((k) => tree.base[k] + tree.up[k] * half - eye[k]);
+      bounds.set(tree, { centre, radius, onScreen: SphereOnScreen(viewProjection, centre, radius) });
+    }
+    // The nearest few on screen, by how far the camera is from their crowns
+    // (the tree overhead before a trunk a little nearer), within DetailRange
+    // of the player, drawn whole (if there's data for them); nearest first.
     const whole = new Set<Placed>();
     if (Settings.DetailedTrees && this.detailed) {
       const trees = this.detailed.trees;
-      const candidates = this.placed.filter((tree) => trees[tree.species] && vec3.distance(tree.base, around) < DetailRange)
-        .sort((a, b) => vec3.distance(a.base, around) - vec3.distance(b.base, around)).slice(0, MaxDetailed);
+      const fromCrown = (tree: Placed) => { const b = bounds.get(tree)!; return Math.max(0, Math.hypot(b.centre[0], b.centre[1], b.centre[2]) - b.radius); };
+      const candidates = this.placed.filter((tree) => trees[tree.species] && bounds.get(tree)?.onScreen && vec3.distance(tree.base, around) < DetailRange)
+        .sort((a, b) => fromCrown(a) - fromCrown(b)).slice(0, MaxDetailed);
+      let triangles = 0;
       for (const tree of candidates) {
+        triangles += this.detailed.triangles[tree.species];
+        if (whole.size && triangles > DetailedTriangles)
+          break;
         whole.add(tree);
         this.uploadDetailed(tree.species);
         this.detailedNow.push({ tree: tree.species, base: [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]], up: tree.up, yaw: tree.yaw, size: tree.size });
@@ -742,7 +785,7 @@ export default class NearTrees {
     const lists = this.species.map(() => [] as number[]);
     for (const tree of this.placed) {
       const fade = 1;
-      if (whole.has(tree) || vec3.distance(tree.base, around) >= NearSwitch(tree.order) || !this.species[tree.species])
+      if (whole.has(tree) || vec3.distance(tree.base, around) >= NearSwitch(tree.order) || !bounds.get(tree)?.onScreen)
         continue;
       lists[tree.species].push(tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2], tree.up[0], tree.up[1], tree.up[2], tree.yaw, tree.size, fade);
       counts[tree.species]++;
@@ -781,10 +824,14 @@ export default class NearTrees {
       gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
       gl.uniform3fv(u.u_ambient, dayNight.Ambient);
       gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LightColor : [0, 0, 0]);
-      gl.uniform1f(u.u_coverage, coverage ? 1 : 0);
+      if (u.u_coverage)
+        gl.uniform1f(u.u_coverage, coverage ? 1 : 0);
     };
-    // The trees drawn whole: each its own meshes, then each of its
-    // templates once for all its instances.
+    // The trees drawn whole (nearest first): each its own meshes, then each
+    // of its templates once for all its instances. Solid: no alpha to
+    // coverage (see detailFragmentShader).
+    if (coverage && this.detailedNow.length)
+      gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     for (const { tree, base, up, yaw, size } of this.detailedNow) {
       const buffers = this.detailedBuffers.get(tree);
       if (!buffers)
@@ -815,6 +862,8 @@ export default class NearTrees {
       }
     }
 
+    if (coverage)
+      gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     this.species.forEach((species, s) => {
       const count = this.drawCounts[s] ?? 0;
       if (!count)
@@ -841,4 +890,20 @@ export default class NearTrees {
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.enable(gl.CULL_FACE);
   }
+}
+
+/**
+ * Whether any of the sphere at `centre` (relative to the camera), `radius`
+ * across, can be on screen: against the sides and near plane of the view
+ * (camera-relative viewProjection; WebGL's clip depth is -w..w).
+ */
+function SphereOnScreen(m: ReadonlyMat4, centre: readonly number[], radius: number) {
+  const [x, y, z] = centre;
+  // Each plane from the matrix's rows: w + x, w - x, w + y, w - y, w + z.
+  for (const [row, sign] of [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1]]) {
+    const a = m[3] + sign * m[row], b = m[7] + sign * m[4 + row], c = m[11] + sign * m[8 + row], d = m[15] + sign * m[12 + row];
+    if ((a * x + b * y + c * z + d) / Math.hypot(a, b, c) < -radius)
+      return false;
+  }
+  return true;
 }

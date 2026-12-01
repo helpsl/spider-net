@@ -793,7 +793,7 @@ export default class TreeCards {
    * near ones: before the frame's drawing begins (see Game.PrepareDraw), so
    * no buffer changes while the frame is drawn.
    */
-  Prepare(eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
+  Prepare(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
     around: ReadonlyVec3, dayNight: DayNight) {
     if (HeightAboveGround(around) > TreeCards.Reach)
       return;
@@ -833,7 +833,7 @@ export default class TreeCards {
     }
     if (bound)
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.near.Prepare(eye, chart, around, this.bakedSeason);
+    this.near.Prepare(viewProjection, eye, chart, around, this.bakedSeason);
   }
 
   /** A 1 x 1 framebuffer for placing (see Prepare). */
@@ -865,6 +865,9 @@ export default class TreeCards {
     const { gl, uniforms: u } = this;
     this.time += deltaTime;
     const a = chart.Anchor;
+    // The trees close up first (nearest first): the cards behind them then
+    // fail the depth test before they're shaded.
+    this.near.Draw(viewProjection, chart, dayNight, logDepthFar);
 
     gl.useProgram(this.program);
     gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
@@ -929,7 +932,5 @@ export default class TreeCards {
     gl.colorMask(true, true, true, true);
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.enable(gl.CULL_FACE);
-    // The trees close up, in 3D.
-    this.near.Draw(viewProjection, chart, dayNight, logDepthFar);
   }
 }
