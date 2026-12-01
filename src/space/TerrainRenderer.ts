@@ -1,4 +1,4 @@
-import { mat4, vec3, type ReadonlyVec3 } from "gl-matrix";
+import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import type GraphicsDevice from "../core/GraphicsDevice";
 import { UniformRing } from "../core/GraphicsDevice";
 import UniformStruct from "../core/UniformStruct";
@@ -46,6 +46,12 @@ const FinestSpacing = 2;
 /** Rings near the ground; more (coarser) are added higher up, up to MaxRings. */
 const Rings = 7;
 const MaxRings = 18;
+/** Each ring is split into blocks this many cells across, and blocks off screen aren't drawn. */
+const BlockCells = 16;
+const BlocksPerSide = RingCells / BlockCells;
+/** The land's height is within this range (water is drawn at sea level): bounds for the blocks. */
+const LowestLand = -5;
+const HighestLand = 1000;
 /** Fraction of each ring, at its outside, over which it blends into the next. */
 const BlendFraction = 0.3;
 /** How far (as an angle at the planet's centre) the camera may get from the anchor before it moves. */
@@ -94,11 +100,6 @@ const Terrain = new UniformStruct(`struct Terrain {
   ringSpacing: f32,
   blendStart: f32,        // chart distance from the camera where blending into the next ring begins
   blendEnd: f32,          // ... and where it's complete
-  // The square the next ring in draws (none for the innermost: half size 0),
-  // and how far inside its edge to start leaving pixels to it.
-  holeHalfSize: f32,
-  holeCentre: vec2f,
-  holeMargin: f32,
   waterTime: f32,         // seconds, for the waves (wrapped now and then: see TerrainRenderer.Draw)
   eyeGrassPoint: vec3f,   // the camera from the planet's centre, less whole GrassPeriods (see grassPoint)
   pad0: f32,
@@ -182,6 +183,39 @@ fn grassNoise(p: vec3f, size: f32, seed: i32) -> f32 {
   return mix(
     mix(mix(c000, c100, f.x), mix(c010, c110, f.x), f.y),
     mix(mix(c001, c101, f.x), mix(c011, c111, f.x), f.y), f.z);
+}
+
+// The same noise and its gradient (per metre): (value, d/dx, d/dy, d/dz).
+fn grassNoiseGrad(p: vec3f, size: f32, seed: i32) -> vec4f {
+  let q = p / size;
+  let i = floor(q);
+  let u = q - i;
+  let f = u * u * (3.0 - 2.0 * u);
+  let df = 6.0 * u * (1.0 - u);
+  let c = vec3i(i);
+  let m = vec3i(i32(GrassPeriod / size) - 1);
+  let c000 = grassHash(c & m, seed);
+  let c100 = grassHash((c + vec3i(1, 0, 0)) & m, seed);
+  let c010 = grassHash((c + vec3i(0, 1, 0)) & m, seed);
+  let c110 = grassHash((c + vec3i(1, 1, 0)) & m, seed);
+  let c001 = grassHash((c + vec3i(0, 0, 1)) & m, seed);
+  let c101 = grassHash((c + vec3i(1, 0, 1)) & m, seed);
+  let c011 = grassHash((c + vec3i(0, 1, 1)) & m, seed);
+  let c111 = grassHash((c + vec3i(1, 1, 1)) & m, seed);
+  // The trilinear blend as a polynomial in f, so it differentiates easily.
+  let k1 = c100 - c000;
+  let k2 = c010 - c000;
+  let k3 = c001 - c000;
+  let k4 = c000 - c100 - c010 + c110;
+  let k5 = c000 - c010 - c001 + c011;
+  let k6 = c000 - c100 - c001 + c101;
+  let k7 = -c000 + c100 + c010 - c110 + c001 - c101 - c011 + c111;
+  let value = c000 + k1 * f.x + k2 * f.y + k3 * f.z + k4 * f.x * f.y + k5 * f.y * f.z + k6 * f.z * f.x + k7 * f.x * f.y * f.z;
+  let gradient = df * vec3f(
+    k1 + k4 * f.y + k6 * f.z + k7 * f.y * f.z,
+    k2 + k5 * f.z + k4 * f.x + k7 * f.z * f.x,
+    k3 + k6 * f.x + k5 * f.y + k7 * f.x * f.y) / size;
+  return vec4f(value, gradient);
 }
 
 // The textures are 2D, on whichever axis plane the ground faces most (the
@@ -358,12 +392,22 @@ fn grassDetail(p: vec3f, dpdx: vec3f, dpdy: vec3f, up: vec3f) -> vec3f {
   // axes, which keep the GrassPeriod repeat), so their cells don't line up
   // into squares.
   let patches = 1.0 - smoothstep(4.0, 8.0, pixel);
-  var shade = (grassNoise(vec3f(p.x + p.y, p.y + p.z, p.z + p.x), 32.0, 4) - 0.5) * 0.3;
+  // Each fades out once a pixel spans its cells (further off it would only
+  // shimmer), which saves working it out there.
+  let broadPatches = 1.0 - smoothstep(16.0, 32.0, pixel);
+  let dryPatches = 1.0 - smoothstep(8.0, 16.0, pixel);
+  var shade = 0.0;
+  if (broadPatches > 0.0) {
+    shade = (grassNoise(vec3f(p.x + p.y, p.y + p.z, p.z + p.x), 32.0, 4) - 0.5) * 0.3 * broadPatches;
+  }
   if (patches > 0.0) {
     shade += (grassNoise(vec3f(p.x + p.z, p.y - p.x, p.z + p.y), 8.0, 3) - 0.5) * 0.35 * patches;
   }
-  // Drier, yellower grass in some patches.
-  let dry = smoothstep(0.55, 0.85, grassNoise(vec3f(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5));
+  // Drier, yellower grass in some patches: fading to their average (0.16) further off.
+  var dry = 0.16;
+  if (dryPatches > 0.0) {
+    dry = mix(0.16, smoothstep(0.55, 0.85, grassNoise(vec3f(p.x - p.y, p.y - p.z, p.x + p.y + p.z), 16.0, 5)), dryPatches);
+  }
   return GrassTint * blades * (1.0 + shade) * mix(vec3f(1.0), vec3f(1.2, 1.08, 0.7), dry * 0.7);
 }
 
@@ -433,14 +477,14 @@ fn skyMirrored(dir: vec3f, up: vec3f, sunColor: vec3f, daylight: f32) -> vec3f {
   return day * mix(vec3f(1.0), sunColor, 0.6) * daylight + vec3f(0.01, 0.015, 0.03);
 }
 
-// The waves' height at p (metres from the planet's centre, wrapped by
+// The waves at p (metres from the planet's centre, wrapped by
 // GrassPeriod): value noise at three sizes, each in two layers drifting
 // different ways (shifting by whole GrassPeriods, so the wrap is exact), so
 // the crests cross and change. Sizes too small for the pixel are left out.
-// Returns the height (x) and how much of the waves are left out (y: 'calm',
-// 0 all there, 1 none).
-fn waveHeight(p: vec3f, time: f32, pixel: f32) -> vec2f {
-  var height = 0.0;
+// Returns the height's gradient (xyz, per metre) and how much of the waves
+// are left out (w: 'calm', 0 all there, 1 none).
+fn waves(p: vec3f, time: f32, pixel: f32) -> vec4f {
+  var gradient = vec3f(0.0);
   var calm = 0.0;
   var size = 16.0;
   for (var i = 0; i < 3; i++) {
@@ -451,12 +495,12 @@ fn waveHeight(p: vec3f, time: f32, pixel: f32) -> vec2f {
       let speed = 0.6 * sqrt(size);   // bigger waves travel faster
       let a = vec3f(1.0, 0.0, 1.0) * fract(time * speed / GrassPeriod) * GrassPeriod;
       let b = vec3f(0.0, 1.0, -1.0) * fract(time * speed * 0.8 / GrassPeriod) * GrassPeriod;
-      let n = grassNoise(p + a, size, 40 + i) + grassNoise(p - b, size, 43 + i) - 1.0;
-      height += n * size * 0.05 * shows;
+      let n = grassNoiseGrad(p + a, size, 40 + i).yzw + grassNoiseGrad(p - b, size, 43 + i).yzw;
+      gradient += n * size * 0.05 * shows;
     }
     size *= 0.25;
   }
-  return vec2f(height, calm);
+  return vec4f(gradient, calm);
 }
 
 // The sea or a lake at a point 'depth' metres deep: its body darker the
@@ -468,15 +512,10 @@ fn waterSurface(depth: f32, up: vec3f, toEye: vec3f, sunColor: vec3f, ambient: v
   var n = up;
   var calm = 1.0;
   if (detail) {
-    // The waves' slope, by differences along two directions across the surface.
-    let across = normalize(cross(up, select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), abs(up.y) < 0.9)));
-    let along = cross(across, up);
-    let step_ = 0.08;
-    let h0 = waveHeight(p, time, pixel);
-    let h1 = waveHeight(p + across * step_, time, pixel);
-    let h2 = waveHeight(p + along * step_, time, pixel);
-    calm = h0.y;
-    n = normalize(up - across * (h1.x - h0.x) / step_ - along * (h2.x - h0.x) / step_);
+    // Tilted by the waves' slope: their height's gradient along the surface.
+    let w = waves(p, time, pixel);
+    calm = w.w;
+    n = normalize(up - (w.xyz - up * dot(w.xyz, up)));
   }
   // Clear water over sand: the bottom fades into the deep colour.
   let deep = mix(vec3f(0.05, 0.20, 0.26), vec3f(0.015, 0.06, 0.13), clamp(depth / 40.0, 0.0, 1.0));
@@ -537,7 +576,8 @@ fn litSurface(h: f32, n: vec3f, up: vec3f, toEye: vec3f, sunLight: vec3f, detail
   // ground (where snow settles) than on slopes; never below 210 m, so it
   // doesn't bury the 3D grass (which stops at 200 m).
   var snowLine = 215.0;
-  if (detail) {
+  // (It's never below 210 m, less the blend: no need to work it out lower down.)
+  if (detail && h > 180.0) {
     snowLine = max(210.0, 230.0 + (grassNoise(grassPoint, 64.0, 7) - 0.5) * 60.0 + (slope - 0.12) * 80.0);
   }
   let snowy = smoothstep(snowLine - 25.0, snowLine + 25.0, h) * (1.0 - smoothstep(0.35, 0.6, slope));
@@ -686,23 +726,8 @@ struct RingOut {
 
 @fragment fn fs(in: RingOut) -> @location(0) vec4f {
   // Derivatives first, while every pixel of the quad is still running.
-  let pixel = fwidth(in.chart);
   let dpdxGrass = dpdx(in.grassPoint);
   let dpdyGrass = dpdy(in.grassPoint);
-
-  // Leave the middle to the finer ring inside this one. Stop a little inside
-  // its edge: right at the edge, rounding could otherwise discard pixels on
-  // both sides and leave cracks. In the overlap both rings draw the same
-  // fully blended surface, so it doesn't show.
-  // With multisampling, a pixel the finer ring only partly covers is still
-  // shaded (or discarded) as a whole, at its centre: so stop at least a
-  // pixel's width inside, or seen at a slant, where a pixel spans metres,
-  // the edge shows gaps (through to the sky).
-  let fromHole = abs(in.chart - t.holeCentre);
-  let margin = clamp(max(pixel.x, pixel.y), t.holeMargin, t.holeMargin * 8.0);
-  if (max(fromHole.x, fromHole.y) < t.holeHalfSize - margin) {
-    discard;
-  }
 
   let n = normalize(in.normal);
   let up = normalize(in.up);
@@ -790,7 +815,13 @@ export default class TerrainRenderer {
   private readonly snowTexture: DetailTexture;
   private readonly gridVertices: GPUBuffer;
   private readonly gridIndices: GPUBuffer;
-  private readonly indexCount: number;
+  /**
+   * Where each ring's triangles are in gridIndices, block by block (see
+   * BlockCells): for the whole grid, then for each of the nine places the
+   * hole can be (see the constructor). Blocks in row order, so a run of
+   * blocks on screen is one draw.
+   */
+  private readonly ringTriangles: { first: number, count: number }[][];
   private readonly globeVertices: GPUBuffer;
   private readonly globeIndices: GPUBuffer;
   private readonly globeIndexCount: number;
@@ -863,18 +894,39 @@ export default class TerrainRenderer {
     for (let j = 0; j < side; j++)
       for (let i = 0; i < side; i++)
         indices2d.set([i, j], (j * side + i) * 2);
-    const triangles = new Uint16Array(RingCells * RingCells * 6);
-    let k = 0;
-    for (let j = 0; j < RingCells; j++)
-      for (let i = 0; i < RingCells; i++) {
-        const a = j * side + i, b = a + 1, c = a + side, d = c + 1;
-        // Counter-clockwise seen from above (the chart's axes are east and south).
-        triangles.set([a, c, b, b, c, d], k);
-        k += 6;
-      }
-    this.indexCount = triangles.length;
+    // Each ring leaves a hole where the next ring in draws (a real hole,
+    // not discarded pixels, so the depth test can skip hidden pixels before
+    // they're shaded). The ring inside is half the size, and its edge lies
+    // on this ring's grid lines (see Draw), but its centre snaps to a finer
+    // step: the hole can sit a cell either way of the middle. So: the whole
+    // grid (for the innermost ring), then the grid with a hole at each of
+    // the nine places.
+    const cellsHole = RingCells / 2;
+    const triangles: number[] = [];
+    this.ringTriangles = [];
+    const addGrid = (holeI: number, holeJ: number, hole: boolean) => {
+      const blocks: { first: number, count: number }[] = [];
+      for (let bj = 0; bj < BlocksPerSide; bj++)
+        for (let bi = 0; bi < BlocksPerSide; bi++) {
+          const first = triangles.length;
+          for (let j = bj * BlockCells; j < (bj + 1) * BlockCells; j++)
+            for (let i = bi * BlockCells; i < (bi + 1) * BlockCells; i++) {
+              if (hole && i >= holeI && i < holeI + cellsHole && j >= holeJ && j < holeJ + cellsHole)
+                continue;
+              const a = j * side + i, b = a + 1, c = a + side, d = c + 1;
+              // Counter-clockwise seen from above (the chart's axes are east and south).
+              triangles.push(a, c, b, b, c, d);
+            }
+          blocks.push({ first, count: triangles.length - first });
+        }
+      this.ringTriangles.push(blocks);
+    };
+    addGrid(0, 0, false);
+    for (let dj = -1; dj <= 1; dj++)
+      for (let di = -1; di <= 1; di++)
+        addGrid(RingCells / 4 + di, RingCells / 4 + dj, true);
     this.gridVertices = gpu.CreateBuffer(indices2d, GPUBufferUsage.VERTEX, 'terrain grid');
-    this.gridIndices = gpu.CreateBuffer(triangles, GPUBufferUsage.INDEX, 'terrain grid indices');
+    this.gridIndices = gpu.CreateBuffer(new Uint16Array(triangles), GPUBufferUsage.INDEX, 'terrain grid indices');
 
     // The globe: a latitude-longitude sphere of unit directions.
     const rows = 96, columns = 192;
@@ -885,7 +937,7 @@ export default class TerrainRenderer {
         directions.set([Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)], (r * (columns + 1) + c) * 3);
       }
     const globeTriangles = new Uint16Array(rows * columns * 6);
-    k = 0;
+    let k = 0;
     for (let r = 0; r < rows; r++)
       for (let c = 0; c < columns; c++) {
         const a = r * (columns + 1) + c, b = a + 1, d = a + columns + 1, e = d + 1;
@@ -897,6 +949,16 @@ export default class TerrainRenderer {
     this.globeVertices = gpu.CreateBuffer(directions, GPUBufferUsage.VERTEX, 'terrain globe');
     this.globeIndices = gpu.CreateBuffer(globeTriangles, GPUBufferUsage.INDEX, 'terrain globe indices');
   }
+
+  /** Whether the land over a rectangle of the chart can be on screen (see blockOnScreenImpl). */
+  private blockOnScreen(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, x0: number, z0: number, x1: number, z1: number) {
+    const a = this.anchor;
+    const anchorFromCamera = this.anchorFromCamera;
+    for (let c = 0; c < 3; c++)
+      anchorFromCamera[c] = Centre[c] + a[c] * Radius - eye[c];
+    return blockOnScreenImpl(viewProjection, anchorFromCamera, this.axisX, this.axisZ, a, x0, z0, x1, z1);
+  }
+  private readonly anchorFromCamera = new Float64Array(3);
 
   /**
    * Keeps the chart (see Chart) up to date for a camera at `eye`. Call it
@@ -954,7 +1016,7 @@ export default class TerrainRenderer {
       rockMean: this.rockTexture.Mean,
       snowMean: this.snowTexture.Mean,
     };
-    const uniforms = (ring: { ringOrigin: number[], ringSpacing: number, blendStart: number, blendEnd: number, holeCentre: number[], holeHalfSize: number, holeMargin: number }) => {
+    const uniforms = (ring: { ringOrigin: number[], ringSpacing: number, blendStart: number, blendEnd: number }) => {
       const { offset, data } = this.gpu.Uniforms.Alloc(Terrain.Size);
       Terrain.Write(data, { ...shared, ...ring });
       return offset;
@@ -966,7 +1028,7 @@ export default class TerrainRenderer {
     // Draw the globe first when far out; the rings go over it.
     if (height > GlobeHeight) {
       pass.setPipeline(this.globePipeline);
-      pass.setBindGroup(1, this.bindGroup, [uniforms({ ringOrigin: [0, 0], ringSpacing: 0, blendStart: 0, blendEnd: 0, holeCentre: [0, 0], holeHalfSize: 0, holeMargin: 0 })]);
+      pass.setBindGroup(1, this.bindGroup, [uniforms({ ringOrigin: [0, 0], ringSpacing: 0, blendStart: 0, blendEnd: 0 })]);
       pass.setVertexBuffer(0, this.globeVertices);
       pass.setIndexBuffer(this.globeIndices, 'uint16');
       pass.drawIndexed(this.globeIndexCount);
@@ -975,8 +1037,8 @@ export default class TerrainRenderer {
     pass.setPipeline(this.ringPipeline);
     pass.setVertexBuffer(0, this.gridVertices);
     pass.setIndexBuffer(this.gridIndices, 'uint16');
-    // Centre, half size and spacing of the ring just drawn (the hole in the next).
-    let hole: [number, number, number, number] = [0, 0, 0, 0];
+    // The centre of the ring just drawn: the hole in the next.
+    let inner: [number, number] | null = null;
     for (let ring = firstRing; ring <= lastRing; ring++) {
       const spacing = FinestSpacing * 2 ** ring;
       const halfSize = RingHalfSize(ring);
@@ -992,14 +1054,81 @@ export default class TerrainRenderer {
         ringSpacing: spacing,
         blendStart,
         blendEnd: ring < lastRing ? blendEnd : 2e12,
-        holeCentre: [hole[0], hole[1]],
-        holeHalfSize: hole[2],
-        holeMargin: hole[3] * 0.25,
       })]);
-      pass.drawIndexed(this.indexCount);
-      hole = [cx, cz, halfSize, spacing];
+      // The ring inside snaps to this ring's spacing, so its edges are on
+      // this ring's grid lines, and its centre is at most a cell from this
+      // one's. By its edge it has blended fully into this ring's grid (the
+      // blend ends 1.5 cells of its own inside its edge, and the camera is
+      // within a cell of its centre), so the two meet without a crack.
+      let blocks = this.ringTriangles[0];
+      if (inner) {
+        const di = Math.round((inner[0] - cx) / spacing), dj = Math.round((inner[1] - cz) / spacing);
+        blocks = this.ringTriangles[1 + (dj + 1) * 3 + (di + 1)];
+      }
+      // Only the blocks on screen: runs of them (in row order) as one draw each.
+      const blockSize = BlockCells * spacing;
+      let first = 0, count = 0;
+      for (let b = 0; b < blocks.length; b++) {
+        const x0 = cx - halfSize + (b % BlocksPerSide) * blockSize, z0 = cz - halfSize + Math.floor(b / BlocksPerSide) * blockSize;
+        // A cell's margin: blending slides vertices up to a cell.
+        if (blocks[b].count && this.blockOnScreen(scene.viewProjection, eye, x0 - spacing, z0 - spacing, x0 + blockSize + spacing, z0 + blockSize + spacing)) {
+          if (count && first + count !== blocks[b].first) {
+            pass.drawIndexed(count, 1, first);
+            count = 0;
+          }
+          if (!count)
+            first = blocks[b].first;
+          count += blocks[b].count;
+        }
+      }
+      if (count)
+        pass.drawIndexed(count, 1, first);
+      inner = [cx, cz];
     }
   }
+}
+
+/**
+ * Whether any of the land over the chart's rectangle (x0, z0)-(x1, z1) can
+ * be on screen: its bounds (the corners on the sphere, from the lowest land
+ * to the highest, plus the sphere's bulge between them) against the sides
+ * and near plane of the view. A block too big for corners to bound it (a
+ * good part of the planet) always is.
+ */
+const blockPoint = new Float64Array(3);
+function blockOnScreenImpl(viewProjection: ReadonlyMat4, anchorFromCamera: ArrayLike<number>, axisX: ReadonlyVec3, axisZ: ReadonlyVec3, anchor: ReadonlyVec3,
+  x0: number, z0: number, x1: number, z1: number) {
+  const diagonal = Math.hypot(x1 - x0, z1 - z0);
+  if (diagonal > 0.05 * Radius)
+    return true;
+  const bulge = diagonal * diagonal / (8 * Radius);
+  const m = viewProjection;
+  // Bits for each plane every corner is outside so far.
+  let outside = 0b11111;
+  for (let k = 0; k < 8; k++) {
+    const x = k & 1 ? x1 : x0, z = k & 2 ? z1 : z0, h = k & 4 ? HighestLand + bulge : LowestLand;
+    // As surfaceFromChart: the sphere's point under chart point (x, z), and up there.
+    const q = 1 / Math.sqrt(1 + (x * x + z * z) / (Radius * Radius));
+    for (let c = 0; c < 3; c++) {
+      const up = (axisX[c] * x / Radius + axisZ[c] * z / Radius + anchor[c]) * q;
+      blockPoint[c] = anchorFromCamera[c] + (axisX[c] * x + axisZ[c] * z) * q + anchor[c] * Radius * (q - 1) + up * h;
+    }
+    const [px, py, pz] = blockPoint;
+    const cx = m[0] * px + m[4] * py + m[8] * pz + m[12];
+    const cy = m[1] * px + m[5] * py + m[9] * pz + m[13];
+    const cz = m[2] * px + m[6] * py + m[10] * pz + m[14];
+    const cw = m[3] * px + m[7] * py + m[11] * pz + m[15];
+    let out = 0;
+    if (cx < -cw) out |= 1;
+    if (cx > cw) out |= 2;
+    if (cy < -cw) out |= 4;
+    if (cy > cw) out |= 8;
+    if (cz < 0) out |= 16;
+    outside &= out;
+    if (!outside)
+      return true;
+  }
+  return false;
 }
 
 /** Vertical field of view, radians. */
