@@ -1,6 +1,7 @@
 import { mat4, vec2, vec3, type ReadonlyVec3 } from "gl-matrix";
 import BasicEffect from "./core/BasicEffect";
 import Game from "./core/Game";
+import type GraphicsDevice from "./core/GraphicsDevice";
 import type NetworkSession from "./core/NetworkSession";
 import type { LocalNetworkGamer } from "./core/NetworkSession";
 import OnScreenControls, { type OnScreenButton } from "./core/OnScreenControls";
@@ -32,6 +33,7 @@ import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipPart } from "./space/ShipModel";
 import DayNight from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
+import { WriteScene } from "./space/Scene";
 import { Centre, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame, Position, Radius, UpAt } from "./space/Planet";
 import { SeaLevel } from "./space/TerrainNoise";
 import TerrainRenderer, { FarDistance, FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
@@ -138,6 +140,7 @@ export default class SpaceGame extends Game {
   private readonly projection = mat4.create();
   /** Camera-relative (the camera at the origin): what's sent to the GPU. */
   private readonly viewProjection = mat4.create();
+  private readonly inverseViewProjection = mat4.create();
   /**
    * The same for world positions (doubles), including the camera offset:
    * for projecting things onto the HUD. Doubles, as world positions are millions of metres.
@@ -148,24 +151,25 @@ export default class SpaceGame extends Game {
   /** A walker's parts' matrices, in doubles (world positions). */
   private readonly walkerMatrix = new Float64Array(16) as unknown as mat4;
 
-  constructor(gl: WebGL2RenderingContext) {
-    super(gl, SpaceGame.screenWidth, SpaceGame.screenHeight);
+  constructor(gpu: GraphicsDevice) {
+    super(gpu, SpaceGame.screenWidth, SpaceGame.screenHeight);
     // The ship scales everything by deltaTime, so update with the real time between updates.
     this.IsFixedTimeStep = false;
-    this.font = new SpriteFont(gl);
+    gpu.ClearColor = [0, 0, 0, 1];
+    this.font = new SpriteFont(gpu);
   }
 
   protected override async LoadContent() {
-    const { gl } = this;
-    this.spriteBatch = new SpriteBatch(gl, SpaceGame.screenWidth, SpaceGame.screenHeight);
-    this.effect = new BasicEffect(gl);
-    this.terrain = new TerrainRenderer(gl);
-    this.sky = new SkyRenderer(gl);
-    this.grass = new GrassRenderer(gl);
-    this.trees = new TreeCards(gl);
+    const { gpu } = this;
+    this.spriteBatch = new SpriteBatch(gpu, SpaceGame.screenWidth, SpaceGame.screenHeight);
+    this.effect = new BasicEffect(gpu);
+    this.terrain = new TerrainRenderer(gpu);
+    this.sky = new SkyRenderer(gpu);
+    this.grass = new GrassRenderer(gpu);
+    this.trees = new TreeCards(gpu);
     this.markers = new HudMarkers(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
     this.modeContext = this.CreateModeContext();
-    this.shipParts = ShipModel(gl);
+    this.shipParts = ShipModel(gpu);
     this.controls = new OnScreenControls(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
     this.targetingHud = new TargetingHud(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
 
@@ -182,13 +186,12 @@ export default class SpaceGame extends Game {
   CreateModeContext(): ModeContext {
     const game = this;
     const meshes = {
-      Torus: new PrimitiveMesh(this.gl, TorusPrimitive(1, 0.07, 48)),
-      Cube: new PrimitiveMesh(this.gl, CubePrimitive()),
-      Sphere: new PrimitiveMesh(this.gl, SpherePrimitive(1, 16)),
-      Cylinder: new PrimitiveMesh(this.gl, CylinderPrimitive(1, 1, 16)),
+      Torus: new PrimitiveMesh(this.gpu, TorusPrimitive(1, 0.07, 48)),
+      Cube: new PrimitiveMesh(this.gpu, CubePrimitive()),
+      Sphere: new PrimitiveMesh(this.gpu, SpherePrimitive(1, 16)),
+      Cylinder: new PrimitiveMesh(this.gpu, CylinderPrimitive(1, 1, 16)),
     };
     return {
-      gl: this.gl,
       Ship: this.ship,
       Effect: this.effect,
       Meshes: meshes,
@@ -207,14 +210,13 @@ export default class SpaceGame extends Game {
       get MyId() { return game.lobby.Session?.LocalGamers[0]?.Id ?? 'me'; },
       PlayerContacts: () => this.Contacts(),
       DrawMesh: (mesh, world, color, emissive) => {
-        const { effect, gl } = this;
+        const { effect } = this;
         effect.World = this.RelativeToCamera(world);
         effect.View = this.view;
         effect.Projection = this.projection;
         effect.DiffuseColor = color;
         effect.LightingEnabled = !emissive;
-        effect.Apply();
-        mesh.Draw(gl);
+        effect.Draw(mesh);
       },
       DrawText: (text, position, scale, color) => this.DrawShadowedString(text, position, scale, color),
       DrawShip: (world, paint) => this.DrawShip(this.RelativeToCamera(world), paint),
@@ -624,9 +626,7 @@ export default class SpaceGame extends Game {
   }
 
   protected override Draw() {
-    const { gl, ship, dayNight } = this;
-    gl.clearColor(0, 0, 0, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const { ship, dayNight } = this;
     this.LightShips();
 
     // Everything is drawn relative to the camera, so the GPU only sees small
@@ -645,9 +645,14 @@ export default class SpaceGame extends Game {
     mat4.fromTranslation(toCamera, [-eye[0], -eye[1], -eye[2]]);
     mat4.multiply(this.worldViewProjection, this.viewProjection, toCamera);
     this.effect.LogDepthFar = logDepthFar;
-
-    gl.enable(gl.DEPTH_TEST);
-    gl.enable(gl.CULL_FACE);
+    // What every scene shader shares this frame: the camera, the light, the terrain's chart.
+    this.terrain.UpdateChart(eye);
+    mat4.invert(this.inverseViewProjection, this.viewProjection);
+    const scene = WriteScene(this.gpu, {
+      viewProjection: this.viewProjection, inverseViewProjection: this.inverseViewProjection, eye,
+      around: walker?.Position ?? ship.Position, chart: this.terrain.Chart, dayNight, logDepthFar,
+      time: performance.now() / 1000 % 10000,
+    });
     // Roughly front to back, so the depth test discards hidden pixels before
     // they're shaded: the ships (nearest, in front of the chase camera), then
     // the grass (itself nearest first) and trees, then the terrain behind it all.
@@ -660,15 +665,14 @@ export default class SpaceGame extends Game {
     // Its colour follows the season, on the terrain's grassy ground too.
     this.grass.UpdateSeason(dayNight.Season);
     vec3.copy(this.terrain.GrassSeason, this.grass.SeasonTint);
-    this.terrain.UpdateChart(eye);
-    this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
-      ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta);
-    this.trees.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position, dayNight, logDepthFar, this.lastDrawDelta);
+    this.grass.Draw(scene, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
+      ship.Position, ship.Landed ? 0 : 1, dayNight, this.lastDrawDelta);
+    this.trees.Draw(scene, eye, this.terrain.Chart, walker?.Position ?? ship.Position, dayNight, this.lastDrawDelta);
     // On foot, among the grass, the ground between the tussocks is soil. (Not
     // from the chase camera: from there they're too small to hide it, and
     // it shows as a bare patch round the ship.)
     const soilReach = walker && this.grass.SoilReach;
-    this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar,
+    this.terrain.Draw(scene, eye, dayNight,
       walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null);
     // Other players out on foot.
     for (const remote of this.VisibleRemoteShips())
@@ -676,8 +680,7 @@ export default class SpaceGame extends Game {
         this.DrawWalker(remote.ship.WalkerPosition, remote.ship.Color);
     this.Mode.Draw3D(this.modeContext);
     // The sky last, only where nothing else has been drawn.
-    this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);
-    gl.disable(gl.DEPTH_TEST);
+    this.sky.DrawSky(scene, dayNight, space, FieldOfView);
     this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.IsSunVisibleFrom(eye), this.lastDrawDelta);
 
     this.DrawHud();
@@ -768,15 +771,14 @@ export default class SpaceGame extends Game {
    * @param paint Hull colour for another player's ship; null for ours.
    */
   DrawShip(world: mat4, paint: Color | null) {
-    const { effect, gl } = this;
+    const { effect } = this;
     effect.World = world;
     effect.View = this.view;
     effect.Projection = this.projection;
     for (const part of this.shipParts) {
       effect.DiffuseColor = paint && part.painted ? paint : part.color;
       effect.LightingEnabled = !part.emissive;
-      effect.Apply();
-      part.mesh.Draw(gl);
+      effect.Draw(part.mesh);
     }
   }
 
