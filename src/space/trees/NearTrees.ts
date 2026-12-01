@@ -44,6 +44,8 @@ const Spacing = 9;
 const SpriteFloats = 8;
 /** Trees drawn whole (Settings.DetailedTrees) at most, the nearest, and only within this many metres of the player. */
 const MaxDetailed = 2, DetailRange = 15;
+/** A tree drawn whole keeps its place against others up to this many metres nearer (see Prepare). */
+const StickyMetres = 3;
 /** ... and past the nearest, only while they all come to this many triangles at most (a pine alone is about 2 million). */
 const DetailedTriangles = 1_500_000;
 /** Kinds of tree whose whole buffers are kept (the ones drawn whole most recently): up to about 23 MB each. */
@@ -386,6 +388,8 @@ export default class NearTrees {
     sets: { arrays: WebGLVertexArrayObject[], counts: number[], instances: number, fruit: boolean }[], buffers: WebGLBuffer[],
   }>();
   private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number }[] = [];
+  /** The trees drawn whole last frame, by where they stand (`placed` is worked out again as the player moves). */
+  private wholeLast = new Set<string>();
   private readonly detailWoodProgram: WebGLProgram;
   private readonly detailTemplateProgram: WebGLProgram;
   private readonly detailWoodUniforms: Record<string, WebGLUniformLocation>;
@@ -765,15 +769,27 @@ export default class NearTrees {
       const centre = [0, 1, 2].map((k) => tree.base[k] + tree.up[k] * half - eye[k]);
       bounds.set(tree, { centre, radius, onScreen: SphereOnScreen(viewProjection, centre, radius) });
     }
-    // The nearest few on screen, by how far the camera is from their crowns
-    // (the tree overhead before a trunk a little nearer), within DetailRange
-    // of the player, drawn whole (if there's data for them); nearest first.
+    // The nearest few on screen, drawn whole (if there's data for them),
+    // nearest first: by how far the camera (not the player: the chase
+    // camera is well behind the ship) is from their crowns, within
+    // DetailRange of it. A crown the camera's inside is no distance at all,
+    // and of several, the nearest trunk first. Trees drawn whole last frame
+    // keep their place against ones a little nearer (StickyMetres), so two
+    // about as near don't swap back and forth.
     const whole = new Set<Placed>();
     if (Settings.DetailedTrees && this.detailed) {
       const trees = this.detailed.trees;
-      const fromCrown = (tree: Placed) => { const b = bounds.get(tree)!; return Math.max(0, Math.hypot(b.centre[0], b.centre[1], b.centre[2]) - b.radius); };
-      const candidates = this.placed.filter((tree) => trees[tree.species] && bounds.get(tree)?.onScreen && vec3.distance(tree.base, around) < DetailRange)
-        .sort((a, b) => fromCrown(a) - fromCrown(b)).slice(0, MaxDetailed);
+      const wasWhole = this.wholeLast;
+      const rank = (tree: Placed) => {
+        const b = bounds.get(tree)!;
+        const toCentre = Math.hypot(b.centre[0], b.centre[1], b.centre[2]);
+        const fromCrown = Math.max(0, toCentre - b.radius);
+        const toTrunk = Math.hypot(tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]);
+        return fromCrown + toTrunk * 0.01 - (wasWhole.has(TreeKey(tree)) ? StickyMetres : 0);
+      };
+      const ranks = new Map(this.placed.map((tree) => [tree, bounds.has(tree) ? rank(tree) : Infinity]));
+      const candidates = this.placed.filter((tree) => trees[tree.species] && bounds.get(tree)?.onScreen && ranks.get(tree)! < DetailRange)
+        .sort((a, b) => ranks.get(a)! - ranks.get(b)!).slice(0, MaxDetailed);
       let triangles = 0;
       for (const tree of candidates) {
         triangles += this.detailed.triangles[tree.species];
@@ -784,6 +800,7 @@ export default class NearTrees {
         this.detailedNow.push({ tree: tree.species, base: [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]], up: tree.up, yaw: tree.yaw, size: tree.size });
       }
     }
+    this.wholeLast = new Set([...whole].map(TreeKey));
 
     // Each species' trees in reach, relative to the camera, with their fades.
     const counts = this.species.map(() => 0);
@@ -909,4 +926,9 @@ function SphereOnScreen(m: ReadonlyMat4, centre: readonly number[], radius: numb
       return false;
   }
   return true;
+}
+
+/** Which tree this is (where it stands, to the decimetre: the same however often the trees round the player are placed again). */
+function TreeKey(tree: { base: ArrayLike<number> }) {
+  return `${Math.round(tree.base[0] * 10)} ${Math.round(tree.base[1] * 10)} ${Math.round(tree.base[2] * 10)}`;
 }
