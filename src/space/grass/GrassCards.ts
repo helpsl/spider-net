@@ -1,10 +1,12 @@
-import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
+import { mat3, mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import type DayNight from "../DayNight";
 import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
 import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
+import { BindTussockVertices, SeasonColourGLSL } from "./GrassTypes";
+import { DrawCutOut, UniformsOf } from "../CutOut";
 import UploadCardAtlas, { ReadPixelsAsync } from "../CardAtlas";
 
 /**
@@ -47,51 +49,72 @@ const TopElevation = 80 * Math.PI / 180;
 const ClumpSize = 6;
 /** Most mip levels made (cells 256 pixels down to 4). */
 const MaxLevel = 6;
+/** Steps of the year the pictures are rendered again at (as the trees': every 3 minutes, see DayNight.DaysPerYear). */
+const SeasonSteps = 32;
+/** The normal round the clumps: facing the viewer. */
+const NormalBackground: [number, number, number] = [0.5, 0.5, 1];
 /** The colour round the clumps (transparent), so their edges blend to green, not black. */
 const Background: [number, number, number] = [0.2, 0.32, 0.12];
 
 const bakeVertexShader = `#version 300 es
 precision highp float;
 layout (location = 0) in vec3 a_position;
-layout (location = 2) in vec3 a_color;
+layout (location = 1) in vec3 a_normal;
+layout (location = 2) in vec3 a_color;     // spring
 layout (location = 4) in float a_ao;
 layout (location = 5) in vec3 a_offset;
 layout (location = 7) in vec3 a_yawScaleTint;
+layout (location = 9) in vec3 a_summer;
+layout (location = 10) in vec3 a_autumn;
 uniform mat4 u_viewProjection;
 uniform float u_bladeHeight;
 out vec3 v_color;
+out vec3 v_normal;
 out float v_ao;
 out float v_height;
 out float v_hue;
+${SeasonColourGLSL}
 void main() {
   float c = cos(a_yawScaleTint.x), s = sin(a_yawScaleTint.x);
   vec3 p = a_position * a_yawScaleTint.y;
   vec3 world = a_offset + vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
-  v_color = a_color * a_yawScaleTint.z;
+  v_normal = vec3(a_normal.x * c - a_normal.z * s, a_normal.y, a_normal.x * s + a_normal.z * c);
+  v_color = seasonColour(a_color, a_summer, a_autumn) * a_yawScaleTint.z;
   v_ao = a_ao;
   v_height = clamp(a_position.y / u_bladeHeight, 0.0, 1.0);
   v_hue = fract(a_yawScaleTint.z * 37.0);
   gl_Position = u_viewProjection * vec4(world, 1.0);
 }`;
 
-// The same colouring as the 3D tussocks (GrassRenderer), unlit (the cards
-// are lit when drawn), with their ambient occlusion folded in.
+// The same colouring as the 3D tussocks (GrassRenderer), in the season
+// baked for, unlit (the cards are lit when drawn), with their ambient
+// occlusion folded in; and each blade's normal, as seen in the picture
+// (x right, y up, z towards the viewer; facing it, blades being two-sided),
+// for lighting the card.
 const bakeFragmentShader = `#version 300 es
 precision highp float;
 in vec3 v_color;
+in vec3 v_normal;
 in float v_ao;
 in float v_height;
 in float v_hue;
-out vec4 outColor;
+uniform mat3 u_view;       // the bake camera's turn: world to picture axes
+uniform vec3 u_tipTint;    // the tips' highlight in the season (GrassRenderer.SeasonTint then)
+layout (location = 0) out vec4 outColor;
+layout (location = 1) out vec4 outNormal;
 void main() {
-  vec3 tip = mix(vec3(0.42, 0.62, 0.22), vec3(0.68, 0.66, 0.30), v_hue);
+  vec3 tip = mix(vec3(0.42, 0.62, 0.22), vec3(0.68, 0.66, 0.30), v_hue) * u_tipTint;
   vec3 color = mix(v_color * 0.55, mix(v_color * 1.15, tip, 0.55), smoothstep(0.0, 0.85, v_height));
   outColor = vec4(color * (0.6 + 0.4 * v_ao), 1.0);
+  vec3 n = u_view * normalize(gl_FrontFacing ? v_normal : -v_normal);
+  if (n.z < 0.0) n = -n;
+  outNormal = vec4(n * 0.5 + 0.5, 1.0);
 }`;
 
 const cardVertexShader = `#version 300 es
 precision highp float;
 precision highp int;
+invariant gl_Position;   // the same in the depth prepass and the colour pass (see CutOut)
 layout (location = 0) in vec2 a_corner;   // -1..1 across the card
 layout (location = 1) in vec2 a_cell;     // instance: the cell's offset from the player's
 uniform mat4 u_viewProjection;            // camera-relative
@@ -104,6 +127,9 @@ out float v_row;
 out float v_column;
 out vec3 v_up;
 out vec3 v_fromCamera;
+out vec3 v_right;      // the card's axes (its picture's x, y and z: see the bake)
+out vec3 v_cardUp;
+out vec3 v_toCamera;
 ${ChartGLSL}
 ${LogDepthGLSL}
 
@@ -175,6 +201,9 @@ void main() {
 
   v_uv = a_corner * 0.5 + 0.5;
   v_up = up;
+  v_right = right;
+  v_cardUp = cardUp;
+  v_toCamera = toCamera;
   v_fromCamera = world;
   gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
 }`;
@@ -186,41 +215,73 @@ in float v_row;
 in float v_column;
 in vec3 v_up;
 in vec3 v_fromCamera;
-uniform sampler2D u_atlas;
+in vec3 v_right;
+in vec3 v_cardUp;
+in vec3 v_toCamera;
+uniform sampler2D u_atlas;     // the clumps' colours, in the season (see Bake)
+uniform sampler2D u_normals;   // ... and their blades' normals, in the pictures' axes
 uniform vec3 u_toSun;
 uniform vec3 u_sunColor;
 uniform vec3 u_ambient;
 uniform vec3 u_moonColor;
-uniform vec3 u_seasonTint;   // GrassRenderer.SeasonTint
 out vec4 outColor;
 void main() {
   // Between the two pictures nearest the height it's seen from.
   float row = floor(v_row), blend = v_row - row;
   vec2 cell = vec2(1.0 / ${Columns.toFixed(1)}, 1.0 / ${Rows.toFixed(1)});
-  vec4 low = texture(u_atlas, (vec2(v_column, row) + v_uv) * cell);
-  vec4 high = texture(u_atlas, (vec2(v_column, min(row + 1.0, ${(Rows - 1).toFixed(1)})) + v_uv) * cell);
-  vec4 picture = mix(low, high, blend);
+  vec2 lowAt = (vec2(v_column, row) + v_uv) * cell;
+  vec2 highAt = (vec2(v_column, min(row + 1.0, ${(Rows - 1).toFixed(1)})) + v_uv) * cell;
+  vec4 picture = mix(texture(u_atlas, lowAt), texture(u_atlas, highAt), blend);
+  //CUT
   if (picture.a < 0.5)
     discard;
-  // Lit as a clump of blades: from all round, a little more from above,
-  // glowing when the sun's behind it.
-  vec3 up = normalize(v_up);
+  //END
+  // Lit by its blades' own normals (baked with the picture), as the 3D
+  // tussocks are: brighter where blades face the sun, glowing when it's
+  // behind them. (Their mipmaps average the normals: far off, rounder.)
+  // Halfway to the ground's up: a clump also catches light scattered down
+  // through it, and where its blades average out (far off, in the mipmaps)
+  // it's lit as before, as a whole.
+  vec3 baked = mix(texture(u_normals, lowAt).xyz, texture(u_normals, highAt).xyz, blend) * 2.0 - 1.0;
+  vec3 blades = normalize(v_right) * baked.x + normalize(v_cardUp) * baked.y + normalize(v_toCamera) * baked.z;
+  vec3 n = normalize(mix(normalize(v_up), blades, 0.5) + 1e-4 * v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  float direct = 0.25 + 0.5 * max(dot(up, u_toSun), 0.0);
+  float direct = 0.25 + 0.5 * max(dot(n, u_toSun), 0.0);
   float through = pow(max(dot(-toEye, u_toSun), 0.0), 4.0) * 0.5;
   vec3 light = u_ambient * 0.85 + u_sunColor * (0.78 * direct + through) + u_moonColor * 0.35;
   // A little darker and less yellow than the pictures: from afar a clump is
   // mostly its shaded inside, not the lit tips the pictures show.
-  outColor = vec4(picture.rgb * vec3(0.8, 0.85, 0.8) * u_seasonTint * light, 1.0);
+  outColor = vec4(picture.rgb * vec3(0.8, 0.85, 0.8) * light, 1.0);
 }`;
 
-/** A tussock mesh as GrassRenderer keeps them: its vertex array (instance attributes at 5-7, from `instances`). */
-export interface TussockMesh { vao: WebGLVertexArrayObject, instances: WebGLBuffer, indexCount: number }
+/** The cards' colour pass after a depth prepass (see CutOut): no discard (only pixels at the prepass's depth are drawn). */
+const cardColourFragmentShader = cardFragmentShader.replace(/\/\/CUT[\s\S]*?\/\/END\n/, '');
+
+/** The cards' depth prepass (see CutOut): only whether the picture covers the pixel. */
+const cardDepthFragmentShader = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+in float v_row;
+in float v_column;
+uniform sampler2D u_atlas;
+out vec4 outColor;
+void main() {
+  float row = floor(v_row), blend = v_row - row;
+  vec2 cell = vec2(1.0 / ${Columns.toFixed(1)}, 1.0 / ${Rows.toFixed(1)});
+  float a = mix(texture(u_atlas, (vec2(v_column, row) + v_uv) * cell).a,
+    texture(u_atlas, (vec2(v_column, min(row + 1.0, ${(Rows - 1).toFixed(1)})) + v_uv) * cell).a, blend);
+  if (a < 0.5)
+    discard;
+  outColor = vec4(0.0);
+}`;
+
+/** A tussock mesh as GrassRenderer keeps them: its vertex array (instance attributes at 5-8, from `instances`), and its vertex and index buffers. */
+export interface TussockMesh { vao: WebGLVertexArrayObject, instances: WebGLBuffer, vertices: WebGLBuffer, indices: WebGLBuffer, indexCount: number }
 
 export default class GrassCards {
   private readonly gl: WebGL2RenderingContext;
-  private readonly program: WebGLProgram;
-  private readonly uniforms: Record<string, WebGLUniformLocation>;
+  /** The cards' programs for the depth prepass and the colour pass (see CutOut), and their uniforms. */
+  private readonly programs: Record<'depth' | 'colour', { program: WebGLProgram, u: Record<string, WebGLUniformLocation> }>;
   private readonly vao: WebGLVertexArrayObject;
   private readonly cellBuffer: WebGLBuffer;
   private readonly offsets = SectorOffsets(Spacing, Inner, Outer);
@@ -232,10 +293,14 @@ export default class GrassCards {
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
-    this.program = CreateShaderProgram(gl, cardVertexShader, cardFragmentShader);
-    this.uniforms = Object.fromEntries(['u_viewProjection', 'u_playerCell', 'u_aroundFromCamera', 'u_time', 'u_wind', 'u_logDepthFar',
-      ...ChartUniformNames, 'u_atlas', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor', 'u_seasonTint']
-      .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
+    const names = ['u_viewProjection', 'u_playerCell', 'u_aroundFromCamera', 'u_time', 'u_wind', 'u_logDepthFar',
+      ...ChartUniformNames, 'u_atlas', 'u_normals', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor'];
+    const make = (fragment: string) => {
+      const program = CreateShaderProgram(gl, cardVertexShader, fragment);
+      // (Null where a pass doesn't use one: setting it does nothing.)
+      return { program, u: UniformsOf(gl, program, names) as Record<string, WebGLUniformLocation> };
+    };
+    this.programs = { depth: make(cardDepthFragmentShader), colour: make(cardColourFragmentShader) };
 
     this.vao = gl.createVertexArray()!;
     gl.bindVertexArray(this.vao);
@@ -263,47 +328,97 @@ export default class GrassCards {
   }
 
   /**
-   * Renders the atlas: clumps of the given tussocks (one mesh per column),
-   * seen from each row's height, then makes its mipmaps. Uses (and
-   * overwrites) each mesh's instance buffer, so call it before they're
-   * filled for drawing. Leaves the default framebuffer and viewport bound.
+   * The tussocks to picture (one mesh per column: the near tier's), once
+   * grown: then FollowSeason renders the pictures.
    * @param bladeHeight A tall blade's height before scaling, metres (for the tip colouring).
    * @param scale Tussock scale range, as the near tier's.
+   * @param seasonKeys The grass's seasonKeys (Verdant's), for its colours through the year.
+   * @param tipTint The tips' highlight in a season (GrassRenderer.SeasonTint then).
    */
-  async Bake(meshes: TussockMesh[], bladeHeight: number, scale: [number, number]) {
+  SetTussocks(meshes: TussockMesh[], bladeHeight: number, scale: [number, number], seasonKeys: readonly number[], tipTint: (season: number) => ReadonlyVec3) {
+    this.tussocks = { meshes: meshes.slice(0, Columns), bladeHeight, scale, seasonKeys, tipTint };
+  }
+  private tussocks: { meshes: TussockMesh[], bladeHeight: number, scale: [number, number], seasonKeys: readonly number[], tipTint: (season: number) => ReadonlyVec3 } | null = null;
+  private baking = false;
+  /** The season the pictures show (the middle of a SeasonSteps step), once there are some. */
+  private bakedSeason: number | null = null;
+
+  /**
+   * Renders the pictures again when the year has moved into another of
+   * SeasonSteps' steps (as the trees' are): the blades' colours then. Call
+   * before the frame's drawing begins (GrassRenderer.Prepare): it renders
+   * into a framebuffer of its own.
+   */
+  FollowSeason(season: number) {
+    if (!this.tussocks || this.baking)
+      return;
+    const step = (Math.floor(season * SeasonSteps) + 0.5) / SeasonSteps;
+    if (step === this.bakedSeason)
+      return;
+    this.baking = true;
+    void this.bake(step)
+      .then(() => { this.bakedSeason = step; })
+      .catch((e) => console.warn('Grass cards:', e))
+      .finally(() => { this.baking = false; });
+  }
+
+  /**
+   * Renders the atlases (colours, and the blades' normals): clumps of the
+   * tussocks (one mesh per column), seen from each row's height, in
+   * `season`; then makes their mipmaps, and swaps them in. Draws through
+   * arrays of its own, so the tussocks being drawn are left alone. Leaves
+   * the default framebuffer and viewport bound.
+   */
+  private async bake(season: number) {
     const { gl } = this;
+    const { meshes, bladeHeight, scale, seasonKeys, tipTint } = this.tussocks!;
     const size = CellPixels * Columns, height = CellPixels * Rows;
-    const target = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, target);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, size, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const targets = [0, 1].map(() => {
+      const texture = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, size, height);
+      return texture;
+    });
+    gl.bindTexture(gl.TEXTURE_2D, null);
     const depth = gl.createRenderbuffer()!;
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, size, height);
     const framebuffer = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, targets[0], 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, targets[1], 0);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
 
-    // Transparent, but the grass's own colour, so edges blend to green, not black.
-    gl.clearColor(Background[0], Background[1], Background[2], 0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    // Transparent, but the grass's own colour, so edges blend to green, not
+    // black; normals facing the viewer.
+    gl.clearBufferfv(gl.COLOR, 0, [Background[0], Background[1], Background[2], 0]);
+    gl.clearBufferfv(gl.COLOR, 1, [...NormalBackground, 0]);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
     gl.disable(gl.BLEND);
     const program = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
     gl.useProgram(program);
-    gl.uniform1f(GetUniformLocation(gl, program, 'u_bladeHeight'), bladeHeight);
-    const viewProjectionLocation = GetUniformLocation(gl, program, 'u_viewProjection');
+    const location = (name: string) => GetUniformLocation(gl, program, name);
+    gl.uniform1f(location('u_bladeHeight'), bladeHeight);
+    gl.uniform1f(location('u_season'), season);
+    gl.uniform4fv(location('u_seasonKeys'), seasonKeys);
+    gl.uniform3fv(location('u_tipTint'), tipTint(season));
+    const viewProjectionLocation = location('u_viewProjection'), viewLocation = location('u_view');
 
-    // A clump per column: tussocks scattered over a metre or so, seeded.
+    // A clump per column: tussocks scattered over a metre or so, seeded
+    // (the same each time, so a season's pictures line up with the last).
     let seed = 0x6c0b;
     const random = () => {
       seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
       return (seed >>> 8) / 16777216;
     };
     const projection = mat4.ortho(mat4.create(), -HalfWidth, HalfWidth, -HalfWidth, HalfWidth, 0.1, 30);
-    const view = mat4.create(), viewProjection = mat4.create();
-    meshes.slice(0, Columns).forEach((mesh, column) => {
+    const view = mat4.create(), viewProjection = mat4.create(), turn = mat3.create();
+    const instances = gl.createBuffer()!;
+    const arrays: WebGLVertexArrayObject[] = [];
+    meshes.forEach((mesh, column) => {
       // (Laid out as GrassRenderer's instances: offset, up, yaw-scale-tint, slope: on flat ground.)
       const clump = new Float32Array(ClumpSize * 12);
       for (let t = 0; t < ClumpSize; t++) {
@@ -311,9 +426,19 @@ export default class GrassCards {
         clump.set([Math.cos(angle) * distance, 0, Math.sin(angle) * distance, 0, 1, 0,
           random() * Math.PI * 2, scale[0] + (scale[1] - scale[0]) * random(), 0.85 + 0.3 * random(), 0, 0, 0], t * 12);
       }
-      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.instances);
-      gl.bufferData(gl.ARRAY_BUFFER, clump, gl.DYNAMIC_DRAW);
-      gl.bindVertexArray(mesh.vao);
+      // The tussock's vertices with this clump's instances, in an array of the bake's own.
+      const array = gl.createVertexArray()!;
+      arrays.push(array);
+      gl.bindVertexArray(array);
+      BindTussockVertices(gl, mesh.vertices);
+      gl.bindBuffer(gl.ARRAY_BUFFER, instances);
+      gl.bufferData(gl.ARRAY_BUFFER, clump, gl.STATIC_DRAW);
+      [[5, 0], [6, 3], [7, 6], [8, 9]].forEach(([at, offset]) => {
+        gl.enableVertexAttribArray(at);
+        gl.vertexAttribPointer(at, 3, gl.FLOAT, false, 12 * 4, offset * 4);
+        gl.vertexAttribDivisor(at, 1);
+      });
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
       for (let row = 0; row < Rows; row++) {
         // Seen from `elevation` above the ground, as the cards face the camera (see cardVertexShader).
         const elevation = TopElevation * row / (Rows - 1);
@@ -323,24 +448,37 @@ export default class GrassCards {
         mat4.lookAt(view, [centre[0] + toCamera[0] * 10, centre[1] + toCamera[1] * 10, centre[2] + toCamera[2] * 10], centre, cardUp);
         mat4.multiply(viewProjection, projection, view);
         gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
+        gl.uniformMatrix3fv(viewLocation, false, mat3.fromMat4(turn, view));
         gl.viewport(column * CellPixels, row * CellPixels, CellPixels, CellPixels);
         gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, ClumpSize);
       }
+      gl.bindVertexArray(null);
     });
-    gl.bindVertexArray(null);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.enable(gl.CULL_FACE);
     gl.deleteProgram(program);
+    arrays.forEach((array) => gl.deleteVertexArray(array));
+    gl.deleteBuffer(instances);
     // Read back and made into mipmaps without holding up a frame.
-    const [pixels] = await ReadPixelsAsync(gl, framebuffer, 1, size, height);
+    const pixels = await ReadPixelsAsync(gl, framebuffer, 2, size, height);
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
-    gl.deleteTexture(target);
+    targets.forEach((texture) => gl.deleteTexture(texture));
 
-    this.atlas = await UploadCardAtlas(gl, pixels, size, height, Columns, Rows, CellPixels, MaxLevel, Background);
+    const [atlas, normals] = await Promise.all([
+      UploadCardAtlas(gl, pixels[0], size, height, Columns, Rows, CellPixels, MaxLevel, Background),
+      UploadCardAtlas(gl, pixels[1], size, height, Columns, Rows, CellPixels, MaxLevel, NormalBackground),
+    ]);
+    if (this.atlas)
+      gl.deleteTexture(this.atlas);
+    if (this.normals)
+      gl.deleteTexture(this.normals);
+    this.atlas = atlas;
+    this.normals = normals;
   }
+  private normals: WebGLTexture | null = null;
 
 
   /**
@@ -348,11 +486,11 @@ export default class GrassCards {
    * @param viewProjection Camera-relative (the camera at `eye`).
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 },
-    around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number, wind: number, seasonTint: ReadonlyVec3) {
+    around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number, wind: number) {
     this.CardsDrawn = 0;
-    if (!this.atlas || HeightAboveGround(around) > Outer)
+    if (!this.atlas || !this.normals || HeightAboveGround(around) > Outer)
       return;
-    const { gl, uniforms: u } = this;
+    const { gl } = this;
     this.time += deltaTime;
 
     // The player's cell on the chart.
@@ -362,43 +500,53 @@ export default class GrassCards {
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
 
-    gl.useProgram(this.program);
-    gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
-    gl.uniform2f(u.u_playerCell, Math.round(pu / Spacing), Math.round(pv / Spacing));
-    gl.uniform3f(u.u_aroundFromCamera, around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]);
-    gl.uniform1f(u.u_time, this.time);
-    gl.uniform1f(u.u_wind, wind);
-    gl.uniform1f(u.u_logDepthFar, logDepthFar);
-    SetChartUniforms(gl, u, eye, chart);
-    gl.uniform3fv(u.u_toSun, dayNight.ToSun);
-    gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
-    gl.uniform3fv(u.u_ambient, dayNight.Ambient);
-    gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LightColor : [0, 0, 0]);
-    gl.uniform3fv(u.u_seasonTint, seasonTint);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.atlas);
-    gl.uniform1i(u.u_atlas, 0);
-    gl.disable(gl.CULL_FACE);
-    gl.bindVertexArray(this.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.cellBuffer);
+    // Cut-outs: a depth prepass, then the colour pass (see CutOut; never
+    // alpha to coverage here: the grass cards are drawn hard edged).
+    const drawPass = (pass: 'depth' | 'colour') => {
+      gl.useProgram(this.programs[pass].program);
+      const u = this.programs[pass].u;
+      gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
+      gl.uniform2f(u.u_playerCell, Math.round(pu / Spacing), Math.round(pv / Spacing));
+      gl.uniform3f(u.u_aroundFromCamera, around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]);
+      gl.uniform1f(u.u_time, this.time);
+      gl.uniform1f(u.u_wind, wind);
+      gl.uniform1f(u.u_logDepthFar, logDepthFar);
+      SetChartUniforms(gl, u, eye, chart);
+      gl.uniform3fv(u.u_toSun, dayNight.ToSun);
+      gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
+      gl.uniform3fv(u.u_ambient, dayNight.Ambient);
+      gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LightColor : [0, 0, 0]);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.atlas);
+      gl.uniform1i(u.u_atlas, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.normals);
+      gl.uniform1i(u.u_normals, 1);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.disable(gl.CULL_FACE);
+      gl.bindVertexArray(this.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.cellBuffer);
 
-    // Runs of wedges on screen, each drawn from its place in the cell buffer.
-    const visible = FindVisibleSectors(this.visible, viewProjection, Inner, Outer, around, eye, chart, -60, 60);
-    const counts = this.offsets.counts;
-    let first = 0;
-    for (let sector = 0; sector < Sectors;) {
-      if (!visible[sector]) {
-        first += counts[sector++];
-        continue;
+      // Runs of wedges on screen, each drawn from its place in the cell buffer.
+      const visible = FindVisibleSectors(this.visible, viewProjection, Inner, Outer, around, eye, chart, -60, 60);
+      const counts = this.offsets.counts;
+      let first = 0;
+      for (let sector = 0; sector < Sectors;) {
+        if (!visible[sector]) {
+          first += counts[sector++];
+          continue;
+        }
+        let count = 0;
+        while (sector < Sectors && visible[sector])
+          count += counts[sector++];
+        gl.vertexAttribPointer(1, 2, gl.SHORT, false, 4, first * 4);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+        if (pass === 'colour')
+          this.CardsDrawn += count;
+        first += count;
       }
-      let count = 0;
-      while (sector < Sectors && visible[sector])
-        count += counts[sector++];
-      gl.vertexAttribPointer(1, 2, gl.SHORT, false, 4, first * 4);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-      this.CardsDrawn += count;
-      first += count;
-    }
+    };
+    DrawCutOut(gl, false, (pass) => drawPass(pass === 'depth' ? 'depth' : 'colour'));
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
   }

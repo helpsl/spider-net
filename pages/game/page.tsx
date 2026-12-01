@@ -24,7 +24,7 @@ export function Page() {
         userSelect: 'none',
       }} />
     </article>
-    <CanvasControls />
+    <CanvasControls settings />
 
     <section style={sectionStyle}>
       <h1>Space, the game</h1>
