@@ -623,6 +623,15 @@ export default class SpaceGame extends Game {
     return { Steer: steer, Throttle: throttle };
   }
 
+  /** Gathers the grass and places the trees round the player for this frame (see Game.PrepareDraw). */
+  protected override PrepareDraw() {
+    const eye = this.Eye;
+    const around = this.walker?.Position ?? this.ship.Position;
+    this.terrain.UpdateChart(eye);
+    this.grass.Prepare(this.terrain.Chart, around);
+    this.trees.Prepare(eye, this.terrain.Chart, around, this.dayNight);
+  }
+
   protected override Draw() {
     const { gl, ship, dayNight } = this;
     gl.clearColor(0, 0, 0, 1);

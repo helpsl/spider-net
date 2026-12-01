@@ -395,18 +395,17 @@ export default class GrassRenderer {
   }
 
   /**
-   * Draws the grass round `around` (the player: world position, doubles). Call after the
-   * terrain (which keeps the chart up to date), with the depth test on.
+   * Gathers the tussocks round `around` (the player) and uploads them:
+   * before the frame's drawing begins (see Game.PrepareDraw), so no buffer
+   * changes while the frame is drawn.
    */
-  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
-    around: ReadonlyVec3, shipPosition: ReadonlyVec3, downdraft: number, dayNight: DayNight, logDepthFar: number, deltaTime: number) {
+  Prepare(chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, around: ReadonlyVec3) {
     if (HeightAboveGround(around) > MaxHeight)
       return;
     this.startGrowing();
     if (this.meshes.length < Tiers.length)
       return;
-    const { gl, uniforms: u } = this;
-    this.time += deltaTime;
+    const { gl } = this;
     if (chart.Version !== this.chartVersion) {
       // The chart moved: everything on it starts again.
       this.chartVersion = chart.Version;
@@ -484,6 +483,22 @@ export default class GrassRenderer {
       // Finished only once every cell in reach is known; otherwise gather again next frame.
       this.gatheredAt[t] = complete ? key : NaN;
     });
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  }
+
+  /**
+   * Draws the tussocks round `around` (the player: world position, doubles),
+   * as gathered by Prepare this frame, with the depth test on.
+   * @param viewProjection Camera-relative (the camera at `eye`).
+   */
+  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
+    around: ReadonlyVec3, shipPosition: ReadonlyVec3, downdraft: number, dayNight: DayNight, logDepthFar: number, deltaTime: number) {
+    if (HeightAboveGround(around) > MaxHeight || this.meshes.length < Tiers.length)
+      return;
+    const { gl, uniforms: u } = this;
+    this.time += deltaTime;
+    const a = chart.Anchor;
+    const height = HeightAboveGround(around);
 
     gl.useProgram(this.program);
     gl.disable(gl.CULL_FACE);

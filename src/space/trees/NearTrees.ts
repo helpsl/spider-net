@@ -440,14 +440,16 @@ export default class NearTrees {
       }
   }
 
+  /** Each species' trees in reach this frame (see Prepare). */
+  private readonly drawCounts: number[] = [];
+
   /**
-   * Draws the trees near `around` (the player; world position, doubles),
-   * fading in as the cards fade out.
-   * @param viewProjection Camera-relative (the camera at `eye`).
+   * Places the trees near `around` (the player) and uploads them, relative
+   * to the camera at `eye`: before the frame's drawing begins (see
+   * Game.PrepareDraw), so no buffer changes while the frame is drawn.
    */
-  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
-    around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number) {
-    this.TreesDrawn = 0;
+  Prepare(eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, around: ReadonlyVec3) {
+    this.drawCounts.length = 0;
     if (!this.atlas)
       return;
     const { gl } = this;
@@ -472,7 +474,27 @@ export default class NearTrees {
       lists[tree.species].push(tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2], tree.up[0], tree.up[1], tree.up[2], tree.yaw, tree.size, fade);
       counts[tree.species]++;
     }
+    this.species.forEach((species, s) => {
+      this.drawCounts[s] = Math.min(counts[s], this.instanceData.length / InstanceFloats);
+      if (!counts[s])
+        return;
+      this.instanceData.set(lists[s].slice(0, this.instanceData.length));
+      gl.bindBuffer(gl.ARRAY_BUFFER, species.instances);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, Math.min(lists[s].length, this.instanceData.length));
+    });
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  }
 
+  /**
+   * Draws the trees near the player (placed by Prepare this frame, for the
+   * same camera), fading in as the cards fade out.
+   * @param viewProjection Camera-relative (the camera at `eye`).
+   */
+  Draw(viewProjection: ReadonlyMat4, chart: { AxisX: ReadonlyVec3 }, dayNight: DayNight, logDepthFar: number) {
+    this.TreesDrawn = 0;
+    if (!this.atlas || !this.drawCounts.some((n) => n > 0))
+      return;
+    const { gl } = this;
     const coverage = this.multisampled;
     gl.disable(gl.CULL_FACE);
     if (coverage)
@@ -489,12 +511,9 @@ export default class NearTrees {
       gl.uniform1f(u.u_coverage, coverage ? 1 : 0);
     };
     this.species.forEach((species, s) => {
-      if (!counts[s])
+      const count = this.drawCounts[s] ?? 0;
+      if (!count)
         return;
-      this.instanceData.set(lists[s].slice(0, this.instanceData.length));
-      gl.bindBuffer(gl.ARRAY_BUFFER, species.instances);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, Math.min(lists[s].length, this.instanceData.length));
-      const count = Math.min(counts[s], this.instanceData.length / InstanceFloats);
       this.TreesDrawn += count;
 
       gl.useProgram(this.woodProgram);

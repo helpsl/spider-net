@@ -200,6 +200,7 @@ export default abstract class Game {
         return;
       const previousUpdateAt = this.lastUpdateAt;
       updateBeforeDraw();
+      this.PrepareDraw();
       this.resizeDrawingBuffer();
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -225,4 +226,14 @@ export default abstract class Game {
   protected UnloadContent?(): void;
   protected abstract Update(gameTime: GameTime): void;
   protected abstract Draw(gameTime: GameTime): void;
+
+  /**
+   * Work for this frame's drawing that changes what the GPU holds (buffer
+   * uploads, transform feedback): done here, before the frame's first clear
+   * or draw, never in Draw. Once a frame has begun drawing, changing a buffer
+   * it reads can make the GPU end and restart its render pass, which on
+   * phones' tiled GPUs (and WebGL over Vulkan) costs a lot: as WebGPU does,
+   * everything is uploaded first, then drawn.
+   */
+  protected PrepareDraw(): void { }
 }

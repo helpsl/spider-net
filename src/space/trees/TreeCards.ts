@@ -771,20 +771,19 @@ export default class TreeCards {
   }
 
   /**
-   * Draws the trees round `around` (the player; world position, doubles).
-   * @param viewProjection Camera-relative (the camera at `eye`).
+   * Places the trees round `around` (the player) for this frame, and the
+   * near ones: before the frame's drawing begins (see Game.PrepareDraw), so
+   * no buffer changes while the frame is drawn.
    */
-  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
-    around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number) {
-    this.CardsDrawn = 0;
+  Prepare(eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
+    around: ReadonlyVec3, dayNight: DayNight) {
     if (HeightAboveGround(around) > TreeCards.Reach)
       return;
     this.startGrowing();
     this.followSeason(dayNight.Season);
     if (!this.atlas)
       return;
-    const { gl, uniforms: u } = this;
-    this.time += deltaTime;
+    const { gl } = this;
 
     // The player on the chart; each ring's trees placed again whenever the
     // player's moved into another of its cells (or the chart's moved).
@@ -798,15 +797,56 @@ export default class TreeCards {
     // height in either (each ring is placed again whenever that changes).
     const coarse = FineSpacing * Stride;
     const detailCentre: [number, number] = [Math.round(pu / coarse) * coarse, Math.round(pv / coarse) * coarse];
+    // (Into a framebuffer of its own: placing draws, with nothing rasterised,
+    // and on some GPUs it would otherwise break the frame's render pass.)
+    let bound = false;
     for (const r of this.rings) {
       const spacing = FineSpacing * r.ring.stride;
       const cell: [number, number] = [Math.round(pu / spacing), Math.round(pv / spacing)];
       const key = `${chart.Version} ${cell[0]} ${cell[1]} ${detailCentre[0]} ${detailCentre[1]}`;
       if (r.placedFor !== key) {
+        if (!bound) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, this.placeTarget());
+          bound = true;
+        }
         this.place(r, cell, detailCentre, eye, chart);
         r.placedFor = key;
       }
     }
+    if (bound)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.near.Prepare(eye, chart, around);
+  }
+
+  /** A 1 x 1 framebuffer for placing (see Prepare). */
+  private placeTarget() {
+    const { gl } = this;
+    if (!this.placeFramebuffer) {
+      this.placeFramebuffer = gl.createFramebuffer();
+      const colour = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, colour);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, 1, 1);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.placeFramebuffer);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, colour);
+    }
+    return this.placeFramebuffer;
+  }
+  private placeFramebuffer: WebGLFramebuffer | null = null;
+
+  /**
+   * Draws the trees round `around` (the player; world position, doubles),
+   * placed by Prepare this frame for the same camera.
+   * @param viewProjection Camera-relative (the camera at `eye`).
+   */
+  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
+    around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number) {
+    this.CardsDrawn = 0;
+    if (HeightAboveGround(around) > TreeCards.Reach || !this.atlas)
+      return;
+    const { gl, uniforms: u } = this;
+    this.time += deltaTime;
+    const a = chart.Anchor;
 
     gl.useProgram(this.program);
     gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
@@ -872,6 +912,6 @@ export default class TreeCards {
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.enable(gl.CULL_FACE);
     // The trees close up, in 3D.
-    this.near.Draw(viewProjection, eye, chart, around, dayNight, logDepthFar);
+    this.near.Draw(viewProjection, chart, dayNight, logDepthFar);
   }
 }
