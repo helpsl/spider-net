@@ -6,7 +6,7 @@ import { Radius } from "./Planet";
 /** How much brighter the sky looks than the ground, by day in the air (in space the sky is black: see Update). */
 const SkyOverGround = 1.8;
 /** How bright crowns look against the open ground. */
-const Leaves = 0.35;
+const Leaves = 0.5;
 /** The view everything is normalised to: open ground, the horizon across the middle. */
 const Reference = 0.5 * SkyOverGround + 0.5;
 /** How far the eyes make up for a brighter or darker view (1 fully, 0 not at all): partly, so the woods still look shady. */
