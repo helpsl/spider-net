@@ -5,6 +5,8 @@ import { Radius } from "./Planet";
 
 /** How much brighter the sky looks than the ground, by day in the air (in space the sky is black: see Update). */
 const SkyOverGround = 1.8;
+/** How bright crowns look against the open ground. */
+const Leaves = 0.35;
 /** The view everything is normalised to: open ground, the horizon across the middle. */
 const Reference = 0.5 * SkyOverGround + 0.5;
 /** How far the eyes make up for a brighter or darker view (1 fully, 0 not at all): partly, so the woods still look shady. */
@@ -41,28 +43,28 @@ export default class AutoExposure {
    * @param eye The camera (world position), `forward` its view direction (unit).
    * @param verticalFieldOfView Radians, top to bottom.
    * @param height The camera's height above the sea.
-   * @param canopy How much of the sky the trees hide over the camera (0..1: TreeCards.CanopyOver).
+   * @param crowns The crowns of the trees close by: spheres, 4 numbers each (centre relative to the camera, radius: TreeCards.Crowns).
    * @param sunVisible Whether the sun can be seen (not behind a hill or the planet).
    * @param space How far the sky is space (0..1: SkyRenderer.SpaceFactor).
    */
   Update(dayNight: DayNight, eye: ReadonlyVec3, forward: ReadonlyVec3, up: ReadonlyVec3, verticalFieldOfView: number,
-    height: number, canopy: number, sunVisible: boolean, space: number, dt: number) {
+    height: number, crowns: readonly number[], sunVisible: boolean, space: number, dt: number) {
     const half = verticalFieldOfView / 2;
     // The horizon dips below level the higher the camera is.
     const dip = Math.acos(Math.min(1, Radius / (Radius + Math.max(0, height))));
     const pitch = Math.asin(Math.max(-1, Math.min(1, vec3.dot(forward, up)))) + dip;
     const sky = Math.max(0, Math.min(1, (pitch + half) / (2 * half)));
-    // Under crowns: the sky behind them hidden (the leaves seen from below
-    // are darker than the ground), and the ground in their shade.
-    const openSky = sky * (1 - 0.85 * canopy);
-    const ground = 1 - 0.6 * canopy;
+    // How much of the view the crowns fill (all round, inside one): their
+    // leaves, gappy and darker than the ground, and the ground in their shade.
+    const canopy = CrownsInView(crowns, forward, half * 1.3);
+    const ground = 1 - 0.5 * canopy;
     // Out in space the sky is black: let it count as the ground does, so
     // the sunlit planet doesn't blow out.
     const skyBrightness = SkyOverGround + (1 - SkyOverGround) * space;
     // The sun in view: its glare, by day.
     const towardsSun = vec3.dot(forward, dayNight.ToSun);
     const glare = sunVisible ? 1.5 * smoothstep(Math.cos(half * 1.2), 1, towardsSun) * dayNight.Daylight : 0;
-    const view = openSky * skyBrightness + (sky - openSky) * 0.3 * ground + (1 - sky) * ground + glare;
+    const view = (1 - canopy) * (sky * skyBrightness + (1 - sky) * ground + glare) + canopy * Leaves;
     const target = Math.max(MinScale, Math.min(MaxScale, (Reference / Math.max(view, 1e-3)) ** Adaptation));
 
     const moved = !this.started || Math.hypot(eye[0] - this.last[0], eye[1] - this.last[1], eye[2] - this.last[2]) > Jump;
@@ -77,6 +79,32 @@ export default class AutoExposure {
     }
     dayNight.SetExposure(Exposure(dayNight.SunColor) * this.scale, this.scale);
   }
+}
+
+/**
+ * How much of a view (a cone `half` radians round `forward`) the crowns
+ * fill, 0..1: each sphere's share of it (as discs on the view: the part of
+ * the cone it covers), with gaps between the leaves.
+ */
+function CrownsInView(crowns: readonly number[], forward: ReadonlyVec3, half: number) {
+  let open = 1;
+  for (let i = 0; i < crowns.length; i += 4) {
+    const x = crowns[i], y = crowns[i + 1], z = crowns[i + 2], r = crowns[i + 3];
+    const d = Math.hypot(x, y, z);
+    let share: number;
+    if (d <= r)
+      share = 1;
+    else {
+      const size = Math.asin(r / d);
+      const off = Math.acos(Math.max(-1, Math.min(1, (x * forward[0] + y * forward[1] + z * forward[2]) / d)));
+      if (off >= half + size)
+        continue;
+      const smaller = Math.min(size, half);
+      share = (smaller / half) ** 2 * Math.min(1, (half + size - off) / (2 * smaller));
+    }
+    open *= 1 - 0.85 * share;
+  }
+  return 1 - open;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number) {

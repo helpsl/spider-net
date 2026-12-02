@@ -792,12 +792,8 @@ export default class NearTrees {
   /** Each species' trees in reach this frame (see Prepare). */
   private readonly drawCounts: number[] = [];
 
-  /**
-   * How much of the sky over the camera the trees' crowns hide this frame
-   * (0 in the open, near 1 under a crown in the woods): for the exposure
-   * (see AutoExposure).
-   */
-  CanopyOver = 0;
+  /** The crowns of the trees near the player this frame, for the exposure (AutoExposure): spheres, 4 numbers each (centre relative to the camera, radius). */
+  readonly Crowns: number[] = [];
 
   /**
    * Places the trees near `around` (the player) and uploads them, relative
@@ -807,7 +803,7 @@ export default class NearTrees {
   Prepare(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, around: ReadonlyVec3, season: number) {
     this.drawCounts.length = 0;
     this.detailedNow = [];
-    this.CanopyOver = 0;
+    this.Crowns.length = 0;
     if (!this.atlas)
       return;
     const { gl } = this;
@@ -832,22 +828,19 @@ export default class NearTrees {
       this.placedFor = key;
     }
 
-    // The sky the crowns hide over the camera: under a tree's box (see
-    // Placed.toTree) most of it, fading out over a few metres beyond it;
-    // none from a tree the camera is above.
-    let open = 1;
+    // The crowns, for the exposure: each a sphere round the upper part of
+    // its box, relative to the camera.
     for (const tree of this.placed) {
       const kind = this.species[tree.species];
       if (!kind)
         continue;
-      const p = vec3.transformMat4(inTree, eye, tree.toTree), box = kind.box;
-      if (p[1] > box[4])
-        continue;
-      const beyond = Math.hypot(Math.max(box[0] - p[0], 0, p[0] - box[3]), Math.max(box[2] - p[2], 0, p[2] - box[5])) * tree.size;
-      if (beyond < 3)
-        open *= 1 - 0.85 * (1 - smoothstep(0, 3, beyond));
+      const box = kind.box, m = tree.toTree, size = tree.size;
+      const local = [(box[0] + box[3]) / 2, box[4] * 0.6, (box[2] + box[5]) / 2];
+      const radius = Math.max((box[3] - box[0]) / 2, (box[5] - box[2]) / 2, box[4] * 0.3) * size;
+      // (The rows of toTree are the tree's axes over its size.)
+      const centre = [0, 1, 2].map((k) => tree.base[k] - eye[k] + (m[k * 4] * local[0] + m[k * 4 + 1] * local[1] + m[k * 4 + 2] * local[2]) * size * size);
+      this.Crowns.push(centre[0], centre[1], centre[2], radius);
     }
-    this.CanopyOver = 1 - open;
 
     // Each tree's bounds (a sphere round its crown, relative to the camera),
     // and whether any of it is on screen: trees off screen aren't drawn.

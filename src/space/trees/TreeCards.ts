@@ -566,9 +566,9 @@ export default class TreeCards {
   CardsDrawn = 0;
   /** The trees close up, in 3D. */
   private readonly near: NearTrees;
-  /** How much of the sky over the camera the trees close by hide (see NearTrees.CanopyOver). */
-  get CanopyOver() {
-    return this.near.CanopyOver;
+  /** The crowns of the trees close by, as spheres relative to the camera (see NearTrees.Crowns). */
+  get Crowns(): readonly number[] {
+    return this.near.Crowns;
   }
   private nearReady = false;
 

@@ -640,7 +640,7 @@ export default class SpaceGame extends Game {
     const height = HeightAboveSea(eye);
     const forward = vec3.sub(vec3.create(), this.walker?.Target ?? this.ship.CameraTarget, eye);
     vec3.normalize(forward, forward);
-    this.exposure.Update(this.dayNight, eye, forward, UpAt(eye), FieldOfView, height, this.trees.CanopyOver,
+    this.exposure.Update(this.dayNight, eye, forward, UpAt(eye), FieldOfView, height, this.trees.Crowns,
       this.sunVisible, SpaceFactor(height), this.lastDrawDelta);
   }
 
