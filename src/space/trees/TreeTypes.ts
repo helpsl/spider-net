@@ -53,6 +53,8 @@ export interface TreeMesh {
   /** Height of its top above its base, and how far its widest part spreads from the trunk, metres. */
   Height: number;
   Radius: number;
+  /** The box round all of it in its own frame (y up), at its fullest all year: min x, y, z, then max. */
+  Box: [number, number, number, number, number, number];
   WoodIndexCount: number;
   /** Per cluster, ClusterFloats: centre (3), radius, outward (x, z: from the trunk), first index, index count. */
   Clusters: Float32Array;

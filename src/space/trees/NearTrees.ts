@@ -43,8 +43,9 @@ const Spacing = 9;
 /** Floats per sprite vertex: the cluster's centre in the tree's frame (3), its reach, corner (2), atlas cell (2). */
 const SpriteFloats = 8;
 /**
- * Trees drawn whole (Settings.DetailedTrees): every one whose crown the
- * camera or the player is in, or within this many metres of. (Further out,
+ * Trees drawn whole (Settings.DetailedTrees): every one whose bounding box
+ * (oriented with it: see Placed.toTree) the camera or the player is in, or
+ * within this many metres of. (Further out,
  * the 3D trunk and limbs with the foliage as pictures look the same, for a
  * small part of the cost: whole trees are 0.2 to 2 million triangles and
  * dozens of draws each, and phones slowed to a crawl with fifteen.)
@@ -342,6 +343,47 @@ interface Placed {
   size: number;
   /** Its own number (as the cards'): where it switches between card and 3D. */
   order: number;
+  /**
+   * World to the tree's own frame (metres before its size; y up, turned by
+   * its heading): its bounding box there is its species' Box, so a point is
+   * tested against that (oriented) box with one transform. In doubles, for
+   * world positions.
+   */
+  toTree: mat4;
+}
+
+/** A point in a tree's own frame (see Placed.toTree), reused. */
+const inTree = new Float64Array(3) as unknown as vec3;
+
+/** How far `point` (world, doubles) is outside the tree's bounding box, metres (0 inside it). */
+function OutsideTree(tree: Placed, box: TreeMesh['Box'], point: ReadonlyVec3) {
+  const p = vec3.transformMat4(inTree, point, tree.toTree);
+  const dx = Math.max(box[0] - p[0], 0, p[0] - box[3]);
+  const dy = Math.max(box[1] - p[1], 0, p[1] - box[4]);
+  const dz = Math.max(box[2] - p[2], 0, p[2] - box[5]);
+  return Math.hypot(dx, dy, dz) * tree.size;
+}
+
+/** The matrix from the world to a tree's own frame (Placed.toTree): the inverse of how it's drawn (the shaders' treePoint). */
+function ToTree(base: ReadonlyVec3, up: ReadonlyVec3, chartX: ReadonlyVec3, yaw: number, size: number): mat4 {
+  const along = vec3.dot(chartX, up);
+  const x = vec3.normalize(vec3.create(), [chartX[0] - up[0] * along, chartX[1] - up[1] * along, chartX[2] - up[2] * along]);
+  const z = vec3.cross(vec3.create(), x, up);
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  // The tree's own axes in the world (each a row: they're at right angles).
+  const axes = [
+    [x[0] * c - z[0] * s, x[1] * c - z[1] * s, x[2] * c - z[2] * s],
+    [up[0], up[1], up[2]],
+    [x[0] * s + z[0] * c, x[1] * s + z[1] * c, x[2] * s + z[2] * c],
+  ];
+  const m = new Float64Array(16) as unknown as mat4;
+  axes.forEach((axis, row) => {
+    for (let k = 0; k < 3; k++)
+      m[k * 4 + row] = axis[k] / size;
+    m[12 + row] = -(axis[0] * base[0] + axis[1] * base[1] + axis[2] * base[2]) / size;
+  });
+  m[15] = 1;
+  return m;
 }
 
 /** A hash of a cell and a salt to [0, 1): the same as the cards' placement shader's cellHash. */
@@ -374,7 +416,7 @@ export default class NearTrees {
   private readonly woodUniforms: Record<string, WebGLUniformLocation>;
   /** Per tree, once baked: sprite and wood (trunk and limbs) vertex arrays, counts, instances buffer, crown height, buffers. */
   private species: { sprites: WebGLVertexArrayObject, spriteCount: number, wood: WebGLVertexArrayObject, woodCount: number,
-    instances: WebGLBuffer, crownHeight: number, height: number, radius: number, buffers: WebGLBuffer[] }[] = [];
+    instances: WebGLBuffer, crownHeight: number, height: number, radius: number, box: TreeMesh['Box'], buffers: WebGLBuffer[] }[] = [];
   private atlas: WebGLTexture | null = null;
   private atlasCells: [number, number] = [1, 1];
   private placed: Placed[] = [];
@@ -546,7 +588,7 @@ export default class NearTrees {
       species.push({
         sprites: spriteArray, spriteCount: sprites.length / SpriteFloats,
         wood, woodCount: tree.WoodIndexCount,
-        instances, crownHeight: tree.Height * 0.6, height: tree.Height, radius: tree.Radius,
+        instances, crownHeight: tree.Height * 0.6, height: tree.Height, radius: tree.Radius, box: tree.Box,
         buffers: [woodVertexBuffer, woodIndexBuffer, instances, spriteVertices],
       });
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -734,14 +776,15 @@ export default class NearTrees {
           continue;
         const conifer = smoothstep(85, 140, land + (cellHash(i, j, 8) - 0.5) * 50);
         const r = Radius + land - 0.4;
+        const base = Position(Centre[0] + up[0] * r, Centre[1] + up[1] * r, Centre[2] + up[2] * r);
+        const yaw = cellHash(i, j, 9) * Math.PI * 2, size = 0.9 + 0.45 * cellHash(i, j, 4);
         this.placed.push({
-          base: Position(Centre[0] + up[0] * r, Centre[1] + up[1] * r, Centre[2] + up[2] * r),
-          up: vec3.fromValues(up[0], up[1], up[2]),
+          base, up: vec3.fromValues(up[0], up[1], up[2]),
           // The tree (species and variant) as the cards' placement shader picks it.
           species: ((conifer > 0.5 ? 2 : 0) + (cellHash(i, j, 5) >= 0.5 ? 1 : 0)) * Variants + Math.min(Math.floor(cellHash(i, j, 10) * Variants), Variants - 1),
-          yaw: cellHash(i, j, 9) * Math.PI * 2,
-          size: 0.9 + 0.45 * cellHash(i, j, 4),
+          yaw, size,
           order: cellHash(i, j, 3),
+          toTree: ToTree(base, up, ax, yaw, size),
         });
       }
   }
@@ -802,17 +845,11 @@ export default class NearTrees {
     if (Settings.DetailedTrees && this.detailed) {
       const trees = this.detailed.trees;
       const wasWhole = this.wholeLast;
-      // How far a point is outside a tree's crown, taken as the cylinder
-      // its branches reach over, up to its top (0 inside it).
-      const outside = (tree: Placed, point: ReadonlyVec3) => {
-        const kind = this.species[tree.species]!;
-        const from = [point[0] - tree.base[0], point[1] - tree.base[1], point[2] - tree.base[2]];
-        const along = from[0] * tree.up[0] + from[1] * tree.up[1] + from[2] * tree.up[2];
-        const across = Math.sqrt(Math.max(0, from[0] ** 2 + from[1] ** 2 + from[2] ** 2 - along * along));
-        return Math.max(0, across - kind.radius * tree.size, along - kind.height * tree.size, -along);
-      };
+      // How far the camera and the player are outside the tree's bounding
+      // box (0 inside it).
       const rank = (tree: Placed) => {
-        const fromCrown = Math.min(outside(tree, eye), outside(tree, around));
+        const box = this.species[tree.species]!.box;
+        const fromCrown = Math.min(OutsideTree(tree, box, eye), OutsideTree(tree, box, around));
         const toTrunk = Math.min(vec3.distance(tree.base, eye), vec3.distance(tree.base, around));
         if (fromCrown === 0)
           return -100 + toTrunk * 0.01;   // inside it: first

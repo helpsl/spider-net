@@ -63,11 +63,16 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   /** Where leaves (and cones) grow: the points the clusters are fitted to. */
   const foliage: number[] = [];
   let height = 0, radius = 0;
+  const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   /** A vertex; `full` is where it is when everything's out (the tree's size is from that, the same all year). */
   const add = (p: number[], full: number[], r: number, g: number, b: number, ao: number) => {
     vertices.push(p[0], p[1], p[2], r * tint, g * tint, b * tint, ao);
     height = Math.max(height, full[1]);
     radius = Math.max(radius, Math.hypot(full[0], full[2]));
+    for (let a = 0; a < 3; a++) {
+      box[a] = Math.min(box[a], full[a]);
+      box[a + 3] = Math.max(box[a + 3], full[a]);
+    }
   };
   const centroid = (i: number, j: number, k: number) => [0, 1, 2].map((a) => (vertices[i * TreeFloatsPerVertex + a] + vertices[j * TreeFloatsPerVertex + a] + vertices[k * TreeFloatsPerVertex + a]) / 3);
   const { seasonKeys } = plant;
@@ -199,7 +204,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   });
   return {
     Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Height: height, Radius: radius,
-    WoodIndexCount: wood.length, Clusters: Float32Array.from(clusters),
+    Box: [box[0], box[1], box[2], box[3], box[4], box[5]], WoodIndexCount: wood.length, Clusters: Float32Array.from(clusters),
   };
 }
 
