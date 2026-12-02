@@ -40,6 +40,18 @@ export default class DayNight {
   readonly SunColor = vec3.create();
   /** Light from the whole sky, where the camera is. */
   readonly Ambient = vec3.create();
+  /**
+   * Exposure for ToneMapGLSL (the sky, the air's light), and how much the
+   * light on surfaces is scaled to match (1: as for open ground in daylight
+   * with the horizon ahead): set each frame by AutoExposure, from what the
+   * camera sees.
+   */
+  Exposure = 1.6;
+  LightScale = 1;
+  /** SunColor, Ambient and LightColor times LightScale: what lights surfaces. */
+  readonly LitSun = vec3.create();
+  readonly LitAmbient = vec3.create();
+  readonly LitLight = vec3.create();
   /** 0..1: how strongly stars show, where the camera is. */
   Stars = 0;
   /** How far the planet has turned, radians: the stars turn with it about PlanetAxis. */
@@ -111,6 +123,16 @@ export default class DayNight {
     }
     const d = this.Daylight;
     vec3.set(this.Ambient, 0.15 + 0.17 * d, 0.18 + 0.2 * d, 0.29 + 0.21 * d);
+    this.SetExposure(this.Exposure, this.LightScale);
+  }
+
+  /** Sets the exposure and the light on surfaces (see Exposure): AutoExposure's. */
+  SetExposure(exposure: number, lightScale: number) {
+    this.Exposure = exposure;
+    this.LightScale = lightScale;
+    vec3.scale(this.LitSun, this.SunColor, lightScale);
+    vec3.scale(this.LitAmbient, this.Ambient, lightScale);
+    vec3.scale(this.LitLight, this.LightColor, lightScale);
   }
 }
 

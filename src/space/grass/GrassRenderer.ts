@@ -527,11 +527,11 @@ export default class GrassRenderer {
     gl.uniform4fv(u.u_seasonKeys, this.seasonKeys);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
-    gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
-    gl.uniform3fv(u.u_ambient, dayNight.Ambient);
+    gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
+    gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
     const moon = dayNight.Daylight < 0.5;
     gl.uniform3fv(u.u_moonDirection, dayNight.LightDirection);
-    gl.uniform3fv(u.u_moonColor, moon ? dayNight.LightColor : [0, 0, 0]);
+    gl.uniform3fv(u.u_moonColor, moon ? dayNight.LitLight : [0, 0, 0]);
     this.TrianglesDrawn = 0;
     Tiers.forEach((tier, t) => {
       if (height > tier.outer)

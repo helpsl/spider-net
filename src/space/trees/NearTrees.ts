@@ -792,6 +792,9 @@ export default class NearTrees {
   /** Each species' trees in reach this frame (see Prepare). */
   private readonly drawCounts: number[] = [];
 
+  /** The crowns of the trees near the player this frame, for the exposure (AutoExposure): spheres, 4 numbers each (centre relative to the camera, radius). */
+  readonly Crowns: number[] = [];
+
   /**
    * Places the trees near `around` (the player) and uploads them, relative
    * to the camera at `eye`: before the frame's drawing begins (see
@@ -800,6 +803,7 @@ export default class NearTrees {
   Prepare(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, around: ReadonlyVec3, season: number) {
     this.drawCounts.length = 0;
     this.detailedNow = [];
+    this.Crowns.length = 0;
     if (!this.atlas)
       return;
     const { gl } = this;
@@ -822,6 +826,20 @@ export default class NearTrees {
     if (key !== this.placedFor) {
       this.place(pu, pv, chart);
       this.placedFor = key;
+    }
+
+    // The crowns, for the exposure: each a sphere round the upper part of
+    // its box, relative to the camera.
+    for (const tree of this.placed) {
+      const kind = this.species[tree.species];
+      if (!kind)
+        continue;
+      const box = kind.box, m = tree.toTree, size = tree.size;
+      const local = [(box[0] + box[3]) / 2, box[4] * 0.6, (box[2] + box[5]) / 2];
+      const radius = Math.max((box[3] - box[0]) / 2, (box[5] - box[2]) / 2, box[4] * 0.3) * size;
+      // (The rows of toTree are the tree's axes over its size.)
+      const centre = [0, 1, 2].map((k) => tree.base[k] - eye[k] + (m[k * 4] * local[0] + m[k * 4 + 1] * local[1] + m[k * 4 + 2] * local[2]) * size * size);
+      this.Crowns.push(centre[0], centre[1], centre[2], radius);
     }
 
     // Each tree's bounds (a sphere round its crown, relative to the camera),
@@ -905,9 +923,9 @@ export default class NearTrees {
       gl.uniform3fv(u.u_chartX, chart.AxisX);
       gl.uniform1f(u.u_logDepthFar, logDepthFar);
       gl.uniform3fv(u.u_toSun, dayNight.ToSun);
-      gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
-      gl.uniform3fv(u.u_ambient, dayNight.Ambient);
-      gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LightColor : [0, 0, 0]);
+      gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
+      gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
+      gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LitLight : [0, 0, 0]);
       gl.uniform1f(u.u_coverage ?? null, smooth ? 1 : 0);
     };
     // The trees drawn whole (nearest first): each its own meshes, then each

@@ -1,7 +1,7 @@
 import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
-import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "../Atmosphere";
+import { AtmosphereGLSL, ToneMapGLSL } from "../Atmosphere";
 import UploadCardAtlas, { NextFrame, ReadPixelsAsync, UploadBufferAsync } from "../CardAtlas";
 import type DayNight from "../DayNight";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "../grass/Sectors";
@@ -566,6 +566,10 @@ export default class TreeCards {
   CardsDrawn = 0;
   /** The trees close up, in 3D. */
   private readonly near: NearTrees;
+  /** The crowns of the trees close by, as spheres relative to the camera (see NearTrees.Crowns). */
+  get Crowns(): readonly number[] {
+    return this.near.Crowns;
+  }
   private nearReady = false;
 
   /**
@@ -920,11 +924,11 @@ export default class TreeCards {
       gl.uniform1f(u.u_time, this.time);
       gl.uniform1f(u.u_logDepthFar, logDepthFar);
       gl.uniform3f(u.u_centreFromCamera, Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]);
-      gl.uniform1f(u.u_exposure, Exposure(dayNight.SunColor));
+      gl.uniform1f(u.u_exposure, dayNight.Exposure);
       gl.uniform3fv(u.u_toSun, dayNight.ToSun);
-      gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
-      gl.uniform3fv(u.u_ambient, dayNight.Ambient);
-      gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LightColor : [0, 0, 0]);
+      gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
+      gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
+      gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LitLight : [0, 0, 0]);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.atlas);
       gl.uniform1i(u.u_atlas, 0);

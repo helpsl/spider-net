@@ -11,9 +11,18 @@ export const MinSpeed = 15;
 export const MaxSpeed = 220;
 /** Closest the ship's centre may get to the ground, in metres. */
 const Clearance = 3.5;
-const TurnRate = 1.1;       // radians per second at full stick
-const PitchRate = 1.0;
-const MaxBank = 0.75;
+/** Fastest the nose can swing at full stick, radians per second: about what the wings give at corner speed (see MaxLoad). */
+const TurnRate = 1.1;
+/** Most the wings may pull, in g: the turn's limit at speed (a fighter's, about). */
+const MaxLoad = 9;
+/** Swinging the nose in thin air, where wings have nothing to push on: the thrusters' rate, radians per second, out in space. */
+const ThrusterRate = 0.35;
+/** The air's density (against the ground's) below which the thrusters start to take over: about 10 km up, all theirs past about 30 km. */
+const ThrusterAir = 0.02;
+/** Steepest the ship banks into a turn, radians (it banks as a turn that tight needs: see Update). */
+const MaxBank = 1.4;
+/** How much speed pulling g costs (induced drag): at corner speed and MaxLoad, about 20 m/s², less the faster it goes. */
+const InducedDrag = 2300;
 /** Thrust at full throttle near the ground, metres per second²; drag balances it at top speed. */
 const Acceleration = 32;
 /** Pulls the nose down and the ship back along a climb, metres per second². */
@@ -58,6 +67,11 @@ const SpaceSpeed = 8000;
  */
 export function TopSpeedAt(height: number) {
   return Math.min(SpaceSpeed, MaxSpeed * (1 + Math.max(0, height - 1500) / 1500));
+}
+
+/** The air's density where the ship is, against near the ground's (0..1): what drag (and so TopSpeedAt) and the wings' lift go by. */
+function AirDensity(position: ReadonlyVec3) {
+  return (MaxSpeed / TopSpeedAt(HeightAboveSea(position))) ** 2;
 }
 
 export interface ShipInput {
@@ -260,21 +274,29 @@ export default class Ship {
     // Ease the stick a little so digital keys don't jerk the ship.
     vec2.lerp(this.SmoothedSteer, this.SmoothedSteer, input.Steer, Math.min(dt * 8, 1));
     const [turn, climb] = this.SmoothedSteer;
-    // The controls bite with the air flowing over them: below the stall, less and less.
-    const control = Math.max(MinControl, Math.min(1, this.Speed / StallSpeed));
+    // How fast the nose can swing (full stick), and how many g that pulls.
+    const { rate, wingRate } = Ship.SwingRates(this.Position, this.Speed);
 
-    // Turn about the ship's own axes: no limits.
-    quat.rotateY(this.Attitude, this.Attitude, -turn * TurnRate * control * dt);
-    quat.rotateX(this.Attitude, this.Attitude, climb * PitchRate * control * dt);
+    // Turn about the ship's own axes: no limits on the angles, only on how fast.
+    quat.rotateY(this.Attitude, this.Attitude, -turn * rate * dt);
+    quat.rotateX(this.Attitude, this.Attitude, climb * rate * dt);
     // Stick let go: roll back upright (unless pointing nearly straight up or down).
     if (Math.abs(climb) < 0.05)
       this.rollTowardsUpright(LevelRate * dt);
     quat.normalize(this.Attitude, this.Attitude);
-    this.Bank += (-turn * MaxBank - this.Bank) * Math.min(dt * 4, 1);
+    // Banked as a level turn that tight is (tan(bank) = the turn's g), eased.
+    const bank = Math.max(-MaxBank, Math.min(MaxBank, Math.atan(turn * rate * this.Speed / Gravity)));
+    this.Bank += (-bank - this.Bank) * Math.min(dt * 4, 1);
 
     // No floor on the speed: with the throttle closed and the airbrakes out
     // the ship slows until it stalls, then dives to gather speed again.
     this.Speed = Ship.SpeedAfter(this.Position, this.Forward, this.Speed, input.Throttle, dt);
+    // Pulling g costs speed (the wings' induced drag grows with the lift's
+    // square, more so in thinner air); the thrusters' share doesn't.
+    if (this.Speed > 1) {
+      const pull = Math.min(Math.hypot(turn, climb) * rate, wingRate) * this.Speed / Gravity;
+      this.Speed = Math.max(0, this.Speed - InducedDrag * pull * pull / (AirDensity(this.Position) * this.Speed * this.Speed) * dt);
+    }
     // Too slow to fly: the wings' lift (as speed squared) no longer holds the
     // nose up and it sinks below the horizon. Only just under the stall can
     // the stick (losing bite too) still hold it.
@@ -326,6 +348,25 @@ export default class Ship {
     const push = thrust * power - Gravity * vec3.dot(forward, UpAt(position));
     // Drag taken implicitly, so it's steady even when it's huge (dropping out of space into thick air).
     return Math.max(0, (speed + push * dt) / (1 + drag * speed * dt));
+  }
+
+  /**
+   * How fast the nose can swing at full stick at `speed` (radians per
+   * second), and the part of that the wings give. The wings can pull as
+   * many g as the air over them allows (the lift goes as speed squared and
+   * the air's density: 1 g at the stall, at sea level), up to MaxLoad, so
+   * the turn is tightest at corner speed (where those meet) and wider the
+   * faster the ship goes. Below the stall a little bite is left (the
+   * engine's); in thin air the thrusters take over.
+   */
+  static SwingRates(position: ReadonlyVec3, speed: number) {
+    const air = AirDensity(position);
+    const load = Math.min(MaxLoad, air * (speed / StallSpeed) ** 2);
+    const wingRate = speed > 1 ? Math.min(TurnRate, load * Gravity / speed) : 0;
+    // (The little bite left below the stall is within MaxLoad too: it's for slow flight.)
+    const least = Math.min(MinControl * TurnRate, speed > 1 ? MaxLoad * Gravity / speed : Infinity);
+    const rate = Math.max(wingRate, least, ThrusterRate * Math.max(0, 1 - air / ThrusterAir));
+    return { rate, wingRate };
   }
 
   /** The throttle that holds `speed` in level flight at `position`. */
