@@ -42,12 +42,12 @@ const Spacing = 9;
 
 /** Floats per sprite vertex: the cluster's centre in the tree's frame (3), its reach, corner (2), atlas cell (2). */
 const SpriteFloats = 8;
-/** Trees drawn whole (Settings.DetailedTrees) at most, the nearest, and only within this many metres of the player. */
-const MaxDetailed = 2, DetailRange = 15;
-/** A tree drawn whole keeps its place against others up to this many metres nearer (see Prepare). */
+/** Trees drawn whole (Settings.DetailedTrees): every one whose crown is within this many metres of the camera or the player. */
+const DetailRange = 15;
+/** A tree drawn whole stays so until this many metres past DetailRange (see Prepare). */
 const StickyMetres = 3;
-/** Kinds of tree whose whole buffers are kept (the ones drawn whole most recently): up to about 23 MB each. */
-const DetailedKept = 4;
+/** Kinds of tree whose whole buffers are kept (the ones drawn whole most recently): up to about 23 MB each; all eight can be drawn at once. */
+const DetailedKept = 8;
 
 /** Floats per tree drawn: its foot (relative to the camera, 3), up (3), heading, size, fade. */
 const InstanceFloats = 9;
@@ -764,14 +764,12 @@ export default class NearTrees {
       const centre = [0, 1, 2].map((k) => tree.base[k] + tree.up[k] * half - eye[k]);
       bounds.set(tree, { centre, radius, onScreen: SphereOnScreen(viewProjection, centre, radius) });
     }
-    // The nearest few on screen, drawn whole (if there's data for them),
-    // nearest first: by how far their crowns are from the camera or the
-    // player (the ship, or on foot), whichever's nearer (the chase camera
-    // is well behind the ship), within DetailRange. Trees the camera or the
-    // player is inside come first, whatever else (of several, the nearest
-    // trunk first). The rest drawn whole last frame keep their place
-    // against ones a little nearer (StickyMetres), so two about as near
-    // don't swap back and forth.
+    // Every tree on screen whose crown is within DetailRange of the camera
+    // or the player (the ship, or on foot: the chase camera is well behind
+    // the ship), drawn whole (if there's data for it), nearest first; those
+    // the camera or the player is inside first of all. One drawn whole last
+    // frame stays so until StickyMetres further out, so one at the edge of
+    // the range doesn't switch back and forth.
     const whole = new Set<Placed>();
     if (Settings.DetailedTrees && this.detailed) {
       const trees = this.detailed.trees;
@@ -789,7 +787,7 @@ export default class NearTrees {
       };
       const ranks = new Map(this.placed.map((tree) => [tree, bounds.has(tree) ? rank(tree) : Infinity]));
       const candidates = this.placed.filter((tree) => trees[tree.species] && bounds.get(tree)?.onScreen && ranks.get(tree)! < DetailRange)
-        .sort((a, b) => ranks.get(a)! - ranks.get(b)!).slice(0, MaxDetailed);
+        .sort((a, b) => ranks.get(a)! - ranks.get(b)!);
       for (const tree of candidates) {
         whole.add(tree);
         this.uploadDetailed(tree.species);
