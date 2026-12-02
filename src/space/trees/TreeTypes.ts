@@ -53,6 +53,8 @@ export interface TreeMesh {
   /** Height of its top above its base, and how far its widest part spreads from the trunk, metres. */
   Height: number;
   Radius: number;
+  /** The box round all of it in its own frame (y up), at its fullest all year: min x, y, z, then max. */
+  Box: [number, number, number, number, number, number];
   WoodIndexCount: number;
   /** Per cluster, ClusterFloats: centre (3), radius, outward (x, z: from the trunk), first index, index count. */
   Clusters: Float32Array;
@@ -81,6 +83,12 @@ export interface DetailedTree {
   /** The tree's own meshes, TreeFloatsPerVertex a vertex, as they are in the season (only what's there). */
   Vertices: Float32Array;
   Indices: Uint32Array;
+  /**
+   * The indices by branch order, coarsest first: the first OrderCounts[k]
+   * are the trunk and branches to order k (with the other parts of the own
+   * meshes), so a tree further off can leave out its finest twigs.
+   */
+  OrderCounts: number[];
   /** Its instances, a set per template: DetailedInstanceBytes each (only those there in the season), with their decode (DetailedSetDecode). */
   Sets: { Template: string, Instances: Uint8Array, Count: number, Decode: DetailedSetDecode }[];
   /** Verdant's seasonKeys (for the templates' colours). */

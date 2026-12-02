@@ -6,7 +6,7 @@ export interface GameSettings {
   /**
    * Trees close up drawn whole in 3D, every leaf and twig (as Verdant grows
    * them), instead of the trunk and limbs in 3D with the foliage as pictures
-   * (NearTrees). Slower: for faster GPUs.
+   * (NearTrees). On by default; off is lighter on the GPU.
    */
   DetailedTrees: boolean;
   /**
@@ -17,13 +17,21 @@ export interface GameSettings {
   SmoothFoliage: boolean;
 }
 
-const StorageKey = 'space-game-settings';
-const Defaults: GameSettings = { DetailedTrees: false, SmoothFoliage: false };
+/**
+ * Where they're kept. (Version 2: detailed trees became the default. The
+ * first version kept every setting, chosen or not, so its DetailedTrees is
+ * left behind; its other settings carry over.)
+ */
+const StorageKey = 'space-game-settings-2';
+const OldStorageKey = 'space-game-settings';
+const Defaults: GameSettings = { DetailedTrees: true, SmoothFoliage: false };
 
 function load(): GameSettings {
   try {
+    const old = JSON.parse(localStorage.getItem(OldStorageKey) ?? '{}') as Partial<GameSettings>;
+    delete old.DetailedTrees;
     const saved = JSON.parse(localStorage.getItem(StorageKey) ?? '{}') as Partial<GameSettings>;
-    return { ...Defaults, ...saved };
+    return { ...Defaults, ...old, ...saved };
   } catch {
     return { ...Defaults };
   }
