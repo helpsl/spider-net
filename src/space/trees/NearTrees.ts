@@ -49,9 +49,9 @@ const SpriteFloats = 8;
  * small part of the cost: whole trees are 0.2 to 2 million triangles and
  * dozens of draws each, and phones slowed to a crawl with fifteen.)
  */
-const DetailRange = 3;
+const DetailRange = 1.5;
 /** A tree drawn whole stays so until this many metres past DetailRange (see Prepare). */
-const StickyMetres = 1.5;
+const StickyMetres = 1;
 /** Whole trees the camera and the player aren't in leave out branches finer than this order (twigs: most of a broadleaf's wood, hardly seen from outside). */
 const OutsideOrders = 2;
 /** Kinds of tree whose whole buffers are kept (the ones drawn whole most recently): up to about 23 MB each; all eight can be drawn at once. */
@@ -802,12 +802,17 @@ export default class NearTrees {
     if (Settings.DetailedTrees && this.detailed) {
       const trees = this.detailed.trees;
       const wasWhole = this.wholeLast;
+      // How far a point is outside a tree's crown, taken as the cylinder
+      // its branches reach over, up to its top (0 inside it).
+      const outside = (tree: Placed, point: ReadonlyVec3) => {
+        const kind = this.species[tree.species]!;
+        const from = [point[0] - tree.base[0], point[1] - tree.base[1], point[2] - tree.base[2]];
+        const along = from[0] * tree.up[0] + from[1] * tree.up[1] + from[2] * tree.up[2];
+        const across = Math.sqrt(Math.max(0, from[0] ** 2 + from[1] ** 2 + from[2] ** 2 - along * along));
+        return Math.max(0, across - kind.radius * tree.size, along - kind.height * tree.size, -along);
+      };
       const rank = (tree: Placed) => {
-        const b = bounds.get(tree)!;
-        // The crown's centre from the camera (b.centre: camera-relative) and from the player.
-        const fromEye = Math.hypot(b.centre[0], b.centre[1], b.centre[2]);
-        const fromPlayer = Math.hypot(...[0, 1, 2].map((k) => b.centre[k] + eye[k] - around[k]) as [number, number, number]);
-        const fromCrown = Math.max(0, Math.min(fromEye, fromPlayer) - b.radius);
+        const fromCrown = Math.min(outside(tree, eye), outside(tree, around));
         const toTrunk = Math.min(vec3.distance(tree.base, eye), vec3.distance(tree.base, around));
         if (fromCrown === 0)
           return -100 + toTrunk * 0.01;   // inside it: first
