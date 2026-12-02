@@ -81,6 +81,12 @@ export interface DetailedTree {
   /** The tree's own meshes, TreeFloatsPerVertex a vertex, as they are in the season (only what's there). */
   Vertices: Float32Array;
   Indices: Uint32Array;
+  /**
+   * The indices by branch order, coarsest first: the first OrderCounts[k]
+   * are the trunk and branches to order k (with the other parts of the own
+   * meshes), so a tree further off can leave out its finest twigs.
+   */
+  OrderCounts: number[];
   /** Its instances, a set per template: DetailedInstanceBytes each (only those there in the season), with their decode (DetailedSetDecode). */
   Sets: { Template: string, Instances: Uint8Array, Count: number, Decode: DetailedSetDecode }[];
   /** Verdant's seasonKeys (for the templates' colours). */

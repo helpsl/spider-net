@@ -229,10 +229,13 @@ function Bend(px: number, py: number, pz: number, bx: number, by: number, th: nu
 function Detailed(plant: Plant, season: number, tint: number, leafScale: number, templates: Map<string, DetailedTemplate>): DetailedTree {
   const { seasonKeys } = plant;
   const crop = CropWeightAt(plant.cropLoad, season);
-  const vertices: number[] = [], indices: number[] = [];
+  const vertices: number[] = [];
+  /** Triangles by branch order (see DetailedTree.OrderCounts): the plant's own meshes' other parts with the trunk. */
+  const byOrder: number[][] = [];
   for (const mesh of [plant.meshes.wood, plant.meshes.reproductive, plant.meshes.leaves]) {
     if (!mesh || !mesh.vertexCount)
       continue;
+    const wood = mesh === plant.meshes.wood;
     const base = vertices.length / TreeFloatsPerVertex, p = mesh.position, o = mesh.origin, load = crop && mesh.loadOffset;
     const sizes = mesh.timeline && Float32Array.from({ length: mesh.vertexCount }, (_, v) => TimelineAt(mesh.timeline!, v * 4, 'organ', season).size);
     for (let v = 0; v < mesh.vertexCount; v++) {
@@ -248,7 +251,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     for (let t = 0; t < mesh.index.length; t += 3) {
       const [i, j, k] = [mesh.index[t], mesh.index[t + 1], mesh.index[t + 2]];
       if (!sizes || (sizes[i] > 0 && sizes[j] > 0 && sizes[k] > 0))
-        indices.push(base + i, base + j, base + k);
+        (byOrder[wood ? Math.max(0, Math.round(mesh.order?.[i] ?? 0)) : 0] ??= []).push(base + i, base + j, base + k);
     }
   }
   const sets: DetailedTree['Sets'] = [];
@@ -302,7 +305,13 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
       },
     });
   }
-  return { Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Sets: sets, SeasonKeys: [...seasonKeys], Tint: tint };
+  const indices: number[] = [], orderCounts: number[] = [];
+  for (let order = 0; order < byOrder.length; order++) {
+    for (const index of byOrder[order] ?? [])
+      indices.push(index);
+    orderCounts.push(indices.length);
+  }
+  return { Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), OrderCounts: orderCounts, Sets: sets, SeasonKeys: [...seasonKeys], Tint: tint };
 }
 
 /** A template for drawing whole (DetailedTemplate): each part at its coarsest level of detail. */

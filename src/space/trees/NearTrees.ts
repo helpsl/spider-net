@@ -42,10 +42,18 @@ const Spacing = 9;
 
 /** Floats per sprite vertex: the cluster's centre in the tree's frame (3), its reach, corner (2), atlas cell (2). */
 const SpriteFloats = 8;
-/** Trees drawn whole (Settings.DetailedTrees): every one whose crown is within this many metres of the camera or the player. */
-const DetailRange = 15;
+/**
+ * Trees drawn whole (Settings.DetailedTrees): every one whose crown the
+ * camera or the player is in, or within this many metres of. (Further out,
+ * the 3D trunk and limbs with the foliage as pictures look the same, for a
+ * small part of the cost: whole trees are 0.2 to 2 million triangles and
+ * dozens of draws each, and phones slowed to a crawl with fifteen.)
+ */
+const DetailRange = 3;
 /** A tree drawn whole stays so until this many metres past DetailRange (see Prepare). */
-const StickyMetres = 3;
+const StickyMetres = 1.5;
+/** Whole trees the camera and the player aren't in leave out branches finer than this order (twigs: most of a broadleaf's wood, hardly seen from outside). */
+const OutsideOrders = 2;
 /** Kinds of tree whose whole buffers are kept (the ones drawn whole most recently): up to about 23 MB each; all eight can be drawn at once. */
 const DetailedKept = 8;
 
@@ -394,10 +402,11 @@ export default class NearTrees {
   private readonly templates = new Map<string, DetailedTemplate>();
   private readonly templateBuffers = new Map<string, { fruit: boolean, parts: { vertices: WebGLBuffer, indices: WebGLBuffer, count: number }[] }>();
   private readonly detailedBuffers = new Map<number, {
-    wood: WebGLVertexArrayObject, woodCount: number, seasonKeys: number[], tint: number,
+    wood: WebGLVertexArrayObject, woodCount: number, orderCounts: number[], seasonKeys: number[], tint: number,
     sets: { arrays: WebGLVertexArrayObject[], counts: number[], instances: number, fruit: boolean, decode: DetailedSetDecode }[], buffers: WebGLBuffer[],
   }>();
-  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number }[] = [];
+  /** The trees drawn whole this frame, and how many of their own meshes' indices (OrderCounts: all, for the ones the camera or player is in). */
+  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, inside: boolean }[] = [];
   /** The trees drawn whole last frame, by where they stand (`placed` is worked out again as the player moves). */
   private wholeLast = new Set<string>();
   private readonly detailWoodProgram: WebGLProgram;
@@ -659,7 +668,7 @@ export default class NearTrees {
     }
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    this.detailedBuffers.set(index, { wood, woodCount: tree.Indices.length, seasonKeys: tree.SeasonKeys, tint: tree.Tint, sets, buffers });
+    this.detailedBuffers.set(index, { wood, woodCount: tree.Indices.length, orderCounts: tree.OrderCounts, seasonKeys: tree.SeasonKeys, tint: tree.Tint, sets, buffers });
   }
 
   /** Lets go of the trees' whole buffers (the season's moved on), and with `all` their data and templates too (the setting's off). */
@@ -810,7 +819,7 @@ export default class NearTrees {
       for (const tree of candidates) {
         whole.add(tree);
         this.uploadDetailed(tree.species);
-        this.detailedNow.push({ tree: tree.species, base: [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]], up: tree.up, yaw: tree.yaw, size: tree.size });
+        this.detailedNow.push({ tree: tree.species, base: [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]], up: tree.up, yaw: tree.yaw, size: tree.size, inside: ranks.get(tree)! < 0 });
       }
     }
     this.wholeLast = new Set([...whole].map(TreeKey));
@@ -861,7 +870,7 @@ export default class NearTrees {
     };
     // The trees drawn whole (nearest first): each its own meshes, then each
     // of its templates once for all its instances. Solid (see detailFragmentShader).
-    for (const { tree, base, up, yaw, size } of this.detailedNow) {
+    for (const { tree, base, up, yaw, size, inside } of this.detailedNow) {
       const buffers = this.detailedBuffers.get(tree);
       if (!buffers)
         continue;
@@ -875,7 +884,8 @@ export default class NearTrees {
       gl.useProgram(this.detailWoodProgram);
       placeTree(this.detailWoodUniforms);
       gl.bindVertexArray(buffers.wood);
-      gl.drawElements(gl.TRIANGLES, buffers.woodCount, gl.UNSIGNED_INT, 0);
+      const counts = buffers.orderCounts;
+      gl.drawElements(gl.TRIANGLES, inside ? buffers.woodCount : counts[Math.min(OutsideOrders, counts.length - 1)], gl.UNSIGNED_INT, 0);
       const u = this.detailTemplateUniforms;
       gl.useProgram(this.detailTemplateProgram);
       placeTree(u);
