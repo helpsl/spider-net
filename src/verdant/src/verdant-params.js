@@ -1,5 +1,5 @@
 // Verdant's src/verdant-params.js, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-01.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-02.
 // Verdant's parameters as nested structs (api/plant-params.d.ts; the C API's names,
 // docs/PLAN.md §4.5) and the prototype generator's own flat parameters (DEFAULTS' keys,
 // perOrder): one table, both ways. The page, the worker, the presets and every host use

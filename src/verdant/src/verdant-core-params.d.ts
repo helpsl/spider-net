@@ -1,5 +1,5 @@
 // Verdant's src/verdant-core-params.d.ts, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-01.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-02.
 // The prototype generator's own flat parameters (src/verdant-core.js DEFAULTS), one typed
 // key each: what generatePlant() reads. Internal: hosts use the structs of
 // api/plant-params.d.ts, which src/verdant-params.js maps onto these keys. Edited by hand;

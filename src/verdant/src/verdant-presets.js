@@ -1,5 +1,5 @@
 // Verdant's src/verdant-presets.js, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-01.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-02.
 // Verdant's example presets: parameter sets, nothing more (docs/PLAN.md §7.0), written as
 // struct paths (api/plant-params.d.ts; fromPaths builds the structs) in the order and with
 // the notes they were tuned with. Colours are written '#rrggbb' (sRGB, as a colour picker

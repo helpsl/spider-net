@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import type { InstanceSet, MeshStream, Template } from "../../verdant/api/verdant";
 import type { Plant } from "../../verdant/VerdantGenerator";
+import { DecodeInstances, InstanceFloats as LeafInstanceStride } from "../../verdant/Instances";
 import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
 import { DetailedInstanceFloats, DetailedTemplateFloats, TreeFloatsPerVertex, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreePlants, type TreeReply, type TreeRequest } from "./TreeTypes";
 
@@ -47,9 +48,6 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
   const reply: TreeReply = { season: message.season, trees };
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, t.Clusters.buffer]));
 };
-
-/** Floats per leaf instance in Verdant's leaf sets: a basis (position, three axes), bend, colour, order, ambient occlusion, wind. */
-const LeafInstanceStride = 22;
 
 /** Clusters of leaves per tree, for drawing it close up (see NearTrees). */
 const ClusterCount = 22;
@@ -108,8 +106,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   };
   /** A template's copies (one part of it), placed and bent by the set's instances. */
   const addInstances = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number) => {
-    const I = set.instances, tp = mesh.position, ti = mesh.index;
-    const load = crop && set.loadOffset;
+    const { instances: I, timeline, loadOffset } = DecodeInstances(set), tp = mesh.position, ti = mesh.index;
+    const load = crop && loadOffset;
     // A twig cluster's leaves come and go one by one: the template's own
     // per-vertex timeline (appearing and going, not growing), the same in
     // every copy.
@@ -120,8 +118,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       // fall; flowers until they wilt; fruit until it falls, ripening
       // (api/verdant.d.ts InstanceSet.timeline).
       let size = 1, ripeness = 0;
-      if (set.timeline && template.timeline)
-        ({ size, ripeness } = TimelineAt(set.timeline, j * 4, template.timeline, season));
+      if (timeline && template.timeline)
+        ({ size, ripeness } = TimelineAt(timeline, j * 4, template.timeline, season));
       const there = size > 0;
       const o = j * LeafInstanceStride, base = vertices.length / TreeFloatsPerVertex;
       const [bx, by, th] = [I[o + 12], I[o + 13], I[o + 14]];
@@ -260,13 +258,13 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
       continue;
     if (!templates.has(set.template))
       templates.set(set.template, DetailedTemplateOf(template));
-    const I = set.instances, load = crop && set.loadOffset;
+    const { instances: I, timeline, loadOffset } = DecodeInstances(set), load = crop && loadOffset;
     const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
     const out: number[] = [];
     for (let j = 0; j < set.count; j++) {
       let size = 1, ripeness = 0;
-      if (set.timeline && template.timeline)
-        ({ size, ripeness } = TimelineAt(set.timeline, j * 4, template.timeline, season));
+      if (timeline && template.timeline)
+        ({ size, ripeness } = TimelineAt(timeline, j * 4, template.timeline, season));
       if (size <= 0)
         continue;
       const o = j * LeafInstanceStride;
