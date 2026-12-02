@@ -1,5 +1,5 @@
 // Verdant's api/verdant.d.ts, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-01.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-02.
 // Verdant's generator API: the messages between a page (or game) and the worker that
 // generates plants, and the plant those messages carry. One file for every engine
 // behind the worker: today the JavaScript prototype (src/verdant-core.js), later the
@@ -25,8 +25,12 @@
  * stay instances, the kept form too); keys change once (the option left the key).
  * Shared templates and reproductive instances always on: habit.shareTemplatesAcrossSeeds
  * and habit.reproductiveInstances gone (templates never depend on the seed; flowers and
- * fruit are always instances), and the key never holds the season. */
-export type ApiVersion = 8;
+ * fruit are always instances), and the key never holds the season.
+ * 9: instance sets quantised (24 bytes an instance: position, one scale, a quaternion,
+ * AO, colour, wind, order; per-set ranges and normalUp), timelines unorm8 over per-set
+ * ranges, bend only on flowers and fruit that droop, load offsets snorm16 and only where
+ * something moves. */
+export type ApiVersion = 9;
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -123,8 +127,7 @@ export interface Template {
   lodRows?: number[];
   needleWidth?: number;
   /** A cluster: one leaf's length ("rows") or one needle's width ("needles") in the
-   * template's units; a viewer multiplies it by the instance's scale (the length of its
-   * Z axis) to pick the foliage part's level. The wood part has one level. */
+   * template's units; a viewer multiplies it by the instance's scale to pick the foliage part's level. The wood part has one level. */
   lodSize?: number;
   /** How its sets' timelines read (see InstanceSet.timeline): "organ" (a flower, a
    * leaf, a needle shoot) or "fruit". A flower or fruit is built full size (open, or grown
@@ -138,60 +141,87 @@ export interface Template {
 }
 
 /**
- * The copies of one template in a plant, 22 floats each (one set per template). A
- * cluster's instance is a rigid placement: X, Y, Z its axes scaled alike (a template is
- * baked upright, Y up; its instance is turned so its base leaves the parent along the
- * twig it replaces, so Y leans from the plant's up by that turn: oak median 11°, 95th
- * percentile 22°), no bend (12..15 zero), colour 1, AO 1 (the
- * template carries its own), and the sway and phase of the point it grows from:
+ * The copies of one template in a plant (one set per template and normal up-bias),
+ * quantised: 24 bytes an instance, plus optional streams where the set needs them.
+ * Multi-byte values are little-endian. A viewer decodes with the set's ranges (unorm:
+ * an unsigned integer over its maximum, 0..1; snorm: a signed one over its maximum,
+ * -1..1, clamped).
  *
- * | floats | meaning |
- * |---|---|
- * | 0..2   | position of the template's origin |
- * | 3..5   | the template's X axis in the plant (scaled: width) |
- * | 6..8   | its Y axis (scaled: thickness side) |
- * | 9..11  | its Z axis (scaled: length; the blade runs along +Z from 0 to 1) |
- * | 12..15 | bend: direction bx, by (template XY), curvature (radians per template unit along z: a blade's whole angle, as a blade is 1 long), and how far the normals lean to +Y (0..1) |
- * | 16     | colour scale (multiplies the template's colour) |
- * | 17     | branch order |
- * | 18     | ambient occlusion |
- * | 19..21 | wind: sway, flutter (added to the template's), phase |
+ * An instance is a rigid placement with one scale: a template vertex p (and normal n)
+ * is placed at position + scale · rotate(q, p). A template is built in its own frame (a
+ * blade along +Z from 0 to 1; a flower or fruit full size along +Z in metres; a twig
+ * cluster upright, Y up, turned so its base leaves its parent along the twig it
+ * replaces).
  *
- * A vertex p of the template is bent first (a circular arc of the given angle toward
- * (bx, by) over z), then placed: pos + X·p.x + Y·p.y + Z·p.z.
+ * | bytes | type | meaning |
+ * |---|---|---|
+ * | 0..5   | unorm16 × 3 | position: positionMin + value × positionRange (plant frame, m) |
+ * | 6..7   | float16 | scale (template units to metres) |
+ * | 8..15  | snorm16 × 4 | rotation, a unit quaternion x, y, z, w (w ≥ 0) |
+ * | 16     | unorm8 | ambient occlusion (multiplies the template's) |
+ * | 17     | unorm8 | colour scale: colorRange[0] + value × (colorRange[1] - colorRange[0]), multiplies the template's colour |
+ * | 18     | unorm8 | wind sway: value × swayMax |
+ * | 19     | unorm8 | wind flutter (added to the template's, at most 1) |
+ * | 20..21 | unorm16 | wind phase: phaseRange[0] + value × (phaseRange[1] - phaseRange[0]) (radians) |
+ * | 22     | uint8 | branch order × 20 (leaves at order + 0.5, flowers at + 0.8) |
+ * | 23     | — | 0 (reserved) |
+ *
+ * The shading normal is rotated, then leant toward the plant's +Y by `normalUp` (0..1:
+ * normalize(mix(n, up, normalUp)); foliage shading).
  */
 export interface InstanceSet {
   template: TemplateId;
   /** Number of instances. */
   count: number;
-  /** count × 22 floats (see InstanceSet). */
-  instances: Float32Array;
+  /** count × 24 bytes (see InstanceSet). */
+  instances: Uint8Array;
+  /** Position decode: min corner and size of the set's box (a size may be 0). */
+  positionMin: [number, number, number];
+  positionRange: [number, number, number];
+  colorRange: [number, number];
+  swayMax: number;
+  phaseRange: [number, number];
+  /** How far shading normals lean toward +Y (the same for the whole set). */
+  normalUp: number;
   /**
-   * Organs and fruit (a template with `timeline`): count × 4 floats, times in the
-   * plant's year (season units: 0 start of spring; each flower's own stage and cycle
-   * already in them: a time past 1 or below 0 is next or last year). Leaves and needle
-   * shoots that fall come out at t0, are full size at t1 and fall at t2 = t3; the
-   * others are there all year. A viewer takes the season ph and, with ramp(a,
-   * b) = clamp((ph - a) / (b - a), 0, 1) (a step at a when b ≤ a):
+   * Organs and fruit (a template with `timeline`): when each comes and goes, 4 times in
+   * the plant's year (season units: 0 start of spring; each flower's own stage and cycle
+   * already in them: a time past 1 or below 0 is next or last year). This stream is
+   * count × 4 bytes, one code per time: 0 "always" (there from before the year: decode
+   * as -2), 255 "never" (a fruit nothing makes fall: decode as 3), and 1 .. 254 the time
+   * timelineMin[k] + (code - 1) / 253 × timelineRange[k]. Absent when the whole set
+   * shares its times: then they are timelineMin (with -2 and 3 for always and never)
+   * and timelineRange is 0. Leaves and needle shoots that fall come out at t0,
+   * are full size at t1 and fall at t2 = t3; the others are there all year. A viewer
+   * takes the season ph and, with ramp(a, b) = clamp((ph - a) / (b - a), 0, 1) (a step at
+   * a when b ≤ a):
    *
    * | timeline | 0 | 1 | 2 | 3 | size (scales the placement) | ripeness (color to color2) |
    * |---|---|---|---|---|---|---|
    * | organ | appears | full | goes | gone | ph < t2 ? ramp(t0, t1) : 1 - ramp(t2, t3) | 0 |
    * | fruit | set | full size | ripe | falls | ph ≥ t3 ? 0 : ramp(t0, t1) | ramp(t0, t2) |
    *
-   * A fruit's t3 is 1e9 when nothing decides that it falls. The instance's index is
-   * stable: a game can hide one fruit and spawn it as its own object (its template's
-   * mesh and collider at the instance's placement, size and ripeness). A cycle that
-   * runs past the year's end is also in the set as last year's (times less one, on
-   * last year's growth: another place on the plant), one
-   * that starts before it as next year's (times plus one); a part no season in 0 .. 1
-   * shows is left out.
+   * Rounding keeps each instance's order (t0 rounds down, t1 up, t2 down, t3 up). The
+   * instance's index is stable: a game can hide one fruit and spawn it as its own object
+   * (its template's mesh and collider at the instance's placement, size and ripeness).
+   * A cycle that runs past the year's end is also in the set as last year's (times less
+   * one, on last year's growth: another place on the plant), one that starts before it
+   * as next year's (times plus one); a part no season in 0 .. 1 shows is left out.
    */
-  timeline?: Float32Array;
-  /** count × 3: each instance's move under the full crop (as MeshStream.loadOffset), added
-   * to its position (floats 0..2) times the crop's weight at the season; the shape keeps
-   * its turn. Present when the plant bears hanging fruit. */
-  loadOffset?: Float32Array;
+  timeline?: Uint8Array;
+  timelineMin?: [number, number, number, number];
+  timelineRange?: [number, number, number, number];
+  /** Flowers and fruit that droop: count × 4 bytes, int8 × 2 the bend's direction
+   * (snorm, in the template's XY), then unorm16 its curvature × bendMax (radians per
+   * template unit along Z). A vertex p is bent first, along a circular arc toward that
+   * direction over z, then placed. Absent: no instance bends. */
+  bend?: Uint8Array;
+  bendMax?: number;
+  /** count × 3 snorm16 × loadOffsetMax: each instance's move under the full crop (as
+   * MeshStream.loadOffset, metres), added to its position times the crop's weight at the
+   * season; the shape keeps its turn. Present when some instance in the set moves. */
+  loadOffset?: Int16Array;
+  loadOffsetMax?: number;
 }
 
 /** A mesh part's surface (params.material): what a renderer, or an engine baking

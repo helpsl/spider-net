@@ -1,5 +1,5 @@
 // Verdant's api/plant-params.d.ts, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-01.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-02.
 // Verdant's plant parameters: the C API's structs (docs/PLAN.md §4.5), field for field.
 // Hand-maintained (it began generated from the prototype's keys). tools/params_check.js
 // checks the defaults and every preset against it; src/verdant-params.js maps it to the

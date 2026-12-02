@@ -204,8 +204,9 @@ export function PlantBuffers(plant: PlantOutput): ArrayBuffer[] {
   Object.values(plant.meshes).forEach(add);
   for (const set of plant.instanceSets) {
     buffers.add(set.instances.buffer as ArrayBuffer);
-    if (set.timeline)
-      buffers.add(set.timeline.buffer as ArrayBuffer);
+    for (const stream of [set.timeline, set.bend, set.loadOffset])
+      if (stream)
+        buffers.add(stream.buffer as ArrayBuffer);
   }
   return [...buffers];
 }

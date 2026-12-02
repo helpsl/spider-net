@@ -1,5 +1,5 @@
 // Verdant's src/verdant-worker.js, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-01.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-02.
 // @ts-check
 // Verdant's generator worker: answers the messages in api/verdant.d.ts with the
 // prototype generator (src/verdant-core.js), its parameter structs (verdant-params.js)
@@ -65,7 +65,7 @@
   scope.onmessage = (/** @type {MessageEvent<ToWorker>} */ e) => {
     const m = e.data;
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 8, engine: ENGINE,
+      send({ type: 'described', id: m.id, apiVersion: 9, engine: ENGINE,
         defaults: JSON.parse(JSON.stringify(core.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(core.PRESET_PARAMS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
@@ -79,5 +79,5 @@
       for (const p of m.pools) core.adoptClusterPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 8, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 9, engine: ENGINE });
 })();

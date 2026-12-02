@@ -81,8 +81,8 @@ export interface DetailedTree {
   /** The tree's own meshes, TreeFloatsPerVertex a vertex, as they are in the season (only what's there). */
   Vertices: Float32Array;
   Indices: Uint32Array;
-  /** Its instances, a set per template: DetailedInstanceFloats each (only those there in the season). */
-  Sets: { Template: string, Instances: Float32Array, Count: number }[];
+  /** Its instances, a set per template: DetailedInstanceBytes each (only those there in the season), with their decode (DetailedSetDecode). */
+  Sets: { Template: string, Instances: Uint8Array, Count: number, Decode: DetailedSetDecode }[];
   /** Verdant's seasonKeys (for the templates' colours). */
   SeasonKeys: number[];
   /** All its colours times this (TreeSpecies.tint: its own meshes' already are). */
@@ -90,12 +90,32 @@ export interface DetailedTree {
 }
 
 /**
- * Floats per instance in DetailedTree.Sets: where it is (3, crop bend
- * included), its axes (3 x 3, scaled), Verdant's bend (bx, by, th), then
- * its colour multiplier, ambient occlusion, size in the season (0..1, from
- * where it's attached) and ripeness (fruit), then 0.
+ * Bytes per instance in DetailedTree.Sets: Verdant's own (api/verdant.d.ts
+ * InstanceSet), drawn as they are, except where they're the game's:
+ *
+ * | bytes | type | meaning |
+ * |---|---|---|
+ * | 0..5   | unorm16 × 3 | where it is (the crop's bend included): DetailedSetDecode.positionMin + value × positionRange |
+ * | 6..7   | float16 | scale (Verdant's) |
+ * | 8..15  | snorm16 × 4 | rotation, a unit quaternion (Verdant's) |
+ * | 16     | unorm8 | ambient occlusion (Verdant's) |
+ * | 17     | unorm8 | colour multiplier over DetailedSetDecode.colorRange (Verdant's) |
+ * | 18     | unorm8 | size in the season (0..1, from where it's attached; times DetailedSetDecode.scale) |
+ * | 19     | unorm8 | ripeness (fruit) |
+ * | 20..21 | snorm8 × 2 | Verdant's bend: its direction |
+ * | 22..23 | unorm16 | Verdant's bend: its curvature × DetailedSetDecode.bendMax |
  */
-export const DetailedInstanceFloats = 20;
+export const DetailedInstanceBytes = 24;
+
+/** How a set's instances (DetailedInstanceBytes) decode. */
+export interface DetailedSetDecode {
+  positionMin: [number, number, number];
+  positionRange: [number, number, number];
+  colorRange: [number, number];
+  /** Sizes times this (TreeSpecies.leafScale for leaves and needles; else 1). */
+  scale: number;
+  bendMax: number;
+}
 
 /**
  * A template, once for every tree that uses it (by Verdant's id): each

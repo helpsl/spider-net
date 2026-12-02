@@ -1,8 +1,9 @@
 /// <reference lib="webworker" />
 import type { InstanceSet, MeshStream, Template } from "../../verdant/api/verdant";
 import type { Plant } from "../../verdant/VerdantGenerator";
+import { DecodeInstances, InstanceFloats as LeafInstanceStride } from "../../verdant/Instances";
 import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
-import { DetailedInstanceFloats, DetailedTemplateFloats, TreeFloatsPerVertex, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreePlants, type TreeReply, type TreeRequest } from "./TreeTypes";
+import { DetailedInstanceBytes, DetailedTemplateFloats, TreeFloatsPerVertex, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreePlants, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
  * Prepares trees grown by Verdant (in its own worker: VerdantGenerator) for
@@ -47,9 +48,6 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
   const reply: TreeReply = { season: message.season, trees };
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, t.Clusters.buffer]));
 };
-
-/** Floats per leaf instance in Verdant's leaf sets: a basis (position, three axes), bend, colour, order, ambient occlusion, wind. */
-const LeafInstanceStride = 22;
 
 /** Clusters of leaves per tree, for drawing it close up (see NearTrees). */
 const ClusterCount = 22;
@@ -108,8 +106,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   };
   /** A template's copies (one part of it), placed and bent by the set's instances. */
   const addInstances = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number) => {
-    const I = set.instances, tp = mesh.position, ti = mesh.index;
-    const load = crop && set.loadOffset;
+    const { instances: I, timeline, loadOffset } = DecodeInstances(set), tp = mesh.position, ti = mesh.index;
+    const load = crop && loadOffset;
     // A twig cluster's leaves come and go one by one: the template's own
     // per-vertex timeline (appearing and going, not growing), the same in
     // every copy.
@@ -120,8 +118,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       // fall; flowers until they wilt; fruit until it falls, ripening
       // (api/verdant.d.ts InstanceSet.timeline).
       let size = 1, ripeness = 0;
-      if (set.timeline && template.timeline)
-        ({ size, ripeness } = TimelineAt(set.timeline, j * 4, template.timeline, season));
+      if (timeline && template.timeline)
+        ({ size, ripeness } = TimelineAt(timeline, j * 4, template.timeline, season));
       const there = size > 0;
       const o = j * LeafInstanceStride, base = vertices.length / TreeFloatsPerVertex;
       const [bx, by, th] = [I[o + 12], I[o + 13], I[o + 14]];
@@ -260,24 +258,49 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
       continue;
     if (!templates.has(set.template))
       templates.set(set.template, DetailedTemplateOf(template));
-    const I = set.instances, load = crop && set.loadOffset;
-    const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
-    const out: number[] = [];
+    // Verdant's instances as they are (see DetailedInstanceBytes), only
+    // those there now: their positions encoded again over a box that holds
+    // them with the crop's bend, and the season's size and ripeness and
+    // the bend in the bytes the game doesn't draw (wind, order).
+    const { instances: I, timeline, loadOffset } = DecodeInstances(set), load = crop && loadOffset;
+    const kept: { j: number, size: number, ripeness: number, at: number[] }[] = [];
     for (let j = 0; j < set.count; j++) {
       let size = 1, ripeness = 0;
-      if (set.timeline && template.timeline)
-        ({ size, ripeness } = TimelineAt(set.timeline, j * 4, template.timeline, season));
-      if (size <= 0)
-        continue;
-      const o = j * LeafInstanceStride;
-      for (let a = 0; a < 3; a++)
-        out.push(I[o + a] + (load ? load[j * 3 + a] * crop : 0));
-      for (let a = 3; a < 15; a++)
-        out.push(I[o + a]);
-      out.push(I[o + 16], I[o + 18], size * scale, ripeness, 0);
+      if (timeline && template.timeline)
+        ({ size, ripeness } = TimelineAt(timeline, j * 4, template.timeline, season));
+      if (size > 0)
+        kept.push({ j, size, ripeness, at: [0, 1, 2].map((a) => I[j * LeafInstanceStride + a] + (load ? load[j * 3 + a] * crop : 0)) });
     }
-    if (out.length)
-      sets.push({ Template: set.template, Instances: Float32Array.from(out), Count: out.length / DetailedInstanceFloats });
+    if (!kept.length)
+      continue;
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (const { at } of kept)
+      for (let a = 0; a < 3; a++) {
+        min[a] = Math.min(min[a], at[a]);
+        max[a] = Math.max(max[a], at[a]);
+      }
+    const range = [0, 1, 2].map((a) => max[a] - min[a]);
+    const out = new Uint8Array(kept.length * DetailedInstanceBytes), view = new DataView(out.buffer);
+    const bend = set.bend;
+    kept.forEach(({ j, size, ripeness, at }, i) => {
+      const b = i * DetailedInstanceBytes;
+      out.set(set.instances.subarray(j * 24, j * 24 + 24), b);
+      for (let a = 0; a < 3; a++)
+        view.setUint16(b + a * 2, range[a] > 0 ? Math.round((at[a] - min[a]) / range[a] * 65535) : 0, true);
+      out[b + 18] = Math.round(Math.min(1, size) * 255);
+      out[b + 19] = Math.round(Math.min(1, Math.max(0, ripeness)) * 255);
+      if (bend)
+        out.set(bend.subarray(j * 4, j * 4 + 4), b + 20);
+      else
+        out.fill(0, b + 20, b + 24);
+    });
+    sets.push({
+      Template: set.template, Instances: out, Count: kept.length,
+      Decode: {
+        positionMin: [min[0], min[1], min[2]], positionRange: [range[0], range[1], range[2]], colorRange: [...set.colorRange],
+        scale: template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1, bendMax: bend ? set.bendMax ?? 0 : 0,
+      },
+    });
   }
   return { Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Sets: sets, SeasonKeys: [...seasonKeys], Tint: tint };
 }
