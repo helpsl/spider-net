@@ -35,7 +35,7 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
   const { plants, species } = request;
   if ('detailedSeason' in message) {
     const templates = new Map<string, DetailedTemplate>();
-    const trees = plants.map((plant, s) => Detailed(plant, message.detailedSeason, species[s].tint, templates));
+    const trees = plants.map((plant, s) => Detailed(plant, message.detailedSeason, species[s].tint, species[s].leafScale, templates));
     const reply: DetailedReply = { detailedSeason: message.detailedSeason, trees, templates: [...templates.values()] };
     (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, [
       ...trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, ...t.Sets.map((set) => set.Instances.buffer)]),
@@ -222,11 +222,13 @@ function Bend(px: number, py: number, pz: number, bx: number, by: number, th: nu
 /**
  * A tree whole in `season`, as Verdant keeps it (see DetailedTree): its own
  * meshes as they are then, and its instances of templates (those there
- * then: grown to their size, the crop's bend added), at true size; the
- * templates it uses added to `templates` (once each, at their coarsest
- * level of detail).
+ * then: grown to their size, the crop's bend added); the templates it uses
+ * added to `templates` (once each, at their coarsest level of detail).
+ * Leaves and needles are scaled up by `leafScale`, as in the pictures
+ * (TreeSpecies.leafScale): true to size, a tree switching to 3D thinned
+ * out as if into another season.
  */
-function Detailed(plant: Plant, season: number, tint: number, templates: Map<string, DetailedTemplate>): DetailedTree {
+function Detailed(plant: Plant, season: number, tint: number, leafScale: number, templates: Map<string, DetailedTemplate>): DetailedTree {
   const { seasonKeys } = plant;
   const crop = CropWeightAt(plant.cropLoad, season);
   const vertices: number[] = [], indices: number[] = [];
@@ -259,6 +261,7 @@ function Detailed(plant: Plant, season: number, tint: number, templates: Map<str
     if (!templates.has(set.template))
       templates.set(set.template, DetailedTemplateOf(template));
     const I = set.instances, load = crop && set.loadOffset;
+    const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
     const out: number[] = [];
     for (let j = 0; j < set.count; j++) {
       let size = 1, ripeness = 0;
@@ -271,7 +274,7 @@ function Detailed(plant: Plant, season: number, tint: number, templates: Map<str
         out.push(I[o + a] + (load ? load[j * 3 + a] * crop : 0));
       for (let a = 3; a < 15; a++)
         out.push(I[o + a]);
-      out.push(I[o + 16], I[o + 18], size, ripeness, 0);
+      out.push(I[o + 16], I[o + 18], size * scale, ripeness, 0);
     }
     if (out.length)
       sets.push({ Template: set.template, Instances: Float32Array.from(out), Count: out.length / DetailedInstanceFloats });
