@@ -238,12 +238,14 @@ layout (location = 3) in vec3 a_color3;       // autumn
 layout (location = 4) in float a_ao;
 layout (location = 5) in vec4 a_timeline;     // its own (a twig cluster's leaves come and go)
 // An instance, Verdant's 24 bytes (DetailedInstanceBytes), decoded by the set's uniforms:
-layout (location = 6) in vec3 a_at;           // where it is on the tree (over u_positionMin/Range)
-layout (location = 7) in float a_scale;
-layout (location = 8) in vec4 a_turn;         // its rotation, a quaternion
-layout (location = 9) in vec4 a_look;         // ambient occlusion, colour multiplier (over u_colorRange), size, ripeness
-layout (location = 10) in vec2 a_bendTo;      // Verdant's bend: its direction...
-layout (location = 11) in float a_bendBy;     // ... and curvature (times u_bendMax)
+// (Read as four-component formats on 4-byte boundaries, which every GPU
+// fetches as they are: odd ones, such as three 16-bit values or a lone
+// half float, can make the browser convert the whole buffer behind the
+// scenes on phones.)
+layout (location = 6) in uvec4 a_placing;     // where it is on the tree (xyz, over u_positionMin/Range); w: its scale, a half float
+layout (location = 7) in vec4 a_turn;         // its rotation, a quaternion
+layout (location = 8) in vec4 a_look;         // ambient occlusion, colour multiplier (over u_colorRange), size, ripeness
+layout (location = 9) in uvec2 a_bend;        // Verdant's bend: x its direction (two signed bytes), y its curvature (times u_bendMax)
 uniform float u_season;
 uniform vec4 u_seasonKeys;
 uniform float u_fruit;
@@ -271,10 +273,13 @@ void main() {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);   // gone (or not out yet): outside the view
     return;
   }
-  vec3 p = bend(a_position, vec3(a_bendTo, a_bendBy * u_positionRange.w));
+  uvec2 bytes = uvec2(a_bend.x & 255u, a_bend.x >> 8u);
+  vec2 to = vec2(ivec2(bytes)) - vec2(greaterThanEqual(bytes, uvec2(128u))) * 256.0;   // signed
+  vec3 p = bend(a_position, vec3(max(to / 127.0, -1.0), float(a_bend.y) / 65535.0 * u_positionRange.w));
   vec4 q = normalize(a_turn);
   p += 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p);
-  vec3 local = u_positionMin.xyz + a_at * u_positionRange.xyz + p * (a_scale * a_look.z * u_positionMin.w);
+  float scale = unpackHalf2x16(a_placing.w).x;
+  vec3 local = u_positionMin.xyz + vec3(a_placing.xyz) / 65535.0 * u_positionRange.xyz + p * (scale * a_look.z * u_positionMin.w);
   vec3 colour = u_fruit > 0.5 ? mix(a_color, a_color2, a_look.w)
     : u_season < u_seasonKeys.z ? mix(a_color, a_color2, ramp(u_seasonKeys.x, u_seasonKeys.y))
     : mix(a_color2, a_color3, ramp(u_seasonKeys.z, u_seasonKeys.w));
@@ -635,11 +640,16 @@ export default class NearTrees {
           gl.vertexAttribPointer(at, size, gl.FLOAT, false, DetailedTemplateFloats * 4, offset * 4);
         });
         gl.bindBuffer(gl.ARRAY_BUFFER, instances);
-        // (See DetailedInstanceBytes and the shader's a_at..a_bendBy.)
-        ([[6, 3, gl.UNSIGNED_SHORT, 0], [7, 1, gl.HALF_FLOAT, 6], [8, 4, gl.SHORT, 8], [9, 4, gl.UNSIGNED_BYTE, 16], [10, 2, gl.BYTE, 20], [11, 1, gl.UNSIGNED_SHORT, 22]] as const)
-          .forEach(([at, size, type, offset]) => {
+        // (See DetailedInstanceBytes and the shader's a_placing..a_bend: whole
+        // vectors of four 16-bit or 8-bit values, or two 16-bit, each on a
+        // 4-byte boundary.)
+        ([[6, 4, gl.UNSIGNED_SHORT, 0, true], [7, 4, gl.SHORT, 8, false], [8, 4, gl.UNSIGNED_BYTE, 16, false], [9, 2, gl.UNSIGNED_SHORT, 20, true]] as const)
+          .forEach(([at, size, type, offset, integer]) => {
             gl.enableVertexAttribArray(at);
-            gl.vertexAttribPointer(at, size, type, type !== gl.HALF_FLOAT, DetailedInstanceBytes, offset);
+            if (integer)
+              gl.vertexAttribIPointer(at, size, type, DetailedInstanceBytes, offset);
+            else
+              gl.vertexAttribPointer(at, size, type, true, DetailedInstanceBytes, offset);
             gl.vertexAttribDivisor(at, 1);
           });
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.indices);
