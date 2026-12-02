@@ -46,8 +46,6 @@ const SpriteFloats = 8;
 const MaxDetailed = 2, DetailRange = 15;
 /** A tree drawn whole keeps its place against others up to this many metres nearer (see Prepare). */
 const StickyMetres = 3;
-/** ... and past the nearest, only while they all come to this many triangles at most (a pine alone is about 2 million). */
-const DetailedTriangles = 1_500_000;
 /** Kinds of tree whose whole buffers are kept (the ones drawn whole most recently): up to about 23 MB each. */
 const DetailedKept = 4;
 
@@ -379,7 +377,7 @@ export default class NearTrees {
    * that kind is drawn whole, and let go when the setting goes off or the
    * season moves on; and this frame's (see Prepare).
    */
-  private detailed: { season: number, trees: DetailedTree[], triangles: number[] } | null = null;
+  private detailed: { season: number, trees: DetailedTree[] } | null = null;
   private detailedRequested = NaN;
   private readonly templates = new Map<string, DetailedTemplate>();
   private readonly templateBuffers = new Map<string, { fruit: boolean, parts: { vertices: WebGLBuffer, indices: WebGLBuffer, count: number }[] }>();
@@ -562,10 +560,7 @@ export default class NearTrees {
     this.dropDetailed(false);
     for (const template of reply.templates)
       this.templates.set(template.Id, template);
-    // Each tree's triangles drawn whole: its own, and its templates' times their instances.
-    const templateTriangles = (id: string) => this.templates.get(id)?.Parts.reduce((n, part) => n + part.Indices.length / 3, 0) ?? 0;
-    const triangles = reply.trees.map((tree) => tree.Indices.length / 3 + tree.Sets.reduce((n, set) => n + templateTriangles(set.Template) * set.Count, 0));
-    this.detailed = { season: reply.detailedSeason, trees: reply.trees, triangles };
+    this.detailed = { season: reply.detailedSeason, trees: reply.trees };
   }
 
   /** Uploads tree `index`'s meshes and instances (and any templates of its not yet uploaded), if they aren't already. */
@@ -770,31 +765,32 @@ export default class NearTrees {
       bounds.set(tree, { centre, radius, onScreen: SphereOnScreen(viewProjection, centre, radius) });
     }
     // The nearest few on screen, drawn whole (if there's data for them),
-    // nearest first: by how far the camera (not the player: the chase
-    // camera is well behind the ship) is from their crowns, within
-    // DetailRange of it. A crown the camera's inside is no distance at all,
-    // and of several, the nearest trunk first. Trees drawn whole last frame
-    // keep their place against ones a little nearer (StickyMetres), so two
-    // about as near don't swap back and forth.
+    // nearest first: by how far their crowns are from the camera or the
+    // player (the ship, or on foot), whichever's nearer (the chase camera
+    // is well behind the ship), within DetailRange. Trees the camera or the
+    // player is inside come first, whatever else (of several, the nearest
+    // trunk first). The rest drawn whole last frame keep their place
+    // against ones a little nearer (StickyMetres), so two about as near
+    // don't swap back and forth.
     const whole = new Set<Placed>();
     if (Settings.DetailedTrees && this.detailed) {
       const trees = this.detailed.trees;
       const wasWhole = this.wholeLast;
       const rank = (tree: Placed) => {
         const b = bounds.get(tree)!;
-        const toCentre = Math.hypot(b.centre[0], b.centre[1], b.centre[2]);
-        const fromCrown = Math.max(0, toCentre - b.radius);
-        const toTrunk = Math.hypot(tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]);
+        // The crown's centre from the camera (b.centre: camera-relative) and from the player.
+        const fromEye = Math.hypot(b.centre[0], b.centre[1], b.centre[2]);
+        const fromPlayer = Math.hypot(...[0, 1, 2].map((k) => b.centre[k] + eye[k] - around[k]) as [number, number, number]);
+        const fromCrown = Math.max(0, Math.min(fromEye, fromPlayer) - b.radius);
+        const toTrunk = Math.min(vec3.distance(tree.base, eye), vec3.distance(tree.base, around));
+        if (fromCrown === 0)
+          return -100 + toTrunk * 0.01;   // inside it: first
         return fromCrown + toTrunk * 0.01 - (wasWhole.has(TreeKey(tree)) ? StickyMetres : 0);
       };
       const ranks = new Map(this.placed.map((tree) => [tree, bounds.has(tree) ? rank(tree) : Infinity]));
       const candidates = this.placed.filter((tree) => trees[tree.species] && bounds.get(tree)?.onScreen && ranks.get(tree)! < DetailRange)
         .sort((a, b) => ranks.get(a)! - ranks.get(b)!).slice(0, MaxDetailed);
-      let triangles = 0;
       for (const tree of candidates) {
-        triangles += this.detailed.triangles[tree.species];
-        if (whole.size && triangles > DetailedTriangles)
-          break;
         whole.add(tree);
         this.uploadDetailed(tree.species);
         this.detailedNow.push({ tree: tree.species, base: [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]], up: tree.up, yaw: tree.yaw, size: tree.size });
