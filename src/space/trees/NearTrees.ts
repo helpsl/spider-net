@@ -832,20 +832,20 @@ export default class NearTrees {
       this.placedFor = key;
     }
 
-    // The sky the crowns hide over the camera: all of it under a crown,
-    // some beside one (it hides part of the sky that way), none above it.
+    // The sky the crowns hide over the camera: under a tree's box (see
+    // Placed.toTree) most of it, fading out over a few metres beyond it;
+    // none from a tree the camera is above.
     let open = 1;
     for (const tree of this.placed) {
       const kind = this.species[tree.species];
       if (!kind)
         continue;
-      const from = [eye[0] - tree.base[0], eye[1] - tree.base[1], eye[2] - tree.base[2]];
-      const height = from[0] * tree.up[0] + from[1] * tree.up[1] + from[2] * tree.up[2];
-      const across = Math.sqrt(Math.max(0, from[0] ** 2 + from[1] ** 2 + from[2] ** 2 - height * height));
-      const top = kind.height * tree.size, reach = kind.radius * tree.size;
-      if (height > top || across > reach * 3)
+      const p = vec3.transformMat4(inTree, eye, tree.toTree), box = kind.box;
+      if (p[1] > box[4])
         continue;
-      open *= 1 - 0.9 * (1 - smoothstep(reach * 0.6, reach * 3, across)) * (1 - smoothstep(top * 0.85, top, height));
+      const beyond = Math.hypot(Math.max(box[0] - p[0], 0, p[0] - box[3]), Math.max(box[2] - p[2], 0, p[2] - box[5])) * tree.size;
+      if (beyond < 3)
+        open *= 1 - 0.85 * (1 - smoothstep(0, 3, beyond));
     }
     this.CanopyOver = 1 - open;
 

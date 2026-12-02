@@ -8,9 +8,9 @@ const SkyOverGround = 1.8;
 /** The view everything is normalised to: open ground, the horizon across the middle. */
 const Reference = 0.5 * SkyOverGround + 0.5;
 /** How far the eyes make up for a brighter or darker view (1 fully, 0 not at all): partly, so the woods still look shady. */
-const Adaptation = 0.6;
+const Adaptation = 0.5;
 /** The most the view opens or closes the exposure beyond the time of day's. */
-const MinScale = 0.6, MaxScale = 2.2;
+const MinScale = 0.7, MaxScale = 1.6;
 /** Seconds to adapt (about two thirds of the way): quicker to brighter light than to darker, as eyes are. */
 const ToBrighter = 0.35, ToDarker = 1.4;
 /** A camera moving further than this in a frame has been moved (a reset, boarding): no adapting, straight there. */
