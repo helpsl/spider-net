@@ -1,7 +1,7 @@
 import { mat4, vec3, vec4, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import GetUniformLocation from "../utils/GetUniformLocation";
-import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "./Atmosphere";
+import { AtmosphereGLSL, ToneMapGLSL } from "./Atmosphere";
 import { PlanetAxis } from "./DayNight";
 import type DayNight from "./DayNight";
 
@@ -161,7 +161,7 @@ export default class SkyRenderer {
     gl.uniform3fv(u.centreFromCamera, centreFromCamera);
     gl.uniform3fv(u.axis, PlanetAxis);
     gl.uniform3fv(u.toSun, dayNight.ToSun);
-    gl.uniform1f(u.exposure, Exposure(dayNight.SunColor));
+    gl.uniform1f(u.exposure, dayNight.Exposure);
     gl.uniform1f(u.stars, Math.max(dayNight.Stars, space));
     gl.uniform1f(u.skyAngle, dayNight.SkyAngle);
     gl.uniform1f(u.pixelAngle, fieldOfView / gl.drawingBufferHeight);

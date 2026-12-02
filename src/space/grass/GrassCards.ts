@@ -513,9 +513,9 @@ export default class GrassCards {
       gl.uniform1f(u.u_logDepthFar, logDepthFar);
       SetChartUniforms(gl, u, eye, chart);
       gl.uniform3fv(u.u_toSun, dayNight.ToSun);
-      gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
-      gl.uniform3fv(u.u_ambient, dayNight.Ambient);
-      gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LightColor : [0, 0, 0]);
+      gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
+      gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
+      gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LitLight : [0, 0, 0]);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.atlas);
       gl.uniform1i(u.u_atlas, 0);

@@ -3,7 +3,7 @@ import CreateBuffer from "../utils/CreateBuffer";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import CreateVertexArray from "../utils/CreateVertexArray";
 import GetUniformLocation from "../utils/GetUniformLocation";
-import { AtmosphereGLSL, Exposure, ToneMapGLSL } from "./Atmosphere";
+import { AtmosphereGLSL, ToneMapGLSL } from "./Atmosphere";
 import type DayNight from "./DayNight";
 import { Centre, DistanceFromCentre, HeightAboveGround, LocalFrame, Position, Radius, UpAt } from "./Planet";
 import { TerrainNoiseGLSL } from "./TerrainNoise";
@@ -532,6 +532,7 @@ out vec4 outColor;
 ${WoodsGLSL}
 ${LandColourGLSL()}
 ${ToneMapGLSL}
+uniform float u_lightScale;   // DayNight.LightScale
 
 void main() {
   vec3 n = normalize(v_normal);
@@ -542,7 +543,7 @@ void main() {
   float canopy = wooded(v_chart) * forestLand(v_land);
   vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, u_waterTime, v_relief, v_variety);
   // Seen through the air: dimmed, and with the air's own light added.
-  outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
+  outColor = vec4(lit * u_lightScale * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 
 /** Colours and lighting of the land and sea, shared by the rings and the globe. */
@@ -757,11 +758,12 @@ uniform vec3 u_toSun;
 out vec4 outColor;
 ${LandColourGLSL()}
 ${ToneMapGLSL}
+uniform float u_lightScale;   // DayNight.LightScale
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
   vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0, 0.0, 0.0);
-  outColor = vec4(lit * v_transmittance + toneMap(v_inscatter), 1.0);
+  outColor = vec4(lit * u_lightScale * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 
 /**
@@ -822,7 +824,7 @@ export default class TerrainRenderer {
     this.uniforms = Object.fromEntries([
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
-      'u_toSun', 'u_logDepthFar', 'u_exposure',
+      'u_toSun', 'u_logDepthFar', 'u_exposure', 'u_lightScale',
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
       'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
       'u_waterTime',
@@ -878,7 +880,7 @@ export default class TerrainRenderer {
     // The globe: a latitude-longitude sphere of unit directions.
     this.globeProgram = CreateShaderProgram(gl, globeVertexShader, globeFragmentShader);
     const g = (name: string) => GetUniformLocation(gl, this.globeProgram, name);
-    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_logDepthFar', 'u_exposure', 'u_grassSeason']
+    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_logDepthFar', 'u_exposure', 'u_lightScale', 'u_grassSeason']
       .map((name) => [name, g(name)]));
     const rows = 96, columns = 192;
     const directions = new Float32Array((rows + 1) * (columns + 1) * 3);
@@ -963,7 +965,8 @@ export default class TerrainRenderer {
     gl.uniform3f(u.u_centreFromCamera, Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]);
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
-    gl.uniform1f(u.u_exposure, Exposure(dayNight.SunColor));
+    gl.uniform1f(u.u_exposure, dayNight.Exposure);
+    gl.uniform1f(u.u_lightScale, dayNight.LightScale);
     // The camera from the centre, less whole GrassPeriods (in doubles, so exact).
     const wrap = (x: number) => ((x % GrassPeriod) + GrassPeriod) % GrassPeriod;
     gl.uniform3f(u.u_eyeGrassPoint, wrap(eye[0] - Centre[0]), wrap(eye[1] - Centre[1]), wrap(eye[2] - Centre[2]));
@@ -1063,7 +1066,8 @@ export default class TerrainRenderer {
     gl.uniform1f(u.u_radius, Radius);
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
-    gl.uniform1f(u.u_exposure, Exposure(dayNight.SunColor));
+    gl.uniform1f(u.u_exposure, dayNight.Exposure);
+    gl.uniform1f(u.u_lightScale, dayNight.LightScale);
     gl.uniform3fv(u.u_grassSeason, this.GrassSeason);
     gl.bindVertexArray(this.globeVao);
     gl.drawElements(gl.TRIANGLES, this.globeIndexCount, gl.UNSIGNED_SHORT, 0);

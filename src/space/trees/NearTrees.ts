@@ -793,6 +793,13 @@ export default class NearTrees {
   private readonly drawCounts: number[] = [];
 
   /**
+   * How much of the sky over the camera the trees' crowns hide this frame
+   * (0 in the open, near 1 under a crown in the woods): for the exposure
+   * (see AutoExposure).
+   */
+  CanopyOver = 0;
+
+  /**
    * Places the trees near `around` (the player) and uploads them, relative
    * to the camera at `eye`: before the frame's drawing begins (see
    * Game.PrepareDraw), so no buffer changes while the frame is drawn.
@@ -800,6 +807,7 @@ export default class NearTrees {
   Prepare(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, around: ReadonlyVec3, season: number) {
     this.drawCounts.length = 0;
     this.detailedNow = [];
+    this.CanopyOver = 0;
     if (!this.atlas)
       return;
     const { gl } = this;
@@ -823,6 +831,23 @@ export default class NearTrees {
       this.place(pu, pv, chart);
       this.placedFor = key;
     }
+
+    // The sky the crowns hide over the camera: all of it under a crown,
+    // some beside one (it hides part of the sky that way), none above it.
+    let open = 1;
+    for (const tree of this.placed) {
+      const kind = this.species[tree.species];
+      if (!kind)
+        continue;
+      const from = [eye[0] - tree.base[0], eye[1] - tree.base[1], eye[2] - tree.base[2]];
+      const height = from[0] * tree.up[0] + from[1] * tree.up[1] + from[2] * tree.up[2];
+      const across = Math.sqrt(Math.max(0, from[0] ** 2 + from[1] ** 2 + from[2] ** 2 - height * height));
+      const top = kind.height * tree.size, reach = kind.radius * tree.size;
+      if (height > top || across > reach * 3)
+        continue;
+      open *= 1 - 0.9 * (1 - smoothstep(reach * 0.6, reach * 3, across)) * (1 - smoothstep(top * 0.85, top, height));
+    }
+    this.CanopyOver = 1 - open;
 
     // Each tree's bounds (a sphere round its crown, relative to the camera),
     // and whether any of it is on screen: trees off screen aren't drawn.
@@ -905,9 +930,9 @@ export default class NearTrees {
       gl.uniform3fv(u.u_chartX, chart.AxisX);
       gl.uniform1f(u.u_logDepthFar, logDepthFar);
       gl.uniform3fv(u.u_toSun, dayNight.ToSun);
-      gl.uniform3fv(u.u_sunColor, dayNight.SunColor);
-      gl.uniform3fv(u.u_ambient, dayNight.Ambient);
-      gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LightColor : [0, 0, 0]);
+      gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
+      gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
+      gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LitLight : [0, 0, 0]);
       gl.uniform1f(u.u_coverage ?? null, smooth ? 1 : 0);
     };
     // The trees drawn whole (nearest first): each its own meshes, then each

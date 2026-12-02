@@ -30,6 +30,7 @@ import TargetingHud from "./space/TargetingHud";
 import TargetingSystem, { type Contact } from "./space/TargetingSystem";
 import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipPart } from "./space/ShipModel";
+import AutoExposure from "./space/AutoExposure";
 import DayNight from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
 import { Centre, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame, Position, Radius, UpAt } from "./space/Planet";
@@ -92,6 +93,9 @@ export default class SpaceGame extends Game {
   private trees!: TreeCards;
   /** Time of day: from the real clock, so everyone in a session shares it. */
   private readonly dayNight = new DayNight();
+  private readonly exposure = new AutoExposure();
+  /** Whether the sun can be seen from the camera this frame (worked out in PrepareDraw). */
+  private sunVisible = true;
   private lastDrawDelta = 1 / 60;
   private markers!: HudMarkers;
   /** One of each mode, kept so switching back keeps e.g. best times. */
@@ -631,6 +635,13 @@ export default class SpaceGame extends Game {
     this.terrain.UpdateChart(eye);
     this.grass.Prepare(this.terrain.Chart, around, this.dayNight.Season);
     this.trees.Prepare(this.viewProjection, eye, this.terrain.Chart, around, this.dayNight);
+    // The exposure for what the camera sees (after the trees: it needs the crowns over the camera).
+    this.sunVisible = this.IsSunVisibleFrom(eye as vec3);
+    const height = HeightAboveSea(eye);
+    const forward = vec3.sub(vec3.create(), this.walker?.Target ?? this.ship.CameraTarget, eye);
+    vec3.normalize(forward, forward);
+    this.exposure.Update(this.dayNight, eye, forward, UpAt(eye), FieldOfView, height, this.trees.CanopyOver,
+      this.sunVisible, SpaceFactor(height), this.lastDrawDelta);
   }
 
   /** The camera's matrices this frame, for a camera at `eye` (Draw's, and Prepare's for culling). */
@@ -694,7 +705,7 @@ export default class SpaceGame extends Game {
     // The sky last, only where nothing else has been drawn.
     this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);
     gl.disable(gl.DEPTH_TEST);
-    this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.IsSunVisibleFrom(eye), this.lastDrawDelta);
+    this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.sunVisible, this.lastDrawDelta);
 
     this.DrawHud();
   }
@@ -729,12 +740,12 @@ export default class SpaceGame extends Game {
     const { effect, dayNight } = this;
     const [key, fill, back] = effect.DirectionalLights;
     vec3.copy(key.Direction, dayNight.LightDirection);
-    vec3.scale(key.DiffuseColor, dayNight.LightColor, 0.85);
-    vec3.copy(key.SpecularColor, dayNight.LightColor);
-    vec3.scale(fill.DiffuseColor, [0.35, 0.4, 0.5], 0.3 + 0.7 * dayNight.Daylight);
-    vec3.scale(back.DiffuseColor, [0.25, 0.27, 0.3], 0.3 + 0.7 * dayNight.Daylight);
+    vec3.scale(key.DiffuseColor, dayNight.LitLight, 0.85);
+    vec3.copy(key.SpecularColor, dayNight.LitLight);
+    vec3.scale(fill.DiffuseColor, [0.35, 0.4, 0.5], (0.3 + 0.7 * dayNight.Daylight) * dayNight.LightScale);
+    vec3.scale(back.DiffuseColor, [0.25, 0.27, 0.3], (0.3 + 0.7 * dayNight.Daylight) * dayNight.LightScale);
     // Less than the terrain gets: the ship's three lights already light it from all round.
-    vec3.scale(effect.AmbientLightColor, dayNight.Ambient, 0.35);
+    vec3.scale(effect.AmbientLightColor, dayNight.LitAmbient, 0.35);
   }
 
   /** Whether the sun can be seen from `eye`: not behind the planet, nor a nearby hill. */
