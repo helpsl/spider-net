@@ -54,6 +54,8 @@ const HighestLand = 1000;
 const MaxAnchorAngle = 0.02;
 /** Above this height the coarse globe is drawn too, for the parts of the planet the rings don't reach. */
 const GlobeHeight = 1_500_000;
+/** Higher than this, the rings' detail can't be seen: only the globe is drawn (and the rings aren't kept up). */
+const OnlyGlobeHeight = 20_000_000;
 
 export { ChartGLSL, ChartUniformNames, SetChartUniforms } from "./Chart";
 
@@ -902,6 +904,9 @@ export default class TerrainRenderer {
    * before the terrain.
    */
   UpdateChart(eye: ReadonlyVec3) {
+    // (Far out, only the globe is drawn: no rings to keep up.)
+    if (HeightAboveGround(eye) > OnlyGlobeHeight)
+      return;
     this.updateAnchor(eye);
     const [firstRing, lastRing] = RingsFor(Math.max(0, HeightAboveGround(eye)));
     this.heights.Update(eye, this.Chart, this.cameraOnChart(eye), firstRing, lastRing);
@@ -948,6 +953,8 @@ export default class TerrainRenderer {
     // Draw the globe first when far out; the rings go over it.
     if (height > GlobeHeight)
       this.drawGlobe(viewProjection, eye, dayNight, logDepthFar);
+    if (height > OnlyGlobeHeight)
+      return;
 
     gl.useProgram(this.program);
     gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);

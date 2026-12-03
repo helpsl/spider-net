@@ -1,6 +1,6 @@
 import { mat4, quat, vec2, vec3, type ReadonlyQuat, type ReadonlyVec2, type ReadonlyVec3 } from "gl-matrix";
 import {
-  Attitude, AttitudeFrom, Body, CarryWithSky, type SkyFrame, BodyAt, DistanceFrom, EarthHeightAboveSea, GravityAt, HeadingAt, HeightAboveGround,
+  Attitude, AttitudeFrom, Body, BodyRadius, CarryWithSky, type SkyFrame, BodyAt, DistanceFrom, EarthHeightAboveSea, GravityAt, HeadingAt, HeightAboveGround,
   IsUnderWater, LandHeightBelow, LevelAttitude, LocalFrame, MoveOverPlanet, PointOnMap, Position, SetHeightAboveGround, SlopeAt,
   TurnBetween, UpAt, UpFrom,
 } from "./Planet";
@@ -85,6 +85,14 @@ const SpaceSpeed = 8000;
 const CruiseTime = 10;
 /** Past SpaceSpeed, the engines gain this much push per metre per second of top speed: about this many seconds to reach it. */
 const CruiseAcceleration = 8;
+/** The fastest the ship ever goes, metres per second: about the most it reaches halfway to the moon, and a limit for a ship that misses it. */
+const CruiseSpeed = 20_000_000;
+/**
+ * Up to this high above the body it's near (metres), level flight follows
+ * the curve of the ground, as in the air; fading out by five times as high,
+ * where the ship flies straight on, as in space.
+ */
+const FollowCurveTo = 40_000;
 
 /**
  * Top speed in the planet's air at a height above the sea: thinner air, so
@@ -102,9 +110,11 @@ export function TopSpeedAt(height: number) {
  */
 export function TopSpeedHere(position: ReadonlyVec3) {
   const earth = EarthHeightAboveSea(position);
-  const moon = DistanceFrom(Body.Moon, position) - LunarRadius;
-  const near = BodyAt(position) === Body.Moon ? MaxSpeed : TopSpeedAt(earth);
-  return Math.max(near, Math.min(earth, moon) / CruiseTime);
+  const onMoon = BodyAt(position) === Body.Moon;
+  // (By the moon, from its ground: its hills and craters go kilometres either side of its radius.)
+  const moon = onMoon ? Math.max(0, HeightAboveGround(position)) : DistanceFrom(Body.Moon, position) - LunarRadius;
+  const near = onMoon ? MaxSpeed : TopSpeedAt(earth);
+  return Math.max(near, Math.min(CruiseSpeed, Math.min(earth, moon) / CruiseTime));
 }
 
 /** The air's density where the ship is, against near the ground's (0..1): what drag and the wings' lift go by. The moon has none. */
@@ -355,15 +365,24 @@ export default class Ship {
 
     // Fly forward; then carry the attitude round by however much "up" has
     // turned on the way, so level flight stays level over the curve.
-    // (Up from the same body both times: crossing from the planet's pull to the moon's isn't a turn.)
+    // (Up from the same body both times: crossing from the planet's pull to
+    // the moon's isn't a turn.) Out in space there's no level to keep: the
+    // ship flies straight, and holds its attitude, so it goes where it points.
     const body = BodyAt(this.Position);
     const upBefore = UpFrom(body, this.Position);
+    const follow = 1 - smoothstep(FollowCurveTo, FollowCurveTo * 5, DistanceFrom(body, this.Position) - BodyRadius(body));
+    const straight = vec3.scaleAndAdd(Position(), this.Position, this.Forward, this.Speed * dt);
     MoveOverPlanet(this.Position, this.Forward, this.Speed * dt);
+    if (follow < 1)
+      vec3.lerp(this.Position, straight, this.Position, follow);
     // Stalled, the hull doesn't hold the ship up: it sinks below where the nose points.
     const lift = Math.min(1, (this.Speed / StallSpeed) ** 2);
     if (lift < 1)
       vec3.scaleAndAdd(this.Position, this.Position, upBefore, -(1 - lift) * StallSink * stallAir * dt);
-    quat.multiply(this.Attitude, TurnBetween(upBefore, UpFrom(body, this.Position)), this.Attitude);
+    const upTurn = TurnBetween(upBefore, UpFrom(body, this.Position));
+    if (follow < 1)
+      quat.slerp(upTurn, Attitude(), upTurn, follow);
+    quat.multiply(this.Attitude, upTurn, this.Attitude);
     quat.normalize(this.Attitude, this.Attitude);
     this.updateOrientation();
 
@@ -609,4 +628,9 @@ export default class Ship {
     out[14] = this.Position[2] - eye[2];
     return out;
   }
+}
+
+function smoothstep(edge0: number, edge1: number, x: number) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
 }
