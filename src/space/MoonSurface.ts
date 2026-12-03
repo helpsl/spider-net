@@ -161,5 +161,7 @@ function CraterProfile(t: number, depth: number, rim: number, flat: number) {
 export function MoonAlbedo(x: number, y: number, z: number) {
   const maria = MariaAt(x, y, z);
   const mottle = fractal(x, y, z, 24, 4, 902);
-  return (0.15 + (0.075 - 0.15) * maria) * (0.8 + 0.4 * mottle);
+  // (Twice the real albedo, as the land's colours are lighter than real
+  // too: the moon in sunlight looks as bright as dry ground does here.)
+  return (0.3 + (0.15 - 0.3) * maria) * (0.8 + 0.4 * mottle);
 }

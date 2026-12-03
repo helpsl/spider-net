@@ -341,8 +341,10 @@ export default class Ship {
     // Pulling g costs speed (the hull's induced drag grows with the lift's
     // square, more so in thinner air); the thrusters' share doesn't.
     if (this.Speed > 1) {
+      // (No air, no lift to pay for: wingRate is 0 then.)
       const pull = Math.min(Math.hypot(turn, climb) * rate, wingRate) * this.Speed / Gravity;
-      this.Speed = Math.max(0, this.Speed - InducedDrag * pull * pull / (AirDensity(this.Position) * this.Speed * this.Speed) * dt);
+      if (pull > 0)
+        this.Speed = Math.max(0, this.Speed - InducedDrag * pull * pull / (AirDensity(this.Position) * this.Speed * this.Speed) * dt);
     }
     // Too slow to fly: the hull's lift (as speed squared) no longer holds the
     // nose up and it sinks below the horizon. Only just under the stall can

@@ -22,6 +22,13 @@ const Lowest = -9000, Highest = 7000;
 const BuildBudget = 4;
 /** Patches no longer drawn are kept this many frames, then freed, once there are more than KeepPatches. */
 const KeepFrames = 120, KeepPatches = 700;
+/** Further than FarTo from the moon's centre, it's drawn twice its size; nearer than FarFrom, its own. */
+const FarFrom = 100_000_000, FarTo = 250_000_000;
+
+function smoothstep(edge0: number, edge1: number, x: number) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
 
 /**
  * The faces of the cube the sphere is made from: each face's outward
@@ -45,6 +52,7 @@ layout(location = 2) in float a_albedo;
 uniform mat4 u_viewProjection;
 uniform mat3 u_rotation;    // world from the moon's frame
 uniform vec3 u_offset;      // the patch's centre, relative to the camera (world)
+uniform float u_scale;      // drawn this much bigger than it is (from afar: see Draw)
 out vec3 v_fromCamera;
 out vec3 v_normal;
 out float v_albedo;
@@ -53,7 +61,7 @@ out vec3 v_transmittance;
 ${LogDepthGLSL}
 ${AtmosphereGLSL}
 void main() {
-  v_fromCamera = u_offset + u_rotation * a_position;
+  v_fromCamera = u_offset + u_rotation * a_position * u_scale;
   v_normal = u_rotation * a_normal;
   v_albedo = a_albedo;
   // Seen from the planet, through its air (nothing, from out in space).
@@ -135,7 +143,7 @@ export default class MoonRenderer {
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
-    this.u = Object.fromEntries(['u_viewProjection', 'u_rotation', 'u_offset', 'u_logDepthFar', 'u_centreFromCamera', 'u_toSun',
+    this.u = Object.fromEntries(['u_viewProjection', 'u_rotation', 'u_offset', 'u_scale', 'u_logDepthFar', 'u_centreFromCamera', 'u_toSun',
       'u_exposure', 'u_sunLight', 'u_earthLight', 'u_toEarth', 'u_ambient', 'u_lightScale', 'u_scotopic']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
     const indices = MoonRenderer.buildIndices();
@@ -349,11 +357,15 @@ export default class MoonRenderer {
     gl.uniform3f(u.u_ambient, 0.03, 0.03, 0.03);
     // From afar, the moon is a small bright thing in a dark sky: the eye
     // takes it in on its own, not opened up as wide as for the dark land.
-    gl.uniform1f(u.u_lightScale, onMoon ? dayNight.LightScale : Math.min(dayNight.LightScale, 6));
+    gl.uniform1f(u.u_lightScale, onMoon ? dayNight.LightScale : Math.min(dayNight.LightScale, 10));
+    // From the planet it's drawn twice its size, as the sun is (it reads
+    // better on a small screen), back to its own size on the way there.
+    const scale = 1 + smoothstep(FarFrom, FarTo, distance);
+    gl.uniform1f(u.u_scale, scale);
     const offset = Position();
     for (const patch of draw) {
       vec3.transformQuat(offset, patch.centre as unknown as vec3, MoonRotation as unknown as quat);
-      gl.uniform3f(u.u_offset, MoonCentre[0] + offset[0] - eye[0], MoonCentre[1] + offset[1] - eye[1], MoonCentre[2] + offset[2] - eye[2]);
+      gl.uniform3f(u.u_offset, MoonCentre[0] + offset[0] * scale - eye[0], MoonCentre[1] + offset[1] * scale - eye[1], MoonCentre[2] + offset[2] * scale - eye[2]);
       gl.bindVertexArray(patch.vao);
       gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
     }
