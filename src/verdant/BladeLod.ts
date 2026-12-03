@@ -21,4 +21,6 @@ core.mergeParams = (base, over) => {
   bladeLod = lod ?? 0;
   return mergeParams(base, rest);
 };
-core.generatePlant = (params, hooks) => generatePlant({ ...params, bladeLod } as typeof params, hooks);
+// (organsAsMesh: since API 12 Verdant sends flat blades as parametric organs,
+// their inputs over the growth time; the game draws them as a mesh, as built)
+core.generatePlant = (params, hooks) => generatePlant({ ...params, bladeLod, organsAsMesh: true } as typeof params, hooks);

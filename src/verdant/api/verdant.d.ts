@@ -1,5 +1,5 @@
 // Verdant's api/verdant.d.ts, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-02.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-03.
 // Verdant's generator API: the messages between a page (or game) and the worker that
 // generates plants, and the plant those messages carry. One file for every engine
 // behind the worker: today the JavaScript prototype (src/verdant-core.js), later the
@@ -29,8 +29,34 @@
  * 9: instance sets quantised (24 bytes an instance: position, one scale, a quaternion,
  * AO, colour, wind, order; per-set ranges and normalUp), timelines unorm8 over per-set
  * ranges, bend only on flowers and fruit that droop, load offsets snorm16 and only where
- * something moves. */
-export type ApiVersion = 9;
+ * something moves.
+ * 10: the wood as tubes (PlantOutput.tubes, TubeSet): every axis ever grown, shed ones
+ * too, as points with when each forms and six (time, radius) keys, to draw wood and play
+ * growth back without a mesh.
+ * 11: growth playback of the foliage (InstanceSet.life): every leaf, needle shoot and
+ * juvenile leaf the plant ever carried, gone ones too, each with the years it shows;
+ * a viewer shows only those there at its growth time.
+ * 12: parametric organs (PlantOutput.organSets, OrganSet): a rosette's flat blades as
+ * their inputs over the growth time, exact at every age, no longer in meshes.leaves.
+ * 13: every other organ the shaders don't evaluate as RecordedOrganSets (other laminae,
+ * crowns on a trunk, leaves and tendrils on axes).
+ * 14: the bark's light over time (TubeSet.aoKeys), optional: a viewer without it draws
+ * each point's AO at the age, as before.
+ * 15: materials as glTF 2.0 material objects (Material: pbrMetallicRoughness,
+ * doubleSided, KHR_materials_diffuse_transmission); every colour linear RGB, as glTF's
+ * (vertex colours, instance and organ colours, tube tints: they were the parameters' sRGB
+ * values / 255); material.reproductiveSubsurfaceColor; the surface's coverings
+ * (material.leafPubescence01, leafGlaucousness01, leafCuticleGloss01,
+ * reproductiveBloom01, reproductiveCuticleGloss01) as KHR_materials_sheen and
+ * KHR_materials_clearcoat.
+ * 16: boxes for an engine's impostors and culling: Template.bounds, PlantOutput.bounds. */
+export type ApiVersion = 16;
+
+/** An axis-aligned box: its least and greatest corners. */
+export interface Bounds {
+  min: [number, number, number];
+  max: [number, number, number];
+}
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -119,15 +145,17 @@ export interface Template {
    * shape; a level may be null where it would not be coarser than the one before. */
   parts: { material: 'wood' | 'leaves' | 'reproductive'; lods: (MeshStream | null)[] }[];
   /** How a viewer picks a level. "rows": a blade, drawn at the coarsest level whose rows
-   * (lodRows[level], 0 = all) are a few pixels apart. "needles": a needle shoot keeping
-   * every 1st, 2nd, 4th, 8th needle while one needle (needleWidth, m) stays a pixel wide.
+   * (lodRows[level], 0 = all; the coarsest a kite of two triangles) are a few pixels apart. "needles": a needle shoot keeping
+   * every 1st, 2nd, 4th, 8th, 16th needle while one needle (needleWidth, m) stays a pixel wide.
    * A cluster's foliage part uses its foliage's kind ("rows" or "needles") with
    * lodSize. "none": one level (flowers, fruit). ("distance": reserved.) */
   lodKind: 'rows' | 'needles' | 'none' | 'distance';
   lodRows?: number[];
   needleWidth?: number;
   /** A cluster: one leaf's length ("rows") or one needle's width ("needles") in the
-   * template's units; a viewer multiplies it by the instance's scale to pick the foliage part's level. The wood part has one level. */
+   * template's units; a viewer multiplies it by the instance's scale to pick the foliage part's level. The wood part has one level.
+   * A compound leaf ("rows"): its longest leaflet's length, the blade whose rows the
+   * levels thin (absent: the leaf's own length, 1). */
   lodSize?: number;
   /** How its sets' timelines read (see InstanceSet.timeline): "organ" (a flower, a
    * leaf, a needle shoot) or "fruit". A flower or fruit is built full size (open, or grown
@@ -138,6 +166,12 @@ export interface Template {
    * at full size (fruit.densityKgPerM3 times the volume the template's mesh encloses,
    * not the capsule's); a fruit at size k (its timeline) weighs massKg × k³. */
   collider?: { type: 'capsule'; radius: number; height: number; massKg: number };
+  /** The box round its finest level (every part's lods[0]; with each vertex where the
+   * full crop moves it), in the template's units. An instance's box is it turned and
+   * scaled: centre position + scale · rotate(q, centre), half extent along world axis k
+   * scale · Σ_j |R[k][j]| · half[j] (R the rotation's matrix). For culling an instance,
+   * or the size of a card that stands in for it. */
+  bounds: Bounds;
 }
 
 /**
@@ -222,21 +256,157 @@ export interface InstanceSet {
    * season; the shape keeps its turn. Present when some instance in the set moves. */
   loadOffset?: Int16Array;
   loadOffsetMax?: number;
+  /**
+   * Growth playback (as TubeSet): the years each instance shows, [appear, gone), in years
+   * since the plant began. count × 2 unorm16: appear = code / 65534 × lifeMax; gone the
+   * same, or 65535 for "still there at the plant's age". lifeMax is the plant's age (the
+   * tubes' `age`). A set holds every leaf, needle shoot and juvenile leaf the plant ever
+   * carried up to its age, those gone by then too: at growth time t (0 .. lifeMax) a
+   * viewer draws instance i only while appear ≤ t < gone, so at t = lifeMax it draws the
+   * plant as generated. Leaves grow with the plant: at time t scale every leaf and needle
+   * set's instances by (0.38 + 0.62 x) / (0.38 + 0.62 a), x = max(0.08, t / years), a the
+   * same at lifeMax (years: the tubes' `years`, growth.yearsToMaturity).
+   * Appear rounds down and gone up. Flowers and fruit carry the year their site first
+   * flowers (gone 65535: from then they follow their timeline every year); twig clusters
+   * the years their root axis stands (a viewer can grow one in from its appear year).
+   * Absent: every instance is there all the plant's life (rosettes' leaves, for now).
+   */
+  life?: Uint16Array;
+  lifeMax?: number;
+  /**
+   * Growth playback: the tube (PlantOutput.tubes, its index) whose growing tip carries
+   * each instance, 0xffffffff none: flowers and fruit at an axis's apex. The instance's
+   * place is where it is at lifeMax; at growth time t it moves by tip(t) - tip(lifeMax),
+   * tip(x) the tube's growing tip at x (TubeSet's rule 3: the last point formed, or partway
+   * to the next), so it stays on the shoot as the shoot grows. Absent: none moves.
+   */
+  anchorTube?: Uint32Array;
 }
 
-/** A mesh part's surface (params.material): what a renderer, or an engine baking
- * impostors, needs besides the shapes and their colours. */
+/**
+ * The wood as tubes (docs/PLAN.md §5.4.6): every axis the plant grew up to its age, the
+ * shed ones too, each a curve through points with a radius that grows over time. A
+ * viewer draws the plant at any time t from 0 to `age` (years since it began): a tube
+ * stands from its first point forming until its death; its points formed by t are drawn,
+ * and the tip runs from the last formed point toward the next by
+ * (t - formed[k]) / (formed[k + 1] - formed[k]). Points never move as a plant ages. A tube
+ * starts at a point of its parent (children follow their parents: a viewer that bends the
+ * wood moves a child by its parent's move there). Engines tessellate tubes themselves
+ * (on the GPU, or once to a mesh on the CPU); Verdant ships a reference for both beside
+ * the API (docs/tubes.md).
+ *
+ * Tube records, 16 bytes each, little-endian:
+ *
+ * | bytes | type | meaning |
+ * |---|---|---|
+ * | 0..3   | uint32 | first point (index into points) |
+ * | 4..5   | uint16 | point count (at least 1) |
+ * | 6..9   | uint32 | parent tube (0xffffffff: none; a parent comes before its children) |
+ * | 10..11 | uint16 | the parent's point this tube starts at |
+ * | 12..13 | unorm16 | death: value / 65534 × age (rounded down); 65535: stands at `age` |
+ * | 14     | uint8 | branch order (0 trunk) |
+ * | 15     | uint8 | caps: bits 0..1 the start's, bits 2..3 the end's: 0 none, 1 flat, 2 round |
+ *
+ * Point records, 28 bytes each (a tube's points are consecutive, base first; every field
+ * lies within one 32-bit word, for shaders reading words):
+ *
+ * | bytes | type | meaning |
+ * |---|---|---|
+ * | 0..5   | unorm16 × 3 | position: positionMin + value × positionRange (plant frame, m) |
+ * | 6..7   | snorm8 × 2 | frame normal, octahedral: a unit vector across the tube where u = 0 (orthogonalise against the curve's tangent) |
+ * | 8..9   | unorm16 | formed: value / 65535 × timeMax (years); key 0's time |
+ * | 10..11 | unorm16 | the largest key's radius: value / 65535 × radiusMax (m) |
+ * | 12..16 | unorm8 × 5 | keys 1..5's times: formed + value / 255 × (end - formed), end = min(age, the tube's death) |
+ * | 17..21 | unorm8 × 5 | keys 0..4's radii: the largest's × (value / 255)² |
+ * | 22     | unorm8 | ambient occlusion |
+ * | 23     | unorm8 | tint: 0..1 along tintColors (stops evenly spaced) |
+ * | 24     | unorm8 | wind sway: value × swayMax |
+ * | 25     | unorm8 | wind flutter |
+ * | 26     | unorm8 | wind phase: phaseRange[0] + value × (phaseRange[1] - phaseRange[0]) (radians) |
+ * | 27     | unorm8 | key 5's radius: the largest's × (value / 255)² |
+ *
+ * The radius at time t is linear between keys and held before the first and after the
+ * last. Wood only thickens; a root steps to its pillar's shape where it reaches the
+ * ground (thinner at its base, thicker below). The last point of an axis still growing at `age` forms after
+ * it (formed > age): the tip grows toward it.
+ */
+export interface TubeSet {
+  tubeCount: number;
+  pointCount: number;
+  /** tubeCount × 16 bytes. */
+  tubes: Uint8Array;
+  /** pointCount × 28 bytes. */
+  points: Uint8Array;
+  positionMin: [number, number, number];
+  positionRange: [number, number, number];
+  /** The plant's age (years since it began): the latest time it shows. */
+  age: number;
+  /** Years to maturity (growth.yearsToMaturity). */
+  years: number;
+  /** Time decode (years): at least age. */
+  timeMax: number;
+  radiusMax: number;
+  swayMax: number;
+  phaseRange: [number, number];
+  /** Linear RGB stops a point's tint runs along: dead bark, bark, green stem, velamen. */
+  tintColors: [number, number, number][];
+  /** pointCount × 3 snorm16 × loadOffsetMax: each point's move under the full crop (as
+   * MeshStream.loadOffset, metres), added times the crop's weight at the season. Present
+   * when some point moves. */
+  loadOffset?: Int16Array;
+  loadOffsetMax?: number;
+  /** pointCount × 4 unorm8: each point's ambient occlusion (as its record's byte 22) at
+   * 1, 2, 4 and 6 eighths of `age`; the record's is at `age`. Drawn at time t, a point's
+   * AO is linear between those five times and held before the first, so the bark of a
+   * young plant played back is lit as the young crown lit it, not the grown one. Absent:
+   * the record's at every time. */
+  aoKeys?: Uint8Array;
+}
+
+/** A mesh part's surface (params.material) as a glTF 2.0 material object, the JSON a
+ * .gltf file holds in `materials[]`, so an engine's glTF importer, or its own PBR
+ * shading, reads it as it is. Lighting is the engine's: this is only what the surface
+ * is. The base colour is per vertex (MeshStream.color, glTF's COLOR_0, linear), times a
+ * white baseColorFactor; a dielectric (metallicFactor 0). Light through thin parts
+ * (leaves, petals) is KHR_materials_diffuse_transmission (a Khronos release candidate;
+ * an engine without it draws the part opaque). The baked ambient occlusion
+ * (MeshStream.ao, instance and tube AO) is occlusion, as glTF's occlusionTexture: it
+ * dims indirect light only, and an engine with its own may ignore it. */
 export interface Material {
-  /** 0 mirror .. 1 matte. */
-  roughness01: number;
-  /** Light through the part when lit from behind, 0..1. */
-  translucency01: number;
-  /** A sheet seen from both sides (light it on the side facing the viewer); false: a
-   * closed solid, its normals point outward. */
-  twoSided: boolean;
-  /** RGB of light through it, 0..1 as the colour streams (the preset's hex / 255);
-   * null: its own colour. */
-  subsurfaceColor: [number, number, number] | null;
+  name: 'wood' | 'leaves' | 'reproductive' | 'support';
+  pbrMetallicRoughness: {
+    /** Always white: the colour is per vertex. */
+    baseColorFactor: [number, number, number, number];
+    metallicFactor: number;
+    /** 0 mirror .. 1 matte (glTF's perceptual roughness; the GGX alpha is its square). */
+    roughnessFactor: number;
+  };
+  /** A sheet seen from both sides (glTF flips the normal on back faces); false: a closed
+   * solid, its normals point outward. */
+  doubleSided: boolean;
+  alphaMode: 'OPAQUE';
+  /** Present when the part lets light through. */
+  extensions?: {
+    KHR_materials_diffuse_transmission?: {
+      /** The share of light diffused through the sheet, 0..1. */
+      diffuseTransmissionFactor: number;
+      /** The colour of that light, linear RGB (not multiplied by the base colour). */
+      diffuseTransmissionColorFactor: [number, number, number];
+    };
+    /** Hairs (material.leafPubescence01) and a waxy bloom (leafGlaucousness01,
+     * reproductiveBloom01): light scattered back at grazing angles (ratified). */
+    KHR_materials_sheen?: {
+      /** Linear RGB: silvery for hairs, bluish-white for a bloom, scaled by how much. */
+      sheenColorFactor: [number, number, number];
+      sheenRoughnessFactor: number;
+    };
+    /** A smooth cuticle (leafCuticleGloss01, reproductiveCuticleGloss01): a clear glossy
+     * coat over the colour (ratified). */
+    KHR_materials_clearcoat?: {
+      clearcoatFactor: number;
+      clearcoatRoughnessFactor: number;
+    };
+  };
 }
 
 /** A simple shape around the plant for physics. */
@@ -256,6 +426,150 @@ export interface PlantStats {
 }
 
 /** A generated plant. Meshes are one per material; empty meshes have vertexCount 0. */
+/** A blade's shape, shared by an OrganSet's organs (docs/parametric-organs.md). */
+export interface BladeShape {
+  /** The outline: half-width envelope sin(lu^peakPow pi), lu along the lamina. */
+  peakPow: number;
+  /** The fold about the midrib (rad). */
+  vFoldRad: number;
+  /** Normals bent toward +Y by this much (0..1). */
+  normalBias: number;
+  /** The blade's sag under gravity. */
+  sag: number;
+  /** 0 a pointed apex / base, 1 blunt. */
+  apexShape: number; baseShape: number;
+  /** Lobes a side and how deep their sinuses cut (0..0.95). */
+  lobes: number; lobeDepth: number;
+  /** Teeth: how deep, and how many along the lamina. */
+  serration: number; teeth: number;
+  /** The blade bent down this much where the petiole ends (degrees). */
+  bendDeg: number;
+  /** Pale margins: how much, and their colour. */
+  variegation: number; variegationColor: [number, number, number];
+  /** A young blade's curl: (1 - x) × coil, rising along it. */
+  coil: number;
+  /** Gravity's strength (1 Earth's) and direction; the plant's up; the ground's height
+   * (along up) no vertex goes below. */
+  gravity: number; gravityDir: [number, number, number]; up: [number, number, number]; floor: number;
+  /** A thick (succulent) lamina, leaf.laminaThicknessM over 0.002: its underside shell's
+   * depth at the midrib (m; 0: none).
+   * With one the grid is two layers: the upper face, then the underside (the same
+   * vertices pushed down by thickness × sin(lu^0.55 pi)(1 - x²) along the row's up, x
+   * across the blade, coloured abaxialColor × tint, AO × 0.85), its cells wound the other
+   * way: (a, b, a + 1), (b, b + 1, a + 1). */
+  thickness: number;
+  abaxialColor: [number, number, number];
+}
+
+/** Parametric organs (API 12): mesh foliage that changes with the plant's age (a
+ * rosette's blades), output as each organ's inputs as exact functions of the growth time
+ * instead of as a mesh. At growth time t (years) the age fraction is
+ * x = clamp(t / years, 0.08, 1); each input given as a pair [a, b] is a + b x; evaluated
+ * (docs/parametric-organs.md: the walk along the blade, its rows and columns) an organ is
+ * vertex for vertex the blade a build at that age makes (positions, normals, colours,
+ * uvs). So a viewer plays the foliage's growth back from one build, without rebuilding.
+ * A build's own age is in its tubes (TubeSet.age); these organs are not in
+ * `meshes.leaves`.
+ *
+ * Each organ is a grid of (rows + 1) × cols vertices, row s (0 at the base) and column c
+ * (0..cols-1, side to side): vertex s × cols + c; each cell (s, c) two triangles
+ * (a, a + 1, b), (a + 1, b + 1, b) with a = s × cols + c, b = a + cols (cells of no area,
+ * the blade's ends, may be left out). Material `leaves`, wind and order as MeshStream's.
+ *
+ * `organs`: organCount × 44 floats (VerdantOutput.ORGAN_STRIDE): base [a 0..2, b 3..5];
+ * dir 6..8, side 9..11 (unit: the blade's way out at its base, and its side); length
+ * [a 12, b 13]; aspect 14 (width / length); arch 15; camber 16; ruffle 17; petiole
+ * fraction 18; tint 19; wind 20..22 (sway, flutter, phase); light 23 (AO = clamp(light,
+ * 0.22, 1)); ruffle phase 24; order 25; timed 26 (1: the timeline 28..31 holds: the
+ * blade grows from its base over .x..y and goes over .z..w, season units, as
+ * MeshStream.timeline with origin the base at x); 27 unused; colour keys 32..40 (three
+ * RGB keys, PlantOutput.seasonKeys); 41..43 unused. */
+export type OrganSet = BladeOrganSet | LinearOrganSet | FrondOrganSet | RecordedOrganSet;
+
+/** A frond's form, shared by a FrondOrganSet's organs (leaf.pinnae*, compoundOrder,
+ * circinateCoil, rachisRadius; docs/parametric-organs.md has the walk). */
+export interface FrondShape {
+  /** Pinna pairs; bipinnate: each pinna subPairs pairs of pinnules; an end leaflet. */
+  pairs: number; bipinnate: boolean; subPairs: number; terminal: boolean;
+  /** A pinna's length (× the frond's, × ageF^1.5, × its place's envelope). */
+  pinnaLength: number;
+  angleDeg: number; apexSweepDeg: number; droopDeg: number;
+  /** A young frond's crozier: (1 - ageF) × this, plus the blade's coil. */
+  circinateCoil: number;
+  /** The rachis's radius (× the frond's length; at least 1.5 mm). */
+  rachisRadius: number;
+  /** A pinna's width / length. */
+  aspect: number;
+  /** The bare stipe's share of the frond; the rachis's segments; the points the stipe
+   * tube runs over (0..stipeEnd; none when 0). */
+  stipe: number; segments: number; stipeEnd: number;
+  stipeColor: [number, number, number];
+}
+
+/** Fronds (pinnate leaves of a rosette, leaf.leafComplexity pinnate): each a rachis
+ * walk bearing pinnae, each pinna a blade (BladeShape), with the stipe and rachis as
+ * 5-sided tubes. The vertices, in order: each of `blades` (a grid as BladeOrganSet's, its
+ * underside after it when thick), then the stipe tube ((stipeEnd + 1) rings × 6, when
+ * stipeEnd > 0), then the rachis tube ((segments - stipeEnd + 1) rings × 6). A pinna
+ * shorter than 6 mm at x is not drawn (it grows in). `organs`: organCount × 40 floats:
+ * base [a 0..2, b 3..5]; dir 6..8; side 9..11; length [a 12, b 13]; arch 14; tint 15;
+ * wind 16..18; light 19; ageF 20 (the frond's own maturity: young ones are croziers);
+ * timed 21 (timeline 24..27 as BladeOrganSet's); colour keys 28..36. `draws`:
+ * organCount × drawCount, the frond's random draws in the order the walk takes them
+ * (per pinna: its tint, then each blade's ruffle phase; the end leaflet's phase). */
+export interface FrondOrganSet {
+  kind: 'frond';
+  material: 'leaves';
+  years: number;
+  blade: BladeShape;
+  frond: FrondShape;
+  /** The blade grids, in vertex order: pinna index (-1: the end leaflet), side (±1),
+   * pinnule and its side (bipinnate), rows, columns. */
+  blades: { pinna: number; side: number; sub: number; subSide: number; rows: number; cols: number }[];
+  organCount: number;
+  organs: Float32Array;
+  drawCount: number;
+  draws: Float32Array;
+}
+
+/** Organs the shaders do not evaluate (API 13), kept as the core keeps them: a simple
+ * lamina that is not flat and open (tubular, leaf.laminaClosure > 0.12; peltate,
+ * leaf.petioleInsertion > 0.32; torn or holed; a round petiole; over water), and the
+ * leaves of an apical rosette (habit.meristemLayout ApicalRosette), which ride the trunk
+ * tip. `form` is the core's organ set (inputs as a + b x, each leaf's random draws, a
+ * crown's anchor: the trunk's nodes, and its light field between node times), for the
+ * core's evaluator: VerdantCore.evalOrganSet(form, x, buf). docs/parametric-organs.md. */
+export interface RecordedOrganSet {
+  kind: 'recorded';
+  material: 'leaves';
+  years: number;
+  form: Record<string, unknown>;
+}
+
+/** Organs whose every vertex moves linearly with the age fraction (a basal rosette's
+ * head-forming leaves, rosette.headLeaves01: each vertex the leaf's base plus its size,
+ * linear in x, times a fixed offset): `mesh` as at x = 1, and each vertex's `rate` (3 floats); at x a vertex is at
+ * position + (x - 1) × rate; the rest of the mesh as it is. */
+export interface LinearOrganSet {
+  kind: 'linear';
+  material: 'leaves';
+  years: number;
+  mesh: MeshStream;
+  rate: Float32Array;
+}
+
+export interface BladeOrganSet {
+  kind: 'blade';
+  material: 'leaves';
+  rows: number;
+  cols: number;
+  /** Years to maturity: the age fraction is t / years. */
+  years: number;
+  blade: BladeShape;
+  organCount: number;
+  organs: Float32Array;
+}
+
 export interface PlantOutput {
   /** The plant's key (16 hex digits): the same key, the same output. It covers every
    * parameter the build reads (not `view`), the options that change the output and the
@@ -272,10 +586,14 @@ export interface PlantOutput {
     /** Stakes, trellis wires, walls the plant grew on (scene props, not the plant). */
     support: MeshStream;
   };
+  /** The wood as tubes (the wood mesh's axes; twig clusters' wood is in their templates). */
+  tubes: TubeSet;
   /** Instanced leaves, needles, twig clusters, flowers and fruit, one set per template
    * (and per variant: leaf.variantCount, flower.variantCount, fruit.variantCount). They
    * are never baked into the meshes: the kept form keeps them as instances too. */
   instanceSets: InstanceSet[];
+  /** Parametric organs (API 12): mesh foliage as its inputs over the growth time. */
+  organSets: OrganSet[];
   /** The season the plant was asked for (0 = start of spring .. 1 = end of winter): what
    * a viewer shows unless it moves it. */
   season: number;
@@ -300,6 +618,12 @@ export interface PlantOutput {
   cropMassKg?: number;
   /** Each material's surface, by the names meshes and template parts use. */
   materials: { wood: Material; leaves: Material; reproductive: Material; support: Material };
+  /** The box round the plant at its age (plant frame, m): meshes (supports too), tubes
+   * (each point and its radius), every instance there at the age (its template's box
+   * placed), its organs (loose round them: each within its reach of its base); each
+   * where it stands and where the full crop moves it. Not the wind's sway: an engine adds
+   * its own margin. What an impostor's views are framed to (docs/impostors.md). */
+  bounds: Bounds;
   stats: PlantStats;
 }
 

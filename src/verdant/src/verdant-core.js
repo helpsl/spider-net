@@ -1,7 +1,7 @@
 // Verdant's src/verdant-core.js, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts (with the small patches listed there).
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-02.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-03.
 // Verdant's prototype generator: plain JavaScript with no dependencies and no DOM, run
-// by the page (index.html, which tools/build_page.js copies this into), by a worker
+// by the page (index.html loads it; tools/build_page.js inlines it in a standalone copy), by a worker
 // (src/verdant-worker.js) and by the tools (tools/extract.js). generatePlant(params,
 // hooks) is synchronous and deterministic; api/verdant.d.ts describes its output as
 // the worker sends it.
@@ -38,11 +38,15 @@ const deg2rad = (d) => d * Math.PI / 180;
 
 // A 3x3 matrix (rows, 9 numbers) times a vector
 const mulR = (R, v) => [R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[3] * v[0] + R[4] * v[1] + R[5] * v[2], R[6] * v[0] + R[7] * v[1] + R[8] * v[2]];
+// Colours are linear RGB throughout (glTF's convention: vertex colours and material
+// factors are linear; a renderer encodes to the display). Parameters are sRGB hex.
+const srgbLin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+const linRgb = (r, g, b) => [srgbLin(r), srgbLin(g), srgbLin(b)];
 function hexRgb(hex) {
   const h = (hex || '#808080').replace('#', '');
   return h.length === 6
-    ? [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255]
-    : [0.5, 0.5, 0.5];
+    ? linRgb(parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255)
+    : linRgb(0.5, 0.5, 0.5);
 }
 
 // Keyed colours: a colour may carry several keys (spring, summer, autumn; unripe, ripe)
@@ -317,7 +321,7 @@ function supportMesh(S, cfg) {
   const buf = new MeshBuf();
   const tilt = deg2rad(cfg.substrateTilt || 0);
   if (!S && !(tilt > 0.01)) return buf;
-  const wood = hexRgb(cfg.supportColor), metal = [0.56, 0.57, 0.59], W = [0, 0, 0];
+  const wood = hexRgb(cfg.supportColor), metal = linRgb(0.56, 0.57, 0.59), W = [0, 0, 0];
   const tube = (a, b, r, col, sides) => {
     const ax = V3.norm(V3.sub(b, a)), n = initNormal(ax), bn = V3.cross(ax, n), base = buf.count;
     for (const [p, v] of [[a, 0], [b, 1]]) for (let j = 0; j <= sides; j++) {
@@ -343,7 +347,7 @@ function supportMesh(S, cfg) {
   if (!S) return buf;
   for (const c of S.caps) tube(c.draw ? c.draw[0] : c.a, c.draw ? c.draw[1] : c.b, c.r, c.kind === 'wire' ? metal : wood, c.kind === 'wire' ? 4 : 8);
   if (S.wall) {
-    const x = S.wall.x, h = S.wall.h, z = S.wall.w / 2, t = 0.12, col = [0.62, 0.58, 0.52];
+    const x = S.wall.x, h = S.wall.h, z = S.wall.w / 2, t = 0.12, col = linRgb(0.62, 0.58, 0.52);
     const face = (ps, nr) => { const b = buf.count; for (const p of ps) buf.vert(p, nr, 0, 0, col, W, 0, 1); buf.quad(b, b + 1, b + 2, b + 3); };
     face([[x, 0, -z], [x, 0, z], [x, h, -z], [x, h, z]], [-1, 0, 0]);
     face([[x + t, 0, z], [x + t, 0, -z], [x + t, h, z], [x + t, h, -z]], [1, 0, 0]);
@@ -362,7 +366,8 @@ const DEFAULTS = {
   // (0 mirror .. 1 matte), how much light gets through (0..1), whether a part is a sheet
   // seen from both sides, and the tint of light through a leaf
   woodRoughness: 0.85, leafRoughness: 0.55, leafTranslucency: 0.4, leafTwoSided: true, leafSubsurfaceColor: '#a8c83c',
-  reproRoughness: 0.5, reproTranslucency: 0.3,
+  reproRoughness: 0.5, reproTranslucency: 0.3, reproSubsurfaceColor: '#f0d8b8',
+  leafPubescence: 0, leafGlaucousness: 0, leafCuticleGloss: 0, reproBloom: 0, reproCuticleGloss: 0,
   supportRadius: 0.025, supportColor: '#8a7356', ontogenyAge: 1.0, yearsToMaturity: 1, foliageSeasons: 3,
   waterLevel: 0.0, buoyancy: 0.0, fluidCurrent: 0.0, substrateTilt: 0,
   meristemLayout: 'branching_axes', habit: 'sympodial', phyllo: 'spiral',
@@ -410,7 +415,7 @@ const DEFAULTS = {
   pinnaLengthFrac: null, pinnaTerminal: false, pinnaAngleDeg: 59.8, pinnaApexSweepDeg: 0, pinnaDroopDeg: 0, circinateCoil: 0, rachisRadiusFrac: 0.008,
   rosetteYoungFraction: 0, rosetteDeadFraction: 0, crownDroopDeg: null, senescentColor: '#8a6b3d', stipeColor: '#6b5a3a',
   branchComplement: 1, complementSpreadDeg: 60, distichousPlane: 'random', lateralLengthTaper: 0.6,
-  marginRuffleCycles: null, marginTeeth: null, laminaApexShape: 0, laminaBaseShape: 0, laminaTears: 0, cladodeWidth: 1.45, cladodeThickness: 0.42, cladodeProfile: 0, laminaHoles: 0, laminaHoleSize: 0.5, laminaHolePosition: 0.5, laminaTearDepth: 0.85, laminaTearDroop: 0.3, laminaTearGap: 0, laminaBendDeg: 0, inflHeightBias: null, skyLightFraction: 0, marginLobes: 0, marginLobeDepth: 0.5, padSinusDeg: null, corollaCup: 0, petalApexShape: 0, floatingLeafFraction: 0, rosetteInnerDeg: null, rosetteOuterDeg: null, unitArcDeg: 360, unitSplay: 0.86, unitAlong: 0.48, tendrilProb: 0, tendrilLength: 0.6, tendrilCoils: 4, nodeSheathLength: 0, nodeSheathExtent: 1, leafSheathLength: 0, sheathColor: '#b8a46a', pitcherHood: 0, pitcherWing: 0, pitcherLip: 0, aerialRootSpread: null, labellumScale: null, labellumColor: null, corollaTubeWidth: 1, fruitBluntness: null, petalCurl: 0, pitcherMouthSlope: 0, leafSizeApical: 1, inflHeightMin: 0,
+  marginRuffleCycles: null, marginTeeth: null, laminaApexShape: 0, laminaBaseShape: 0, laminaTears: 0, cladodeWidth: 1.45, cladodeThickness: 0.42, cladodeProfile: 0, laminaHoles: 0, laminaHoleSize: 0.5, laminaHolePosition: 0.5, laminaTearDepth: 0.85, laminaTearDroop: 0.3, laminaTearGap: 0, laminaBendDeg: 0, inflHeightBias: null, skyLightFraction: 0, marginLobes: 0, marginLobeDepth: 0.5, padSinusDeg: null, corollaCup: 0, petalApexShape: 0, floatingLeafFraction: 0, rosetteInnerDeg: null, rosetteOuterDeg: null, unitArcDeg: 360, unitSplay: 0.86, unitAlong: 0.48, tendrilProb: 0, tendrilLength: 0.6, tendrilCoils: 4, nodeSheathLength: 0, nodeSheathExtent: 1, leafSheathLength: 0, sheathColor: '#b8a46a', midribRadius: 0, midribColor: null, furledLeaves: 0, deadLeafCollapse: 0, suckerCount: 0, suckerEmergence: 0.4, suckerInterval: 0.2, suckerSpacing: 2.2, suckerLeanDeg: 12, pitcherHood: 0, pitcherWing: 0, pitcherLip: 0, aerialRootSpread: null, labellumScale: null, labellumColor: null, corollaTubeWidth: 1, fruitBluntness: null, petalCurl: 0, pitcherMouthSlope: 0, leafSizeApical: 1, inflHeightMin: 0,
   lightExtinction: 0.5, headLeaves: 0, headElongation: 1, headWrapDeg: 160, headPeel: 0.3, headBlanch: 0.6, pipeModel: 'leaf_area', woodAreaPerLeafArea: 0.0002, disusedPipesPerYear: 0.13,
   needlesPerM: 600, needleAngleDeg: 55, fascicleSize: 1, needleSegmentLength: 0.05,
   // Clumping index (Nilson's Omega, 0-1): how much of its foliage's area a shoot's shade
@@ -484,6 +489,911 @@ function plantYear(cfg) {
   const rate = (0.82 - 0.34) / (ripeT - bloomT);   // (stages a year, bloom to ripe: the spread's scale)
   return { bloomT, ripeT, yr, stageAt, spread: (dph) => dph / rate };
 }
+// A leaf blade (or lamina) as mesh: rows along its midrib, bent step by step (arch,
+// young curl, gravity, buoyancy), columns across; X is its context (generatePlant's
+// leaf settings and buffers, or a parametric-organ evaluator's).
+// A tube along pts (5 sides, frames carried along by parallel transport) into buf
+function polyTube(buf, pts, r0, r1, col, w, ord, ao, windFade = true) {
+  if (pts.length < 2) return;
+  const sides = 5, stride = sides + 1, baseV = buf.count, last = pts.length - 1;
+  let prevD = V3.norm(V3.sub(pts[1], pts[0])), n = initNormal(prevD);
+  for (let i = 0; i <= last; i++) {
+    const t = i / last;
+    const tan = V3.norm(V3.sub(pts[Math.min(last, i + 1)], pts[Math.max(0, i - 1)]));
+    n = transport(prevD, n, tan); prevD = tan;
+    const b = V3.cross(tan, n), r = mix(r0, r1, t);
+    for (let j = 0; j <= sides; j++) {
+      const th = (j / sides) * Math.PI * 2, nr = V3.add(V3.scale(n, Math.cos(th)), V3.scale(b, Math.sin(th)));
+      buf.vert(V3.addS(pts[i], nr, r), nr, j / sides, t, col, windFade ? [w[0], w[1] * t, w[2]] : w, ord, ao);
+    }
+  }
+  for (let i = 0; i < last; i++) for (let j = 0; j < sides; j++) {
+    const a = baseV + i * stride + j, b = a + stride;
+    buf.quad(a, a + 1, b, b + 1);
+  }
+}
+
+// A frond (pinnate leaf): a bare stipe (petioleRatio), then a rachis bearing pinnae in
+// pairs (bipinnate with compoundOrder 2), each pinna a blade (bladeMesh). Module level,
+// as bladeMesh: a parametric organ's evaluator runs the same code.
+function frondMesh(X, baseP, outDir, sideHint, sz, windW, ord, arch, colTint) {
+  const { L, LEAF_FLOOR, baseLeafCol, heightOf, leafAgeNow, leafRNG, leaves, liftTo, lightAt, s_g, vernCoil } = X;
+  // A frond: a bare stipe (petioleRatio), then a rachis bearing pinnae in pairs
+  // (bipinnate with compoundOrder 2). Pinnae leave at pinnaAngleDeg to the rachis,
+  // swept toward the tip near the apex (pinnaApexSweepDeg) and drooping below the
+  // frond's plane (pinnaDroopDeg). A young frond (leafAgeNow < 1) is smaller and
+  // rolled into a crozier toward its upper face (circinate vernation).
+  const pairs = clamp(Math.round(L.pinnaePairs), 1, 60);
+  const isBipinnate = Math.round(L.compoundOrder || 1) >= 2;
+  const ageF = clamp(leafAgeNow, 0, 1);
+  const stipe = clamp(L.petioleRatio, 0, 0.8);
+  const nSeg = Math.max(pairs + 2, Math.ceil(pairs / Math.max(0.2, 1 - stipe)));
+  const du = 1 / nSeg, ds = sz * du;
+  const pinFrac = (L.pinnaLengthFrac > 0 ? L.pinnaLengthFrac : (isBipinnate ? 0.30 : 0.24)) * Math.pow(ageF, 1.5);
+  const coil = (1 - ageF) * L.circinateCoil + vernCoil;
+  let p = [...baseP], d = V3.norm(outDir);
+  // up is the frond's upper (adaxial) face; a positive arch bends away from it
+  let side = V3.scale(V3.norm(V3.perp(sideHint, d)), -1);
+  if (V3.len(side) < 1e-4) side = initNormal(d);
+  let up = V3.norm(V3.cross(side, d));
+  const rachis = [[...p]];
+  let stipeEnd = 0, k = 0;
+  const pinAo = clamp(lightAt(baseP), 0.22, 1.0);
+
+  for (let si = 0; si < nSeg; si++) {
+    const u = (si + 0.5) * du, span = Math.max(0.05, 1 - stipe);
+    const lu = (u - stipe) / span;   // along the blade
+    const lu1 = ((si + 1) * du - stipe) / span;
+    {
+      // pinnae spaced evenly along the blade: the pairs that fall in this segment
+      while (k < pairs && (k + 0.5) / pairs < lu1) {
+        const pu = (k + 0.5) / pairs;
+        k++;
+        const env = Math.sin(Math.pow(pu, 0.65) * Math.PI);
+        const pLen = sz * pinFrac * env;
+        // (too small to show yet: its draws taken all the same, so the pinnae after it
+        // draw what they do at every age: a parametric frond)
+        if (pLen < 0.006) { leafRNG.signed(); for (let b = 0; b < (isBipinnate ? 4 * Math.max(1, Math.round(L.subPinnaePairs)) : 2); b++) leafRNG.range(0, Math.PI * 2); continue; }
+        const angB = deg2rad(L.pinnaAngleDeg) - deg2rad(L.pinnaApexSweepDeg) * clamp((pu - 0.55) / 0.45, 0, 1);
+        const droop = deg2rad(L.pinnaDroopDeg);
+        const tint = colTint * (1 + 0.06 * leafRNG.signed());
+        for (const sign of [-1, 1]) {
+          let pDir = V3.norm(V3.add(V3.scale(side, sign * Math.sin(angB)), V3.scale(d, Math.cos(angB))));
+          pDir = V3.norm(V3.add(V3.scale(pDir, Math.cos(droop)), V3.scale(up, -Math.sin(droop))));
+          const pSide = V3.norm(V3.cross(up, pDir));
+          if (isBipinnate) {
+            const subPairs = Math.max(1, Math.round(L.subPinnaePairs));
+            for (let sk = 0; sk < subPairs; sk++) {
+              const su = (sk + 0.5) / subPairs;
+              const sp = V3.addS(p, pDir, su * pLen);
+              const sLen = pLen * 0.32 * Math.sin(su * Math.PI);
+              for (const ss of [-1, 1]) {
+                const sd2 = V3.norm(V3.add(V3.scale(pSide, ss * 0.85), V3.scale(pDir, 0.52)));
+                if (X.onPinna) X.onPinna(k - 1, sign, sk, ss);
+                bladeMesh(X, sp, sd2, V3.norm(V3.cross(up, sd2)), sLen, sLen * L.laminaAspect, arch * 0.2, 0, 0, 0, windW, ord, tint);
+              }
+            }
+          } else {
+            if (X.onPinna) X.onPinna(k - 1, sign, 0, 0);
+            bladeMesh(X, p, pDir, pSide, pLen, pLen * L.laminaAspect, arch * 0.35, 0, 0, 0, windW, ord, tint);
+          }
+        }
+      }
+    }
+    if (lu <= 0) stipeEnd = rachis.length;
+    // Arch away from the upper face; a crozier coils toward it, tightest at the tip
+    const bend = arch * ageF * du - coil * Math.pow(u, 2.2) * du * 3.0 + s_g * L.sag * 0.35 * ds * ageF;
+    const nextD = V3.norm(V3.add(d, V3.scale(up, -bend)));
+    side = V3.norm(V3.perp(side, nextD));
+    up = V3.norm(V3.cross(side, nextD));
+    d = nextD;
+    p = V3.addS(p, d, ds);
+    if (heightOf(p) < LEAF_FLOOR) p = liftTo(p, LEAF_FLOOR);
+    rachis.push([...p]);
+  }
+  // Stipe (browner) and rachis
+  const rachisR = Math.max(0.0015, sz * L.rachisRadiusFrac);
+  // pinnaTerminal: an odd-pinnate leaf ends in a leaflet (rose, bean, tomato)
+  if (L.pinnaTerminal && !isBipinnate) {
+    const tLen = sz * pinFrac * 1.15;
+    if (tLen > 0.006) { if (X.onPinna) X.onPinna(-1, 0, 0, 0); bladeMesh(X, p, d, V3.norm(V3.cross(up, d)), tLen, tLen * L.laminaAspect, arch * 0.35, 0, 0, 0, windW, ord, colTint); }
+    else leafRNG.range(0, Math.PI * 2);   // (its draw all the same, as a pinna's)
+  }
+  const green = V3.scale(baseLeafCol, 0.8);
+  if (stipeEnd > 0) {
+    polyTube(leaves, rachis.slice(0, stipeEnd + 1), rachisR * 1.15, rachisR, V3.lerp(green, hexRgb(L.stipeColor), 0.6), windW, ord, pinAo);
+  }
+  polyTube(leaves, rachis.slice(stipeEnd), rachisR, rachisR * 0.35, green, windW, ord, pinAo);
+}
+
+// (a petiole: a quadratic arc with a little rise, as a 5-sided tube)
+function leafTube(leaves, p0, p1, r0, r1, col, w, ord, ao) {
+  const segs = 5, sides = 5, stride = sides + 1, baseV = leaves.count;
+  const mid = V3.add(V3.lerp(p0, p1, 0.5), [0, V3.len(V3.sub(p1, p0)) * 0.08, 0]);
+  let prevD = V3.norm(V3.sub(mid, p0)), n = initNormal(prevD);
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs, it = 1 - t;
+    const pt = [it * it * p0[0] + 2 * it * t * mid[0] + t * t * p1[0], it * it * p0[1] + 2 * it * t * mid[1] + t * t * p1[1], it * it * p0[2] + 2 * it * t * mid[2] + t * t * p1[2]];
+    const tan = V3.norm([2 * it * (mid[0] - p0[0]) + 2 * t * (p1[0] - mid[0]), 2 * it * (mid[1] - p0[1]) + 2 * t * (p1[1] - mid[1]), 2 * it * (mid[2] - p0[2]) + 2 * t * (p1[2] - mid[2])]);
+    n = transport(prevD, n, tan); prevD = tan;
+    const b = V3.cross(tan, n), r = mix(r0, r1, t);
+    for (let j = 0; j <= sides; j++) {
+      const th = (j / sides) * Math.PI * 2, nr = V3.add(V3.scale(n, Math.cos(th)), V3.scale(b, Math.sin(th)));
+      leaves.vert(V3.addS(pt, nr, r), nr, j / sides, t, col, [w[0], w[1] * t, w[2]], ord, ao);
+    }
+  }
+  for (let i = 0; i < segs; i++) for (let j = 0; j < sides; j++) {
+    const a = baseV + i * stride + j, b = a + stride;
+    leaves.quad(a, a + 1, b, b + 1);
+  }
+}
+// a peltate blade (petioleInsertion > 0.32): its petiole, then the round pad on it
+function peltateMesh(X, baseP, startDir, len, radPad, windW, ord, colTint = 1.0) {
+  const { L, LEAF_FLOOR, baseLeafCol, heightOf, leafRNG, leaves, liftTo, lightAt, upAxis, varCol, waterY } = X;
+  const ao = clamp(lightAt(baseP), 0.28, 1.0);
+  let tip = V3.addS(baseP, startDir, len * Math.max(0.3, L.petioleRatio * 1.4));
+  let isFloat = false;
+  // floatingLeafFraction: of an emergent plant's leaves, this share lie on the water
+  // (lotus: its first leaves float, later ones stand above)
+  const floats = L.buoyancy > 0.2 || (waterY > 0.02 && L.floatingLeafFraction > 0 && leafRNG.next() < L.floatingLeafFraction);
+  if (waterY > 0.02 && floats) {
+    tip = [baseP[0] + startDir[0] * len * 0.65, waterY + 0.008 + leafRNG.range(-0.004, 0.012), baseP[2] + startDir[2] * len * 0.65];
+    isFloat = true;
+  } else if (waterY > 0.02 && L.buoyancy <= 0.2 && heightOf(tip) < waterY + 0.05 * len) {
+    // Emergent (buoyancy low, as lotus): the petiole holds the blade above the water,
+    // each at its own height, 5-55% of the leaf's length over the surface
+    const h = waterY + len * leafRNG.range(0.05, 0.55) - heightOf(tip);
+    tip = V3.addS(tip, upAxis, h);
+  }
+  leafTube(leaves, baseP, tip, 0.011, 0.008, V3.scale(baseLeafCol, 0.85), windW, ord, ao);
+
+  // A peltate blade turns its face up (toward the sky) on the bend at the petiole's top
+  const padUp = isFloat ? [0, 1, 0] : (L.buoyancy <= 0.2 && waterY > 0.02)
+    ? V3.norm(V3.add(V3.scale(startDir, 0.25), upAxis)) : V3.norm(V3.add(startDir, [0, 0.8, 0]));
+  const refX = initNormal(padUp), refZ = V3.cross(padUp, refX);
+  // Tessellation from the ruffle's frequency (8 samples a wave), so the rim's waves
+  // don't alias into spikes; marginRuffleCycles waves round the rim (default 9)
+  const rufCyc = L.marginRuffleCycles != null ? Math.max(0, L.marginRuffleCycles) : 9;
+  const fine = L.marginRuffle > 0.05;
+  const rings = fine ? 6 : 4, segs = fine ? Math.min(160, Math.max(20, Math.ceil(rufCyc * 8))) : 20;
+  const stride = segs + 1, baseV = leaves.count;
+  const cIn = V3.scale(baseLeafCol, colTint * 0.92), cOut = V3.scale(baseLeafCol, colTint * 1.10);
+  const notchAz = leafRNG.range(0, Math.PI * 2);
+
+  for (let r = 0; r <= rings; r++) {
+    const ru = r / rings;
+    for (let j = 0; j <= segs; j++) {
+      const frac = j / segs;
+      // padSinusDeg: the V-notch (sinus) cut to the petiole (water lilies); 0, an
+      // entire round pad (lotus); null, the old fixed 0.16 rad notch
+      const sin2 = L.padSinusDeg != null ? deg2rad(clamp(L.padSinusDeg, 0, 120)) * 0.5 : 0.08;
+      const th = notchAz + mix(sin2, Math.PI * 2 - sin2, frac);
+      const dirR = V3.add(V3.scale(refX, Math.cos(th)), V3.scale(refZ, Math.sin(th)));
+      const ruf = L.marginRuffle * radPad * 0.16 * (ru * ru) * Math.sin(th * rufCyc);
+      const cup = L.laminaCamber * radPad * 0.25 * (ru * ru);
+      let pt = V3.add(V3.addS(tip, dirR, ru * radPad), V3.scale(padUp, cup + ruf));
+      if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
+      const vn = V3.norm(V3.lerp(V3.add(padUp, V3.scale(dirR, -L.laminaCamber * 0.4 * ru)), [0, 1, 0], L.normalBias));
+      let col = V3.lerp(cIn, cOut, ru);
+      if (L.variegation > 0.02 && ru > 0.72) col = V3.lerp(col, varCol, L.variegation * (ru - 0.72) * 3.2);
+      leaves.vert(pt, vn, frac, ru, col, [windW[0] * (isFloat ? 0.15 : 1), windW[1] * (isFloat ? 0.2 : 1), windW[2]], ord, ao);
+    }
+  }
+  for (let r = 0; r < rings; r++) for (let j = 0; j < segs; j++) {
+    const a = baseV + r * stride + j, b = a + stride;
+    leaves.quad(a, a + 1, b, b + 1);
+  }
+  X.counted();
+}
+
+// Sheaths: a sleeve round an axis (emitSleeve)
+function sleeveMesh(leaves, pos, dir, nrm, r0, r1, len, az, arc, col, wind, ord, ao, grad = [0.9, 1.08]) {
+  const rings = 5, segs = Math.max(6, Math.ceil(16 * arc / (Math.PI * 2))), stride = segs + 1, baseV = leaves.count;
+  for (let i = 0; i <= rings; i++) {
+    const t = i / rings, r = mix(r0, r1, t * t), c = V3.scale(col, mix(grad[0], grad[1], t));
+    const ctr = V3.addS(pos, dir, len * t);
+    for (let j = 0; j <= segs; j++) {
+      const a = az + (j / segs - 0.5) * arc, rad = V3.rotAxis(nrm, dir, a);
+      leaves.vert(V3.addS(ctr, rad, r), rad, j / segs, t, c, [wind[0], clamp(wind[1] + t * 0.2, 0, 1), wind[2]], ord, ao);
+    }
+  }
+  for (let i = 0; i < rings; i++) for (let j = 0; j < segs; j++) {
+    const a = baseV + i * stride + j, b = a + stride;
+    leaves.quad(a, b, a + 1, b + 1);
+  }
+}
+// A crown leaf's sheath (leafSheathLength): down the stem from the crown for sl,
+// following the stem's nodes N (its curve and girth), over 1.7 pi round it at az
+function sheathMesh(leaves, N, sl, f, az, col) {
+  let left = sl;
+  for (let j = N.length - 1; j > 0 && left > 1e-4; j--) {
+    const hi = N[j], lo = N[j - 1], seg = V3.len(V3.sub(hi.pos, lo.pos));
+    if (seg < 1e-6) continue;
+    const use = Math.min(seg, left), t0 = 1 - use / seg;   // the part of this internode it covers
+    const base = V3.lerp(lo.pos, hi.pos, t0), d = V3.norm(V3.sub(hi.pos, lo.pos));
+    const r0 = mix(lo.radius, hi.radius, t0) * f, r1 = hi.radius * f * (j === N.length - 1 ? 1.12 : 1);
+    const g0 = mix(1.08, 0.9, (left - use * 0) / sl), g1 = mix(1.08, 0.9, (left - use) / sl);
+    sleeveMesh(leaves, base, d, hi.normal, r0, r1, use, az, Math.PI * 1.7, col, hi.wind, 1, hi.ao, [g1, g0]);
+    left -= use;
+  }
+}
+// (while a leaf template is made: its longest blade, a compound leaf's longest leaflet)
+let bladeLenMax = null;
+function bladeMesh(X, baseP, startDir, sideHint, len, maxHalfW, archAmt, camberAmt, ruffleAmt, petRatio, windW, ord, colTint = 1.0) {
+  if (bladeLenMax) bladeLenMax.v = Math.max(bladeLenMax.v, len);
+  const { L, LEAF_FLOOR, abaxCol, alongSubstrate, baseLeafCol, bladeLod, gravDir, heightOf, leafRNG, leaves, liftTo, lightAt, peakPow, s_g, upAxis, vFoldRad, varCol, vernCoil, waterY } = X;
+  if (L.petioleInsertion > 0.32 && L.leafComplexity === 'simple') {
+    peltateMesh(X, baseP, startDir, len, maxHalfW * 0.58, windW, ord, colTint);
+    return;
+  }
+  // X.furl (0..1): a leaf still rolled up (convolute vernation, rosette.furledLeaves),
+  // drawn as a tight tube tapering to a point; X.wilt (0..1): a dead leaf collapsing
+  // (rosette.deadLeafCollapse01), folded shut along its midrib and shrunk across
+  const furl = clamp(X.furl || 0, 0, 1), wilt = clamp(X.wilt || 0, 0, 1);
+  if (wilt > 0) { maxHalfW *= 1 - 0.55 * wilt; }
+  const vFoldUse = wilt > 0 ? mix(vFoldRad, 1.35, wilt) : vFoldRad;
+  const closure = furl > 0 ? Math.max(clamp(L.laminaClosure || 0, 0, 1), 0.97) : clamp(L.laminaClosure || 0, 0, 1);
+  const thick = Math.max(0, L.laminaThickness || 0);
+  const isTubular = closure > 0.12;
+  const isVolumetric = thick > 0.002 && !isTubular;
+  // Rows along the blade: enough for its bending, and from the margin's own
+  // frequencies (8 samples a ruffle wave, 4 a tooth) so ruffle and teeth don't alias;
+  // tears need rows to fall between. marginRuffleCycles: waves along each margin
+  // (default 22/2pi, about 3.5); marginTeeth: teeth along the lamina (default 10).
+  const rufCyc = L.marginRuffleCycles != null ? Math.max(0, L.marginRuffleCycles) : 22 / (Math.PI * 2);
+  const teeth = L.marginTeeth != null ? Math.max(1, L.marginTeeth) : 10;
+  const nTears = isTubular || isVolumetric || bladeLod > 0 ? 0 : Math.max(0, Math.round(L.laminaTears || 0));
+  // (a parametric organ has the rows of its curliest age, X.coilRows: the same at every age)
+  let segs = (ruffleAmt > 0.08 || Math.abs(archAmt) > 0.7 || Math.max(vernCoil, X.coilRows || 0) > 0.2 || L.marginSerration > 0.05 || isTubular) ? 10 : 6;
+  if (ruffleAmt > 0.05) segs = Math.max(segs, Math.ceil(rufCyc * 8));
+  if (L.marginSerration > 0.01) segs = Math.max(segs, Math.ceil(teeth * 4 / Math.max(0.05, 1 - petRatio)));
+  if (L.laminaApexShape > 0.05 || L.laminaBaseShape > 0.05) segs = Math.max(segs, 12);
+  const lobes = isTubular ? 0 : Math.max(0, Math.round(L.marginLobes || 0));
+  if (lobes > 0) segs = Math.max(segs, Math.ceil(lobes * 6 / Math.max(0.05, 1 - petRatio)));
+  if (nTears > 0) segs = Math.max(segs, Math.ceil((nTears + 1) * 3 / Math.max(0.05, 1 - petRatio)));
+  // Fenestration (laminaHoles a side, in a row between midrib and margin, each
+  // laminaHoleSize of the room it has): holes are grid cells left out, so the grid
+  // needs rows and columns to cut them from
+  const nHoles = isTubular || isVolumetric || bladeLod > 0 ? 0 : Math.max(0, Math.round(L.laminaHoles || 0));
+  if (nHoles > 0) segs = Math.max(segs, Math.ceil(nHoles * 9 / Math.max(0.05, 1 - petRatio)));
+  segs = Math.min(96, bladeLod > 0 ? Math.max(2, BLADE_LOD_ROWS[bladeLod]) : 96, segs);
+  // (the coarsest level a kite: two rows, the margins only, no midrib: two triangles)
+  const cols = isTubular ? 9 : nHoles > 0 ? 25 : nTears > 0 ? 9 : bladeLod >= 4 ? 2 : bladeLod >= 2 ? 3 : ((camberAmt !== 0 || ruffleAmt > 0.05 || isVolumetric) ? 5 : 3);
+  const halfC = (cols - 1) / 2;
+  const du = 1 / segs, ds = len * du;
+  let p = [...baseP], d = V3.norm(startDir);
+  // up is the blade's upper (adaxial) face, toward the axis and the sky for leaves on
+  // stems and rosettes; a positive arch bends the tip away from it (it was the other
+  // way: arched leaves curled in and up, and the lettuce's inward curl opened out)
+  let side = V3.scale(V3.norm(V3.perp(sideHint, d)), -1);
+  if (V3.len(side) < 1e-4) side = initNormal(d);
+  let up = V3.norm(V3.cross(side, d));
+
+  const baseV = leaves.count;
+  const ao = clamp(lightAt(baseP), 0.22, 1.0);
+  const col0 = V3.scale(baseLeafCol, colTint * 0.88);
+  const col1 = V3.scale(baseLeafCol, colTint * 1.12);
+  const rufflePhase = leafRNG.range(0, Math.PI * 2);
+  if (X.onBlade) X.onBlade(rufflePhase, segs, cols);   // (recording a parametric organ)
+  const phiMax = mix(0.01, Math.PI, closure);
+  const rows = [];
+  const tearRows = [];
+  const tubeRows = [];
+  // petioleThickness (x leaf length): the petiole drawn as a round stalk this thick
+  // instead of a flat strip in the blade's plane (a thread seen edge-on)
+  const petTube = !isTubular && !isVolumetric && petRatio > 0.01 && L.petioleThickness > 0, petC = [];
+  const inPet = (s) => petTube && (s + 1) * du <= petRatio + 1e-9;
+  const midPts = [];   // the midline, row by row (the midrib runs along it)
+  const midR = !isTubular && L.midribRadius > 0 ? L.midribRadius * len : 0;
+
+  for (let s = 0; s <= segs; s++) {
+    const u = s * du;
+    let hw, lu = 0;
+    if (u < petRatio && petRatio > 0.01) {
+      hw = Math.max(0.0015, maxHalfW * 0.045);   // the petiole: ~1.5 cm across on a 45 cm leaf
+    } else {
+      lu = clamp((u - petRatio) / Math.max(0.05, 1 - petRatio), 0, 1);
+      let env = isTubular && closure > 0.72 && !furl
+        ? mix(0.24, 1.0, Math.sin(Math.pow(lu, peakPow) * Math.PI * 0.78))
+        : Math.sin(Math.pow(lu, peakPow) * Math.PI);
+      // Outline: laminaApexShape / laminaBaseShape 0 taper to a point (acute), 1 round
+      // off bluntly (obtuse, truncate: banana, oblong leaves), by flattening the
+      // envelope on that side of its widest point
+      if (!isTubular) {
+        const tw = Math.pow(lu, peakPow), sh = tw > 0.5 ? L.laminaApexShape : L.laminaBaseShape;
+        // (the ends stay closed: sin(pi) ~ 1e-16 raised to a power < 1 would leave a sliver)
+        if (sh > 0.001) env = env > 1e-9 ? Math.pow(env, 1 - 0.85 * clamp(sh, 0, 1)) : 0;
+      }
+      hw = maxHalfW * env;
+      // Lobed margin: marginLobes rounded lobes a side, the sinuses between them cutting
+      // marginLobeDepth of the way to the midrib (oak, maple-like pinnate lobing)
+      if (lobes > 0) {
+        const sn = Math.abs(Math.sin(Math.PI * lobes * lu));
+        hw *= 1 - clamp(L.marginLobeDepth, 0, 0.95) * Math.pow(1 - sn, 2.2);
+      }
+      if (L.marginSerration > 0.01) {
+        hw *= 1 + L.marginSerration * Math.pow(Math.abs(Math.sin(lu * Math.PI * teeth)), 2.6) * Math.sin(lu * Math.PI);
+      }
+    }
+
+    const cRow = V3.lerp(col0, col1, u);
+    if (petTube && u <= petRatio + du) petC.push({ p: [...p], side: [...side], up: [...up], u });
+    const rowPts = [];
+    if (midR > 0) midPts.push(V3.addS(p, up, -0.35 * midR));
+    // (a furled leaf is rolled several turns: its tube is narrower than one turn's)
+    const furlR = 1 / (1 + 2.2 * furl);
+    if (isTubular) tubeRows.push({ p: [...p], d: [...d], side: [...side], up: [...up], r: Math.max(0.003, hw / phiMax * furlR), u });
+    for (let ci = 0; ci < cols; ci++) {
+      const x = (ci - halfC) / halfC;
+      const ax = Math.abs(x);
+      let pt, rawN;
+      if (isTubular) {
+        const arcR = Math.max(0.003, hw / phiMax * furlR);
+        const phi = x * phiMax;
+        const lipFlare = (closure > 0.7 && s === segs && !furl) ? 1.14 : 1.0;
+        const dx = Math.sin(phi) * arcR * lipFlare;
+        const dy = (1 - Math.cos(phi)) * arcR * lipFlare;
+        pt = V3.add(V3.addS(p, side, dx), V3.scale(up, dy));
+        rawN = V3.norm(V3.add(V3.scale(side, Math.sin(phi)), V3.scale(up, -Math.cos(phi))));
+      } else {
+        const vLift = Math.sin(vFoldUse) * hw * ax;
+        const cupLift = camberAmt * hw * 0.55 * (x * x);
+        const ruf = ruffleAmt * hw * 0.34 * (x * x) * Math.pow(u, 0.7) * Math.sin(u * 22 + rufflePhase + x * 1.6);
+        pt = V3.add(V3.addS(p, side, x * hw * Math.cos(vFoldUse)), V3.scale(up, vLift + cupLift + ruf));
+        rawN = V3.norm(V3.add(up, V3.scale(side, -x * (Math.sin(vFoldUse) + camberAmt * 0.5))));
+      }
+      if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
+      const vn = V3.norm(V3.lerp(rawN, [0, 1, 0], isTubular ? L.normalBias * 0.25 : L.normalBias));
+      let cVert = cRow;
+      if (L.variegation > 0.01) {
+        const varMask = isTubular ? clamp((u - 0.65) * 3.0, 0, 1) : clamp((ax - 0.52) * 2.2, 0, 1);
+        cVert = V3.lerp(cVert, isTubular ? abaxCol : varCol, L.variegation * varMask);
+      }
+      if (nTears > 0 || nHoles > 0) tearRows.push({ pt, vn, x, u, hw, up: [...up], col: cVert });
+      else leaves.vert(pt, vn, ci / (cols - 1), u, cVert, [windW[0], clamp(windW[1] + u * 0.5, 0, 1), windW[2]], ord, ao);
+      if (isVolumetric) rowPts.push({ pt, x, u, lu, up: [...up], side: [...side] });
+    }
+    if (isVolumetric) rows.push(rowPts);
+
+    if (s === segs) break;
+    // laminaBendDeg: the blade sets off from the petiole's top bent down (away from its
+    // upper face) by this angle, at the joint (geniculum): a stalk that rises, a blade
+    // that hangs from it, facing out
+    if (L.laminaBendDeg && petRatio > 0.01 && u < petRatio && (s + 1) * du >= petRatio) {
+      const ba = deg2rad(L.laminaBendDeg);
+      d = V3.norm(V3.add(V3.scale(d, Math.cos(ba)), V3.scale(up, -Math.sin(ba))));
+      side = V3.norm(V3.perp(side, d));
+      up = V3.norm(V3.cross(side, d));
+    }
+    const intrinsicBend = (archAmt + vernCoil * Math.pow(u, 1.5)) * du;
+    const gravBend = s_g * L.sag * 0.42 * ds;
+    let fBend = V3.add(V3.scale(up, -intrinsicBend), V3.scale(V3.perp(gravDir, d), gravBend));
+    if (waterY > 0.02 && p[1] < waterY) {
+      fBend = V3.add(fBend, V3.scale(V3.perp([0, 1, 0], d), s_g * L.buoyancy * 1.2 * ds));
+    }
+    const fm = V3.len(fBend);
+    if (fm > 1e-5) {
+      const ang = Math.min(0.62, fm);
+      const nextD = V3.norm(V3.add(V3.scale(d, Math.cos(ang)), V3.scale(V3.scale(fBend, 1 / fm), Math.sin(ang))));
+      side = V3.norm(V3.perp(side, nextD));
+      up = V3.norm(V3.cross(side, nextD));
+      d = nextD;
+    }
+    p = V3.addS(p, d, ds);
+    // A blade that reaches the ground lies along it instead of passing through
+    if (heightOf(p) < LEAF_FLOOR) {
+      p = liftTo(p, LEAF_FLOOR);
+      if (V3.dot(d, upAxis) < 0) {
+        d = alongSubstrate(d, 0);
+        side = V3.norm(V3.perp(side, d));
+        up = V3.norm(V3.cross(side, d));
+      }
+    }
+  }
+
+  // pitcherMouthSlope (x mouth diameter): the mouth cut obliquely, low on the fused
+  // seam side and high under the hood. A point at fraction f of the way round from the
+  // hood line to the seam moves back down the tube by f x the cut, fading out over
+  // twice the cut's length so no rows cross.
+  const slopeCut = isTubular && closure > 0.7 && L.pitcherMouthSlope > 0 && tubeRows.length > 1
+    ? 2 * tubeRows[tubeRows.length - 1].r * 1.14 * clamp(L.pitcherMouthSlope, 0, 1.5) : 0;
+  const slopeFade = Math.min(2 * slopeCut, 0.8 * segs * ds);
+  const mouthBack = (s, f) => slopeCut > 0 ? f * slopeCut * Math.max(0, 1 - (segs - s) * ds / slopeFade) : 0;
+  if (slopeCut > 0 && nTears === 0 && nHoles === 0) {
+    for (let si = 0; si <= segs; si++) for (let ci = 0; ci < cols; ci++) {
+      const phi = ((ci - halfC) / halfC) * phiMax, back = mouthBack(si, (1 - Math.cos(phi)) / 2);
+      if (back <= 0) continue;
+      const k = (baseV + si * cols + ci) * 3, d = tubeRows[si].d;
+      leaves.pos[k] -= d[0] * back; leaves.pos[k + 1] -= d[1] * back; leaves.pos[k + 2] -= d[2] * back;
+    }
+  }
+
+  // Fenestration: grid cells left out, holes centred laminaHolePosition of the way
+  // from midrib to margin, spaced evenly along the blade's middle 12-90%
+  const hSize = clamp(L.laminaHoleSize, 0.05, 0.95);
+  const inHole = (s, ci) => {
+    if (nHoles === 0) return false;
+    const lu = ((s + 0.5) * du - petRatio) / Math.max(0.05, 1 - petRatio);
+    if (lu < 0.12 || lu > 0.9) return false;
+    const x = Math.abs((ci + 0.5 - halfC) / halfC);
+    const f = (lu - 0.12) / 0.78 * nHoles, k = Math.min(nHoles - 1, Math.floor(f));
+    const dl = (f - (k + 0.5)) / (0.5 * hSize), dx = (x - clamp(L.laminaHolePosition, 0.1, 0.9)) / (0.22 * hSize);
+    return dl * dl + dx * dx < 1;
+  };
+  if (nHoles > 0) {
+    // Round the holes: a vertex of the kept blade lying inside a hole's ellipse moves
+    // out onto its edge (its position read bilinearly off the unmoved grid)
+    const hp = clamp(L.laminaHolePosition, 0.1, 0.9), aL = 0.5 * hSize * 0.78 / nHoles, aX = 0.22 * hSize;
+    const pts0 = tearRows.map(r => r.pt);
+    const at = (sf, cf) => {
+      const s0 = clamp(Math.floor(sf), 0, segs - 1), c0 = clamp(Math.floor(cf), 0, cols - 2);
+      const ts = clamp(sf - s0, 0, 1), tc = clamp(cf - c0, 0, 1);
+      const P = (a, b) => pts0[(s0 + a) * cols + c0 + b];
+      return V3.lerp(V3.lerp(P(0, 0), P(0, 1), tc), V3.lerp(P(1, 0), P(1, 1), tc), ts);
+    };
+    for (let sI = 0; sI <= segs; sI++) for (let ci = 0; ci < cols; ci++) {
+      const used = [[-1, -1], [-1, 0], [0, -1], [0, 0]].some(([a, b]) => sI + a >= 0 && sI + a < segs && ci + b >= 0 && ci + b < cols - 1 && !inHole(sI + a, ci + b));
+      if (!used) continue;
+      const lu = (sI * du - petRatio) / Math.max(0.05, 1 - petRatio), x = (ci - halfC) / halfC;
+      const f = (lu - 0.12) / 0.78 * nHoles, k = clamp(Math.floor(f), 0, nHoles - 1);
+      const luC = 0.12 + (k + 0.5) * 0.78 / nHoles, sg = x < 0 ? -1 : 1;
+      const dl = (lu - luC) / aL, dx = (Math.abs(x) - hp) / aX, d = Math.hypot(dl, dx);
+      if (d >= 1 || d < 1e-3) continue;
+      const lu2 = luC + (lu - luC) / d, x2 = sg * (hp + (Math.abs(x) - hp) / d);
+      tearRows[sI * cols + ci].pt = at((lu2 * Math.max(0.05, 1 - petRatio) + petRatio) / du, x2 * halfC + halfC);
+    }
+  }
+  if (nTears > 0) {
+    // Tears along the veins (laminaTears per side, from the margin laminaTearDepth of
+    // the way to the midrib): the lamina between two tears is its own strip, and each
+    // strip's margin droops by its own amount (laminaTearDroop), so the tears open.
+    // A vertex is emitted once per strip that uses it.
+    const s0 = Math.min(segs - 1, Math.ceil(petRatio * segs) + 1);
+    const tearAt = [[], []];
+    for (let sd = 0; sd < 2; sd++) for (let k = 0; k < nTears; k++) {
+      const f = (k + 0.5 + 0.6 * (hash32(sd, k, Math.floor(rufflePhase * 1e4)) / 4294967296 - 0.5)) / nTears;
+      tearAt[sd].push(Math.min(segs - 1, s0 + Math.round(f * (segs - 1 - s0))));
+    }
+    const depth = clamp(L.laminaTearDepth, 0.05, 1), droop = L.laminaTearDroop, gap = clamp(L.laminaTearGap || 0, 0, 0.9);
+    const stripOf = (sd, s) => tearAt[sd].reduce((n, t) => n + (t <= s ? 1 : 0), 0);
+    const cache = new Map();
+    const vtx = (s, ci, sd, k) => {
+      const r = tearRows[s * cols + ci];
+      const m = clamp((Math.abs(r.x) - (1 - depth)) / Math.max(1e-3, depth), 0, 1);
+      const key = m > 0 ? (s * cols + ci) * 64 + sd * 32 + k : (s * cols + ci) * 64 + 63;
+      let id = cache.get(key);
+      if (id !== undefined) return id;
+      const dk = m > 0 ? droop * (0.35 + 0.65 * (hash32(sd, k, 77, Math.floor(rufflePhase * 1e4)) / 4294967296)) : 0;
+      let pt = V3.addS(r.pt, r.up, -dk * r.hw * m * m);
+      // laminaTearGap: each strip narrows toward the margin, drawn in toward its own
+      // middle, so a tear opens in the blade's plane as a wedge, widest at the margin
+      // (an end strip keeps its end: only its side on a tear draws in)
+      if (gap > 0 && m > 0) {
+        const lo = k > 0 ? tearAt[sd][k - 1] : 0, hi = k < nTears ? tearAt[sd][k] : segs, c = (lo + hi) / 2;
+        if ((s < c && k > 0) || (s > c && k < nTears)) {
+          const c0 = Math.floor(c), c1 = Math.min(segs, c0 + 1);
+          const pc = V3.lerp(tearRows[c0 * cols + ci].pt, tearRows[c1 * cols + ci].pt, c - c0);
+          pt = V3.lerp(pt, V3.addS(pc, r.up, -dk * r.hw * m * m), gap * m);
+        }
+      }
+      if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
+      id = leaves.count;
+      leaves.vert(pt, r.vn, ci / (cols - 1), r.u, r.col, [windW[0], clamp(windW[1] + r.u * 0.5, 0, 1), windW[2]], ord, ao);
+      cache.set(key, id);
+      return id;
+    };
+    for (let s = 0; s < segs; s++) {
+      for (let ci = 0; ci < cols - 1; ci++) {
+        if (inHole(s, ci) || inPet(s)) continue;
+        const sd = ci < halfC ? 0 : 1, k = stripOf(sd, s);
+        leaves.quad(vtx(s, ci, sd, k), vtx(s, ci + 1, sd, k), vtx(s + 1, ci, sd, k), vtx(s + 1, ci + 1, sd, k));
+      }
+    }
+  } else {
+    const vb = nHoles > 0 ? leaves.count : baseV;
+    if (nHoles > 0) for (let i = 0; i < tearRows.length; i++) {
+      const r = tearRows[i];
+      leaves.vert(r.pt, r.vn, (i % cols) / (cols - 1), r.u, r.col, [windW[0], clamp(windW[1] + r.u * 0.5, 0, 1), windW[2]], ord, ao);
+    }
+    for (let s = 0; s < segs; s++) {
+      for (let ci = 0; ci < cols - 1; ci++) {
+        if (inHole(s, ci) || inPet(s)) continue;
+        const a = vb + s * cols + ci, b = a + cols;
+        leaves.quad(a, a + 1, b, b + 1);
+      }
+    }
+  }
+
+  if (petTube && petC.length > 1) {
+    const pb = leaves.count, sides = 6, pcol = V3.scale(baseLeafCol, colTint * 0.85);
+    for (const q of petC) {
+      const r = 0.5 * L.petioleThickness * len * mix(1.15, 0.85, clamp(q.u / petRatio, 0, 1));
+      for (let j = 0; j <= sides; j++) {
+        const th = (j / sides) * Math.PI * 2, nr = V3.add(V3.scale(q.side, Math.cos(th)), V3.scale(q.up, Math.sin(th)));
+        let pt = V3.addS(q.p, nr, r);
+        if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
+        leaves.vert(pt, nr, j / sides, q.u, pcol, [windW[0], clamp(windW[1] + q.u * 0.5, 0, 1), windW[2]], ord, ao);
+      }
+    }
+    for (let i = 0; i < petC.length - 1; i++) for (let j = 0; j < sides; j++) {
+      const a = pb + i * (sides + 1) + j, b = a + sides + 1;
+      leaves.quad(a, a + 1, b, b + 1);
+    }
+  }
+  // midribRadius (x leaf length): the midrib (costa) as a raised ridge along the
+  // midline, petiole to tip, tapering, in midribColor (unset: the leaf's, paler); it
+  // sits a little under the blade, so it stands out most on the lower face
+  if (midR > 0 && midPts.length > 2) {
+    const pts = midPts.slice(petTube ? Math.max(0, petC.length - 1) : 0), rM = midR;
+    const mc = L.midribColor ? V3.scale(hexRgb(L.midribColor), colTint) : V3.lerp(V3.scale(baseLeafCol, colTint), linRgb(0.9, 0.92, 0.62), 0.45);
+    polyTube(leaves, pts, rM, rM * 0.12, mc, [windW[0], clamp(windW[1] + 0.25, 0, 1), windW[2]], ord, ao);
+  }
+
+  // Pitcher parts on a closed tube (laminaClosure > 0.7). The tube is the blade rolled
+  // round its midrib (the abaxial line at phi 0); the margins fuse along the adaxial
+  // line opposite, facing the rosette's axis.
+  if (isTubular && closure > 0.7 && tubeRows.length > 1) {
+    const lipC = V3.lerp(abaxCol, col1, 0.25), hoodC = V3.lerp(col1, abaxCol, L.variegation);
+    const mouth = tubeRows[tubeRows.length - 1], mR = mouth.r * 1.14;
+    const mC = V3.addS(mouth.p, mouth.up, mR);   // the mouth's centre
+    // pitcherWing (x tube radius): a fin (ala) along the fused adaxial line
+    if (L.pitcherWing > 0) {
+      const bw = leaves.count;
+      for (let ti = 0; ti < tubeRows.length; ti++) {
+        const tr = tubeRows[ti];
+        const seam = V3.addS(V3.addS(tr.p, tr.up, 2 * tr.r), tr.d, -mouthBack(ti, 1));
+        let wW = tr.r * L.pitcherWing * Math.sin(Math.min(1, tr.u * 1.15) * Math.PI * 0.95);
+        if (wW < 1e-5) wW = 0;   // closed exactly (a sliver would survive the zero-area drop)
+        const n = tr.side;
+        leaves.vert(seam, n, 0, tr.u, col0, [windW[0], clamp(windW[1] + tr.u * 0.5, 0, 1), windW[2]], ord, ao);
+        leaves.vert(V3.addS(seam, tr.up, wW), n, 1, tr.u, col1, [windW[0], clamp(windW[1] + tr.u * 0.5, 0, 1), windW[2]], ord, ao);
+      }
+      for (let i = 0; i < tubeRows.length - 1; i++) leaves.quad(bw + 2 * i, bw + 2 * i + 1, bw + 2 * i + 2, bw + 2 * i + 3);
+    }
+    // pitcherLip (x mouth radius): the peristome, a rolled rim round the mouth
+    if (L.pitcherLip > 0) {
+      const ring = [];
+      for (let j = 0; j <= 16; j++) {
+        const a = (j / 16) * Math.PI * 2;
+        ring.push(V3.addS(V3.add(mC, V3.add(V3.scale(mouth.side, Math.sin(a) * mR), V3.scale(mouth.up, -Math.cos(a) * mR))), mouth.d, -mouthBack(tubeRows.length - 1, (1 - Math.cos(a)) / 2)));
+      }
+      const lr = mR * L.pitcherLip;
+      polyTube(leaves, ring, lr, lr, lipC, [windW[0], clamp(windW[1] + 0.5, 0, 1), windW[2]], ord, ao, false);
+    }
+    // pitcherHood (x mouth diameter): an erect, rounded lid on the abaxial side of
+    // the mouth, cupped toward it (operculum)
+    if (L.pitcherHood > 0) {
+      const hL = 2 * mR * L.pitcherHood, hW = mR * 1.15;
+      const hd = V3.norm(V3.addS(mouth.d, mouth.up, 0.25)), hs = mouth.side, hu = V3.norm(V3.cross(hs, hd));
+      const base = mouth.p, hRows = 6, hCols = 7, bh = leaves.count;
+      for (let i = 0; i <= hRows; i++) {
+        const t = i / hRows;
+        const sn = Math.sin(Math.PI * (0.32 + 0.68 * t)), w = sn > 1e-6 ? hW * Math.pow(sn, 0.6) : 0;
+        for (let j = 0; j < hCols; j++) {
+          const x = (j / (hCols - 1)) * 2 - 1;
+          // (hu points into the mouth: the edges curl toward it, so the lid is hollow
+          // on the side over the mouth; its tip leans over the mouth)
+          const pt = V3.add(V3.addS(base, hd, hL * t), V3.add(V3.scale(hs, x * w), V3.scale(hu, x * x * w * 0.35 + t * t * hL * 0.15)));
+          leaves.vert(pt, hu, j / (hCols - 1), t, V3.lerp(hoodC, abaxCol, 0.8 * Math.pow(Math.abs(Math.sin(x * 7 + t * 3)), 6)), [windW[0], clamp(windW[1] + 0.5, 0, 1), windW[2]], ord, ao);
+        }
+      }
+      for (let i = 0; i < hRows; i++) for (let j = 0; j < hCols - 1; j++) {
+        const a = bh + i * hCols + j;
+        leaves.quad(a, a + 1, a + hCols, a + hCols + 1);
+      }
+    }
+  }
+
+  // Closed plump abaxial (underside) shell for volumetric succulent blades (Aloe, Agave, Echeveria)
+  if (isVolumetric) {
+    const botV = leaves.count;
+    for (let s = 0; s <= segs; s++) {
+      const rRow = rows[s];
+      for (let ci = 0; ci < cols; ci++) {
+        const rp = rRow[ci];
+        const depth = thick * Math.sin(Math.pow(rp.lu, 0.55) * Math.PI) * (1 - rp.x * rp.x);
+        let bPt = V3.addS(rp.pt, rp.up, -depth);
+        if (heightOf(bPt) < LEAF_FLOOR) bPt = liftTo(bPt, LEAF_FLOOR);
+        const bN = V3.norm(V3.add(V3.scale(rp.up, -1), V3.scale(rp.side, rp.x * 0.75)));
+        leaves.vert(bPt, bN, ci / (cols - 1), rp.u, V3.scale(abaxCol, colTint), [windW[0], clamp(windW[1] + rp.u * 0.5, 0, 1), windW[2]], ord, ao * 0.85);
+      }
+    }
+    for (let s = 0; s < segs; s++) {
+      for (let ci = 0; ci < cols - 1; ci++) {
+        const a = botV + s * cols + ci, b = a + cols;
+        leaves.quad(a, b, a + 1, b + 1);
+      }
+    }
+  }
+  X.counted();
+}
+
+// ---- Parametric organs (docs/parametric-organs.md) ----
+// A mesh organ that changes with the plant's age is output as its inputs, each a + b x
+// in the age fraction x = clamp(t / years, 0.08, 1), with its draws, instead of a mesh:
+// evaluated at any time it is the organ a build at that age makes (bladeMesh, the same
+// code). OrganSet (core form): { kind: 'blade', rows, cols, years, blade (the leaf
+// settings bladeMesh reads), derived (peakPow, vFoldRad, varCol, abaxCol), coilK (young
+// curl: (1 - x) coilK), coilRows, scene (s_g, gravDir, upAxis, waterY, floor), organs }.
+// An organ: base [a3, b3], dir, side, len [a, b], aspect (width / len), arch,
+// camber, ruffle, pet, wind, ord, tint, col (keyed colour), light, phase (the ruffle
+// draw), tl (its timeline in the year, or null).
+const BLADE_KEYS = ['buoyancy', 'midribColor', 'midribRadius', 'floatingLeafFraction', 'laminaCamber', 'marginRuffle', 'padSinusDeg', 'petioleRatio', 'laminaApexShape', 'laminaBaseShape', 'laminaBendDeg', 'laminaClosure', 'laminaHolePosition', 'laminaHoleSize', 'laminaHoles', 'laminaTearDepth', 'laminaTearDroop', 'laminaTearGap', 'laminaTears', 'laminaThickness', 'leafComplexity', 'marginLobeDepth', 'marginLobes', 'marginRuffleCycles', 'marginSerration', 'marginTeeth', 'normalBias', 'petioleInsertion', 'petioleThickness', 'pitcherHood', 'pitcherLip', 'pitcherMouthSlope', 'pitcherWing', 'sag', 'variegation'];
+// a leaf setting whose blades are open (bladeMesh's plain path, thick ones with their
+// underside shell): the organs cover these
+const bladeIsFlat = (L) => L.leafComplexity === 'simple' && !(L.petioleInsertion > 0.32) && bladeIsOpen(L) && !(L.petioleThickness > 0 && L.petioleRatio > 0.01) && !(L.midribRadius > 0);
+// a lamina bladeMesh draws on its plain path (open, thick or not): no tube, tears, holes
+const bladeIsOpen = (L) => !((L.laminaClosure || 0) > 0.12) && !(Math.round(L.laminaTears || 0) > 0) && !(Math.round(L.laminaHoles || 0) > 0);
+// the frond settings frondMesh reads (with BLADE_KEYS: a frond organ set's)
+const FROND_KEYS = ['circinateCoil', 'compoundOrder', 'laminaAspect', 'petioleRatio', 'pinnaAngleDeg', 'pinnaApexSweepDeg', 'pinnaDroopDeg', 'pinnaLengthFrac', 'pinnaTerminal', 'pinnaePairs', 'rachisRadiusFrac', 'stipeColor', 'subPinnaePairs', 'bladeArch'];
+// one organ at age fraction x into buf (a MeshBuf), as the build at that age emits it
+// (hooks: a frond's onPinna and onBlade, the layout's record)
+// A crown's trunk tip at age fraction x: the trunk (all its nodes, anchor) cut as the
+// build cuts it (growPlant: 'The plant at age A'): between the last node formed and the
+// next, at least 1e-3 along, with the next node's frame
+function crownTip(an, x) {
+  const n = an.t.length;
+  let k = n;
+  while (k > 1 && an.t[k - 1] > x) k--;
+  if (k < n) {
+    const f = clamp((x - an.t[k - 1]) / Math.max(1e-9, an.t[k] - an.t[k - 1]), 0, 1);
+    if (f > 1e-3 || k < 2) return { pos: V3.lerp(an.pos[k - 1], an.pos[k], Math.max(f, 1e-3)), dir: an.dir[k], normal: an.normal[k], wind: an.wind[k] };
+  }
+  return { pos: an.pos[k - 1], dir: an.dir[k - 1], normal: an.normal[k - 1], wind: an.wind[k - 1] };
+}
+// a crown's light field at x: its interval's two snapshots' cells, linearly
+function crownField(os, x) {
+  const lf = os.light;
+  if (os._fieldX === x) return os._field;
+  const fl = new FoliageLight(lf.ext, lf.res);
+  const v = lf.iv.find(q => x >= q.t0 && x < q.t1);
+  if (!v) fl.lad.set(x >= lf.end || !lf.iv.length ? lf.last : lf.iv[0].a);
+  else {
+    const f = (x - v.t0) / (v.t1 - v.t0);
+    for (let i = 0; i < v.a.length; i++) fl.lad[i] = v.a[i] + (v.b[i] - v.a[i]) * f;
+  }
+  os._fieldX = x; os._field = fl;
+  return fl;
+}
+// the light at p through a field (growPlant's lightIn): the sun's, mixed with the sky's
+function lightThrough(lf, fl, p) {
+  const sun = Math.exp(-lf.k * fl.depth(p, lf.dir));
+  if (lf.skyF <= 0) return sun;
+  let sky = 0;
+  for (const sd of lf.sky) sky += Math.exp(-lf.k * fl.depth(p, sd));
+  return mix(sun, sky / lf.sky.length, lf.skyF);
+}
+// the trunk at x, node by node (for a sheath to run down): its nodes formed, then the tip
+function crownTrunk(an, x) {
+  const n = an.t.length, node = (i, pos = an.pos[i]) => ({ pos, dir: an.dir[i], normal: an.normal[i], radius: an.radius[i], wind: an.wind[i], ao: an.ao[i] });
+  let k = n;
+  while (k > 1 && an.t[k - 1] > x) k--;
+  const N = [];
+  for (let i = 0; i < k; i++) N.push(node(i));
+  if (k < n) {
+    const f = clamp((x - an.t[k - 1]) / Math.max(1e-9, an.t[k] - an.t[k - 1]), 0, 1);
+    if (f > 1e-3 || k < 2) N.push(node(k, V3.lerp(an.pos[k - 1], an.pos[k], Math.max(f, 1e-3))));
+  }
+  return N;
+}
+// an organ's own light at x, where its set keys it (lightK: the times; o.lk: the values)
+function keyedLight(os, o, x) {
+  const ts = os.lightK, n = ts.length;
+  if (x <= ts[0]) return o.lk[0];
+  if (x >= ts[n - 1]) return o.lk[n - 1];
+  let j = 0; while (j < n - 2 && x >= ts[j + 1]) j++;
+  return o.lk[j] + (o.lk[j + 1] - o.lk[j]) * (x - ts[j]) / (ts[j + 1] - ts[j]);
+}
+// an axis leaf's base at x: its node's centre plus rv times the node's radius then
+// (keyed at its set's light field's times, linearly between)
+function organBase(os, o, x) {
+  const iv = os.light.iv, K = o.rk;
+  let r;
+  if (x >= os.light.end) r = K[K.length - 1];
+  else if (x <= iv[0].t0) r = K[0];
+  else { let j = 0; while (j < iv.length - 1 && x >= iv[j].t1) j++; const f = (x - iv[j].t0) / (iv[j].t1 - iv[j].t0); r = K[j] + (K[j + 1] - K[j]) * f; }
+  return V3.addS(o.base[0], o.rv, r);
+}
+// the light an organ's blade base gets at x: from its set's light field where it has
+// one, else the light it was built with
+function organLight(os, o, x) {
+  if (o.lk) return keyedLight(os, o, x);
+  if (!os.light) return o.light;
+  const base = os.anchor ? crownPlace(os, o, x).base : o.rk ? organBase(os, o, x) : [0, 1, 2].map(k => o.base[0][k] + o.base[1][k] * x);
+  return lightThrough(os.light, crownField(os, x), base);
+}
+// a crown leaf's base, direction and side at x (as the apical rosette places it)
+function crownPlace(os, o, x) {
+  const tp = crownTip(os.anchor, Math.min(x, os.anchor.upTo));
+  const rad = V3.rotAxis(tp.normal, tp.dir, o.crown.az), side = V3.norm(V3.cross(tp.dir, rad));
+  const dir = V3.norm(V3.add(V3.scale(tp.dir, Math.cos(o.crown.pitch)), V3.scale(rad, Math.sin(o.crown.pitch))));
+  return { base: V3.addS(tp.pos, rad, os.anchor.r * 0.5), dir, side, wind: tp.wind };
+}
+// A tendril (docs/parametric-organs.md): from p0 on its node's stem (rad out from it,
+// ndDir along it) L0 long, a short arc then coils; a support (sc.S) within reach is
+// grasped. nodeR, the stem's radius, caps its girth. (Module level: the build and the
+// organs' evaluator both run it.)
+function tendrilMesh(buf, sc, p0, rad, ndDir, L0, coilsP, nodeR, col, wind, ord, ao) {
+  const { S: SUP, s_g, gravDir, upAxis } = sc;
+  let d = V3.norm(V3.add(V3.scale(rad, 0.8), V3.scale(ndDir, 0.6)));
+  let reach = L0 * 0.55, grasp = false;
+  // Near the ground (a creeping vine) a tendril reaches out over it, not into it
+  if (p0[1] < L0 && d[1] < 0.1) d = V3.norm([d[0], 0.1, d[2]]);
+  const surf = querySurface(p0, SUP);
+  if (surf && surf.dist > 0 && surf.dist < L0 * 0.7) {
+    const to = V3.sub(surf.closest, p0);
+    reach = V3.len(to); d = V3.norm(to); grasp = true;
+  }
+  const pts = [p0];
+  const n1 = 6;
+  for (let k = 1; k <= n1; k++) {
+    // a slight arc, sagging toward gravity when free
+    const u = k / n1;
+    const sagV = grasp ? 0 : s_g * 0.12 * reach * u * u;
+    pts.push(V3.addS(V3.addS(p0, d, reach * u), gravDir, sagV));
+  }
+  // Coil: a helix about the reach's end direction (or the support's surface)
+  const end = pts[pts.length - 1];
+  const axis = grasp ? V3.norm(V3.perp(upAxis, surf.normal)) : d;
+  const ax = V3.len(axis) > 0.1 ? axis : initNormal(d);
+  const e1 = initNormal(ax), e2 = V3.cross(ax, e1);
+  const coils = Math.max(0.5, coilsP), rc = grasp ? Math.max(0.004, L0 * 0.025) : L0 * 0.05;
+  const pitch = rc * (grasp ? 0.9 : 0.6);
+  const nc = Math.max(8, Math.ceil(coils * 10));
+  const ctr = V3.addS(end, e1, -rc);
+  for (let k = 1; k <= nc; k++) {
+    const t = k / nc, th = t * coils * Math.PI * 2, rr = rc * (1 - 0.35 * t);
+    pts.push(V3.add(V3.addS(ctr, ax, pitch * coils * t), V3.add(V3.scale(e1, Math.cos(th) * rr), V3.scale(e2, Math.sin(th) * rr))));
+  }
+  const r0 = Math.max(0.0008, Math.min(nodeR * 0.25, L0 * 0.012));
+  for (const q of pts) q[1] = Math.max(q[1], r0 * 1.5);   // lying on the ground at worst
+  polyTube(buf, pts, r0, r0 * 0.4, col, wind, ord, ao, true);
+}
+// An axis organ under the crop (the build's loadBend): the nodes of its branch round its
+// base (bd: each node's place, then its transform under the crop now, ls, and under the
+// full crop, lb; a transform R row by row, then t; 27 numbers a node, NaN: one not
+// bent). Each vertex moves as the build moves a meshed leaf's: by the transforms of its
+// nearest segment at its place along it, stopping at the ground; lo, its further move
+// under the full crop.
+function bendMesh(buf, b0, bd, up) {
+  const n = bd.length / 27, P = (j, k) => bd[j * 27 + k];
+  const hOf = (p) => p[0] * up[0] + p[1] * up[1] + p[2] * up[2];
+  const held = (p, to) => { const hp = hOf(p), ht = hOf(to); return ht < 0 && hp >= 0 ? V3.add(p, V3.scale(V3.sub(to, p), hp / (hp - ht))) : to; };
+  const seg = (p) => {   // (as alongBranch)
+    let best = null, bd2 = Infinity;
+    for (let j = 0; j < n - 1; j++) {
+      const x0 = P(j, 0), x1 = P(j, 1), x2 = P(j, 2), e0 = P(j + 1, 0) - x0, e1 = P(j + 1, 1) - x1, e2 = P(j + 1, 2) - x2;
+      const ee = e0 * e0 + e1 * e1 + e2 * e2, q0 = p[0] - x0, q1 = p[1] - x1, q2 = p[2] - x2;
+      const u = ee > 0 ? clamp((q0 * e0 + q1 * e1 + q2 * e2) / ee, 0, 1) : 0;
+      const r0 = q0 - e0 * u, r1 = q1 - e1 * u, r2 = q2 - e2 * u, dd = r0 * r0 + r1 * r1 + r2 * r2;
+      if (dd < bd2) { bd2 = dd; best = { j, u }; }
+    }
+    return best && !isNaN(P(best.j, 3)) ? best : null;
+  };
+  const moved = (p, g, off) => {
+    const A = g.j * 27 + off, B = A + 27, u = g.u, v = 1 - u;
+    return [0, 1, 2].map(r => p[r] + v * (bd[A + 3 * r] * p[0] + bd[A + 3 * r + 1] * p[1] + bd[A + 3 * r + 2] * p[2] + bd[A + 9 + r]) + u * (bd[B + 3 * r] * p[0] + bd[B + 3 * r + 1] * p[1] + bd[B + 3 * r + 2] * p[2] + bd[B + 9 + r]) - p[r]);
+  };
+  if (!buf.lo) buf.lo = [];
+  while (buf.lo.length < b0 * 3) buf.lo.push(0);
+  for (let i = b0; i < buf.count; i++) {
+    const p = [buf.pos[3 * i], buf.pos[3 * i + 1], buf.pos[3 * i + 2]], g = seg(p);
+    if (!g) { buf.lo.push(0, 0, 0); continue; }
+    const sp = held(p, moved(p, g, 3)), fp = held(p, moved(p, g, 15));
+    for (let r = 0; r < 3; r++) { buf.pos[3 * i + r] = sp[r]; buf.lo[3 * i + r] = fp[r] - sp[r]; }
+    if (buf.org) { const q = [buf.org[3 * i], buf.org[3 * i + 1], buf.org[3 * i + 2]], gq = seg(q); if (gq) { const qs = held(q, moved(q, gq, 3)); for (let r = 0; r < 3; r++) buf.org[3 * i + r] = qs[r]; } }
+  }
+}
+function evalOrgan(os, o, x, buf, hooks = null, lod = 0) {
+  const sc = os.scene, lin = (v) => v[0] + v[1] * x;
+  if (o.rk) o = { ...o, base: [organBase(os, o, x), [0, 0, 0]] };
+  if (os.anchor) {
+    const cp = crownPlace(os, o, x), xa = Math.min(x, os.anchor.upTo);
+    if (o.sheath) {
+      // (its trunk's nodes lit as the build lights them, by the field at their centres)
+      let N = crownTrunk(os.anchor, xa);
+      if (os.light) { const fl = crownField(os, x), lf = os.light; N = N.map(n => ({ ...n, ao: clamp(lightThrough(lf, fl, n.pos), 0.15, 1.0) })); }
+      sheathMesh(buf, N, o.sheath.sl[0] + o.sheath.sl[1] * xa, o.sheath.f, o.crown.az, o.sheath.col);
+    }
+    o = { ...o, base: [cp.base, [0, 0, 0]], dir: cp.dir, side: cp.side, wind: cp.wind };
+  }
+  const base = [o.base[0][0] + o.base[1][0] * x, o.base[0][1] + o.base[1][1] * x, o.base[0][2] + o.base[1][2] * x];
+  const up = sc.upAxis, heightOf = (p) => V3.dot(p, up);
+  const X = {
+    L: os.blade, LEAF_FLOOR: sc.floor, abaxCol: os.derived.abaxCol, baseLeafCol: o.col, bladeLod: lod,
+    alongSubstrate: (d, lift) => V3.norm(V3.addS(d, up, lift - V3.dot(d, up))),
+    gravDir: sc.gravDir, heightOf,
+    liftTo: (p, floor) => V3.addS(p, up, floor - heightOf(p)),
+    leafRNG: { range: () => o.phase }, leaves: buf, lightAt: () => o.light,
+    peakPow: os.derived.peakPow, s_g: sc.s_g, upAxis: up, vFoldRad: os.derived.vFoldRad, varCol: os.derived.varCol,
+    vernCoil: (1 - x) * os.coilK, waterY: sc.waterY, coilRows: os.coilRows, counted: () => {}
+  };
+  if (o.furl) X.furl = o.furl;
+  if (o.wilt) X.wilt = o.wilt;
+  // (a crown's leaves: lit by its light field at x)
+  if (os.light) { const fl = crownField(os, x), lf = os.light; X.lightAt = (p) => lightThrough(lf, fl, p); }
+  else if (o.lk) { const l = keyedLight(os, o, x); X.lightAt = () => l; }
+  const len = lin(o.len);
+  if (os.kind === 'frond') {
+    // its draws replayed (the build's, kept: the same at every age)
+    let di = 0;
+    X.leafRNG = Object.create(PRNG.prototype); X.leafRNG.next = () => o.draws[di++];
+    X.leafAgeNow = o.ageF;
+    if (hooks) { X.onPinna = hooks.onPinna; X.onBlade = hooks.onBlade; }
+    const keepT = buf.tlNow, keepO = buf.orgNow;
+    buf.tlNow = o.tl; buf.orgNow = o.tl ? base : null;
+    try { frondMesh(X, base, o.dir, o.side, len, o.wind, 1, o.arch, o.tint); }
+    finally { buf.tlNow = keepT; buf.orgNow = keepO; }
+    if (di !== o.draws.length) throw new Error('frond draws: ' + di + ' of ' + o.draws.length);
+    return;
+  }
+  // (as emitFoliarOrgan: its timeline, unfolding from its base)
+  let di = 0;
+  if (o.draws) { X.leafRNG = Object.create(PRNG.prototype); X.leafRNG.next = () => o.draws[di++]; }
+  const keepT = buf.tlNow, keepO = buf.orgNow;
+  buf.tlNow = o.tl; buf.orgNow = o.tl ? base : null;
+  const b0 = buf.count;
+  try { bladeMesh(X, base, o.dir, o.side, len, len * o.aspect * 0.5, o.arch, o.camber, o.ruffle, o.pet, o.wind, o.ord, o.tint); }
+  finally { buf.tlNow = keepT; buf.orgNow = keepO; }
+  if (o.bend) bendMesh(buf, b0, o.bend, sc.upAxis);
+  if (o.draws && di !== o.draws.length) throw new Error('organ draws: ' + di + ' of ' + o.draws.length);
+}
+// an organ set at age fraction x into buf: a blade set organ by organ; a linear set
+// (organs whose every vertex is linear in x) its mesh at x = 1 moved by (x - 1) × rate
+// a tendril at x: on its node's surface (the radius keyed), its length a + b x, its
+// light through the plant's field at its node's centre (as the stem's there)
+function evalTendril(os, o, x, buf) {
+  const r = o.rk ? organBase(os, { base: [[0, 0, 0]], rv: [1, 0, 0], rk: o.rk }, x)[0] : o.r;
+  const ao = os.light ? clamp(lightThrough(os.light, crownField(os, x), o.pos), 0.15, 1.0) : o.lk ? clamp(keyedLight(os, o, x), 0.15, 1.0) : o.ao;
+  const b0 = buf.count;
+  tendrilMesh(buf, os.scene, V3.addS(o.pos, o.rad, r * 0.9), o.rad, o.dir, o.len[0] + o.len[1] * x, o.coils, r, o.col, o.wind, o.ord, ao);
+  if (o.bend) bendMesh(buf, b0, o.bend, os.scene.upAxis);
+}
+function evalOrganSet(os, x, buf) {
+  evalOrganSetBody(os, x, buf);
+  if (buf.lo) while (buf.lo.length < buf.count * 3) buf.lo.push(0);   // (crop moves: none for the rest)
+}
+function evalOrganSetBody(os, x, buf, lod = 0) {
+  // (an organ with years, a leaf on an axis: drawn while it lives, appeared and not fallen)
+  const t = x * os.years;
+  if (os.kind === 'tendril') { for (const o of os.organs) if (o.life[0] <= t && t < o.life[1]) evalTendril(os, o, x, buf); return; }
+  if (os.kind === 'blade' || os.kind === 'frond') { for (const o of os.organs) if (!o.life || (o.life[0] <= t && t < o.life[1])) evalOrgan(os, o, x, buf, null, lod); return; }
+  const m = os.mesh, b0 = buf.count;
+  for (let v = 0; v < m.count; v++) {
+    buf.vert([0, 1, 2].map(k => m.pos[v * 3 + k] + (x - 1) * os.rate[v * 3 + k]), [0, 1, 2].map(k => m.norm[v * 3 + k]),
+      m.uv[v * 2], m.uv[v * 2 + 1], colAt(m, v), [0, 1, 2].map(k => m.wind[v * 3 + k]), m.order[v], m.ao[v]);
+  }
+  for (const i of m.idx) buf.idx.push(b0 + i);
+}
+// A box holding an organ set at x (PlantOutput.bounds): its organs made coarser (a
+// blade at BLADE_LOD_ROWS[1] rows, a frond's pinnae at the coarsest level: small beside
+// the frond) and the box round them grown by ORGAN_BOUNDS_PAD of its size (the finer
+// walk bends a little otherwise); a tendril within its length of its base (it coils
+// close to its stem; making one is most of a vine's). lo, hi: grown in place
+const ORGAN_BOUNDS_PAD = 0.03;
+function organSetBounds(os, x, lo, hi) {
+  if (os.kind === 'tendril') {
+    const t = x * os.years;
+    for (const o of os.organs) if (o.life[0] <= t && t < o.life[1]) {
+      const r = (o.len[0] + o.len[1] * x) * 1.05 + 0.01;
+      for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], o.pos[k] - r); hi[k] = Math.max(hi[k], o.pos[k] + r); }
+    }
+    return;
+  }
+  const buf = new MeshBuf();
+  evalOrganSetBody(os, x, buf, os.kind === 'frond' ? BLADE_LOD_ROWS.length - 1 : 1);
+  const P = buf.pos, a = [Infinity, Infinity, Infinity], b = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) { a[k] = Math.min(a[k], P[i + k]); b[k] = Math.max(b[k], P[i + k]); }
+  if (!(a[0] <= b[0])) return;
+  const pad = ORGAN_BOUNDS_PAD * Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) + 0.005;
+  for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], a[k] - pad); hi[k] = Math.max(hi[k], b[k] + pad); }
+}
+// every organ of a plant's output at time t (years) into buf (a new MeshBuf by default)
+function expandOrgans(res, t, buf = new MeshBuf()) {
+  for (const os of res.organSets || []) evalOrganSet(os, Math.min(1, Math.max(0.08, t / Math.max(0.05, os.years))), buf);
+  return buf;
+}
+
 function generatePlant(cfgIn, hooks) {
   const cfg = { ...cfgIn };
   if (!(cfg.clusterSizeRatio > 0) || cfg.meristemLayout !== 'branching_axes') return growPlant(cfg, hooks, null);
@@ -654,15 +1564,46 @@ function growPlant(cfg, hooks, clusterCtx) {
   const lightRes = clamp(Math.round((2 * fieldExtent) / Math.max(1e-3, cfg.leafSize * 0.8)), 12, 64);
   let foliage = new FoliageLight(fieldExtent, lightRes);
   const kExt = Math.max(0, cfg.lightExtinction);
-  const lightAt = (p) => {
-    const sun = Math.exp(-kExt * foliage.depth(p, lightDir));
+  const lightIn = (fl, p) => {
+    const sun = Math.exp(-kExt * fl.depth(p, lightDir));
     if (skyF <= 0) return sun;
     let sky = 0;
-    for (const sd of skyDirs) sky += Math.exp(-kExt * foliage.depth(p, sd));
+    for (const sd of skyDirs) sky += Math.exp(-kExt * fl.depth(p, sd));
     return mix(sun, sky / skyDirs.length, skyF);
   };
+  const lightAt = (p) => lightIn(foliage, p);
+  // The foliage at an earlier time T, for what's output with the years it shows
+  // (playback): set by PASS 1A (null: none, the age's own)
+  let foliageAt = null;
+  // The foliage a build at age x (< A) has: every axis then standing, shed ones too
+  // (tubeAxes, whole), its nodes on that age's dates (PASS 1A's blend). (foliageAt alone
+  // has the axes standing at A on their history dates: a young crown's limbs shed since
+  // left out, its twigs years late.) Its fields at A k / 8, k 1..7, made as needed: the
+  // bark's light over time (TubeSet.aoKeys). (Gone leaves keep foliageAt's, pbFields: one
+  // light a leaf for its life, they came out no nearer a young plant's leaves on these,
+  // bush 0.19 mean either way, tools/instplay.js)
+  const fieldShown = (x) => {
+    const live = branches.slice(), all = tubeAxes || live, keepN = all.map(br => [br.nodes, br.birth]), keepT = [];
+    const kb = 1 - x / Y, blend = (T, m) => isFinite(T) ? T - (T - m) * kb : T;
+    branches.length = 0;
+    for (const br of all) {
+      branches.push(br);
+      br.nodes = br.nodesAll || br.nodes;
+      for (const nd of br.nodes) { keepT.push(nd.t); if (nd.ts !== undefined) nd.t = blend(nd.t0 !== undefined ? nd.t0 : nd.t, nd.ts); }
+      br.birth = br.nodes[0].t;
+    }
+    try { return foliageAt(x); }
+    finally {
+      let q = 0;
+      all.forEach((br, k) => { for (const nd of br.nodes) nd.t = keepT[q++]; [br.nodes, br.birth] = keepN[k]; });
+      branches.length = 0; for (const br of live) branches.push(br);
+    }
+  };
+  const pbFields = [], shownFields = [];
+  const fieldAtK = (k) => (k >= 8 ? foliage : shownFields[k] || (shownFields[k] = fieldShown(A * k / 8)));
 
   const branches = [];
+  const suckerOf = new Map();   // (an apical rosette's suckers, by their stems' seeds: { e, f })
   let twigSp = Infinity;   // the finest internode grown (m): juvenile leaf spacing
   const MAX_BRANCHES = Math.max(1, Math.round(cfg.maxBranches));
 
@@ -1140,7 +2081,29 @@ function growPlant(cfg, hooks, clusterCtx) {
       const sd = V3.norm(V3.add(V3.scale(upAxis, Math.cos(tilt)), V3.scale(radSub, Math.sin(tilt))));
       queueAxis(null, -1, [0, sp, sd, sd, effH * (stems > 1 ? rng.range(0.75, 1.15) : 1.0), R0, null, -1, 0, hash32(cfg.seed, 0x73746d, s)]);
     }
+    // rosette.suckerCount: an apical rosette's suckers, shoots from the corm round the
+    // stem, each a younger stem of the plant with its own crown. The k-th emerges at
+    // suckerEmergence + k suckerInterval (e) of the time to maturity and grows as the
+    // plant does from then (dateAxis), so the plant at maturity carries it at the size
+    // the plant had at 1 - e: its length then, its girth as the stem's to the 3/4. It
+    // stands suckerSpacing base radii out from the stem's surface, leaning suckerLeanDeg out.
+    if (meristem === 'apical_rosette') {
+      const gfwd = (x) => Math.pow((1 - Math.exp(-kG * x)) / (1 - Math.exp(-kG)), pG);
+      const nS = clamp(Math.round(cfg.suckerCount || 0), 0, 6), srng = new PRNG(hash32(cfg.seed, 0x73636b) || 1), a0 = srng.range(0, Math.PI * 2);
+      for (let k = 0; k < nS; k++) {
+        const e = Math.max(0, cfg.suckerEmergence + k * Math.max(0, cfg.suckerInterval));
+        if (e > 0.92) break;
+        const f = gfwd(1 - e), r = R0 * Math.pow(f, 0.75), a = a0 + k * 2.39996 + srng.signed() * 0.3;
+        const radSub = V3.add(V3.scale(sideAxisX, Math.cos(a)), V3.scale(sideAxisZ, Math.sin(a)));
+        const lean = deg2rad(clamp(cfg.suckerLeanDeg, 0, 45));
+        const sd = V3.norm(V3.add(V3.scale(upAxis, Math.cos(lean)), V3.scale(radSub, Math.sin(lean))));
+        const seed = hash32(cfg.seed, 0x73636b, k + 1);
+        suckerOf.set(seed, { e, f });
+        queueAxis(null, -1, [0, V3.scale(radSub, R0 * (1 + Math.max(0, cfg.suckerSpacing)) + r), sd, sd, effH * f, r, null, -1, 0, seed]);
+      }
+    }
     growQueued();
+    for (const br of branches) if (!br.parentBr && suckerOf.has(br.seed)) br.sucker = suckerOf.get(br.seed);
     growEarly();
   }
 
@@ -1164,7 +2127,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const tipFrac = OC(SO(br)).tipRadiusFraction;   // of the trunk's base radius; unset: the old rule
       const tipR = tipFrac != null ? R0 * tipFrac
         : (useLeafPipes ? 0.003
-        : (br.order === 0 && meristem === 'apical_rosette' ? R0 * 0.58 : tipRBase * Math.pow(0.78, br.order)));
+        : (br.order === 0 && meristem === 'apical_rosette' ? br.baseR * 0.58 : tipRBase * Math.pow(0.78, br.order)));   // (a sucker: its own)
       let pipeSum = Math.pow(tipR, pipeP);
       const LA = useLeafPipes ? LAof(br) : null;
       let leafA = 0;
@@ -1238,6 +2201,49 @@ function growPlant(cfg, hooks, clusterCtx) {
   const rootPlan = [];   // aerial roots: { br, i, nd, u } (PASS 1A, grown in PASS 1B)
   let freshShootR = Infinity;   // (m) PASS 1A
   let leafAreaMax = null;       // (axis, t) -> the most leaf area it had carried by t (m^2), PASS 1A
+  // Foliage playback (PASS 4, docs/playback-notes.md): every leaf ever grown is output
+  // with the years it shows, solved through the date blend as the tubes are. Kept before
+  // the cut (PASS 1A): each node's history date (nd.th), which child gives a node its
+  // crown time (setCrownT, by position: br.kidsAt, br.crownIdx), each axis's death as
+  // played back (br.deathX), and an early shoot's bare time, which earlyBare finds from
+  // the whole plant's foliage: on a grid of ages (br.bfGrid), interpolated.
+  const shownAtX = (T, s) => { const den = Y - T + s; return Math.max(0, den > 1e-9 ? s * Y / den : T); };
+  const PB_GRID = 24;
+  function playbackPrep(earlyBare) {
+    for (const br of branches) {
+      for (const nd of br.nodes) nd.th = nd.t0 !== undefined ? nd.t0 : nd.t;
+      const n = br.nodes.length, has = new Array(n).fill(false), ci = new Int32Array(n).fill(-1);
+      br.kidsAt = new Map();
+      for (const ch of br.children) {
+        has[ch.nodeIdx] = true;
+        if (!br.kidsAt.has(ch.nodeIdx)) br.kidsAt.set(ch.nodeIdx, []);
+        br.kidsAt.get(ch.nodeIdx).push(ch.branch);
+      }
+      for (let i = n - 1, f = -1; i >= 0; i--) { if (has[i]) f = i; ci[i] = f; }
+      for (let i = 0, b = -1; i < n; i++) { if (has[i]) b = i; if (ci[i] < 0) ci[i] = b; }
+      br.crownIdx = ci;
+      const D = br.death0 !== undefined ? br.death0 : br.death;
+      br.deathX = isFinite(D) ? shownAtX(D, br.tsMap ? br.tsMap(D) : D) : Infinity;
+      if (br.parentBr && br.parentBr.deathX !== undefined) br.deathX = Math.min(br.deathX, br.parentBr.deathX);   // (parents come first)
+    }
+    const early = branches.filter(br => br.early);
+    if (!early.length || !earlyBare) return;
+    // the dates at age x (PASS 1A's blend), earlyBare on them, then everything put back
+    const keepT = branches.map(br => br.nodes.map(nd => nd.t)), keepB = branches.map(br => [br.birth, br.renewFrom, br.bareFrom]);
+    for (const br of early) br.bfGrid = { A, v: new Float64Array(PB_GRID + 1) };
+    for (let g = 0; g <= PB_GRID; g++) {
+      const x = A * g / PB_GRID, keep = 1 - x / Y, blend = (T, m) => isFinite(T) ? T - (T - m) * keep : T;
+      for (const br of branches) {
+        for (const nd of br.nodes) nd.t = nd.ts !== undefined ? blend(nd.th, nd.ts) : nd.th;
+        br.birth = br.nodes[0].t;
+        if (br.early && br.tsMap && br.renewFrom0 !== undefined) br.renewFrom = blend(br.renewFrom0, br.tsMap(br.renewFrom0));
+      }
+      earlyBare();
+      for (const br of early) br.bfGrid.v[g] = br.bareFrom;
+    }
+    branches.forEach((br, k) => { br.nodes.forEach((nd, i) => { nd.t = keepT[k][i]; }); [br.birth, br.renewFrom, br.bareFrom] = keepB[k]; });
+  }
+  let tubeAxes = null;          // every axis ever grown, with all its nodes (nodesAll): the tubes, PASS 1A
   const matureList = [];   // the axes at maturity, with their full nodes (nodesM, childrenM)
   pass('shading history', 0.18);
   // ---- PASS 1A: SELF-SHADING SHED, THEN CUT BACK TO THE AGE ----
@@ -1286,6 +2292,13 @@ function growPlant(cfg, hooks, clusterCtx) {
         N[i].t = d + h[i] > 1e-9 ? Y * ginv(d / (d + h[i])) : 0;
         N[i].d = d;
       }
+      // a sucker grows as the plant's stem did, from its emergence (its stem the plant's
+      // first, its length that one's then)
+      if (br.sucker) {
+        const Hm = Math.max(1e-9, H.get(branches[0])[0]), tS = br.sucker.e * Y;
+        // (its tip at maturity exactly: tS + Y ginv(gfwd(1 - e)) can round past it)
+        for (let i = 0; i < N.length; i++) N[i].t = Math.min(Y, tS + Y * ginv(clamp(N[i].d / Hm, 0, 1)));
+      }
       // An end twig (carrying no axes) is one season's shoot: it grows within a year
       // of the front reaching its base (crowns renew their twigs every year)
       if (br.order > 0 && !ownKids(br).length && N.length > 1 && br.parentIdx < br.parentBr.nodes.length - 1) {
@@ -1321,7 +2334,7 @@ function growPlant(cfg, hooks, clusterCtx) {
           N[i].d = br.parentBr.nodes[br.parentIdx].d + s;
         }
         br.birth = N[0].t;
-        br.renewFrom = N[N.length - 1].t - foliageYrs;
+        br.renewFrom = br.renewFrom0 = N[N.length - 1].t - foliageYrs;   // (renewFrom0: the history's, for playback)
         shownDates(br);   // (parents come first)
       }
       // The crown rises as the plant grows: an early shoot keeps flushing at its tips until
@@ -1595,6 +2608,12 @@ function growPlant(cfg, hooks, clusterCtx) {
       setCrownT();
     }
 
+    // The tubes (TUBES below) keep every axis ever grown, whole, shed ones too, so one
+    // plant plays its growth back: the cut below shortens the shown axes' own node lists
+    for (const br of branches) br.nodesAll = br.nodes.slice();
+    tubeAxes = branches.slice();
+    if (!(clusterCtx && clusterCtx.record)) playbackPrep(earlyBare);
+
     // The plant at age A: axes born and not yet dead, each cut back to what had grown,
     // its tip between the last node formed and the next
     const shown = (br) => (A - br.birth > 1e-6 || br.nodes[br.nodes.length - 1].t <= A) && br.death > A;
@@ -1617,6 +2636,14 @@ function growPlant(cfg, hooks, clusterCtx) {
     foliage = new FoliageLight(fieldExtent, lightRes);
     deposit(foliage, A, leafMulA);
     for (const br of branches) br.LA = br.LAt;
+    // (the same at T: the plant's foliage then, its axes as dated here; LAt and carried
+    // are left as they were)
+    foliageAt = (T) => {
+      const keep = branches.map((br) => [br.LAt, br.carried]), fl = new FoliageLight(fieldExtent, lightRes);
+      deposit(fl, T, mix(0.38, 1.0, clamp(T / Y, 0, 1)));
+      branches.forEach((br, i) => { br.LAt = keep[i][0]; br.carried = keep[i][1]; });
+      return fl;
+    };
   }
 
   pass('aerial roots', 0.58);
@@ -1632,11 +2659,11 @@ function growPlant(cfg, hooks, clusterCtx) {
     const rootOrigins = [];
     if (rootPlan.length > 0 || branches.length > 0) {
       for (const o of rootPlan) {
-        const tb = rootT(o.u, o.nd.t);
+        const tb = rootT(o.u, o.nd.t0 !== undefined ? o.nd.t0 : o.nd.t);   // (the node's history date: the same root at every age)
         if (A <= tb || o.br.death <= A || o.i >= o.br.nodes.length - 1) continue;   // not yet, or its limb not there
         const nd = o.nd;
         rootOrigins.push({ pos: nd.pos, r: Math.max(0.012, nd.rMat * 0.42), wind: nd.wind, ao: clamp(lightAt(nd.pos), 0.15, 1), isEpiphyte: false,
-          seed: hash32(o.br.seed, o.i, 0x72746b), grow: clamp((A - tb) / rootGrowT, 0, 1), thick: clamp((A - tb) / Math.max(1e-6, Y - tb), 0, 1) });
+          seed: hash32(o.br.seed, o.i, 0x72746b), grow: clamp((A - tb) / rootGrowT, 0, 1), thick: clamp((A - tb) / Math.max(1e-6, Y - tb), 0, 1), tb, par: o });
       }
     } else {
       // Epiphytic basal aerial roots (orchids / bromeliads)
@@ -1650,7 +2677,7 @@ function growPlant(cfg, hooks, clusterCtx) {
           pos: V3.scale(radSub, cfg.crownRadius * 0.8 + 0.015),
           dir: V3.norm(V3.add(V3.scale(radSub, 0.85), V3.scale(upAxis, -0.52))),
           r: 0.0045, wind: [0.1, 0.3, a], ao: 0.85, isEpiphyte: true,   // velamen roots ~9 mm across
-          seed: hash32(cfg.seed, k, 0x72746b), grow: clamp((A - tb) / rootGrowT, 0, 1), thick: clamp((A - tb) / Math.max(1e-6, Y - tb), 0, 1)
+          seed: hash32(cfg.seed, k, 0x72746b), grow: clamp((A - tb) / rootGrowT, 0, 1), thick: clamp((A - tb) / Math.max(1e-6, Y - tb), 0, 1), tb, par: null
         });
       }
     }
@@ -1671,7 +2698,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const ds = maxLen / segs, segsNow = orig.grow * segs;   // reached down so far
       orig.r *= mix(0.4, 1, orig.thick);
       let anchored = false;
-      rNodes.push({ pos: [...p], dir: [...d], normal: [...n], radius: orig.r, u: 0, wind: orig.wind, ao: orig.ao });
+      rNodes.push({ pos: [...p], dir: [...d], normal: [...n], radius: orig.r, u: 0, wind: orig.wind, ao: orig.ao, tApp: orig.tb });
       for (let s = 1; s <= segs; s++) {
         if (s > segsNow + 1) break;
         const u = s / segs;
@@ -1699,12 +2726,16 @@ function growPlant(cfg, hooks, clusterCtx) {
           n = transport(d, n, nd); d = nd;
         }
         const windF = 1 - u * (anchored ? 1 : 0.2);
-        rNodes.push({ pos: [...p], dir: [...d], normal: [...n], radius: orig.r * (anchored ? 1.15 : mix(1.0, 0.55, u)), u, wind: [orig.wind[0] * windF, orig.wind[1], orig.wind[2]], windSrc: orig.isEpiphyte ? null : orig.wind, windF, ao: orig.ao });
+        rNodes.push({ pos: [...p], dir: [...d], normal: [...n], radius: orig.r * (anchored ? 1.15 : mix(1.0, 0.55, u)), u, wind: [orig.wind[0] * windF, orig.wind[1], orig.wind[2]], windSrc: orig.isEpiphyte ? null : orig.wind, windF, ao: orig.ao,
+          tApp: part < 1 ? A : orig.tb + rootGrowT * s / segs });   // (the growing tip is where it is at A)
         if (anchored) break;
       }
       // Anchored prop roots thicken into load-bearing pillars
+      // (each node's radius before it, for the tubes: rUn)
+      rNodes.forEach((rn) => { rn.rUn = orig.r * (rn.u > 0 ? mix(1.0, 0.55, rn.u) : 1); });
       if (anchored) rNodes.forEach((rn, idx) => { rn.radius = orig.r * mix(0.85, 1.45, idx / Math.max(1, rNodes.length - 1)); });
-      aerialRoots.push({ order: 1, nodes: rNodes, children: [], isAerial: true, isEpiphyte: orig.isEpiphyte });
+      aerialRoots.push({ order: 1, nodes: rNodes, children: [], isAerial: true, isEpiphyte: orig.isEpiphyte, tb: orig.tb, par: orig.par, thickA: mix(0.4, 1, orig.thick),
+        tAnchor: anchored ? rNodes[rNodes.length - 1].tApp : Infinity });
     }
   }
 
@@ -1715,20 +2746,30 @@ function growPlant(cfg, hooks, clusterCtx) {
   // formed, to its mature radius at maturity (or at its death, if shed). Its added wood
   // area follows the leaf area its axis carries since it formed (the pipe model: a
   // sapling's trunk is slim, a full crown's thick). Thickness only grows with age.
-  for (const br of branches) {
-    // (on the plant's history: a younger plant shows shoots sooner, PASS 1A, but their
-    // wood follows the leaf area they carried then)
+  // (on the plant's history: a younger plant shows shoots sooner, PASS 1A, but their
+  // wood follows the leaf area they carried then.) A node's radius at age x, before the
+  // cap by the axis bearing it: here at A, and for the tubes' radius keys at every age
+  const woodRule = (br, nd) => {
     const end = Math.min(Y, br.death0 !== undefined ? br.death0 : br.death);
+    const t = nd.t0 !== undefined ? nd.t0 : nd.t;
+    const c0 = leafAreaMax(br, t), c1 = leafAreaMax(br, end);
+    // (an apical rosette's stems each start at their own tip: a sucker's thinner one is not the plant's)
+    return { br, end, t, c0, c1, r0: Math.min(br.rTipMat, nd.rMat, meristem === 'apical_rosette' ? Infinity : freshShootR), rMat: nd.rMat,
+      byLeaves: end - t > 1e-9 && c1 - c0 > 1e-12, caudex: br.order === 0 && cfg.caudexSwelling > 0.01 };
+  };
+  const woodRAt = (w, x) => {
+    const fTime = x >= w.end ? 1 : clamp((x - w.t) / Math.max(1e-9, w.end - w.t), 0, 1);
+    const f = w.byLeaves ? clamp((leafAreaMax(w.br, x) - w.c0) / (w.c1 - w.c0), 0, 1) : fTime;
+    const r0 = w.r0;
+    let r = Math.sqrt(r0 * r0 + (w.rMat * w.rMat - r0 * r0) * f);
+    // a water-storing trunk (caudexSwelling) fills out with the years, not with the leaves it feeds
+    if (w.caudex) r = mix(r, r0 + (w.rMat - r0) * fTime, clamp(cfg.caudexSwelling, 0, 1));
+    return r * gmR;
+  };
+  const woodR = (br, nd, x) => woodRAt(woodRule(br, nd), x);
+  for (const br of branches) {
     for (const nd of br.nodes) {
-      const t = nd.t0 !== undefined ? nd.t0 : nd.t;
-      const c0 = leafAreaMax(br, t), c1 = leafAreaMax(br, end);
-      const fTime = A >= end ? 1 : clamp((A - t) / Math.max(1e-9, end - t), 0, 1);
-      const f = end - t > 1e-9 && c1 - c0 > 1e-12 ? clamp((leafAreaMax(br, A) - c0) / (c1 - c0), 0, 1) : fTime;
-      const r0 = Math.min(br.rTipMat, nd.rMat, freshShootR);
-      nd.radius = Math.sqrt(r0 * r0 + (nd.rMat * nd.rMat - r0 * r0) * f);
-      // a water-storing trunk (caudexSwelling) fills out with the years, not with the leaves it feeds
-      if (br.order === 0 && cfg.caudexSwelling > 0.01) nd.radius = mix(nd.radius, r0 + (nd.rMat - r0) * fTime, clamp(cfg.caudexSwelling, 0, 1));
-      nd.radius *= gmR;
+      nd.radius = woodR(br, nd, A);
       nd.ao = clamp(lightAt(nd.pos), 0.15, 1.0);
     }
   }
@@ -1856,6 +2897,132 @@ function growPlant(cfg, hooks, clusterCtx) {
     };
   };
   const recWood = recorder('recW', () => ({ v: wood.count, i: wood.idx.length }));
+
+  // ---- TUBES: THE WOOD AS CURVES (PlantOutput.tubes; docs/PLAN.md §5.4.6) ----
+  const tubePointNode = [];   // each tube point's node (the crop's bend moves it, below)
+  // (a cluster pool's reference tree is cut into clusters: its tubes would go unused)
+  const tubes = recOn ? { tubes: new Float32Array(0), points: new Float32Array(0), years: Y, age: A, tintColors: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]] } : collectTubes();
+  function collectTubes() {
+    // A point shows at age x once its shown date (blended toward the history date as the
+    // plant ages, PASS 1A) is past x: solved for x. Likewise an axis's death; a child goes
+    // with its parent.
+    const shownAt = (T, s) => { const den = Y - T + s; return Math.max(0, den > 1e-9 ? s * Y / den : T); };
+    const appear = (nd) => { const T = nd.t0 !== undefined ? nd.t0 : nd.t; return shownAt(T, nd.ts !== undefined ? nd.ts : T); };
+    const idx = new Map(), T = [], P = [];
+    // the radius at age x, capped by the axis bearing it (PASS 2): the cap (the parent's
+    // radius where the axis starts, itself capped) kept per axis on a grid of ages
+    const CAP_GRID = 64, capGrid = new Map();
+    const rAt = (br, i, x, w = woodRule(br, (br.nodesAll || br.nodes)[i])) => {
+      const r = woodRAt(w, x), g = capGrid.get(br);
+      if (!g) return r;
+      const u = clamp((x - g.x0) / Math.max(1e-12, g.x1 - g.x0), 0, 1) * CAP_GRID, m = Math.min(CAP_GRID - 1, Math.floor(u));
+      return Math.min(r, mix(g.v[m], g.v[m + 1], u - m));
+    };
+    const makeCap = (br, x0, x1) => {
+      if (br.order === 0 || !br.parentBr) return;
+      const k = OC(SO(br)).junctionCap, v = new Float64Array(CAP_GRID + 1);
+      const w = woodRule(br.parentBr, (br.parentBr.nodesAll || br.parentBr.nodes)[br.parentIdx]);
+      for (let m = 0; m <= CAP_GRID; m++) v[m] = rAt(br.parentBr, br.parentIdx, x0 + (x1 - x0) * m / CAP_GRID, w) * k;
+      capGrid.set(br, { x0, x1, v });
+    };
+    // (samples denser early, plus the times leaf area is known at (PASS 1A, 20 over the
+    // life): the radius bends there, and a key must be able to sit on the bend)
+    const S = TUBE_KEY_SAMPLES, LA_TIMES = 20, xs = [], rs = [];
+    const barkCol = hexRgb(cfg.barkColor);
+    const tintOf = (br, nd) => {
+      if (br.isAerial) return br.isEpiphyte ? 1 : 1 / 3;
+      const dead = cfg.dieback > 0.02 && br.order >= effMaxOrd - 1 && nd.u > (1 - cfg.dieback * 0.85);
+      return dead ? 0 : (1 + OC(SO(br)).stemChlorophyll * clamp(0.35 + nd.u * 0.65 + br.order * 0.25, 0, 1)) / 3;
+    };
+    const point = (br, nd, keys, tint, ao) => {
+      tubePointNode.push(nd);
+      P.push(nd.pos[0], nd.pos[1], nd.pos[2], nd.normal[0], nd.normal[1], nd.normal[2], ...keys,
+        ao, tint, nd.wind[0], nd.wind[1], nd.wind[2]);
+    };
+    // AO: the shown plant's (PASS 2); an axis shed or not yet shown takes its parent's where
+    // it starts (the light at A says little about a shoot shed decades before)
+    const live = new Set(branches);
+    for (const br of tubeAxes || branches) {
+      // (an axis whose parent isn't a tube, or starts past what the parent has grown, isn't one)
+      if (skipCluster(br) || (br.parentBr && !(idx.has(br.parentBr) && br.parentIdx < T[idx.get(br.parentBr) * TUBE_STRIDE + 1]))) continue;
+      const N = br.nodesAll || br.nodes;
+      if (appear(N[0]) > A + 1e-9) continue;   // not yet grown
+      const D = br.death0 !== undefined ? br.death0 : br.death;
+      let death = isFinite(D) ? shownAt(D, br.tsMap ? br.tsMap(D) : D) : Infinity;
+      if (br.parentBr) death = Math.min(death, T[idx.get(br.parentBr) * TUBE_STRIDE + 4]);
+      const first = P.length / TUBE_POINT_STRIDE;
+      const aoIn = live.has(br) ? null : br.parentBr ? P[(T[idx.get(br.parentBr) * TUBE_STRIDE] + br.parentIdx) * TUBE_POINT_STRIDE + 6 + 2 * TUBE_KEYS] : 1;
+      // (a shed axis's radius matters only while it stands)
+      const xEnd = Math.max(appear(N[0]), Math.min(A, death));
+      makeCap(br, appear(N[0]), xEnd);
+      let nLive = 0;   // (the shown axis's own nodes, before its cut tip)
+      if (aoIn === null) while (nLive < br.nodes.length && br.nodes[nLive] === N[nLive]) nLive++;
+      let a = 0;
+      for (let i = 0; i < N.length; i++) {
+        const nd = N[i];
+        a = Math.max(a, appear(nd));   // (in order along the axis)
+        const keys = new Array(2 * TUBE_KEYS);
+        const w = woodRule(br, nd);
+        if (a > xEnd) {   // the next node to form (or one never formed before the axis died)
+          const r = rAt(br, i, xEnd, w);
+          for (let k = 0; k < TUBE_KEYS; k++) { keys[k] = a; keys[TUBE_KEYS + k] = r; }
+        } else {
+          xs.length = 0;
+          for (let q = 0; q <= S; q++) { const u = q / S; xs.push(a + (xEnd - a) * u * u); }
+          for (let m = 1; m < LA_TIMES; m++) { const x = Y * m / LA_TIMES; if (x > a && x < xEnd) xs.push(x); }
+          // (on the 1/255 steps of the point's life its key times are packed on: TubeSet)
+          if (xEnd > a) for (let q = 0; q < xs.length; q++) xs[q] = a + Math.round((xs[q] - a) / (xEnd - a) * 255) / 255 * (xEnd - a);
+          xs.sort((p, q) => p - q);
+          rs.length = xs.length;
+          for (let q = 0; q < xs.length; q++) rs[q] = rAt(br, i, xs[q], w);
+          fitKeys(xs, rs, keys);
+        }
+        point(br, nd, keys, tintOf(br, nd), aoIn !== null ? aoIn : N[Math.min(i, Math.max(0, nLive - 1))].ao);
+        if (a > xEnd) break;
+      }
+      idx.set(br, T.length / TUBE_STRIDE);
+      br.tubeI = T.length / TUBE_STRIDE;   // (a flower at its apex rides its growing tip: InstanceSet.anchorTube)
+      T.push(first, P.length / TUBE_POINT_STRIDE - first, br.parentBr ? idx.get(br.parentBr) : -1, br.parentBr ? br.parentIdx : 0,
+        death, br.order, TUBE_CAP_NONE, TUBE_CAP_ROUND);
+    }
+    // aerial roots: a node forms as the root reaches it; the root thickens linearly from
+    // its start to maturity (PASS 1B), tapering to its tip until it anchors, then as a
+    // pillar (thickest at the ground): the keys, a step where it anchors, are exact
+    for (const ar of aerialRoots) {
+      const parT = ar.par ? idx.get(ar.par.br) : -1;
+      if (ar.par && (parT === undefined || ar.par.i >= T[parT * TUBE_STRIDE + 1])) continue;
+      const first = P.length / TUBE_POINT_STRIDE;
+      const thick = (x) => mix(0.4, 1, clamp((x - ar.tb) / Math.max(1e-6, Y - ar.tb), 0, 1));
+      for (const nd of ar.nodes) {
+        // (the step where it anchors on the 1/255 steps its key times are packed on: TubeSet)
+        const a = Math.min(A, nd.tApp), k = 1 / ar.thickA, un = nd.rUn * k, pil = nd.radius * k;
+        const tn = A > a ? a + Math.round((Math.max(a, ar.tAnchor) - a) / (A - a) * 255) / 255 * (A - a) : a;
+        const ks = tn < A
+          ? [[a, (tn > a ? un : pil) * thick(a)], [tn, un * thick(tn)], [tn, pil * thick(tn)], [A, nd.radius]]
+          : [[a, un * thick(a)], [A, nd.radius]];
+        while (ks.length < TUBE_KEYS) ks.push(ks[ks.length - 1]);
+        point(ar, nd, [...ks.map(q => q[0]), ...ks.map(q => q[1])], tintOf(ar, nd), nd.ao);
+      }
+      T.push(first, ar.nodes.length, ar.par ? parT : -1, ar.par ? ar.par.i : 0,
+        ar.par ? T[parT * TUBE_STRIDE + 4] : Infinity, ar.order, TUBE_CAP_NONE, TUBE_CAP_ROUND);
+    }
+    // the bark's light over time (TubeSet.aoKeys): each point's under the foliage at
+    // A x TUBE_AO_K[k] / 8 (the record's AO is at A)
+    let aoK = null;
+    if (foliageAt && A > 0) {
+      const np = P.length / TUBE_POINT_STRIDE;
+      aoK = new Float32Array(np * TUBE_AO_K.length);
+      TUBE_AO_K.forEach((k, q) => {
+        const fl = fieldAtK(k);
+        for (let j = 0; j < np; j++) {
+          const o = j * TUBE_POINT_STRIDE;
+          aoK[j * TUBE_AO_K.length + q] = clamp(lightIn(fl, [P[o], P[o + 1], P[o + 2]]), 0.15, 1.0);
+        }
+      });
+    }
+    return { tubes: new Float32Array(T), points: new Float32Array(P), aoK, years: Y, age: A,
+      tintColors: [hexRgb(cfg.deadBarkColor), barkCol, hexRgb(cfg.stemGreenColor), hexRgb(cfg.velamenColor)] };
+  }
 
   pass('wood mesh', 0.66);
   // ---- PASS 3: STEM TUBE SWEEP WITH FLUTED NORMALS, BUTTRESSES, NODAL RINGS & DOME CAPS ----
@@ -2003,10 +3170,18 @@ function growPlant(cfg, hooks, clusterCtx) {
   pass('foliage', 0.77);
   // ---- PASS 4: GENERALIZED FOLIAR ORGANS (SIMPLE, VOLUMETRIC, TUBULAR, PELTATE, BI/PINNATE, PALMATE, SPINES) ----
   let leafCount = 0;
+  // (checks only, hooks.instTags: each instance's origin, kept beside its set as `ids`
+  // and never output: the axis's seed, the node or site, the slot: tools/instplay.js)
+  const instTags = !!(hooks && hooks.instTags);
+  let instTag = '', instSeq = 0;
+  let placeSeq = 0;   // (meshed leaves under the tag: their organs' keys)
+  const tagInst = (t) => { instTag = t; instSeq = 0; placeSeq = 0; };
+  const pushTag = (set) => { if (instTags) (set.ids || (set.ids = [])).push(instTag + '#' + instSeq++); };
   // Leaves take the parameters of the order that bears them: L is that order's
   // resolved config, set by useLeafCfg before each axis's leaves are emitted.
   let L, springCol, summerCol, autumnCol, varCol, baseLeafCol, abaxCol, peakPow, vFoldRad, vernCoil;
   let leafAgeNow = 1;   // the leaf being built: 0 = just emerging, 1 = mature
+  let leafFurl = 0, leafWilt = 0;   // the leaf being built: still rolled up; dead and collapsing (bladeMesh)
   // a leaf's year from its draw: one that falls (the share abscission says) comes out
   // in spring and falls in autumn, null: it stays all year; instLife, the next instanced
   // leaf's or needle shoot's
@@ -2016,6 +3191,97 @@ function growPlant(cfg, hooks, clusterCtx) {
     return [out, out + LEAF_OUT_SPAN, g, g];
   };
   let instLife = ALWAYS;
+  // ---- Foliage playback (docs/playback-notes.md) ----
+  // Every leaf, needle shoot and juvenile leaf the plant ever carried is an instance, with
+  // the years it shows, [appear, gone) (set.life; gone Infinity: still there at the age);
+  // the ones gone by the age are output too (pbNow false) but never counted or meshed.
+  // The years are solved through the date blend (PASS 1A): a node's date at age x is
+  // linear in x, so each condition the age's own leafState sets is a half-line of ages.
+  const PB_ON = !(clusterCtx && clusterCtx.record);   // (a cluster pool's reference tree: as at the age)
+  let instSpan = null, pbNow = true;
+  // the ages [lo, hi) where c0 + c1 x < 0
+  const below = (c0, c1) => Math.abs(c1) < 1e-12 ? (c0 < 0 ? [-Infinity, Infinity] : [Infinity, -Infinity]) : c1 > 0 ? [-Infinity, -c0 / c1] : [-c0 / c1, Infinity];
+  const cutI = (a, b) => [Math.max(a[0], b[0]), Math.min(a[1], b[1])];
+  const NONE = [Infinity, -Infinity];
+  // (two spans as one: their hull where they meet, else the earlier)
+  const joinI = (a, b) => !(a[0] < a[1]) ? b : !(b[0] < b[1]) ? a : (a[0] <= b[1] && b[0] <= a[1]) ? [Math.min(a[0], b[0]), Math.max(a[1], b[1])] : (a[0] < b[0] ? a : b);
+  // a node's date at age x: c0 + c1 x
+  const dateL = (nd) => nd.ts === undefined || nd.th === undefined || !isFinite(nd.th) ? [nd.th !== undefined ? nd.th : nd.t, 0] : [nd.ts, (nd.th - nd.ts) / Y];
+  const formedI = (nd) => { const t = dateL(nd); return below(t[0], t[1] - 1); };   // t(x) < x
+  const axisI = (br) => cutI(formedI((br.nodesAll || br.nodes)[0]), [-Infinity, br.deathX !== undefined ? br.deathX : Infinity]);
+  // x < bareFrom(x): fixed, or an early shoot's on its grid (the first age it is past)
+  const bareCut = (br, I) => {
+    if (!(I[0] < I[1])) return I;
+    const g = br.bfGrid;
+    if (!g) return cutI(I, [-Infinity, br.bareFrom]);
+    const n = g.v.length - 1, h = g.A / n, at = (x) => { const u = clamp(x / h, 0, n), m = Math.min(n - 1, Math.floor(u)); return mix(g.v[m], g.v[m + 1], u - m); };
+    const x0 = Math.max(0, I[0]);
+    if (at(x0) <= x0) return NONE;
+    for (let m = Math.floor(x0 / h); m < n; m++) {
+      const xa = Math.max(x0, m * h), xb = (m + 1) * h, ga = at(xa) - xa, gb = g.v[m + 1] - xb;
+      if (gb <= 0) return [I[0], Math.min(I[1], xa + ga / Math.max(1e-12, ga - gb) * (xb - xa))];
+    }
+    return I;
+  };
+  // a node's leaves (leafState 2), or with spurs (1 or 2)
+  const leafI = (br, nd, spur) => {
+    const t = dateL(nd);
+    let I = cutI(formedI(nd), axisI(br));
+    let J = below(-(foliageYrs + t[0]), 1 - t[1]);   // x - t(x) < foliageYrs
+    if (br.early && br.renewFrom0 !== undefined) {   // t(x) >= renewFrom(x)
+      const R = br.renewFrom0, m = br.tsMap ? br.tsMap(R) : R;
+      J = joinI(J, below(m - t[0], (R - m) / Y - t[1]));
+    }
+    if (spur) J = nd.spurOff === undefined ? [-Infinity, Infinity] : joinI(J, [-Infinity, nd.spurOff]);
+    return bareCut(br, cutI(I, J));
+  };
+  // juvenile foliage at node i (q: the site's share of its span, emitJuvenile)
+  const juvI = (br, i, nd, q) => {
+    const ci = br.crownIdx ? br.crownIdx[i] : -1, kids = ci >= 0 ? br.kidsAt.get(ci) : null;
+    if (!kids || !kids.length) return NONE;
+    const t = dateL(nd);
+    let I = cutI(formedI(nd), axisI(br));
+    I = cutI(I, below(-(t[0] + q * juvYrs), 1 - t[1]));   // x < t + q juvYrs
+    for (const k of kids) {   // x < t + q (crownT - t), crownT the child's birth
+      const b = dateL((k.nodesAll || k.nodes)[0]);
+      I = cutI(I, below(-((1 - q) * t[0] + q * b[0]), 1 - (1 - q) * t[1] - q * b[1]));
+    }
+    return bareCut(br, I);
+  };
+  const dateAt = (nd, x) => { const t = dateL(nd); return t[0] + t[1] * x; };
+  // A site at fraction fs of the segment pv..nd is on the plant from when the growing tip
+  // passes it (PASS 1A's cut: the tip at (x - t(pv)) / (t(nd) - t(pv)) along it) until
+  // nd forms; there it carries what the tip carries (its date is x: young foliage)
+  const tipI = (br, pv, nd, fs) => {
+    const a = dateL(pv), b = dateL(nd), on = formedI(nd)[0];
+    // x - a(x) = fs (b(x) - a(x))
+    const k = 1 - a[1] - fs * (b[1] - a[1]), x = k > 1e-12 ? (a[0] + fs * (b[0] - a[0])) / k : Infinity;
+    return cutI([Math.max(x, formedI(pv)[0]), on], axisI(br));
+  };
+  // (and before its crown time: juvenile foliage, x < every child's birth)
+  const beforeKids = (br, i, I) => {
+    const ci = br.crownIdx ? br.crownIdx[i] : -1, kids = ci >= 0 ? br.kidsAt.get(ci) : null;
+    if (!kids || !kids.length) return NONE;
+    for (const k of kids) { const b = dateL((k.nodesAll || k.nodes)[0]); I = cutI(I, below(-b[0], 1 - b[1])); }
+    return I;
+  };
+  // its years as output: one shown at the age stays (gone: Infinity); null: never shown
+  const pbLife = (I, now) => {
+    if (now) return [clamp(I[0], 0, A), Infinity];
+    const l = [Math.max(0, I[0]), Math.min(I[1], A)];
+    return l[1] > l[0] ? l : null;
+  };
+  // where a gone leaf sat: the wood at the middle of its life
+  const pbR = (br, nd, l) => woodR(br, nd, (l[0] + Math.min(l[1], A)) / 2);
+  // the light an instance gets: a gone one's under the foliage at the middle of its life
+  // (eight fields over the life, made as needed), so a young crown isn't shaded by the
+  // grown one's leaves
+  const lightInst = (p) => {
+    if (pbNow || !instSpan || !foliageAt || !(A > 0)) return lightAt(p);
+    const k = clamp(Math.round((instSpan[0] + Math.min(instSpan[1], A)) / 2 / A * 8), 1, 8);
+    if (k === 8) return lightAt(p);
+    return lightIn(pbFields[k] || (pbFields[k] = foliageAt(A * k / 8)), p);
+  };
   function useLeafCfg(c) {
     if (L === c) return;
     L = c;
@@ -2034,103 +3300,12 @@ function growPlant(cfg, hooks, clusterCtx) {
   const LEAF_FLOOR = 0.004;   // leaves rest this far above the substrate plane
 
   // A tube along a polyline (rachis), with transported frames
-  function emitPolyTube(pts, r0, r1, col, w, ord, ao, buf = leaves, windFade = true) {
-    if (pts.length < 2) return;
-    const sides = 5, stride = sides + 1, baseV = buf.count, last = pts.length - 1;
-    let prevD = V3.norm(V3.sub(pts[1], pts[0])), n = initNormal(prevD);
-    for (let i = 0; i <= last; i++) {
-      const t = i / last;
-      const tan = V3.norm(V3.sub(pts[Math.min(last, i + 1)], pts[Math.max(0, i - 1)]));
-      n = transport(prevD, n, tan); prevD = tan;
-      const b = V3.cross(tan, n), r = mix(r0, r1, t);
-      for (let j = 0; j <= sides; j++) {
-        const th = (j / sides) * Math.PI * 2, nr = V3.add(V3.scale(n, Math.cos(th)), V3.scale(b, Math.sin(th)));
-        buf.vert(V3.addS(pts[i], nr, r), nr, j / sides, t, col, windFade ? [w[0], w[1] * t, w[2]] : w, ord, ao);
-      }
-    }
-    for (let i = 0; i < last; i++) for (let j = 0; j < sides; j++) {
-      const a = baseV + i * stride + j, b = a + stride;
-      buf.quad(a, a + 1, b, b + 1);
-    }
-  }
+  function emitPolyTube(pts, r0, r1, col, w, ord, ao, buf = leaves, windFade = true) { polyTube(buf, pts, r0, r1, col, w, ord, ao, windFade); }
 
-  function emitLeafTube(p0, p1, r0, r1, col, w, ord, ao) {
-    const segs = 5, sides = 5, stride = sides + 1, baseV = leaves.count;
-    const mid = V3.add(V3.lerp(p0, p1, 0.5), [0, V3.len(V3.sub(p1, p0)) * 0.08, 0]);
-    let prevD = V3.norm(V3.sub(mid, p0)), n = initNormal(prevD);
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs, it = 1 - t;
-      const pt = [it * it * p0[0] + 2 * it * t * mid[0] + t * t * p1[0], it * it * p0[1] + 2 * it * t * mid[1] + t * t * p1[1], it * it * p0[2] + 2 * it * t * mid[2] + t * t * p1[2]];
-      const tan = V3.norm([2 * it * (mid[0] - p0[0]) + 2 * t * (p1[0] - mid[0]), 2 * it * (mid[1] - p0[1]) + 2 * t * (p1[1] - mid[1]), 2 * it * (mid[2] - p0[2]) + 2 * t * (p1[2] - mid[2])]);
-      n = transport(prevD, n, tan); prevD = tan;
-      const b = V3.cross(tan, n), r = mix(r0, r1, t);
-      for (let j = 0; j <= sides; j++) {
-        const th = (j / sides) * Math.PI * 2, nr = V3.add(V3.scale(n, Math.cos(th)), V3.scale(b, Math.sin(th)));
-        leaves.vert(V3.addS(pt, nr, r), nr, j / sides, t, col, [w[0], w[1] * t, w[2]], ord, ao);
-      }
-    }
-    for (let i = 0; i < segs; i++) for (let j = 0; j < sides; j++) {
-      const a = baseV + i * stride + j, b = a + stride;
-      leaves.quad(a, a + 1, b, b + 1);
-    }
-  }
+  function emitLeafTube(p0, p1, r0, r1, col, w, ord, ao) { leafTube(leaves, p0, p1, r0, r1, col, w, ord, ao); }
 
-  function emitPeltatePad(baseP, startDir, len, radPad, windW, ord, colTint = 1.0) {
-    const ao = clamp(lightAt(baseP), 0.28, 1.0);
-    let tip = V3.addS(baseP, startDir, len * Math.max(0.3, L.petioleRatio * 1.4));
-    let isFloat = false;
-    // floatingLeafFraction: of an emergent plant's leaves, this share lie on the water
-    // (lotus: its first leaves float, later ones stand above)
-    const floats = L.buoyancy > 0.2 || (waterY > 0.02 && L.floatingLeafFraction > 0 && leafRNG.next() < L.floatingLeafFraction);
-    if (waterY > 0.02 && floats) {
-      tip = [baseP[0] + startDir[0] * len * 0.65, waterY + 0.008 + leafRNG.range(-0.004, 0.012), baseP[2] + startDir[2] * len * 0.65];
-      isFloat = true;
-    } else if (waterY > 0.02 && L.buoyancy <= 0.2 && heightOf(tip) < waterY + 0.05 * len) {
-      // Emergent (buoyancy low, as lotus): the petiole holds the blade above the water,
-      // each at its own height, 5-55% of the leaf's length over the surface
-      const h = waterY + len * leafRNG.range(0.05, 0.55) - heightOf(tip);
-      tip = V3.addS(tip, upAxis, h);
-    }
-    emitLeafTube(baseP, tip, 0.011, 0.008, V3.scale(baseLeafCol, 0.85), windW, ord, ao);
 
-    // A peltate blade turns its face up (toward the sky) on the bend at the petiole's top
-    const padUp = isFloat ? [0, 1, 0] : (L.buoyancy <= 0.2 && waterY > 0.02)
-      ? V3.norm(V3.add(V3.scale(startDir, 0.25), upAxis)) : V3.norm(V3.add(startDir, [0, 0.8, 0]));
-    const refX = initNormal(padUp), refZ = V3.cross(padUp, refX);
-    // Tessellation from the ruffle's frequency (8 samples a wave), so the rim's waves
-    // don't alias into spikes; marginRuffleCycles waves round the rim (default 9)
-    const rufCyc = L.marginRuffleCycles != null ? Math.max(0, L.marginRuffleCycles) : 9;
-    const fine = L.marginRuffle > 0.05;
-    const rings = fine ? 6 : 4, segs = fine ? Math.min(160, Math.max(20, Math.ceil(rufCyc * 8))) : 20;
-    const stride = segs + 1, baseV = leaves.count;
-    const cIn = V3.scale(baseLeafCol, colTint * 0.92), cOut = V3.scale(baseLeafCol, colTint * 1.10);
-    const notchAz = leafRNG.range(0, Math.PI * 2);
-
-    for (let r = 0; r <= rings; r++) {
-      const ru = r / rings;
-      for (let j = 0; j <= segs; j++) {
-        const frac = j / segs;
-        // padSinusDeg: the V-notch (sinus) cut to the petiole (water lilies); 0, an
-        // entire round pad (lotus); null, the old fixed 0.16 rad notch
-        const sin2 = L.padSinusDeg != null ? deg2rad(clamp(L.padSinusDeg, 0, 120)) * 0.5 : 0.08;
-        const th = notchAz + mix(sin2, Math.PI * 2 - sin2, frac);
-        const dirR = V3.add(V3.scale(refX, Math.cos(th)), V3.scale(refZ, Math.sin(th)));
-        const ruf = L.marginRuffle * radPad * 0.16 * (ru * ru) * Math.sin(th * rufCyc);
-        const cup = L.laminaCamber * radPad * 0.25 * (ru * ru);
-        let pt = V3.add(V3.addS(tip, dirR, ru * radPad), V3.scale(padUp, cup + ruf));
-        if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
-        const vn = V3.norm(V3.lerp(V3.add(padUp, V3.scale(dirR, -L.laminaCamber * 0.4 * ru)), [0, 1, 0], L.normalBias));
-        let col = V3.lerp(cIn, cOut, ru);
-        if (L.variegation > 0.02 && ru > 0.72) col = V3.lerp(col, varCol, L.variegation * (ru - 0.72) * 3.2);
-        leaves.vert(pt, vn, frac, ru, col, [windW[0] * (isFloat ? 0.15 : 1), windW[1] * (isFloat ? 0.2 : 1), windW[2]], ord, ao);
-      }
-    }
-    for (let r = 0; r < rings; r++) for (let j = 0; j < segs; j++) {
-      const a = baseV + r * stride + j, b = a + stride;
-      leaves.quad(a, a + 1, b, b + 1);
-    }
-    leafCount++;
-  }
+  function emitPeltatePad(...a) { peltateMesh(bladeX, ...a); }
 
   // Head leaves (a closed head, as in cabbages and iceberg lettuce): leaf t (0 innermost,
   // 1 outermost) lies on a shell of the head ellipsoid (radius R, height/width elong),
@@ -2144,7 +3319,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     const lam0 = 0.22, lam1 = Math.PI * mix(1.25, 0.9, t),   // (the outer ones stop short of the crown: the leaves under them show)
     wMax = Math.min(wrapRad, Math.PI * 0.98) * 0.5;
     const rows = 24, cols = 20, stride = cols + 1, bv = leaves.count;   // fine enough for veins
-    const ribC = V3.lerp(col, [0.94, 0.95, 0.82], 0.4), rimC = V3.scale(V3.lerp(col, [0.30, 0.52, 0.40], 0.45), 0.92);
+    const ribC = V3.lerp(col, linRgb(0.94, 0.95, 0.82), 0.4), rimC = V3.scale(V3.lerp(col, linRgb(0.30, 0.52, 0.40), 0.45), 0.92);
     for (let i = 0; i <= rows; i++) {
       const u = i / rows, lam = mix(lam0, lam1, u);
       const mid = V3.add(V3.scale(upAxis, -Math.cos(lam)), V3.scale(rad0, Math.sin(lam)));
@@ -2177,389 +3352,21 @@ function growPlant(cfg, hooks, clusterCtx) {
   // Sheaths: a sleeve round an axis, from a (r0) along dir for len to b (r1), over an
   // arc of the circumference centred on az (2pi: closed), in the leaf buffer
   // grad [c0, c1]: the shade ramp along it (a sheath drawn in pieces passes its own)
-  function emitSleeve(pos, dir, nrm, r0, r1, len, az, arc, col, wind, ord, ao, grad = [0.9, 1.08]) {
-    const rings = 5, segs = Math.max(6, Math.ceil(16 * arc / (Math.PI * 2))), stride = segs + 1, baseV = leaves.count;
-    for (let i = 0; i <= rings; i++) {
-      const t = i / rings, r = mix(r0, r1, t * t), c = V3.scale(col, mix(grad[0], grad[1], t));
-      const ctr = V3.addS(pos, dir, len * t);
-      for (let j = 0; j <= segs; j++) {
-        const a = az + (j / segs - 0.5) * arc, rad = V3.rotAxis(nrm, dir, a);
-        leaves.vert(V3.addS(ctr, rad, r), rad, j / segs, t, c, [wind[0], clamp(wind[1] + t * 0.2, 0, 1), wind[2]], ord, ao);
-      }
-    }
-    for (let i = 0; i < rings; i++) for (let j = 0; j < segs; j++) {
-      const a = baseV + i * stride + j, b = a + stride;
-      leaves.quad(a, b, a + 1, b + 1);
-    }
-  }
+  function emitSleeve(...a) { sleeveMesh(leaves, ...a); }
+
 
   // Viewer level of detail for leaf templates (0 = full): a coarser level keeps at most
   // BLADE_LOD_ROWS[level] rows, three columns from level 2, and no tears or holes
   let bladeLod = cfg.bladeLod || 0;   // spider-net: cfg.bladeLod sets every blade's level of detail
-  function emitBlade(baseP, startDir, sideHint, len, maxHalfW, archAmt, camberAmt, ruffleAmt, petRatio, windW, ord, colTint = 1.0) {
-    if (L.petioleInsertion > 0.32 && L.leafComplexity === 'simple') {
-      emitPeltatePad(baseP, startDir, len, maxHalfW * 0.58, windW, ord, colTint);
-      return;
-    }
-    const closure = clamp(L.laminaClosure || 0, 0, 1);
-    const thick = Math.max(0, L.laminaThickness || 0);
-    const isTubular = closure > 0.12;
-    const isVolumetric = thick > 0.002 && !isTubular;
-    // Rows along the blade: enough for its bending, and from the margin's own
-    // frequencies (8 samples a ruffle wave, 4 a tooth) so ruffle and teeth don't alias;
-    // tears need rows to fall between. marginRuffleCycles: waves along each margin
-    // (default 22/2pi, about 3.5); marginTeeth: teeth along the lamina (default 10).
-    const rufCyc = L.marginRuffleCycles != null ? Math.max(0, L.marginRuffleCycles) : 22 / (Math.PI * 2);
-    const teeth = L.marginTeeth != null ? Math.max(1, L.marginTeeth) : 10;
-    const nTears = isTubular || isVolumetric || bladeLod > 0 ? 0 : Math.max(0, Math.round(L.laminaTears || 0));
-    let segs = (ruffleAmt > 0.08 || Math.abs(archAmt) > 0.7 || vernCoil > 0.2 || L.marginSerration > 0.05 || isTubular) ? 10 : 6;
-    if (ruffleAmt > 0.05) segs = Math.max(segs, Math.ceil(rufCyc * 8));
-    if (L.marginSerration > 0.01) segs = Math.max(segs, Math.ceil(teeth * 4 / Math.max(0.05, 1 - petRatio)));
-    if (L.laminaApexShape > 0.05 || L.laminaBaseShape > 0.05) segs = Math.max(segs, 12);
-    const lobes = isTubular ? 0 : Math.max(0, Math.round(L.marginLobes || 0));
-    if (lobes > 0) segs = Math.max(segs, Math.ceil(lobes * 6 / Math.max(0.05, 1 - petRatio)));
-    if (nTears > 0) segs = Math.max(segs, Math.ceil((nTears + 1) * 3 / Math.max(0.05, 1 - petRatio)));
-    // Fenestration (laminaHoles a side, in a row between midrib and margin, each
-    // laminaHoleSize of the room it has): holes are grid cells left out, so the grid
-    // needs rows and columns to cut them from
-    const nHoles = isTubular || isVolumetric || bladeLod > 0 ? 0 : Math.max(0, Math.round(L.laminaHoles || 0));
-    if (nHoles > 0) segs = Math.max(segs, Math.ceil(nHoles * 9 / Math.max(0.05, 1 - petRatio)));
-    segs = Math.min(96, bladeLod > 0 ? BLADE_LOD_ROWS[bladeLod] : 96, segs);
-    const cols = isTubular ? 9 : nHoles > 0 ? 25 : nTears > 0 ? 9 : bladeLod >= 2 ? 3 : ((camberAmt !== 0 || ruffleAmt > 0.05 || isVolumetric) ? 5 : 3);
-    const halfC = (cols - 1) / 2;
-    const du = 1 / segs, ds = len * du;
-    let p = [...baseP], d = V3.norm(startDir);
-    // up is the blade's upper (adaxial) face, toward the axis and the sky for leaves on
-    // stems and rosettes; a positive arch bends the tip away from it (it was the other
-    // way: arched leaves curled in and up, and the lettuce's inward curl opened out)
-    let side = V3.scale(V3.norm(V3.perp(sideHint, d)), -1);
-    if (V3.len(side) < 1e-4) side = initNormal(d);
-    let up = V3.norm(V3.cross(side, d));
-
-    const baseV = leaves.count;
-    const ao = clamp(lightAt(baseP), 0.22, 1.0);
-    const col0 = V3.scale(baseLeafCol, colTint * 0.88);
-    const col1 = V3.scale(baseLeafCol, colTint * 1.12);
-    const rufflePhase = leafRNG.range(0, Math.PI * 2);
-    const phiMax = mix(0.01, Math.PI, closure);
-    const rows = [];
-    const tearRows = [];
-    const tubeRows = [];
-    // petioleThickness (x leaf length): the petiole drawn as a round stalk this thick
-    // instead of a flat strip in the blade's plane (a thread seen edge-on)
-    const petTube = !isTubular && !isVolumetric && petRatio > 0.01 && L.petioleThickness > 0, petC = [];
-    const inPet = (s) => petTube && (s + 1) * du <= petRatio + 1e-9;
-
-    for (let s = 0; s <= segs; s++) {
-      const u = s * du;
-      let hw, lu = 0;
-      if (u < petRatio && petRatio > 0.01) {
-        hw = Math.max(0.0015, maxHalfW * 0.045);   // the petiole: ~1.5 cm across on a 45 cm leaf
-      } else {
-        lu = clamp((u - petRatio) / Math.max(0.05, 1 - petRatio), 0, 1);
-        let env = isTubular && closure > 0.72
-          ? mix(0.24, 1.0, Math.sin(Math.pow(lu, peakPow) * Math.PI * 0.78))
-          : Math.sin(Math.pow(lu, peakPow) * Math.PI);
-        // Outline: laminaApexShape / laminaBaseShape 0 taper to a point (acute), 1 round
-        // off bluntly (obtuse, truncate: banana, oblong leaves), by flattening the
-        // envelope on that side of its widest point
-        if (!isTubular) {
-          const tw = Math.pow(lu, peakPow), sh = tw > 0.5 ? L.laminaApexShape : L.laminaBaseShape;
-          // (the ends stay closed: sin(pi) ~ 1e-16 raised to a power < 1 would leave a sliver)
-          if (sh > 0.001) env = env > 1e-9 ? Math.pow(env, 1 - 0.85 * clamp(sh, 0, 1)) : 0;
-        }
-        hw = maxHalfW * env;
-        // Lobed margin: marginLobes rounded lobes a side, the sinuses between them cutting
-        // marginLobeDepth of the way to the midrib (oak, maple-like pinnate lobing)
-        if (lobes > 0) {
-          const sn = Math.abs(Math.sin(Math.PI * lobes * lu));
-          hw *= 1 - clamp(L.marginLobeDepth, 0, 0.95) * Math.pow(1 - sn, 2.2);
-        }
-        if (L.marginSerration > 0.01) {
-          hw *= 1 + L.marginSerration * Math.pow(Math.abs(Math.sin(lu * Math.PI * teeth)), 2.6) * Math.sin(lu * Math.PI);
-        }
-      }
-
-      const cRow = V3.lerp(col0, col1, u);
-      if (petTube && u <= petRatio + du) petC.push({ p: [...p], side: [...side], up: [...up], u });
-      const rowPts = [];
-      if (isTubular) tubeRows.push({ p: [...p], d: [...d], side: [...side], up: [...up], r: Math.max(0.003, hw / phiMax), u });
-      for (let ci = 0; ci < cols; ci++) {
-        const x = (ci - halfC) / halfC;
-        const ax = Math.abs(x);
-        let pt, rawN;
-        if (isTubular) {
-          const arcR = Math.max(0.003, hw / phiMax);
-          const phi = x * phiMax;
-          const lipFlare = (closure > 0.7 && s === segs) ? 1.14 : 1.0;
-          const dx = Math.sin(phi) * arcR * lipFlare;
-          const dy = (1 - Math.cos(phi)) * arcR * lipFlare;
-          pt = V3.add(V3.addS(p, side, dx), V3.scale(up, dy));
-          rawN = V3.norm(V3.add(V3.scale(side, Math.sin(phi)), V3.scale(up, -Math.cos(phi))));
-        } else {
-          const vLift = Math.sin(vFoldRad) * hw * ax;
-          const cupLift = camberAmt * hw * 0.55 * (x * x);
-          const ruf = ruffleAmt * hw * 0.34 * (x * x) * Math.pow(u, 0.7) * Math.sin(u * 22 + rufflePhase + x * 1.6);
-          pt = V3.add(V3.addS(p, side, x * hw * Math.cos(vFoldRad)), V3.scale(up, vLift + cupLift + ruf));
-          rawN = V3.norm(V3.add(up, V3.scale(side, -x * (Math.sin(vFoldRad) + camberAmt * 0.5))));
-        }
-        if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
-        const vn = V3.norm(V3.lerp(rawN, [0, 1, 0], isTubular ? L.normalBias * 0.25 : L.normalBias));
-        let cVert = cRow;
-        if (L.variegation > 0.01) {
-          const varMask = isTubular ? clamp((u - 0.65) * 3.0, 0, 1) : clamp((ax - 0.52) * 2.2, 0, 1);
-          cVert = V3.lerp(cVert, isTubular ? abaxCol : varCol, L.variegation * varMask);
-        }
-        if (nTears > 0 || nHoles > 0) tearRows.push({ pt, vn, x, u, hw, up: [...up], col: cVert });
-        else leaves.vert(pt, vn, ci / (cols - 1), u, cVert, [windW[0], clamp(windW[1] + u * 0.5, 0, 1), windW[2]], ord, ao);
-        if (isVolumetric) rowPts.push({ pt, x, u, lu, up: [...up], side: [...side] });
-      }
-      if (isVolumetric) rows.push(rowPts);
-
-      if (s === segs) break;
-      // laminaBendDeg: the blade sets off from the petiole's top bent down (away from its
-      // upper face) by this angle, at the joint (geniculum): a stalk that rises, a blade
-      // that hangs from it, facing out
-      if (L.laminaBendDeg && petRatio > 0.01 && u < petRatio && (s + 1) * du >= petRatio) {
-        const ba = deg2rad(L.laminaBendDeg);
-        d = V3.norm(V3.add(V3.scale(d, Math.cos(ba)), V3.scale(up, -Math.sin(ba))));
-        side = V3.norm(V3.perp(side, d));
-        up = V3.norm(V3.cross(side, d));
-      }
-      const intrinsicBend = (archAmt + vernCoil * Math.pow(u, 1.5)) * du;
-      const gravBend = s_g * L.sag * 0.42 * ds;
-      let fBend = V3.add(V3.scale(up, -intrinsicBend), V3.scale(V3.perp(gravDir, d), gravBend));
-      if (waterY > 0.02 && p[1] < waterY) {
-        fBend = V3.add(fBend, V3.scale(V3.perp([0, 1, 0], d), s_g * L.buoyancy * 1.2 * ds));
-      }
-      const fm = V3.len(fBend);
-      if (fm > 1e-5) {
-        const ang = Math.min(0.62, fm);
-        const nextD = V3.norm(V3.add(V3.scale(d, Math.cos(ang)), V3.scale(V3.scale(fBend, 1 / fm), Math.sin(ang))));
-        side = V3.norm(V3.perp(side, nextD));
-        up = V3.norm(V3.cross(side, nextD));
-        d = nextD;
-      }
-      p = V3.addS(p, d, ds);
-      // A blade that reaches the ground lies along it instead of passing through
-      if (heightOf(p) < LEAF_FLOOR) {
-        p = liftTo(p, LEAF_FLOOR);
-        if (V3.dot(d, upAxis) < 0) {
-          d = alongSubstrate(d, 0);
-          side = V3.norm(V3.perp(side, d));
-          up = V3.norm(V3.cross(side, d));
-        }
-      }
-    }
-
-    // pitcherMouthSlope (x mouth diameter): the mouth cut obliquely, low on the fused
-    // seam side and high under the hood. A point at fraction f of the way round from the
-    // hood line to the seam moves back down the tube by f x the cut, fading out over
-    // twice the cut's length so no rows cross.
-    const slopeCut = isTubular && closure > 0.7 && L.pitcherMouthSlope > 0 && tubeRows.length > 1
-      ? 2 * tubeRows[tubeRows.length - 1].r * 1.14 * clamp(L.pitcherMouthSlope, 0, 1.5) : 0;
-    const slopeFade = Math.min(2 * slopeCut, 0.8 * segs * ds);
-    const mouthBack = (s, f) => slopeCut > 0 ? f * slopeCut * Math.max(0, 1 - (segs - s) * ds / slopeFade) : 0;
-    if (slopeCut > 0 && nTears === 0 && nHoles === 0) {
-      for (let si = 0; si <= segs; si++) for (let ci = 0; ci < cols; ci++) {
-        const phi = ((ci - halfC) / halfC) * phiMax, back = mouthBack(si, (1 - Math.cos(phi)) / 2);
-        if (back <= 0) continue;
-        const k = (baseV + si * cols + ci) * 3, d = tubeRows[si].d;
-        leaves.pos[k] -= d[0] * back; leaves.pos[k + 1] -= d[1] * back; leaves.pos[k + 2] -= d[2] * back;
-      }
-    }
-
-    // Fenestration: grid cells left out, holes centred laminaHolePosition of the way
-    // from midrib to margin, spaced evenly along the blade's middle 12-90%
-    const hSize = clamp(L.laminaHoleSize, 0.05, 0.95);
-    const inHole = (s, ci) => {
-      if (nHoles === 0) return false;
-      const lu = ((s + 0.5) * du - petRatio) / Math.max(0.05, 1 - petRatio);
-      if (lu < 0.12 || lu > 0.9) return false;
-      const x = Math.abs((ci + 0.5 - halfC) / halfC);
-      const f = (lu - 0.12) / 0.78 * nHoles, k = Math.min(nHoles - 1, Math.floor(f));
-      const dl = (f - (k + 0.5)) / (0.5 * hSize), dx = (x - clamp(L.laminaHolePosition, 0.1, 0.9)) / (0.22 * hSize);
-      return dl * dl + dx * dx < 1;
-    };
-    if (nHoles > 0) {
-      // Round the holes: a vertex of the kept blade lying inside a hole's ellipse moves
-      // out onto its edge (its position read bilinearly off the unmoved grid)
-      const hp = clamp(L.laminaHolePosition, 0.1, 0.9), aL = 0.5 * hSize * 0.78 / nHoles, aX = 0.22 * hSize;
-      const pts0 = tearRows.map(r => r.pt);
-      const at = (sf, cf) => {
-        const s0 = clamp(Math.floor(sf), 0, segs - 1), c0 = clamp(Math.floor(cf), 0, cols - 2);
-        const ts = clamp(sf - s0, 0, 1), tc = clamp(cf - c0, 0, 1);
-        const P = (a, b) => pts0[(s0 + a) * cols + c0 + b];
-        return V3.lerp(V3.lerp(P(0, 0), P(0, 1), tc), V3.lerp(P(1, 0), P(1, 1), tc), ts);
-      };
-      for (let sI = 0; sI <= segs; sI++) for (let ci = 0; ci < cols; ci++) {
-        const used = [[-1, -1], [-1, 0], [0, -1], [0, 0]].some(([a, b]) => sI + a >= 0 && sI + a < segs && ci + b >= 0 && ci + b < cols - 1 && !inHole(sI + a, ci + b));
-        if (!used) continue;
-        const lu = (sI * du - petRatio) / Math.max(0.05, 1 - petRatio), x = (ci - halfC) / halfC;
-        const f = (lu - 0.12) / 0.78 * nHoles, k = clamp(Math.floor(f), 0, nHoles - 1);
-        const luC = 0.12 + (k + 0.5) * 0.78 / nHoles, sg = x < 0 ? -1 : 1;
-        const dl = (lu - luC) / aL, dx = (Math.abs(x) - hp) / aX, d = Math.hypot(dl, dx);
-        if (d >= 1 || d < 1e-3) continue;
-        const lu2 = luC + (lu - luC) / d, x2 = sg * (hp + (Math.abs(x) - hp) / d);
-        tearRows[sI * cols + ci].pt = at((lu2 * Math.max(0.05, 1 - petRatio) + petRatio) / du, x2 * halfC + halfC);
-      }
-    }
-    if (nTears > 0) {
-      // Tears along the veins (laminaTears per side, from the margin laminaTearDepth of
-      // the way to the midrib): the lamina between two tears is its own strip, and each
-      // strip's margin droops by its own amount (laminaTearDroop), so the tears open.
-      // A vertex is emitted once per strip that uses it.
-      const s0 = Math.min(segs - 1, Math.ceil(petRatio * segs) + 1);
-      const tearAt = [[], []];
-      for (let sd = 0; sd < 2; sd++) for (let k = 0; k < nTears; k++) {
-        const f = (k + 0.5 + 0.6 * (hash32(sd, k, Math.floor(rufflePhase * 1e4)) / 4294967296 - 0.5)) / nTears;
-        tearAt[sd].push(Math.min(segs - 1, s0 + Math.round(f * (segs - 1 - s0))));
-      }
-      const depth = clamp(L.laminaTearDepth, 0.05, 1), droop = L.laminaTearDroop, gap = clamp(L.laminaTearGap || 0, 0, 0.9);
-      const stripOf = (sd, s) => tearAt[sd].reduce((n, t) => n + (t <= s ? 1 : 0), 0);
-      const cache = new Map();
-      const vtx = (s, ci, sd, k) => {
-        const r = tearRows[s * cols + ci];
-        const m = clamp((Math.abs(r.x) - (1 - depth)) / Math.max(1e-3, depth), 0, 1);
-        const key = m > 0 ? (s * cols + ci) * 64 + sd * 32 + k : (s * cols + ci) * 64 + 63;
-        let id = cache.get(key);
-        if (id !== undefined) return id;
-        const dk = m > 0 ? droop * (0.35 + 0.65 * (hash32(sd, k, 77, Math.floor(rufflePhase * 1e4)) / 4294967296)) : 0;
-        let pt = V3.addS(r.pt, r.up, -dk * r.hw * m * m);
-        // laminaTearGap: each strip narrows toward the margin, drawn in toward its own
-        // middle, so a tear opens in the blade's plane as a wedge, widest at the margin
-        // (an end strip keeps its end: only its side on a tear draws in)
-        if (gap > 0 && m > 0) {
-          const lo = k > 0 ? tearAt[sd][k - 1] : 0, hi = k < nTears ? tearAt[sd][k] : segs, c = (lo + hi) / 2;
-          if ((s < c && k > 0) || (s > c && k < nTears)) {
-            const c0 = Math.floor(c), c1 = Math.min(segs, c0 + 1);
-            const pc = V3.lerp(tearRows[c0 * cols + ci].pt, tearRows[c1 * cols + ci].pt, c - c0);
-            pt = V3.lerp(pt, V3.addS(pc, r.up, -dk * r.hw * m * m), gap * m);
-          }
-        }
-        if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
-        id = leaves.count;
-        leaves.vert(pt, r.vn, ci / (cols - 1), r.u, r.col, [windW[0], clamp(windW[1] + r.u * 0.5, 0, 1), windW[2]], ord, ao);
-        cache.set(key, id);
-        return id;
-      };
-      for (let s = 0; s < segs; s++) {
-        for (let ci = 0; ci < cols - 1; ci++) {
-          if (inHole(s, ci) || inPet(s)) continue;
-          const sd = ci < halfC ? 0 : 1, k = stripOf(sd, s);
-          leaves.quad(vtx(s, ci, sd, k), vtx(s, ci + 1, sd, k), vtx(s + 1, ci, sd, k), vtx(s + 1, ci + 1, sd, k));
-        }
-      }
-    } else {
-      const vb = nHoles > 0 ? leaves.count : baseV;
-      if (nHoles > 0) for (let i = 0; i < tearRows.length; i++) {
-        const r = tearRows[i];
-        leaves.vert(r.pt, r.vn, (i % cols) / (cols - 1), r.u, r.col, [windW[0], clamp(windW[1] + r.u * 0.5, 0, 1), windW[2]], ord, ao);
-      }
-      for (let s = 0; s < segs; s++) {
-        for (let ci = 0; ci < cols - 1; ci++) {
-          if (inHole(s, ci) || inPet(s)) continue;
-          const a = vb + s * cols + ci, b = a + cols;
-          leaves.quad(a, a + 1, b, b + 1);
-        }
-      }
-    }
-
-    if (petTube && petC.length > 1) {
-      const pb = leaves.count, sides = 6, pcol = V3.scale(baseLeafCol, colTint * 0.85);
-      for (const q of petC) {
-        const r = 0.5 * L.petioleThickness * len * mix(1.15, 0.85, clamp(q.u / petRatio, 0, 1));
-        for (let j = 0; j <= sides; j++) {
-          const th = (j / sides) * Math.PI * 2, nr = V3.add(V3.scale(q.side, Math.cos(th)), V3.scale(q.up, Math.sin(th)));
-          let pt = V3.addS(q.p, nr, r);
-          if (heightOf(pt) < LEAF_FLOOR) pt = liftTo(pt, LEAF_FLOOR);
-          leaves.vert(pt, nr, j / sides, q.u, pcol, [windW[0], clamp(windW[1] + q.u * 0.5, 0, 1), windW[2]], ord, ao);
-        }
-      }
-      for (let i = 0; i < petC.length - 1; i++) for (let j = 0; j < sides; j++) {
-        const a = pb + i * (sides + 1) + j, b = a + sides + 1;
-        leaves.quad(a, a + 1, b, b + 1);
-      }
-    }
-
-    // Pitcher parts on a closed tube (laminaClosure > 0.7). The tube is the blade rolled
-    // round its midrib (the abaxial line at phi 0); the margins fuse along the adaxial
-    // line opposite, facing the rosette's axis.
-    if (isTubular && closure > 0.7 && tubeRows.length > 1) {
-      const lipC = V3.lerp(abaxCol, col1, 0.25), hoodC = V3.lerp(col1, abaxCol, L.variegation);
-      const mouth = tubeRows[tubeRows.length - 1], mR = mouth.r * 1.14;
-      const mC = V3.addS(mouth.p, mouth.up, mR);   // the mouth's centre
-      // pitcherWing (x tube radius): a fin (ala) along the fused adaxial line
-      if (L.pitcherWing > 0) {
-        const bw = leaves.count;
-        for (let ti = 0; ti < tubeRows.length; ti++) {
-          const tr = tubeRows[ti];
-          const seam = V3.addS(V3.addS(tr.p, tr.up, 2 * tr.r), tr.d, -mouthBack(ti, 1));
-          let wW = tr.r * L.pitcherWing * Math.sin(Math.min(1, tr.u * 1.15) * Math.PI * 0.95);
-          if (wW < 1e-5) wW = 0;   // closed exactly (a sliver would survive the zero-area drop)
-          const n = tr.side;
-          leaves.vert(seam, n, 0, tr.u, col0, [windW[0], clamp(windW[1] + tr.u * 0.5, 0, 1), windW[2]], ord, ao);
-          leaves.vert(V3.addS(seam, tr.up, wW), n, 1, tr.u, col1, [windW[0], clamp(windW[1] + tr.u * 0.5, 0, 1), windW[2]], ord, ao);
-        }
-        for (let i = 0; i < tubeRows.length - 1; i++) leaves.quad(bw + 2 * i, bw + 2 * i + 1, bw + 2 * i + 2, bw + 2 * i + 3);
-      }
-      // pitcherLip (x mouth radius): the peristome, a rolled rim round the mouth
-      if (L.pitcherLip > 0) {
-        const ring = [];
-        for (let j = 0; j <= 16; j++) {
-          const a = (j / 16) * Math.PI * 2;
-          ring.push(V3.addS(V3.add(mC, V3.add(V3.scale(mouth.side, Math.sin(a) * mR), V3.scale(mouth.up, -Math.cos(a) * mR))), mouth.d, -mouthBack(tubeRows.length - 1, (1 - Math.cos(a)) / 2)));
-        }
-        const lr = mR * L.pitcherLip;
-        emitPolyTube(ring, lr, lr, lipC, [windW[0], clamp(windW[1] + 0.5, 0, 1), windW[2]], ord, ao, leaves, false);
-      }
-      // pitcherHood (x mouth diameter): an erect, rounded lid on the abaxial side of
-      // the mouth, cupped toward it (operculum)
-      if (L.pitcherHood > 0) {
-        const hL = 2 * mR * L.pitcherHood, hW = mR * 1.15;
-        const hd = V3.norm(V3.addS(mouth.d, mouth.up, 0.25)), hs = mouth.side, hu = V3.norm(V3.cross(hs, hd));
-        const base = mouth.p, hRows = 6, hCols = 7, bh = leaves.count;
-        for (let i = 0; i <= hRows; i++) {
-          const t = i / hRows;
-          const sn = Math.sin(Math.PI * (0.32 + 0.68 * t)), w = sn > 1e-6 ? hW * Math.pow(sn, 0.6) : 0;
-          for (let j = 0; j < hCols; j++) {
-            const x = (j / (hCols - 1)) * 2 - 1;
-            // (hu points into the mouth: the edges curl toward it, so the lid is hollow
-            // on the side over the mouth; its tip leans over the mouth)
-            const pt = V3.add(V3.addS(base, hd, hL * t), V3.add(V3.scale(hs, x * w), V3.scale(hu, x * x * w * 0.35 + t * t * hL * 0.15)));
-            leaves.vert(pt, hu, j / (hCols - 1), t, V3.lerp(hoodC, abaxCol, 0.8 * Math.pow(Math.abs(Math.sin(x * 7 + t * 3)), 6)), [windW[0], clamp(windW[1] + 0.5, 0, 1), windW[2]], ord, ao);
-          }
-        }
-        for (let i = 0; i < hRows; i++) for (let j = 0; j < hCols - 1; j++) {
-          const a = bh + i * hCols + j;
-          leaves.quad(a, a + 1, a + hCols, a + hCols + 1);
-        }
-      }
-    }
-
-    // Closed plump abaxial (underside) shell for volumetric succulent blades (Aloe, Agave, Echeveria)
-    if (isVolumetric) {
-      const botV = leaves.count;
-      for (let s = 0; s <= segs; s++) {
-        const rRow = rows[s];
-        for (let ci = 0; ci < cols; ci++) {
-          const rp = rRow[ci];
-          const depth = thick * Math.sin(Math.pow(rp.lu, 0.55) * Math.PI) * (1 - rp.x * rp.x);
-          let bPt = V3.addS(rp.pt, rp.up, -depth);
-          if (heightOf(bPt) < LEAF_FLOOR) bPt = liftTo(bPt, LEAF_FLOOR);
-          const bN = V3.norm(V3.add(V3.scale(rp.up, -1), V3.scale(rp.side, rp.x * 0.75)));
-          leaves.vert(bPt, bN, ci / (cols - 1), rp.u, V3.scale(abaxCol, colTint), [windW[0], clamp(windW[1] + rp.u * 0.5, 0, 1), windW[2]], ord, ao * 0.85);
-        }
-      }
-      for (let s = 0; s < segs; s++) {
-        for (let ci = 0; ci < cols - 1; ci++) {
-          const a = botV + s * cols + ci, b = a + cols;
-          leaves.quad(a, b, a + 1, b + 1);
-        }
-      }
-    }
-    leafCount++;
-  }
+  // (the blade itself: bladeMesh, outside generatePlant, so a viewer-side evaluator
+  // runs the same code: parametric organs)
+  const bladeX = {
+    get L() { return L; }, LEAF_FLOOR, get abaxCol() { return abaxCol; }, alongSubstrate, get baseLeafCol() { return baseLeafCol; },
+    get bladeLod() { return bladeLod; }, gravDir, heightOf, get leafRNG() { return leafRNG; }, get leaves() { return leaves; }, liftTo, lightAt,
+    get leafAgeNow() { return leafAgeNow; }, get furl() { return leafFurl; }, get wilt() { return leafWilt; }, get peakPow() { return peakPow; }, s_g, upAxis, get vFoldRad() { return vFoldRad; }, get varCol() { return varCol; }, get vernCoil() { return vernCoil; }, waterY,
+    counted: () => { leafCount++; }
+  };
+  function emitBlade(...a) { bladeMesh(bladeX, ...a); }
 
   // A meshed leaf: every leaf is built, with its fall season on its vertices
   function emitFoliarOrgan(baseP, outDir, sideHint, sz, windW, ord, archOverride = null, colTint = 1.0) {
@@ -2619,87 +3426,8 @@ function growPlant(cfg, hooks, clusterCtx) {
     }
 
     if (L.leafComplexity === 'pinnate') {
-      // A frond: a bare stipe (petioleRatio), then a rachis bearing pinnae in pairs
-      // (bipinnate with compoundOrder 2). Pinnae leave at pinnaAngleDeg to the rachis,
-      // swept toward the tip near the apex (pinnaApexSweepDeg) and drooping below the
-      // frond's plane (pinnaDroopDeg). A young frond (leafAgeNow < 1) is smaller and
-      // rolled into a crozier toward its upper face (circinate vernation).
-      const pairs = clamp(Math.round(L.pinnaePairs), 1, 60);
-      const isBipinnate = Math.round(L.compoundOrder || 1) >= 2;
-      const ageF = clamp(leafAgeNow, 0, 1);
-      const stipe = clamp(L.petioleRatio, 0, 0.8);
-      const nSeg = Math.max(pairs + 2, Math.ceil(pairs / Math.max(0.2, 1 - stipe)));
-      const du = 1 / nSeg, ds = sz * du;
-      const pinFrac = (L.pinnaLengthFrac > 0 ? L.pinnaLengthFrac : (isBipinnate ? 0.30 : 0.24)) * Math.pow(ageF, 1.5);
-      const coil = (1 - ageF) * L.circinateCoil + vernCoil;
-      let p = [...baseP], d = V3.norm(outDir);
-      // up is the frond's upper (adaxial) face; a positive arch bends away from it
-      let side = V3.scale(V3.norm(V3.perp(sideHint, d)), -1);
-      if (V3.len(side) < 1e-4) side = initNormal(d);
-      let up = V3.norm(V3.cross(side, d));
-      const rachis = [[...p]];
-      let stipeEnd = 0, k = 0;
-      const pinAo = clamp(lightAt(baseP), 0.22, 1.0);
-
-      for (let si = 0; si < nSeg; si++) {
-        const u = (si + 0.5) * du, span = Math.max(0.05, 1 - stipe);
-        const lu = (u - stipe) / span;   // along the blade
-        const lu1 = ((si + 1) * du - stipe) / span;
-        {
-          // pinnae spaced evenly along the blade: the pairs that fall in this segment
-          while (k < pairs && (k + 0.5) / pairs < lu1) {
-            const pu = (k + 0.5) / pairs;
-            k++;
-            const env = Math.sin(Math.pow(pu, 0.65) * Math.PI);
-            const pLen = sz * pinFrac * env;
-            if (pLen < 0.006) continue;
-            const angB = deg2rad(L.pinnaAngleDeg) - deg2rad(L.pinnaApexSweepDeg) * clamp((pu - 0.55) / 0.45, 0, 1);
-            const droop = deg2rad(L.pinnaDroopDeg);
-            const tint = colTint * (1 + 0.06 * leafRNG.signed());
-            for (const sign of [-1, 1]) {
-              let pDir = V3.norm(V3.add(V3.scale(side, sign * Math.sin(angB)), V3.scale(d, Math.cos(angB))));
-              pDir = V3.norm(V3.add(V3.scale(pDir, Math.cos(droop)), V3.scale(up, -Math.sin(droop))));
-              const pSide = V3.norm(V3.cross(up, pDir));
-              if (isBipinnate) {
-                const subPairs = Math.max(1, Math.round(L.subPinnaePairs));
-                for (let sk = 0; sk < subPairs; sk++) {
-                  const su = (sk + 0.5) / subPairs;
-                  const sp = V3.addS(p, pDir, su * pLen);
-                  const sLen = pLen * 0.32 * Math.sin(su * Math.PI);
-                  for (const ss of [-1, 1]) {
-                    const sd2 = V3.norm(V3.add(V3.scale(pSide, ss * 0.85), V3.scale(pDir, 0.52)));
-                    emitBlade(sp, sd2, V3.norm(V3.cross(up, sd2)), sLen, sLen * L.laminaAspect, arch * 0.2, 0, 0, 0, windW, ord, tint);
-                  }
-                }
-              } else {
-                emitBlade(p, pDir, pSide, pLen, pLen * L.laminaAspect, arch * 0.35, 0, 0, 0, windW, ord, tint);
-              }
-            }
-          }
-        }
-        if (lu <= 0) stipeEnd = rachis.length;
-        // Arch away from the upper face; a crozier coils toward it, tightest at the tip
-        const bend = arch * ageF * du - coil * Math.pow(u, 2.2) * du * 3.0 + s_g * L.sag * 0.35 * ds * ageF;
-        const nextD = V3.norm(V3.add(d, V3.scale(up, -bend)));
-        side = V3.norm(V3.perp(side, nextD));
-        up = V3.norm(V3.cross(side, nextD));
-        d = nextD;
-        p = V3.addS(p, d, ds);
-        if (heightOf(p) < LEAF_FLOOR) p = liftTo(p, LEAF_FLOOR);
-        rachis.push([...p]);
-      }
-      // Stipe (browner) and rachis
-      const rachisR = Math.max(0.0015, sz * L.rachisRadiusFrac);
-      // pinnaTerminal: an odd-pinnate leaf ends in a leaflet (rose, bean, tomato)
-      if (L.pinnaTerminal && !isBipinnate) {
-        const tLen = sz * pinFrac * 1.15;
-        if (tLen > 0.006) emitBlade(p, d, V3.norm(V3.cross(up, d)), tLen, tLen * L.laminaAspect, arch * 0.35, 0, 0, 0, windW, ord, colTint);
-      }
-      const green = V3.scale(baseLeafCol, 0.8);
-      if (stipeEnd > 0) {
-        emitPolyTube(rachis.slice(0, stipeEnd + 1), rachisR * 1.15, rachisR, V3.lerp(green, hexRgb(L.stipeColor), 0.6), windW, ord, pinAo);
-      }
-      emitPolyTube(rachis.slice(stipeEnd), rachisR, rachisR * 0.35, green, windW, ord, pinAo);
+      // (frondMesh: module level, the parametric organs' evaluator runs it too)
+      frondMesh(bladeX, baseP, outDir, sideHint, sz, windW, ord, arch, colTint);
       return;
     }
 
@@ -2745,16 +3473,28 @@ function growPlant(cfg, hooks, clusterCtx) {
   // leafVariants templates per leaf kind (orders.leaf.variantCount), each its own
   // ruffle phase and, with leafOutlineJitter, its own lobe depth, tooth size and tip
   const leafSets = [];
+  const bladeOrgans = [];   // parametric organs (output organSets)
+  const organCar = new WeakMap();   // (an axis organ's carrier: its branch, for the bend under the crop)
+  let organTris = 0;   // (their triangles at the age: in the stats)
   const recFoliage = recorder('recF', () => ({ v: leaves.count, i: leaves.idx.length, s: leafSets.map(st => st.inst.length) }));
   const leafTmplOf = new Map();
-  const canInstanceLeaf = (c) => c.leafComplexity === 'simple' && c.petioleInsertion <= 0.32
+  // (a compound leaf, pinnate or palmate, is one rigid template too: its rachis bends by
+  // its own arch, not toward gravity, and its leaflets' sag becomes the instance's one bend)
+  // meshed leaves on axes as parametric organs (not a cluster pool's reference tree)
+  const axisOrgans = PB_ON;
+  const canInstanceLeaf = (c) => (c.leafComplexity === 'simple' ? c.petioleInsertion <= 0.32 : c.leafComplexity === 'pinnate' || c.leafComplexity === 'palmate' || c.leafComplexity === 'spine_cluster')
     && (c.laminaClosure || 0) <= 0.12 && !((c.laminaThickness || 0) > 0.002);
-  function leafTemplates(c) {
-    let ids = leafTmplOf.get(c);
+  // (coil: the young leaf's curl, vernCoil; growth playback: a leaf gone by the age has
+  // the curl it formed with, its appear year's, in steps of 0.1: its own templates)
+  function leafTemplates(c, coil = null) {
+    const byC = leafTmplOf.get(c) || new Map();
+    leafTmplOf.set(c, byC);
+    let ids = byC.get(coil);
     if (ids) return ids;
     ids = [];
     const keepBuf = leaves, keepRNG = leafRNG, keepCount = leafCount, keepL = L;
     useLeafCfg({ ...c, sag: 0, normalBias: 0 });
+    if (coil !== null) vernCoil = coil;
     const T = V3.scale(upAxis, 1000);   // far above the substrate and any water: no clamps
     const nVar = leafVariantCount(c), oj = clamp(c.leafOutlineJitter || 0, 0, 1);
     for (let v = 0; v < nVar; v++) {
@@ -2765,11 +3505,15 @@ function growPlant(cfg, hooks, clusterCtx) {
           marginLobeDepth: clamp((c.marginLobeDepth || 0) * (1 + oj * 0.6 * h(1)), 0, 0.95),
           marginSerration: Math.max(0, (c.marginSerration || 0) * (1 + oj * 0.6 * h(2))),
           laminaApexShape: clamp((c.laminaApexShape || 0) + oj * 0.5 * h(3), 0, 1) });
+        if (coil !== null) vernCoil = coil;
       }
-      leafRNG = { next: () => 1, range: () => phase, signed: () => 0 };
+      // (an areole's spines: each variant its own draws, from the variant alone, so the
+      // spines vary as the meshed areoles' did; a blade: its ruffle phase)
+      leafRNG = c.leafComplexity === 'spine_cluster' ? new PRNG(hash32(0x5917e, v)) : { next: () => 1, range: () => phase, signed: () => 0 };
       // level 0 is the template; the coarser levels (viewer only) are as wide as keeps
       // the blade's area, so a far crown keeps its cover
       const lods = [];
+      bladeLenMax = { v: 0 };
       for (let lv = 0; lv < BLADE_LOD_ROWS.length; lv++) {
         bladeLod = lv;
         const tm = leaves = new MeshBuf();
@@ -2783,12 +3527,16 @@ function growPlant(cfg, hooks, clusterCtx) {
         lods.push(tm);
       }
       bladeLod = cfg.bladeLod || 0;
+      // (a compound leaf's level by its longest leaflet, not the whole leaf)
+      const compound = c.leafComplexity === 'pinnate' || c.leafComplexity === 'palmate';
+      const lodSize = compound && bladeLenMax.v > 0 && bladeLenMax.v < 1 ? bladeLenMax.v : null;
+      bladeLenMax = null;
       ids.push(leafSets.length);
-      leafSets.push({ tmpl: lods[0], lods, lodRows: BLADE_LOD_ROWS, inst: [], timeline: [], n: 0 });
+      leafSets.push({ tmpl: lods[0], lods, lodRows: BLADE_LOD_ROWS, lodSize, inst: [], timeline: [], n: 0 });
     }
     leaves = keepBuf; leafRNG = keepRNG; leafCount = keepCount;
     L = null; useLeafCfg(keepL);
-    leafTmplOf.set(c, ids);
+    byC.set(coil, ids);
     return ids;
   }
   // One instance (stride LEAF_INST_STRIDE): position; the template's X, Y, Z axes in
@@ -2811,12 +3559,14 @@ function growPlant(cfg, hooks, clusterCtx) {
       const b = V3.norm(gp);
       bx = V3.dot(b, x); by = V3.dot(b, y);
     }
-    const ao = clamp(lightAt(baseP), 0.22, 1.0);
+    const ao = clamp(lightInst(baseP), 0.22, 1.0);
     set.inst.push(baseP[0], baseP[1], baseP[2],
       x[0] * len, x[1] * len, x[2] * len, y[0] * len, y[1] * len, y[2] * len, d[0] * len, d[1] * len, d[2] * len,
       bx, by, th, L.normalBias, 1, ord, ao, windW[0], windW[1], windW[2]);
     set.timeline.push(...instLife);
+    (set.life || (set.life = [])).push(...(instSpan || [0, Infinity]));
     pushCar(set);
+    pushTag(set);
     set.n++;
   }
 
@@ -2826,9 +3576,26 @@ function growPlant(cfg, hooks, clusterCtx) {
     const heading = clamp(cfg.rosetteHeading, 0, 1);
     // headLeaves: the innermost fraction of the rosette's leaves close into a head
     const headF = meristem === 'basal_rosette' ? clamp(cfg.headLeaves, 0, 0.9) : 0;
-    const headR = effLeafSz * 0.27, blanchC = [0.88, 0.92, 0.66];
+    const headR = effLeafSz * 0.27, blanchC = linRgb(0.88, 0.92, 0.66);
 
     const rosetteWindPh = (hash32(cfg.seed, 0x77696e64) / 4294967296) * Math.PI * 2;   // the plant's wind phase
+    // Flat blades are parametric organs (docs/parametric-organs.md): each leaf's inputs as
+    // a + b x in the age fraction x, its draws kept; organsAsMesh: also in the mesh (the
+    // kept form, and the evaluator's check)
+    // (gpu: a flat open blade, which the page's shader evaluates; any other simple leaf
+    // (tubular, peltate, torn, holed, with a round petiole, over water) is evaluated by
+    // the core's evaluator, its draws recorded and replayed)
+    const organsOn = !(clusterCtx && clusterCtx.record);
+    const organMode = organsOn && L.leafComplexity === 'simple' ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
+    const organGpu = bladeIsFlat(L) && !(waterY > 0.02);
+    // fronds (pinnate) whose pinnae are open blades: organ kind 'frond', draws recorded
+    const frondMode = organsOn && L.leafComplexity === 'pinnate' && bladeIsOpen(L) && !(L.midribRadius > 0) ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
+    // head leaves: each vertex the leaf's base plus its size times a fixed offset, the
+    // size linear in x: a mesh at x = 1 and each vertex's rate (an organ set 'linear')
+    const headMode = organsOn ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
+    const headRAt = (x) => cfg.leafSize * mix(0.38, 1.0, x) * 0.27;
+    let headSet = null;
+    const coilK = L.leafComplexity === 'pinnate' ? 2.4 : 0.4, organSetsBy = new Map();
     for (let k = 0; k < count; k++) {
       const frac = k / Math.max(1, count - 1); // 0 = inner young, 1 = outer mature
       const a = k * divR + leafRNG.signed() * 0.12;
@@ -2838,15 +3605,38 @@ function growPlant(cfg, hooks, clusterCtx) {
         const hb = V3.addS(V3.scale(rad, cfg.crownRadius * 0.2), upAxis, 0.01);
         const col = V3.lerp(baseLeafCol, blanchC, clamp(cfg.headBlanch, 0, 1) * (1 - 0.6 * t));
         // nested in the head: they move with it, as one
-        emitHeadLeaf(hb, rad, t, headR, Math.max(0.3, cfg.headElongation), deg2rad(cfg.headWrapDeg), cfg.headPeel,
-          col, [0, 0, rosetteWindPh + 0 * leafRNG.next()], clamp(lightAt(hb), 0.3, 1) * mix(0.75, 1, t));   // (the draw keeps the stream)
+        const hw = [0, 0, rosetteWindPh + 0 * leafRNG.next()], hao = clamp(lightAt(hb), 0.3, 1) * mix(0.75, 1, t);   // (the draw keeps the stream)
+        const head = (R) => emitHeadLeaf(hb, rad, t, R, Math.max(0.3, cfg.headElongation), deg2rad(cfg.headWrapDeg), cfg.headPeel, col, hw, hao);
+        if (headMode === 'sets') {
+          if (Math.abs(headRAt(age) - headR) > 1e-12) throw new Error('head leaf size not linear in age');
+          const keepBuf = leaves;
+          let m0, m1;
+          try { leaves = m0 = new MeshBuf(); head(headRAt(0)); leaves = m1 = new MeshBuf(); head(headRAt(1)); }
+          finally { leaves = keepBuf; }
+          if (!headSet) { headSet = { kind: 'linear', years: Y, x: age, mesh: new MeshBuf(), rate: [] }; bladeOrgans.push(headSet); }
+          const H = headSet.mesh, b0 = H.count;
+          // (the cells as at x = 1: a cell of no area there has none at any age)
+          for (let v = 0; v < m1.count; v++) {
+            const P = [0, 1, 2].map(k => m1.pos[v * 3 + k]);
+            H.vert(P, [0, 1, 2].map(k => m1.norm[v * 3 + k]), m1.uv[v * 2], m1.uv[v * 2 + 1], colAt(m1, v),
+              [0, 1, 2].map(k => m1.wind[v * 3 + k]), m1.order[v], m1.ao[v]);
+            for (let k = 0; k < 3; k++) headSet.rate.push(m1.pos[v * 3 + k] - m0.pos[v * 3 + k]);
+          }
+          for (const i of m1.idx) H.idx.push(b0 + i);
+          organTris += m1.idx.length / 3;
+        } else head(headR);
         continue;
       }
       const side = V3.norm(V3.cross(upAxis, rad));
-      const rOff = cfg.crownRadius * Math.sqrt(frac) * (heading > 0.3 ? 0.35 : 1.0) + (headF > 0 ? headR * 0.55 : 0);
-      const baseP = V3.addS(V3.scale(rad, rOff), upAxis, 0.01 + (1 - frac) * heading * effLeafSz * 0.12);
+      // (its base and size at age fraction x: the build's at its age)
+      const baseAt = (x) => {
+        const eS = cfg.leafSize * mix(0.38, 1.0, x), hR = eS * 0.27;
+        const rOff = cfg.crownRadius * Math.sqrt(frac) * (heading > 0.3 ? 0.35 : 1.0) + (headF > 0 ? hR * 0.55 : 0);
+        return V3.addS(V3.scale(rad, rOff), upAxis, 0.01 + (1 - frac) * heading * eS * 0.12);
+      };
+      const baseP = baseAt(age);
 
-      let pitch, archUse, sz, tint = 1.0;
+      let pitch, archUse, szF, tint = 1.0;
       if (heading > 0.05) {
         // Spherical heading kinematics: inner/mid belly out then curl tightly inward into a bulb
         const isWrapper = frac > 0.78;
@@ -2854,7 +3644,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         // (negative arch curls toward the upper face, i.e. inward over the heart; the
         // upper face is the one toward the rosette's axis)
         archUse = (isWrapper ? mix(-0.4, cfg.bladeArch + 0.4, (frac - 0.78) / 0.22) : mix(-2.25, -1.35, frac / 0.78) * heading + cfg.bladeArch * (1 - heading));
-        sz = effLeafSz * mix(0.58, 1.08, Math.pow(frac, 0.55));
+        szF = mix(0.58, 1.08, Math.pow(frac, 0.55));
         tint = mix(1.22, 0.88, frac); // Pale crisp heart -> deeper green outer wrapper
       } else if (headF > 0) {
         // wrapper leaves round a head spread out below it (rosetteInnerDeg /
@@ -2862,7 +3652,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         const t2 = (frac - headF) / (1 - headF);
         pitch = mix(cfg.rosetteInnerDeg != null ? deg2rad(cfg.rosetteInnerDeg) : 1.18, cfg.rosetteOuterDeg != null ? deg2rad(cfg.rosetteOuterDeg) : 1.5, t2);
         archUse = cfg.bladeArch * mix(0.6, 1.2, t2);
-        sz = effLeafSz * mix(0.75, 1.05, t2);
+        szF = mix(0.75, 1.05, t2);
       } else {
         // rosetteInnerDeg / rosetteOuterDeg: the innermost and outermost leaves' angles
         // from the vertical (unset: 18 and 73 degrees; a tussock 7 and 45)
@@ -2870,7 +3660,7 @@ function growPlant(cfg, hooks, clusterCtx) {
         const pOut = cfg.rosetteOuterDeg != null ? deg2rad(cfg.rosetteOuterDeg) : (meristem === 'caespitose_tussock' ? 0.78 : 1.28);
         pitch = mix(pIn, pOut, frac);
         archUse = cfg.bladeArch * mix(0.6, 1.15, frac);
-        sz = effLeafSz * mix(0.55, 1.1, Math.sin(frac * Math.PI * 0.75 + 0.3));
+        szF = mix(0.55, 1.1, Math.sin(frac * Math.PI * 0.75 + 0.3));
       }
       // Leaf ages across the rosette: the innermost rosetteYoungFraction are still
       // emerging (smaller, ferns' croziers), the outermost rosetteDeadFraction senescent
@@ -2878,66 +3668,202 @@ function growPlant(cfg, hooks, clusterCtx) {
       const yF = clamp(cfg.rosetteYoungFraction, 0, 0.9), dF = clamp(cfg.rosetteDeadFraction, 0, 0.9);
       const leafAge = yF > 0 && frac < yF ? frac / yF : 1;
       const isDead = dF > 0 && frac > 1 - dF;
-      if (leafAge < 1) { sz *= mix(0.25, 1, leafAge); pitch *= mix(0.35, 1, leafAge); tint *= 1.1; }
+      const szAt = (x) => { let v = cfg.leafSize * mix(0.38, 1.0, x) * szF; if (leafAge < 1) v *= mix(0.25, 1, leafAge); return v; };
+      const sz = szAt(age);
+      if (leafAge < 1) { pitch *= mix(0.35, 1, leafAge); tint *= 1.1; }
       if (isDead) { pitch = Math.min(1.5, pitch * 1.18); archUse *= 1.6; }
       const dir = V3.norm(V3.add(V3.scale(rad, Math.sin(pitch)), V3.scale(upAxis, Math.cos(pitch))));
       const keepCol = baseLeafCol;
       if (isDead) baseLeafCol = V3.lerp(baseLeafCol, hexRgb(cfg.senescentColor), 0.85);
       leafAgeNow = leafAge;
       // anchored at the base, tips fluttering nearly in step with their neighbours
-      emitFoliarOrgan(baseP, dir, side, sz, [0, 0.05, rosetteWindPh + leafRNG.signed() * 0.35], 1, archUse, tint);
+      const wind = [0, 0.05, rosetteWindPh + leafRNG.signed() * 0.35];
+      if (frondMode) {
+        const log = [], real = leafRNG, keepBuf = leaves;
+        leafRNG = Object.create(PRNG.prototype); leafRNG.next = () => { const v = real.next(); log.push(v); return v; };
+        bladeX.coilRows = (1 - 0.08) * coilK;
+        if (frondMode === 'sets') leaves = new MeshBuf();
+        try { emitFoliarOrgan(baseP, dir, side, sz, wind, 1, archUse, tint); if (frondMode === 'sets') organTris += leaves.idx.length / 3; }
+        finally { leaves = keepBuf; leafRNG = real; bladeX.coilRows = 0; }
+        const b0 = baseAt(0), b1 = baseAt(1), s0 = szAt(0), s1 = szAt(1);
+        const o = { base: [b0, V3.sub(b1, b0)], len: [s0, s1 - s0], dir, side, arch: archUse, tint, wind, ageF: leafAge,
+          col: [...baseLeafCol], light: lightAt(baseP), draws: log.slice(1), tl: leafLife(log[0]) };
+        const err = Math.max(...[0, 1, 2].map(i => Math.abs(o.base[0][i] + o.base[1][i] * age - baseP[i])), Math.abs(s0 + (s1 - s0) * age - sz));
+        if (err > 1e-9) throw new Error('parametric organ not linear in age (' + err + ')');
+        const osNew = { kind: 'frond', years: Y, x: age, blade: Object.fromEntries([...BLADE_KEYS, ...FROND_KEYS].map(k => [k, L[k]])),
+          derived: { peakPow, vFoldRad, varCol, abaxCol, stipeCol: hexRgb(L.stipeColor) }, coilK, coilRows: (1 - 0.08) * coilK,
+          scene: { s_g, gravDir, upAxis, waterY, floor: LEAF_FLOOR }, organs: [o] };
+        // (its layout at x = 1, the most it shows: each pinna's blade grid, in order)
+        const layout = [];
+        let pin = null;
+        evalOrgan(osNew, o, 1, new MeshBuf(), { onPinna: (k, sg, sk, ss) => { pin = [k, sg, sk, ss]; }, onBlade: (ph, segs, cols) => { layout.push([...pin, segs, cols]); } });
+        const key = 'frond:' + JSON.stringify(layout);
+        let os = organSetsBy.get(key);
+        if (!os) { os = { ...osNew, layout, organs: [] }; organSetsBy.set(key, os); bladeOrgans.push(os); }
+        os.organs.push(o);
+      } else if (organMode) {
+        let cap = null;
+        const log = [], real = leafRNG;
+        leafRNG = Object.create(PRNG.prototype); leafRNG.next = () => { const v = real.next(); log.push(v); return v; };
+        bladeX.coilRows = (1 - 0.08) * coilK;
+        bladeX.onBlade = (phase, segs, cols) => { cap = { phase, segs, cols }; };
+        const keepBuf = leaves;
+        if (organMode === 'sets') leaves = new MeshBuf();   // (drawn as an organ, not meshed)
+        try { emitFoliarOrgan(baseP, dir, side, sz, wind, 1, archUse, tint); if (organMode === 'sets') organTris += leaves.idx.length / 3; }
+        finally { leaves = keepBuf; leafRNG = real; bladeX.onBlade = null; bladeX.coilRows = 0; }
+        if (!cap) cap = { phase: 0, segs: 0, cols: 0 };   // (a peltate pad: no blade grid)
+        cap.tl = leafLife(log[0]);
+        const b0 = baseAt(0), b1 = baseAt(1), s0 = szAt(0), s1 = szAt(1);
+        const o = {
+          base: [b0, V3.sub(b1, b0)], len: [s0, s1 - s0], dir, side, aspect: L.laminaAspect, arch: archUse, camber: L.laminaCamber,
+          ruffle: L.marginRuffle, pet: L.petioleRatio, wind, ord: 1, tint, col: [...baseLeafCol], light: lightAt(baseP), phase: cap.phase, tl: cap.tl
+        };
+        if (!organGpu) o.draws = log.slice(1);
+        // (linear in x, as it must be: else the organ would differ from a build at x)
+        const err = Math.max(...[0, 1, 2].map(i => Math.abs(o.base[0][i] + o.base[1][i] * age - baseP[i])), Math.abs(s0 + (s1 - s0) * age - sz));
+        if (err > 1e-9) throw new Error('parametric organ not linear in age (' + err + ')');
+        const key = organGpu ? cap.segs + ':' + cap.cols : 'cpu';
+        let os = organSetsBy.get(key);
+        if (!os) {
+          os = { kind: 'blade', gpu: organGpu, rows: organGpu ? cap.segs : 0, cols: organGpu ? cap.cols : 0, years: Y, x: age, blade: Object.fromEntries(BLADE_KEYS.map(k => [k, L[k]])),
+            derived: { peakPow, vFoldRad, varCol, abaxCol }, coilK, coilRows: (1 - 0.08) * coilK,
+            scene: { s_g, gravDir, upAxis, waterY, floor: LEAF_FLOOR }, organs: [] };
+          organSetsBy.set(key, os); bladeOrgans.push(os);
+        }
+        os.organs.push(o);
+      } else emitFoliarOrgan(baseP, dir, side, sz, wind, 1, archUse, tint);
       leafAgeNow = 1; baseLeafCol = keepCol;
     }
   } else if (meristem === 'apical_rosette' && branches.length > 0) {
-    const trunk = branches[0];
-    const tip = trunk.nodes[trunk.nodes.length - 1];
-    const count = Math.round(14 * cfg.leafDensity);
-    const divR = deg2rad(cfg.divAngle);
-    // crownDroopDeg: the outermost (oldest) leaves' angle from the stem (unset: 76);
-    // the outermost rosetteDeadFraction of them senescent, hanging lower still
-    const droopMax = cfg.crownDroopDeg != null ? deg2rad(clamp(cfg.crownDroopDeg, 20, 170)) : 1.32;
-    const dF = clamp(cfg.rosetteDeadFraction, 0, 0.9);
-    for (let k = 0; k < count; k++) {
-      const frac = k / Math.max(1, count - 1);
-      const isDead = dF > 0 && frac > 1 - dF;
-      const a = k * divR;
-      const rad = V3.rotAxis(tip.normal, tip.dir, a);
-      const side = V3.norm(V3.cross(tip.dir, rad));
-      const pitch = isDead ? mix(droopMax, Math.max(droopMax, 2.75), (frac - (1 - dF)) / dF) : mix(0.28, droopMax, dF > 0 ? frac / (1 - dF) : frac);
-      const dir = V3.norm(V3.add(V3.scale(tip.dir, Math.cos(pitch)), V3.scale(rad, Math.sin(pitch))));
-      // leafSheathLength (x leaf size): the leaf's base wraps the stem as an open sleeve
-      // running down from it, the outer (older) leaves' sleeves outermost: together a
-      // pseudostem of overlapping sheaths (bananas), a crownshaft (palms)
-      if (cfg.leafSheathLength > 0) {
-        // down the stem from the crown, following its curve and girth (a straight
-        // sleeve drifted off a leaning stem, which then showed through at its foot)
-        const sl = effLeafSz * cfg.leafSheathLength * mix(0.6, 1, frac), f = mix(1.04, 1.18, frac);
-        const col = V3.scale(V3.lerp(hexRgb(cfg.sheathColor), baseLeafCol, 0.35), 0.86 + 0.26 * ((k * 0.618034) % 1));
-        const N = trunk.nodes;
-        let left = sl;
-        for (let j = N.length - 1; j > 0 && left > 1e-4; j--) {
-          const hi = N[j], lo = N[j - 1], seg = V3.len(V3.sub(hi.pos, lo.pos));
-          if (seg < 1e-6) continue;
-          const use = Math.min(seg, left), t0 = 1 - use / seg;   // the part of this internode it covers
-          const base = V3.lerp(lo.pos, hi.pos, t0), d = V3.norm(V3.sub(hi.pos, lo.pos));
-          const r0 = mix(lo.radius, hi.radius, t0) * f, r1 = hi.radius * f * (j === N.length - 1 ? 1.12 : 1);
-          const g0 = mix(1.08, 0.9, (left - use * 0) / sl), g1 = mix(1.08, 0.9, (left - use) / sl);
-          emitSleeve(base, d, hi.normal, r0, r1, use, a, Math.PI * 1.7, col, hi.wind, 1, hi.ao, [g1, g0]);
-          left -= use;
-        }
+    // each stem its crown: the plant's, then its suckers' (rosette.suckerCount)
+    const crownStems = branches.filter(b => b === branches[0] || (b.sucker && !b.parentBr));
+    // The light field a crown's leaves are shaded by (the whole plant's foliage, 12^3 or
+    // so cells) between stem nodes (every crown's: a node's leaves join the field the
+    // moment it forms), so each interval between node times keeps its field at its start
+    // and just before its end, and a leaf at x is lit by the field linearly between the
+    // two (at the snapshots, the field a build at that age makes, as far as foliageAt
+    // gives it). One for all the crowns.
+    let crownLightK = null;
+    const crownLight = () => {
+      if (crownLightK) return crownLightK;
+      const at = (t) => (foliageAt && t < age - 1e-12 ? foliageAt(t * Y) : foliage).lad.slice();
+      const nt = crownStems.flatMap(b => (b.nodesAll || b.nodes).map(n => n.t / Y));
+      const ts = [...new Set([0.08, ...nt.filter(t => t > 0.08 && t < age - 1e-9), age])].sort((p, q) => p - q);
+      const iv = [];
+      for (let i = 0; i + 1 < ts.length; i++) iv.push({ t0: ts[i], t1: ts[i + 1], a: at(ts[i]), b: at(ts[i + 1] - Math.min(1e-7, (ts[i + 1] - ts[i]) * 0.01)) });
+      return (crownLightK = { ext: foliage.ext, res: foliage.res, k: kExt, dir: lightDir, sky: skyDirs, skyF, end: age, last: foliage.lad.slice(), iv });
+    };
+    for (const trunk of crownStems) {
+      const sk = trunk.sucker || null, ownAge = sk ? clamp(age - sk.e, 0, 1) : age, mulS = mix(0.38, 1.0, ownAge);
+      const effLeafSz = cfg.leafSize * mulS;   // (a sucker's leaves: its own age's)
+      const tip = trunk.nodes[trunk.nodes.length - 1];
+      const count = Math.max(3, Math.round(14 * cfg.leafDensity * (sk ? mix(0.55, 1, sk.f) : 1)));
+      // (a sucker's crown its own draws: the same at every age it is there, the plant's as before)
+      const realRNG = leafRNG;
+      if (sk) leafRNG = new PRNG(hash32(trunk.seed, 0x63726f) || 1);
+      const divR = deg2rad(cfg.divAngle);
+      // crownDroopDeg: the outermost (oldest) leaves' angle from the stem (unset: 76);
+      // the outermost rosetteDeadFraction of them senescent, hanging lower still
+      const droopMax = cfg.crownDroopDeg != null ? deg2rad(clamp(cfg.crownDroopDeg, 20, 170)) : 1.32;
+      const dF = clamp(cfg.rosetteDeadFraction, 0, 0.9);
+      // Crown leaves as parametric organs (docs/parametric-organs.md): each rides the trunk
+      // tip, which at age fraction x is the trunk (every node it will grow, nodesAll) cut at
+      // x as the build cuts it: between the last node formed and the next, with the next
+      // one's frame. The leaf's size is linear in x; its draws are kept.
+      const crownOn = !(clusterCtx && clusterCtx.record) && (L.leafComplexity === 'simple' || (L.leafComplexity === 'pinnate' && bladeIsOpen(L)));
+      const crownMode = crownOn ? (cfg.organsAsMesh ? 'mesh' : 'sets') : null;
+      const crownNodes = trunk.nodesAll || trunk.nodes;
+      const anchor = crownMode ? { t: crownNodes.map(n => n.t / Y), pos: crownNodes.map(n => [...n.pos]), dir: crownNodes.map(n => [...n.dir]),
+        normal: crownNodes.map(n => [...n.normal]), wind: crownNodes.map(n => [...n.wind]), radius: crownNodes.map(n => n.radius), ao: crownNodes.map(n => n.ao), r: tip.radius, upTo: age } : null;
+      if (anchor) {
+        // (the anchor must give this build's own tip: else the organs would not be its leaves)
+        const at = crownTip(anchor, age), err = Math.max(...[0, 1, 2].map(i => Math.abs(at.pos[i] - tip.pos[i])), V3.len(V3.sub(at.dir, tip.dir)), V3.len(V3.sub(at.normal, tip.normal)));
+        if (err > 1e-12) throw new Error('crown anchor is not the trunk tip (' + err + ')');
       }
-      const keepCol = baseLeafCol;
-      if (isDead) baseLeafCol = V3.lerp(baseLeafCol, hexRgb(cfg.senescentColor), 0.85);
-      emitFoliarOrgan(V3.addS(tip.pos, rad, tip.radius * 0.5), dir, side, effLeafSz * mix(0.72, 1.05, frac), tip.wind, 1, cfg.bladeArch * mix(0.65, 1.2, frac) * (isDead ? 0.3 : 1));   // dead: hanging limp, near straight
-      baseLeafCol = keepCol;
+      const crownSetsBy = new Map(), crownCoilK = L.leafComplexity === 'pinnate' ? 2.4 : 0.4;
+      for (let k = 0; k < count; k++) {
+        const frac = k / Math.max(1, count - 1);
+        const isDead = dF > 0 && frac > 1 - dF;
+        const a = k * divR;
+        const rad = V3.rotAxis(tip.normal, tip.dir, a);
+        const side = V3.norm(V3.cross(tip.dir, rad));
+        // rosette.furledLeaves: the youngest leaves still rolled, standing up from the crown
+        // (a banana's cigar leaf, a palm's spear); rosette.deadLeafCollapse01: dead leaves
+        // folded shut and hanging straight down the stem
+        const furled = k < Math.round(cfg.furledLeaves || 0) && L.leafComplexity === 'simple';
+        const collapse = isDead ? clamp(cfg.deadLeafCollapse || 0, 0, 1) : 0;
+        let pitch = isDead ? mix(droopMax, Math.max(droopMax, 2.75), (frac - (1 - dF)) / dF) : mix(0.28, droopMax, dF > 0 ? frac / (1 - dF) : frac);
+        if (furled) pitch = 0.05 + 0.03 * k;
+        if (collapse > 0) pitch = mix(pitch, 2.85, collapse);
+        const dir = V3.norm(V3.add(V3.scale(tip.dir, Math.cos(pitch)), V3.scale(rad, Math.sin(pitch))));
+        // leafSheathLength (x leaf size): the leaf's base wraps the stem as an open sleeve
+        // running down from it, the outer (older) leaves' sleeves outermost: together a
+        // pseudostem of overlapping sheaths (bananas), a crownshaft (palms)
+        let sheath = null;
+        if (cfg.leafSheathLength > 0) {
+          // down the stem from the crown, following its curve and girth (a straight
+          // sleeve drifted off a leaning stem, which then showed through at its foot)
+          const sl = effLeafSz * cfg.leafSheathLength * mix(0.6, 1, frac), f = mix(1.04, 1.18, frac);
+          const col = V3.scale(V3.lerp(hexRgb(cfg.sheathColor), baseLeafCol, 0.35), 0.86 + 0.26 * ((k * 0.618034) % 1));
+          sheath = { sl, f, col };
+          if (!crownMode) sheathMesh(leaves, trunk.nodes, sl, f, a, col);
+        }
+        const keepCol = baseLeafCol;
+        if (isDead) baseLeafCol = V3.lerp(baseLeafCol, hexRgb(cfg.senescentColor), 0.85);
+        const cBase = V3.addS(tip.pos, rad, tip.radius * 0.5), cSz = effLeafSz * mix(0.72, 1.05, frac), cArch = furled ? 0 : cfg.bladeArch * mix(0.65, 1.2, frac) * (isDead ? 0.3 * (1 - collapse) : 1);
+        leafFurl = furled ? 1 : 0; leafWilt = collapse;
+        if (crownMode) {
+          const log = [], real = leafRNG, keepBuf = leaves;
+          let cap = null;
+          leafRNG = Object.create(PRNG.prototype); leafRNG.next = () => { const v = real.next(); log.push(v); return v; };
+          bladeX.coilRows = (1 - 0.08) * crownCoilK;
+          // (a frond's layout: each pinna's blade grid, in order, as a fern's: the most it
+          // shows, at the build's age; the page draws a crown's fronds by it, VS_FROND)
+          const layout = [];
+          let pin = null;
+          bladeX.onPinna = (k2, sg, sk2, ss) => { pin = [k2, sg, sk2, ss]; };
+          bladeX.onBlade = (phase, segs, cols) => { if (!cap) cap = { phase, segs, cols }; if (pin) layout.push([...pin, segs, cols]); };
+          if (crownMode === 'sets') leaves = new MeshBuf();
+          try {
+            if (sheath) sheathMesh(leaves, trunk.nodes, sheath.sl, sheath.f, a, sheath.col);
+            emitFoliarOrgan(cBase, dir, side, cSz, tip.wind, 1, cArch); if (crownMode === 'sets') organTris += leaves.idx.length / 3;
+          }
+          finally { leaves = keepBuf; leafRNG = real; bladeX.onBlade = null; bladeX.onPinna = null; bladeX.coilRows = 0; }
+          // (size a + b x: a sucker's from its emergence e, as its own age x - e)
+          const sc0 = cSz / mulS, e0 = sk ? sk.e : 0;
+          const o = { crown: { az: a, pitch }, len: [sc0 * (0.38 - 0.62 * e0), sc0 * 0.62], arch: cArch, tint: 1, ord: 1, ageF: 1, col: [...baseLeafCol], light: lightAt(cBase),
+            draws: log.slice(1), tl: leafLife(log[0]) };
+          if (leafFurl) o.furl = leafFurl;
+          if (leafWilt) o.wilt = leafWilt;
+          if (sheath) o.sheath = { sl: [sheath.sl / mulS * (0.38 - 0.62 * e0), sheath.sl / mulS * 0.62], f: sheath.f, col: sheath.col };
+          if (sk) o.life = [sk.e * Y, Infinity];
+          const fr = L.leafComplexity === 'pinnate';
+          if (fr) o.layout = layout;
+          if (!fr) Object.assign(o, { aspect: L.laminaAspect, camber: L.laminaCamber, ruffle: L.marginRuffle, pet: L.petioleRatio, phase: cap ? cap.phase : 0 });
+          const key = fr ? 'frond' : 'blade';
+          let os = crownSetsBy.get(key);
+          if (!os) {
+            os = { kind: fr ? 'frond' : 'blade', gpu: false, rows: 0, cols: 0, years: Y, x: age, anchor, light: crownLight(),
+              blade: Object.fromEntries((fr ? [...BLADE_KEYS, ...FROND_KEYS] : BLADE_KEYS).map(k => [k, L[k]])),
+              derived: { peakPow, vFoldRad, varCol, abaxCol, stipeCol: hexRgb(L.stipeColor) }, coilK: crownCoilK, coilRows: (1 - 0.08) * crownCoilK,
+              scene: { s_g, gravDir, upAxis, waterY, floor: LEAF_FLOOR }, organs: [] };
+            crownSetsBy.set(key, os); bladeOrgans.push(os);
+          }
+          os.organs.push(o);
+        } else emitFoliarOrgan(cBase, dir, side, cSz, tip.wind, 1, cArch);   // dead: hanging limp, near straight
+        leafFurl = 0; leafWilt = 0;
+        baseLeafCol = keepCol;
+      }
+      leafRNG = realRNG;
     }
   } else {
     // Branching axes foliage attachment
-    const inParent = (br, q) => {
+    // (l: a leaf gone by the age, by the parent's wood then: pbR)
+    const inParent = (br, q, l = null) => {
       if (!br.parentBr) return false;
-      const pn = br.parentBr.nodes[br.parentIdx], rel = V3.sub(q, pn.pos);
-      const radial = V3.sub(rel, V3.scale(pn.dir, V3.dot(rel, pn.dir)));
-      return V3.len(radial) < pn.radius * (isRibbed ? 1 + cfg.ribDepth : 1.02) && Math.abs(V3.dot(rel, pn.dir)) < pn.radius * 3;
+      const pn = (br.parentIdx < br.parentBr.nodes.length ? br.parentBr.nodes : br.parentBr.nodesAll)[br.parentIdx], rel = V3.sub(q, pn.pos);
+      const radial = V3.sub(rel, V3.scale(pn.dir, V3.dot(rel, pn.dir))), pr = l ? pbR(br.parentBr, pn, l) : pn.radius;
+      return V3.len(radial) < pr * (isRibbed ? 1 + cfg.ribDepth : 1.02) && Math.abs(V3.dot(rel, pn.dir)) < pr * 3;
     };
     // Needles: a needle is a thin four-sided spike, leafSize long and laminaAspect as
     // wide, leaving the shoot at needleAngleDeg; needlesPerM of them stand in a
@@ -2947,13 +3873,16 @@ function growPlant(cfg, hooks, clusterCtx) {
     const needleRNG = new PRNG((cfg.seed ^ 0x2545F491) >>> 0);
     const needleTmplOf = new Map();
     // Templates per order and twig-radius class (needles start on the twig's surface)
-    const needleTemplate = (c, segLen, rb) => {
+    // (mul: the needles' size factor, the plant's age's; growth playback: a shoot gone by
+    // the age has the needles it formed with, its appear year's, in steps of 0.05)
+    const needleTemplate = (c, segLen, rb, mul = leafMulA) => {
       const key = needleTmplOf.get(c) || new Map();
       needleTmplOf.set(c, key);
-      let id = key.get(rb);
+      const kk = mul === leafMulA ? rb : rb + ':' + mul;
+      let id = key.get(kk);
       if (id !== undefined) return id;
       const r0 = 0.0015 * Math.pow(2, rb / 2) / segLen;
-      const nLen = c.leafSize * leafMulA / segLen, hw = nLen * Math.max(0.02, c.laminaAspect) * 0.5;
+      const nLen = c.leafSize * mul / segLen, hw = nLen * Math.max(0.02, c.laminaAspect) * 0.5;
       const sites = Math.max(1, Math.round(c.needlesPerM * segLen / Math.max(1, Math.round(c.fascicleSize))));
       const fas = Math.max(1, Math.round(c.fascicleSize));
       const ang = deg2rad(c.needleAngleDeg);
@@ -2996,12 +3925,12 @@ function growPlant(cfg, hooks, clusterCtx) {
       const lods = NEEDLE_LOD_STEPS.map(spikes);
       id = leafSets.length;
       leafSets.push({ tmpl: lods[0], lods, needleW: 2 * hw * segLen, inst: [], timeline: [], n: 0, perInst: sites * fas });
-      key.set(rb, id);
+      key.set(kk, id);
       return id;
     };
-    const emitNeedles = (br, c) => {
+    const emitNeedles = (br, c, N = br.nodes, shed = false) => {
       const seg = Math.max(0.005, c.needleSegmentLength);
-      const N = br.nodes, cum = [0];
+      const cum = [0];
       for (let i = 1; i < N.length; i++) cum.push(cum[i - 1] + V3.len(V3.sub(N[i].pos, N[i - 1].pos)));
       // at fixed arc lengths from the base, so a needle stays put as the axis grows on
       const total = cum[cum.length - 1], s0 = br.L * c.foliageStart, step = seg;
@@ -3010,50 +3939,147 @@ function growPlant(cfg, hooks, clusterCtx) {
       for (let m = 0; m < n; m++) {
         const sAt = s0 + m * step;
         while (j < N.length - 1 && cum[j] < sAt) j++;
-        if (leafState(br, N[j], A) < 2) {
+        const nd = N[j], q = 0.35 + 0.65 * (hash32(br.seed, m, 0x6a756e) / 4294967296), coarse = br.internode >= twigSp * 1.5;
+        let now = !shed && leafState(br, nd, A) >= 2;
+        if (!shed && !now) {
           // juvenile needles (as emitJuvenile's leaves): a young coarse axis carries them
           // where its shoots have yet to form, thinning before they do
-          const nd = N[j], ct = nd.crownT;
-          if (!(br.internode >= twigSp * 1.5) || A >= br.bareFrom || !(nd.t <= A) || !(ct > A) || ct === Infinity) continue;
-          const span = Math.min(ct - nd.t, juvYrs);
-          if (!(A < nd.t + span * (0.35 + 0.65 * (hash32(br.seed, m, 0x6a756e) / 4294967296)))) continue;
+          const ct = nd.crownT;
+          now = coarse && A < br.bareFrom && nd.t <= A && ct > A && ct !== Infinity && A < nd.t + Math.min(ct - nd.t, juvYrs) * q;
         }
+        let life = null;
+        if (PB_ON) {
+          const tip = tipI(br, N[j - 1], nd, clamp((sAt - cum[j - 1]) / Math.max(1e-9, cum[j] - cum[j - 1]), 0, 1));
+          const young = bareCut(br, coarse ? joinI(tip, beforeKids(br, j, tip)) : tip);
+          life = pbLife(joinI(joinI(young, leafI(br, nd, false)), coarse ? juvI(br, j, nd, q) : NONE), now);
+          if (!life) continue;
+        } else if (!now) continue;
         needleRNG.s = hash32(br.seed, m, 0x6e6564) || 1;
+        tagInst('N' + br.seed + ':' + m);
         const a = N[j - 1], b = N[j], t = clamp((sAt - cum[j - 1]) / Math.max(1e-9, cum[j] - cum[j - 1]), 0, 1);
         const pos = V3.lerp(a.pos, b.pos, t), d = V3.norm(V3.lerp(a.dir, b.dir, t));
         if (c.dieback > 0.02 && br.order >= effMaxOrd - 1 && sAt / br.L > (1 - c.dieback * 0.85)) continue;
         instLife = leafLife(needleRNG.next()) || ALWAYS;
-        pushNeedles(c, seg, pos, d, a.normal, mix(a.radius, b.radius, t), a.wind, br.order + 0.5);
+        instSpan = life; pbNow = now;
+        const r = now ? mix(a.radius, b.radius, t) : mix(pbR(br, a, life), pbR(br, b, life), t);
+        pushNeedles(c, seg, pos, d, a.normal, r, a.wind, br.order + 0.5);
+        instSpan = null; pbNow = true;
       }
     };
     // one segment's needles round a stem of radius r at pos, heading d (needleRNG seeded)
     const pushNeedles = (c, seg, pos, d, refN, r, w, ord) => {
       const rb = clamp(Math.round(2 * Math.log2(Math.max(r, 0.0015) / 0.0015)), 0, 16);
-      const set = leafSets[needleTemplate(c, seg, rb)];
+      const mul = pbNow || !instSpan ? leafMulA : Math.round(mix(0.38, 1, clamp(instSpan[0] / Y, 0.08, 1)) * 20) / 20;
+      const set = leafSets[needleTemplate(c, seg, rb, mul)];
       // the segment's own spiral phase, so neighbours don't line up
       const x = V3.norm(V3.rotAxis(V3.perp(refN, d), d, needleRNG.range(0, 6.28)));
       const y = V3.cross(d, x);
-      const ao = clamp(lightAt(pos), 0.22, 1.0);
+      const ao = clamp(lightInst(pos), 0.22, 1.0);
       set.inst.push(pos[0], pos[1], pos[2], x[0] * seg, x[1] * seg, x[2] * seg, y[0] * seg, y[1] * seg, y[2] * seg,
         d[0] * seg, d[1] * seg, d[2] * seg, 0, 0, 0, L.normalBias * 0.5, 1 + needleRNG.signed() * 0.08, ord, ao, w[0], w[1], w[2]);
       set.timeline.push(...instLife);
+      (set.life || (set.life = [])).push(...(instSpan || [0, Infinity]));
       pushCar(set);
+      pushTag(set);
       set.n++;
-      leafCount += set.perInst;
+      if (pbNow) leafCount += set.perInst;
     };
     // A leaf on an axis: an instance where its template fits, else a mesh
     const placeLeaf = (c, baseP, outD, side, lSz, wind, ord) => {
-      const clear = heightOf(baseP) > lSz * 1.1 + LEAF_FLOOR && !(waterY > 0.02 && baseP[1] < waterY + lSz * 1.1);
+      // (one gone by the age: by its size then, the plant's leaf size at the middle of its life)
+      const lC = pbNow || !instSpan ? lSz : lSz * mix(0.38, 1, clamp((instSpan[0] + instSpan[1]) / 2 / Y, 0.08, 1)) / leafMulA;
+      const clear = heightOf(baseP) > lC * 1.1 + LEAF_FLOOR && !(waterY > 0.02 && baseP[1] < waterY + lC * 1.1);
       if (canInstanceLeaf(c) && clear) {
         // the same draws as the mesh path: the drop test, then the ruffle phase
         instLife = leafLife(leafRNG.next()) || ALWAYS;
         const ph = leafRNG.range(0, Math.PI * 2);
-        const ids = leafTemplates(c), v = Math.min(ids.length - 1, Math.floor((ph / (Math.PI * 2)) * ids.length));
+        // (a leaf gone by the age: curled as it formed, when that differs)
+        let coil = null;
+        if (!pbNow && instSpan) {
+          const k = Math.round((1 - clamp(instSpan[0] / Y, 0.08, 1)) * (c.leafComplexity === 'pinnate' ? 2.4 : 0.4) * 10) / 10;
+          if (Math.abs(k - vernCoil) > 0.05) coil = k;
+        }
+        const ids = leafTemplates(c, coil), v = Math.min(ids.length - 1, Math.floor((ph / (Math.PI * 2)) * ids.length));
         addLeafInstance(leafSets[ids[v]], baseP, outD, side, lSz, wind, ord);
-        leafCount++;
-      } else {
+        if (pbNow) leafCount++;
+      } else if (axisOrgans && c.leafComplexity === 'simple') {
+        axisLeafOrgan(c, baseP, outD, side, lSz, wind, ord);
+      } else if (pbNow) {   // (a mesh leaf only at the age: docs/playback-notes.md)
         emitFoliarOrgan(baseP, outD, side, lSz, wind, ord);
       }
+    };
+    // A meshed leaf on an axis as a parametric organ (docs/parametric-organs.md): those
+    // shown at the age and those gone by then, each with its years (its appearing and
+    // falling, as an instance's), its size as a + b x (leaves scale with the plant), its
+    // frame on its node, its light as an instance's and its draws (a gone leaf's from a
+    // fork of the stream: the plant's own draws are as before)
+    const axisSetsBy = new Map();
+    let axisNd = null;   // (the node a leaf being placed sits on, where known)
+    // a node's radius at x (as the build at x sets it: woodR, capped at the junction)
+    const nodeRAt = (br, nd, x) => {
+      let r = woodR(br, nd, x * Y);
+      if (br.order !== 0 && br.parentBr) {
+        const pn = (br.parentBr.nodesAll || br.parentBr.nodes)[br.parentIdx];
+        r = Math.min(r, woodR(br.parentBr, pn, x * Y) * OC(SO(br)).junctionCap);
+      }
+      return r;
+    };
+    // the plant's light field over its growth, for its axis leaves: at 17 times from 0.08
+    // to the age, linearly between (foliageAt: the field a build at that age makes, as
+    // far as it gives it); not for a field finer than 32^3 (it would weigh megabytes)
+    let axisLightK;
+    const axisLight = () => {
+      if (axisLightK !== undefined) return axisLightK;
+      if (!foliageAt || foliage.res > 32 || age <= 0.08 + 1e-9) return (axisLightK = null);
+      const ts = [];
+      for (let k = 0; k <= 16; k++) ts.push(0.08 + (age - 0.08) * k / 16);
+      const lad = ts.map((t, k) => (k === 16 ? foliage : foliageAt(t * Y)).lad.slice());
+      const iv = [];
+      for (let i = 0; i < 16; i++) iv.push({ t0: ts[i], t1: ts[i + 1], a: lad[i], b: lad[i + 1] });
+      return (axisLightK = { ext: foliage.ext, res: foliage.res, k: kExt, dir: lightDir, sky: skyDirs, skyF, end: age, last: lad[16], iv });
+    };
+    const axisLeafOrgan = (c, baseP, outD, side, lSz, wind, ord) => {
+      const life = instSpan || [0, Infinity], now = pbNow;
+      const log = [], real = leafRNG, src = now ? real : Object.assign(new PRNG(1), { s: real.s });
+      let cap = null;
+      leafRNG = Object.create(PRNG.prototype); leafRNG.next = () => { const v = src.next(); log.push(v); return v; };
+      bladeX.onBlade = (phase, segs, cols) => { if (!cap) cap = { phase, segs, cols }; };
+      bladeX.coilRows = (1 - 0.08) * 0.4;
+      const keepBuf = leaves;
+      if (!(now && cfg.organsAsMesh)) leaves = new MeshBuf();
+      const keepCount = leafCount;
+      try { emitFoliarOrgan(baseP, outD, side, lSz, wind, ord); if (now && !cfg.organsAsMesh) organTris += leaves.idx.length / 3; }
+      finally { leaves = keepBuf; leafRNG = real; bladeX.onBlade = null; bladeX.coilRows = 0; }
+      if (!now) leafCount = keepCount;
+      if (!cap) return;
+      const s1 = lSz / leafMulA;
+      const o = {
+        key: instTag + '@' + (placeSeq++), base: [baseP, [0, 0, 0]], len: [s1 * 0.38, s1 * 0.62], dir: outD, side, aspect: L.laminaAspect, arch: L.bladeArch,
+        camber: L.laminaCamber, ruffle: L.marginRuffle, pet: L.petioleRatio, wind, ord, tint: 1, col: [...baseLeafCol],
+        light: now ? lightAt(baseP) : lightInst(baseP), phase: cap.phase, tl: leafLife(log[0]), life: [life[0], life[1]]
+      };
+      // its base on its node's surface: the node's centre plus a vector times the node's
+      // radius, which grows with age (keyed at the light field's times)
+      const lt = axisLight();
+      if (axisNd && lt && axisNd.nd.radius > 1e-6) {
+        const { br, nd } = axisNd, rv = V3.scale(V3.sub(baseP, nd.pos), 1 / nd.radius);
+        o.base = [[...nd.pos], [0, 0, 0]]; o.rv = rv;
+        o.rk = [...lt.iv.map(q => nodeRAt(br, nd, q.t0)), nodeRAt(br, nd, lt.end)];
+      }
+      const gpu = bladeIsFlat(L) && !(waterY > 0.02);
+      if (!gpu) o.draws = log.slice(1);
+      let ids = axisSetsBy.get(L);
+      if (!ids) axisSetsBy.set(L, ids = new Map());
+      const k2 = gpu ? cap.segs + ':' + cap.cols : 'cpu';
+      let os = ids.get(k2);
+      if (!os) {
+        os = { kind: 'blade', gpu, axis: true, rows: gpu ? cap.segs : 0, cols: gpu ? cap.cols : 0, years: Y, x: age, light: axisLight(), blade: Object.fromEntries(BLADE_KEYS.map(k => [k, L[k]])),
+          derived: { peakPow, vFoldRad, varCol, abaxCol }, coilK: 0.4, coilRows: (1 - 0.08) * 0.4,
+          scene: { s_g, gravDir, upAxis, waterY, floor: LEAF_FLOOR }, organs: [] };
+        ids.set(k2, os); bladeOrgans.push(os);
+      }
+      os.organs.push(o);
+      if (carNow) organCar.set(o, carNow);
     };
     // Short shoots (spurs): a bud that neither breaks into a long shoot nor stays
     // dormant grows a few compressed internodes, a short woody peg, carrying a cluster
@@ -3068,7 +4094,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const len = leafSz * c.shortShootLengthFrac * spurRNG.range(0.7, 1.3);
       const p0 = V3.addS(nd.pos, rad, nd.radius * 0.85), p1 = V3.addS(p0, sd, len);
       const r = Math.max(0.0012, Math.min(nd.radius * 0.45, len * 0.12));
-      emitPolyTube([p0, V3.lerp(p0, p1, 0.5), p1], r, r * 0.8, barkCol, nd.wind, br.order + 1, nd.ao, wood, false);
+      emitPolyTube([p0, V3.lerp(p0, p1, 0.5), p1], r, r * 0.8, barkCol, nd.wind, br.order + 1, nd.ao, pbNow ? wood : new MeshBuf(), false);   // (its peg: at the age only)
       const n = Math.max(1, Math.round(c.shortShootLeaves));
       const B = deg2rad(c.shortShootLeafAngleDeg);
       const ref = initNormal(sd), az0 = spurRNG.range(0, 6.28);
@@ -3113,43 +4139,26 @@ function growPlant(cfg, hooks, clusterCtx) {
     // turns; a support within reach (supportMode) is grasped: the reach ends on it and
     // the coil wraps tight there. Its own stream, so tendrilProb 0 changes nothing.
     const tendrilRNG = new PRNG((cfg.seed ^ 0x7E4D2C11) >>> 0);
-    const emitTendril = (br, c, nd, az, leafSz) => {
+    // A tendril at a node (with its leaf's years): drawn at the age, and as a parametric
+    // organ its length a + b x (leaves scale with the plant), its radius keyed as an axis
+    // leaf's, its light from the plant's field over its growth (docs/parametric-organs.md)
+    let tendrilSet = null;
+    const emitTendril = (br, c, nd, az, leafSz, life, now, key) => {
       const rad = V3.rotAxis(nd.normal, nd.dir, az);
       const p0 = V3.addS(nd.pos, rad, nd.radius * 0.9);
-      const L0 = leafSz * c.tendrilLength * tendrilRNG.range(0.8, 1.2);
-      let d = V3.norm(V3.add(V3.scale(rad, 0.8), V3.scale(nd.dir, 0.6)));
-      let reach = L0 * 0.55, grasp = false;
-      // Near the ground (a creeping vine) a tendril reaches out over it, not into it
-      if (p0[1] < L0 && d[1] < 0.1) d = V3.norm([d[0], 0.1, d[2]]);
-      const surf = querySurface(p0, SUP);
-      if (surf && surf.dist > 0 && surf.dist < L0 * 0.7) {
-        const to = V3.sub(surf.closest, p0);
-        reach = V3.len(to); d = V3.norm(to); grasp = true;
-      }
-      const pts = [p0];
-      const n1 = 6;
-      for (let k = 1; k <= n1; k++) {
-        // a slight arc, sagging toward gravity when free
-        const u = k / n1;
-        const sagV = grasp ? 0 : s_g * 0.12 * reach * u * u;
-        pts.push(V3.addS(V3.addS(p0, d, reach * u), gravDir, sagV));
-      }
-      // Coil: a helix about the reach's end direction (or the support's surface)
-      const end = pts[pts.length - 1];
-      const axis = grasp ? V3.norm(V3.perp(upAxis, surf.normal)) : d;
-      const ax = V3.len(axis) > 0.1 ? axis : initNormal(d);
-      const e1 = initNormal(ax), e2 = V3.cross(ax, e1);
-      const coils = Math.max(0.5, c.tendrilCoils), rc = grasp ? Math.max(0.004, L0 * 0.025) : L0 * 0.05;
-      const pitch = rc * (grasp ? 0.9 : 0.6);
-      const nc = Math.max(8, Math.ceil(coils * 10));
-      const ctr = V3.addS(end, e1, -rc);
-      for (let k = 1; k <= nc; k++) {
-        const t = k / nc, th = t * coils * Math.PI * 2, rr = rc * (1 - 0.35 * t);
-        pts.push(V3.add(V3.addS(ctr, ax, pitch * coils * t), V3.add(V3.scale(e1, Math.cos(th) * rr), V3.scale(e2, Math.sin(th) * rr))));
-      }
-      const r0 = Math.max(0.0008, Math.min(nd.radius * 0.25, L0 * 0.012));
-      for (const q of pts) q[1] = Math.max(q[1], r0 * 1.5);   // lying on the ground at worst
-      emitPolyTube(pts, r0, r0 * 0.4, V3.scale(baseLeafCol, 0.85), nd.wind, br.order + 0.5, nd.ao, leaves, true);
+      const lr = c.tendrilLength * tendrilRNG.range(0.8, 1.2), L0 = leafSz * lr;
+      const col = V3.scale(baseLeafCol, 0.85), sc = { S: SUP, s_g, gravDir, upAxis }, ord = br.order + 0.5;
+      const mesh = (buf) => tendrilMesh(buf, sc, p0, rad, nd.dir, L0, c.tendrilCoils, nd.radius, col, nd.wind, ord, nd.ao);
+      if (!axisOrgans) { if (now) mesh(leaves); return; }
+      if (now && cfg.organsAsMesh) mesh(leaves);
+      else if (now) { const t = new MeshBuf(); mesh(t); organTris += t.idx.length / 3; }
+      const lt = axisLight();
+      const o = { key, pos: [...nd.pos], rad, dir: [...nd.dir], len: [c.leafSize * lr * 0.38, c.leafSize * lr * 0.62],
+        coils: c.tendrilCoils, r: nd.radius, col, wind: [...nd.wind], ord, ao: nd.ao, life: life ? [life[0], life[1]] : [0, Infinity] };
+      if (lt && nd.radius > 1e-6) o.rk = [...lt.iv.map(q => nodeRAt(br, nd, q.t0)), nodeRAt(br, nd, lt.end)];
+      if (!tendrilSet) { tendrilSet = { kind: 'tendril', axis: true, gpu: false, years: Y, x: age, light: lt, scene: sc, organs: [] }; bladeOrgans.push(tendrilSet); }
+      tendrilSet.organs.push(o);
+      if (carNow) organCar.set(o, carNow);
     };
     // Juvenile foliage (see juvYrs): along each young segment of an axis whose own nodes
     // are coarser than twigs, stand-in twigs (as long and thick as the mature plant's end
@@ -3172,18 +4181,22 @@ function growPlant(cfg, hooks, clusterCtx) {
     // the trunk's mean growth rate (m/yr): how far a stand-in spray has grown
     const juvRate = branches.length ? branches[0].L / Y : 0;
     // one stand-in shoot: an arched stalk from p0 along d, leaves (or needles) along it
-    const standIn = (c, br, p0, d, refN, len, r, wind, seed, a0, m, leafSz, h, isNeedle, col) => {
+    // (spanAt(u), growth playback: the years of what stands at fraction u of the shoot,
+    // from the spray's having grown out to it; null: never)
+    const standIn = (c, br, p0, d, refN, len, r, wind, seed, a0, m, leafSz, h, isNeedle, col, spanAt = null) => {
       const tip = V3.addS(p0, d, len);
       if (heightOf(tip) < LEAF_FLOOR + r * 2) return;
       const arch = len * 0.08, gold = 2.39996;
-      emitStalk(p0, tip, r, r * 0.5, col, wind, br.order + 1, clamp(lightAt(p0), 0.22, 1.0), 0.08, null, 4, wood);
+      emitStalk(p0, tip, r, r * 0.5, col, wind, br.order + 1, clamp(lightAt(p0), 0.22, 1.0), 0.08, null, 4, pbNow ? wood : new MeshBuf());   // (gone by the age: its leaves only)
       const at = (t) => V3.add(V3.lerp(p0, tip, t), [0, 2 * t * (1 - t) * arch, 0]);
       if (isNeedle) {
         const sg = Math.max(0.005, c.needleSegmentLength), ns = Math.floor(len / sg);
         for (let q = 0; q < ns; q++) {
           needleRNG.s = hash32(br.seed, seed + q, 0x6a746e) || 1;
           instLife = leafLife(needleRNG.next()) || ALWAYS;
-          const t0 = (q + 0.5) / ns, d2 = V3.norm(V3.sub(at(Math.min(1, t0 + 0.05)), at(Math.max(0, t0 - 0.05))));
+          const t0 = (q + 0.5) / ns;
+          if (spanAt) { instSpan = spanAt(t0); if (!instSpan) continue; }
+          const d2 = V3.norm(V3.sub(at(Math.min(1, t0 + 0.05)), at(Math.max(0, t0 - 0.05))));
           pushNeedles(c, sg, at(t0), d2, refN, r * 0.7, wind, br.order + 1.5);
         }
         return;
@@ -3191,6 +4204,7 @@ function growPlant(cfg, hooks, clusterCtx) {
       const nn = Math.max(1, Math.round(len / twigSp));
       for (let q = 0; q < nn; q++) {
         const pq = at((q + 0.6) / nn);
+        if (spanAt) { instSpan = spanAt((q + 0.6) / nn); if (!instSpan) continue; }
         for (let j = 0; j < m; j++) {
           const r2 = V3.rotAxis(refN, d, a0 + q * gold + (j * 2 * Math.PI) / m);
           const o2 = V3.norm(V3.add(V3.scale(r2, 0.78), V3.scale(d, 0.55)));
@@ -3198,8 +4212,9 @@ function growPlant(cfg, hooks, clusterCtx) {
         }
       }
     };
-    const emitJuvenile = (br, c, startI) => {
-      if (!(br.internode >= twigSp * 1.5) || A >= br.bareFrom) return;
+    const emitJuvenile = (br, c, startI, N = br.nodes, shed = false) => {
+      if (!(br.internode >= twigSp * 1.5) || (!PB_ON && A >= br.bareFrom)) return;
+      const bareNow = shed || A >= br.bareFrom;
       const leafSz = c.leafSize * leafMulA, gold = 2.39996, isNeedle = c.leafComplexity === 'needle';
       if (isNeedle && !juvTwig) return;   // needles stand in on the axis itself (emitNeedles)
       const jt = juvTwig, twigCol = V3.lerp(barkCol, greenStemCol, OC(SO(br) + 1).stemChlorophyll);
@@ -3209,22 +4224,36 @@ function growPlant(cfg, hooks, clusterCtx) {
       // sites every sp along the axis (by arc length: a twig can be longer than a segment)
       const sp = jt ? jt.L * 0.8 : twigSp;
       let s0 = 0;
-      for (let i = Math.max(1, startI); i < br.nodes.length; i++, s0 = sEnd) {
-        var sEnd = s0 + V3.len(V3.sub(br.nodes[i].pos, br.nodes[i - 1].pos));
-        const nd = br.nodes[i], pv = br.nodes[i - 1];
+      for (let i = Math.max(1, startI); i < N.length; i++, s0 = sEnd) {
+        var sEnd = s0 + V3.len(V3.sub(N[i].pos, N[i - 1].pos));
+        const nd = N[i], pv = N[i - 1];
         if (!(nd.t <= A)) break;
-        const ct = nd.crownT;
-        if (!(ct > A) || ct === Infinity) continue;
-        const span = Math.min(ct - nd.t, juvYrs);
-        if (!(A - nd.t < span)) continue;
+        const ct = nd.crownT, span = Math.min(ct - nd.t, juvYrs);
+        // (at the age: the segment's stand-ins not all fallen)
+        const segNow = !bareNow && ct > A && ct !== Infinity && A - nd.t < span;
+        if (!segNow && !PB_ON) continue;
         const seg = V3.sub(nd.pos, pv.pos), sL = sEnd - s0;
         const k0 = Math.ceil(s0 / sp - 0.5), k1 = Math.ceil(sEnd / sp - 0.5);   // sites (k + 0.5) sp in [s0, sEnd)
         for (let k = k0; k < k1; k++) {
           const h = hash32(br.seed, i * 4096 + k, 0x6a7576) / 4294967296;
-          if (!(A < nd.t + span * (0.35 + 0.65 * h))) continue;   // fallen
+          const now = segNow && A < nd.t + span * (0.35 + 0.65 * h);   // (else fallen)
+          let life = null;
+          if (PB_ON) {
+            const segL = V3.len(V3.sub(nd.pos, pv.pos));
+            const tip = bareCut(br, beforeKids(br, i, tipI(br, pv, nd, clamp(((k + 0.5) * sp - s0) / Math.max(1e-9, segL), 0, 1))));
+            life = pbLife(joinI(tip, juvI(br, i, nd, 0.35 + 0.65 * h)), now);
+            if (!life) continue;
+          }
+          else if (!now) continue;
+          // (one gone by the age: as it was at the middle of its life)
+          const xL = now ? A : (life[0] + life[1]) / 2;
+          instSpan = life; pbNow = now;
+          tagInst('J' + br.seed + ':' + i + ':' + k);
+          // (each site its own leaf stream: the same draws at every age)
+          leafRNG.s = hash32(br.seed, i * 4096 + k, 0x6a6c66) || 1;
           const f = clamp(((k + 0.5) * sp - s0) / Math.max(1e-9, sL), 0, 1), p = V3.lerp(pv.pos, nd.pos, f), dir = V3.norm(seg);
           const a = (i * 7 + k) * gold, rad = V3.rotAxis(nd.normal, dir, a);
-          const baseP = V3.addS(p, rad, mix(pv.radius, nd.radius, f) * 0.92);
+          const baseP = V3.addS(p, rad, (now ? mix(pv.radius, nd.radius, f) : mix(pbR(br, pv, life), pbR(br, nd, life), f)) * 0.92);
           const outD = V3.norm(V3.add(V3.scale(rad, 0.78), V3.scale(dir, 0.55)));
           const m = Math.floor(perBud) + (((h * 104729) % 1) < perBud % 1 ? 1 : 0);
           if (jt) {
@@ -3232,20 +4261,37 @@ function growPlant(cfg, hooks, clusterCtx) {
             // grown at the trunk's mean rate since this segment formed (at most half the
             // branch it stands for), with end twigs along it, all carrying the foliage
             const cap = Math.max(jt.L, 0.5 * OC(SO(br) + 1).lengthRatio * br.L);
-            const mainL = clamp(jt.L + juvRate * (A - nd.t) * 0.5, jt.L, cap) * (0.75 + 0.4 * ((h * 7919) % 1));
+            // (growth playback: the spray at its last, longest, each part from when the
+            // spray had grown out to it; the one shown at the age is as it is then)
+            const fK = 0.75 + 0.4 * ((h * 7919) % 1), xEnd = now ? A : life[1];
+            const mainAt = (x) => clamp(jt.L + juvRate * (x - (now && x === A ? nd.t : dateAt(nd, x))) * 0.5, jt.L, cap) * fK;
+            const mainL = PB_ON ? mainAt(xEnd) : clamp(jt.L + juvRate * (xL - (now ? nd.t : dateAt(nd, xL))) * 0.5, jt.L, cap) * fK;
+            const reach = (dist) => {   // the first age the main shoot is dist long
+              let lo = life ? life[0] : 0, hi = xEnd;
+              if (mainAt(lo) >= dist) return lo;
+              if (mainAt(hi) < dist - 1e-9) return null;
+              for (let it = 0; it < 24; it++) { const mid = (lo + hi) / 2; if (mainAt(mid) >= dist) hi = mid; else lo = mid; }
+              return hi;
+            };
+            const spanFrom = (dist) => { if (!PB_ON || !life) return null; const a0 = reach(dist); return a0 === null ? null : (a0 < life[1] ? [Math.max(life[0], a0), life[1]] : null); };
+            const keepSpan = instSpan;
             const nSide = Math.floor(mainL / (jt.L * 0.8)) - 1;
-            const rMain = Math.min(jt.r * Math.sqrt(1 + Math.max(0, nSide)), nd.radius * 0.5);
+            const rMain = Math.min(jt.r * Math.sqrt(1 + Math.max(0, nSide)), (now ? nd.radius : pbR(br, nd, life)) * 0.5);
             const refN = V3.norm(V3.perp(nd.normal, outD));
             // a spray is young long shoots: a bud's own leaves at each node (spurs, with
             // their clusters, come on older wood)
             const mL = Math.max(1, Math.round(c.leafCluster));
-            standIn(c, br, baseP, outD, refN, mainL, rMain, nd.wind, (i * 4096 + k) * 64, a, mL, leafSz, h, isNeedle, twigCol);
+            standIn(c, br, baseP, outD, refN, mainL, rMain, nd.wind, (i * 4096 + k) * 64, a, mL, leafSz, h, isNeedle, twigCol, PB_ON ? (u) => spanFrom(u * mainL) : null);
             for (let q = 0; q < nSide; q++) {
               const t0 = (q + 1) / (nSide + 1), pq = V3.addS(baseP, outD, mainL * t0);
               const sa = a + (q + 1) * gold * 1.3, r2 = V3.rotAxis(refN, outD, sa);
               const sd = V3.norm(V3.add(V3.scale(r2, 0.75), V3.scale(outD, 0.65)));
-              standIn(c, br, pq, sd, V3.norm(V3.perp(refN, sd)), jt.L * (0.7 + 0.4 * ((h * 104729 + q * 0.31) % 1)), jt.r, nd.wind, (i * 4096 + k) * 64 + 8 * (q + 1), sa, mL, leafSz * 0.95, h, isNeedle, twigCol);
+              // (a side shoot from when the main one had grown a side shoot's length past it)
+              const sideSpan = PB_ON ? spanFrom(Math.min(mainL, mainL * t0 + jt.L * 0.8)) : null;
+              if (PB_ON && !sideSpan) continue;
+              standIn(c, br, pq, sd, V3.norm(V3.perp(refN, sd)), jt.L * (0.7 + 0.4 * ((h * 104729 + q * 0.31) % 1)), jt.r, nd.wind, (i * 4096 + k) * 64 + 8 * (q + 1), sa, mL, leafSz * 0.95, h, isNeedle, twigCol, sideSpan ? () => sideSpan : null);
             }
+            instSpan = keepSpan;
             continue;
           }
           for (let j = 0; j < m; j++) {
@@ -3256,26 +4302,48 @@ function growPlant(cfg, hooks, clusterCtx) {
           }
         }
       }
+      instSpan = null; pbNow = true;
     };
     recFoliage(null);
-    for (const br of branches) {
-      recFoliage(br);
-      setCar(br);
+    // the axes at the age, then (playback) those shed before it, with all their nodes
+    const liveAxes = new Set(branches);
+    const shedAxes = PB_ON && tubeAxes ? tubeAxes.filter(br => !liveAxes.has(br) && br.deathX !== undefined) : [];
+    for (const br of [...branches, ...shedAxes]) {
+      const shed = !liveAxes.has(br), N = shed ? br.nodesAll : br.nodes;
+      if (!shed) recFoliage(br);
+      setCar(shed ? null : br);
       if (skipCluster(br)) continue;
       const c = OC(SO(br));
       if (!c.leafyWhenYoung) continue;
       useLeafCfg(c);
-      if (c.leafComplexity === 'needle') { emitNeedles(br, c); emitJuvenile(br, c, 0); continue; }
-      if (c.leafComplexity !== 'spine_cluster' && !isRibbed) emitJuvenile(br, c, Math.floor(br.nMature * c.foliageStart));
+      if (c.leafComplexity === 'needle') { emitNeedles(br, c, N, shed); emitJuvenile(br, c, 0, N, shed); continue; }
+      if (c.leafComplexity !== 'spine_cluster' && !isRibbed) emitJuvenile(br, c, Math.floor(br.nMature * c.foliageStart), N, shed);
       const divR = deg2rad(c.divAngle);
       const leafSz = c.leafSize * leafMulA;
       const apicalMul = (b, nd, cc) => cc.leafSizeApical === 1 || cc.leafSizeApical == null ? 1
-        : mix(1, Math.max(0.05, cc.leafSizeApical), clamp(nd.u / Math.max(1e-6, b.nodes[b.nodes.length - 1].u), 0, 1));
+        : mix(1, Math.max(0.05, cc.leafSizeApical), clamp(nd.u / Math.max(1e-6, N[N.length - 1].u), 0, 1));
       const startI = Math.max(1, Math.floor(br.nMature * c.foliageStart));
       const childAt = new Set(br.children.map(ch => ch.nodeIdx));
-      for (let i = startI; i < br.nodes.length; i++) {
-        const nd = br.nodes[i], ls = leafState(br, nd, A);
-        if (!nd.isNode || ls === 0) continue;
+      for (let i = startI; i < N.length; i++) {
+        const nd = N[i];
+        if (!nd.isNode) continue;
+        const ls = shed ? 0 : leafState(br, nd, A);
+        // Playback: its leaves' years, and its spurs' (gone by the age: on the wood they
+        // had then), in pieces: a node grows spurs only while no long shoot stands there,
+        // so its foliage before, while and after its side shoots stand is drawn apart
+        const IL = PB_ON ? leafI(br, nd, false) : null, IS = PB_ON ? leafI(br, nd, true) : null;
+        let kidI = NONE;
+        if (PB_ON && br.kidsAt) for (const kb of br.kidsAt.get(i) || []) kidI = joinI(kidI, axisI(kb));
+        const pieces = !(kidI[0] < kidI[1]) ? [[-Infinity, Infinity, false]] : [[-Infinity, kidI[0], false], [kidI[0], kidI[1], true], [kidI[1], Infinity, false]];
+        const rNow = nd.radius;
+        for (const [p0, p1, kid0] of pieces) {
+        const here = !shed && A >= p0 && A < p1;   // (the plant at the age: as ever)
+        if (!PB_ON && !here) continue;
+        const kid = here ? childAt.has(i) : kid0, nowL = here && ls === 2, nowS = here && ls >= 1;
+        const lifeL = PB_ON ? pbLife(cutI(IL, [p0, p1]), nowL) : null, lifeS = PB_ON ? pbLife(cutI(IS, [p0, p1]), nowS) : null;
+        const showL = PB_ON ? !!lifeL : nowL, showS = PB_ON ? !!lifeS : nowS;
+        if (!showL && !showS) continue;
+        tagInst('L' + br.seed + ':' + i);
         // each node draws from its own streams: it keeps its leaves as the plant ages
         leafRNG.s = hash32(br.seed, i, 0x6c6561) || 1;
         spurRNG.s = hash32(br.seed, i, 0x737072) || 1;
@@ -3287,12 +4355,14 @@ function growPlant(cfg, hooks, clusterCtx) {
         const cl = c.leafCluster, nb = nd.buds.length;
         // Which buds grow short shoots (not at a node where a long shoot broke)
         const spur = new Array(nb).fill(false);
-        if (c.shortShootFraction > 0 && !childAt.has(i)) {
+        if (c.shortShootFraction > 0 && !kid) {
           for (let b = 0; b < nb; b++) spur[b] = spurRNG.next() < c.shortShootFraction;
         }
+        instSpan = lifeL; pbNow = nowL;
+        if (!pbNow && lifeL) nd.radius = pbR(br, nd, lifeL);
         for (let k = 0; k < nb * cl; k++) {
           const b = Math.floor(k / cl), m = k % cl;
-          if (spur[b] || ls < 2) continue;   // old wood: only its spurs still leaf
+          if (spur[b] || !showL) continue;   // old wood: only its spurs still leaf
           const spread = nb === 1 ? divR : (Math.PI * 2) / (nb * cl);
           let a = nd.buds[b] + m * spread + leafRNG.signed() * 0.2;
           if (isRibbed) {
@@ -3304,7 +4374,7 @@ function growPlant(cfg, hooks, clusterCtx) {
           let baseP = V3.addS(nd.pos, rad, off);
           if (isCladode && !br.isAerial) {
             // on the ellipse of a flat segment, facing out along its surface normal
-            const k = nd.radius * cladodeK(nd.u / Math.max(1e-6, br.nodes[br.nodes.length - 1].u)), bV = V3.cross(nd.dir, nd.normal), ca = Math.cos(a), sa = Math.sin(a);
+            const k = nd.radius * cladodeK(nd.u / Math.max(1e-6, N[N.length - 1].u)), bV = V3.cross(nd.dir, nd.normal), ca = Math.cos(a), sa = Math.sin(a);
             const [px, py] = padAxes(k);
             baseP = V3.add(nd.pos, V3.add(V3.scale(nd.normal, ca * px), V3.scale(bV, sa * py)));
             rad = V3.norm(V3.add(V3.scale(nd.normal, ca / px), V3.scale(bV, sa / py)));
@@ -3347,12 +4417,33 @@ function growPlant(cfg, hooks, clusterCtx) {
           // leafSizeApical: leaves shrink (or grow) along the axis to this factor at its
           // tip (sunflower: big leaves low, small ones under the head)
           const lSz = leafSz * leafRNG.range(0.78, 1.18) * apicalMul(br, nd, c);
-          if (inParent(br, baseP)) continue;   // buried in the parent stem at the junction
+          if (inParent(br, baseP, pbNow ? null : lifeL)) continue;   // buried in the parent stem at the junction
+          axisNd = { br, nd };
           placeLeaf(c, baseP, outD, side, lSz, nd.wind, br.order + 0.5);
+          axisNd = null;
         }
-        for (let b = 0; b < nb; b++) if (spur[b]) emitShortShoot(br, c, nd, nd.buds[b], leafSz * apicalMul(br, nd, c));
-        if (ls === 2 && c.tendrilProb > 0 && nb > 0 && tendrilRNG.next() < c.tendrilProb) emitTendril(br, c, nd, nd.buds[0] + Math.PI, leafSz);
+        // (spur leaves tagged apart: a node's leaves can be gone while its spurs leaf on)
+        tagInst('L' + br.seed + ':' + i + 's');
+        instSpan = lifeS; pbNow = nowS;
+        nd.radius = !pbNow && lifeS ? pbR(br, nd, lifeS) : rNow;
+        if (showS) for (let b = 0; b < nb; b++) if (spur[b]) emitShortShoot(br, c, nd, nd.buds[b], leafSz * apicalMul(br, nd, c));
+        nd.radius = rNow; instSpan = null; pbNow = true;
+        // (the node's own draws: one gone by the age is drawn as it was)
+        if ((nowL || (axisOrgans && lifeL)) && c.tendrilProb > 0 && nb > 0 && tendrilRNG.next() < c.tendrilProb) emitTendril(br, c, nd, nd.buds[0] + Math.PI, leafSz, lifeL, nowL, 'T' + br.seed + ':' + i);
+        }
       }
+    }
+  }
+  // Axis organs on a plant whose light field is too fine to keep (axisLight): each its own
+  // light at the field's 17 times (its base's, or its node's for a tendril), linearly between
+  const keyedSets = bladeOrgans.filter(os => os.axis && !os.light && os.organs.length);
+  if (keyedSets.length && foliageAt && age > 0.08 + 1e-9) {
+    const ts = [];
+    for (let k = 0; k <= 16; k++) ts.push(0.08 + (age - 0.08) * k / 16);
+    for (const os of keyedSets) { os.lightK = ts; for (const o of os.organs) o.lk = []; }
+    for (let k = 0; k <= 16; k++) {
+      const fl = k === 16 ? foliage : foliageAt(ts[k] * Y);
+      for (const os of keyedSets) for (const o of os.organs) o.lk.push(lightIn(fl, os.kind === 'tendril' ? o.pos : o.base[0]));
     }
   }
 
@@ -3388,12 +4479,14 @@ function growPlant(cfg, hooks, clusterCtx) {
   let siteShift = 0, siteAnchor = null;   // the site being built: its times' shift (own stage, cycle); sway anchor
   const shifted = (t) => [t[0] + siteShift, t[1] + siteShift, t[2] + siteShift, t[3] + siteShift];
   const organSets = {};   // by name: { tmpl, inst, timeline, n, kind, ... }
-  let noFruitGrav = false, unitSerial = 0;
+  // (each site's own draws, siteSeed and a count within it: the same at every age,
+  // whichever other sites an age has; growth playback)
+  let noFruitGrav = false, unitSerial = 0, siteSeed = 0;
   // Organ variants (flowerVariants, fruitVariants): each instance takes one of N
   // templates by its own draw (organSerial); organVar holds the variant's settings while
   // its template is built (petal jitter; a fruit's asymmetry and lean)
   let organVar = null, organSerial = 0;
-  const pickVariant = (n) => { const N = clamp(Math.round(n || 1), 1, 16); return N > 1 ? hash32(cfg.seed >>> 0, 0x7a41, organSerial++) % N : 0; };
+  const pickVariant = (n) => { const N = clamp(Math.round(n || 1), 1, 16); return N > 1 ? hash32(cfg.seed >>> 0, 0x7a41, siteSeed, organSerial++) % N : 0; };
   const withVariant = (o, f) => { const keep = organVar; organVar = o; try { return f(); } finally { organVar = keep; } };
   const unitSock0 = { pos: [0, 0, 0], dir: [0, 0, 1], side: [1, 0, 0], wind: [0, 0, 0], order: 0, ao: 1 };
   const buildInto = (fn) => {
@@ -3425,6 +4518,9 @@ function growPlant(cfg, hooks, clusterCtx) {
   };
   // One instance of the named template (built by `build` the first time) at pos, its X,
   // Y, Z axes (scaled) and bend; swaying as the welded part would, from the site's anchor
+  // growth playback: the year the site being built first flowers (its node formed and
+  // the plant old enough for its onset key); they stay
+  let reproAppear = 0, reproAnchor = -1;
   function organInstance(name, kind, build, pos, X, Y, Z, bend, tl, sock, extra) {
     let st = organSets[name];
     if (!st) {
@@ -3439,7 +4535,10 @@ function growPlant(cfg, hooks, clusterCtx) {
     if (t[3] <= 0 || t[0] >= 1) return;   // (no season shows it: a cycle's part before or after the year)
     st.inst.push(pos[0], pos[1], pos[2], ...X, ...Y, ...Z, ...bend, 1, sock.order, sock.ao, ...sw);
     st.timeline.push(...t);
+    (st.life || (st.life = [])).push(reproAppear, Infinity);
+    (st.anchor || (st.anchor = [])).push(reproAnchor);
     pushCar(st);
+    pushTag(st);
     // a hanging fruit's weight (at full size: the template's mass by its scale cubed);
     // one resting on the ground loads nothing
     if (kind === 'fruit' && name !== 'fruitRest' && st.collider && carNow) {
@@ -3759,7 +4858,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     // and bear none. Each flower's draw is its own (the seed and its place in the
     // order), so the plant's other draws are untouched
     if (!asTemplate && cfg.fruitSet < 1) {
-      const sets = hash32(cfg.seed >>> 0, 0x5e7f, unitSerial++) / 4294967296 < Math.max(0, cfg.fruitSet);
+      const sets = hash32(cfg.seed >>> 0, 0x5e7f, siteSeed, unitSerial++) / 4294967296 < Math.max(0, cfg.fruitSet);
       if (!sets) fruit = -1;
     }
     // as instances
@@ -4025,6 +5124,13 @@ function growPlant(cfg, hooks, clusterCtx) {
 
   // ---- TWIG CLUSTERS: PLACED (before the flowers: those on a cluster go on its template's sites) ----
   const placed = clusterCtx && clusterCtx.pool ? placeClusters(clusterRoots, clusterCtx.pool) : null;
+  // (growth playback: a cluster shows from its root axis's start until the axis is shed;
+  // a viewer grows it in from there)
+  if (placed) for (const st of placed.clusterSets) {
+    st.life = [];
+    for (const br of st.roots) { const I = axisI(br); st.life.push(clamp(I[0], 0, A), I[1] > A ? Infinity : Math.max(I[1], I[0])); }
+    delete st.roots;
+  }
   // the reference tree: every candidate site on a cluster's twigs (each template keeps
   // its own), whichever the plant then picks
   let siteCands = null;
@@ -4053,6 +5159,13 @@ function growPlant(cfg, hooks, clusterCtx) {
         const rad = V3.rotAxis(tip.normal, tip.dir, reproRNG.range(0, Math.PI * 2));
         sites.push({ pos: V3.addS(tip.pos, tip.dir, tip.radius * 0.6), dir: V3.norm(V3.add(tip.dir, V3.scale(rad, 0.35))), wind: tip.wind, order: 1, ao: tip.ao, nd: tip, axisN: trunk.nodes });
       }
+      // each its own key (it flowers once flowerOn passes it), and in growth playback
+      // there from then, riding the trunk's growing tip (anchored to its tube)
+      sites.forEach((st, k) => {
+        st.key = hash32(cfg.seed, k, 0x666b) / 4294967296;
+        st.appear = (0.45 + 0.25 * st.key) * Y; st.tagK = k;   // (its debug tag: hooks.instTags)
+        if (trunk.tubeI !== undefined) st.anchorTube = trunk.tubeI;
+      });
     } else if (branches.length > 0) {
       const maxS0 = cfg.maxInflorescences != null ? Math.max(0, Math.round(cfg.maxInflorescences))
         : (cfg.inflorescenceType === 'panicle' ? 7 : (cfg.inflorescenceType === 'tiered_whorl' ? 3 : 24));
@@ -4210,8 +5323,18 @@ function growPlant(cfg, hooks, clusterCtx) {
           st.pos = V3.add(tipN.pos, V3.sub(st.pos, NM[bi].pos));
           st.ao = tipN.ao;
         }
-        const m = nOn.get(br) || 0; nOn.set(br, m + 1);
+        // (counted per node, not per axis: the same key at every age, whichever of the
+        // axis's other sites an age keeps; growth playback)
+        const nk = br.seed + ':' + bi, m = nOn.get(nk) || 0; nOn.set(nk, m + 1);
+        st.ph = hash32(br.seed, bi, m, 0x7068) / 4294967296 * 2 - 1;
+        st.uid = hash32(br.seed, bi, m, 0x756e);
         st.key = hash32(br.seed, bi, m, 0x666b) / 4294967296;
+        // (one at the axis's apex is there from the axis's start, riding its growing tip
+        // until it forms: anchored to the axis's tube)
+        const apex = bi === NM.length - 1 && !br.inCluster && br.tubeI !== undefined;
+        st.appear = Math.max(apex ? axisI(br)[0] : formedI(NM[bi])[0], (0.45 + 0.25 * st.key) * Y);
+        if (apex) st.anchorTube = br.tubeI;
+        st.bi = bi;
         sites[w++] = st;
       }
       sites.length = w;
@@ -4234,11 +5357,12 @@ function growPlant(cfg, hooks, clusterCtx) {
         // (rooted at the crown: no sway at its foot, more toward its top; the flowers it
         // carries take on from its top)
         const ph = reproRNG.range(0, 6.28), w = [Math.min(1, 0.6 * V3.len(V3.sub(p1, p0))), 0.48, ph];
-        if (hash32(cfg.seed, c, 0x636c6d) / 4294967296 >= flowerOn) continue;   // not flowering yet
+        const onKey = hash32(cfg.seed, c, 0x636c6d) / 4294967296;
+        if (onKey >= flowerOn) continue;   // not flowering yet
         repro.anchor = { p: p0, w: [0, 0.48, ph], k: 0.6 };
         emitStalk(p0, p1, 0.012, 0.006, V3.lerp(hexRgb(cfg.stalkColor), [1, 1, 1], 0.08), w, 1.2, 0.92, 0.12);
         repro.anchor = null;
-        sites.push({ pos: p1, dir: V3.norm(V3.sub(p1, p0)), wind: w, order: 1.5, ao: 0.95, hasCulm: true });
+        sites.push({ pos: p1, dir: V3.norm(V3.sub(p1, p0)), wind: w, order: 1.5, ao: 0.95, hasCulm: true, appear: (0.45 + 0.25 * onKey) * Y });
       }
     }
 
@@ -4319,17 +5443,22 @@ function growPlant(cfg, hooks, clusterCtx) {
     // phenologySpread: each site's own stage about the plant's (asynchronous flowering:
     // buds, open flowers and fruit at once). Its own stream, so 0 changes nothing.
     const phRNG = new PRNG(hash32(cfg.seed, 0x7068656e));
-    for (const site of sites) {
+    for (const [siteIdx, site] of sites.entries()) {
       // (the site's offset before the clamp: an instance's timeline is the same whatever
       // stage the plant is built at)
-      const dph = cfg.phenologySpread > 0 ? phRNG.signed() * cfg.phenologySpread : 0;
+      // (a site on an axis by its own draw, the same at every age; others in site order)
+      const dph = cfg.phenologySpread > 0 ? (site.ph !== undefined ? site.ph : phRNG.signed()) * cfg.phenologySpread : 0;
       if (site.drop) continue;   // (after its draw: the other sites keep theirs)
       // an inflorescence sways from where it is borne, more the farther out (0.6 a metre)
       repro.anchor = wood.anchor = { p: site.pos, w: site.wind, k: 0.6 };
       {
         // every part full size, on its site's times (its own stage; each cycle); the
         // stalks growing from the site
+        reproAppear = clamp(site.appear || 0, 0, A);
+        siteSeed = site.uid !== undefined ? site.uid : hash32(cfg.seed, siteIdx, 0x756e); unitSerial = 0; organSerial = 0;
+        const anchorT = site.anchorTube !== undefined && !site.ly ? site.anchorTube : -1;
         for (const cyc of cycles) {
+          tagInst('F' + (site.br ? site.br.seed + ':' + site.bi : site.tagK !== undefined ? 'r' + site.tagK : 'c') + ':' + (site.tagK !== undefined ? '' : site.dir.map(v => Math.round(v * 20)).join(',')) + ':' + cyc);
           siteShift = PY.spread(dph) + cyc;
           const st = shifted(TL.stalk);
           if (st[3] <= 0 || st[0] >= 1) continue;   // (the whole cycle outside the year)
@@ -4337,6 +5466,8 @@ function growPlant(cfg, hooks, clusterCtx) {
           // shoot, a palm's older bunch lower on the trunk); this year's and next
           // year's buds on this year's
           const cs = cyc < 0 ? lastYearSite(site) : site;
+          // (last year's: on older wood, still; a rosette's, under its crown, rides the tip too)
+          reproAnchor = cyc < 0 && site.tagK === undefined ? -1 : anchorT;
           repro.anchor = wood.anchor = { p: cs.pos, w: cs.wind, k: 0.6 }; siteAnchor = repro.anchor;
           repro.tlNow = st; repro.orgNow = cs.pos;
           setCar(siteCarrier(cs));
@@ -4507,6 +5638,21 @@ function growPlant(cfg, hooks, clusterCtx) {
       }
       b.lo = lo;
     }
+    // the tubes: a point moves as its node (the set past crops left now; lo under the full crop)
+    {
+      const P = tubes.points, lo = new Float32Array(tubePointNode.length * 3);
+      let any = false;
+      const apply = (X, p) => [X.R[0] * p[0] + X.R[1] * p[1] + X.R[2] * p[2] + X.t[0], X.R[3] * p[0] + X.R[4] * p[1] + X.R[5] * p[2] + X.t[1], X.R[6] * p[0] + X.R[7] * p[1] + X.R[8] * p[2] + X.t[2]];
+      for (let j = 0; j < tubePointNode.length; j++) {
+        const nd = tubePointNode[j];
+        if (!nd || !nd.lb || !nd.ls) continue;
+        const o = j * TUBE_POINT_STRIDE, p = [P[o], P[o + 1], P[o + 2]], n = [P[o + 3], P[o + 4], P[o + 5]];
+        const sp = held(p, apply(nd.ls, p)), fp = held(p, apply(nd.lb, p));
+        const R = nd.ls.R, rn = V3.norm([R[0] * n[0] + R[1] * n[1] + R[2] * n[2], R[3] * n[0] + R[4] * n[1] + R[5] * n[2], R[6] * n[0] + R[7] * n[1] + R[8] * n[2]]);
+        for (let a = 0; a < 3; a++) { P[o + a] = sp[a]; P[o + 3 + a] = rn[a]; lo[j * 3 + a] = fp[a] - sp[a]; if (lo[j * 3 + a] !== 0) any = true; }
+      }
+      if (any) tubes.lo = lo;
+    }
     const instSets = [...leafSets, ...Object.values(organSets), ...(placed ? placed.clusterSets : [])];
     for (const st of instSets) {
       st.lo = new Array(st.n * 3).fill(0);
@@ -4522,9 +5668,23 @@ function growPlant(cfg, hooks, clusterCtx) {
           const reach = Math.min(hx * lo3[0], hx * hi3[0]) + Math.min(hy * lo3[1], hy * hi3[1]) + Math.min(hz * lo3[2], hz * hi3[2]);
           floor = clamp(-reach, 0, Math.max(0, heightOf(pj)));
         }
-        const m = st.car ? bendOf(st.car[j], pj, floor) : null;
+        // (one gone by the age isn't bent: nor does it move the carrier search, onBranch)
+        const m = st.car && !(st.life && st.life[2 * j + 1] <= A) ? bendOf(st.car[j], pj, floor) : null;
         if (m) for (let a = 0; a < 3; a++) { st.inst[o + a] = m.s[a]; st.lo[j * 3 + a] = m.lo[a]; }
       }
+    }
+    // axis organs (leaves, tendrils; not one gone by the age, as an instance): their
+    // base's segment and its transforms (bendMesh)
+    // nodes round its base (bendMesh: the window the build looks in first)
+    const nodeBend = (nd) => nd.lb && nd.ls ? [...nd.pos, ...nd.ls.R, ...nd.ls.t, ...nd.lb.R, ...nd.lb.t] : [...nd.pos, ...new Array(24).fill(NaN)];
+    for (const os of bladeOrgans) if (os.axis) for (const o of os.organs) {
+      const car = organCar.get(o);
+      if (!car || !car.nodes || (o.life && o.life[1] <= A)) continue;
+      const seg = onBranch(car, os.kind === 'tendril' ? o.pos : o.rk ? organBase(os, o, age) : o.base[0]);
+      if (!seg || !seg.a.lb) continue;
+      const N = car.nodes, j0 = Math.max(0, seg.j - 2), j1 = Math.min(N.length - 1, seg.j + 3);
+      o.bend = [];
+      for (let j = j0; j <= j1; j++) o.bend.push(...nodeBend(N[j]));
     }
   }
 
@@ -4562,7 +5722,33 @@ function growPlant(cfg, hooks, clusterCtx) {
     ? { type: 'capsule', radius: Math.max(0.12, effR * 1.15), height: Math.min(maxY, effH * 0.85) }
     : { type: 'cylinder', radius: Math.max(0.25, maxR * 0.85), height: maxY };
 
+  // Playback: the instances gone by the age move to st.gone (the same arrays and stride:
+  // inst, timeline, life, lo, ids, n), so the set itself is the plant at the age
+  for (const st of leafSets) {
+    const L = st.life;
+    if (!L || !st.n) continue;
+    let goneN = 0;
+    for (let j = 0; j < st.n; j++) if (L[2 * j + 1] <= A) goneN++;
+    if (!goneN) continue;
+    const keep = { inst: [], timeline: [], life: [], lo: st.lo ? [] : null, car: st.car ? [] : null, ids: st.ids ? [] : null, n: 0 };
+    const gone = { inst: [], timeline: [], life: [], lo: st.lo ? [] : null, ids: st.ids ? [] : null, n: 0 };
+    for (let j = 0; j < st.n; j++) {
+      const to = L[2 * j + 1] <= A ? gone : keep;
+      for (let k = 0; k < LEAF_INST_STRIDE; k++) to.inst.push(st.inst[j * LEAF_INST_STRIDE + k]);
+      for (let k = 0; k < 4; k++) to.timeline.push(st.timeline[j * 4 + k]);
+      to.life.push(L[2 * j], L[2 * j + 1]);
+      if (to.lo) for (let k = 0; k < 3; k++) to.lo.push(st.lo[j * 3 + k]);
+      if (to.car) to.car.push(st.car[j]);
+      if (to.ids) to.ids.push(st.ids[j]);
+      to.n++;
+    }
+    Object.assign(st, keep);
+    if (!keep.car) delete st.car;
+    st.gone = gone;
+  }
   const sets = leafSets.filter(st => st.n > 0);
+  // (sets whose every instance is gone by the age: apart, so the plant at the age is unchanged)
+  const goneSets = leafSets.filter(st => !st.n && st.gone && st.gone.n > 0);
   let instTris = 0;
   for (const st of sets) instTris += (st.tmpl.idx.length / 3) * st.n;
   // each plant gets its own copies of the pool's meshes (the output takes them over)
@@ -4589,7 +5775,7 @@ function growPlant(cfg, hooks, clusterCtx) {
     }
   }
   return {
-    wood, leaves, repro, collider, lightDir, leafSets: sets, clusterSets, reproSets,
+    wood, tubes, leaves, repro, collider, lightDir, leafSets: sets, leafSetsGone: goneSets, clusterSets, reproSets, organSets: bladeOrgans,
     season: cfg.season, // (leaves' colour: spring to summer by 1/2.2 at the default autumn date, scaled with it)
     seasonKeys: [0, cfg.leafAutumnTime * (1 / 2.2) / 0.42, cfg.leafAutumnTime, cfg.leafAutumnTime + 0.36],
     ...(placed ? { clusterDiag: placed.diag } : {}),
@@ -4598,21 +5784,44 @@ function growPlant(cfg, hooks, clusterCtx) {
     materials: plantMaterials(cfg),
     ...(cropLoad ? { cropLoad, cropMassKg: loads.reduce((a, L) => a + L.m, 0), cropMaxTurn: loadBend.maxTurn } : {}),
     stats: {
-      tris: (wood.idx.length + leaves.idx.length + repro.idx.length) / 3 + instTris,
-      branches: branches.length, leaves: leafCount, ms: performance.now() - t0
+      tris: (wood.idx.length + leaves.idx.length + repro.idx.length) / 3 + instTris + organTris,
+      branches: branches.length, leaves: leafCount, ms: performance.now() - t0,
+      woodAxes: allStems.filter(br => !skipCluster(br)).length   // (the axes in the wood mesh: tools/tubecheck.js)
     }
   };
 }
 
-// Each mesh part's surface (PlantOutput.materials): wood and supports are closed solids,
-// flowers and fruit are seen from both sides (petals are sheets)
+// Each mesh part's surface (PlantOutput.materials) as a glTF 2.0 material: dielectric
+// (metallic 0), the colour per vertex (COLOR_0 times a white baseColorFactor), light
+// through thin parts as KHR_materials_diffuse_transmission. Wood and supports are
+// closed solids; flowers and fruit are seen from both sides (petals are sheets). The
+// lighting is the renderer's: these are only the surface's properties.
 function plantMaterials(cfg) {
-  const m = (roughness01, translucency01, twoSided, subsurfaceColor) => ({ roughness01: clamp(roughness01, 0, 1), translucency01: clamp(translucency01, 0, 1), twoSided, subsurfaceColor });
+  // The surface's coverings, botanical, as glTF's layers: hairs (pubescence: trichomes)
+  // and a waxy bloom (glaucousness: epicuticular wax crystals) scatter light back at
+  // grazing angles, KHR_materials_sheen (hairs silvery and soft, the bloom bluish-white
+  // and finer); a smooth cuticle is a clear glossy coat over the colour,
+  // KHR_materials_clearcoat. 0 leaves the extension out.
+  const m = (name, roughness, doubleSided, transmission, transColor, hairs = 0, bloom = 0, gloss = 0) => {
+    const o = { name, pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: clamp(roughness, 0, 1) }, doubleSided, alphaMode: 'OPAQUE' };
+    const ext = {}, t = clamp(transmission || 0, 0, 1), h = clamp(hairs || 0, 0, 1), b = clamp(bloom || 0, 0, 1), g = clamp(gloss || 0, 0, 1);
+    if (t > 0) ext.KHR_materials_diffuse_transmission = { diffuseTransmissionFactor: t, diffuseTransmissionColorFactor: transColor };
+    if (h > 0 || b > 0) {
+      const hairC = linRgb(0.86, 0.88, 0.82), bloomC = linRgb(0.72, 0.80, 0.88);
+      ext.KHR_materials_sheen = {
+        sheenColorFactor: [0, 1, 2].map(k => clamp(hairC[k] * h + bloomC[k] * b * (1 - 0.5 * h), 0, 1)),
+        sheenRoughnessFactor: (h * 0.55 + b * 0.35) / (h + b)
+      };
+    }
+    if (g > 0) ext.KHR_materials_clearcoat = { clearcoatFactor: g, clearcoatRoughnessFactor: mix(0.3, 0.06, g) };
+    if (Object.keys(ext).length) o.extensions = ext;
+    return o;
+  };
   return {
-    wood: m(cfg.woodRoughness, 0, false, null),
-    leaves: m(cfg.leafRoughness, cfg.leafTranslucency, !!cfg.leafTwoSided, hexRgb(cfg.leafSubsurfaceColor)),
-    reproductive: m(cfg.reproRoughness, cfg.reproTranslucency, true, null),
-    support: m(0.7, 0, false, null)
+    wood: m('wood', cfg.woodRoughness, false, 0),
+    leaves: m('leaves', cfg.leafRoughness, !!cfg.leafTwoSided, cfg.leafTranslucency, hexRgb(cfg.leafSubsurfaceColor), cfg.leafPubescence, cfg.leafGlaucousness, cfg.leafCuticleGloss),
+    reproductive: m('reproductive', cfg.reproRoughness, true, cfg.reproTranslucency, hexRgb(cfg.reproSubsurfaceColor), 0, cfg.reproBloom, cfg.reproCuticleGloss),
+    support: m('support', 0.7, false, 0)
   };
 }
 
@@ -4621,6 +5830,75 @@ function plantMaterials(cfg) {
 // radians over its length, a circular arc: a point at z rotates by th * z about the
 // arc's centre, and so does its normal.
 const LEAF_INST_STRIDE = 22;
+// Tubes (generatePlant's `tubes`): per tube [first point, point count, parent tube (-1:
+// none), the parent's point it starts at, death (years; Infinity: never), order, start
+// cap, end cap]; per point [x, y, z, frame normal xyz, TUBE_KEYS (time, radius) keys as
+// their times (years) then their radii (m), AO, tint, sway, flutter, phase]. The first
+// key's time is when the point forms; the radius is linear between keys and held past them.
+const TUBE_KEYS = 6;
+const TUBE_STRIDE = 8, TUBE_POINT_STRIDE = 6 + 2 * TUBE_KEYS + 5;
+const TUBE_AO_K = [1, 2, 4, 6];   // the eighths of the age the bark's light is kept at besides A (TubeSet.aoKeys)
+const TUBE_CAP_NONE = 0, TUBE_CAP_FLAT = 1, TUBE_CAP_ROUND = 2;
+const TUBE_KEY_TRY = 0.05;     // a fit missing by more is searched for better middle keys (fitKeys)
+const TUBE_KEY_SAMPLES = 16;   // radius samples a point's keys are fitted to (denser early)
+// TUBE_KEYS keys through samples (xs ascending, rs): the ends, then the sample fitting
+// worst (relative to its radius: a thin young stem drawn twice too thick shows) added
+// until all are placed; where the worst miss is still over TUBE_KEY_TRY (greedy misses
+// knees: flat, then rising), each middle key is moved to where the worst miss is least,
+// a few rounds. Linear keys chosen so did best of three fits tried (2026-12-02: chosen by
+// absolute miss, or log-linear: tools/tubecheck.js). out: the times, then the radii
+function fitKeys(xs, rs, out) {
+  const K = TUBE_KEYS;
+  // (the radius holds after the last key: where it has stopped growing, the keys can end)
+  let n = xs.length;
+  while (n > 2 && Math.abs(rs[n - 2] - rs[n - 1]) <= 1e-4 * rs[n - 1]) n--;
+  // the worst relative miss of keys (sample indices, ascending, ending at n - 1), stopping
+  // once it reaches stop
+  const worst = (keep, stop) => {
+    let e = 0, q = 0;
+    for (let j = 1; j < n - 1; j++) {
+      while (q + 2 < keep.length && keep[q + 1] <= j) q++;
+      const a = keep[q], b = keep[q + 1];
+      if (j === a || j === b) continue;
+      const d = xs[b] - xs[a], r = d > 1e-12 ? rs[a] + (rs[b] - rs[a]) * (xs[j] - xs[a]) / d : rs[b];
+      e = Math.max(e, Math.abs(r - rs[j]) / Math.max(rs[j], 1e-6));
+      if (e >= stop) return e;
+    }
+    return e;
+  };
+  const keep = [0, n - 1];
+  const at = (x) => {
+    let q = 0;
+    while (q + 2 < keep.length && xs[keep[q + 1]] <= x) q++;
+    const a = keep[q], b = keep[q + 1], d = xs[b] - xs[a];
+    return d > 1e-12 ? rs[a] + (rs[b] - rs[a]) * (x - xs[a]) / d : rs[b];
+  };
+  while (keep.length < K) {
+    let we = 0, wj = -1;
+    for (let j = 1; j < n - 1; j++) { const e = Math.abs(at(xs[j]) - rs[j]) / Math.max(rs[j], 1e-6); if (e > we) { we = e; wj = j; } }
+    if (wj < 0 || we < 1e-4) break;
+    keep.push(wj); keep.sort((a, b) => a - b);
+  }
+  if (keep.length === K) {
+    let best = worst(keep, Infinity);
+    for (let round = 0; round < 3 && best > TUBE_KEY_TRY; round++) {
+      let moved = false;
+      for (let m = 1; m < K - 1; m++) {
+        let bj = keep[m];
+        for (let j = keep[m - 1] + 1; j < keep[m + 1]; j++) {
+          if (j === bj) continue;
+          keep[m] = j;
+          const e = worst(keep, best);
+          if (e < best) { best = e; bj = j; moved = true; }
+        }
+        keep[m] = bj;
+      }
+      if (!moved) break;
+    }
+  }
+  while (keep.length < K) keep.push(n - 1);
+  for (let k = 0; k < K; k++) { out[k] = xs[keep[k]]; out[K + k] = rs[keep[k]]; }
+}
 // The set past crops leave in their wood (of its bend under a full crop): at most this
 // share, approached over this many crops
 const CROP_SET_MAX = 0.5, CROP_SET_YEARS = 3;
@@ -4656,6 +5934,11 @@ function applyCropBend(res, s) {
     for (let i = 0; i < b.lo.length; i++) { b.pos[i] += b.lo[i] * w; if (b.org) b.org[i] += b.lo[i] * w; }
     b.lo = null;
   }
+  if (res.tubes && res.tubes.lo) {
+    const P = res.tubes.points, lo = res.tubes.lo;
+    for (let j = 0; j < lo.length / 3; j++) for (let a = 0; a < 3; a++) P[j * TUBE_POINT_STRIDE + a] += lo[j * 3 + a] * w;
+    res.tubes.lo = null;
+  }
   for (const st of [...res.leafSets, ...(res.clusterSets || []), ...(res.reproSets || [])]) {
     if (!st.lo) continue;
     for (let j = 0; j < st.n; j++) for (let a = 0; a < 3; a++) st.inst[j * LEAF_INST_STRIDE + a] += st.lo[j * 3 + a] * w;
@@ -4678,10 +5961,10 @@ function expandReproInstances(res, ph) {
   }
   return out;
 }
-const NEEDLE_LOD_STEPS = [1, 2, 4, 8];   // needles kept: every 1st, 2nd, 4th, 8th
+const NEEDLE_LOD_STEPS = [1, 2, 4, 8, 16];   // needles kept: every 1st, 2nd, 4th, 8th, 16th
 // Leaf template levels: rows kept along the blade (0: all); a leaf is drawn at the
 // coarsest level whose rows are no more than BLADE_LOD_PX pixels apart
-const BLADE_LOD_ROWS = [0, 8, 4, 2], BLADE_LOD_PX = 4;
+const BLADE_LOD_ROWS = [0, 8, 4, 2, 1], BLADE_LOD_PX = 4;
 function meshArea(m) {
   let a = 0;
   for (let i = 0; i < m.idx.length; i += 3) {
@@ -4705,7 +5988,14 @@ function bendLeafVertex(px, py, pz, nx, ny, nz, bx, by, th) {
 // built so, not filtered after, as a conifer's needles run to tens of millions)
 function expandLeafInstances(res, s = null) {
   const at = s == null ? null : { s, keys: res.seasonKeys };
-  const src = at ? flattenSeason(res.leaves, s, res.seasonKeys) : res.leaves, out = new MeshBuf();
+  let src = at ? flattenSeason(res.leaves, s, res.seasonKeys) : res.leaves;
+  const out = new MeshBuf();
+  // the parametric organs at the build's age (as built: after the meshed leaves)
+  if (res.organSets && res.organSets.length) {
+    const om = new MeshBuf();
+    for (const os of res.organSets) evalOrganSet(os, os.x, om);
+    src = concatMesh(src, at ? flattenSeason(om, s, res.seasonKeys) : om);
+  }
   for (const k of ['pos', 'norm', 'uv', 'col', 'wind', 'order', 'ao', 'idx']) out[k] = src[k].slice();
   out.colK = src.colK ? src.colK.map(a => a.slice()) : null;
   out.tl = src.tl ? src.tl.slice() : null;
@@ -4756,7 +6046,6 @@ function clusterDesc(c) {
   return [Math.log(Math.max(1e-6, c.S)) * 3, (c.r0 / Math.max(1e-6, c.S)) * 20, c.tilt, c.age, c.light, d[0] * 2, d[1] * 2, d[2] * 2];
 }
 function descDist(a, b) { let d = 0; for (let i = 0; i < a.length; i++) d += (a[i] - b[i]) * (a[i] - b[i]); return d; }
-const CLUSTER_LEVELS = 4;   // foliage levels: BLADE_LOD_ROWS / NEEDLE_LOD_STEPS
 const CLUSTER_SCALE_MIN = 0.8, CLUSTER_SCALE_MAX = 1.25;
 const sl3 = (a, v) => [a[v * 3], a[v * 3 + 1], a[v * 3 + 2]];
 // a vertex's colour with all its keys
@@ -4869,11 +6158,12 @@ function bakeCluster(R, root) {
   let nBlade = 0, nNeedle = 0, sizeSum = 0;
   for (const [st, a, z] of runs) {
     if (st.needleW != null) { nNeedle += z - a; sizeSum += st.needleW * (z - a); }
-    else { nBlade += z - a; for (let j = a; j < z; j++) { const o = j * LEAF_INST_STRIDE; sizeSum += Math.hypot(st.inst[o + 9], st.inst[o + 10], st.inst[o + 11]); } }
+    else { nBlade += z - a; for (let j = a; j < z; j++) { const o = j * LEAF_INST_STRIDE; sizeSum += Math.hypot(st.inst[o + 9], st.inst[o + 10], st.inst[o + 11]) * (st.lodSize || 1); } }   // (a compound leaf: its leaflet)
   }
   const lodKind = nNeedle > nBlade ? 'needles' : 'rows';
   const levels = [];
-  for (let L = 0; L < CLUSTER_LEVELS; L++) {
+  // (leaf clusters one level more: the blades' kites)
+  for (let L = 0; L < (lodKind === 'rows' ? BLADE_LOD_ROWS.length : NEEDLE_LOD_STEPS.length); L++) {
     const m = new MeshBuf();
     for (const b of c.sub) copyRanges(m, R.leaves, b.recF);
     for (const [st, a, z] of runs) {
@@ -4947,7 +6237,8 @@ function placeClusters(roots, pool) {
       local: (p) => { const d = V3.sub(p, p0); return [V3.dot(d, R) / sc, V3.dot(d, U) / sc, V3.dot(d, F) / sc]; },
       world: (q) => V3.add(p0, V3.scale(V3.add(V3.add(V3.scale(R, q[0]), V3.scale(U, q[1])), V3.scale(F, q[2])), sc)),
       dir: (q) => V3.add(V3.add(V3.scale(R, q[0]), V3.scale(U, q[1])), V3.scale(F, q[2])) };
-    const st = sets[best] || (sets[best] = { tmpl: t, inst: [], n: 0 });
+    const st = sets[best] || (sets[best] = { tmpl: t, inst: [], n: 0, roots: [] });
+    st.roots.push(br);
     st.inst.push(c.p0[0], c.p0[1], c.p0[2], ...V3.scale(R, sc), ...V3.scale(U, sc), ...V3.scale(F, sc),
       0, 0, 0, 0, 1, c.order, 1, c.wind0[0], 0, c.wind0[2]);
     st.n++;
@@ -5007,10 +6298,22 @@ function concatMesh(a, b) {
 // names aren't all properties of the global object (const isn't)
 // The generator's output version: bump it by hand whenever the same parameters give a
 // different plant (it enters every plant key, as kBuildVersion does the C++ engine's)
-const BUILD_VERSION = 5;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
+const BUILD_VERSION = 17;   // 2: least-squares fruit bend, cycles both ways, compacted kept meshes;
 // 3: flowering time, leaf-out, last year's parts on last year's growth, resting stalks
 // 4: past crops' set in fruiting wood (the bend under fruit weight)
 // 5: instance sets quantised (API 9: the same parameters, different output bytes)
+// 6: the wood as tubes too (API 10)
+// 7: every leaf ever grown, with its years (API 11); juvenile leaves draw from their own streams
+// 8: compound leaves (pinnate, palmate) on axes as instances; the baobab retuned
+// 9: spine clusters (areoles) as instances; each flowering site its own draws
+// 10: leaves gone by the age shaded by the foliage at the middle of their life
+// 11: a rosette's flat blades as parametric organs (organSets), not in the leaves mesh
+// 12: every simple lamina of a rosette and the leaves of a crown as organs (recorded)
+// 13: meshed leaves and tendrils on axes as organs (recorded), with their crop bend
+// 14: suckers (rosette.suckerCount); an apical rosette's flowers dated and riding its trunk's tip
+// 15: the bark's light over time (TubeSet.aoKeys, API 14)
+// 16: colours linear (glTF's convention), materials as glTF material objects (API 15)
+// 17: a kite level for blades, a 16th-needle level, a compound leaf's level by its leaflet (Template.lodSize)
 // Flat parameters the generator never reads (the page's camera and debug views)
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
-globalThis.VerdantCore = { generatePlant, applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
+globalThis.VerdantCore = { generatePlant, expandOrgans, organSetBounds, evalOrgan, evalOrganSet, organLight, organBase, crownPlace, newMesh: () => new MeshBuf(), applyCropBend, cropWeightAt, adoptClusterPool, plantMaterials, expandLeafInstances, expandClusterInstances, expandReproInstances, concatMesh, flattenSeason, orderSettings, LATERAL, DEFAULTS, BUILD_VERSION, VIEW_ONLY };
