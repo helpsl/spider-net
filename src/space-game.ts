@@ -688,11 +688,11 @@ export default class SpaceGame extends Game {
     this.frameLogDepthFar = logDepthFar;
     this.shipRenderer.BeginFrame();
     if (!this.Mode.IsShipHidden?.(this.modeContext.MyId))
-      this.DrawShip(ship.GetWorldMatrix(this.world, eye), null, { throttle: walker ? 0 : ship.Throttle, landed: ship.Landed });
+      this.DrawShip(ship.GetWorldMatrix(this.world, eye), null, { throttle: walker ? 0 : ship.Throttle, landed: ship.Landed, steer: ship.SmoothedSteer, thrusters: walker ? 0 : ship.ThrusterShare });
     for (const remote of this.VisibleRemoteShips())
       if (!this.Mode.IsShipHidden?.(remote.id))
         this.DrawShip(remote.ship.GetWorldMatrix(this.world, eye), remote.ship.Color,
-          { throttle: remote.ship.OnFoot ? 0 : remote.ship.Throttle, landed: remote.ship.Landed });
+          { throttle: remote.ship.OnFoot ? 0 : remote.ship.Throttle, landed: remote.ship.Landed, steer: remote.ship.Steer, thrusters: remote.ship.OnFoot ? 0 : remote.ship.ThrusterShare });
     // Grass round whoever the player is; flattened below the ship while it flies.
     // Its colour follows the season, on the terrain's grassy ground too.
     this.grass.UpdateSeason(dayNight.Season);

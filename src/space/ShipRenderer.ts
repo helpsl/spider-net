@@ -3,7 +3,7 @@ import CreateShaderProgram from "../utils/CreateShaderProgram";
 import type Color from "../types/Color";
 import type DayNight from "./DayNight";
 import { LogDepthGLSL } from "./TerrainRenderer";
-import { ShipLights, type ShipMaterial, type ShipPart, type ShipState } from "./ShipModel";
+import { Nozzles, RcsJets, ShipLights, type ShipMaterial, type ShipPart, type ShipState } from "./ShipModel";
 
 const vertexShader = `#version 300 es
 layout (location = 0) in vec3 a_position;
@@ -124,7 +124,9 @@ void main() {
 const PlumeSpreadGLSL = `
 float PlumeSpread(float air) {
   return 0.06 + 0.5 * (1.0 - air) * (1.0 - air);
-}`;
+}
+// A thruster's jet: small, short, and spreading wide (they fire where there's next to no air).
+const float ThrusterSpread = 0.5;`;
 
 /**
  * The engine's exhaust plume, worked out per pixel: a ray marched through
@@ -143,19 +145,19 @@ layout (location = 0) in vec2 a_corner;
 layout (location = 1) in vec3 a_origin;      // the nozzle's exit, relative to the camera
 layout (location = 2) in vec3 a_axis;        // the way the exhaust goes (unit)
 layout (location = 3) in vec4 a_plume;       // exit radius, length, throttle (0..1), air (1 at the sea, 0 in space)
-layout (location = 4) in float a_strength;   // how bright, as exposed
+layout (location = 4) in vec2 a_style;      // how bright (as exposed); 0 an engine's exhaust, 1 a thruster's jet
 uniform mat4 u_viewProjection;
 out vec3 v_ray;
 flat out vec3 v_origin;
 flat out vec3 v_axis;
 flat out vec4 v_plume;
-flat out float v_strength;
+flat out vec2 v_style;
 flat out vec4 v_bound;
 ${LogDepthGLSL}
 ${PlumeSpreadGLSL}
 void main() {
   float r0 = a_plume.x, length_ = a_plume.y;
-  float widest = r0 + PlumeSpread(a_plume.w) * length_;
+  float widest = r0 + (a_style.y > 0.5 ? ThrusterSpread : PlumeSpread(a_plume.w)) * length_;
   vec3 centre = a_origin + a_axis * (length_ * 0.5);
   float radius = sqrt(length_ * length_ * 0.25 + widest * widest * 2.25);
   vec3 toCamera = normalize(-centre);
@@ -166,7 +168,7 @@ void main() {
   v_origin = a_origin;
   v_axis = a_axis;
   v_plume = a_plume;
-  v_strength = a_strength;
+  v_style = a_style;
   v_bound = vec4(centre, radius);
   gl_Position = logDepth(u_viewProjection * vec4(corner, 1.0));
 }`;
@@ -177,7 +179,7 @@ in vec3 v_ray;
 flat in vec3 v_origin;
 flat in vec3 v_axis;
 flat in vec4 v_plume;
-flat in float v_strength;
+flat in vec2 v_style;
 flat in vec4 v_bound;
 uniform float u_time;
 out vec4 outColor;
@@ -194,7 +196,8 @@ void main() {
   float t0 = max(-b - h, 0.0), t1 = -b + h;
   if (t1 <= t0) discard;
   float r0 = v_plume.x, length_ = v_plume.y, throttle = v_plume.z, air = v_plume.w;
-  float spread = PlumeSpread(air);
+  bool thruster = v_style.y > 0.5;
+  float spread = thruster ? ThrusterSpread : PlumeSpread(air);
   // Shock diamonds: spaced by about the jet's width, further apart as the
   // jet's pressure over the air's grows (more thrust, thinner air); there
   // only with enough of both.
@@ -215,6 +218,11 @@ void main() {
     if (rho > radius * 1.5) continue;
     float across = rho / radius;
     float flicker = 0.9 + 0.1 * sin(u_time * 61.0 - s * 7.0) * sin(u_time * 23.0 + s * 3.0);
+    if (thruster) {
+      // A thruster's puff: pale, brightest at its little nozzle, gone within a metre or two.
+      sum += vec3(1.0, 0.92, 0.8) * exp(-s / (0.3 * length_)) * exp(-across * across * 2.0) * 0.8 * flicker;
+      continue;
+    }
     // Just out of the nozzle: the hottest gas, a short white-yellow cone.
     float hot = exp(-s / (0.7 * r0)) * exp(-across * across * 2.5);
     // The diamonds: the jet's core pinches in and out between shocks, a
@@ -232,7 +240,7 @@ void main() {
     // (Deep colours: they're added to what's behind, a blue sky by day.)
     sum += (vec3(1.0, 0.72, 0.4) * hot * 1.2 + vec3(1.0, 0.38, 0.08) * knot * 0.9 + vec3(0.25, 0.3, 1.0) * body * 0.18) * flicker;
   }
-  vec3 c = sum * (dt / r0) * v_strength;
+  vec3 c = sum * (dt / r0) * v_style.x;
   // Its light, over a little of what's behind: a hot jet hides some of it
   // (the shimmer, and soot), so it keeps its colour against a bright sky
   // rather than only adding to it, which would wash it out to white.
@@ -286,7 +294,7 @@ export default class ShipRenderer {
   private readonly plumeU: Record<string, WebGLUniformLocation | null>;
   private readonly plumeArray: WebGLVertexArrayObject;
   private readonly plumeBuffer: WebGLBuffer;
-  /** The exhaust plumes to draw this frame: origin (3), axis (3), plume (4), strength (1) each. */
+  /** The exhaust plumes and thruster jets to draw this frame: origin (3), axis (3), plume (4), style (2) each. */
   private plumes: number[] = [];
   private readonly normalMatrix = mat3.create();
 
@@ -324,11 +332,11 @@ export default class ShipRenderer {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
     this.plumeBuffer = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.plumeBuffer);
-    const sizes = [3, 3, 4, 1];
+    const sizes = [3, 3, 4, 2];
     let offset = 0;
     sizes.forEach((size, i) => {
       gl.enableVertexAttribArray(i + 1);
-      gl.vertexAttribPointer(i + 1, size, gl.FLOAT, false, 44, offset);
+      gl.vertexAttribPointer(i + 1, size, gl.FLOAT, false, 48, offset);
       gl.vertexAttribDivisor(i + 1, 1);
       offset += size * 4;
     });
@@ -386,17 +394,37 @@ export default class ShipRenderer {
       part.mesh.Draw(gl);
     }
 
-    // Its exhaust, for DrawGlows: from the nozzle's exit, backwards, longer
-    // with the throttle; as bright as the engine's light, exposed.
-    if (state.throttle > 0.02) {
-      const exit = vec3.transformMat4(vec3.create(), NozzleExit, world);
-      const axis = vec3.sub(vec3.create(), vec3.transformMat4(vec3.create(), [NozzleExit[0], NozzleExit[1], NozzleExit[2] + 1], world), exit);
+    // Its exhausts, for DrawGlows: from each nozzle's exit, backwards,
+    // longer with the throttle; as bright as the engines' light, exposed.
+    const point = vec3.create(), ahead = vec3.create(), axis = vec3.create();
+    const along = (from: ReadonlyVec3, direction: ReadonlyVec3) => {
+      vec3.transformMat4(point, from, world);
+      vec3.sub(axis, vec3.transformMat4(ahead, [from[0] + direction[0], from[1] + direction[1], from[2] + direction[2]], world), point);
       const scale = vec3.length(axis);
       vec3.scale(axis, axis, 1 / scale);
+      return scale;
+    };
+    if (state.throttle > 0.02) {
       const throttle = Math.min(1, state.throttle);
-      const r0 = NozzleRadius * scale;
-      this.plumes.push(exit[0], exit[1], exit[2], axis[0], axis[1], axis[2],
-        r0, r0 * (6 + 16 * throttle) * (1 + 1.5 * space), throttle, 1 - space, exposure * (0.35 + 0.65 * throttle) * (1 - 0.6 * space));
+      for (const { exit, radius } of Nozzles) {
+        const r0 = radius * along(exit, [0, 0, 1]);
+        this.plumes.push(point[0], point[1], point[2], axis[0], axis[1], axis[2],
+          r0, r0 * (6 + 16 * throttle) * (1 + 1.5 * space), throttle, 1 - space, exposure * (0.35 + 0.65 * throttle) * (1 - 0.6 * space), 0);
+      }
+    }
+    // Its thrusters, firing as they turn it: each for its way of turning,
+    // by the stick and how much of the turning they're doing.
+    const thrusters = state.thrusters ?? 0;
+    if (thrusters > 0.02 && state.steer) {
+      const [turn, pitch] = state.steer;
+      for (const jet of RcsJets) {
+        const firing = thrusters * Math.max(0, pitch * jet.pitch + turn * jet.yaw);
+        if (firing < 0.05)
+          continue;
+        const r0 = 0.05 * along(jet.position, jet.direction);
+        this.plumes.push(point[0], point[1], point[2], axis[0], axis[1], axis[2], r0, 1.6 * Math.min(1, firing) * r0 / 0.05, 0, 0,
+          exposure * Math.min(1, firing) * 0.25, 1);
+      }
     }
 
     // Its lights, for DrawGlows: each faded by how far round from where it
@@ -420,7 +448,7 @@ export default class ShipRenderer {
       if (seen <= 0)
         continue;
       const distance2 = Math.max(vec3.dot(at, at), 1);
-      const colour = light.kind === 'engine' ? EngineColour(state.throttle).map((c) => c * 0.4) : light.color;
+      const colour = light.kind === 'engine' ? EngineColour(state.throttle).map((c) => c * 0.25) : light.color;
       // Its light reaching the camera: intensity over the distance squared,
       // as exposed (a navigation light's core still full a hundred metres
       // off at night, and a bright point by day close by, as they are).
@@ -457,7 +485,7 @@ export default class ShipRenderer {
     gl.bindVertexArray(this.glowArray);
     if (count)
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
-    const plumes = this.plumes.length / 11;
+    const plumes = this.plumes.length / 12;
     if (plumes) {
       const p = this.plumeU;
       gl.useProgram(this.plumeProgram);
@@ -478,10 +506,6 @@ export default class ShipRenderer {
     gl.disable(gl.BLEND);
   }
 }
-
-/** The nozzle's exit (ShipModel: its inner ring at the back) and its radius, in the ship's frame. */
-const NozzleExit: ReadonlyVec3 = [0, 0.05, 3.45];
-const NozzleRadius = 0.4;
 
 /** The anti-collision beacon: a double flash a second and a quarter, as aircraft strobes go. */
 function Beacon(time: number) {

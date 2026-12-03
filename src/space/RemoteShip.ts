@@ -110,6 +110,15 @@ export default class RemoteShip {
     return this.simulated.Input.Throttle;
   }
 
+  /** Its stick, and how much of its turning its thrusters do: for drawing them firing. */
+  get Steer() {
+    return this.simulated.Ship.SmoothedSteer;
+  }
+
+  get ThrusterShare() {
+    return this.simulated.Ship.ThrusterShare;
+  }
+
   get Landed() {
     return this.simulated.Ship.Landed;
   }

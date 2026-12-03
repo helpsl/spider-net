@@ -11,24 +11,39 @@ export const MinSpeed = 15;
 export const MaxSpeed = 220;
 /** Closest the ship's centre may get to the ground, in metres. */
 const Clearance = 3.5;
-/** Fastest the nose can swing at full stick, radians per second: about what the wings give at corner speed (see MaxLoad). */
-const TurnRate = 1.1;
-/** Most the wings may pull, in g: the turn's limit at speed (a fighter's, about). */
-const MaxLoad = 9;
-/** Swinging the nose in thin air, where wings have nothing to push on: the thrusters' rate, radians per second, out in space. */
-const ThrusterRate = 0.35;
+/** Fastest the nose can swing at full stick, radians per second, by the air over the body (its flaps and fins): see MaxLoad. */
+const TurnRate = 0.95;
+/** Most the hull's lift may pull, in g: the turn's limit at speed (a small, stiff craft's). */
+const MaxLoad = 8;
+/**
+ * Swinging the nose with the thrusters (the reaction control quads),
+ * radians per second at full stick: wherever the air is too thin for the
+ * hull to push on (see ThrusterAir). Brisk: a small, light craft.
+ */
+const ThrusterRate = 0.8;
+/**
+ * Swinging the nose by swivelling the engines (thrust vectoring), radians
+ * per second at full stick and full throttle (less with less): it works at
+ * any speed, in the air or out of it, as long as the engines are pushing.
+ */
+const GimbalRate = 0.55;
 /** The air's density (against the ground's) below which the thrusters start to take over: about 10 km up, all theirs past about 30 km. */
 const ThrusterAir = 0.02;
 /** Steepest the ship banks into a turn, radians (it banks as a turn that tight needs: see Update). */
 const MaxBank = 1.4;
-/** How much speed pulling g costs (induced drag): at corner speed and MaxLoad, about 20 m/s², less the faster it goes. */
-const InducedDrag = 2300;
+/**
+ * How much speed pulling g costs (induced drag): a lifting body's lift
+ * costs it far more drag than wings would (a lift to drag ratio of about
+ * 3.6, as NASA's HL-20, against a fighter's 8 or more), so hard turns in
+ * the air bleed speed fast: at corner speed and MaxLoad, about 45 m/s².
+ */
+const InducedDrag = 5500;
 /** Thrust at full throttle near the ground, metres per second²; drag balances it at top speed. */
 const Acceleration = 32;
 /** Pulls the nose down and the ship back along a climb, metres per second². */
 const Gravity = 9.8;
-/** Below this speed the wings stop holding the nose up: it sinks, and the ship dives to gather speed. */
-export const StallSpeed = 32;
+/** Below this speed the hull's lift stops holding the nose up: it sinks, and the ship dives to gather speed (a lifting body needs more speed than wings). */
+export const StallSpeed = 38;
 /** How fast a fully stalled ship drops, metres per second (the wings' lift falls with speed squared below the stall). */
 const StallSink = 15;
 /** How fast the nose drops at a full stall, radians per second. */
@@ -38,7 +53,7 @@ const AirBrakeDrag = 3;
 /** How quickly the ship rolls back upright when the stick is let go, radians per second. */
 const LevelRate = 1.2;
 /** Touching down at or below this speed (m/s) lands; faster is a bounce (or, landing for fuel, a crash). */
-export const SafeLandingSpeed = 40;
+export const SafeLandingSpeed = 48;
 /** Steepest ground (1 - normal's up part) a ship can land on. */
 export const MaxLandingSlope = 0.12;
 /** Nose further below the horizon than this (sine) at touchdown is a dive, not a landing. */
@@ -53,8 +68,8 @@ const WheelBrake = 14;
 const RotateSpeed = StallSpeed * 1.15;
 /** For this long after lifting off, meeting the ground (rising ahead) pulls the ship up instead of landing it again, seconds. */
 const LiftOffGrace = 2;
-/** Below the stall, the stick's pitch and turn are this fraction of full at the least (none of the wings' bite, just a little from the engine). */
-const MinControl = 0.2;
+/** Below the stall, the stick's pitch and turn are this fraction of full at the least, with the engines idle (none of the hull's bite: the thrusters' little). */
+const MinControl = 0.15;
 /** Steering while rolling, radians per second at full stick. */
 const TaxiTurnRate = 0.6;
 
@@ -117,6 +132,8 @@ export default class Ship {
   private sinceLiftOff = Infinity;
   /** The throttle of the last Update's input. */
   Throttle = 0;
+  /** How much of the last Update's turning the thrusters did (0..1): for drawing them firing (with SmoothedSteer). */
+  ThrusterShare = 0;
 
   readonly CameraPosition = Position();
   readonly CameraTarget = Position();
@@ -275,7 +292,8 @@ export default class Ship {
     vec2.lerp(this.SmoothedSteer, this.SmoothedSteer, input.Steer, Math.min(dt * 8, 1));
     const [turn, climb] = this.SmoothedSteer;
     // How fast the nose can swing (full stick), and how many g that pulls.
-    const { rate, wingRate } = Ship.SwingRates(this.Position, this.Speed);
+    const { rate, wingRate, thrusterShare } = Ship.SwingRates(this.Position, this.Speed, input.Throttle);
+    this.ThrusterShare = thrusterShare;
 
     // Turn about the ship's own axes: no limits on the angles, only on how fast.
     quat.rotateY(this.Attitude, this.Attitude, -turn * rate * dt);
@@ -291,13 +309,13 @@ export default class Ship {
     // No floor on the speed: with the throttle closed and the airbrakes out
     // the ship slows until it stalls, then dives to gather speed again.
     this.Speed = Ship.SpeedAfter(this.Position, this.Forward, this.Speed, input.Throttle, dt);
-    // Pulling g costs speed (the wings' induced drag grows with the lift's
+    // Pulling g costs speed (the hull's induced drag grows with the lift's
     // square, more so in thinner air); the thrusters' share doesn't.
     if (this.Speed > 1) {
       const pull = Math.min(Math.hypot(turn, climb) * rate, wingRate) * this.Speed / Gravity;
       this.Speed = Math.max(0, this.Speed - InducedDrag * pull * pull / (AirDensity(this.Position) * this.Speed * this.Speed) * dt);
     }
-    // Too slow to fly: the wings' lift (as speed squared) no longer holds the
+    // Too slow to fly: the hull's lift (as speed squared) no longer holds the
     // nose up and it sinks below the horizon. Only just under the stall can
     // the stick (losing bite too) still hold it.
     if (this.Speed < StallSpeed)
@@ -307,7 +325,7 @@ export default class Ship {
     // turned on the way, so level flight stays level over the curve.
     const upBefore = UpAt(this.Position);
     MoveOverPlanet(this.Position, this.Forward, this.Speed * dt);
-    // Stalled, the wings don't hold the ship up: it sinks below where the nose points.
+    // Stalled, the hull doesn't hold the ship up: it sinks below where the nose points.
     const lift = Math.min(1, (this.Speed / StallSpeed) ** 2);
     if (lift < 1)
       vec3.scaleAndAdd(this.Position, this.Position, upBefore, -(1 - lift) * StallSink * dt);
@@ -352,21 +370,27 @@ export default class Ship {
 
   /**
    * How fast the nose can swing at full stick at `speed` (radians per
-   * second), and the part of that the wings give. The wings can pull as
-   * many g as the air over them allows (the lift goes as speed squared and
-   * the air's density: 1 g at the stall, at sea level), up to MaxLoad, so
-   * the turn is tightest at corner speed (where those meet) and wider the
-   * faster the ship goes. Below the stall a little bite is left (the
-   * engine's); in thin air the thrusters take over.
+   * second), and the part of that the hull's lift gives (`wingRate`).
+   * The hull can pull as many g as the air over it allows (the lift goes
+   * as speed squared and the air's density: 1 g at the stall, at sea
+   * level), up to MaxLoad, so the turn is tightest at corner speed (where
+   * those meet) and wider the faster the ship goes. Below the stall a
+   * little bite is left. At any speed the engines, swivelling, turn it with
+   * the throttle (`throttle`) open; in thin air the thrusters add to them;
+   * `thrusterShare` is how much of the turn the thrusters give.
    */
-  static SwingRates(position: ReadonlyVec3, speed: number) {
+  static SwingRates(position: ReadonlyVec3, speed: number, throttle = 0) {
     const air = AirDensity(position);
     const load = Math.min(MaxLoad, air * (speed / StallSpeed) ** 2);
     const wingRate = speed > 1 ? Math.min(TurnRate, load * Gravity / speed) : 0;
     // (The little bite left below the stall is within MaxLoad too: it's for slow flight.)
     const least = Math.min(MinControl * TurnRate, speed > 1 ? MaxLoad * Gravity / speed : Infinity);
-    const rate = Math.max(wingRate, least, ThrusterRate * Math.max(0, 1 - air / ThrusterAir));
-    return { rate, wingRate };
+    const gimbalRate = GimbalRate * Math.max(0, Math.min(1, throttle));
+    const thrusterRate = ThrusterRate * Math.max(0, 1 - air / ThrusterAir);
+    const powered = gimbalRate + thrusterRate;
+    const rate = Math.max(wingRate, least, powered);
+    const thrusterShare = powered > Math.max(wingRate, least) ? thrusterRate / powered : 0;
+    return { rate, wingRate, thrusterShare };
   }
 
   /** The throttle that holds `speed` in level flight at `position`. */

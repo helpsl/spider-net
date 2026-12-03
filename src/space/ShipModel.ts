@@ -1,4 +1,4 @@
-import { vec3, type ReadonlyVec3 } from "gl-matrix";
+import { vec3, type ReadonlyVec2, type ReadonlyVec3 } from "gl-matrix";
 import PrimitiveMesh from "../core/PrimitiveMesh";
 import type { Geometry } from "../core/primitives/GeometricPrimitive";
 import type Color from "../types/Color";
@@ -80,8 +80,6 @@ function SlabBetweenOutlines(top: ReadonlyVec3[], bottom: ReadonlyVec3[]): Trian
   return triangles;
 }
 
-const mirrorAcrossX = (points: ReadonlyVec3[]) => points.map(([x, y, z]) => vec3.fromValues(-x, y, z));
-
 /**
  * What a part is made of, for physically based shading (ShipRenderer):
  * its colour (sRGB, as the game's colours), metal or not, how rough, and
@@ -121,87 +119,259 @@ export interface ShipLight {
   kind: 'steady' | 'beacon' | 'engine';
 }
 
-/** What a ship is doing, for its lights: its throttle (0..1, negative: airbrakes), whether it's landed, the time (seconds, for the beacon). */
+/**
+ * What a ship is doing, for its lights and jets: its throttle (0..1,
+ * negative: airbrakes), whether it's landed, the time (seconds, for the
+ * beacon); and its stick (Ship.SmoothedSteer: x turns right, y pitches up)
+ * with how much of that turning its thrusters do (Ship.ThrusterShare), for
+ * the thrusters firing.
+ */
 export interface ShipState {
   throttle: number;
   landed: boolean;
   time: number;
+  steer?: ReadonlyVec2;
+  thrusters?: number;
 }
 
-/** A ring of `count` corners round the Z axis at `z`, `rx` across and `ry` high, centred at height `y`. */
-const Ring = (z: number, rx: number, ry: number, y: number, count = 14): ReadonlyVec3[] =>
+/** A ring of `count` corners round the Z axis at `z`, `rx` across and `ry` high, centred at `x`, `y`. */
+const Ring = (z: number, rx: number, ry: number, y: number, count = 14, x = 0): ReadonlyVec3[] =>
   Array.from({ length: count }, (_, i) => {
     const a = i / count * Math.PI * 2;
-    return vec3.fromValues(Math.cos(a) * rx, y + Math.sin(a) * ry, z);
+    return vec3.fromValues(x + Math.cos(a) * rx, y + Math.sin(a) * ry, z);
   });
 
-/**
- * A small low-poly spaceship, about 9 m long, built in code. It points
- * down -Z with +Y up (so +X is to starboard), centred on its middle.
- *
- * Its materials are what such a craft is made of: a painted hull (the
- * player's colour on others' ships) with an orange-red fin, tinted glass
- * over the cockpit, and a bare metal engine nozzle, heat-tinted, sooty
- * inside. Only what would give off light does: the hot core of the engine
- * with the throttle, the instruments faintly through the canopy, and the
- * lights (see ShipLights).
- */
-export default function ShipModel(gl: WebGL2RenderingContext): ShipPart[] {
-  // Fuselage: nose, two cross-section rings, flat tail.
-  const crossSectionRing = (z: number, w: number, top: number, bottom: number): ReadonlyVec3[] => [
-    [0, top, z], [w, top * 0.35, z], [w * 0.85, bottom * 0.6, z], [0, bottom, z],
-    [-w * 0.85, bottom * 0.6, z], [-w, top * 0.35, z],
-  ];
-  const fuselage = LoftBetweenRings([crossSectionRing(-1.2, 1.05, 0.85, -0.55), crossSectionRing(2.6, 0.85, 0.7, -0.5)], [0, 0, -5], [0, 0.05, 3.1]);
-
-  // Swept wings, thin slabs either side.
-  const wingTop: ReadonlyVec3[] = [[0.7, 0.05, -0.6], [5.0, -0.15, 2.0], [5.0, -0.15, 2.9], [0.7, 0.05, 2.6]];
-  const wingBottom = wingTop.map(([x, y, z]) => vec3.fromValues(x, y - 0.18, z));
-
-  // Tail fin on top, and the canopy over the cockpit.
-  const fin = SlabBetweenOutlines(
-    [[0.09, 0.6, 1.0], [0.09, 2.0, 2.6], [0.09, 2.0, 3.1], [0.09, 0.6, 3.0]],
-    [[-0.09, 0.6, 1.0], [-0.09, 2.0, 2.6], [-0.09, 2.0, 3.1], [-0.09, 0.6, 3.0]]);
-  const canopy = LoftBetweenRings([[[0.45, 0.55, -2.4], [0.5, 0.6, -0.4], [-0.5, 0.6, -0.4], [-0.45, 0.55, -2.4]]], [0, 1.15, -1.2], null);
-  canopy.push([[0.45, 0.55, -2.4], [0.5, 0.6, -0.4], [-0.5, 0.6, -0.4]], [[0.45, 0.55, -2.4], [-0.5, 0.6, -0.4], [-0.45, 0.55, -2.4]]);
-
-  // The engine at the tail: a nozzle (its outside, its lip, and its inside,
-  // facing in, as the chase camera looks straight into it), and deep in it
-  // the hot core.
-  const y = 0.05, outerFront = Ring(3.0, 0.56, 0.44, y), outerBack = Ring(3.45, 0.5, 0.4, y);
-  const innerFront = Ring(3.15, 0.42, 0.33, y), innerBack = Ring(3.45, 0.45, 0.35, y);
-  const axisOut = (m: ReadonlyVec3) => vec3.fromValues(m[0], m[1] - y, 0);
-  const axisIn = (m: ReadonlyVec3) => vec3.fromValues(-m[0], y - m[1], 0);
-  const nozzle = ConvexPieceGeometry([...LoftBetweenRings([outerFront, outerBack], null, null)], axisOut);
-  const lip = ConvexPieceGeometry(LoftBetweenRings([outerBack, innerBack], null, null), () => [0, 0, 1]);
-  const throat = ConvexPieceGeometry(LoftBetweenRings([innerFront, innerBack], null, null), axisIn);
-  const core = ConvexPieceGeometry(LoftBetweenRings([innerFront], null, [0, y, 3.2]), () => [0, 0, 1]);
-
-  const hull: ShipMaterial = { base: [0.8, 0.82, 0.85, 1], metalness: 0, roughness: 0.4 };
-  return [
-    { mesh: new PrimitiveMesh(gl, ConvexPieceGeometry(fuselage)), material: hull, painted: true },
-    { mesh: new PrimitiveMesh(gl, ConvexPieceGeometry(SlabBetweenOutlines(wingTop, wingBottom))), material: hull, painted: true },
-    { mesh: new PrimitiveMesh(gl, ConvexPieceGeometry(SlabBetweenOutlines(mirrorAcrossX(wingTop), mirrorAcrossX(wingBottom)))), material: hull, painted: true },
-    { mesh: new PrimitiveMesh(gl, ConvexPieceGeometry(fin)), material: { base: [0.85, 0.32, 0.18, 1], metalness: 0, roughness: 0.45 }, painted: false },
-    { mesh: new PrimitiveMesh(gl, ConvexPieceGeometry(canopy)), material: { base: [0.03, 0.04, 0.05, 1], metalness: 0, roughness: 0.04, emission: 'instruments' }, painted: false },
-    // Titanium, blued and strawed by the heat.
-    { mesh: new PrimitiveMesh(gl, nozzle), material: { base: [0.5, 0.46, 0.44, 1], metalness: 1, roughness: 0.35 }, painted: false },
-    { mesh: new PrimitiveMesh(gl, lip), material: { base: [0.38, 0.36, 0.4, 1], metalness: 1, roughness: 0.4 }, painted: false },
-    { mesh: new PrimitiveMesh(gl, throat), material: { base: [0.12, 0.11, 0.1, 1], metalness: 1, roughness: 0.65 }, painted: false },
-    { mesh: new PrimitiveMesh(gl, core), material: { base: [0.05, 0.05, 0.05, 1], metalness: 0, roughness: 0.8, emission: 'engine' }, painted: false },
-  ];
+/** Triangles joining open strips of corners (same count, not closed round). */
+function LoftStrips(strips: ReadonlyVec3[][]): Triangle[] {
+  const triangles: Triangle[] = [];
+  for (let r = 0; r + 1 < strips.length; r++) {
+    const a = strips[r], b = strips[r + 1];
+    for (let i = 0; i + 1 < a.length; i++)
+      triangles.push([a[i], b[i], b[i + 1]], [a[i], b[i + 1], a[i + 1]]);
+  }
+  return triangles;
 }
 
 /**
- * The ship's lights, as aircraft carry them: red on the port (left) wing
- * tip and green on the starboard, each shining forward and out to its own
- * side; white astern, on the fin; a red anti-collision beacon on top of
- * the fin, flashing; and the engine's exhaust glow.
+ * The hull's stations, nose to base: z, half width, the top's height and
+ * the flat bottom's. Every one of them changes ever more slowly towards the
+ * base (concave), so the whole hull is convex.
+ */
+const Stations: [number, number, number, number][] = [
+  [-4.8, 0.55, 0.05, -0.62],
+  [-3.6, 1.05, 0.45, -0.78],
+  [-2.6, 1.27, 0.67, -0.82],
+  [-1.8, 1.45, 0.85, -0.85],
+  [0.4, 1.65, 1.0, -0.85],
+  [2.2, 1.7, 0.95, -0.85],
+  [3.2, 1.65, 0.85, -0.85],
+];
+const NoseTip: ReadonlyVec3 = [0, -0.35, -5.6];
+/** The hull's base: the flat back the engines stand out of. */
+export const HullBase = 3.2;
+/** Corners along the bottom (chine to chine) and over the top (chine to chine). */
+const BottomCorners = 9, TopCorners = 13;
+
+/**
+ * One station's cross-section, D-shaped as a lifting body's is: a flat
+ * bottom rounding up at the chines, then a low dome over the top. Returned
+ * as its bottom (port chine to starboard) and top (starboard chine over to
+ * port), sharing the chines.
+ */
+function Section([z, w, top, bottom]: [number, number, number, number]) {
+  const chineY = bottom + 0.28 * (top - bottom);
+  const flat = 0.72 * w;
+  const bottomStrip: ReadonlyVec3[] = [];
+  for (let i = 0; i < BottomCorners; i++) {
+    const u = i / (BottomCorners - 1) * 2 - 1;   // -1 port chine .. 1 starboard chine
+    const a = Math.abs(u);
+    // Flat across the middle, rounding up into the chines.
+    const x = a < 0.6 ? u / 0.6 * flat * 0.9 : Math.sign(u) * (flat * 0.9 + (w - flat * 0.9) * Math.sin((a - 0.6) / 0.4 * Math.PI / 2));
+    const y = a < 0.6 ? bottom : bottom + (chineY - bottom) * (1 - Math.cos((a - 0.6) / 0.4 * Math.PI / 2));
+    bottomStrip.push(vec3.fromValues(x, y, z));
+  }
+  const topStrip: ReadonlyVec3[] = [];
+  for (let i = 0; i < TopCorners; i++) {
+    const a = i / (TopCorners - 1) * Math.PI;    // 0 starboard chine .. pi port chine
+    topStrip.push(vec3.fromValues(Math.cos(a) * w, chineY + Math.sin(a) * (top - chineY), z));
+  }
+  return { bottom: bottomStrip, top: topStrip };
+}
+
+/** The hull's middle at `z` (between its top and bottom), for facing its triangles outwards. */
+function HullAxis(z: number): ReadonlyVec3 {
+  if (z <= Stations[0][0]) {
+    const t = (z - NoseTip[2]) / (Stations[0][0] - NoseTip[2]);
+    return [0, NoseTip[1] + t * ((Stations[0][2] + Stations[0][3]) / 2 - NoseTip[1]), z];
+  }
+  for (let i = 0; i + 1 < Stations.length; i++) {
+    const [z0, , t0, b0] = Stations[i], [z1, , t1, b1] = Stations[i + 1];
+    if (z <= z1) {
+      const t = (z - z0) / (z1 - z0);
+      return [0, ((t0 + b0) / 2) * (1 - t) + ((t1 + b1) / 2) * t, z];
+    }
+  }
+  const [, , t, b] = Stations[Stations.length - 1];
+  return [0, (t + b) / 2, z];
+}
+const FromHullAxis = (m: ReadonlyVec3) => vec3.sub(vec3.create(), m, HullAxis(m[2]));
+
+/** An engine: its exit's centre (in the base) and radius, as ShipRenderer's plumes start from. */
+export interface Nozzle { exit: ReadonlyVec3; radius: number }
+/** The three engines in the base: a bigger one above, two below either side, swivelling (gimballed) to steer. */
+export const Nozzles: Nozzle[] = [
+  { exit: [0, 0.25, 3.75], radius: 0.3 },
+  { exit: [-0.78, -0.4, 3.7], radius: 0.24 },
+  { exit: [0.78, -0.4, 3.7], radius: 0.24 },
+];
+
+/**
+ * The reaction control thrusters, in four quads (nose and tail, either
+ * side), as spacecraft steer where there's no air to push on: each quad has
+ * jets up, down, and outwards. Each fires for one way of turning (see
+ * ShipRenderer): `pitch` and `yaw` say which way (+1, -1) of the stick
+ * fires it, for the turn it gives (nose up / nose right), 0 if neither.
+ */
+export interface RcsJet { position: ReadonlyVec3; direction: ReadonlyVec3; pitch: number; yaw: number }
+const Quads: [number, number, number][] = [[-0.98, 0.05, -3.4], [0.98, 0.05, -3.4], [-1.62, 0.2, 2.6], [1.62, 0.2, 2.6]];
+export const RcsJets: RcsJet[] = Quads.flatMap(([x, y, z]) => {
+  const nose = z < 0 ? 1 : -1, side = Math.sign(x);
+  return [
+    // Down at the nose (or up at the tail) lifts the nose: nose up.
+    { position: [x, y - 0.14, z], direction: [0, -1, 0], pitch: nose, yaw: 0 },
+    { position: [x, y + 0.14, z], direction: [0, 1, 0], pitch: -nose, yaw: 0 },
+    // Out to port at the nose (or to starboard at the tail) swings the nose to starboard: right.
+    { position: [x + side * 0.14, y, z], direction: [side, 0, 0], pitch: 0, yaw: -side * nose },
+  ];
+});
+
+/**
+ * A small, nimble spacecraft, about 9.5 m long, built in code: a lifting
+ * body, as NASA's HL-20 and Sierra Space's Dream Chaser are (the hull
+ * itself gives the lift: no wings), for flying in the air and out of it.
+ * It points down -Z with +Y up (so +X is to starboard), centred on its
+ * middle.
+ *
+ * - The hull: flat bottomed and round topped, blunt at the nose; its
+ *   underside and nose black heat-shield tiles (for coming back in), its
+ *   top painted (the player's colour on others' ships).
+ * - Two fins canted out at the tail and a small one in the middle, with
+ *   body flaps under the base, for flying in the air.
+ * - Three engines in the blunt base, bare metal, heat-tinted, sooty
+ *   inside, their cores glowing with the throttle.
+ * - Four quads of thrusters, nose and tail (RcsJets), for steering where
+ *   the air's too thin.
+ * - Small, thick windows, not a bubble canopy; flush skids to land on.
+ * - Navigation lights and a beacon (ShipLights).
+ */
+export default function ShipModel(gl: WebGL2RenderingContext): ShipPart[] {
+  const sections = Stations.map(Section);
+  // The nose cap, tip to the first station, all heat shield; then the
+  // underside (heat shield) and the top (paint) back to the base.
+  const ringAt0: ReadonlyVec3[] = [...sections[0].bottom, ...[...sections[0].top].reverse().slice(1, -1)];
+  const noseCap: Triangle[] = ringAt0.map((p, i) => [NoseTip, p, ringAt0[(i + 1) % ringAt0.length]] as Triangle);
+  const underside = LoftStrips(sections.map((s) => s.bottom));
+  const top = LoftStrips(sections.map((s) => s.top));
+  // The base: flat, closing the hull's last section.
+  const last = sections[sections.length - 1];
+  const baseRing: ReadonlyVec3[] = [...last.bottom, ...[...last.top].reverse().slice(1, -1)];
+  const baseCentre: ReadonlyVec3 = HullAxis(HullBase);
+  const base: Triangle[] = baseRing.map((p, i) => [baseCentre, p, baseRing[(i + 1) % baseRing.length]] as Triangle);
+
+  // Windows: a band over the top just behind the nose, pushed out a little.
+  const windowRows = [1, 2].map((s) => sections[s].top.slice(4, 9).map((p) => {
+    const out = vec3.normalize(vec3.create(), FromHullAxis(p));
+    return vec3.scaleAndAdd(vec3.create(), p, out, 0.015);
+  }));
+  const windows = LoftStrips(windowRows);
+
+  // Fins: two canted out from the top's shoulders at the tail, and a small
+  // one in the middle; thin slabs.
+  const fin = (root: ReadonlyVec3[], tip: ReadonlyVec3[], thickness: number, normal: ReadonlyVec3) => {
+    const outline = [...root, ...[...tip].reverse()];
+    return SlabBetweenOutlines(outline.map((p) => vec3.scaleAndAdd(vec3.create(), p, normal, thickness / 2)),
+      outline.map((p) => vec3.scaleAndAdd(vec3.create(), p, normal, -thickness / 2)));
+  };
+  const cant = 0.75;   // radians out from upright
+  const starboardFinNormal = vec3.fromValues(Math.cos(cant), -Math.sin(cant), 0);
+  const starboardFin = fin([[1.42, 0.62, 0.4], [1.42, 0.55, 3.2]], [[2.45, 1.62, 2.05], [2.45, 1.62, 3.25]], 0.09, starboardFinNormal);
+  const portFin = fin([[-1.42, 0.62, 0.4], [-1.42, 0.55, 3.2]], [[-2.45, 1.62, 2.05], [-2.45, 1.62, 3.25]], 0.09,
+    vec3.fromValues(-starboardFinNormal[0], starboardFinNormal[1], 0));
+  const centreFin = fin([[0, 0.96, 1.4], [0, 0.85, 3.2]], [[0, 1.6, 2.6], [0, 1.6, 3.25]], 0.08, [1, 0, 0]);
+  // Body flaps under the base, either side of the lower engines.
+  const flap = (x0: number, x1: number) => SlabBetweenOutlines(
+    [[x0, -0.82, 3.15], [x1, -0.82, 3.15], [x1, -0.78, 3.6], [x0, -0.78, 3.6]],
+    [[x0, -0.88, 3.15], [x1, -0.88, 3.15], [x1, -0.84, 3.6], [x0, -0.84, 3.6]]);
+
+  // The engines: for each, its outside, lip and inside (facing in, as the
+  // chase camera looks straight into them), and deep in it the hot core.
+  const engines = Nozzles.map(({ exit, radius }) => {
+    const [x, y, z] = exit;
+    const front = z - 0.55;
+    const outerFront = Ring(front, radius * 1.3, radius * 1.3, y, 14, x), outerBack = Ring(z, radius * 1.18, radius * 1.18, y, 14, x);
+    const innerFront = Ring(front + 0.15, radius * 0.82, radius * 0.82, y, 14, x), innerBack = Ring(z, radius, radius, y, 14, x);
+    const axisOut = (m: ReadonlyVec3) => vec3.fromValues(m[0] - x, m[1] - y, 0);
+    const axisIn = (m: ReadonlyVec3) => vec3.fromValues(x - m[0], y - m[1], 0);
+    return {
+      outside: ConvexPieceGeometry(LoftBetweenRings([outerFront, outerBack], null, null), axisOut),
+      lip: ConvexPieceGeometry(LoftBetweenRings([outerBack, innerBack], null, null), () => [0, 0, 1]),
+      throat: ConvexPieceGeometry(LoftBetweenRings([innerFront, innerBack], null, null), axisIn),
+      core: ConvexPieceGeometry(LoftBetweenRings([innerFront], null, [x, y, front + 0.05]), () => [0, 0, 1]),
+    };
+  });
+
+  // The thruster quads: small blocks standing out of the hull.
+  const block = (x: number, y: number, z: number, s: number) => {
+    const b: ReadonlyVec3[] = [[x - s, y - s, z - s * 1.2], [x + s, y - s, z - s * 1.2], [x + s, y + s, z - s * 1.2], [x - s, y + s, z - s * 1.2]];
+    return SlabBetweenOutlines(b, b.map(([px, py, pz]) => vec3.fromValues(px, py, pz + s * 2.4)));
+  };
+  const quads = Quads.flatMap(([x, y, z]) => block(x, y, z, 0.13));
+
+  // Skids, folded flush under the hull: two aft, one under the nose.
+  const skid = (x: number, z0: number, z1: number, w: number) => SlabBetweenOutlines(
+    [[x - w, -0.86, z0], [x + w, -0.86, z0], [x + w, -0.86, z1], [x - w, -0.86, z1]],
+    [[x - w, -0.93, z0], [x + w, -0.93, z0], [x + w, -0.93, z1], [x - w, -0.93, z1]]);
+
+  const paint: ShipMaterial = { base: [0.86, 0.87, 0.88, 1], metalness: 0, roughness: 0.4 };
+  // Heat-shield tiles: black glass-coated ceramic, a little sheen.
+  const tiles: ShipMaterial = { base: [0.035, 0.035, 0.04, 1], metalness: 0, roughness: 0.6 };
+  const mesh = (g: Geometry) => new PrimitiveMesh(gl, g);
+  const parts: ShipPart[] = [
+    { mesh: mesh(ConvexPieceGeometry(top, FromHullAxis)), material: paint, painted: true },
+    { mesh: mesh(ConvexPieceGeometry(underside, FromHullAxis)), material: tiles, painted: false },
+    { mesh: mesh(ConvexPieceGeometry(noseCap, FromHullAxis)), material: tiles, painted: false },
+    // The base: bare, sooty metal round the engines.
+    { mesh: mesh(ConvexPieceGeometry(base, () => [0, 0, 1])), material: { base: [0.16, 0.16, 0.17, 1], metalness: 1, roughness: 0.6 }, painted: false },
+    { mesh: mesh(ConvexPieceGeometry(windows, FromHullAxis)), material: { base: [0.03, 0.04, 0.05, 1], metalness: 0, roughness: 0.04, emission: 'instruments' }, painted: false },
+    { mesh: mesh(ConvexPieceGeometry(starboardFin)), material: paint, painted: true },
+    { mesh: mesh(ConvexPieceGeometry(portFin)), material: paint, painted: true },
+    { mesh: mesh(ConvexPieceGeometry(centreFin)), material: { base: [0.85, 0.32, 0.18, 1], metalness: 0, roughness: 0.45 }, painted: false },
+    { mesh: mesh(ConvexPieceGeometry([...flap(-1.25, -0.35), ...flap(0.35, 1.25)])), material: tiles, painted: false },
+    { mesh: mesh(ConvexPieceGeometry(quads)), material: { base: [0.2, 0.2, 0.21, 1], metalness: 0.6, roughness: 0.5 }, painted: false },
+    { mesh: mesh(ConvexPieceGeometry([...skid(-1.0, 1.0, 2.8, 0.1), ...skid(1.0, 1.0, 2.8, 0.1), ...skid(0, -3.0, -2.2, 0.12)])),
+      material: { base: [0.3, 0.3, 0.32, 1], metalness: 1, roughness: 0.5 }, painted: false },
+  ];
+  for (const e of engines)
+    parts.push(
+      // Titanium, blued and strawed by the heat.
+      { mesh: mesh(e.outside), material: { base: [0.5, 0.46, 0.44, 1], metalness: 1, roughness: 0.35 }, painted: false },
+      { mesh: mesh(e.lip), material: { base: [0.38, 0.36, 0.4, 1], metalness: 1, roughness: 0.4 }, painted: false },
+      { mesh: mesh(e.throat), material: { base: [0.12, 0.11, 0.1, 1], metalness: 1, roughness: 0.65 }, painted: false },
+      { mesh: mesh(e.core), material: { base: [0.05, 0.05, 0.05, 1], metalness: 0, roughness: 0.8, emission: 'engine' }, painted: false },
+    );
+  return parts;
+}
+
+/**
+ * The ship's lights, as aircraft carry them: red on the port fin's tip and
+ * green on the starboard, each shining forward and out to its own side;
+ * white astern, over the base; a red anti-collision beacon on top of the
+ * middle fin, flashing; and each engine's exhaust glow.
  */
 export const ShipLights: ShipLight[] = [
-  { position: [-5.04, -0.24, 2.3], facing: vec3.normalize(vec3.create(), [-1, 0, -0.7]), full: 0.6, gone: -0.1, color: [1, 0.05, 0.02], kind: 'steady' },
-  { position: [5.04, -0.24, 2.3], facing: vec3.normalize(vec3.create(), [1, 0, -0.7]), full: 0.6, gone: -0.1, color: [0.05, 1, 0.3], kind: 'steady' },
-  { position: [0, 1.95, 3.14], facing: [0, 0, 1], full: 0.5, gone: -0.1, color: [0.9, 0.9, 0.85], kind: 'steady' },
-  { position: [0, 2.06, 2.85], facing: [0, 1, 0], full: -0.2, gone: -0.6, color: [2, 0.08, 0.04], kind: 'beacon' },
-  { position: [0, 0.05, 3.3], facing: [0, 0, 1], full: 0.3, gone: -0.05, color: [1, 1, 1], kind: 'engine' },
+  { position: [-2.5, 1.66, 2.15], facing: vec3.normalize(vec3.create(), [-1, 0.2, -0.7]), full: 0.6, gone: -0.1, color: [1, 0.05, 0.02], kind: 'steady' },
+  { position: [2.5, 1.66, 2.15], facing: vec3.normalize(vec3.create(), [1, 0.2, -0.7]), full: 0.6, gone: -0.1, color: [0.05, 1, 0.3], kind: 'steady' },
+  { position: [0, 0.82, 3.24], facing: [0, 0, 1], full: 0.5, gone: -0.1, color: [0.9, 0.9, 0.85], kind: 'steady' },
+  { position: [0, 1.66, 2.95], facing: [0, 1, 0], full: -0.2, gone: -0.6, color: [2, 0.08, 0.04], kind: 'beacon' },
+  ...Nozzles.map(({ exit }): ShipLight => ({ position: [exit[0], exit[1], exit[2] - 0.15], facing: [0, 0, 1], full: 0.3, gone: -0.05, color: [1, 1, 1], kind: 'engine' })),
 ];
