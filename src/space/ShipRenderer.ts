@@ -220,7 +220,11 @@ export default class ShipRenderer {
     const sunOnGround = Math.max(0, vec3.dot(toLight, up)) * 0.18;
     gl.uniform3f(u.u_ground, dayNight.LitLight[0] * sunOnGround + ambient[0] * 0.25, dayNight.LitLight[1] * sunOnGround + ambient[1] * 0.25,
       dayNight.LitLight[2] * sunOnGround + ambient[2] * 0.25);
-    const exposure = dayNight.LightScale;
+    // Light of its own, as exposed: the view's exposure without the eyes'
+    // adapting to the dark (DayNight.Adaptation, up to 1e5 or so: that's
+    // for reflected light; lights don't dim at night), opening up a little
+    // at night as the glows were made for.
+    const exposure = dayNight.LightScale / dayNight.Adaptation * (1 + 1.5 * (1 - dayNight.Daylight));
     for (const part of this.parts) {
       const m: ShipMaterial = part.material;
       const base = paint && part.painted ? paint : m.base;
