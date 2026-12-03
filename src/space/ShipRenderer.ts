@@ -120,6 +120,114 @@ void main() {
  * stars are), and a faint halo round it, as light scattered in the eye
  * and the air. Added on top of the scene.
  */
+/** How fast the plume widens (per metre along it), by the air (1 at the sea): wider as the air thins (an underexpanded jet). */
+const PlumeSpreadGLSL = `
+float PlumeSpread(float air) {
+  return 0.06 + 0.5 * (1.0 - air) * (1.0 - air);
+}`;
+
+/**
+ * The engine's exhaust plume, worked out per pixel: a ray marched through
+ * an analytic, round plume (no textures, no particles), on a quad facing
+ * the camera round it, so it looks right from any side, end on included.
+ *
+ * As a real one: hottest and brightest just out of the nozzle; in thick
+ * air at high thrust a train of shock diamonds (Mach disks), spaced by the
+ * jet's width and its pressure over the air's, fading downstream; a faint
+ * blue body of burning gas round them; at low thrust only that. As the air
+ * thins the jet spreads wider, its diamonds stretch out and go, and in
+ * space it's a wide, faint fan. A little flicker.
+ */
+const plumeVertexShader = `#version 300 es
+layout (location = 0) in vec2 a_corner;
+layout (location = 1) in vec3 a_origin;      // the nozzle's exit, relative to the camera
+layout (location = 2) in vec3 a_axis;        // the way the exhaust goes (unit)
+layout (location = 3) in vec4 a_plume;       // exit radius, length, throttle (0..1), air (1 at the sea, 0 in space)
+layout (location = 4) in float a_strength;   // how bright, as exposed
+uniform mat4 u_viewProjection;
+out vec3 v_ray;
+flat out vec3 v_origin;
+flat out vec3 v_axis;
+flat out vec4 v_plume;
+flat out float v_strength;
+flat out vec4 v_bound;
+${LogDepthGLSL}
+${PlumeSpreadGLSL}
+void main() {
+  float r0 = a_plume.x, length_ = a_plume.y;
+  float widest = r0 + PlumeSpread(a_plume.w) * length_;
+  vec3 centre = a_origin + a_axis * (length_ * 0.5);
+  float radius = sqrt(length_ * length_ * 0.25 + widest * widest * 2.25);
+  vec3 toCamera = normalize(-centre);
+  vec3 side = normalize(cross(toCamera, abs(toCamera.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+  vec3 up = cross(side, toCamera);
+  vec3 corner = centre + (side * a_corner.x + up * a_corner.y) * radius;
+  v_ray = corner;
+  v_origin = a_origin;
+  v_axis = a_axis;
+  v_plume = a_plume;
+  v_strength = a_strength;
+  v_bound = vec4(centre, radius);
+  gl_Position = logDepth(u_viewProjection * vec4(corner, 1.0));
+}`;
+
+const plumeFragmentShader = `#version 300 es
+precision highp float;
+in vec3 v_ray;
+flat in vec3 v_origin;
+flat in vec3 v_axis;
+flat in vec4 v_plume;
+flat in float v_strength;
+flat in vec4 v_bound;
+uniform float u_time;
+out vec4 outColor;
+${PlumeSpreadGLSL}
+const int Steps = 28;
+void main() {
+  vec3 rd = normalize(v_ray);
+  // Where the ray crosses the bounding sphere.
+  vec3 oc = -v_bound.xyz;
+  float b = dot(oc, rd);
+  float h = b * b - (dot(oc, oc) - v_bound.w * v_bound.w);
+  if (h <= 0.0) discard;
+  h = sqrt(h);
+  float t0 = max(-b - h, 0.0), t1 = -b + h;
+  if (t1 <= t0) discard;
+  float r0 = v_plume.x, length_ = v_plume.y, throttle = v_plume.z, air = v_plume.w;
+  float spread = PlumeSpread(air);
+  // Shock diamonds: spaced by about the jet's width, further apart as the
+  // jet's pressure over the air's grows (more thrust, thinner air); there
+  // only with enough of both.
+  float spacing = 2.0 * r0 * (0.8 + 0.7 * throttle) / max(air, 0.3);
+  float diamonds = smoothstep(0.35, 0.85, throttle) * smoothstep(0.25, 0.7, air);
+  float coreLength = spacing * (2.0 + 3.0 * throttle);
+  float bodyLength = r0 * (3.0 + 10.0 * throttle) * (1.0 + 2.0 * (1.0 - air));
+  float dt = (t1 - t0) / float(Steps);
+  // Jittered per pixel, so the steps don't band.
+  float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < Steps; i++) {
+    vec3 p = rd * (t0 + dt * (float(i) + jitter)) - v_origin;
+    float s = dot(p, v_axis);
+    if (s < 0.0 || s > length_) continue;
+    float rho = length(p - v_axis * s);
+    float radius = r0 + spread * s;
+    if (rho > radius * 1.5) continue;
+    float across = rho / radius;
+    float flicker = 0.9 + 0.1 * sin(u_time * 61.0 - s * 7.0) * sin(u_time * 23.0 + s * 3.0);
+    // Just out of the nozzle: the hottest gas, a short white-yellow cone.
+    float hot = exp(-s / (0.7 * r0)) * exp(-across * across * 2.5);
+    // The diamonds: bright knots along the axis, in the jet's core.
+    float phase = fract(s / spacing);
+    float knot = pow(1.0 - abs(phase - 0.55) * 2.0, 6.0) * exp(-s / coreLength) * exp(-pow(rho / (0.55 * r0), 2.0)) * diamonds;
+    // The body: burning gas round them, faint and blue, fading downstream.
+    float body = exp(-s / bodyLength) * exp(-across * across * 3.0) * (1.0 - s / length_);
+    sum += (vec3(1.0, 0.85, 0.6) * hot * 1.6 + vec3(1.0, 0.62, 0.38) * knot * 2.2 + vec3(0.32, 0.45, 1.0) * body * 0.45) * flicker;
+  }
+  vec3 c = sum * (dt / r0) * v_strength;
+  outColor = vec4(1.0 - exp(-c), 1.0);
+}`;
+
 const glowFragmentShader = `#version 300 es
 precision highp float;
 in vec2 v_pixels;
@@ -161,6 +269,12 @@ export default class ShipRenderer {
   private readonly glowBuffer: WebGLBuffer;
   /** The glows to draw this frame: centre (3), light (4) each. */
   private glows: number[] = [];
+  private readonly plumeProgram: WebGLProgram;
+  private readonly plumeU: Record<string, WebGLUniformLocation | null>;
+  private readonly plumeArray: WebGLVertexArrayObject;
+  private readonly plumeBuffer: WebGLBuffer;
+  /** The exhaust plumes to draw this frame: origin (3), axis (3), plume (4), strength (1) each. */
+  private plumes: number[] = [];
   private readonly normalMatrix = mat3.create();
 
   constructor(private readonly gl: WebGL2RenderingContext, private readonly parts: ShipPart[]) {
@@ -186,12 +300,33 @@ export default class ShipRenderer {
     gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 28, 12);
     gl.vertexAttribDivisor(2, 1);
     gl.bindVertexArray(null);
+
+    this.plumeProgram = CreateShaderProgram(gl, plumeVertexShader, plumeFragmentShader);
+    this.plumeU = Object.fromEntries(['u_viewProjection', 'u_logDepthFar', 'u_time']
+      .map((name) => [name, gl.getUniformLocation(this.plumeProgram, name)]));
+    this.plumeArray = gl.createVertexArray()!;
+    gl.bindVertexArray(this.plumeArray);
+    gl.bindBuffer(gl.ARRAY_BUFFER, corners);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    this.plumeBuffer = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.plumeBuffer);
+    const sizes = [3, 3, 4, 1];
+    let offset = 0;
+    sizes.forEach((size, i) => {
+      gl.enableVertexAttribArray(i + 1);
+      gl.vertexAttribPointer(i + 1, size, gl.FLOAT, false, 44, offset);
+      gl.vertexAttribDivisor(i + 1, 1);
+      offset += size * 4;
+    });
+    gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
 
   /** Forgets last frame's glows: call once a frame before drawing the ships. */
   BeginFrame() {
     this.glows.length = 0;
+    this.plumes.length = 0;
   }
 
   /**
@@ -238,6 +373,19 @@ export default class ShipRenderer {
       part.mesh.Draw(gl);
     }
 
+    // Its exhaust, for DrawGlows: from the nozzle's exit, backwards, longer
+    // with the throttle; as bright as the engine's light, exposed.
+    if (state.throttle > 0.02) {
+      const exit = vec3.transformMat4(vec3.create(), NozzleExit, world);
+      const axis = vec3.sub(vec3.create(), vec3.transformMat4(vec3.create(), [NozzleExit[0], NozzleExit[1], NozzleExit[2] + 1], world), exit);
+      const scale = vec3.length(axis);
+      vec3.scale(axis, axis, 1 / scale);
+      const throttle = Math.min(1, state.throttle);
+      const r0 = NozzleRadius * scale;
+      this.plumes.push(exit[0], exit[1], exit[2], axis[0], axis[1], axis[2],
+        r0, r0 * (6 + 16 * throttle) * (1 + 1.5 * space), throttle, 1 - space, exposure * (0.35 + 0.65 * throttle) * (1 - 0.6 * space));
+    }
+
     // Its lights, for DrawGlows: each faded by how far round from where it
     // shines the camera is (so a light behind the hull doesn't show through).
     const toCamera = vec3.create(), at = vec3.create(), facing = vec3.create();
@@ -278,7 +426,7 @@ export default class ShipRenderer {
    */
   DrawGlows(viewProjection: ReadonlyMat4, logDepthFar: number, pixelAngle: number) {
     const count = this.glows.length / 7;
-    if (!count)
+    if (!count && !this.plumes.length)
       return;
     const { gl, glowU: u } = this;
     gl.useProgram(this.glowProgram);
@@ -294,7 +442,21 @@ export default class ShipRenderer {
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
     gl.bindVertexArray(this.glowArray);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
+    if (count)
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
+    const plumes = this.plumes.length / 11;
+    if (plumes) {
+      const p = this.plumeU;
+      gl.useProgram(this.plumeProgram);
+      gl.uniformMatrix4fv(p.u_viewProjection, false, viewProjection);
+      gl.uniform1f(p.u_logDepthFar, logDepthFar);
+      gl.uniform1f(p.u_time, (performance.now() / 1000) % 1000);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.plumeBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.plumes), gl.STREAM_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      gl.bindVertexArray(this.plumeArray);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, plumes);
+    }
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
     gl.depthMask(true);
@@ -302,6 +464,10 @@ export default class ShipRenderer {
     gl.disable(gl.BLEND);
   }
 }
+
+/** The nozzle's exit (ShipModel: its inner ring at the back) and its radius, in the ship's frame. */
+const NozzleExit: ReadonlyVec3 = [0, 0.05, 3.45];
+const NozzleRadius = 0.4;
 
 /** The anti-collision beacon: a double flash a second and a quarter, as aircraft strobes go. */
 function Beacon(time: number) {
