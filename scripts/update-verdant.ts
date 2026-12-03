@@ -51,7 +51,7 @@ const patches: Record<string, [string, RegExp, string][]> = {
     ],
     [
       'restore cfg.bladeLod, not 0, after building templates',
-      /^(\s*)bladeLod = 0;(\r?\n\s*ids\.push\(leafSets\.length\);)/m,
+      /^(\s*)bladeLod = 0;(\r?\n\s*\/\/ \(a compound leaf's level)/m,
       '$1bladeLod = cfg.bladeLod || 0;$2',
     ],
   ],

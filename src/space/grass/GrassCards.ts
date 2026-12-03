@@ -49,7 +49,7 @@ const TopElevation = 80 * Math.PI / 180;
 const ClumpSize = 6;
 /** Most mip levels made (cells 256 pixels down to 4). */
 const MaxLevel = 6;
-/** Steps of the year the pictures are rendered again at (as the trees': every 3 minutes, see DayNight.DaysPerYear). */
+/** Steps of the year the pictures are rendered again at (as the trees': the season changes with the place, see DayNight.SeasonAt). */
 const SeasonSteps = 32;
 /** The normal round the clumps: facing the viewer. */
 const NormalBackground: [number, number, number] = [0.5, 0.5, 1];
@@ -344,7 +344,7 @@ export default class GrassCards {
   private bakedSeason: number | null = null;
 
   /**
-   * Renders the pictures again when the year has moved into another of
+   * Renders the pictures again when the season has moved into another of
    * SeasonSteps' steps (as the trees' are): the blades' colours then. Call
    * before the frame's drawing begins (GrassRenderer.Prepare): it renders
    * into a framebuffer of its own.

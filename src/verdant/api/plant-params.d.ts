@@ -1,5 +1,5 @@
 // Verdant's api/plant-params.d.ts, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-02.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-03.
 // Verdant's plant parameters: the C API's structs (docs/PLAN.md §4.5), field for field.
 // Hand-maintained (it began generated from the prototype's keys). tools/params_check.js
 // checks the defaults and every preset against it; src/verdant-params.js maps it to the
@@ -58,24 +58,37 @@ export interface VerdantPlantParams {
   material: VerdantMaterial;
 }
 
-/** Surface values per mesh part (PlantOutput.materials): for a renderer, and for an
- * engine baking impostors. Wood and supports are closed solids; flowers and fruit are
- * drawn from both sides. */
+/** Surface values per mesh part, output as glTF 2.0 materials (PlantOutput.materials):
+ * roughness is pbrMetallicRoughness.roughnessFactor, translucency and its colour
+ * KHR_materials_diffuse_transmission. Wood and supports are closed solids; flowers and
+ * fruit are drawn from both sides. */
 export interface VerdantMaterial {
   /** Bark Roughness. Range 0 .. 1. 0 mirror .. 1 matte. Default 0.85. (Prototype: woodRoughness.) */
   woodRoughness01: number;
   /** Leaf Roughness. Range 0 .. 1. Waxy leaves about 0.35, hairy 0.8. Default 0.55. (Prototype: leafRoughness.) */
   leafRoughness01: number;
-  /** Leaf Translucency. Range 0 .. 1. Light through a leaf lit from behind: thin leaves about 0.45, leathery or succulent 0.1 .. 0.2. Default 0.4. (Prototype: leafTranslucency.) */
+  /** Leaf Translucency. Range 0 .. 1. The share of light through a leaf, diffused (diffuseTransmissionFactor): thin leaves about 0.45, leathery or succulent 0.1 .. 0.2. Default 0.4. (Prototype: leafTranslucency.) */
   leafTranslucency01: number;
   /** Leaves Two-Sided. A sheet seen from both sides (false: closed solids such as needles). Default true. (Prototype: leafTwoSided.) */
   leafTwoSided: boolean;
-  /** Leaf Subsurface Tint. The colour of light through a leaf. Default yellow-green. (Prototype: leafSubsurfaceColor.) */
+  /** Leaf Subsurface Tint. The colour of light through a leaf (diffuseTransmissionColorFactor, linear in the output). Default yellow-green. (Prototype: leafSubsurfaceColor.) */
   leafSubsurfaceColor: VerdantRgb;
   /** Flower & Fruit Roughness. Range 0 .. 1. Glossy fruit about 0.25, petals 0.6, cones 0.85. Default 0.5. (Prototype: reproRoughness.) */
   reproductiveRoughness01: number;
   /** Flower & Fruit Translucency. Range 0 .. 1. Petals about 0.4, cones 0. Default 0.3. (Prototype: reproTranslucency.) */
   reproductiveTranslucency01: number;
+  /** Flower & Fruit Subsurface Tint. The colour of light through petals and fruit skin (diffuseTransmissionColorFactor). Default pale warm. (Prototype: reproSubsurfaceColor.) */
+  reproductiveSubsurfaceColor: VerdantRgb;
+  /** Leaf Pubescence. Range 0 .. 1. How densely hairs (trichomes) cover the leaf: a soft silvery sheen at grazing angles (KHR_materials_sheen). Glabrous 0; tomato about 0.45, sunflower (hispid) 0.6, lamb's ear 0.9. Default 0. (Prototype: leafPubescence.) */
+  leafPubescence01: number;
+  /** Leaf Glaucousness. Range 0 .. 1. A bloom of epicuticular wax crystals: a fine bluish-white sheen (KHR_materials_sheen). Cabbage about 0.75, echeveria 0.6, tulip 0.45. Default 0. (Prototype: leafGlaucousness.) */
+  leafGlaucousness01: number;
+  /** Leaf Cuticle Gloss. Range 0 .. 1. A smooth, thick cuticle: a clear glossy coat over the leaf's colour (KHR_materials_clearcoat). Ivy, holly about 0.5; matte leaves 0. Default 0. (Prototype: leafCuticleGloss.) */
+  leafCuticleGloss01: number;
+  /** Fruit Bloom. Range 0 .. 1. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen (KHR_materials_sheen). Default 0. (Prototype: reproBloom.) */
+  reproductiveBloom01: number;
+  /** Fruit & Petal Cuticle Gloss. Range 0 .. 1. A glossy skin (apples, peppers, tomatoes): a clear coat (KHR_materials_clearcoat). Default 0. (Prototype: reproCuticleGloss.) */
+  reproductiveCuticleGloss01: number;
 }
 
 /** Where the plant grows: gravity, light, wind, water. */
@@ -264,6 +277,20 @@ export interface VerdantRosette {
   outerLeafAngleDeg: number | null;
   /** Droop (degrees) of an apical rosette's outer leaves (20..170). null: derived (auto). NaN = auto. null: derived (auto; C: VERDANT_AUTO). Default null. (Prototype: crownDroopDeg.) */
   crownDroopDeg: number | null;
+  /** Furled leaves: an apical rosette's youngest simple leaves still rolled up into a spike (convolute vernation: a banana's cigar leaf). Range 0 .. 3. Default 0. (Prototype: furledLeaves.) */
+  furledLeaves: number;
+  /** Dead leaf collapse: an apical rosette's dead leaves (deadLeaves01) folded shut along the midrib, shrunk across and hanging straight down the stem. Range 0 .. 1. Default 0. (Prototype: deadLeafCollapse.) */
+  deadLeafCollapse01: number;
+  /** Suckers: an apical rosette's shoots from the corm round the stem, each a younger stem of the same plant with its own crown (a banana's followers). Range 0 .. 6. Default 0. (Prototype: suckerCount.) */
+  suckerCount: number;
+  /** The first sucker's emergence, as a fraction of the time to maturity: it grows as the plant does from then, so at maturity it is the size the plant had at 1 minus this. Range 0 .. 0.92. Default 0.4. (Prototype: suckerEmergence.) */
+  suckerEmergence01: number;
+  /** Time between successive suckers' emergence, as a fraction of the time to maturity (none after 0.92). Range 0 .. 0.5. Default 0.2. (Prototype: suckerInterval.) */
+  suckerInterval01: number;
+  /** A sucker's distance from the stem's surface, in the stem's base radii (plus its own radius). Range 0.5 .. 6. Default 2.2. (Prototype: suckerSpacing.) */
+  suckerSpacingRatio: number;
+  /** A sucker's lean out from the stem (degrees from vertical) as it emerges. Range 0 .. 45. Default 12. (Prototype: suckerLeanDeg.) */
+  suckerLeanDeg: number;
   /** Share (0..1) of leaves that float on the water surface. Default 0. (Prototype: floatingLeafFraction.) */
   floatingLeaves01: number;
   /** Head Leaves (Fraction Closing into a Head). Range 0 .. 0.9. Leaves closing into a head. Default 0. (Prototype: headLeaves.) */
@@ -652,6 +679,8 @@ export interface VerdantLeaf {
   tearDroop01: number;
   /** Tear Gap. Range 0 .. 0.9. Default 0. (Prototype: laminaTearGap.) */
   tearGap01: number;
+  /** Midrib (costa) radius as a ridge along the blade, petiole to tip, tapering (x leaf length; 0: none). Range 0 .. 0.03. Default 0. (Prototype: midribRadius.) */
+  midribRadiusRatio: number;
   /** Leaf Droop at 1 g. Range 0 .. 120. At 1 g. Default 0. (Prototype: leafDroopDeg.) */
   droopDeg: number;
   /** Leaf Angle Jitter. Range 0 .. 45. Default 0. (Prototype: leafAngleJitterDeg.) */
@@ -718,6 +747,8 @@ export interface VerdantLeaf {
   sheathColor: VerdantRgb;
   /** Colour: stipe. Default [0.147, 0.1022, 0.04231]. (Prototype: stipeColor.) */
   stipeColor: VerdantRgb;
+  /** Colour: midrib; null = the leaf's, paler. null: derived (auto). Default null. (Prototype: midribColor.) */
+  midribColor: VerdantRgb | null;
 }
 
 /** Needles (leaf.complexity Needle). */

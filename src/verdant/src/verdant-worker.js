@@ -1,10 +1,11 @@
 // Verdant's src/verdant-worker.js, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-02.
+// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-03.
 // @ts-check
 // Verdant's generator worker: answers the messages in api/verdant.d.ts with the
 // prototype generator (src/verdant-core.js), its parameter structs (verdant-params.js)
-// and example presets (verdant-presets.js), packed by verdant-output.js. In the page, index.html runs it from a Blob
-// made of those and this file; elsewhere, new Worker('verdant-worker.js') next to them.
+// and example presets (verdant-presets.js), packed by verdant-output.js. The page runs it as new Worker('src/verdant-worker.js')
+// (a standalone copy, tools/build_page.js: from a Blob of its inlined blocks); elsewhere,
+// new Worker('verdant-worker.js') next to them.
 // One build at a time; only the newest waiting request is kept.
 /** @typedef {import('../api/verdant').ToWorker} ToWorker */
 /** @typedef {import('../api/verdant').FromWorker} FromWorker */
@@ -65,7 +66,7 @@
   scope.onmessage = (/** @type {MessageEvent<ToWorker>} */ e) => {
     const m = e.data;
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 9, engine: ENGINE,
+      send({ type: 'described', id: m.id, apiVersion: 16, engine: ENGINE,
         defaults: JSON.parse(JSON.stringify(core.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(core.PRESET_PARAMS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
@@ -79,5 +80,5 @@
       for (const p of m.pools) core.adoptClusterPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 9, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 16, engine: ENGINE });
 })();

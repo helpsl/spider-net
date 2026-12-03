@@ -52,7 +52,7 @@ import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
  * - Only wedges on screen are drawn (see Sectors).
  */
 
-/** Steps of the year the trees' pictures are rendered again at (every 3 minutes: see DayNight.DaysPerYear). */
+/** Steps of the year the trees' pictures are rendered again at, as the season changes with the place (DayNight.SeasonAt). */
 const SeasonSteps = 32;
 
 /** The species grown: two broadleaf, two conifers (see the placement shader). */

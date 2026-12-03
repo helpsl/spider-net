@@ -3,10 +3,10 @@ import { SunTransmittance } from "./Atmosphere";
 
 /** Real seconds per day: a whole turn of the planet. */
 export const DaySeconds = 12 * 60;
-/** Days per year: the seasons come round every DaysPerYear * DaySeconds (96 minutes). */
+/** Days the game's clock counts before it starts again (DayOfYear, SyncTo); the year is the real one (SunOnDate). */
 export const DaysPerYear = 8;
 
-/** Latitude of the start (the origin), radians: the sun climbs to 60 degrees there at noon. */
+/** Latitude of the start (the origin), radians: the sun climbs to 60 degrees there at noon at the equinoxes (36.6 at midwinter, 83.4 at midsummer). */
 const StartLatitude = 30 * Math.PI / 180;
 /**
  * The planet's axis (it turns about it once a day; the stars turn with
@@ -16,17 +16,58 @@ const StartLatitude = 30 * Math.PI / 180;
 export const PlanetAxis: ReadonlyVec3 = [0, Math.sin(StartLatitude), -Math.cos(StartLatitude)];
 
 /**
+ * The sun's place in the sky for a date (`ms`, as Date.now()): its
+ * ecliptic longitude (radians from the March equinox) and declination
+ * (radians north of the equator), by the Astronomical Almanac's
+ * low-precision formulas (good to about 0.01 degrees this century).
+ */
+export function SunOnDate(ms: number) {
+  const days = ms / 86_400_000 - 10_957.5;   // since 2000 January 1.5 (J2000.0)
+  const rad = Math.PI / 180;
+  const meanAnomaly = (357.528 + 0.9856003 * days) * rad;
+  const meanLongitude = 280.46 + 0.9856474 * days;
+  const longitude = (meanLongitude + 1.915 * Math.sin(meanAnomaly) + 0.02 * Math.sin(2 * meanAnomaly)) * rad;
+  const obliquity = (23.439 - 0.0000004 * days) * rad;
+  return {
+    longitude: ((longitude % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI),
+    declination: Math.asin(Math.sin(obliquity) * Math.sin(longitude)),
+  };
+}
+
+/** The season the tropics keep (Verdant's GrowSeason: summer, all in leaf): no winter there to drop leaves for. */
+const TropicalSeason = 0.35;
+
+/**
+ * The season at a place (0..1, Verdant's: 0 the start of spring, 1 the end
+ * of winter) on a date, by its `up` and the sun's ecliptic longitude
+ * (SunOnDate): the astronomical seasons, spring from the March equinox in
+ * the north and from the September one in the south. Towards the equator
+ * (below 25 degrees, wholly below 10) it eases to a lasting summer.
+ */
+export function SeasonAt(up: ReadonlyVec3, sunLongitude: number) {
+  const sinLatitude = vec3.dot(up, PlanetAxis);
+  const north = sunLongitude / (2 * Math.PI);
+  const temperate = sinLatitude >= 0 ? north : (north + 0.5) % 1;
+  const temperateness = smoothstep(Math.sin(10 * Math.PI / 180), Math.sin(25 * Math.PI / 180), Math.abs(sinLatitude));
+  // (the shorter way round the year from the tropics' season)
+  const away = (temperate - TropicalSeason + 1.5) % 1 - 0.5;
+  return (TropicalSeason + away * temperateness + 1) % 1;
+}
+
+/**
  * The time of day: the planet turning under a sun fixed in space, so the
  * sun's direction is the same everywhere but its height in the sky depends
  * on where you are. Night falls on one side of the planet while it's day on
- * the other. The day runs from the real clock (Date.now), and the year
- * (Season) with it; a player joining a session is sent the host's day of
- * the year once (SyncTo), so a phone whose clock is off still shares the
- * host's sky and season.
+ * the other. The day runs from the real clock (Date.now); a player joining
+ * a session is sent the host's day once (SyncTo), so a phone whose clock
+ * is off still shares the host's sky. The year is the real one: the sun's
+ * declination and the season (SeasonAt, the place's: autumn in one
+ * hemisphere is spring in the other) follow today's date (SunOnDate).
  *
  * Update(up, height) also works out the light where the camera is, for
  * things lit as a whole (ships): the sun (its colour after the air, see
- * Atmosphere), or a faint moon at night, and sky ambient.
+ * Atmosphere), or a faint moon at night, and sky ambient; and the season
+ * there.
  */
 export default class DayNight {
   /** Unit vector towards the sun. */
@@ -74,10 +115,10 @@ export default class DayNight {
     return this.DayOfYear % 1;
   }
 
-  /** Time of year, 0..1, in Verdant's terms (see verdant/Season): 0 the start of spring, 1 the end of winter. */
-  get Season() {
-    return this.DayOfYear / DaysPerYear;
-  }
+  /** The season where the camera is (SeasonAt), 0..1 in Verdant's terms (see verdant/Season): 0 the start of spring, 1 the end of winter. */
+  Season = TropicalSeason;
+  /** The sun's declination today (SunOnDate), radians north of the planet's equator. */
+  Declination = 0;
 
   /**
    * Takes on another machine's day of the year (0..DaysPerYear), e.g. the
@@ -94,11 +135,17 @@ export default class DayNight {
 
   /** Moves the sun on, and works out the light for a place whose up is `up`, `height` metres above the sea (the camera's). */
   Update(up: ReadonlyVec3, height: number) {
+    const sun = SunOnDate(Date.now());
+    this.Declination = sun.declination;
+    this.Season = SeasonAt(up, sun.longitude);
     const angle = (this.TimeOfDay - 0.25) * Math.PI * 2;
     this.SkyAngle = angle;
-    // The sun goes round the axis: east (+x) at sunrise, high in the south at noon.
+    // The sun goes round the axis: east (+x) at sunrise (on the equinoxes),
+    // high in the south at noon; north of the equator by its declination.
     const c = Math.cos(angle), s = Math.sin(angle);
-    vec3.set(this.ToSun, c, s * Math.cos(StartLatitude), s * Math.sin(StartLatitude));
+    const across = Math.cos(this.Declination), along = Math.sin(this.Declination);
+    vec3.set(this.ToSun, c * across, s * Math.cos(StartLatitude) * across, s * Math.sin(StartLatitude) * across);
+    vec3.scaleAndAdd(this.ToSun, this.ToSun, PlanetAxis, along);
 
     const sunUp = vec3.dot(this.ToSun, up);
     this.Daylight = smoothstep(-0.12, 0.12, sunUp);
