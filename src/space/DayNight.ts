@@ -1,5 +1,6 @@
 import { vec3, type ReadonlyVec3 } from "gl-matrix";
 import { SunTransmittance } from "./Atmosphere";
+import { LunarRadius } from "./MoonSurface";
 
 /** Real seconds per day: a whole turn of the planet. */
 export const DaySeconds = 12 * 60;
@@ -71,6 +72,9 @@ export const FullMoon = 2.6e-6;
 
 /** The moon's angular radius as drawn (SkyRenderer): twice the real one, as the sun is drawn larger too, so it reads on a phone. */
 export const MoonRadius = 0.009;
+
+/** The planet's light on the moon when all its face we see is lit (earthshine), as a fraction of sunlight: about 10 lux, forty times a full moon's. */
+export const FullEarth = 1e-4;
 
 /**
  * The moon's brightness at a phase angle (radians: 0 full), as a fraction
@@ -189,6 +193,8 @@ export default class DayNight {
   readonly ToSun = vec3.create();
   /** Unit vector towards the moon (MoonOnDate); the direction its light travels. */
   readonly ToMoon = vec3.create();
+  /** ToMoon as doubles: where the moon is (Planet.SetMoonFrame) needs them, 384,000 km out. */
+  readonly MoonFromCentre = new Float64Array(3) as unknown as vec3;
   readonly MoonDirection = vec3.create();
   /** The moon's phase angle (0 full, pi new), and its light above the air as a fraction of sunlight (FullMoon, by its phase). */
   MoonPhaseAngle = 0;
@@ -269,8 +275,15 @@ export default class DayNight {
     this.Offset += ((dayOfYear - this.DayOfYear) % DaysPerYear + DaysPerYear + half) % DaysPerYear - half;
   }
 
-  /** Moves the sun on, and works out the light for a place whose up is `up`, `height` metres above the sea (the camera's). */
-  Update(up: ReadonlyVec3, height: number) {
+  /**
+   * Moves the sun on, and works out the light for a place whose up is
+   * `up`, `height` metres above the sea (the camera's). On the moon,
+   * `onMoon` gives the height above its surface (its radius: LunarRadius)
+   * and `fromEarth` the direction from the planet's centre to the camera:
+   * there's no air, the moon's own horizon hides the sun, and the
+   * planet's light (earthshine) takes the moon's place.
+   */
+  Update(up: ReadonlyVec3, height: number, onMoon: { height: number, fromEarth: ReadonlyVec3 } | null = null) {
     const sun = SunOnDate(Date.now());
     this.Declination = sun.declination;
     this.Season = SeasonAt(up, sun.longitude);
@@ -292,8 +305,14 @@ export default class DayNight {
     const moonAngle = angle - (moon.rightAscension - SunRightAscension(sun.longitude));
     const mc = Math.cos(moonAngle), ms = Math.sin(moonAngle);
     const moonAcross = Math.cos(moon.declination), moonAlong = Math.sin(moon.declination);
-    vec3.set(this.ToMoon, mc * moonAcross, ms * Math.cos(StartLatitude) * moonAcross, ms * Math.sin(StartLatitude) * moonAcross);
-    vec3.scaleAndAdd(this.ToMoon, this.ToMoon, PlanetAxis, moonAlong);
+    const toMoon = this.MoonFromCentre;
+    toMoon[0] = mc * moonAcross;
+    toMoon[1] = ms * Math.cos(StartLatitude) * moonAcross + PlanetAxis[1] * moonAlong;
+    toMoon[2] = ms * Math.sin(StartLatitude) * moonAcross + PlanetAxis[2] * moonAlong;
+    const length = Math.hypot(toMoon[0], toMoon[1], toMoon[2]);
+    for (let i = 0; i < 3; i++)
+      toMoon[i] /= length;
+    vec3.set(this.ToMoon, toMoon[0], toMoon[1], toMoon[2]);
     vec3.negate(this.MoonDirection, this.ToMoon);
     this.MoonPhaseAngle = moon.phaseAngle;
     this.MoonStrength = FullMoon * MoonBrightness(moon.phaseAngle);
@@ -302,6 +321,26 @@ export default class DayNight {
     // Sunlight and moonlight, through the air; the brighter leads.
     vec3.scale(this.SunColor, SunTransmittance(height, sunUp), 1.15);
     vec3.scale(this.MoonColor, SunTransmittance(height, moonUp), 1.15 * this.MoonStrength);
+    let skyAmount = SkyShare(sunUp) + this.MoonStrength * SkyShare(moonUp);
+    if (onMoon) {
+      // No air: the sun shines white until the moon's own horizon hides it.
+      const r = LunarRadius + Math.max(0, onMoon.height);
+      const horizon = -Math.sqrt(Math.max(0, 1 - (LunarRadius / r) ** 2));
+      const visible = smoothstep(horizon - 0.01, horizon + 0.02, sunUp);
+      vec3.set(this.SunColor, 1.15 * visible, 1.15 * visible, 1.15 * visible);
+      this.Daylight = visible;
+      this.Stars = 1;
+      // The planet's light (earthshine) instead of the moon's: as much of
+      // its face as is lit from here (its phase), from where it hangs.
+      const fromEarth = onMoon.fromEarth;
+      const lit = (1 + vec3.dot(fromEarth, this.ToSun)) / 2;
+      const earthUp = -vec3.dot(fromEarth, up);
+      const shine = FullEarth * lit * smoothstep(horizon - 0.02, horizon + 0.02, earthUp);
+      vec3.set(this.MoonColor, 1.0 * shine, 1.1 * shine, 1.3 * shine);
+      vec3.set(this.MoonDirection, fromEarth[0], fromEarth[1], fromEarth[2]);
+      // No sky: only the light thrown back off the sunlit ground round about.
+      skyAmount = 0.04 * visible + shine * 0.1;
+    }
     const sunLuminance = Luminance(this.SunColor), moonLuminance = Luminance(this.MoonColor);
     if (sunLuminance >= moonLuminance)
       vec3.negate(this.LightDirection, this.ToSun);
@@ -310,7 +349,7 @@ export default class DayNight {
     vec3.add(this.LightColor, this.SunColor, this.MoonColor);
 
     // The sky's light: the twilight's, the moon's, the stars'.
-    this.SkyAmount = SkyShare(sunUp) + this.MoonStrength * SkyShare(moonUp);
+    this.SkyAmount = skyAmount;
     for (let i = 0; i < 3; i++)
       this.Ambient[i] = DaySky[i] * this.SkyAmount + StarColor[i] * StarLight;
 

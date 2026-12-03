@@ -5,7 +5,10 @@ import CreateVertexArray from "../utils/CreateVertexArray";
 import GetUniformLocation from "../utils/GetUniformLocation";
 import { AtmosphereGLSL, ToneMapGLSL } from "./Atmosphere";
 import { NightGLSL, type default as DayNight } from "./DayNight";
-import { Centre, DistanceFromCentre, HeightAboveGround, LocalFrame, Position, Radius, UpAt } from "./Planet";
+import {
+  Centre, DistanceFromCentre, MoonCentre, EarthHeightAboveGround as HeightAboveGround, EarthLocalFrame as LocalFrame, Position, Radius, EarthUpAt as UpAt,
+} from "./Planet";
+import { LunarRadius } from "./MoonSurface";
 import { ChartGLSL, SetChartUniforms } from "./Chart";
 import { TerrainNoiseGLSL } from "./TerrainNoise";
 import TerrainHeights, { BlendFraction, RingCells, RingGrid, RingsFor } from "./TerrainHeights";
@@ -1121,7 +1124,8 @@ export const FieldOfView = Math.PI / 3.2;
 
 /** The farthest anything is drawn from `eye`: past the planet's far side. */
 export function FarDistance(eye: ReadonlyVec3) {
-  return DistanceFromCentre(eye) + Radius * 1.1;
+  const moon = Math.hypot(eye[0] - MoonCentre[0], eye[1] - MoonCentre[1], eye[2] - MoonCentre[2]);
+  return Math.max(DistanceFromCentre(eye) + Radius * 1.1, moon + LunarRadius * 1.1);
 }
 
 /**

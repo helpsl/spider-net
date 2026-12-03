@@ -2,7 +2,7 @@ import { mat3, mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matri
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import type DayNight from "../DayNight";
-import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
+import { Centre, EarthHeightAboveGround as HeightAboveGround, Position, Radius } from "../Planet";
 import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
 import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";

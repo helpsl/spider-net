@@ -2,7 +2,7 @@ import { mat4, quat, vec3, type ReadonlyVec3 } from "gl-matrix";
 import type PacketReader from "../core/PacketReader";
 import type PacketWriter from "../core/PacketWriter";
 import type Color from "../types/Color";
-import { Position } from "./Planet";
+import { CarryWithSky, Position, type SkyFrame } from "./Planet";
 import Ship from "./Ship";
 import { PredictedShip, ReadShipSnapshot } from "./ShipSync";
 
@@ -174,6 +174,17 @@ export default class RemoteShip {
         vec3.copy(this.WalkerPosition, this.walkerTarget);
     }
     this.OnFoot = onFoot;
+  }
+
+  /**
+   * Carries the ship (and its pilot, on foot) round with the sky far out,
+   * or with the moon near it, as the local ship is (Planet.CarryWithSky).
+   */
+  CarryWithSky(before: SkyFrame, skyAngle: number) {
+    this.simulated.Ship.CarryWithSky(before, skyAngle);
+    CarryWithSky(this.Position, null, before, skyAngle);
+    CarryWithSky(this.WalkerPosition, null, before, skyAngle);
+    CarryWithSky(this.walkerTarget, null, before, skyAngle);
   }
 
   /** Flies the ship on with its owner's controls; call every update. */

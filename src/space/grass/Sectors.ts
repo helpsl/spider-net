@@ -1,5 +1,5 @@
 import type { ReadonlyMat4, ReadonlyVec3 } from "gl-matrix";
-import { HeightAboveGround, UpAt } from "../Planet";
+import { EarthHeightAboveGround as HeightAboveGround, EarthUpAt as UpAt } from "../Planet";
 
 /**
  * Wedges round the player, for drawing only the grass on screen: grass is

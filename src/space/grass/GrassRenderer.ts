@@ -5,7 +5,7 @@ import GrassCards from "./GrassCards";
 import CreateVertexArray from "../../utils/CreateVertexArray";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import type DayNight from "../DayNight";
-import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
+import { Centre, EarthHeightAboveGround as HeightAboveGround, Position, Radius } from "../Planet";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
 import { SeaLevel, TerrainHeight } from "../TerrainNoise";
 import { LogDepthGLSL } from "../TerrainRenderer";
