@@ -78,10 +78,10 @@ export default class AutoExposure {
       const time = target < this.scale ? ToBrighter : ToDarker;
       this.scale *= (target / this.scale) ** (1 - Math.exp(-dt / time));
     }
-    // Eyes open up as the light fails (DayNight.Adaptation): surfaces and
-    // the sky alike, the sky no less than the time of day's baseline.
-    const dark = dayNight.Adaptation;
-    dayNight.SetExposure(Math.max(Exposure(dayNight.SunColor), 1.6 * dark) * this.scale, this.scale * dark);
+    // Eyes open up as the light on surfaces fails (DayNight.Adaptation);
+    // the sunlit sky keeps the time of day's baseline, whose twilight
+    // fades as the scattering does (the moonlit sky: SkyRenderer).
+    dayNight.SetExposure(Exposure(dayNight.SunColor) * this.scale, this.scale * dayNight.Adaptation);
   }
 }
 

@@ -34,7 +34,7 @@ uniform float u_stars;
 uniform float u_skyAngle;
 uniform float u_pixelAngle;   // radians per pixel, for star and sun edges
 uniform vec3 u_toMoon;        // DayNight.ToMoon
-uniform float u_moonSky;      // the moon's light, as a fraction of sunlight (DayNight.MoonStrength); 0 when it can't show
+uniform float u_moonSky;      // the moon's light, as a fraction of sunlight (DayNight.MoonStrength), times how much further eyes have opened than u_exposure; 0 when it can't show
 uniform float u_moonDisc;     // how bright the moon's face is (1 full), by day as by night
 uniform float u_scotopic;     // DayNight.Scotopic
 out vec4 outColor;
@@ -71,6 +71,7 @@ void main() {
   // brighter than the night sky round it, and pale against the day's.
   float moonAngle = acos(clamp(dot(dir, u_toMoon), -1.0, 1.0));
   float moonShape = 1.0 - smoothstep(MoonRadius - u_pixelAngle, MoonRadius, moonAngle);
+  vec3 face = vec3(0.0);
   if (moonShape > 0.0) {
     // The point on its face: towards us, out by how far from the centre.
     vec3 across = dir - u_toMoon * dot(dir, u_toMoon);
@@ -79,9 +80,12 @@ void main() {
     float lit = smoothstep(-0.05, 0.1, dot(normal, u_toSun));
     vec3 grid = normal * 3.0;
     float seas = 0.75 + 0.25 * smoothstep(0.3, 0.7, hash(floor(grid)) * 0.6 + hash(floor(grid * 2.3 + 0.5)) * 0.4);
-    radiance += transmittance * (0.6 * u_moonDisc * lit * seas) * moonShape;
+    face = transmittance * (0.6 * u_moonDisc * lit * seas);
   }
   vec3 color = scotopic(toneMap(radiance), u_scotopic);
+  // The moon's face as it is (bright enough for the cones), over the sky.
+  if (moonShape > 0.0)
+    color = mix(color, toneMap(radiance + face), moonShape);
 
   // Sun disc, about 2 degrees across, with a soft edge one pixel wide;
   // seen through the air (red and dim at the horizon, white from space).
@@ -199,9 +203,11 @@ export default class SkyRenderer {
     gl.uniform1f(u.skyAngle, dayNight.SkyAngle);
     gl.uniform1f(u.pixelAngle, fieldOfView / gl.drawingBufferHeight);
     gl.uniform3fv(u.toMoon, dayNight.ToMoon);
-    // The moonlit sky only once it would show (the sky's radiance is of order 1 by day).
-    const moonSky = dayNight.MoonStrength * dayNight.Exposure;
-    gl.uniform1f(u.moonSky, moonSky > 2e-3 ? dayNight.MoonStrength : 0);
+    // The moonlit sky, as bright as the eyes (opened up as for the
+    // ground: Adaptation) see it, against the sunlit sky's exposure; only
+    // once it would show (the sky's radiance is of order 1 by day).
+    const moonSky = dayNight.MoonStrength * dayNight.LightScale * 1.6 / dayNight.Exposure;
+    gl.uniform1f(u.moonSky, moonSky * dayNight.Exposure > 2e-3 ? moonSky : 0);
     gl.uniform1f(u.moonDisc, dayNight.MoonStrength / FullMoon);
     gl.uniform1f(u.scotopic, dayNight.Scotopic);
     gl.depthFunc(gl.LEQUAL);

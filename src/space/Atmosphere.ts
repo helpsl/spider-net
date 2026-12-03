@@ -63,16 +63,22 @@ float opticalDepthToSpace(float density, float r, float mu, float H) {
   return 2.0 * exp(-lowest / H) * H / sqrt(H / (GroundRadius * 1.570796)) - depth;
 }
 
-// The fraction of sunlight (per colour) reaching a point at radius r whose
-// up is 'up': through the air above, fading out below the horizon.
-vec3 sunTransmittance(float r, vec3 up) {
+// The fraction of the light from direction toLight (the sun's, the
+// moon's), per colour, reaching a point at radius r whose up is 'up':
+// through the air above, fading out below the horizon.
+vec3 lightTransmittance(float r, vec3 up, vec3 toLight) {
   float height = max(r - GroundRadius, 0.0);
-  float mu = dot(up, u_toSun);
+  float mu = dot(up, toLight);
   float horizon = -sqrt(max(1.0 - (GroundRadius * GroundRadius) / (r * r), 0.0));
   float visible = smoothstep(horizon - 0.01, horizon + 0.02, mu);
   float depthR = opticalDepthToSpace(exp(-height / RayleighHeight), r, mu, RayleighHeight);
   float depthM = opticalDepthToSpace(exp(-height / MieHeight), r, mu, MieHeight);
   return exp(-(BetaRayleigh * depthR + BetaMie * 1.1 * depthM)) * visible;
+}
+
+// ... the sun's.
+vec3 sunTransmittance(float r, vec3 up) {
+  return lightTransmittance(r, up, u_toSun);
 }
 
 float rayleighPhase(float mu) { return 0.0596831 * (1.0 + mu * mu); }

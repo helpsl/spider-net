@@ -85,14 +85,14 @@ export function MoonBrightness(phaseAngle: number) {
 /**
  * Light from the sky, as a fraction of the daylight sky's, from a light
  * (the sun, or the moon as if it were the sun) at `height` (the sine of
- * its height): all of it by day, a thirtieth with the light on the
- * horizon, then ten times less for every 2.5 degrees below (3 lux at the
+ * its height): all of it once the light is a few degrees up (as the day
+ * has always looked), a thirtieth with it on the horizon, then ten times less for every 2.5 degrees below (3 lux at the
  * end of civil twilight, -6 degrees; a hundredth of a lux at -12), as
  * twilight really fades.
  */
 export function SkyShare(height: number) {
   if (height >= 0)
-    return 1 / 30 + (1 - 1 / 30) * smoothstep(0, 0.45, height);
+    return 1 / 30 + (1 - 1 / 30) * smoothstep(0, 0.12, height);
   const degrees = Math.max(Math.asin(Math.max(-1, height)) * 180 / Math.PI, -25);
   return 10 ** (0.4 * degrees) / 30;
 }
@@ -111,7 +111,7 @@ export const NightGLSL = `
 const float StarLight = ${StarLight.toExponential(3)};
 float skyShare(float height) {
   if (height >= 0.0)
-    return 1.0 / 30.0 + (1.0 - 1.0 / 30.0) * smoothstep(0.0, 0.45, height);
+    return 1.0 / 30.0 + (1.0 - 1.0 / 30.0) * smoothstep(0.0, 0.12, height);
   float degrees = max(degrees(asin(max(height, -1.0))), -25.0);
   return pow(10.0, 0.4 * degrees) / 30.0;
 }
@@ -132,10 +132,19 @@ vec3 scotopic(vec3 light, float amount) {
 }
 `;
 
-/** How far eyes adapt to the dark (see DayNight.Adaptation): light this many times dimmer looks this power of it as dim. */
-const AdaptationPower = 0.85;
 /** The light (DayNight's total) below which eyes start to open up: about an overcast afternoon's. */
 const AdaptedAbove = 0.6;
+/**
+ * How much dimmer light looks once the eyes have adapted (DayNight.Adaptation),
+ * in powers of ten per power of ten the light itself falls below
+ * AdaptedAbove: hardly any down to full moonlight (FullMoonDepth, which
+ * looks about a quarter as bright as day); past it, far more, so a thin
+ * moon looks dimmer still and a moonless night dark (about a twelfth).
+ */
+const LooksDimmer = 0.06, LooksDimmerPastMoon = 0.42;
+const FullMoonDepth = 5.3;
+/** How gradually the one gives way to the other, in powers of ten. */
+const Knee = 0.3;
 
 /** The season the tropics keep (Verdant's GrowSeason: summer, all in leaf): no winter there to drop leaves for. */
 const TropicalSeason = 0.35;
@@ -190,9 +199,9 @@ export default class DayNight {
   /**
    * How far eyes have opened up for the dark where the camera is: 1 by
    * day; as the light fails (twilight, moonlight, starlight) they open up
-   * most of the way, though not all (AdaptationPower), so a full-moon night
-   * looks dim and a moonless one dark. Part of LightScale and Exposure
-   * (AutoExposure).
+   * most of the way, though not all (LooksDimmer), so a full-moon night
+   * looks dim and a moonless one dark. Part of LightScale (AutoExposure);
+   * the sky's own exposure follows the sun as it always has (Exposure).
    */
   Adaptation = 1;
   /** 0..1: how far sight has gone over to the rods (colour fading to blue-grey: NightGLSL's scotopic), by the light. */
@@ -306,7 +315,9 @@ export default class DayNight {
 
     // Eyes adapting to it all.
     const total = Luminance(this.Ambient) + 0.78 * (sunLuminance + moonLuminance);
-    this.Adaptation = Math.max(1, (AdaptedAbove / Math.max(total, 1e-12)) ** AdaptationPower);
+    const depth = Math.max(0, Math.log10(AdaptedAbove / Math.max(total, 1e-12)));
+    const dimmer = LooksDimmer * depth + (LooksDimmerPastMoon - LooksDimmer) * Knee * Math.log10(1 + 10 ** ((depth - FullMoonDepth) / Knee));
+    this.Adaptation = 10 ** (depth - dimmer);
     this.Scotopic = 0.8 * smoothstep(-4.5, -6.5, Math.log10(Math.max(total, 1e-12)));
     this.SetExposure(this.Exposure, this.LightScale);
   }

@@ -498,7 +498,7 @@ void main() {
   float sun = max(dot(n, u_toSun) * 0.6 + 0.4, 0.0);
   float sky = 0.8 + 0.3 * dot(n, up);
   float through = pow(max(dot(-toEye, u_toSun), 0.0), 6.0) * 0.2;
-  vec3 light = u_ambient * sky + u_sunColor * (0.95 * sun + through) + u_moonColor * 0.35 * (0.5 + 0.5 * max(dot(n, up), 0.0));
+  vec3 light = u_ambient * sky + u_sunColor * (0.95 * sun + through) + u_moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
   outColor = vec4(colour * light * v_transmittance + toneMap(v_inscatter), u_coverage > 0.5 ? alpha : 1.0);
 }`;
 

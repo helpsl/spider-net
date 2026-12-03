@@ -369,6 +369,8 @@ out float v_variety;   // broad patches of lusher and drier land, about -0.5..0.
 out vec3 v_inscatter;
 out vec3 v_transmittance;
 out vec3 v_sunLight;
+out vec3 v_moonLight;   // the moon's light reaching here, through the air (as v_sunLight)
+uniform vec3 u_toMoon;
 // The point from the planet's centre, less a whole number of GrassPeriods:
 // the grass detail repeats every GrassPeriod, so it's the same pattern
 // whichever anchor the chart has; and it's measured from the camera's own
@@ -463,6 +465,7 @@ void main() {
   float distance = length(v_fromCamera);
   v_inscatter = scattering(v_fromCamera / distance, distance, 5, v_transmittance);
   v_sunLight = sunTransmittance(u_radius + height, up);
+  v_moonLight = lightTransmittance(u_radius + height, up, u_toMoon);
   gl_Position = logDepth(u_viewProjection * vec4(v_fromCamera, 1.0));
 }`;
 
@@ -515,6 +518,7 @@ ${GrassDetailGLSL}
 ${NightGLSL}
 uniform vec3 u_grassSeason;   // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
 uniform vec3 u_toMoon;         // DayNight.ToMoon
+in vec3 v_moonLight;           // the share of the moon's light the air lets through here (per colour)
 uniform vec3 u_moonLight;      // the moon's light above the air (DayNight.MoonStrength, times sunlight's 1.15)
 uniform float u_moonStrength;  // DayNight.MoonStrength
 uniform float u_scotopic;      // DayNight.Scotopic
@@ -666,7 +670,7 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   vec3 sunColor = sunLight * 1.15;
   vec3 toMoon = u_toMoon;
   float moonHeight = dot(up, toMoon);
-  vec3 moonColor = scotopic(u_moonLight * smoothstep(-0.02, 0.08, moonHeight), u_scotopic);
+  vec3 moonColor = scotopic(u_moonLight * v_moonLight, u_scotopic);
   float daylight = smoothstep(-0.12, 0.12, sunHeight);
   float sky = skyAmount(sunHeight, moonHeight, u_moonStrength);
   vec3 ambient = scotopic(vec3(0.26, 0.33, 0.49) * sky + starLight(), u_scotopic);
@@ -699,6 +703,8 @@ out float v_land;
 out vec3 v_inscatter;
 out vec3 v_transmittance;
 out vec3 v_sunLight;
+out vec3 v_moonLight;   // the moon's light reaching here, through the air (as v_sunLight)
+uniform vec3 u_toMoon;
 ${TerrainNoiseGLSL}
 ${LogDepthGLSL}
 ${AtmosphereGLSL}
@@ -714,6 +720,7 @@ void main() {
   float distance = length(v_fromCamera);
   v_inscatter = scattering(v_fromCamera / distance, distance, 6, v_transmittance);
   v_sunLight = sunTransmittance(u_radius, a_direction);
+  v_moonLight = lightTransmittance(u_radius, a_direction, u_toMoon);
   gl_Position = logDepth(u_viewProjection * vec4(v_fromCamera, 1.0));
 }`;
 
