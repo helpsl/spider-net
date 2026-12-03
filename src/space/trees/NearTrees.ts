@@ -106,7 +106,7 @@ vec3 light(vec3 n, vec3 up, vec3 toEye) {
   float sun = max(dot(n, u_toSun) * 0.6 + 0.4, 0.0);
   float sky = 0.8 + 0.3 * dot(n, up);
   float through = pow(max(dot(-toEye, u_toSun), 0.0), 6.0) * 0.2;
-  return u_ambient * sky + u_sunColor * (0.95 * sun + through) + u_moonColor * 0.35 * (0.5 + 0.5 * max(dot(n, up), 0.0));
+  return u_ambient * sky + u_sunColor * (0.95 * sun + through) + u_moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
 }
 bool covered(float alpha) {
   float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -1049,7 +1049,7 @@ export default class NearTrees {
       gl.uniform3fv(u.u_toSun, dayNight.ToSun);
       gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
       gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
-      gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LitLight : [0, 0, 0]);
+      gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
       gl.uniform1f(u.u_coverage ?? null, smooth ? 1 : 0);
     };
     // The trees drawn whole (nearest first): each its own meshes, then each

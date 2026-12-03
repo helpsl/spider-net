@@ -34,6 +34,119 @@ export function SunOnDate(ms: number) {
   };
 }
 
+/**
+ * The moon's place in the sky for a date (`ms`, as Date.now()), by the
+ * Astronomical Almanac's low-precision formulas (good to a few tenths of a
+ * degree): its right ascension and declination (radians), and its phase
+ * angle (0 at full moon, pi at new) from its elongation from the sun.
+ */
+export function MoonOnDate(ms: number) {
+  const days = ms / 86_400_000 - 10_957.5;
+  const rad = Math.PI / 180;
+  const meanAnomaly = (134.963 + 13.064993 * days) * rad;
+  const fromNode = (93.272 + 13.22935 * days) * rad;
+  const longitude = (218.316 + 13.176396 * days) * rad + 6.289 * rad * Math.sin(meanAnomaly);
+  const latitude = 5.128 * rad * Math.sin(fromNode);
+  const obliquity = 23.439 * rad;
+  const x = Math.cos(latitude) * Math.cos(longitude);
+  const y = Math.cos(obliquity) * Math.cos(latitude) * Math.sin(longitude) - Math.sin(obliquity) * Math.sin(latitude);
+  const z = Math.sin(obliquity) * Math.cos(latitude) * Math.sin(longitude) + Math.cos(obliquity) * Math.sin(latitude);
+  const sun = SunOnDate(ms);
+  const elongation = Math.acos(Math.max(-1, Math.min(1, Math.cos(latitude) * Math.cos(longitude - sun.longitude))));
+  return { rightAscension: Math.atan2(y, x), declination: Math.asin(z), phaseAngle: Math.PI - elongation };
+}
+
+/** The sun's right ascension (radians) for its ecliptic longitude (SunOnDate's). */
+function SunRightAscension(longitude: number) {
+  const obliquity = 23.439 * Math.PI / 180;
+  return Math.atan2(Math.cos(obliquity) * Math.sin(longitude), Math.cos(longitude));
+}
+
+/**
+ * Moonlight at full moon, as a fraction of sunlight: about 0.25 lux to the
+ * sun's 100,000 (the moon reflects about 12% of the light on it, from a
+ * disc the sun's size in the sky).
+ */
+export const FullMoon = 2.6e-6;
+
+/** The moon's angular radius as drawn (SkyRenderer): twice the real one, as the sun is drawn larger too, so it reads on a phone. */
+export const MoonRadius = 0.009;
+
+/**
+ * The moon's brightness at a phase angle (radians: 0 full), as a fraction
+ * of full: its magnitude goes as 0.026|i| + 4e-9 i^4 (i in degrees), so it
+ * falls faster than its lit part does (a half moon is a tenth of full).
+ */
+export function MoonBrightness(phaseAngle: number) {
+  const i = Math.abs(phaseAngle) * 180 / Math.PI;
+  return 10 ** (-0.4 * (0.026 * i + 4e-9 * i ** 4));
+}
+
+/**
+ * Light from the sky, as a fraction of the daylight sky's, from a light
+ * (the sun, or the moon as if it were the sun) at `height` (the sine of
+ * its height): all of it once the light is a few degrees up (as the day
+ * has always looked), a thirtieth with it on the horizon, then ten times less for every 2.5 degrees below (3 lux at the
+ * end of civil twilight, -6 degrees; a hundredth of a lux at -12), as
+ * twilight really fades.
+ */
+export function SkyShare(height: number) {
+  if (height >= 0)
+    return 1 / 30 + (1 - 1 / 30) * smoothstep(0, 0.12, height);
+  const degrees = Math.max(Math.asin(Math.max(-1, height)) * 180 / Math.PI, -25);
+  return 10 ** (0.4 * degrees) / 30;
+}
+
+/** The night sky's own light (stars and airglow) with no moon, as a fraction of the daylight sky's: a thousandth of a lux. */
+export const StarLight = 1e-7;
+/** Its colour (times StarLight), and the daylight sky's light (DayNight.Ambient by day). */
+const StarColor = [0.8, 0.9, 1.2];
+export const DaySky = [0.32, 0.38, 0.5];
+
+/**
+ * SkyShare and the night's light for shaders (as here), and what dim light
+ * does to colour (DayNight.Scotopic).
+ */
+export const NightGLSL = `
+const float StarLight = ${StarLight.toExponential(3)};
+float skyShare(float height) {
+  if (height >= 0.0)
+    return 1.0 / 30.0 + (1.0 - 1.0 / 30.0) * smoothstep(0.0, 0.12, height);
+  float degrees = max(degrees(asin(max(height, -1.0))), -25.0);
+  return pow(10.0, 0.4 * degrees) / 30.0;
+}
+// How much of the daylight sky's light the sky gives: from the sun at
+// sunHeight, the moon at moonHeight (moon: its light, as a fraction of
+// sunlight), and the stars.
+float skyAmount(float sunHeight, float moonHeight, float moon) {
+  return skyShare(sunHeight) + moon * skyShare(moonHeight);
+}
+vec3 starLight() {
+  return vec3(${StarColor.join(', ')}) * StarLight;
+}
+// Light this dim to the eye: the colour fading to a blue-grey as rods take
+// over from cones, by 'amount' (DayNight.Scotopic).
+vec3 scotopic(vec3 light, float amount) {
+  float grey = dot(light, vec3(0.3, 0.55, 0.15));
+  return mix(light, grey * vec3(0.8, 0.95, 1.3), amount);
+}
+`;
+
+/** The light (DayNight's total) below which eyes start to open up: about an overcast afternoon's. */
+const AdaptedAbove = 0.6;
+/**
+ * How much dimmer light looks once the eyes have adapted (DayNight.Adaptation),
+ * in powers of ten per power of ten the light itself falls below
+ * AdaptedAbove: hardly any down to full moonlight (FullMoonDepth, which
+ * looks about a third as bright as day); past it, more, so a thin moon
+ * looks dimmer still and a moonless night darker (about a fifth), though
+ * the land still reads, as it does to eyes used to the dark.
+ */
+const LooksDimmer = 0.034, LooksDimmerPastMoon = 0.18;
+const FullMoonDepth = 5.3;
+/** How gradually the one gives way to the other, in powers of ten. */
+const Knee = 0.3;
+
 /** The season the tropics keep (Verdant's GrowSeason: summer, all in leaf): no winter there to drop leaves for. */
 const TropicalSeason = 0.35;
 
@@ -66,15 +179,37 @@ export function SeasonAt(up: ReadonlyVec3, sunLongitude: number) {
  *
  * Update(up, height) also works out the light where the camera is, for
  * things lit as a whole (ships): the sun (its colour after the air, see
- * Atmosphere), or a faint moon at night, and sky ambient; and the season
- * there.
+ * Atmosphere), the moon (in its real place and phase, MoonOnDate: sunlight
+ * it reflects, far fainter), and the sky's light (SkyShare: through the
+ * twilight, then the moon's and the stars'); how far eyes have adapted to
+ * it; and the season there.
  */
 export default class DayNight {
   /** Unit vector towards the sun. */
   readonly ToSun = vec3.create();
+  /** Unit vector towards the moon (MoonOnDate); the direction its light travels. */
+  readonly ToMoon = vec3.create();
+  readonly MoonDirection = vec3.create();
+  /** The moon's phase angle (0 full, pi new), and its light above the air as a fraction of sunlight (FullMoon, by its phase). */
+  MoonPhaseAngle = 0;
+  MoonStrength = 0;
+  /** The moonlight reaching the camera, per colour, after the air (0 when the moon is down): as SunColor, so tiny. */
+  readonly MoonColor = vec3.create();
+  /** How much of the daylight sky's light the sky gives where the camera is (SkyShare: the twilight, the moon's, the stars'): 1 by day. */
+  SkyAmount = 1;
+  /**
+   * How far eyes have opened up for the dark where the camera is: 1 by
+   * day; as the light fails (twilight, moonlight, starlight) they open up
+   * most of the way, though not all (LooksDimmer), so a full-moon night
+   * looks dim and a moonless one dark. Part of LightScale (AutoExposure);
+   * the sky's own exposure follows the sun as it always has (Exposure).
+   */
+  Adaptation = 1;
+  /** 0..1: how far sight has gone over to the rods (colour fading to blue-grey: NightGLSL's scotopic), by the light. */
+  Scotopic = 0;
   /** 0 at night .. 1 in daylight, where the camera is. */
   Daylight = 1;
-  /** Direction the main light travels where the camera is: the sun's, or the moon's at night. */
+  /** Direction the main light travels where the camera is: the sun's, or the moon's when it's the brighter; and the two lights together. */
   readonly LightDirection = vec3.create();
   readonly LightColor = vec3.create();
   /** The sunlight reaching the camera, per colour, after the air above it (0 when the sun is down). */
@@ -89,8 +224,9 @@ export default class DayNight {
    */
   Exposure = 1.6;
   LightScale = 1;
-  /** SunColor, Ambient and LightColor times LightScale: what lights surfaces. */
+  /** SunColor, Ambient, LightColor and MoonColor times LightScale (and, but for the sun, as dim light looks: Scotopic): what lights surfaces. */
   readonly LitSun = vec3.create();
+  readonly LitMoon = vec3.create();
   readonly LitAmbient = vec3.create();
   readonly LitLight = vec3.create();
   /** 0..1: how strongly stars show, where the camera is. */
@@ -151,25 +287,39 @@ export default class DayNight {
     this.Daylight = smoothstep(-0.12, 0.12, sunUp);
     this.Stars = 1 - smoothstep(-0.2, 0.02, sunUp);
 
-    // By day the sun lights the scene: warmer and dimmer near the horizon.
-    // At night a moon opposite it does, faint and blue, so things stay
-    // readable (there's always some light: this is a game).
-    const sunLight = smoothstep(-0.05, 0.1, sunUp);
-    const sunColor = vec3.scale(this.SunColor, SunTransmittance(height, sunUp), 1.15);
-    const moonLight = 1 - sunLight;
-    if (sunLight > 0.25) {
+    // The moon: lagging the sun by the difference in right ascension.
+    const moon = MoonOnDate(Date.now());
+    const moonAngle = angle - (moon.rightAscension - SunRightAscension(sun.longitude));
+    const mc = Math.cos(moonAngle), ms = Math.sin(moonAngle);
+    const moonAcross = Math.cos(moon.declination), moonAlong = Math.sin(moon.declination);
+    vec3.set(this.ToMoon, mc * moonAcross, ms * Math.cos(StartLatitude) * moonAcross, ms * Math.sin(StartLatitude) * moonAcross);
+    vec3.scaleAndAdd(this.ToMoon, this.ToMoon, PlanetAxis, moonAlong);
+    vec3.negate(this.MoonDirection, this.ToMoon);
+    this.MoonPhaseAngle = moon.phaseAngle;
+    this.MoonStrength = FullMoon * MoonBrightness(moon.phaseAngle);
+    const moonUp = vec3.dot(this.ToMoon, up);
+
+    // Sunlight and moonlight, through the air; the brighter leads.
+    vec3.scale(this.SunColor, SunTransmittance(height, sunUp), 1.15);
+    vec3.scale(this.MoonColor, SunTransmittance(height, moonUp), 1.15 * this.MoonStrength);
+    const sunLuminance = Luminance(this.SunColor), moonLuminance = Luminance(this.MoonColor);
+    if (sunLuminance >= moonLuminance)
       vec3.negate(this.LightDirection, this.ToSun);
-      vec3.copy(this.LightColor, sunColor);
-    } else {
-      // The moon: opposite the sun, so its light travels the way the sun's
-      // direction points; kept well above the horizon (light heading down).
-      const down = Math.min(sunUp, -0.4) - sunUp;
-      vec3.scaleAndAdd(this.LightDirection, this.ToSun, up, down);
-      vec3.normalize(this.LightDirection, this.LightDirection);
-      vec3.set(this.LightColor, 0.4 * moonLight + sunColor[0], 0.48 * moonLight + sunColor[1], 0.68 * moonLight + sunColor[2]);
-    }
-    const d = this.Daylight;
-    vec3.set(this.Ambient, 0.15 + 0.17 * d, 0.18 + 0.2 * d, 0.29 + 0.21 * d);
+    else
+      vec3.copy(this.LightDirection, this.MoonDirection);
+    vec3.add(this.LightColor, this.SunColor, this.MoonColor);
+
+    // The sky's light: the twilight's, the moon's, the stars'.
+    this.SkyAmount = SkyShare(sunUp) + this.MoonStrength * SkyShare(moonUp);
+    for (let i = 0; i < 3; i++)
+      this.Ambient[i] = DaySky[i] * this.SkyAmount + StarColor[i] * StarLight;
+
+    // Eyes adapting to it all.
+    const total = Luminance(this.Ambient) + 0.78 * (sunLuminance + moonLuminance);
+    const depth = Math.max(0, Math.log10(AdaptedAbove / Math.max(total, 1e-12)));
+    const dimmer = LooksDimmer * depth + (LooksDimmerPastMoon - LooksDimmer) * Knee * Math.log10(1 + 10 ** ((depth - FullMoonDepth) / Knee));
+    this.Adaptation = 10 ** (depth - dimmer);
+    this.Scotopic = 0.85 * smoothstep(-3.5, -5.6, Math.log10(Math.max(total, 1e-12)));
     this.SetExposure(this.Exposure, this.LightScale);
   }
 
@@ -178,9 +328,23 @@ export default class DayNight {
     this.Exposure = exposure;
     this.LightScale = lightScale;
     vec3.scale(this.LitSun, this.SunColor, lightScale);
-    vec3.scale(this.LitAmbient, this.Ambient, lightScale);
-    vec3.scale(this.LitLight, this.LightColor, lightScale);
+    Scotopic(vec3.scale(this.LitAmbient, this.Ambient, lightScale), this.Scotopic);
+    Scotopic(vec3.scale(this.LitLight, this.LightColor, lightScale), this.Scotopic);
+    Scotopic(vec3.scale(this.LitMoon, this.MoonColor, lightScale), this.Scotopic);
   }
+}
+
+function Luminance(color: ArrayLike<number>) {
+  return 0.3 * color[0] + 0.55 * color[1] + 0.15 * color[2];
+}
+
+/** NightGLSL's scotopic, in place. */
+export function Scotopic(light: vec3, amount: number) {
+  const grey = Luminance(light);
+  light[0] += (grey * 0.8 - light[0]) * amount;
+  light[1] += (grey * 0.95 - light[1]) * amount;
+  light[2] += (grey * 1.3 - light[2]) * amount;
+  return light;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number) {
