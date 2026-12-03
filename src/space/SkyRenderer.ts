@@ -2,7 +2,7 @@ import { mat4, vec3, vec4, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matri
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import GetUniformLocation from "../utils/GetUniformLocation";
 import { AtmosphereGLSL, ToneMapGLSL } from "./Atmosphere";
-import { FullMoon, MoonRadius, NightGLSL, PlanetAxis } from "./DayNight";
+import { FullMoon, MoonRadius, NightGLSL, PlanetAxis, StarLight } from "./DayNight";
 import type DayNight from "./DayNight";
 
 /**
@@ -37,6 +37,7 @@ uniform vec3 u_toMoon;        // DayNight.ToMoon
 uniform float u_moonSky;      // the moon's light, as a fraction of sunlight (DayNight.MoonStrength), times how much further eyes have opened than u_exposure; 0 when it can't show
 uniform float u_moonDisc;     // how bright the moon's face is (1 full), by day as by night
 uniform float u_scotopic;     // DayNight.Scotopic
+uniform vec3 u_nightGlow;     // the night sky's own light (stars, airglow), against u_exposure: as dim as the land under it looks
 out vec4 outColor;
 ${AtmosphereGLSL}
 ${ToneMapGLSL}
@@ -59,6 +60,9 @@ void main() {
   // The air's light along this direction, and what gets through from beyond it.
   vec3 transmittance;
   vec3 radiance = scattering(dir, 1e12, 10, transmittance);
+  // The night sky's own faint glow, brighter towards the horizon (more air), so hills stand out against it.
+  float glowAir = 1.0 - transmittance.g;
+  radiance += u_nightGlow * (0.4 + 0.6 * glowAir);
   // The moon's light scattered too, as the sun's but far fainter: only
   // worth working out at night, when the eyes have opened up for it.
   if (u_moonSky > 0.0) {
@@ -163,7 +167,7 @@ export default class SkyRenderer {
     this.skyUniforms = {
       inverseViewProjection: s('u_inverseViewProjection'), centreFromCamera: s('u_centreFromCamera'), axis: s('u_axis'),
       stars: s('u_stars'), skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), exposure: s('u_exposure'),
-      toMoon: s('u_toMoon'), moonSky: s('u_moonSky'), moonDisc: s('u_moonDisc'), scotopic: s('u_scotopic'),
+      toMoon: s('u_toMoon'), moonSky: s('u_moonSky'), nightGlow: s('u_nightGlow'), moonDisc: s('u_moonDisc'), scotopic: s('u_scotopic'),
     };
     const g = (name: string) => GetUniformLocation(gl, this.glare, name);
     this.glareUniforms = { centre: g('u_centre'), size: g('u_size'), color: g('u_color') };
@@ -210,6 +214,9 @@ export default class SkyRenderer {
     gl.uniform1f(u.moonSky, moonSky * dayNight.Exposure > 2e-3 ? moonSky : 0);
     gl.uniform1f(u.moonDisc, dayNight.MoonStrength / FullMoon);
     gl.uniform1f(u.scotopic, dayNight.Scotopic);
+    // The sky's glow as bright, to the adapted eye, as the light on the land (StarLight against the day sky's).
+    const glow = StarLight * 0.8 * dayNight.LightScale * 1.6 / dayNight.Exposure;
+    gl.uniform3f(u.nightGlow, 0.8 * glow, 0.9 * glow, 1.2 * glow);
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(false);
     gl.bindVertexArray(this.triangle);

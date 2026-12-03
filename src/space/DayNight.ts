@@ -319,7 +319,7 @@ export default class DayNight {
     const depth = Math.max(0, Math.log10(AdaptedAbove / Math.max(total, 1e-12)));
     const dimmer = LooksDimmer * depth + (LooksDimmerPastMoon - LooksDimmer) * Knee * Math.log10(1 + 10 ** ((depth - FullMoonDepth) / Knee));
     this.Adaptation = 10 ** (depth - dimmer);
-    this.Scotopic = 0.8 * smoothstep(-4.5, -6.5, Math.log10(Math.max(total, 1e-12)));
+    this.Scotopic = 0.85 * smoothstep(-3.5, -5.6, Math.log10(Math.max(total, 1e-12)));
     this.SetExposure(this.Exposure, this.LightScale);
   }
 
