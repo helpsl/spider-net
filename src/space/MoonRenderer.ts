@@ -354,7 +354,10 @@ export default class MoonRenderer {
     gl.uniform3f(u.u_sunLight, 1.15, 1.15, 1.15);
     gl.uniform3f(u.u_earthLight, shine, shine * 1.1, shine * 1.3);
     gl.uniform3fv(u.u_toEarth, toEarth);
-    gl.uniform3f(u.u_ambient, 0.03, 0.03, 0.03);
+    // Light thrown back off the sunlit ground round about: only worth
+    // counting where you are (DayNight's, on the moon), as is the dark it leaves at night.
+    const bounce = onMoon ? dayNight.SkyAmount * 0.75 : 0;
+    gl.uniform3f(u.u_ambient, bounce, bounce, bounce);
     // From afar, the moon is a small bright thing in a dark sky: the eye
     // takes it in on its own, not opened up as wide as for the dark land.
     gl.uniform1f(u.u_lightScale, onMoon ? dayNight.LightScale : Math.min(dayNight.LightScale, 10));

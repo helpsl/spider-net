@@ -529,8 +529,13 @@ export default class Ship {
 
   /** Carries the ship round with the sky, far out, or with the moon, near it (Planet.CarryWithSky). */
   CarryWithSky(before: SkyFrame, skyAngle: number) {
+    const from = vec3.copy(Position(), this.Position);
     CarryWithSky(this.Position, this.Attitude, before, skyAngle);
     this.updateOrientation();
+    // The camera with it (it only follows in Update).
+    const moved = vec3.sub(from, this.Position, from);
+    vec3.add(this.CameraPosition, this.CameraPosition, moved);
+    vec3.add(this.CameraTarget, this.CameraTarget, moved);
   }
 
   /** Copies another ship's flight state (not its camera). */
