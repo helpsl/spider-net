@@ -423,7 +423,7 @@ export default class ShipRenderer {
           continue;
         const r0 = 0.05 * along(jet.position, jet.direction);
         this.plumes.push(point[0], point[1], point[2], axis[0], axis[1], axis[2], r0, 1.6 * Math.min(1, firing) * r0 / 0.05, 0, 0,
-          exposure * Math.min(1, firing) * 1.5, 1);
+          exposure * Math.min(1, firing) * 0.25, 1);
       }
     }
 
