@@ -3,7 +3,7 @@ import { SunTransmittance } from "./Atmosphere";
 
 /** Real seconds per day: a whole turn of the planet. */
 export const DaySeconds = 12 * 60;
-/** Days per year: the seasons come round every DaysPerYear * DaySeconds (96 minutes). */
+/** Days the clock counts before it starts again (DayOfYear, SyncTo); the season doesn't follow it (see SeasonAt). */
 export const DaysPerYear = 8;
 
 /** Latitude of the start (the origin), radians: the sun climbs to 60 degrees there at noon. */
@@ -15,18 +15,37 @@ const StartLatitude = 30 * Math.PI / 180;
  */
 export const PlanetAxis: ReadonlyVec3 = [0, Math.sin(StartLatitude), -Math.cos(StartLatitude)];
 
+/** The season at the start (Verdant's terms, verdant/Season): mid autumn, the leaves turned and a few fallen. */
+const StartSeason = 0.66;
+/** How far the season moves from the equator's to the start's, a hemisphere's mid latitudes. */
+const SeasonSwing = 0.25;
+
+/**
+ * The season at a place (0..1, Verdant's: 0 the start of spring, 1 the end
+ * of winter), by its `up`. The year stands still at the autumn equinox (the
+ * sun's path has no tilt over the year: see PlanetAxis), so the season is
+ * the place's, not the time's: autumn in the start's hemisphere, deeper
+ * towards its pole; spring in the other; late summer at the equator.
+ */
+export function SeasonAt(up: ReadonlyVec3) {
+  const sinLatitude = vec3.dot(up, PlanetAxis);
+  const swing = Math.max(-1.4, Math.min(1.4, sinLatitude / Math.sin(StartLatitude))) * SeasonSwing;
+  return (StartSeason - SeasonSwing + swing + 1) % 1;
+}
+
 /**
  * The time of day: the planet turning under a sun fixed in space, so the
  * sun's direction is the same everywhere but its height in the sky depends
  * on where you are. Night falls on one side of the planet while it's day on
- * the other. The day runs from the real clock (Date.now), and the year
- * (Season) with it; a player joining a session is sent the host's day of
- * the year once (SyncTo), so a phone whose clock is off still shares the
- * host's sky and season.
+ * the other. The day runs from the real clock (Date.now); a player joining
+ * a session is sent the host's day once (SyncTo), so a phone whose clock
+ * is off still shares the host's sky. The season is the place's (SeasonAt),
+ * so every player at the same place sees the same one.
  *
  * Update(up, height) also works out the light where the camera is, for
  * things lit as a whole (ships): the sun (its colour after the air, see
- * Atmosphere), or a faint moon at night, and sky ambient.
+ * Atmosphere), or a faint moon at night, and sky ambient; and the season
+ * there.
  */
 export default class DayNight {
   /** Unit vector towards the sun. */
@@ -74,10 +93,8 @@ export default class DayNight {
     return this.DayOfYear % 1;
   }
 
-  /** Time of year, 0..1, in Verdant's terms (see verdant/Season): 0 the start of spring, 1 the end of winter. */
-  get Season() {
-    return this.DayOfYear / DaysPerYear;
-  }
+  /** The season where the camera is (SeasonAt), 0..1 in Verdant's terms (see verdant/Season): 0 the start of spring, 1 the end of winter. */
+  Season = StartSeason;
 
   /**
    * Takes on another machine's day of the year (0..DaysPerYear), e.g. the
@@ -94,6 +111,7 @@ export default class DayNight {
 
   /** Moves the sun on, and works out the light for a place whose up is `up`, `height` metres above the sea (the camera's). */
   Update(up: ReadonlyVec3, height: number) {
+    this.Season = SeasonAt(up);
     const angle = (this.TimeOfDay - 0.25) * Math.PI * 2;
     this.SkyAngle = angle;
     // The sun goes round the axis: east (+x) at sunrise, high in the south at noon.

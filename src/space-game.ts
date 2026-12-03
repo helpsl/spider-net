@@ -52,7 +52,7 @@ const ThrottleLeverRate = 0.5;
 const enum PacketKind {
   /** A ship snapshot (ShipSync). */
   Ship = 0,
-  /** The host's day of the year (DayNight.DayOfYear), sent once to each player who joins, so everyone shares the host's sky and season. */
+  /** The host's day (DayNight.DayOfYear), sent once to each player who joins, so everyone shares the host's sky. */
   TimeOfDay = 1,
   /** The host's game mode: sent to each player who joins, and to everyone when it changes. */
   Mode = 2,
@@ -427,7 +427,7 @@ export default class SpaceGame extends Game {
         return;
       this.shipSender.RequestSend();
       this.walkerSent.requested = true;
-      // The host tells each newcomer its day of the year (and so time of day) and game mode, once.
+      // The host tells each newcomer its day (and so time of day) and game mode, once.
       const me = session.LocalGamers[0];
       if (session.IsHost && me) {
         this.packetWriter.WriteByte(PacketKind.TimeOfDay);
