@@ -233,7 +233,12 @@ void main() {
     sum += (vec3(1.0, 0.72, 0.4) * hot * 1.2 + vec3(1.0, 0.38, 0.08) * knot * 0.9 + vec3(0.25, 0.3, 1.0) * body * 0.18) * flicker;
   }
   vec3 c = sum * (dt / r0) * v_strength;
-  outColor = vec4(1.0 - exp(-c), 1.0);
+  // Its light, over a little of what's behind: a hot jet hides some of it
+  // (the shimmer, and soot), so it keeps its colour against a bright sky
+  // rather than only adding to it, which would wash it out to white.
+  vec3 light = 1.0 - exp(-c);
+  float hides = 0.6 * (1.0 - exp(-dot(c, vec3(0.3, 0.55, 0.15)) * 2.0));
+  outColor = vec4(light, hides);
 }`;
 
 const glowFragmentShader = `#version 300 es
@@ -463,6 +468,7 @@ export default class ShipRenderer {
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.plumes), gl.STREAM_DRAW);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
       gl.bindVertexArray(this.plumeArray);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, plumes);
     }
     gl.bindVertexArray(null);
