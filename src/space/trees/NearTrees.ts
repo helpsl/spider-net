@@ -72,8 +72,8 @@ const ThinNear = 6;
  * many metres, the next order within half of it, and so on.
  */
 const FineWoodNear = 6;
-/** Sets of instances smaller than this are drawn whole (splitting them would make more draws than it saves). */
-const MinSplitInstances = 256;
+/** Sets of instances of fewer vertices than this in all are drawn whole (splitting them would cost more in draws than it saves). */
+const MinSplitVertices = 30000;
 
 /** Floats per tree drawn: its foot (relative to the camera, 3), up (3), heading, size, fade. */
 const InstanceFloats = 9;
@@ -1014,7 +1014,7 @@ export default class NearTrees {
         kept++;
       bands.push(kept);
     }
-    const runs = tree.sets.map((set) => set.instances < MinSplitInstances ? (bands.some((b) => b > 0) ? [0, set.instances] : [])
+    const runs = tree.sets.map((set) => set.instances * set.counts.reduce((a, b) => a + b, 0) < MinSplitVertices ? (bands.some((b) => b > 0) ? [0, set.instances] : [])
       : joined(set.ranges, (band, k) => band < bands[k]));
     // Per part of the wood, the orders it keeps.
     const orders: number[] = [];
