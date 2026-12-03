@@ -61,9 +61,11 @@ void main() {
   color += toneMap(transmittance * 12.0) * disc;
 
   // Stars: one possible star per cell of a grid over directions, turning
-  // with the planet. A few cells in a hundred hold one; each is a dot a few
-  // pixels wide, so it survives the canvas being scaled down to fit a page.
-  // They show through dark, clear sky only.
+  // with the planet. A few cells in a hundred hold one. Each is a point, as
+  // real stars are (far smaller than a pixel): it lights about a pixel, and
+  // only its brightness differs, many faint and a few bright (as the
+  // magnitudes go, three times as many for each step fainter). They show
+  // through dark, clear sky only.
   float skyBrightness = dot(color, vec3(0.3, 0.5, 0.2));
   if (u_stars > 0.0 && skyBrightness < 0.3) {
     // Turned back by the planet's turn about its axis, so the stars stay fixed in space.
@@ -77,7 +79,8 @@ void main() {
       vec3 centre = cell + 0.5 + (vec3(hash(cell + 1.7), hash(cell + 3.1), hash(cell + 5.3)) - 0.5) * 0.5;
       float dist = length(p - centre);
       float brightness = (h - 0.955) / 0.045;
-      float star = (1.0 - smoothstep(0.06 + 0.1 * brightness, 0.2 + 0.12 * brightness, dist)) * (0.55 + 0.75 * brightness * brightness);
+      float pixels = dist * 8.0;
+      float star = exp(-pixels * pixels * 2.0) * (0.25 + 2.2 * pow(brightness, 6.0));
       color += vec3(0.9, 0.93, 1.0) * star * u_stars * transmittance * (1.0 - skyBrightness / 0.3);
     }
   }
