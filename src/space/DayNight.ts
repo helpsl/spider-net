@@ -138,10 +138,11 @@ const AdaptedAbove = 0.6;
  * How much dimmer light looks once the eyes have adapted (DayNight.Adaptation),
  * in powers of ten per power of ten the light itself falls below
  * AdaptedAbove: hardly any down to full moonlight (FullMoonDepth, which
- * looks about a quarter as bright as day); past it, far more, so a thin
- * moon looks dimmer still and a moonless night dark (about a twelfth).
+ * looks about a third as bright as day); past it, more, so a thin moon
+ * looks dimmer still and a moonless night darker (about a fifth), though
+ * the land still reads, as it does to eyes used to the dark.
  */
-const LooksDimmer = 0.06, LooksDimmerPastMoon = 0.42;
+const LooksDimmer = 0.034, LooksDimmerPastMoon = 0.18;
 const FullMoonDepth = 5.3;
 /** How gradually the one gives way to the other, in powers of ten. */
 const Knee = 0.3;
