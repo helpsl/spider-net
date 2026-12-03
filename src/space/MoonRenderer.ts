@@ -49,6 +49,7 @@ precision highp float;
 layout(location = 0) in vec3 a_position;   // relative to the patch's centre, in the moon's frame
 layout(location = 1) in vec3 a_normal;
 layout(location = 2) in float a_albedo;
+layout(location = 3) in float a_sunlit;  // how much of the sun the ground round about leaves in sight (its shadows)
 uniform mat4 u_viewProjection;
 uniform mat3 u_rotation;    // world from the moon's frame
 uniform vec3 u_offset;      // the patch's centre, relative to the camera (world)
@@ -56,6 +57,7 @@ uniform float u_scale;      // drawn this much bigger than it is (from afar: see
 out vec3 v_fromCamera;
 out vec3 v_normal;
 out float v_albedo;
+out float v_sunlit;
 out vec3 v_inscatter;
 out vec3 v_transmittance;
 ${LogDepthGLSL}
@@ -64,6 +66,7 @@ void main() {
   v_fromCamera = u_offset + u_rotation * a_position * u_scale;
   v_normal = u_rotation * a_normal;
   v_albedo = a_albedo;
+  v_sunlit = a_sunlit;
   // Seen from the planet, through its air (nothing, from out in space).
   float distance = length(v_fromCamera);
   v_inscatter = scattering(v_fromCamera / distance, distance, 4, v_transmittance);
@@ -75,6 +78,7 @@ precision highp float;
 in vec3 v_fromCamera;
 in vec3 v_normal;
 in float v_albedo;
+in float v_sunlit;
 in vec3 v_inscatter;
 in vec3 v_transmittance;
 uniform vec3 u_toSun;
@@ -96,7 +100,7 @@ void main() {
   float mu0 = max(dot(n, u_toSun), 0.0);
   float mu = max(dot(n, toEye), 0.0);
   float dust = 2.0 * mu0 / (mu0 + max(mu, 0.1));
-  float sun = mix(mu0, dust, 0.6);
+  float sun = mix(mu0, dust, 0.6) * v_sunlit;
   // Brighter looking straight down the sunlight (the opposition surge).
   sun *= 1.0 + 0.3 * smoothstep(0.97, 1.0, dot(toEye, u_toSun));
   vec3 lit = v_albedo * (u_sunLight * sun + u_earthLight * max(dot(n, u_toEarth), 0.0) + u_ambient);
@@ -111,6 +115,8 @@ interface Patch {
   vao: WebGLVertexArrayObject;
   buffer: WebGLBuffer;
   centre: Float64Array;
+  /** The sun's direction (moon frame) its shadows were worked out for. */
+  sun: Float64Array;
   lastUsed: number;
 }
 
@@ -138,7 +144,9 @@ export default class MoonRenderer {
   private readonly patches = new Map<string, Patch>();
   private frame = 0;
   private readonly rotation = mat3.create();
-  private readonly wanted: { key: string, face: number, level: number, x: number, y: number, priority: number }[] = [];
+  private readonly wanted: { key: string, face: number, level: number, x: number, y: number, priority: number, again?: boolean }[] = [];
+  /** The sun's direction in the moon's frame, this frame. */
+  private readonly sun = new Float64Array([1, 0, 0]);
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -221,7 +229,8 @@ export default class MoonRenderer {
     const centre = new Float64Array([points[mid], points[mid + 1], points[mid + 2]]);
     // Position, normal and albedo per vertex; then the skirt's.
     const edge = MoonRenderer.edgeOrder();
-    const data = new Float32Array((Side * Side + edge.length) * 7);
+    const data = new Float32Array((Side * Side + edge.length) * 8);
+    const sunlit = this.shadows(points, wide, spacing);
     const normal = vec3.create();
     const across = Position(), along = Position();
     for (let y = 0; y < Side; y++)
@@ -234,24 +243,25 @@ export default class MoonRenderer {
         }
         vec3.cross(normal, across, along);
         vec3.normalize(normal, normal);
-        const o = (y * Side + x) * 7;
+        const o = (y * Side + x) * 8;
         const length = Math.hypot(points[k], points[k + 1], points[k + 2]);
         data[o] = points[k] - centre[0];
         data[o + 1] = points[k + 1] - centre[1];
         data[o + 2] = points[k + 2] - centre[2];
         data[o + 3] = normal[0]; data[o + 4] = normal[1]; data[o + 5] = normal[2];
         data[o + 6] = MoonAlbedo(points[k] / length, points[k + 1] / length, points[k + 2] / length);
+        data[o + 7] = sunlit[y * Side + x];
       }
     // The skirt hangs straight down from the edge, far enough to cover any crack.
     const drop = spacing * 1.5 + 2;
     for (let i = 0; i < edge.length; i++) {
-      const s = edge[i] * 7, o = (Side * Side + i) * 7;
+      const s = edge[i] * 8, o = (Side * Side + i) * 8;
       const x = data[s] + centre[0], y = data[s + 1] + centre[1], z = data[s + 2] + centre[2];
       const l = Math.hypot(x, y, z), down = (l - drop) / l;
       data[o] = x * down - centre[0];
       data[o + 1] = y * down - centre[1];
       data[o + 2] = z * down - centre[2];
-      for (let c = 3; c < 7; c++)
+      for (let c = 3; c < 8; c++)
         data[o + c] = data[s + c];
     }
     const vao = gl.createVertexArray()!;
@@ -259,15 +269,116 @@ export default class MoonRenderer {
     const buffer = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 28, 12);
-    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24);
-    gl.enableVertexAttribArray(0);
-    gl.enableVertexAttribArray(1);
-    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 32, 24);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 32, 28);
+    for (let a = 0; a < 4; a++)
+      gl.enableVertexAttribArray(a);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
     gl.bindVertexArray(null);
-    return { vao, buffer, centre, lastUsed: this.frame };
+    return { vao, buffer, centre, sun: Float64Array.from(this.sun), lastUsed: this.frame };
+  }
+
+  /**
+   * How much of the sun each of a patch's vertices sees past the ground
+   * round about (0 in shadow, 1 in full sun, between in the penumbra the
+   * sun's width makes): the highest the ground rises towards the sun from
+   * each, against the sun's height there. Near, from the patch's own grid
+   * of points (`wide` a side, `spacing` metres apart), for every vertex;
+   * further, out to where even the tallest ground couldn't reach the
+   * sun's height, from MoonSurface itself, coarser further off, for a few
+   * vertices, in between for the rest. The sun barely moves in the moon's
+   * sky (a month a turn), so this holds till it has (see Draw).
+   */
+  private shadows(points: Float64Array, wide: number, spacing: number) {
+    const sun = this.sun;
+    const lit = new Float32Array(Side * Side);
+    const radius = new Float64Array(wide * wide);
+    for (let i = 0; i < radius.length; i++)
+      radius[i] = Math.hypot(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]);
+    // The grid's axes at its middle (metres a cell), and the way to the sun along it, in cells a metre.
+    const c = (Side >> 1) + 1, mid = (c * wide + c) * 3;
+    const a = [0, 0, 0], b = [0, 0, 0], up = [0, 0, 0];
+    for (let k = 0; k < 3; k++) {
+      a[k] = (points[mid + 3 + k] - points[mid - 3 + k]) / 2;
+      b[k] = (points[mid + wide * 3 + k] - points[mid - wide * 3 + k]) / 2;
+      up[k] = points[mid + k] / radius[mid / 3];
+    }
+    const dot = (p: number[], q: ArrayLike<number>) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+    const level = dot(up, sun);
+    const toSun = [sun[0] - up[0] * level, sun[1] - up[1] * level, sun[2] - up[2] * level];
+    const aa = dot(a, a), ab = dot(a, b), bb = dot(b, b), as = dot(a, toSun), bs = dot(b, toSun);
+    const det = aa * bb - ab * ab;
+    let du = (bb * as - ab * bs) / det, dv = (aa * bs - ab * as) / det;
+    const metres = Math.hypot(du * a[0] + dv * b[0], du * a[1] + dv * b[1], du * a[2] + dv * b[2]);
+    const flat = metres < 1e-9;
+    if (!flat) { du /= metres; dv /= metres; }
+    // Half the sun's width, as a slope.
+    const penumbra = 0.0047;
+    // The highest slope up to the ground towards the sun from each vertex (its horizon), and the sun's.
+    const horizon = new Float64Array(Side * Side).fill(-1);
+    const sunSlope = new Float64Array(Side * Side);
+    const step = 0.5 * spacing;
+    for (let y = 0; y < Side; y++)
+      for (let x = 0; x < Side; x++) {
+        const k = (y + 1) * wide + x + 1, v = y * Side + x;
+        const sine = (points[k * 3] * sun[0] + points[k * 3 + 1] * sun[1] + points[k * 3 + 2] * sun[2]) / radius[k];
+        sunSlope[v] = sine / Math.sqrt(Math.max(1e-6, 1 - sine * sine));
+        if (flat || sunSlope[v] < -0.05)
+          continue;
+        let best = -1;
+        for (let n = 1; ; n++) {
+          const gx = x + 1 + du * step * n, gy = y + 1 + dv * step * n;
+          if (gx < 0 || gy < 0 || gx > wide - 1 || gy > wide - 1)
+            break;
+          const ix = Math.min(wide - 2, Math.floor(gx)), iy = Math.min(wide - 2, Math.floor(gy));
+          const fx = gx - ix, fy = gy - iy, g = iy * wide + ix;
+          const h = (radius[g] * (1 - fx) + radius[g + 1] * fx) * (1 - fy) + (radius[g + wide] * (1 - fx) + radius[g + wide + 1] * fx) * fy;
+          const d = step * n;
+          best = Math.max(best, (h - radius[k] - d * d / (2 * LunarRadius)) / d);
+        }
+        horizon[v] = best;
+      }
+    // Further off, from a few vertices (every Far-th), only while the sun's low enough for the ground to hide it.
+    const Far = 8, across = Cells / Far + 1;
+    const far = new Float64Array(across * across).fill(-1);
+    const p = [0, 0, 0], t = [0, 0, 0], q = [0, 0, 0];
+    for (let fy = 0; fy < across; fy++)
+      for (let fx = 0; fx < across; fx++) {
+        const k = ((fy * Far + 1) * wide + fx * Far + 1) * 3;
+        const r0 = radius[k / 3];
+        for (let i = 0; i < 3; i++) p[i] = points[k + i] / r0;
+        const sine = dot(p, sun);
+        // (Sun overhead, or down: nothing to find; the sun's slope at most this, past what the tallest ground could rise to.)
+        if (sine > 0.8 || sine < -0.05)
+          continue;
+        const slope = sine / Math.sqrt(1 - sine * sine);
+        const reach = Math.min(150_000, 16_000 / Math.max(0.01, slope + penumbra));
+        const tl = Math.sqrt(1 - sine * sine);
+        for (let i = 0; i < 3; i++) t[i] = (sun[i] - p[i] * sine) / tl;
+        let best = -1;
+        for (let d = spacing * 2; d < reach; d *= 1.5) {
+          const angle = d / LunarRadius;
+          for (let i = 0; i < 3; i++) q[i] = p[i] + t[i] * angle;
+          const l = Math.hypot(q[0], q[1], q[2]);
+          const cos = 1 / l, sin = angle / l;
+          const h = LunarRadius + MoonHeight(q[0] / l, q[1] / l, q[2] / l, Math.max(spacing, 0.03 * d));
+          best = Math.max(best, (h * cos - r0) / (h * sin));
+        }
+        far[fy * across + fx] = best;
+      }
+    for (let y = 0; y < Side; y++)
+      for (let x = 0; x < Side; x++) {
+        const gx = Math.min(across - 2, Math.floor(x / Far)), gy = Math.min(across - 2, Math.floor(y / Far));
+        const fx = x / Far - gx, fy = y / Far - gy, g = gy * across + gx;
+        const further = (far[g] * (1 - fx) + far[g + 1] * fx) * (1 - fy) + (far[g + across] * (1 - fx) + far[g + across + 1] * fx) * fy;
+        const v = y * Side + x;
+        const h = Math.max(horizon[v], further);
+        const s = (sunSlope[v] - h + penumbra) / (2 * penumbra);
+        lit[v] = Math.max(0, Math.min(1, s));
+      }
+    return lit;
   }
 
   private get(face: number, level: number, x: number, y: number) {
@@ -286,6 +397,10 @@ export default class MoonRenderer {
     const local = Position(eye[0] - MoonCentre[0], eye[1] - MoonCentre[1], eye[2] - MoonCentre[2]);
     vec3.transformQuat(local, local, inverse);
     const distance = Math.hypot(local[0], local[1], local[2]);
+    // The sun, in the moon's frame (its shadows are worked out for it).
+    const sun = vec3.transformQuat(vec3.create(), dayNight.ToSun, inverse);
+    vec3.normalize(sun, sun);
+    this.sun.set(sun);
     const eyeDirection = Position(local[0] / distance, local[1] / distance, local[2] / distance);
     // What the horizon hides: past it, even the highest ground is out of sight.
     const low = LunarRadius + Lowest, high = LunarRadius + Highest;
@@ -295,6 +410,7 @@ export default class MoonRenderer {
     const draw: Patch[] = [];
     this.wanted.length = 0;
     const dir = new Float64Array(3);
+    const near0 = (patch: Patch) => Math.hypot(local[0] - patch.centre[0], local[1] - patch.centre[1], local[2] - patch.centre[2]);
     const visit = (face: number, level: number, x: number, y: number): void => {
       const patch = this.get(face, level, x, y)!;
       patch.lastUsed = this.frame;
@@ -304,7 +420,10 @@ export default class MoonRenderer {
       const angle = Math.acos(Math.max(-1, Math.min(1, dir[0] * eyeDirection[0] + dir[1] * eyeDirection[1] + dir[2] * eyeDirection[2])));
       if (angle - size * 0.8 / LunarRadius > horizon)
         return;
-      const near = Math.hypot(local[0] - patch.centre[0], local[1] - patch.centre[1], local[2] - patch.centre[2]);
+      // Shadows worked out for where the sun was a while ago (it's moved by half its width): again.
+      if (patch.sun[0] * sun[0] + patch.sun[1] * sun[1] + patch.sun[2] * sun[2] < 0.99999)
+        this.wanted.push({ key: `${face}/${level}/${x}/${y}`, face, level, x, y, priority: near0(patch) / size, again: true });
+      const near = near0(patch);
       if (level < MaxLevel && near < size * SplitDistance) {
         let ready = true;
         for (let k = 0; k < 4; k++) {
@@ -333,8 +452,12 @@ export default class MoonRenderer {
     for (const want of this.wanted) {
       if (performance.now() - start > BuildBudget)
         break;
-      if (!this.patches.has(want.key))
-        this.patches.set(want.key, this.build(want.face, want.level, want.x, want.y));
+      const old = this.patches.get(want.key);
+      if (old && !want.again)
+        continue;
+      if (old)
+        this.free(old);
+      this.patches.set(want.key, this.build(want.face, want.level, want.x, want.y));
     }
     this.evict();
 
@@ -375,14 +498,18 @@ export default class MoonRenderer {
     gl.bindVertexArray(null);
   }
 
+  private free(patch: Patch) {
+    this.gl.deleteVertexArray(patch.vao);
+    this.gl.deleteBuffer(patch.buffer);
+  }
+
   /** Frees patches not drawn for a while, once there are many. */
   private evict() {
     if (this.patches.size <= KeepPatches)
       return;
     for (const [key, patch] of this.patches) {
       if (this.frame - patch.lastUsed > KeepFrames) {
-        this.gl.deleteVertexArray(patch.vao);
-        this.gl.deleteBuffer(patch.buffer);
+        this.free(patch);
         this.patches.delete(key);
       }
     }
