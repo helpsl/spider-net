@@ -66,6 +66,14 @@ const DetailedKept = 8;
  * the screen as within it; down to ThinBands[0] of them.
  */
 const ThinNear = 6;
+/**
+ * Twigs of trees drawn whole are left out further off too (by each part of
+ * the crown's distance): branches of order OutsideOrders + 1 within this
+ * many metres, the next order within half of it, and so on.
+ */
+const FineWoodNear = 6;
+/** Sets of instances smaller than this are drawn whole (splitting them would make more draws than it saves). */
+const MinSplitInstances = 256;
 
 /** Floats per tree drawn: its foot (relative to the camera, 3), up (3), heading, size, fade. */
 const InstanceFloats = 9;
@@ -465,11 +473,11 @@ export default class NearTrees {
   private readonly templateBuffers = new Map<string, { fruit: boolean, parts: { vertices: WebGLBuffer, indices: WebGLBuffer, count: number }[] }>();
   private readonly detailedBuffers = new Map<number, {
     wood: WebGLVertexArrayObject, woodCount: number, orderCounts: number[], seasonKeys: number[], tint: number,
-    sets: DetailedSetBuffers[], buffers: WebGLBuffer[], chunks: Float32Array,
+    sets: DetailedSetBuffers[], buffers: WebGLBuffer[], chunks: Float32Array, woodChunks: Float32Array, woodRanges: Uint32Array,
   }>();
   /** The trees drawn whole this frame, and how many of their own meshes' indices (OrderCounts: all, for the ones the camera or player is in). */
   /** Trees drawn whole this frame: where, and per set the runs of its instances drawn (first, count, ...: see Prepare). */
-  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, inside: boolean, runs: number[][] }[] = [];
+  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, inside: boolean, runs: number[][], woodRuns: number[] }[] = [];
   /** Whether trees drawn whole leave out the parts of their crowns off screen, and thin out those further off (for measuring). */
   Cull = true;
   Thin = true;
@@ -724,7 +732,8 @@ export default class NearTrees {
     }
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    this.detailedBuffers.set(index, { wood, woodCount: tree.Indices.length, orderCounts: tree.OrderCounts, seasonKeys: tree.SeasonKeys, tint: tree.Tint, sets, buffers, chunks: tree.Chunks });
+    this.detailedBuffers.set(index, { wood, woodCount: tree.Indices.length, orderCounts: tree.OrderCounts, seasonKeys: tree.SeasonKeys, tint: tree.Tint, sets, buffers, chunks: tree.Chunks,
+      woodChunks: tree.WoodChunks, woodRanges: tree.WoodRanges });
   }
 
   /** Lets go of the trees' whole buffers (the season's moved on), and with `all` their data and templates too (the setting's off). */
@@ -924,8 +933,9 @@ export default class NearTrees {
         this.uploadDetailed(tree.species);
         const base = [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]];
         const buffers = this.detailedBuffers.get(tree.species);
-        const runs = buffers ? this.detailedRuns(buffers, viewProjection, chart.AxisX, base, tree.up, tree.yaw, tree.size) : [];
-        this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, inside: ranks.get(tree)! < 0, runs });
+        const inside = ranks.get(tree)! < 0;
+        const { runs, woodRuns } = buffers ? this.detailedRuns(buffers, viewProjection, chart.AxisX, base, tree.up, tree.yaw, tree.size, inside) : { runs: [], woodRuns: [] };
+        this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, inside, runs, woodRuns });
       }
     }
     this.wholeLast = new Set([...whole].map(TreeKey));
@@ -952,55 +962,71 @@ export default class NearTrees {
   }
 
   /**
-   * Which of a tree's instances to draw whole (relative to the camera, as
-   * in the template shader): per set, runs of them (first, count, ...):
-   * those in the parts of its crown on screen (Cull), and of those only
-   * the bands a part keeps at its distance (Thin: see ThinBands; the shader
-   * thins them finer). Runs next to each other are joined, so a tree all
-   * on screen and near is a draw a set and part, as before.
+   * What of a tree to draw whole (relative to the camera, as in the
+   * shaders), as runs (first, count, ...), runs next to each other joined:
+   * - Per set, its instances in the parts of its crown on screen (Cull),
+   *   and of those only the bands a part keeps at its distance (Thin: see
+   *   ThinBands; the shader thins them finer). Small sets are drawn whole.
+   * - Its wood (in indices): in the parts on screen, the orders a part
+   *   keeps at its distance (see FineWoodNear), and no finer than
+   *   OutsideOrders unless the camera or the player is in the tree.
+   * A tree all on screen and near is a draw a set and part, as before.
    */
-  private detailedRuns(tree: { sets: DetailedSetBuffers[], chunks: Float32Array }, viewProjection: ReadonlyMat4, chartX: ReadonlyVec3,
-    base: number[], up: ReadonlyVec3, yaw: number, size: number) {
+  private detailedRuns(tree: { sets: DetailedSetBuffers[], chunks: Float32Array, woodChunks: Float32Array, woodRanges: Uint32Array },
+    viewProjection: ReadonlyMat4, chartX: ReadonlyVec3, base: number[], up: ReadonlyVec3, yaw: number, size: number, inside: boolean) {
     const x = vec3.scaleAndAdd(vec3.create(), chartX, up, -vec3.dot(chartX, up));
     vec3.normalize(x, x);
     const z = vec3.cross(vec3.create(), x, up);
     const c = Math.cos(yaw), s = Math.sin(yaw);
+    /** How far the part `k` of `chunks` is from the camera (to its nearest), or -1 off screen (or none). */
+    const distance = (chunks: Float32Array, k: number) => {
+      const o = k * 4, radius = chunks[o + 3] * size;
+      if (radius < 0)
+        return -1;
+      const px = chunks[o], py = chunks[o + 1], pz = chunks[o + 2];
+      const centre = [0, 1, 2].map((a) => base[a] + (x[a] * (px * c + pz * s) + up[a] * py + z[a] * (pz * c - px * s)) * size);
+      if (this.Cull && !SphereOnScreen(viewProjection, centre, radius))
+        return -1;
+      return Math.max(Math.hypot(centre[0], centre[1], centre[2]) - radius, 1e-3);
+    };
+    /** Joins slot runs: those of `ranges` (slots of DetailedChunks each) whose `wanted` says so. */
+    const joined = (ranges: Uint32Array, wanted: (group: number, k: number) => boolean) => {
+      const runs: number[] = [];
+      for (let slot = 0; slot + 1 < ranges.length; slot++) {
+        const first = ranges[slot], count = ranges[slot + 1] - first;
+        if (!count || !wanted(Math.floor(slot / DetailedChunks), slot % DetailedChunks))
+          continue;
+        if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] === first)
+          runs[runs.length - 1] += count;
+        else
+          runs.push(first, count);
+      }
+      return runs;
+    };
     // Per part of the crown, the bands it keeps (0: off screen).
     const bands: number[] = [];
     for (let k = 0; k < DetailedChunks; k++) {
-      const o = k * 4, radius = tree.chunks[o + 3] * size;
-      if (radius < 0) {
-        bands.push(0);
-        continue;
-      }
-      const px = tree.chunks[o], py = tree.chunks[o + 1], pz = tree.chunks[o + 2];
-      const centre = [0, 1, 2].map((a) => base[a] + (x[a] * (px * c + pz * s) + up[a] * py + z[a] * (pz * c - px * s)) * size);
-      if (this.Cull && !SphereOnScreen(viewProjection, centre, radius)) {
-        bands.push(0);
-        continue;
-      }
-      const near = Math.max(Math.hypot(centre[0], centre[1], centre[2]) - radius, 1e-3);
-      const keep = this.Thin ? Math.min(1, (ThinNear / near) ** 2) : 1;
+      const near = distance(tree.chunks, k);
+      const keep = near < 0 ? 0 : this.Thin ? Math.min(1, (ThinNear / near) ** 2) : 1;
       // The bands below what it keeps, and the one it's in.
-      let kept = 1;
-      while (kept < ThinBands.length && ThinBands[kept - 1] < keep)
+      let kept = keep > 0 ? 1 : 0;
+      while (kept && kept < ThinBands.length && ThinBands[kept - 1] < keep)
         kept++;
       bands.push(kept);
     }
-    return tree.sets.map((set) => {
-      const runs: number[] = [];
-      for (let band = 0; band < ThinBands.length; band++)
-        for (let k = 0; k < DetailedChunks; k++) {
-          const slot = band * DetailedChunks + k, first = set.ranges[slot], count = set.ranges[slot + 1] - first;
-          if (!count || band >= bands[k])
-            continue;
-          if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] === first)
-            runs[runs.length - 1] += count;
-          else
-            runs.push(first, count);
-        }
-      return runs;
-    });
+    const runs = tree.sets.map((set) => set.instances < MinSplitInstances ? (bands.some((b) => b > 0) ? [0, set.instances] : [])
+      : joined(set.ranges, (band, k) => band < bands[k]));
+    // Per part of the wood, the orders it keeps.
+    const orders: number[] = [];
+    for (let k = 0; k < DetailedChunks; k++) {
+      const near = distance(tree.woodChunks, k);
+      let order = near < 0 ? -1 : OutsideOrders;
+      if (inside && near >= 0)
+        while (near < (this.Thin ? FineWoodNear / (order + 1 - OutsideOrders) : Infinity) && order < 32)
+          order++;
+      orders.push(order);
+    }
+    return { runs, woodRuns: joined(tree.woodRanges, (order, k) => order <= orders[k]) };
   }
 
   /**
@@ -1029,7 +1055,7 @@ export default class NearTrees {
     // The trees drawn whole (nearest first): each its own meshes, then each
     // of its templates once for all its instances. Solid (see detailFragmentShader).
     this.DetailedInstances[0] = this.DetailedInstances[1] = 0;
-    for (const { tree, base, up, yaw, size, inside, runs } of this.detailedNow) {
+    for (const { tree, base, up, yaw, size, runs, woodRuns } of this.detailedNow) {
       const buffers = this.detailedBuffers.get(tree);
       if (!buffers)
         continue;
@@ -1043,8 +1069,8 @@ export default class NearTrees {
       gl.useProgram(this.detailWoodProgram);
       placeTree(this.detailWoodUniforms);
       gl.bindVertexArray(buffers.wood);
-      const counts = buffers.orderCounts;
-      gl.drawElements(gl.TRIANGLES, inside ? buffers.woodCount : counts[Math.min(OutsideOrders, counts.length - 1)], gl.UNSIGNED_INT, 0);
+      for (let r = 0; r < woodRuns.length; r += 2)
+        gl.drawElements(gl.TRIANGLES, woodRuns[r + 1], gl.UNSIGNED_INT, woodRuns[r] * 4);
       const u = this.detailTemplateUniforms;
       gl.useProgram(this.detailTemplateProgram);
       placeTree(u);

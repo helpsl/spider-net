@@ -39,7 +39,7 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
     const trees = plants.map((plant, s) => Detailed(plant, message.detailedSeason, species[s].tint, species[s].leafScale, templates));
     const reply: DetailedReply = { detailedSeason: message.detailedSeason, trees, templates: [...templates.values()] };
     (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, [
-      ...trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, ...t.Sets.flatMap((set) => [set.Instances.buffer, set.Ranges.buffer]), t.Chunks.buffer]),
+      ...trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, ...t.Sets.flatMap((set) => [set.Instances.buffer, set.Ranges.buffer]), t.Chunks.buffer, t.WoodChunks.buffer, t.WoodRanges.buffer]),
       ...reply.templates.flatMap((t) => t.Parts.flatMap((part) => [part.Vertices.buffer, part.Indices.buffer])),
     ]);
     return;
@@ -356,13 +356,50 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
       },
     });
   }
-  const indices: number[] = [], orderCounts: number[] = [];
-  for (let order = 0; order < byOrder.length; order++) {
-    for (const index of byOrder[order] ?? [])
-      indices.push(index);
-    orderCounts.push(indices.length);
+  // The wood's triangles by order, and within each by part of the crown
+  // (its own, DetailedChunks of them, by where the triangles are).
+  const triangles: { at: number[], order: number, first: number }[] = [];
+  byOrder.forEach((list, order) => {
+    for (let t = 0; t < (list?.length ?? 0); t += 3) {
+      const at = [0, 1, 2].map((a) => (vertices[list[t] * TreeFloatsPerVertex + a] + vertices[list[t + 1] * TreeFloatsPerVertex + a] + vertices[list[t + 2] * TreeFloatsPerVertex + a]) / 3);
+      triangles.push({ at, order, first: t });
+    }
+  });
+  const woodChunkOf = new Map<object, number>();
+  Partition(triangles.slice(), 0, triangles.length, 0, DetailedChunks, woodChunkOf);
+  const woodChunks = new Float32Array(DetailedChunks * 4).fill(-1);
+  const woodLow = Array.from({ length: DetailedChunks }, () => [Infinity, Infinity, Infinity]);
+  const woodHigh = Array.from({ length: DetailedChunks }, () => [-Infinity, -Infinity, -Infinity]);
+  for (const triangle of triangles) {
+    const c = woodChunkOf.get(triangle)!;
+    for (let a = 0; a < 3; a++) {
+      woodLow[c][a] = Math.min(woodLow[c][a], triangle.at[a]);
+      woodHigh[c][a] = Math.max(woodHigh[c][a], triangle.at[a]);
+    }
   }
-  return { Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), OrderCounts: orderCounts, Sets: sets, Chunks: chunks, SeasonKeys: [...seasonKeys], Tint: tint };
+  for (let c = 0; c < DetailedChunks; c++)
+    if (woodLow[c][0] <= woodHigh[c][0])
+      woodChunks.set([0, 1, 2].map((a) => (woodLow[c][a] + woodHigh[c][a]) / 2), c * 4);
+  for (const triangle of triangles) {
+    const c = woodChunkOf.get(triangle)!, o = c * 4, list = byOrder[triangle.order];
+    for (let k = 0; k < 3; k++) {
+      const v = list[triangle.first + k] * TreeFloatsPerVertex;
+      woodChunks[o + 3] = Math.max(woodChunks[o + 3], Math.hypot(vertices[v] - woodChunks[o], vertices[v + 1] - woodChunks[o + 1], vertices[v + 2] - woodChunks[o + 2]));
+    }
+  }
+  const slotOf = (triangle: typeof triangles[number]) => triangle.order * DetailedChunks + woodChunkOf.get(triangle)!;
+  triangles.sort((a, b) => slotOf(a) - slotOf(b));
+  const woodRanges = new Uint32Array(byOrder.length * DetailedChunks + 1);
+  const indices: number[] = [];
+  for (const triangle of triangles) {
+    const list = byOrder[triangle.order];
+    indices.push(list[triangle.first], list[triangle.first + 1], list[triangle.first + 2]);
+    woodRanges[slotOf(triangle) + 1] += 3;
+  }
+  for (let r = 1; r < woodRanges.length; r++)
+    woodRanges[r] += woodRanges[r - 1];
+  const orderCounts = byOrder.map((_, order) => woodRanges[(order + 1) * DetailedChunks]);
+  return { Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), OrderCounts: orderCounts, WoodChunks: woodChunks, WoodRanges: woodRanges, Sets: sets, Chunks: chunks, SeasonKeys: [...seasonKeys], Tint: tint };
 }
 
 /**

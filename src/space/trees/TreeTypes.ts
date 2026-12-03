@@ -89,6 +89,14 @@ export interface DetailedTree {
    * meshes), so a tree further off can leave out its finest twigs.
    */
   OrderCounts: number[];
+  /**
+   * The parts of its crown its own meshes' triangles are sorted into
+   * (DetailedChunks; within each order), as Chunks: so parts off screen,
+   * and twigs further off, can be left out.
+   */
+  WoodChunks: Float32Array;
+  /** Where each order's triangles in each part start (orders x DetailedChunks + 1), in indices. */
+  WoodRanges: Uint32Array;
   /** Its instances, a set per template: DetailedInstanceBytes each (only those there in the season), with their decode (DetailedSetDecode). */
   Sets: {
     Template: string, Instances: Uint8Array, Count: number, Decode: DetailedSetDecode,
