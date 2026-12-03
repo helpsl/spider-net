@@ -8,7 +8,7 @@ import { Settings } from "../Settings";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { TerrainHeight } from "../TerrainNoise";
-import { ClusterFloats, DetailedInstanceBytes, DetailedTemplateFloats, NearFadeEnd, NearSwitch, TreeFloatsPerVertex, Variants, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
+import { ClusterFloats, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearFadeEnd, NearSwitch, TreeFloatsPerVertex, Variants, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
  * Trees close up (within NearFadeEnd), in 3D, as engines draw them between
@@ -57,6 +57,15 @@ const StickyMetres = 1;
 const OutsideOrders = 2;
 /** Kinds of tree whose whole buffers are kept (the ones drawn whole most recently): up to about 23 MB each; all eight can be drawn at once. */
 const DetailedKept = 8;
+
+/**
+ * Trees drawn whole are thinned out further off (each part of the crown by
+ * how far it is: see the template shader's u_thin): all their leaves and
+ * needles within this many metres, and beyond it fewer, as the square of
+ * the distance, each grown to make up their area, so as many to a part of
+ * the screen as within it; down to ThinBands[0] of them.
+ */
+const ThinNear = 6;
 
 /** Floats per tree drawn: its foot (relative to the camera, 3), up (3), heading, size, fade. */
 const InstanceFloats = 9;
@@ -262,7 +271,9 @@ uniform float u_tint;
 uniform vec4 u_positionMin;                   // xyz; w: sizes times this
 uniform vec4 u_positionRange;                 // xyz; w: u_bendMax
 uniform vec2 u_colorRange;
+uniform vec2 u_thin;                          // thinned beyond x metres, to no fewer than y of them (see ThinNear)
 ${detailShared}
+${DetailedRankGLSL}
 float ramp(float a, float b) {
   return b <= a ? step(a, u_season) : clamp((u_season - a) / (b - a), 0.0, 1.0);
 }
@@ -282,13 +293,22 @@ void main() {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);   // gone (or not out yet): outside the view
     return;
   }
+  // Thinned out further off (as many to a part of the screen as within
+  // u_thin.x), by its rank; those left grown to make up the area.
+  vec3 anchor = u_positionMin.xyz + vec3(a_placing.xyz) / 65535.0 * u_positionRange.xyz;
+  float far = length(treePoint(anchor));
+  float keep = clamp(u_thin.x * u_thin.x / max(far * far, 1e-6), u_thin.y, 1.0);
+  if (detailedRank(a_placing.xyz) >= keep) {
+    gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+    return;
+  }
   uvec2 bytes = uvec2(a_bend.x & 255u, a_bend.x >> 8u);
   vec2 to = vec2(ivec2(bytes)) - vec2(greaterThanEqual(bytes, uvec2(128u))) * 256.0;   // signed
   vec3 p = bend(a_position, vec3(max(to / 127.0, -1.0), float(a_bend.y) / 65535.0 * u_positionRange.w));
   vec4 q = normalize(a_turn);
   p += 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p);
-  float scale = unpackHalf2x16(a_placing.w).x;
-  vec3 local = u_positionMin.xyz + vec3(a_placing.xyz) / 65535.0 * u_positionRange.xyz + p * (scale * a_look.z * u_positionMin.w);
+  float scale = unpackHalf2x16(a_placing.w).x / sqrt(keep);
+  vec3 local = anchor + p * (scale * a_look.z * u_positionMin.w);
   vec3 colour = u_fruit > 0.5 ? mix(a_color, a_color2, a_look.w)
     : u_season < u_seasonKeys.z ? mix(a_color, a_color2, ramp(u_seasonKeys.x, u_seasonKeys.y))
     : mix(a_color2, a_color3, ramp(u_seasonKeys.z, u_seasonKeys.w));
@@ -445,10 +465,16 @@ export default class NearTrees {
   private readonly templateBuffers = new Map<string, { fruit: boolean, parts: { vertices: WebGLBuffer, indices: WebGLBuffer, count: number }[] }>();
   private readonly detailedBuffers = new Map<number, {
     wood: WebGLVertexArrayObject, woodCount: number, orderCounts: number[], seasonKeys: number[], tint: number,
-    sets: { arrays: WebGLVertexArrayObject[], counts: number[], instances: number, fruit: boolean, decode: DetailedSetDecode }[], buffers: WebGLBuffer[],
+    sets: DetailedSetBuffers[], buffers: WebGLBuffer[], chunks: Float32Array,
   }>();
   /** The trees drawn whole this frame, and how many of their own meshes' indices (OrderCounts: all, for the ones the camera or player is in). */
-  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, inside: boolean }[] = [];
+  /** Trees drawn whole this frame: where, and per set the runs of its instances drawn (first, count, ...: see Prepare). */
+  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, inside: boolean, runs: number[][] }[] = [];
+  /** Whether trees drawn whole leave out the parts of their crowns off screen, and thin out those further off (for measuring). */
+  Cull = true;
+  Thin = true;
+  /** Instances of templates drawn whole this frame, and in those trees in all. */
+  readonly DetailedInstances = [0, 0];
   /** The trees drawn whole last frame, by where they stand (`placed` is worked out again as the player moves). */
   private wholeLast = new Set<string>();
   private readonly detailWoodProgram: WebGLProgram;
@@ -469,7 +495,7 @@ export default class NearTrees {
     // (Whole trees are solid: no u_coverage.)
     const detail = [...common.filter((name) => name !== 'u_coverage'), 'u_base', 'u_up', 'u_tree'];
     this.detailWoodUniforms = Object.fromEntries(detail.map((name) => [name, GetUniformLocation(gl, this.detailWoodProgram, name)]));
-    this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange']
+    this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin']
       .map((name) => [name, GetUniformLocation(gl, this.detailTemplateProgram, name)]));
     const spriteNames = [...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas'];
     const sprite = (fragment: string) => {
@@ -667,7 +693,7 @@ export default class NearTrees {
     });
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, woodIndices);
     gl.bindVertexArray(null);
-    const sets: { arrays: WebGLVertexArrayObject[], counts: number[], instances: number, fruit: boolean, decode: DetailedSetDecode }[] = [];
+    const sets: DetailedSetBuffers[] = [];
     for (const set of tree.Sets) {
       let template = this.templateBuffers.get(set.Template);
       if (!template) {
@@ -690,27 +716,15 @@ export default class NearTrees {
           gl.enableVertexAttribArray(at);
           gl.vertexAttribPointer(at, size, gl.FLOAT, false, DetailedTemplateFloats * 4, offset * 4);
         });
-        gl.bindBuffer(gl.ARRAY_BUFFER, instances);
-        // (See DetailedInstanceBytes and the shader's a_placing..a_bend: whole
-        // vectors of four 16-bit or 8-bit values, or two 16-bit, each on a
-        // 4-byte boundary.)
-        ([[6, 4, gl.UNSIGNED_SHORT, 0, true], [7, 4, gl.SHORT, 8, false], [8, 4, gl.UNSIGNED_BYTE, 16, false], [9, 2, gl.UNSIGNED_SHORT, 20, true]] as const)
-          .forEach(([at, size, type, offset, integer]) => {
-            gl.enableVertexAttribArray(at);
-            if (integer)
-              gl.vertexAttribIPointer(at, size, type, DetailedInstanceBytes, offset);
-            else
-              gl.vertexAttribPointer(at, size, type, true, DetailedInstanceBytes, offset);
-            gl.vertexAttribDivisor(at, 1);
-          });
+        this.instanceAttributes(instances, 0);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.indices);
         return array;
       });
-      sets.push({ arrays, counts: template.parts.map((part) => part.count), instances: set.Count, fruit: template.fruit, decode: set.Decode });
+      sets.push({ arrays, pointedAt: arrays.map(() => 0), counts: template.parts.map((part) => part.count), instances: set.Count, buffer: instances, ranges: set.Ranges, fruit: template.fruit, decode: set.Decode });
     }
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    this.detailedBuffers.set(index, { wood, woodCount: tree.Indices.length, orderCounts: tree.OrderCounts, seasonKeys: tree.SeasonKeys, tint: tree.Tint, sets, buffers });
+    this.detailedBuffers.set(index, { wood, woodCount: tree.Indices.length, orderCounts: tree.OrderCounts, seasonKeys: tree.SeasonKeys, tint: tree.Tint, sets, buffers, chunks: tree.Chunks });
   }
 
   /** Lets go of the trees' whole buffers (the season's moved on), and with `all` their data and templates too (the setting's off). */
@@ -734,6 +748,35 @@ export default class NearTrees {
     gl.deleteVertexArray(tree.wood);
     tree.sets.forEach((set) => set.arrays.forEach((array) => gl.deleteVertexArray(array)));
     tree.buffers.forEach((buffer) => gl.deleteBuffer(buffer));
+  }
+
+  /**
+   * A template's instance attributes (locations 6-9) from `instances`, from
+   * instance `first` on, in the vertex array bound. (See
+   * DetailedInstanceBytes and the shader's a_placing..a_bend: whole vectors
+   * of four 16-bit or 8-bit values, or two 16-bit, each on a 4-byte
+   * boundary.)
+   */
+  private instanceAttributes(instances: WebGLBuffer, first: number) {
+    const { gl } = this, at0 = first * DetailedInstanceBytes;
+    gl.bindBuffer(gl.ARRAY_BUFFER, instances);
+    ([[6, 4, gl.UNSIGNED_SHORT, 0, true], [7, 4, gl.SHORT, 8, false], [8, 4, gl.UNSIGNED_BYTE, 16, false], [9, 2, gl.UNSIGNED_SHORT, 20, true]] as const)
+      .forEach(([at, size, type, offset, integer]) => {
+        gl.enableVertexAttribArray(at);
+        if (integer)
+          gl.vertexAttribIPointer(at, size, type, DetailedInstanceBytes, at0 + offset);
+        else
+          gl.vertexAttribPointer(at, size, type, true, DetailedInstanceBytes, at0 + offset);
+        gl.vertexAttribDivisor(at, 1);
+      });
+  }
+
+  /** Points a set's part's vertex array (bound) at its instances from `first` on (see instanceAttributes), if it isn't already. */
+  private pointInstances(set: DetailedSetBuffers, part: number, first: number) {
+    if (set.pointedAt[part] === first)
+      return;
+    this.instanceAttributes(set.buffer, first);
+    set.pointedAt[part] = first;
   }
 
   /** Per-tree attributes (locations 4-6) from `instances`, one per instance. */
@@ -879,7 +922,10 @@ export default class NearTrees {
       for (const tree of candidates) {
         whole.add(tree);
         this.uploadDetailed(tree.species);
-        this.detailedNow.push({ tree: tree.species, base: [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]], up: tree.up, yaw: tree.yaw, size: tree.size, inside: ranks.get(tree)! < 0 });
+        const base = [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]];
+        const buffers = this.detailedBuffers.get(tree.species);
+        const runs = buffers ? this.detailedRuns(buffers, viewProjection, chart.AxisX, base, tree.up, tree.yaw, tree.size) : [];
+        this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, inside: ranks.get(tree)! < 0, runs });
       }
     }
     this.wholeLast = new Set([...whole].map(TreeKey));
@@ -903,6 +949,58 @@ export default class NearTrees {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, Math.min(lists[s].length, this.instanceData.length));
     });
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  }
+
+  /**
+   * Which of a tree's instances to draw whole (relative to the camera, as
+   * in the template shader): per set, runs of them (first, count, ...):
+   * those in the parts of its crown on screen (Cull), and of those only
+   * the bands a part keeps at its distance (Thin: see ThinBands; the shader
+   * thins them finer). Runs next to each other are joined, so a tree all
+   * on screen and near is a draw a set and part, as before.
+   */
+  private detailedRuns(tree: { sets: DetailedSetBuffers[], chunks: Float32Array }, viewProjection: ReadonlyMat4, chartX: ReadonlyVec3,
+    base: number[], up: ReadonlyVec3, yaw: number, size: number) {
+    const x = vec3.scaleAndAdd(vec3.create(), chartX, up, -vec3.dot(chartX, up));
+    vec3.normalize(x, x);
+    const z = vec3.cross(vec3.create(), x, up);
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    // Per part of the crown, the bands it keeps (0: off screen).
+    const bands: number[] = [];
+    for (let k = 0; k < DetailedChunks; k++) {
+      const o = k * 4, radius = tree.chunks[o + 3] * size;
+      if (radius < 0) {
+        bands.push(0);
+        continue;
+      }
+      const px = tree.chunks[o], py = tree.chunks[o + 1], pz = tree.chunks[o + 2];
+      const centre = [0, 1, 2].map((a) => base[a] + (x[a] * (px * c + pz * s) + up[a] * py + z[a] * (pz * c - px * s)) * size);
+      if (this.Cull && !SphereOnScreen(viewProjection, centre, radius)) {
+        bands.push(0);
+        continue;
+      }
+      const near = Math.max(Math.hypot(centre[0], centre[1], centre[2]) - radius, 1e-3);
+      const keep = this.Thin ? Math.min(1, (ThinNear / near) ** 2) : 1;
+      // The bands below what it keeps, and the one it's in.
+      let kept = 1;
+      while (kept < ThinBands.length && ThinBands[kept - 1] < keep)
+        kept++;
+      bands.push(kept);
+    }
+    return tree.sets.map((set) => {
+      const runs: number[] = [];
+      for (let band = 0; band < ThinBands.length; band++)
+        for (let k = 0; k < DetailedChunks; k++) {
+          const slot = band * DetailedChunks + k, first = set.ranges[slot], count = set.ranges[slot + 1] - first;
+          if (!count || band >= bands[k])
+            continue;
+          if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] === first)
+            runs[runs.length - 1] += count;
+          else
+            runs.push(first, count);
+        }
+      return runs;
+    });
   }
 
   /**
@@ -930,7 +1028,8 @@ export default class NearTrees {
     };
     // The trees drawn whole (nearest first): each its own meshes, then each
     // of its templates once for all its instances. Solid (see detailFragmentShader).
-    for (const { tree, base, up, yaw, size, inside } of this.detailedNow) {
+    this.DetailedInstances[0] = this.DetailedInstances[1] = 0;
+    for (const { tree, base, up, yaw, size, inside, runs } of this.detailedNow) {
       const buffers = this.detailedBuffers.get(tree);
       if (!buffers)
         continue;
@@ -952,7 +1051,12 @@ export default class NearTrees {
       gl.uniform1f(u.u_season, this.detailed?.season ?? 0.35);
       gl.uniform4fv(u.u_seasonKeys, buffers.seasonKeys);
       gl.uniform1f(u.u_tint, buffers.tint);
-      for (const set of buffers.sets) {
+      gl.uniform2f(u.u_thin, ThinNear, this.Thin ? ThinBands[0] : 1);
+      buffers.sets.forEach((set, s) => {
+        const drawn = runs[s] ?? [];
+        this.DetailedInstances[1] += set.instances;
+        if (!drawn.length)
+          return;
         gl.uniform1f(u.u_fruit, set.fruit ? 1 : 0);
         const d = set.decode;
         gl.uniform4f(u.u_positionMin, d.positionMin[0], d.positionMin[1], d.positionMin[2], d.scale);
@@ -960,9 +1064,15 @@ export default class NearTrees {
         gl.uniform2f(u.u_colorRange, d.colorRange[0], d.colorRange[1]);
         set.arrays.forEach((array, part) => {
           gl.bindVertexArray(array);
-          gl.drawElementsInstanced(gl.TRIANGLES, set.counts[part], gl.UNSIGNED_INT, 0, set.instances);
+          for (let r = 0; r < drawn.length; r += 2) {
+            // (No base instance in WebGL 2: the instances are pointed at from the run's first.)
+            this.pointInstances(set, part, drawn[r]);
+            gl.drawElementsInstanced(gl.TRIANGLES, set.counts[part], gl.UNSIGNED_INT, 0, drawn[r + 1]);
+            if (part === 0)
+              this.DetailedInstances[0] += drawn[r + 1];
+          }
         });
-      }
+      });
     }
 
     // The other trees: their trunks and limbs (solid), then their clusters'
@@ -1004,6 +1114,19 @@ export default class NearTrees {
  * across, can be on screen: against the sides and near plane of the view
  * (camera-relative viewProjection; WebGL's clip depth is -w..w).
  */
+/** A tree drawn whole's set of instances of a template, uploaded: a vertex array per part of the template, each pointed at its instances from `pointedAt` on. */
+interface DetailedSetBuffers {
+  arrays: WebGLVertexArrayObject[];
+  pointedAt: number[];
+  counts: number[];
+  instances: number;
+  buffer: WebGLBuffer;
+  /** See DetailedTree.Sets' Ranges. */
+  ranges: Uint32Array;
+  fruit: boolean;
+  decode: DetailedSetDecode;
+}
+
 function SphereOnScreen(m: ReadonlyMat4, centre: readonly number[], radius: number) {
   const [x, y, z] = centre;
   // Each plane from the matrix's rows: w + x, w - x, w + y, w - y, w + z.
