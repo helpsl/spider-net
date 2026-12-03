@@ -89,8 +89,31 @@ export interface DetailedTree {
    * meshes), so a tree further off can leave out its finest twigs.
    */
   OrderCounts: number[];
+  /**
+   * The parts of its crown its own meshes' triangles are sorted into
+   * (DetailedChunks; within each order), as Chunks: so parts off screen,
+   * and twigs further off, can be left out.
+   */
+  WoodChunks: Float32Array;
+  /** Where each order's triangles in each part start (orders x DetailedChunks + 1), in indices. */
+  WoodRanges: Uint32Array;
   /** Its instances, a set per template: DetailedInstanceBytes each (only those there in the season), with their decode (DetailedSetDecode). */
-  Sets: { Template: string, Instances: Uint8Array, Count: number, Decode: DetailedSetDecode }[];
+  Sets: {
+    Template: string, Instances: Uint8Array, Count: number, Decode: DetailedSetDecode,
+    /**
+     * Where its instances of each band and part of the crown start
+     * (ThinBands.length x DetailedChunks + 1): sorted by band, then by
+     * part (DetailedChunks), so each is a run, and runs next to each other
+     * can be drawn together.
+     */
+    Ranges: Uint32Array,
+  }[];
+  /**
+   * The parts of its crown its instances are sorted into (DetailedChunks):
+   * each a sphere round them (in the tree's frame, before its size: centre,
+   * radius; radius -1 for none), with room for them grown when thinned.
+   */
+  Chunks: Float32Array;
   /** Verdant's seasonKeys (for the templates' colours). */
   SeasonKeys: number[];
   /** All its colours times this (TreeSpecies.tint: its own meshes' already are). */
@@ -162,3 +185,45 @@ export interface DetailedReply {
  */
 export const NearFadeStart = 32, NearFadeEnd = 40;
 export const NearSwitch = (order: number) => NearFadeStart + (NearFadeEnd - NearFadeStart) * order;
+
+/**
+ * A tree drawn whole is split into this many parts of its crown (its
+ * instances sorted by them: DetailedTree.Chunks, and each set's Ranges),
+ * so parts of it off screen can be left out (NearTrees).
+ */
+export const DetailedChunks = 16;
+
+/**
+ * Instances further off are thinned out (NearTrees: each kept with the
+ * chance DetailedRank says, the rest grown to make up their area). They're
+ * sorted into bands by their rank, under these upper bounds, so a part of
+ * the crown far enough off can leave out the bands above what it keeps:
+ * thinned to the first then, at most (an eighth).
+ */
+export const ThinBands = [1 / 8, 1 / 4, 1 / 2, 1];
+
+/** Grown by at most this much when thinned (to make up for those left out: the square root of 1 / ThinBands[0]). */
+export const ThinGrowth = Math.sqrt(8);
+
+/**
+ * An instance's rank, 0 to 1, from where it is (its position's three
+ * 16-bit codes in DetailedInstanceBytes): random, but always the same.
+ * The same in the shader (DetailedRankGLSL).
+ */
+export function DetailedRank(x: number, y: number, z: number) {
+  let h = (Math.imul(x, 0x9E3779B1) ^ Math.imul(y, 0x85EBCA77) ^ Math.imul(z, 0xC2B2AE3D)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x2C1B3C6D);
+  h = Math.imul(h ^ (h >>> 12), 0x297A2D39);
+  h = (h ^ (h >>> 15)) >>> 0;
+  return (h >>> 8) / 16777216;
+}
+
+export const DetailedRankGLSL = `
+float detailedRank(uvec3 p) {
+  uint h = p.x * 0x9E3779B1u ^ p.y * 0x85EBCA77u ^ p.z * 0xC2B2AE3Du;
+  h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
+  h = (h ^ (h >> 12u)) * 0x297A2D39u;
+  h = h ^ (h >> 15u);
+  return float(h >> 8u) / 16777216.0;
+}
+`;

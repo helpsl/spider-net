@@ -4,6 +4,7 @@ import GetUniformLocation from "../../utils/GetUniformLocation";
 import type DayNight from "../DayNight";
 import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
 import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
+import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
 import { BindTussockVertices, SeasonColourGLSL } from "./GrassTypes";
 import { DrawCutOut, UniformsOf } from "../CutOut";
@@ -131,6 +132,7 @@ out vec3 v_right;      // the card's axes (its picture's x, y and z: see the bak
 out vec3 v_cardUp;
 out vec3 v_toCamera;
 ${ChartGLSL}
+${HeightsGLSL}
 ${LogDepthGLSL}
 
 float cellHash(ivec2 c, int salt) {
@@ -145,16 +147,24 @@ void main() {
   // Anywhere in its cell, so from afar they don't line up into a grid.
   vec2 w = (cell + vec2(cellHash(c, 1), cellHash(c, 2))) * ${Spacing.toFixed(1)};
 
-  // The ground there, at about the detail the terrain's mesh shows at that
-  // distance (so cards sit on it, and far ones cost less); grassy as the
-  // 3D tussocks' rules: above the beach, below the snow, not steep.
-  float detail = clamp(length(a_cell) * ${(Spacing * 0.05).toFixed(3)}, 1.0, 16.0);
+  // The ground there, as the terrain's mesh draws it (so cards sit on it):
+  // its heights worked out ahead (TerrainHeights); or else the noise, at
+  // about the detail the mesh shows at that distance. Grassy as the 3D
+  // tussocks' rules: above the beach, below the snow, not steep.
   vec3 offset, up, o, u;
   surfaceFromChart(w, offset, up);
-  TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
-  float land = landAtWith(broad, w, detail, offset, up);
-  float coarse = max(detail, 6.0);
-  vec2 slope = vec2(landAtWith(broad, w + vec2(3.0, 0.0), coarse, o, u) - land, landAtWith(broad, w + vec2(0.0, 3.0), coarse, o, u) - land) / 3.0;
+  float land;
+  vec2 slope;
+  vec4 ground;
+  if (groundAt(w, ground, slope))
+    land = ground.x;
+  else {
+    float detail = clamp(length(a_cell) * ${(Spacing * 0.05).toFixed(3)}, 1.0, 16.0);
+    TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
+    land = landAtWith(broad, w, detail, offset, up);
+    float coarse = max(detail, 6.0);
+    slope = vec2(landAtWith(broad, w + vec2(3.0, 0.0), coarse, o, u) - land, landAtWith(broad, w + vec2(0.0, 3.0), coarse, o, u) - land) / 3.0;
+  }
   float rise = length(slope);
   vec3 base = u_anchorFromCamera + offset + up * land;
 
@@ -294,7 +304,7 @@ export default class GrassCards {
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     const names = ['u_viewProjection', 'u_playerCell', 'u_aroundFromCamera', 'u_time', 'u_wind', 'u_logDepthFar',
-      ...ChartUniformNames, 'u_atlas', 'u_normals', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor'];
+      ...ChartUniformNames, ...TerrainHeights.UniformNames, 'u_atlas', 'u_normals', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor'];
     const make = (fragment: string) => {
       const program = CreateShaderProgram(gl, cardVertexShader, fragment);
       // (Null where a pass doesn't use one: setting it does nothing.)
@@ -485,7 +495,7 @@ export default class GrassCards {
    * Draws the cards round `around` (the player; world position, doubles).
    * @param viewProjection Camera-relative (the camera at `eye`).
    */
-  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 },
+  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Heights?: TerrainHeights },
     around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number, wind: number) {
     this.CardsDrawn = 0;
     if (!this.atlas || !this.normals || HeightAboveGround(around) > Outer)
@@ -512,6 +522,7 @@ export default class GrassCards {
       gl.uniform1f(u.u_wind, wind);
       gl.uniform1f(u.u_logDepthFar, logDepthFar);
       SetChartUniforms(gl, u, eye, chart);
+      chart.Heights?.Bind(u, 2);
       gl.uniform3fv(u.u_toSun, dayNight.ToSun);
       gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
       gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);

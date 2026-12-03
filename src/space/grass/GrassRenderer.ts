@@ -9,6 +9,7 @@ import { Centre, HeightAboveGround, Position, Radius } from "../Planet";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
 import { SeaLevel, TerrainHeight } from "../TerrainNoise";
 import { LogDepthGLSL } from "../TerrainRenderer";
+import type TerrainHeights from "../TerrainHeights";
 import { BindTussockVertices, FloatsPerVertex, SeasonColourGLSL, type GrassTussock } from "./GrassTypes";
 import type { MeshStream } from "../../verdant/api/verdant";
 import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
@@ -502,7 +503,7 @@ export default class GrassRenderer {
    * as gathered by Prepare this frame, with the depth test on.
    * @param viewProjection Camera-relative (the camera at `eye`).
    */
-  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
+  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number, Heights?: TerrainHeights },
     around: ReadonlyVec3, shipPosition: ReadonlyVec3, downdraft: number, dayNight: DayNight, logDepthFar: number, deltaTime: number) {
     if (HeightAboveGround(around) > MaxHeight || this.meshes.length < Tiers.length)
       return;
