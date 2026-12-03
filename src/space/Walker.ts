@@ -1,5 +1,7 @@
 import { vec3, type ReadonlyVec2, type ReadonlyVec3 } from "gl-matrix";
-import { HeightAboveGround, LandHeightBelow, LocalFrame, MoveOverPlanet, Position, SetHeightAboveGround, UpAt } from "./Planet";
+import {
+  Body, BodyAt, GravityAt, HeightAboveGround, IsUnderWater, LandHeightBelow, LocalFrame, MoveOverPlanet, Position, SetHeightAboveGround, UpAt,
+} from "./Planet";
 import { SeaLevel } from "./TerrainNoise";
 
 /** Eye height above the feet, metres. */
@@ -7,7 +9,6 @@ const EyeHeight = 1.7;
 const WalkSpeed = 4;
 const RunSpeed = 9;
 const JumpSpeed = 4.5;
-const Gravity = 9.8;
 /** Deepest water you can wade into, metres. */
 const MaxWadeDepth = 0.6;
 /** Closest you can get to the parked ship's centre, across the ground: it's solid. */
@@ -91,7 +92,7 @@ export default class Walker {
       const before = vec3.copy(Position(), this.Position);  // doubles: vec3.clone would round to floats
       MoveOverPlanet(this.Position, move, distance);
       // Not into deep water: stay at the edge.
-      if (LandHeightBelow(this.Position) < SeaLevel - MaxWadeDepth)
+      if (IsUnderWater(this.Position, MaxWadeDepth))
         vec3.copy(this.Position, before);
       else if (this.height <= 0)
         this.stride += distance;
@@ -107,11 +108,12 @@ export default class Walker {
     // Jumping and falling; otherwise on the ground (the sea floor when wading).
     if (this.height <= 0 && input.Jump)
       this.verticalSpeed = JumpSpeed;
-    this.verticalSpeed -= Gravity * dt;
+    // (On the moon, a sixth of the planet's pull: the same jump goes six times as high.)
+    this.verticalSpeed -= GravityAt(this.Position) * dt;
     this.height = Math.max(0, this.height + this.verticalSpeed * dt);
     if (this.height === 0)
       this.verticalSpeed = 0;
-    const floor = Math.min(0, LandHeightBelow(this.Position) - SeaLevel);
+    const floor = BodyAt(this.Position) === Body.Earth ? Math.min(0, LandHeightBelow(this.Position) - SeaLevel) : 0;
     SetHeightAboveGround(this.Position, floor + this.height);
     this.updateCamera();
   }

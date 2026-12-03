@@ -5,7 +5,10 @@ import CreateVertexArray from "../utils/CreateVertexArray";
 import GetUniformLocation from "../utils/GetUniformLocation";
 import { AtmosphereGLSL, ToneMapGLSL } from "./Atmosphere";
 import { NightGLSL, type default as DayNight } from "./DayNight";
-import { Centre, DistanceFromCentre, HeightAboveGround, LocalFrame, Position, Radius, UpAt } from "./Planet";
+import {
+  Centre, DistanceFromCentre, MoonCentre, EarthHeightAboveGround as HeightAboveGround, EarthLocalFrame as LocalFrame, Position, Radius, EarthUpAt as UpAt,
+} from "./Planet";
+import { LunarRadius } from "./MoonSurface";
 import { ChartGLSL, SetChartUniforms } from "./Chart";
 import { TerrainNoiseGLSL } from "./TerrainNoise";
 import TerrainHeights, { BlendFraction, RingCells, RingGrid, RingsFor } from "./TerrainHeights";
@@ -51,6 +54,8 @@ const HighestLand = 1000;
 const MaxAnchorAngle = 0.02;
 /** Above this height the coarse globe is drawn too, for the parts of the planet the rings don't reach. */
 const GlobeHeight = 1_500_000;
+/** Higher than this, the rings' detail can't be seen: only the globe is drawn (and the rings aren't kept up). */
+const OnlyGlobeHeight = 20_000_000;
 
 export { ChartGLSL, ChartUniformNames, SetChartUniforms } from "./Chart";
 
@@ -899,6 +904,9 @@ export default class TerrainRenderer {
    * before the terrain.
    */
   UpdateChart(eye: ReadonlyVec3) {
+    // (Far out, only the globe is drawn: no rings to keep up.)
+    if (HeightAboveGround(eye) > OnlyGlobeHeight)
+      return;
     this.updateAnchor(eye);
     const [firstRing, lastRing] = RingsFor(Math.max(0, HeightAboveGround(eye)));
     this.heights.Update(eye, this.Chart, this.cameraOnChart(eye), firstRing, lastRing);
@@ -945,6 +953,8 @@ export default class TerrainRenderer {
     // Draw the globe first when far out; the rings go over it.
     if (height > GlobeHeight)
       this.drawGlobe(viewProjection, eye, dayNight, logDepthFar);
+    if (height > OnlyGlobeHeight)
+      return;
 
     gl.useProgram(this.program);
     gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
@@ -1121,7 +1131,8 @@ export const FieldOfView = Math.PI / 3.2;
 
 /** The farthest anything is drawn from `eye`: past the planet's far side. */
 export function FarDistance(eye: ReadonlyVec3) {
-  return DistanceFromCentre(eye) + Radius * 1.1;
+  const moon = Math.hypot(eye[0] - MoonCentre[0], eye[1] - MoonCentre[1], eye[2] - MoonCentre[2]);
+  return Math.max(DistanceFromCentre(eye) + Radius * 1.1, moon + LunarRadius * 1.1);
 }
 
 /**

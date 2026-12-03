@@ -32,9 +32,14 @@ import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipState } from "./space/ShipModel";
 import ShipRenderer from "./space/ShipRenderer";
 import AutoExposure from "./space/AutoExposure";
-import DayNight, { Scotopic } from "./space/DayNight";
+import DayNight, { PlanetAxis, Scotopic } from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
-import { Centre, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame, Position, Radius, UpAt } from "./space/Planet";
+import {
+  Body, BodyAt, CarryWithSky, Centre, EarthHeightAboveSea, EarthUpAt, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame,
+  MoonCentre, Position, Radius, SaveSkyFrame, SetMoonFrame, SetSkyAngle, SkyFrame, UpAt,
+} from "./space/Planet";
+import MoonRenderer from "./space/MoonRenderer";
+import { LunarDistance, LunarRadius } from "./space/MoonSurface";
 import { SeaLevel } from "./space/TerrainNoise";
 import TerrainRenderer, { FarDistance, FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
 import { SpaceFactor } from "./space/SkyRenderer";
@@ -90,6 +95,9 @@ export default class SpaceGame extends Game {
   private effect!: BasicEffect;
   private terrain!: TerrainRenderer;
   private sky!: SkyRenderer;
+  private moon!: MoonRenderer;
+  /** The moon and the sky as they were last update, for carrying things with them (Planet.CarryWithSky); null before the first. */
+  private skyBefore: SkyFrame | null = null;
   private grass!: GrassRenderer;
   private trees!: TreeCards;
   /** Time of day: from the real clock, so everyone in a session shares it. */
@@ -170,6 +178,7 @@ export default class SpaceGame extends Game {
     this.effect = new BasicEffect(gl);
     this.terrain = new TerrainRenderer(gl);
     this.sky = new SkyRenderer(gl);
+    this.moon = new MoonRenderer(gl);
     this.grass = new GrassRenderer(gl);
     this.trees = new TreeCards(gl);
     this.markers = new HudMarkers(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
@@ -312,7 +321,7 @@ export default class SpaceGame extends Game {
       lobby.ErrorMessage = "";
     }
 
-    this.dayNight.Update(UpAt(this.Eye), HeightAboveSea(this.Eye));
+    this.UpdateSky();
     this.lastDrawDelta = gameTime.deltaTime;
     // On foot, the parked ship gets no controls; the walker does.
     if (this.ship.Landed && !this.wasLanded)
@@ -335,6 +344,31 @@ export default class SpaceGame extends Game {
       { Position: ship.Position, Forward: ship.Forward, Velocity: vec3.scale(vec3.create(), ship.Forward, ship.Speed) },
       [...this.Contacts(), ...this.Mode.ExtraContacts?.(this.modeContext) ?? []],
       gameTime.deltaTime);
+  }
+
+  /**
+   * Moves the sun and the moon on, works out the light where the camera is
+   * (on the moon: no air, earthshine), and carries the ship (and the
+   * walker) along with the sky far out, or with the moon near it.
+   */
+  private UpdateSky() {
+    const { dayNight } = this;
+    const eye = this.Eye;
+    const onMoon = BodyAt(eye) === Body.Moon ? { height: HeightAboveSea(eye), fromEarth: EarthUpAt(eye) } : null;
+    dayNight.Update(UpAt(eye), EarthHeightAboveSea(eye), onMoon);
+    SetMoonFrame(dayNight.MoonFromCentre, LunarDistance, PlanetAxis);
+    SetSkyAngle(dayNight.SkyAngle);
+    if (!this.skyBefore)
+      this.skyBefore = SkyFrame();
+    else {
+      this.ship.CarryWithSky(this.skyBefore, dayNight.SkyAngle);
+      this.shipSender.CarryWithSky(this.skyBefore, dayNight.SkyAngle);
+      if (this.walker)
+        CarryWithSky(this.walker.Position, null, this.skyBefore, dayNight.SkyAngle);
+      for (const gamer of this.lobby.Session?.RemoteGamers ?? [])
+        (gamer.Tag as RemoteShip | null)?.CarryWithSky(this.skyBefore, dayNight.SkyAngle);
+    }
+    SaveSkyFrame(this.skyBefore, dayNight.SkyAngle);
   }
 
   /** Reset, plus hosting and joining when alone or the session's buttons when not. */
@@ -646,7 +680,7 @@ export default class SpaceGame extends Game {
     const forward = vec3.sub(vec3.create(), this.walker?.Target ?? this.ship.CameraTarget, eye);
     vec3.normalize(forward, forward);
     this.exposure.Update(this.dayNight, eye, forward, UpAt(eye), FieldOfView, height, this.trees.Crowns,
-      this.sunVisible, SpaceFactor(height), this.lastDrawDelta);
+      this.sunVisible, SpaceFactor(EarthHeightAboveSea(eye)), this.lastDrawDelta);
   }
 
   /** The camera's matrices this frame, for a camera at `eye` (Draw's, and Prepare's for culling). */
@@ -673,7 +707,7 @@ export default class SpaceGame extends Game {
     const walker = this.walker;
     const eye = this.Eye;
     const up = UpAt(eye);
-    const space = SpaceFactor(HeightAboveSea(eye));
+    const space = SpaceFactor(EarthHeightAboveSea(eye));
     const logDepthFar = FarDistance(eye);
     // (The camera's matrices: worked out in PrepareDraw, for this same eye.)
     this.effect.LogDepthFar = logDepthFar;
@@ -712,6 +746,8 @@ export default class SpaceGame extends Game {
       if (remote.ship.OnFoot)
         this.DrawWalker(remote.ship.WalkerPosition, remote.ship.Color);
     this.Mode.Draw3D(this.modeContext);
+    // The moon, where it is (out in the sky, or all round on it).
+    this.moon.Draw(this.viewProjection, eye, dayNight, logDepthFar, BodyAt(eye) === Body.Moon);
     // The sky last, only where nothing else has been drawn.
     this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);
     // The ships' lights, on top (behind anything nearer).
@@ -771,6 +807,11 @@ export default class SpaceGame extends Game {
     const closest = vec3.dot(fromCentre, fromCentre) - along * along;
     if (along < 0 && closest < Radius * Radius)
       return false;
+    // Behind the moon, likewise.
+    const fromMoon = vec3.sub(Position(), eye, MoonCentre);
+    const alongMoon = vec3.dot(fromMoon, toSun);
+    if (alongMoon < 0 && vec3.dot(fromMoon, fromMoon) - alongMoon * alongMoon < LunarRadius * LunarRadius)
+      return false;
     // A hill in the way: step along the line to the sun, a few kilometres.
     const point = new Float64Array(3) as unknown as vec3;
     for (let distance = 20; distance < 6000; distance *= 1.35) {
@@ -821,13 +862,20 @@ export default class SpaceGame extends Game {
     spriteBatch.Begin();
     const walker = this.walker;
     const power = ship.Throttle < 0 ? 'Airbrakes' : `Throttle ${Math.round(ship.Throttle * 100)}%`;
-    const readout = walker ? 'On foot' : `${Math.round(ship.Speed * 3.6)} km/h    ${Math.round(ship.Altitude)} m    ${power}`;
+    // (Out in space, in kilometres: a second, and up.)
+    const speed = ship.Speed < 3000 ? `${Math.round(ship.Speed * 3.6)} km/h` : `${Math.round(ship.Speed / 1000).toLocaleString()} km/s`;
+    const altitude = ship.Altitude < 10_000 ? `${Math.round(ship.Altitude)} m` : `${Math.round(ship.Altitude / 1000).toLocaleString()} km`;
+    const readout = walker ? 'On foot' : `${speed}    ${altitude}    ${power}`;
     this.DrawShadowedString(readout, [24, 92], 0.9);
     if (!walker) {
       this.Mode.DrawHud(this.modeContext);
       this.targetingHud.Draw(spriteBatch, this.targeting, this.worldViewProjection, this.projection, ship.Position, ship.Forward);
     } else if (!this.CanBoard)
       this.markers.DrawMarker(spriteBatch, ship.Position, this.worldViewProjection, 'Your ship', Color.White);
+    // Where the moon is, and how far, until you're there.
+    const toMoon = Math.hypot(ship.Position[0] - MoonCentre[0], ship.Position[1] - MoonCentre[1], ship.Position[2] - MoonCentre[2]) - LunarRadius;
+    if (!walker && toMoon > 20_000_000)
+      this.markers.DrawMarker(spriteBatch, MoonCentre, this.worldViewProjection, `Moon  ${Math.round(toMoon / 1000).toLocaleString()} km`, Color.White);
     const sessionLine = this.SessionSummary();
     if (sessionLine)
       this.DrawShadowedString(sessionLine, [24, 134], 0.6);

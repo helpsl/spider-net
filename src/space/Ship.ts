@@ -1,9 +1,10 @@
 import { mat4, quat, vec2, vec3, type ReadonlyQuat, type ReadonlyVec2, type ReadonlyVec3 } from "gl-matrix";
 import {
-  Attitude, AttitudeFrom, HeadingAt, HeightAboveGround, HeightAboveSea, LandHeightBelow, LevelAttitude, LocalFrame,
-  LandHeightBelow as LandBelow, MoveOverPlanet, PointOnMap, Position, SetHeightAboveGround, SlopeAt, TurnBetween, UpAt,
+  Attitude, AttitudeFrom, Body, BodyRadius, CarryWithSky, type SkyFrame, BodyAt, DistanceFrom, EarthHeightAboveSea, GravityAt, HeadingAt, HeightAboveGround,
+  IsUnderWater, LandHeightBelow, LevelAttitude, LocalFrame, MoveOverPlanet, PointOnMap, Position, SetHeightAboveGround, SlopeAt,
+  TurnBetween, UpAt, UpFrom,
 } from "./Planet";
-import { SeaLevel } from "./TerrainNoise";
+import { LunarRadius } from "./MoonSurface";
 
 /** Speed below which steering on the ground starts to lose bite, metres per second. */
 export const MinSpeed = 15;
@@ -75,18 +76,55 @@ const TaxiTurnRate = 0.6;
 
 /** Top speed out in space: about orbital speed, metres per second. */
 const SpaceSpeed = 8000;
+/**
+ * Far out, top speed is the distance to the nearest surface (the planet's
+ * or the moon's) over this many seconds, so the 384,000 km to the moon
+ * takes a few minutes: the ship speeds up as it leaves one and slows as it
+ * nears the other, all by itself.
+ */
+const CruiseTime = 10;
+/** Past SpaceSpeed, the engines gain this much push per metre per second of top speed: about this many seconds to reach it. */
+const CruiseAcceleration = 8;
+/** The fastest the ship ever goes, metres per second: about the most it reaches halfway to the moon, and a limit for a ship that misses it. */
+const CruiseSpeed = 20_000_000;
+/**
+ * Up to this high above the body it's near (metres), level flight follows
+ * the curve of the ground, as in the air; fading out by five times as high,
+ * where the ship flies straight on, as in space.
+ */
+const FollowCurveTo = 40_000;
 
 /**
- * Top speed at a height above the sea: thinner air, so faster, the higher
- * the ship flies, from MaxSpeed near the ground up to SpaceSpeed (by about 55 km).
+ * Top speed in the planet's air at a height above the sea: thinner air, so
+ * faster, the higher the ship flies, from MaxSpeed near the ground up to
+ * SpaceSpeed (by about 55 km).
  */
 export function TopSpeedAt(height: number) {
   return Math.min(SpaceSpeed, MaxSpeed * (1 + Math.max(0, height - 1500) / 1500));
 }
 
-/** The air's density where the ship is, against near the ground's (0..1): what drag (and so TopSpeedAt) and the wings' lift go by. */
+/**
+ * Top speed where the ship is: in the planet's air, TopSpeedAt; by the
+ * moon, which has none, MaxSpeed near its ground; and far from both,
+ * faster the further from the nearest surface (CruiseTime).
+ */
+export function TopSpeedHere(position: ReadonlyVec3) {
+  const earth = EarthHeightAboveSea(position);
+  const onMoon = BodyAt(position) === Body.Moon;
+  // (By the moon, from its ground: its hills and craters go kilometres either side of its radius.)
+  const moon = onMoon ? Math.max(0, HeightAboveGround(position)) : DistanceFrom(Body.Moon, position) - LunarRadius;
+  const near = onMoon ? MaxSpeed : TopSpeedAt(earth);
+  return Math.max(near, Math.min(CruiseSpeed, Math.min(earth, moon) / CruiseTime));
+}
+
+/** The air's density where the ship is, against near the ground's (0..1): what drag and the wings' lift go by. The moon has none. */
 function AirDensity(position: ReadonlyVec3) {
-  return (MaxSpeed / TopSpeedAt(HeightAboveSea(position))) ** 2;
+  return BodyAt(position) === Body.Moon ? 0 : (MaxSpeed / TopSpeedAt(EarthHeightAboveSea(position))) ** 2;
+}
+
+/** How much the air holds the ship up when it's too slow (0..1): fully in the planet's air; where there's too little for the hull to bite, the thrusters hold it. */
+function StallAir(position: ReadonlyVec3) {
+  return Math.min(1, AirDensity(position) / ThrusterAir);
 }
 
 export interface ShipInput {
@@ -299,8 +337,9 @@ export default class Ship {
     quat.rotateY(this.Attitude, this.Attitude, -turn * rate * dt);
     quat.rotateX(this.Attitude, this.Attitude, climb * rate * dt);
     // Stick let go: roll back upright (unless pointing nearly straight up or down).
+    // (Far out, where nothing pulls, there's no upright to roll back to.)
     if (Math.abs(climb) < 0.05)
-      this.rollTowardsUpright(LevelRate * dt);
+      this.rollTowardsUpright(LevelRate * Math.min(1, GravityAt(this.Position) / 0.5) * dt);
     quat.normalize(this.Attitude, this.Attitude);
     // Banked as a level turn that tight is (tan(bank) = the turn's g), eased.
     const bank = Math.max(-MaxBank, Math.min(MaxBank, Math.atan(turn * rate * this.Speed / Gravity)));
@@ -312,24 +351,38 @@ export default class Ship {
     // Pulling g costs speed (the hull's induced drag grows with the lift's
     // square, more so in thinner air); the thrusters' share doesn't.
     if (this.Speed > 1) {
+      // (No air, no lift to pay for: wingRate is 0 then.)
       const pull = Math.min(Math.hypot(turn, climb) * rate, wingRate) * this.Speed / Gravity;
-      this.Speed = Math.max(0, this.Speed - InducedDrag * pull * pull / (AirDensity(this.Position) * this.Speed * this.Speed) * dt);
+      if (pull > 0)
+        this.Speed = Math.max(0, this.Speed - InducedDrag * pull * pull / (AirDensity(this.Position) * this.Speed * this.Speed) * dt);
     }
     // Too slow to fly: the hull's lift (as speed squared) no longer holds the
     // nose up and it sinks below the horizon. Only just under the stall can
     // the stick (losing bite too) still hold it.
-    if (this.Speed < StallSpeed)
-      this.sinkNose((1 - (this.Speed / StallSpeed) ** 2) * StallPitchRate * dt);
+    const stallAir = StallAir(this.Position);
+    if (this.Speed < StallSpeed && stallAir > 0)
+      this.sinkNose((1 - (this.Speed / StallSpeed) ** 2) * StallPitchRate * stallAir * dt);
 
     // Fly forward; then carry the attitude round by however much "up" has
     // turned on the way, so level flight stays level over the curve.
-    const upBefore = UpAt(this.Position);
+    // (Up from the same body both times: crossing from the planet's pull to
+    // the moon's isn't a turn.) Out in space there's no level to keep: the
+    // ship flies straight, and holds its attitude, so it goes where it points.
+    const body = BodyAt(this.Position);
+    const upBefore = UpFrom(body, this.Position);
+    const follow = 1 - smoothstep(FollowCurveTo, FollowCurveTo * 5, DistanceFrom(body, this.Position) - BodyRadius(body));
+    const straight = vec3.scaleAndAdd(Position(), this.Position, this.Forward, this.Speed * dt);
     MoveOverPlanet(this.Position, this.Forward, this.Speed * dt);
+    if (follow < 1)
+      vec3.lerp(this.Position, straight, this.Position, follow);
     // Stalled, the hull doesn't hold the ship up: it sinks below where the nose points.
     const lift = Math.min(1, (this.Speed / StallSpeed) ** 2);
     if (lift < 1)
-      vec3.scaleAndAdd(this.Position, this.Position, upBefore, -(1 - lift) * StallSink * dt);
-    quat.multiply(this.Attitude, TurnBetween(upBefore, UpAt(this.Position)), this.Attitude);
+      vec3.scaleAndAdd(this.Position, this.Position, upBefore, -(1 - lift) * StallSink * stallAir * dt);
+    const upTurn = TurnBetween(upBefore, UpFrom(body, this.Position));
+    if (follow < 1)
+      quat.slerp(upTurn, Attitude(), upTurn, follow);
+    quat.multiply(this.Attitude, upTurn, this.Attitude);
     quat.normalize(this.Attitude, this.Attitude);
     this.updateOrientation();
 
@@ -357,13 +410,14 @@ export default class Ship {
    * in level flight just reaches TopSpeedAt), less gravity on a climb.
    */
   static SpeedAfter(position: ReadonlyVec3, forward: ReadonlyVec3, speed: number, throttle: number, dt: number) {
-    const top = TopSpeedAt(HeightAboveSea(position));
-    // More push in thin air, but less than top speed grows: about 30 s to full speed in space.
-    const thrust = Acceleration * Math.sqrt(top / MaxSpeed);
+    const top = TopSpeedHere(position);
+    // More push in thin air, but less than top speed grows: about 30 s to
+    // full speed in space; and far out, enough to keep up as it grows.
+    const thrust = Acceleration * Math.sqrt(Math.min(top, SpaceSpeed) / MaxSpeed) + Math.max(0, top - SpaceSpeed) / CruiseAcceleration;
     const power = Math.max(0, Math.min(1, throttle));
     const brakes = Math.max(0, -throttle);
     const drag = thrust * (1 + brakes * AirBrakeDrag) / (top * top);
-    const push = thrust * power - Gravity * vec3.dot(forward, UpAt(position));
+    const push = thrust * power - GravityAt(position) * vec3.dot(forward, UpAt(position));
     // Drag taken implicitly, so it's steady even when it's huge (dropping out of space into thick air).
     return Math.max(0, (speed + push * dt) / (1 + drag * speed * dt));
   }
@@ -395,14 +449,14 @@ export default class Ship {
 
   /** The throttle that holds `speed` in level flight at `position`. */
   static CruiseThrottle(position: ReadonlyVec3, speed: number) {
-    return Math.min(1, (speed / TopSpeedAt(HeightAboveSea(position))) ** 2);
+    return Math.min(1, (speed / TopSpeedHere(position)) ** 2);
   }
 
   /** Whether touching down now would be a landing: slow, not diving, on level, dry ground. */
   CanLandHere() {
     return this.CanLand && this.Speed <= SafeLandingSpeed
       && vec3.dot(this.Forward, UpAt(this.Position)) > -MaxTouchdownDive
-      && LandBelow(this.Position) > SeaLevel + 0.5
+      && !IsUnderWater(this.Position, -0.5)
       && SlopeAt(this.Position) <= MaxLandingSlope;
   }
 
@@ -433,7 +487,7 @@ export default class Ship {
     const before = vec3.copy(Position(), this.Position);  // doubles: vec3.clone would round to floats
     MoveOverPlanet(this.Position, this.Forward, this.Speed * dt);
     // Stop at the water's edge.
-    if (LandBelow(this.Position) < SeaLevel + 0.5) {
+    if (IsUnderWater(this.Position, -0.5)) {
       vec3.copy(this.Position, before);
       this.Speed = 0;
     }
@@ -490,6 +544,17 @@ export default class Ship {
     quat.multiply(this.Attitude, quat.setAxisAngle(quat.create(), axis, angle), this.Attitude);
     quat.normalize(this.Attitude, this.Attitude);
     this.updateOrientation();
+  }
+
+  /** Carries the ship round with the sky, far out, or with the moon, near it (Planet.CarryWithSky). */
+  CarryWithSky(before: SkyFrame, skyAngle: number) {
+    const from = vec3.copy(Position(), this.Position);
+    CarryWithSky(this.Position, this.Attitude, before, skyAngle);
+    this.updateOrientation();
+    // The camera with it (it only follows in Update).
+    const moved = vec3.sub(from, this.Position, from);
+    vec3.add(this.CameraPosition, this.CameraPosition, moved);
+    vec3.add(this.CameraTarget, this.CameraTarget, moved);
   }
 
   /** Copies another ship's flight state (not its camera). */
@@ -563,4 +628,9 @@ export default class Ship {
     out[14] = this.Position[2] - eye[2];
     return out;
   }
+}
+
+function smoothstep(edge0: number, edge1: number, x: number) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
 }

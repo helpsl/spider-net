@@ -2,7 +2,7 @@ import { mat4, quat, vec3, type ReadonlyVec3 } from "gl-matrix";
 import type PacketReader from "../core/PacketReader";
 import type PacketWriter from "../core/PacketWriter";
 import type Color from "../types/Color";
-import { Position } from "./Planet";
+import { CarryWithSky, Position, SharedFrameAt, ToSharedFrame, type SharedFrame, type SkyFrame } from "./Planet";
 import Ship from "./Ship";
 import { PredictedShip, ReadShipSnapshot } from "./ShipSync";
 
@@ -53,9 +53,14 @@ export function WriteWalker(writer: PacketWriter, onFoot: boolean, position: Rea
   writer.WriteBoolean(onFoot);
   if (!onFoot)
     return;
-  writer.WriteDouble(position[0]);
-  writer.WriteDouble(position[1]);
-  writer.WriteDouble(position[2]);
+  // On the moon, in its frame (see Planet.SharedFrame); the heading is from its north already.
+  const frame = SharedFrameAt(position);
+  const shared = vec3.copy(Position(), position);
+  ToSharedFrame(frame, shared, null);
+  writer.WriteByte(frame);
+  writer.WriteDouble(shared[0]);
+  writer.WriteDouble(shared[1]);
+  writer.WriteDouble(shared[2]);
   writer.WriteSingle(heading);
 }
 
@@ -165,15 +170,28 @@ export default class RemoteShip {
   ReadWalkerPacket(reader: PacketReader) {
     const onFoot = reader.ReadBoolean();
     if (onFoot) {
+      const frame = reader.ReadByte() as SharedFrame;
       this.walkerTarget[0] = reader.ReadDouble();
       this.walkerTarget[1] = reader.ReadDouble();
       this.walkerTarget[2] = reader.ReadDouble();
+      ToSharedFrame(frame, this.walkerTarget, null, true);
       this.WalkerHeading = reader.ReadSingle();
       // Just stepped out, or a jump: appear there.
       if (!this.OnFoot || vec3.distance(this.WalkerPosition, this.walkerTarget) > 20)
         vec3.copy(this.WalkerPosition, this.walkerTarget);
     }
     this.OnFoot = onFoot;
+  }
+
+  /**
+   * Carries the ship (and its pilot, on foot) round with the sky far out,
+   * or with the moon near it, as the local ship is (Planet.CarryWithSky).
+   */
+  CarryWithSky(before: SkyFrame, skyAngle: number) {
+    this.simulated.Ship.CarryWithSky(before, skyAngle);
+    CarryWithSky(this.Position, null, before, skyAngle);
+    CarryWithSky(this.WalkerPosition, null, before, skyAngle);
+    CarryWithSky(this.walkerTarget, null, before, skyAngle);
   }
 
   /** Flies the ship on with its owner's controls; call every update. */
