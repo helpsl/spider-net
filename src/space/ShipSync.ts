@@ -1,7 +1,7 @@
 import { quat, vec2, vec3 } from "gl-matrix";
 import type PacketReader from "../core/PacketReader";
 import type PacketWriter from "../core/PacketWriter";
-import { Position } from "./Planet";
+import { Attitude, Position, SharedFrameAt, ToSharedFrame, type SharedFrame, type SkyFrame } from "./Planet";
 import Ship, { type ShipInput } from "./Ship";
 
 /**
@@ -49,15 +49,20 @@ export interface ShipSnapshot {
   Input: ShipInput;
 }
 
-/** Writes a snapshot: 8 + 24 + 40 + 1 bytes. */
+/** Writes a snapshot: 8 + 1 + 24 + 40 + 1 bytes. */
 export function WriteShipSnapshot(writer: PacketWriter, time: number, ship: Ship, input: ShipInput) {
   writer.WriteDouble(time);
+  // Far out, in the sky's or the moon's frame (see Planet.SharedFrame).
+  const frame = SharedFrameAt(ship.Position);
+  const position = vec3.copy(Position(), ship.Position), attitude = quat.copy(Attitude(), ship.Attitude);
+  ToSharedFrame(frame, position, attitude);
+  writer.WriteByte(frame);
   // Positions as doubles: a float would only hold them to half a metre on this planet.
-  writer.WriteDouble(ship.Position[0]);
-  writer.WriteDouble(ship.Position[1]);
-  writer.WriteDouble(ship.Position[2]);
+  writer.WriteDouble(position[0]);
+  writer.WriteDouble(position[1]);
+  writer.WriteDouble(position[2]);
   for (const value of [
-    ship.Attitude[0], ship.Attitude[1], ship.Attitude[2], ship.Attitude[3], ship.Bank, ship.Speed,
+    attitude[0], attitude[1], attitude[2], attitude[3], ship.Bank, ship.Speed,
     ship.SmoothedSteer[0], ship.SmoothedSteer[1],
     input.Steer[0], input.Steer[1], input.Throttle,
   ])
@@ -68,8 +73,11 @@ export function WriteShipSnapshot(writer: PacketWriter, time: number, ship: Ship
 /** Reads a snapshot written by WriteShipSnapshot into `into`. */
 export function ReadShipSnapshot(reader: PacketReader, into: Ship): ShipSnapshot {
   const time = reader.ReadDouble();
+  const frame = reader.ReadByte() as SharedFrame;
   const position = Position(reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble());
-  const attitude = quat.fromValues(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+  const attitude = Attitude();
+  quat.set(attitude, reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+  ToSharedFrame(frame, position, attitude, true);
   const bank = reader.ReadSingle(), speed = reader.ReadSingle();
   const smoothedSteer = vec2.fromValues(reader.ReadSingle(), reader.ReadSingle());
   const steer = vec2.fromValues(reader.ReadSingle(), reader.ReadSingle());
@@ -137,6 +145,11 @@ export class ShipSender {
   private sendRequested = true;
   /** Packets sent so far, for measuring. */
   PacketsSent = 0;
+
+  /** Carries the receivers' prediction round with the sky or the moon, as they do (Planet.CarryWithSky). */
+  CarryWithSky(before: SkyFrame, skyAngle: number) {
+    this.predicted.Ship.CarryWithSky(before, skyAngle);
+  }
 
   /** Sends at the next check whatever has changed, e.g. for a player who just joined. */
   RequestSend() {

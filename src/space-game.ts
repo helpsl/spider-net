@@ -36,7 +36,7 @@ import DayNight, { PlanetAxis, Scotopic } from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
 import {
   Body, BodyAt, CarryWithSky, Centre, EarthHeightAboveSea, EarthUpAt, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame,
-  MoonCentre, Position, Radius, SaveSkyFrame, SetMoonFrame, SkyFrame, UpAt,
+  MoonCentre, Position, Radius, SaveSkyFrame, SetMoonFrame, SetSkyAngle, SkyFrame, UpAt,
 } from "./space/Planet";
 import MoonRenderer from "./space/MoonRenderer";
 import { LunarDistance, LunarRadius } from "./space/MoonSurface";
@@ -357,10 +357,12 @@ export default class SpaceGame extends Game {
     const onMoon = BodyAt(eye) === Body.Moon ? { height: HeightAboveSea(eye), fromEarth: EarthUpAt(eye) } : null;
     dayNight.Update(UpAt(eye), EarthHeightAboveSea(eye), onMoon);
     SetMoonFrame(dayNight.MoonFromCentre, LunarDistance, PlanetAxis);
+    SetSkyAngle(dayNight.SkyAngle);
     if (!this.skyBefore)
       this.skyBefore = SkyFrame();
     else {
       this.ship.CarryWithSky(this.skyBefore, dayNight.SkyAngle);
+      this.shipSender.CarryWithSky(this.skyBefore, dayNight.SkyAngle);
       if (this.walker)
         CarryWithSky(this.walker.Position, null, this.skyBefore, dayNight.SkyAngle);
       for (const gamer of this.lobby.Session?.RemoteGamers ?? [])

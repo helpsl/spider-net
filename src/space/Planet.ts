@@ -355,9 +355,7 @@ const MoonHold = 20_000_000;
  * Near the planet nothing changes.
  */
 export function CarryWithSky(position: vec3, attitude: quat | null, before: SkyFrame, skyAngle: number) {
-  const toMoon = Math.hypot(position[0] - before.MoonCentre[0], position[1] - before.MoonCentre[1], position[2] - before.MoonCentre[2]);
-  const onMoon = 1 - smoothstep(MoonHold, MoonReach, toMoon);
-  const withSky = (1 - onMoon) * smoothstep(SkyHoldFrom, SkyHoldTo, DistanceFromCentre(position));
+  const { onMoon, withSky } = carriedBy(position, before.MoonCentre);
   if (onMoon <= 0 && withSky <= 0)
     return;
   const moved = Position();
@@ -384,6 +382,54 @@ export function CarryWithSky(position: vec3, attitude: quat | null, before: SkyF
   if (attitude) {
     quat.multiply(attitude, turn, attitude);
     quat.normalize(attitude, attitude);
+  }
+}
+
+/** How much `position` is carried with the moon (centred at `moonCentre`), and how much with the sky (0..1 each). */
+function carriedBy(position: ReadonlyVec3, moonCentre: ReadonlyVec3) {
+  const toMoon = Math.hypot(position[0] - moonCentre[0], position[1] - moonCentre[1], position[2] - moonCentre[2]);
+  const onMoon = 1 - smoothstep(MoonHold, MoonReach, toMoon);
+  const withSky = (1 - onMoon) * smoothstep(SkyHoldFrom, SkyHoldTo, DistanceFromCentre(position));
+  return { onMoon, withSky };
+}
+
+/** How far the sky has turned now (DayNight.SkyAngle): SetMoonFrame's. */
+let skyAngleNow = 0;
+export function SetSkyAngle(angle: number) {
+  skyAngleNow = angle;
+}
+
+/**
+ * The frame a position is sent across the network in. Each machine's sky
+ * and moon are where its own clock puts them, and the clocks agree only to
+ * within a message's time in transit; out where things are carried round
+ * with the sky or the moon (CarryWithSky), that's hundreds of kilometres.
+ * So there positions go in the sky's frame or the moon's, which every
+ * machine agrees on, and each turns them back into its own world.
+ */
+export const enum SharedFrame { World = 0, Sky = 1, Moon = 2 }
+
+/** Which frame to send `p` in: whichever mostly carries it. */
+export function SharedFrameAt(p: ReadonlyVec3): SharedFrame {
+  const { onMoon, withSky } = carriedBy(p, MoonCentre);
+  return onMoon >= 0.5 ? SharedFrame.Moon : withSky >= 0.5 ? SharedFrame.Sky : SharedFrame.World;
+}
+
+/** Turns a world position (and attitude, if given) into `frame`'s, in place; `back` turns it back. */
+export function ToSharedFrame(frame: SharedFrame, p: vec3, attitude: quat | null, back = false) {
+  if (frame === SharedFrame.World)
+    return;
+  const turn = frame === SharedFrame.Moon ? quat.copy(Attitude(), MoonRotation) : quat.setAxisAngle(Attitude(), SkyAxis, skyAngleNow);
+  const centre = frame === SharedFrame.Moon ? MoonCentre : Centre;
+  if (back) {
+    vec3.add(p, vec3.transformQuat(p, p, turn), centre);
+    if (attitude)
+      quat.multiply(attitude, turn, attitude);
+  } else {
+    const inverse = quat.conjugate(Attitude(), turn);
+    vec3.transformQuat(p, vec3.sub(p, p, centre), inverse);
+    if (attitude)
+      quat.multiply(attitude, inverse, attitude);
   }
 }
 
