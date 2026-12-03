@@ -597,7 +597,7 @@ export default class DogfightMode implements GameMode {
     const m = this.matrix;
     for (const drone of this.drones)
       if (drone.Respawn <= 0)
-        ctx.DrawShip(drone.Ship.GetWorldMatrix(m, [0, 0, 0]), [0.75, 0.2, 0.2, 1], { throttle: drone.Ship.Throttle, landed: drone.Ship.Landed });
+        ctx.DrawShip(drone.Ship.GetWorldMatrix(m, [0, 0, 0]), [0.75, 0.2, 0.2, 1], { throttle: drone.Ship.Throttle, landed: drone.Ship.Landed, steer: drone.Ship.SmoothedSteer, thrusters: drone.Ship.ThrusterShare });
     for (const b of this.bullets)
       ctx.DrawMesh(ctx.Meshes.Cube, Stretched(m, b.Position, b.Velocity, 0.35, 9), [1, 0.9, 0.45, 1], true);
     for (const missile of this.missileList) {
