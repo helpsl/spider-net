@@ -862,7 +862,10 @@ export default class SpaceGame extends Game {
     spriteBatch.Begin();
     const walker = this.walker;
     const power = ship.Throttle < 0 ? 'Airbrakes' : `Throttle ${Math.round(ship.Throttle * 100)}%`;
-    const readout = walker ? 'On foot' : `${Math.round(ship.Speed * 3.6)} km/h    ${Math.round(ship.Altitude)} m    ${power}`;
+    // (Out in space, in kilometres: a second, and up.)
+    const speed = ship.Speed < 3000 ? `${Math.round(ship.Speed * 3.6)} km/h` : `${Math.round(ship.Speed / 1000).toLocaleString()} km/s`;
+    const altitude = ship.Altitude < 10_000 ? `${Math.round(ship.Altitude)} m` : `${Math.round(ship.Altitude / 1000).toLocaleString()} km`;
+    const readout = walker ? 'On foot' : `${speed}    ${altitude}    ${power}`;
     this.DrawShadowedString(readout, [24, 92], 0.9);
     if (!walker) {
       this.Mode.DrawHud(this.modeContext);
