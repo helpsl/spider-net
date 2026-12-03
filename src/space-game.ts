@@ -29,7 +29,8 @@ import Ship, { type ShipInput } from "./space/Ship";
 import TargetingHud from "./space/TargetingHud";
 import TargetingSystem, { type Contact } from "./space/TargetingSystem";
 import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
-import ShipModel, { type ShipPart } from "./space/ShipModel";
+import ShipModel, { type ShipState } from "./space/ShipModel";
+import ShipRenderer from "./space/ShipRenderer";
 import AutoExposure from "./space/AutoExposure";
 import DayNight, { Scotopic } from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
@@ -102,7 +103,11 @@ export default class SpaceGame extends Game {
   private readonly modes: GameMode[] = [new FreeFlightMode(), new RaceMode(), new DogfightMode(), new LandingMode()];
   private modeId = ModeId.Free;
   private modeContext!: ModeContext;
-  private shipParts: ShipPart[] = [];
+  private shipRenderer!: ShipRenderer;
+  /** This frame's camera and sky, for drawing ships (set in Draw: see DrawShip). */
+  private readonly frameUp = vec3.create();
+  private frameSpace = 0;
+  private frameLogDepthFar = 0;
   private controls!: OnScreenControls;
   private readonly ship = new Ship();
   /** The last walker packet sent (see UpdateNetworkSession). */
@@ -169,7 +174,7 @@ export default class SpaceGame extends Game {
     this.trees = new TreeCards(gl);
     this.markers = new HudMarkers(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
     this.modeContext = this.CreateModeContext();
-    this.shipParts = ShipModel(gl);
+    this.shipRenderer = new ShipRenderer(gl, ShipModel(gl));
     this.controls = new OnScreenControls(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
     this.targetingHud = new TargetingHud(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
 
@@ -221,7 +226,7 @@ export default class SpaceGame extends Game {
         mesh.Draw(gl);
       },
       DrawText: (text, position, scale, color) => this.DrawShadowedString(text, position, scale, color),
-      DrawShip: (world, paint) => this.DrawShip(this.RelativeToCamera(world), paint),
+      DrawShip: (world, paint, state) => this.DrawShip(this.RelativeToCamera(world), paint, state ?? { throttle: 0.6, landed: false }),
       Send: (write, recipient) => {
         const session = this.lobby.Session;
         const me = session?.LocalGamers[0];
@@ -678,11 +683,16 @@ export default class SpaceGame extends Game {
     // Roughly front to back, so the depth test discards hidden pixels before
     // they're shaded: the ships (nearest, in front of the chase camera), then
     // the grass (itself nearest first) and trees, then the terrain behind it all.
+    vec3.copy(this.frameUp, up);
+    this.frameSpace = space;
+    this.frameLogDepthFar = logDepthFar;
+    this.shipRenderer.BeginFrame();
     if (!this.Mode.IsShipHidden?.(this.modeContext.MyId))
-      this.DrawShip(ship.GetWorldMatrix(this.world, eye), null);
+      this.DrawShip(ship.GetWorldMatrix(this.world, eye), null, { throttle: walker ? 0 : ship.Throttle, landed: ship.Landed });
     for (const remote of this.VisibleRemoteShips())
       if (!this.Mode.IsShipHidden?.(remote.id))
-        this.DrawShip(remote.ship.GetWorldMatrix(this.world, eye), remote.ship.Color);
+        this.DrawShip(remote.ship.GetWorldMatrix(this.world, eye), remote.ship.Color,
+          { throttle: remote.ship.OnFoot ? 0 : remote.ship.Throttle, landed: remote.ship.Landed });
     // Grass round whoever the player is; flattened below the ship while it flies.
     // Its colour follows the season, on the terrain's grassy ground too.
     this.grass.UpdateSeason(dayNight.Season);
@@ -704,6 +714,8 @@ export default class SpaceGame extends Game {
     this.Mode.Draw3D(this.modeContext);
     // The sky last, only where nothing else has been drawn.
     this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);
+    // The ships' lights, on top (behind anything nearer).
+    this.shipRenderer.DrawGlows(this.viewProjection, logDepthFar, FieldOfView / gl.drawingBufferHeight);
     gl.disable(gl.DEPTH_TEST);
     this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.sunVisible, this.lastDrawDelta);
 
@@ -793,20 +805,14 @@ export default class SpaceGame extends Game {
   }
 
   /**
-   * Draws a ship, one part at a time (each has its own colour).
+   * Draws a ship in its materials (ShipRenderer), its lights kept to glow
+   * after the sky.
+   * @param world Relative to the camera.
    * @param paint Hull colour for another player's ship; null for ours.
    */
-  DrawShip(world: mat4, paint: Color | null) {
-    const { effect, gl } = this;
-    effect.World = world;
-    effect.View = this.view;
-    effect.Projection = this.projection;
-    for (const part of this.shipParts) {
-      effect.DiffuseColor = paint && part.painted ? paint : part.color;
-      effect.LightingEnabled = !part.emissive;
-      effect.Apply();
-      part.mesh.Draw(gl);
-    }
+  DrawShip(world: mat4, paint: Color | null, state: Omit<ShipState, 'time'>) {
+    this.shipRenderer.Draw(world, this.viewProjection, this.frameLogDepthFar, this.frameUp, this.frameSpace, this.dayNight, paint,
+      { ...state, time: performance.now() / 1000 });
   }
 
   /** Speed and altitude, plus controls help until the player has used touch. */

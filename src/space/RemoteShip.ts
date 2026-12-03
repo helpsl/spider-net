@@ -105,6 +105,15 @@ export default class RemoteShip {
   }
 
   /** Direction the ship is flying (unit length), from its owner's latest state. */
+  /** Its pilot's throttle (as sent with its state: for its engine's glow). */
+  get Throttle() {
+    return this.simulated.Input.Throttle;
+  }
+
+  get Landed() {
+    return this.simulated.Ship.Landed;
+  }
+
   get Forward(): vec3 {
     return this.simulated.Ship.Forward;
   }

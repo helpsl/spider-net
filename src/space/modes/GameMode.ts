@@ -54,7 +54,8 @@ export interface ModeContext {
   DrawMesh(mesh: PrimitiveMesh, world: mat4, color: Color, emissive: boolean): void;
   DrawText(text: string, position: [number, number], scale: number, color?: Color): void;
   /** Draws a ship model at `world` (world positions, doubles), its hull painted `paint`. */
-  DrawShip(world: mat4, paint: Color): void;
+  /** Draws a ship at `world` (world positions, doubles) in `paint`; `state` for its lights (throttle and landed; cruising if not given). */
+  DrawShip(world: mat4, paint: Color, state?: { throttle: number, landed: boolean }): void;
   /** Sends a mode message to everyone else in the session, reliably and in order. */
   Send(write: (writer: PacketWriter) => void, recipient?: NetworkGamer): void;
   /** Back to the start (this player's place in the session). */
