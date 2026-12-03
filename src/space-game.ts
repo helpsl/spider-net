@@ -32,7 +32,7 @@ import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipState } from "./space/ShipModel";
 import ShipRenderer from "./space/ShipRenderer";
 import AutoExposure from "./space/AutoExposure";
-import DayNight from "./space/DayNight";
+import DayNight, { Scotopic } from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
 import { Centre, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame, Position, Radius, UpAt } from "./space/Planet";
 import { SeaLevel } from "./space/TerrainNoise";
@@ -754,8 +754,10 @@ export default class SpaceGame extends Game {
     vec3.copy(key.Direction, dayNight.LightDirection);
     vec3.scale(key.DiffuseColor, dayNight.LitLight, 0.85);
     vec3.copy(key.SpecularColor, dayNight.LitLight);
-    vec3.scale(fill.DiffuseColor, [0.35, 0.4, 0.5], (0.3 + 0.7 * dayNight.Daylight) * dayNight.LightScale);
-    vec3.scale(back.DiffuseColor, [0.25, 0.27, 0.3], (0.3 + 0.7 * dayNight.Daylight) * dayNight.LightScale);
+    // The fill and back lights are the sky's: as bright as it is (and as blue-grey as dim light looks).
+    const sky = Math.min(1, dayNight.SkyAmount) * dayNight.LightScale;
+    vec3.scale(fill.DiffuseColor, Scotopic(vec3.fromValues(0.35, 0.4, 0.5), dayNight.Scotopic), sky);
+    vec3.scale(back.DiffuseColor, Scotopic(vec3.fromValues(0.25, 0.27, 0.3), dayNight.Scotopic), sky);
     // Less than the terrain gets: the ship's three lights already light it from all round.
     vec3.scale(effect.AmbientLightColor, dayNight.LitAmbient, 0.35);
   }

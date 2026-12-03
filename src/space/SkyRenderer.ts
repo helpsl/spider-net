@@ -2,7 +2,7 @@ import { mat4, vec3, vec4, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matri
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import GetUniformLocation from "../utils/GetUniformLocation";
 import { AtmosphereGLSL, ToneMapGLSL } from "./Atmosphere";
-import { PlanetAxis } from "./DayNight";
+import { FullMoon, MoonRadius, NightGLSL, PlanetAxis, StarLight } from "./DayNight";
 import type DayNight from "./DayNight";
 
 /**
@@ -33,9 +33,16 @@ uniform vec3 u_axis;                     // the planet's axis: the stars turn ab
 uniform float u_stars;
 uniform float u_skyAngle;
 uniform float u_pixelAngle;   // radians per pixel, for star and sun edges
+uniform vec3 u_toMoon;        // DayNight.ToMoon
+uniform float u_moonSky;      // the moon's light, as a fraction of sunlight (DayNight.MoonStrength), times how much further eyes have opened than u_exposure; 0 when it can't show
+uniform float u_moonDisc;     // how bright the moon's face is (1 full), by day as by night
+uniform float u_scotopic;     // DayNight.Scotopic
+uniform vec3 u_nightGlow;     // the night sky's own light (stars, airglow), against u_exposure: as dim as the land under it looks
 out vec4 outColor;
 ${AtmosphereGLSL}
 ${ToneMapGLSL}
+${NightGLSL}
+const float MoonRadius = ${MoonRadius.toFixed(5)};
 
 float hash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
@@ -52,7 +59,37 @@ void main() {
 
   // The air's light along this direction, and what gets through from beyond it.
   vec3 transmittance;
-  vec3 color = toneMap(scattering(dir, 1e12, 10, transmittance));
+  vec3 radiance = scattering(dir, 1e12, 10, transmittance);
+  // The night sky's own faint glow, brighter towards the horizon (more air), so hills stand out against it.
+  float glowAir = 1.0 - transmittance.g;
+  radiance += u_nightGlow * (0.4 + 0.6 * glowAir);
+  // The moon's light scattered too, as the sun's but far fainter: only
+  // worth working out at night, when the eyes have opened up for it.
+  if (u_moonSky > 0.0) {
+    vec3 through;
+    radiance += scatteringFrom(dir, 1e12, 6, u_toMoon, through) * u_moonSky;
+  }
+
+  // The moon, about a degree across: its face lit from the sun's side (its
+  // phase), with darker seas; seen through the air. Its face is far
+  // brighter than the night sky round it, and pale against the day's.
+  float moonAngle = acos(clamp(dot(dir, u_toMoon), -1.0, 1.0));
+  float moonShape = 1.0 - smoothstep(MoonRadius - u_pixelAngle, MoonRadius, moonAngle);
+  vec3 face = vec3(0.0);
+  if (moonShape > 0.0) {
+    // The point on its face: towards us, out by how far from the centre.
+    vec3 across = dir - u_toMoon * dot(dir, u_toMoon);
+    float out_ = min(length(across) / MoonRadius, 1.0);
+    vec3 normal = -u_toMoon * sqrt(1.0 - out_ * out_) + (length(across) > 0.0 ? normalize(across) * out_ : vec3(0.0));
+    float lit = smoothstep(-0.05, 0.1, dot(normal, u_toSun));
+    vec3 grid = normal * 3.0;
+    float seas = 0.75 + 0.25 * smoothstep(0.3, 0.7, hash(floor(grid)) * 0.6 + hash(floor(grid * 2.3 + 0.5)) * 0.4);
+    face = transmittance * (0.6 * u_moonDisc * lit * seas);
+  }
+  vec3 color = scotopic(toneMap(radiance), u_scotopic);
+  // The moon's face as it is (bright enough for the cones), over the sky.
+  if (moonShape > 0.0)
+    color = mix(color, toneMap(radiance + face), moonShape);
 
   // Sun disc, about 2 degrees across, with a soft edge one pixel wide;
   // seen through the air (red and dim at the horizon, white from space).
@@ -81,7 +118,7 @@ void main() {
       float brightness = (h - 0.955) / 0.045;
       float pixels = dist * 8.0;
       float star = exp(-pixels * pixels * 2.0) * (0.25 + 2.2 * pow(brightness, 6.0));
-      color += vec3(0.9, 0.93, 1.0) * star * u_stars * transmittance * (1.0 - skyBrightness / 0.3);
+      color += vec3(0.9, 0.93, 1.0) * star * u_stars * transmittance * (1.0 - skyBrightness / 0.3) * (1.0 - moonShape);
     }
   }
   outColor = vec4(color, 1.0);
@@ -130,6 +167,7 @@ export default class SkyRenderer {
     this.skyUniforms = {
       inverseViewProjection: s('u_inverseViewProjection'), centreFromCamera: s('u_centreFromCamera'), axis: s('u_axis'),
       stars: s('u_stars'), skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), exposure: s('u_exposure'),
+      toMoon: s('u_toMoon'), moonSky: s('u_moonSky'), nightGlow: s('u_nightGlow'), moonDisc: s('u_moonDisc'), scotopic: s('u_scotopic'),
     };
     const g = (name: string) => GetUniformLocation(gl, this.glare, name);
     this.glareUniforms = { centre: g('u_centre'), size: g('u_size'), color: g('u_color') };
@@ -168,6 +206,17 @@ export default class SkyRenderer {
     gl.uniform1f(u.stars, Math.max(dayNight.Stars, space));
     gl.uniform1f(u.skyAngle, dayNight.SkyAngle);
     gl.uniform1f(u.pixelAngle, fieldOfView / gl.drawingBufferHeight);
+    gl.uniform3fv(u.toMoon, dayNight.ToMoon);
+    // The moonlit sky, as bright as the eyes (opened up as for the
+    // ground: Adaptation) see it, against the sunlit sky's exposure; only
+    // once it would show (the sky's radiance is of order 1 by day).
+    const moonSky = dayNight.MoonStrength * dayNight.LightScale * 1.6 / dayNight.Exposure;
+    gl.uniform1f(u.moonSky, moonSky * dayNight.Exposure > 2e-3 ? moonSky : 0);
+    gl.uniform1f(u.moonDisc, dayNight.MoonStrength / FullMoon);
+    gl.uniform1f(u.scotopic, dayNight.Scotopic);
+    // The sky's glow as bright, to the adapted eye, as the light on the land (StarLight against the day sky's).
+    const glow = StarLight * 0.8 * dayNight.LightScale * 1.6 / dayNight.Exposure;
+    gl.uniform3f(u.nightGlow, 0.8 * glow, 0.9 * glow, 1.2 * glow);
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(false);
     gl.bindVertexArray(this.triangle);
