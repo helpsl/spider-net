@@ -4,7 +4,7 @@ import CreateShaderProgram from "../utils/CreateShaderProgram";
 import CreateVertexArray from "../utils/CreateVertexArray";
 import GetUniformLocation from "../utils/GetUniformLocation";
 import { AtmosphereGLSL, ToneMapGLSL } from "./Atmosphere";
-import type DayNight from "./DayNight";
+import { NightGLSL, type default as DayNight } from "./DayNight";
 import { Centre, DistanceFromCentre, HeightAboveGround, LocalFrame, Position, Radius, UpAt } from "./Planet";
 import { ChartGLSL, SetChartUniforms } from "./Chart";
 import { TerrainNoiseGLSL } from "./TerrainNoise";
@@ -512,14 +512,20 @@ void main() {
 function LandColourGLSL() {
   return `
 ${GrassDetailGLSL}
+${NightGLSL}
 uniform vec3 u_grassSeason;   // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
+uniform vec3 u_toMoon;         // DayNight.ToMoon
+uniform vec3 u_moonLight;      // the moon's light above the air (DayNight.MoonStrength, times sunlight's 1.15)
+uniform float u_moonStrength;  // DayNight.MoonStrength
+uniform float u_scotopic;      // DayNight.Scotopic
 
 // The sky as the water mirrors it, in direction 'dir': paler towards the
 // horizon, coloured like the sunlight (orange when it's low), dark at night.
-vec3 skyMirrored(vec3 dir, vec3 up, vec3 sunColor, float daylight) {
+// 'sky': how bright the sky is, from the daylight sky's (skyAmount).
+vec3 skyMirrored(vec3 dir, vec3 up, vec3 sunColor, float daylight, float sky) {
   float rise = max(dot(dir, up), 0.0);
   vec3 day = mix(vec3(0.60, 0.72, 0.86), vec3(0.20, 0.38, 0.74), sqrt(rise));
-  return day * mix(vec3(1.0), sunColor, 0.6) * daylight + vec3(0.01, 0.015, 0.03);
+  return scotopic(day * mix(vec3(1.0), sunColor, 0.6 * daylight) * sky + starLight() * 0.3, u_scotopic);
 }
 
 // The waves at p (metres from the planet's centre, wrapped by
@@ -552,7 +558,7 @@ vec3 waves(vec3 p, float t, float pixel, out float calm) {
 // deeper (the sand showing through in the shallows), mirroring the sky more
 // at a slant (Fresnel), with the sun glinting off the waves, and surf
 // breaking along the shore. 'bottom': the lit sand under it.
-vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient, vec3 moonColor, vec3 toMoon, float daylight,
+vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient, vec3 moonColor, vec3 toMoon, float daylight, float sky,
     vec3 bottom, bool detail, vec3 p, float pixel, float t) {
   vec3 n = up;
   float calm = 1.0;
@@ -569,7 +575,7 @@ vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient,
   float facing = max(dot(n, toEye), 0.0);
   float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
   vec3 mirrored = reflect(-toEye, n);
-  vec3 colour = mix(body, skyMirrored(mirrored, up, sunColor, daylight), fresnel);
+  vec3 colour = mix(body, skyMirrored(mirrored, up, sunColor, daylight, sky), fresnel);
   // The sun on the waves: a tight glint on calm water close up, a broad
   // glitter where the waves are too small to see.
   float shininess = mix(600.0, 60.0, calm);
@@ -653,14 +659,17 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   land *= 1.0 + clamp(relief / 70.0, -0.3, 0.12);
 
   // Lit by the sun where it's up here (coloured by the air: orange when
-  // low); by a faint moon (opposite) where it's night; and by the sky.
+  // low); by the moon, far fainter, where it's up; and by the sky, which
+  // the twilight, the moon and the stars light at night (NightGLSL). Light
+  // this dim looks blue-grey (scotopic).
   float sunHeight = dot(up, u_toSun);
   vec3 sunColor = sunLight * 1.15;
-  float night = 1.0 - smoothstep(-0.05, 0.1, sunHeight);
-  vec3 toMoon = normalize(-u_toSun + up * max(0.0, 0.4 + sunHeight));
-  vec3 moonColor = vec3(0.4, 0.48, 0.68) * night;
+  vec3 toMoon = u_toMoon;
+  float moonHeight = dot(up, toMoon);
+  vec3 moonColor = scotopic(u_moonLight * smoothstep(-0.02, 0.08, moonHeight), u_scotopic);
   float daylight = smoothstep(-0.12, 0.12, sunHeight);
-  vec3 ambient = vec3(0.12 + 0.14 * daylight, 0.15 + 0.18 * daylight, 0.25 + 0.24 * daylight);
+  float sky = skyAmount(sunHeight, moonHeight, u_moonStrength);
+  vec3 ambient = scotopic(vec3(0.26, 0.33, 0.49) * sky + starLight(), u_scotopic);
 
   vec3 light = ambient + 0.78 * (sunColor * max(dot(n, u_toSun), 0.0) + moonColor * max(dot(n, toMoon), 0.0));
   // ... and in the trees' shade: less sun reaches it.
@@ -668,7 +677,7 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // Snow sparkles in the sun.
   if (detail && snowy > 0.0)
     litLand += sunColor * snowSparkle(grassPoint, n, toEye, pixel) * snowy * daylight;
-  vec3 litWater = h < 0.4 ? waterSurface(-h, up, toEye, sunColor, ambient, moonColor, toMoon, daylight, sand * light, detail, grassPoint, pixel, waterTime) : vec3(0.0);
+  vec3 litWater = h < 0.4 ? waterSurface(-h, up, toEye, sunColor, ambient, moonColor, toMoon, daylight, sky, sand * light, detail, grassPoint, pixel, waterTime) : vec3(0.0);
 
   // A soft shoreline over a fraction of a metre, so the coast doesn't
   // flicker between water and land colours as it shifts by part of a pixel.
@@ -788,7 +797,7 @@ export default class TerrainRenderer {
     this.uniforms = Object.fromEntries([
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
-      'u_toSun', 'u_logDepthFar', 'u_exposure', 'u_lightScale',
+      'u_toSun', 'u_logDepthFar', 'u_exposure', 'u_lightScale', ...MoonUniformNames,
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
       'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
       'u_waterTime', 'u_ring', 'u_coarseOffset',
@@ -847,7 +856,7 @@ export default class TerrainRenderer {
     // The globe: a latitude-longitude sphere of unit directions.
     this.globeProgram = CreateShaderProgram(gl, globeVertexShader, globeFragmentShader);
     const g = (name: string) => GetUniformLocation(gl, this.globeProgram, name);
-    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_logDepthFar', 'u_exposure', 'u_lightScale', 'u_grassSeason']
+    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_logDepthFar', 'u_exposure', 'u_lightScale', 'u_grassSeason', ...MoonUniformNames]
       .map((name) => [name, g(name)]));
     const rows = 96, columns = 192;
     const directions = new Float32Array((rows + 1) * (columns + 1) * 3);
@@ -939,6 +948,7 @@ export default class TerrainRenderer {
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
     gl.uniform1f(u.u_exposure, dayNight.Exposure);
     gl.uniform1f(u.u_lightScale, dayNight.LightScale);
+    SetMoonUniforms(gl, u, dayNight);
     // The camera from the centre, less whole GrassPeriods (in doubles, so exact).
     const wrap = (x: number) => ((x % GrassPeriod) + GrassPeriod) % GrassPeriod;
     gl.uniform3f(u.u_eyeGrassPoint, wrap(eye[0] - Centre[0]), wrap(eye[1] - Centre[1]), wrap(eye[2] - Centre[2]));
@@ -1047,6 +1057,7 @@ export default class TerrainRenderer {
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
     gl.uniform1f(u.u_exposure, dayNight.Exposure);
     gl.uniform1f(u.u_lightScale, dayNight.LightScale);
+    SetMoonUniforms(gl, u, dayNight);
     gl.uniform3fv(u.u_grassSeason, this.GrassSeason);
     gl.bindVertexArray(this.globeVao);
     gl.drawElements(gl.TRIANGLES, this.globeIndexCount, gl.UNSIGNED_SHORT, 0);
@@ -1116,3 +1127,13 @@ export function TerrainProjection(out: mat4, aspect: number, eye: ReadonlyVec3, 
   return mat4.perspective(out, FieldOfView, aspect, near, FarDistance(eye));
 }
 
+const MoonUniformNames = ['u_toMoon', 'u_moonLight', 'u_moonStrength', 'u_scotopic'];
+
+/** The moon and the night's light, for LandColourGLSL. */
+function SetMoonUniforms(gl: WebGL2RenderingContext, u: Record<string, WebGLUniformLocation | null>, dayNight: DayNight) {
+  gl.uniform3fv(u.u_toMoon, dayNight.ToMoon);
+  const moon = dayNight.MoonStrength * 1.15;
+  gl.uniform3f(u.u_moonLight, moon, moon, moon);
+  gl.uniform1f(u.u_moonStrength, dayNight.MoonStrength);
+  gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
+}

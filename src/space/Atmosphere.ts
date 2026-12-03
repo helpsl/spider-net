@@ -83,9 +83,10 @@ float miePhase(float mu) {
 }
 
 // Light scattered towards the camera along direction rd, up to distance
-// maxDistance (or the ground), in 'steps' steps; and how much of what's
-// behind gets through (transmittance).
-vec3 scattering(vec3 rd, float maxDistance, int steps, out vec3 transmittance) {
+// maxDistance (or the ground), in 'steps' steps, from a light as bright as
+// the sun in direction toLight; and how much of what's behind gets through
+// (transmittance).
+vec3 scatteringFrom(vec3 rd, float maxDistance, int steps, vec3 toLight, out vec3 transmittance) {
   transmittance = vec3(1.0);
   vec2 air = raySphere(vec3(0.0), rd, u_centreFromCamera, AtmosphereRadius);
   if (air.y <= 0.0)
@@ -99,7 +100,7 @@ vec3 scattering(vec3 rd, float maxDistance, int steps, out vec3 transmittance) {
     return vec3(0.0);
 
   float stepLength = (end - start) / float(steps);
-  float mu = dot(rd, u_toSun);
+  float mu = dot(rd, toLight);
   float phaseR = rayleighPhase(mu), phaseM = miePhase(mu);
   float depthR = 0.0, depthM = 0.0;
   vec3 total = vec3(0.0);
@@ -113,7 +114,7 @@ vec3 scattering(vec3 rd, float maxDistance, int steps, out vec3 transmittance) {
     depthR += densityR;
     depthM += densityM;
     vec3 up = position / r;
-    float muSun = dot(up, u_toSun);
+    float muSun = dot(up, toLight);
     float horizon = -sqrt(max(1.0 - (GroundRadius * GroundRadius) / (r * r), 0.0));
     float visible = smoothstep(horizon, horizon + 0.03, muSun);
     if (visible <= 0.0) continue;
@@ -127,6 +128,11 @@ vec3 scattering(vec3 rd, float maxDistance, int steps, out vec3 transmittance) {
   }
   transmittance = exp(-(BetaRayleigh * depthR + BetaMie * 1.1 * depthM));
   return total * SunIntensity;
+}
+
+// The sun's light scattered (scatteringFrom).
+vec3 scattering(vec3 rd, float maxDistance, int steps, out vec3 transmittance) {
+  return scatteringFrom(rd, maxDistance, steps, u_toSun, transmittance);
 }
 `;
 

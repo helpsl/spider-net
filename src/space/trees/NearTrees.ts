@@ -1049,7 +1049,7 @@ export default class NearTrees {
       gl.uniform3fv(u.u_toSun, dayNight.ToSun);
       gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
       gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
-      gl.uniform3fv(u.u_moonColor, dayNight.Daylight < 0.5 ? dayNight.LitLight : [0, 0, 0]);
+      gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
       gl.uniform1f(u.u_coverage ?? null, smooth ? 1 : 0);
     };
     // The trees drawn whole (nearest first): each its own meshes, then each

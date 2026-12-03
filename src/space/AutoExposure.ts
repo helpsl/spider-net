@@ -15,12 +15,6 @@ const Adaptation = 0.5;
 const MinScale = 0.7, MaxScale = 1.6;
 /** Seconds to adapt (about two thirds of the way): quicker to brighter light than to darker, as eyes are. */
 const ToBrighter = 0.35, ToDarker = 1.4;
-/**
- * How much further the eyes open at night (sky and surfaces alike, by how
- * dark it is): about 1.3 stops, as eyes adapted to the dark see a moonlit
- * scene far brighter than a camera set for the day would.
- */
-const NightLift = 2.5;
 /** A camera moving further than this in a frame has been moved (a reset, boarding): no adapting, straight there. */
 const Jump = 300;
 
@@ -37,7 +31,8 @@ const Jump = 300;
  * eased over time. The same factor scales the sky's tone mapping and the
  * light on every surface (DayNight.SetExposure), so they stay in step.
  * Open ground with the horizon ahead is exactly the baseline: daytime there
- * looks as it always has. At night the eyes open further still (NightLift).
+ * looks as it always has. As the light fails the eyes open up further
+ * (DayNight.Adaptation), so twilight and moonlight are dim, not black.
  */
 export default class AutoExposure {
   /** The view's factor now (eased), and where the camera was. */
@@ -83,8 +78,10 @@ export default class AutoExposure {
       const time = target < this.scale ? ToBrighter : ToDarker;
       this.scale *= (target / this.scale) ** (1 - Math.exp(-dt / time));
     }
-    const night = 1 + (NightLift - 1) * (1 - dayNight.Daylight);
-    dayNight.SetExposure(Exposure(dayNight.SunColor) * this.scale * night, this.scale * night);
+    // Eyes open up as the light fails (DayNight.Adaptation): surfaces and
+    // the sky alike, the sky no less than the time of day's baseline.
+    const dark = dayNight.Adaptation;
+    dayNight.SetExposure(Math.max(Exposure(dayNight.SunColor), 1.6 * dark) * this.scale, this.scale * dark);
   }
 }
 
