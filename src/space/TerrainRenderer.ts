@@ -6,7 +6,9 @@ import GetUniformLocation from "../utils/GetUniformLocation";
 import { AtmosphereGLSL, ToneMapGLSL } from "./Atmosphere";
 import type DayNight from "./DayNight";
 import { Centre, DistanceFromCentre, HeightAboveGround, LocalFrame, Position, Radius, UpAt } from "./Planet";
+import { ChartGLSL, SetChartUniforms } from "./Chart";
 import { TerrainNoiseGLSL } from "./TerrainNoise";
+import TerrainHeights, { BlendFraction, RingCells, RingGrid, RingsFor } from "./TerrainHeights";
 import { WoodsGLSL } from "./trees/Woods";
 import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
 import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileMetres, SoilTileMetres, TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
@@ -39,47 +41,18 @@ import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileM
  *   far out in space a coarse globe fills in what the chart can't reach.
  */
 
-/** Cells across each ring's grid (a multiple of 4). */
-const RingCells = 64;
-/** Grid spacing of the innermost ring, in metres. */
-const FinestSpacing = 2;
-/** Rings near the ground; more (coarser) are added higher up, up to MaxRings. */
-const Rings = 7;
-const MaxRings = 18;
 /** Each ring is split into blocks this many cells across, and blocks off screen aren't drawn. */
 const BlockCells = 16;
 const BlocksPerSide = RingCells / BlockCells;
 /** The land's height is within this range (water is drawn at sea level): bounds for the blocks. */
 const LowestLand = -5;
 const HighestLand = 1000;
-/** Fraction of each ring, at its outside, over which it blends into the next. */
-const BlendFraction = 0.3;
 /** How far (as an angle at the planet's centre) the camera may get from the anchor before it moves. */
 const MaxAnchorAngle = 0.02;
 /** Above this height the coarse globe is drawn too, for the parts of the planet the rings don't reach. */
 const GlobeHeight = 1_500_000;
 
-/** Half the width of ring L, in metres (on the chart). */
-const RingHalfSize = (ring: number) => (RingCells / 2) * FinestSpacing * 2 ** ring;
-
-/** Distance to the horizon from `height` metres up. */
-function HorizonDistance(height: number) {
-  return Math.sqrt(Math.max(0, height) * (2 * Radius + height));
-}
-
-/**
- * The rings to draw for a camera `height` metres above the ground: [first,
- * last]. The last reaches past the horizon (the air hazes distant land only
- * a little, so the land can't just fade out); the first is the finest that
- * still shows from this height.
- */
-function RingsFor(height: number): [number, number] {
-  const reach = Math.max(HorizonDistance(height + 400) * 1.25, 4000);
-  const last = Math.min(MaxRings - 1, Math.max(Rings - 1, Math.ceil(Math.log2(reach / (0.88 * RingHalfSize(0))))));
-  const first = Math.max(0, Math.min(last - 3, Math.floor(Math.log2(Math.max(1, height / 64))) - 1));
-  return [first, last];
-}
-
+export { ChartGLSL, ChartUniformNames, SetChartUniforms } from "./Chart";
 
 /** Log depth: shared by every shader that draws into the scene's depth buffer. */
 export const LogDepthGLSL = `
@@ -362,61 +335,6 @@ float snowSparkle(vec3 p, vec3 n, vec3 toEye, float pixel) {
   return pow(max(dot(reflect(-u_toSun, facet), toEye), 0.0), 300.0) * 4.0 * shows;
 }`;
 
-/**
- * The chart in GLSL: a plane tangent to the planet at the anchor, where
- * the terrain (and things laid out on it, like grass cards) are placed;
- * land heights on it. Set its uniforms with SetChartUniforms.
- */
-export const ChartGLSL = `
-uniform mat3 u_chart;            // columns: the chart's two axes, and up at the anchor
-uniform vec3 u_anchorFromCamera; // the anchor's surface point, relative to the camera
-uniform vec3 u_anchorBase;       // the anchor's surface point from the planet's centre: whole metres...
-uniform vec3 u_anchorFraction;   // ... and the rest
-uniform float u_radius;
-${TerrainNoiseGLSL}
-
-// The sphere's surface point under chart point w, relative to the anchor's
-// surface point (in the chart's axes), and the up direction there. Worked
-// out with small numbers only: q - 1 is computed without subtracting.
-void surfaceFromChart(vec2 w, out vec3 offset, out vec3 up) {
-  float r2 = dot(w, w) / (u_radius * u_radius);
-  float root = sqrt(1.0 + r2);
-  float q = 1.0 / root;
-  float qMinusOne = -r2 / (root * (1.0 + root));
-  offset = u_chart * vec3(w * q, u_radius * qMinusOne);
-  up = u_chart * vec3(w / u_radius * q, q);
-}
-
-// Land height and the surface point (relative to the anchor) at chart point w.
-float landAt(vec2 w, float detail, out vec3 offset, out vec3 up) {
-  surfaceFromChart(w, offset, up);
-  return terrainHeight(u_anchorBase, u_anchorFraction + offset, detail);
-}
-
-// The same, given the land's broad parts (terrainBroad) from a point close by.
-float landAtWith(TerrainBroad broad, vec2 w, float detail, out vec3 offset, out vec3 up) {
-  surfaceFromChart(w, offset, up);
-  return terrainHeightWith(broad, u_anchorBase, u_anchorFraction + offset, detail);
-}`;
-
-/** ChartGLSL's uniforms. */
-export const ChartUniformNames = ['u_chart', 'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius'] as const;
-
-/** Sets ChartGLSL's uniforms (in the current program) for a camera at `eye` (world position, doubles). */
-export function SetChartUniforms(gl: WebGL2RenderingContext, u: Record<string, WebGLUniformLocation>, eye: ReadonlyVec3,
-  chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }) {
-  const a = chart.Anchor;
-  // The anchor's surface point: from the centre (split into whole metres
-  // and the rest, for exact noise) and from the camera (doubles, then small).
-  const anchorFromCentre = [a[0] * Radius, a[1] * Radius, a[2] * Radius];
-  const base = anchorFromCentre.map(Math.round);
-  gl.uniformMatrix3fv(u.u_chart, false, [...chart.AxisX, ...chart.AxisZ, ...a]);
-  gl.uniform3f(u.u_anchorFromCamera, Centre[0] + anchorFromCentre[0] - eye[0], Centre[1] + anchorFromCentre[1] - eye[1], Centre[2] + anchorFromCentre[2] - eye[2]);
-  gl.uniform3f(u.u_anchorBase, base[0], base[1], base[2]);
-  gl.uniform3f(u.u_anchorFraction, anchorFromCentre[0] - base[0], anchorFromCentre[1] - base[1], anchorFromCentre[2] - base[2]);
-  gl.uniform1f(u.u_radius, Radius);
-}
-
 const vertexShader = `#version 300 es
 precision highp float;
 precision highp int;
@@ -431,6 +349,12 @@ uniform float u_ringSpacing;
 uniform float u_blendStart;      // chart distance from the camera where blending into the next ring begins
 uniform float u_blendEnd;        // ... and where it's complete
 uniform vec3 u_eyeGrassPoint;    // the camera from the planet's centre, less whole GrassPeriods (see v_grassPoint)
+// The rings' heights, worked out ahead (TerrainHeights): when ready, this
+// ring's layer, and where this ring's grid points are in the next ring's.
+uniform highp sampler2DArray u_heights;
+uniform bool u_heightsReady;
+uniform int u_ring;
+uniform ivec2 u_coarseOffset;
 
 out vec3 v_fromCamera;
 out vec3 v_normal;
@@ -456,6 +380,17 @@ ${LogDepthGLSL}
 ${AtmosphereGLSL}
 const float GrassPeriod = ${GrassPeriod.toFixed(1)};
 
+// The surface's normal at chart point w from the land there and at the next
+// points along the chart's axes, 'spacing' away (forward differences).
+vec3 gridNormal(vec2 w, float spacing, float land, float landX, float landZ) {
+  vec3 offset, up, offsetX, upX, offsetZ, upZ;
+  surfaceFromChart(w, offset, up);
+  surfaceFromChart(w + vec2(spacing, 0.0), offsetX, upX);
+  surfaceFromChart(w + vec2(0.0, spacing), offsetZ, upZ);
+  vec3 p = offset + up * land;
+  return normalize(cross((offsetZ + upZ * landZ) - p, (offsetX + upX * landX) - p));
+}
+
 void main() {
   vec2 w = u_ringOrigin + a_index * u_ringSpacing;
 
@@ -470,28 +405,55 @@ void main() {
   // Detail fades towards the coarser ring's level too.
   float detail = u_ringSpacing * (1.0 + blend);
 
-  // The broad parts of the height once, shared by the point and its neighbours.
-  vec3 offset, up, offsetX, upX, offsetZ, upZ;
+  vec3 offset, up;
+  float land, relief, variety;
+  vec3 normal;
   surfaceFromChart(w, offset, up);
-  TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
-  float relief;
-  float land = terrainHeightWith(broad, u_anchorBase, u_anchorFraction + offset, detail, relief);
-  float landX = landAtWith(broad, w + vec2(detail, 0.0), detail, offsetX, upX);
-  float landZ = landAtWith(broad, w + vec2(0.0, detail), detail, offsetZ, upZ);
+  if (u_heightsReady) {
+    // This ring's heights at its grid point and the next two (the normal's
+    // forward differences), and, blending, the coarser ring's at the point
+    // the vertex slides to: the mesh becomes the coarser ring's, as below.
+    ivec2 t = ivec2(a_index);
+    vec2 grid = u_ringOrigin + a_index * u_ringSpacing;
+    vec4 here = texelFetch(u_heights, ivec3(t, u_ring), 0);
+    normal = gridNormal(grid, u_ringSpacing, here.x, texelFetch(u_heights, ivec3(t + ivec2(1, 0), u_ring), 0).x,
+      texelFetch(u_heights, ivec3(t + ivec2(0, 1), u_ring), 0).x);
+    if (blend > 0.0) {
+      ivec2 c = u_coarseOffset + (t - (t & 1)) / 2;
+      vec4 coarse = texelFetch(u_heights, ivec3(c, u_ring + 1), 0);
+      vec2 coarseGrid = u_ringOrigin + vec2(t - (t & 1)) * u_ringSpacing;
+      vec3 coarseNormal = gridNormal(coarseGrid, 2.0 * u_ringSpacing, coarse.x, texelFetch(u_heights, ivec3(c + ivec2(1, 0), u_ring + 1), 0).x,
+        texelFetch(u_heights, ivec3(c + ivec2(0, 1), u_ring + 1), 0).x);
+      here = mix(here, coarse, blend);
+      normal = normalize(mix(normal, coarseNormal, blend));
+    }
+    land = here.x;
+    relief = here.y;
+    variety = here.z;
+  } else {
+    // (Without them: the noise here. The broad parts of the height once,
+    // shared by the point and its neighbours.)
+    vec3 offsetX, upX, offsetZ, upZ;
+    TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
+    land = terrainHeightWith(broad, u_anchorBase, u_anchorFraction + offset, detail, relief);
+    float landX = landAtWith(broad, w + vec2(detail, 0.0), detail, offsetX, upX);
+    float landZ = landAtWith(broad, w + vec2(0.0, detail), detail, offsetZ, upZ);
+    // The normal from the neighbours (forward differences).
+    vec3 alongX = (offsetX + upX * landX) - (offset + up * land);
+    vec3 alongZ = (offsetZ + upZ * landZ) - (offset + up * land);
+    normal = normalize(cross(alongZ, alongX));
+    variety = fractalNoise(u_anchorBase, u_anchorFraction + offset, 1024.0, 1, 81, detail);
+  }
+  if (dot(normal, up) < 0.0)
+    normal = -normal;
 
   bool water = land < SeaLevel;
   float height = max(land, SeaLevel);
   vec3 position = offset + up * height;
-  // The normal from the neighbours (forward differences).
-  vec3 alongX = (offsetX + upX * landX) - (offset + up * land);
-  vec3 alongZ = (offsetZ + upZ * landZ) - (offset + up * land);
-  vec3 normal = normalize(cross(alongZ, alongX));
-  if (dot(normal, up) < 0.0)
-    normal = -normal;
 
   v_land = land;
   v_relief = relief;
-  v_variety = fractalNoise(u_anchorBase, u_anchorFraction + offset, 1024.0, 1, 81, detail);
+  v_variety = variety;
   v_up = up;
   v_normal = water ? up : normal;
   v_chart = w;
@@ -808,8 +770,10 @@ export default class TerrainRenderer {
 
   /** The chart (see the notes at the top): its anchor (a unit vector from the planet's centre) and axes, doubles. */
   get Chart() {
-    return { Anchor: this.anchor as ReadonlyVec3, AxisX: this.axisX as ReadonlyVec3, AxisZ: this.axisZ as ReadonlyVec3, Version: this.ChartVersion };
+    return { Anchor: this.anchor as ReadonlyVec3, AxisX: this.axisX as ReadonlyVec3, AxisZ: this.axisZ as ReadonlyVec3, Version: this.ChartVersion, Heights: this.heights };
   }
+  /** The land's heights at the rings' grid points (see TerrainHeights). */
+  private readonly heights: TerrainHeights;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -827,8 +791,11 @@ export default class TerrainRenderer {
       'u_toSun', 'u_logDepthFar', 'u_exposure', 'u_lightScale',
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
       'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
-      'u_waterTime',
+      'u_waterTime', 'u_ring', 'u_coarseOffset',
     ].map((name) => [name, uniformLocation(name)]));
+    this.heights = new TerrainHeights(gl);
+    for (const name of ['u_heights', 'u_heightsReady'])
+      this.uniforms[name] = gl.getUniformLocation(this.program, name)!;
 
     // One grid shared by every ring: integer indices, positioned per ring.
     const side = RingCells + 1;
@@ -917,6 +884,15 @@ export default class TerrainRenderer {
    */
   UpdateChart(eye: ReadonlyVec3) {
     this.updateAnchor(eye);
+    const [firstRing, lastRing] = RingsFor(Math.max(0, HeightAboveGround(eye)));
+    this.heights.Update(eye, this.Chart, this.cameraOnChart(eye), firstRing, lastRing);
+  }
+
+  /** Where the line from the planet's centre through `eye` meets the chart. */
+  private cameraOnChart(eye: ReadonlyVec3) {
+    const cameraUp = UpAt(eye), a = this.anchor;
+    const along = vec3.dot(cameraUp, a);
+    return [Radius * vec3.dot(cameraUp, this.axisX) / along, Radius * vec3.dot(cameraUp, this.axisZ) / along];
   }
 
   /** Moves the chart's anchor to the point below `eye` if it's strayed too far (or not set yet). */
@@ -943,15 +919,11 @@ export default class TerrainRenderer {
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number,
     soil: { Centre: ReadonlyVec3, Reach: readonly [number, number] } | null = null) {
     const { gl, uniforms: u } = this;
-    this.updateAnchor(eye);
+    // (The rings' heights brought up to date too, if they weren't this frame.)
+    this.UpdateChart(eye);
     const height = Math.max(0, HeightAboveGround(eye));
     const [firstRing, lastRing] = RingsFor(height);
-    const cameraUp = UpAt(eye);
-
-    // The camera on the chart: where the line from the centre through it meets the plane.
-    const a = this.anchor;
-    const along = vec3.dot(cameraUp, a);
-    const camera = [Radius * vec3.dot(cameraUp, this.axisX) / along, Radius * vec3.dot(cameraUp, this.axisZ) / along];
+    const camera = this.cameraOnChart(eye);
 
 
     // Draw the globe first when far out; the rings go over it.
@@ -997,18 +969,25 @@ export default class TerrainRenderer {
       gl.uniform2f(u.u_soilReach, 0, 0);
     // Wrapped every few hours (the waves jump once then), so it keeps a float's precision.
     gl.uniform1f(u.u_waterTime, (performance.now() / 1000) % 10000);
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.heights.Texture);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(u.u_heights, 6);
+    gl.uniform1i(u.u_heightsReady, this.heights.Ready ? 1 : 0);
     gl.bindVertexArray(this.vao);
 
     // The centre of the ring just drawn: the hole in the next.
     let inner: [number, number] | null = null;
     for (let ring = firstRing; ring <= lastRing; ring++) {
-      const spacing = FinestSpacing * 2 ** ring;
-      const halfSize = RingHalfSize(ring);
-      // Snap to twice the spacing, so even indices sit on the coarser
-      // ring's grid and the ring always samples the same chart points.
-      const snap = spacing * 2;
-      const cx = Math.round(camera[0] / snap) * snap;
-      const cz = Math.round(camera[1] / snap) * snap;
+      // (Snapped to twice the spacing: see RingGrid.)
+      const { spacing, halfSize, cx, cz } = RingGrid(ring, camera);
+      gl.uniform1i(u.u_ring, ring);
+      if (ring < lastRing) {
+        // Where this ring's grid point (0, 0) is in the next ring's.
+        const next = RingGrid(ring + 1, camera);
+        gl.uniform2i(u.u_coarseOffset, Math.round((cx - halfSize - (next.cx - next.halfSize)) / (2 * spacing)),
+          Math.round((cz - halfSize - (next.cz - next.halfSize)) / (2 * spacing)));
+      }
       const blendEnd = halfSize - spacing * 1.5;
       const blendStart = ring < lastRing ? blendEnd - halfSize * BlendFraction : 1e12;
       gl.uniform2f(u.u_ringOrigin, cx - halfSize, cz - halfSize);
