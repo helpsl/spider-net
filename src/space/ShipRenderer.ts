@@ -200,7 +200,7 @@ void main() {
   // only with enough of both.
   float spacing = 2.0 * r0 * (0.8 + 0.7 * throttle) / max(air, 0.3);
   float diamonds = smoothstep(0.35, 0.85, throttle) * smoothstep(0.25, 0.7, air);
-  float coreLength = spacing * (2.0 + 3.0 * throttle);
+  float coreLength = spacing * (1.2 + 1.8 * throttle);
   float bodyLength = r0 * (3.0 + 10.0 * throttle) * (1.0 + 2.0 * (1.0 - air));
   float dt = (t1 - t0) / float(Steps);
   // Jittered per pixel, so the steps don't band.
@@ -217,12 +217,19 @@ void main() {
     float flicker = 0.9 + 0.1 * sin(u_time * 61.0 - s * 7.0) * sin(u_time * 23.0 + s * 3.0);
     // Just out of the nozzle: the hottest gas, a short white-yellow cone.
     float hot = exp(-s / (0.7 * r0)) * exp(-across * across * 2.5);
-    // The diamonds: bright knots along the axis, in the jet's core.
+    // The diamonds: the jet's core pinches in and out between shocks, a
+    // train of rhombi (widest halfway along each cell), glowing where the
+    // gas is squeezed, brightest at the Mach disk that ends each one.
     float phase = fract(s / spacing);
-    float knot = pow(1.0 - abs(phase - 0.55) * 2.0, 6.0) * exp(-s / coreLength) * exp(-pow(rho / (0.55 * r0), 2.0)) * diamonds;
+    float fade = exp(-s / coreLength) * diamonds;
+    float cell = 0.75 * r0 * (1.0 - abs(phase * 2.0 - 1.0)) * (1.0 - 0.3 * s / (coreLength * 3.0)) + 0.06 * r0;
+    float inCell = 1.0 - smoothstep(cell * 0.6, cell, rho);
+    float shell = smoothstep(cell * 0.35, cell * 0.9, rho) * inCell;
+    float disk = exp(-pow((phase - 0.97) / 0.05, 2.0) - pow(rho / (0.45 * r0), 2.0));
+    float knot = (0.25 * inCell + 0.5 * shell + 1.6 * disk) * fade;
     // The body: burning gas round them, faint and blue, fading downstream.
     float body = exp(-s / bodyLength) * exp(-across * across * 3.0) * (1.0 - s / length_);
-    sum += (vec3(1.0, 0.85, 0.6) * hot * 1.6 + vec3(1.0, 0.62, 0.38) * knot * 2.2 + vec3(0.32, 0.45, 1.0) * body * 0.45) * flicker;
+    sum += (vec3(1.0, 0.82, 0.55) * hot * 1.2 + vec3(1.0, 0.5, 0.2) * knot * 0.9 + vec3(0.3, 0.38, 1.0) * body * 0.3) * flicker;
   }
   vec3 c = sum * (dt / r0) * v_strength;
   outColor = vec4(1.0 - exp(-c), 1.0);
