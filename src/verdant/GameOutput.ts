@@ -1,10 +1,9 @@
 /// <reference lib="webworker" />
-import type { InstanceSet, MeshStream, PlantOutput, Template } from "./api/verdant";
-import type { VerdantOutputModule } from "./src/verdant-core-types";
+import type { InstanceSet, MeshStream, PlantOutput, Template } from "./api/Verdant";
 
 /**
  * What this site takes of Verdant's output, in Verdant's worker (see
- * VerdantWorker): its packer (VerdantOutput.packPlant) wrapped, so the
+ * VerdantWorker): its module's generate (VerdantWasm.load's) wrapped, so the
  * plants the game gets are drawn as before.
  *
  * - The plant as it stands. Since API 11 an instance set holds every leaf
@@ -19,10 +18,19 @@ import type { VerdantOutputModule } from "./src/verdant-core-types";
  *   and its blades come in the leaves mesh (BladeLod sets organsAsMesh).
  *   Left out, so they aren't copied across to the page.
  */
-const output = (self as unknown as { VerdantOutput: VerdantOutputModule }).VerdantOutput;
-const packPlant = output.packPlant;
-output.packPlant = (...args) => {
-  const { plant, templates } = packPlant(...args);
+interface Generator {
+  generate: (...args: unknown[]) => { plant: PlantOutput, templates: Template[], transfer: Transferable[] };
+}
+const wasm = (self as unknown as { VerdantWasm: { load: (src: unknown) => Promise<Generator> } }).VerdantWasm;
+const load = wasm.load;
+wasm.load = async (src) => {
+  const generator = await load(src);
+  const generate = generator.generate;
+  generator.generate = (...args) => Kept(generate(...args));
+  return generator;
+};
+
+function Kept({ plant, templates }: ReturnType<Generator['generate']>) {
   const done = new Set<Float32Array>();
   for (const mesh of Object.values(plant.meshes))
     ToSrgb(mesh, done);
@@ -41,7 +49,7 @@ output.packPlant = (...args) => {
     },
   };
   return { plant: kept, templates, transfer: Buffers(kept, templates) };
-};
+}
 
 /** A set's instances there at the plant's age (InstanceSet.life), without the growth playback streams. */
 function Living(set: InstanceSet): InstanceSet {
