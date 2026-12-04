@@ -37,9 +37,14 @@ export interface TreePlants {
  * Messages to TreeWorker: the plants, then (as often as wanted) the trees
  * as they are in a season (0..1, DayNight.Season), for the pictures; or
  * (for Settings.DetailedTrees) the trees whole, as Verdant's instances, in
- * a season (see DetailedReply).
+ * a season (see DetailedReply). The plants can come one at a time, as each
+ * is grown (with an empty TreePlants first, for the species), and the trees
+ * be asked for one at a time (`only`: its index), so the first trees can
+ * be shown before the rest are ready.
  */
-export type TreeRequest = TreePlants | { season: number } | { detailedSeason: number };
+export type TreeRequest = TreePlants | { season: number, only?: number } | { detailedSeason: number }
+  /** One of the plants, as it's grown (the others sent the same way, or with TreePlants). */
+  | { plant: Plant, index: number };
 
 /**
  * One tree: its whole mesh (wood, leaves, cones...), interleaved
@@ -65,6 +70,8 @@ export const ClusterFloats = 8;
 export interface TreeReply {
   /** The season asked for. */
   season: number;
+  /** The tree asked for alone (its index), if one was: `trees` is just it. */
+  only?: number;
   trees: TreeMesh[];
 }
 

@@ -31,6 +31,10 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
     request = message;
     return;
   }
+  if ('plant' in message) {
+    request?.plants.splice(message.index, 1, message.plant);
+    return;
+  }
   if (!request)
     return;
   const { plants, species } = request;
@@ -44,8 +48,11 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
     ]);
     return;
   }
-  const trees = plants.map((plant, s) => Merge(plant, message.season, species[s].leafScale, species[s].tint, species[s].trunkOrders));
-  const reply: TreeReply = { season: message.season, trees };
+  const only = message.only;
+  const trees = only !== undefined
+    ? [Merge(plants[only], message.season, species[only].leafScale, species[only].tint, species[only].trunkOrders)]
+    : plants.map((plant, s) => Merge(plant, message.season, species[s].leafScale, species[s].tint, species[s].trunkOrders));
+  const reply: TreeReply = { season: message.season, only, trees };
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, t.Clusters.buffer]));
 };
 
