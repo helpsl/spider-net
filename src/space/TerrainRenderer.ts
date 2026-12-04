@@ -368,6 +368,7 @@ out vec2 v_chart;
 out float v_land;
 out float v_relief;    // about how far above (+) or below (-) the land around: ridges and hollows (see terrainHeightWith)
 out float v_variety;   // broad patches of lusher and drier land, about -0.5..0.5
+out float v_climate;   // regions tens of kilometres across, drier (+) or wetter (-), about -0.5..0.5
 // The air between the camera and this point: light it scatters towards the
 // camera, and how much of the point's own light gets through; and the
 // sunlight reaching the point (reddened by the air it came through).
@@ -413,7 +414,7 @@ void main() {
   float detail = u_ringSpacing * (1.0 + blend);
 
   vec3 offset, up;
-  float land, relief, variety;
+  float land, relief, variety, climate;
   vec3 normal;
   surfaceFromChart(w, offset, up);
   if (u_heightsReady) {
@@ -437,6 +438,7 @@ void main() {
     land = here.x;
     relief = here.y;
     variety = here.z;
+    climate = here.w;
   } else {
     // (Without them: the noise here. The broad parts of the height once,
     // shared by the point and its neighbours.)
@@ -450,6 +452,7 @@ void main() {
     vec3 alongZ = (offsetZ + upZ * landZ) - (offset + up * land);
     normal = normalize(cross(alongZ, alongX));
     variety = fractalNoise(u_anchorBase, u_anchorFraction + offset, 1024.0, 1, 81, detail);
+    climate = fractalNoise(u_anchorBase, u_anchorFraction + offset, 65536.0, 3, 91, detail);
   }
   if (dot(normal, up) < 0.0)
     normal = -normal;
@@ -461,6 +464,7 @@ void main() {
   v_land = land;
   v_relief = relief;
   v_variety = variety;
+  v_climate = climate;
   v_up = up;
   v_normal = water ? up : normal;
   v_chart = w;
@@ -485,6 +489,7 @@ in vec2 v_chart;
 in float v_land;
 in float v_relief;
 in float v_variety;
+in float v_climate;
 in vec3 v_inscatter;
 in vec3 v_transmittance;
 in vec3 v_sunLight;
@@ -511,7 +516,9 @@ void main() {
   float soil = u_soilReach.y > 0.0 ? 1.0 - smoothstep(u_soilReach.x, u_soilReach.y, length(v_fromCamera - u_soilCentre)) : 0.0;
   // The woods' shade on the ground under them (where TreeCards puts trees: see WoodsGLSL).
   float canopy = wooded(v_chart) * forestLand(v_land);
-  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, u_waterTime, v_relief, v_variety);
+  // The regions' drier and wetter land shows from afar only: near, the 3D grass is the grass, its own colour.
+  float climate = v_climate * smoothstep(1500.0, 5000.0, length(v_fromCamera));
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, u_waterTime, v_relief, v_variety, climate);
   // Seen through the air: dimmed, and with the air's own light added.
   outColor = vec4(lit * u_lightScale * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
@@ -610,7 +617,7 @@ vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient,
 // relief: about how far above the land around, metres (ridges +, hollows -);
 // variety: broad patches of drier (+) and lusher (-) land, about -0.5..0.5.
 vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy, float waterTime,
-    float relief, float variety) {
+    float relief, float variety, float climate) {
   float slope = 1.0 - dot(n, up);
 
 
@@ -618,7 +625,12 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // Drier on ridges and in some broad patches (yellower), lusher in hollows (deeper green).
   float dryness = clamp(variety * 1.4 + relief / 50.0, -0.6, 0.8);
   vec3 meadow = mix(vec3(0.27, 0.45, 0.20), dryness > 0.0 ? vec3(0.42, 0.47, 0.22) : vec3(0.17, 0.38, 0.15), abs(dryness));
-  vec3 forest = vec3(0.16, 0.30, 0.14) * (1.0 - 0.25 * variety);
+  // Regions tens of kilometres across: drier ones steppe, the grass gone
+  // to straw and the soil showing; wetter ones lusher and darker.
+  float arid = clamp(climate * 3.0, -1.0, 1.0);
+  meadow = mix(meadow, vec3(0.52, 0.47, 0.29), max(arid, 0.0) * 0.75);
+  meadow = mix(meadow, vec3(0.14, 0.31, 0.12), max(-arid, 0.0) * 0.55);
+  vec3 forest = vec3(0.16, 0.30, 0.14) * (1.0 - 0.25 * variety) * mix(vec3(1.0), vec3(1.35, 1.15, 0.85), max(arid, 0.0) * 0.6);
   vec3 rock = vec3(0.42, 0.38, 0.35);
   vec3 snow = vec3(0.94, 0.95, 0.98);
   // Grass wherever the land is green, as GrassRenderer grows tussocks:
@@ -745,7 +757,7 @@ uniform float u_lightScale;   // DayNight.LightScale
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0, 0.0, 0.0);
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
   outColor = vec4(lit * u_lightScale * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 
