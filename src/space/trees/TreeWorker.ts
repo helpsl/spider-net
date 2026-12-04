@@ -32,7 +32,8 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
     return;
   }
   if ('plant' in message) {
-    request?.plants.splice(message.index, 1, message.plant);
+    if (request)
+      request.plants[message.index] = message.plant;
     return;
   }
   if (!request)
