@@ -76,10 +76,15 @@ function smoothstep(edge0: number, edge1: number, x: number) {
   return t * t * (3 - 2 * t);
 }
 
-/** How much of a sea (0 highland .. 1 sea) the point is in: big dark patches, mostly on the side facing the planet (+x). */
-export function MariaAt(x: number, y: number, z: number) {
-  const n = fractal(x, y, z, 1.6, 4, 401);
-  return smoothstep(0.5, 0.58, n + 0.16 * x - 0.03);
+/**
+ * How much of a sea (0 highland .. 1 sea) the point is in: big dark
+ * patches, mostly on the side facing the planet (+x). Their dark edges are
+ * sharp (`soft` 0); the ground falls to them gently (`soft` 1), over tens
+ * of kilometres, not down a cliff.
+ */
+export function MariaAt(x: number, y: number, z: number, soft = 0) {
+  const n = fractal(x, y, z, 1.6, 4, 401) + 0.16 * x - 0.03;
+  return smoothstep(0.5 - 0.1 * soft, 0.58 + 0.1 * soft, n);
 }
 
 /**
@@ -88,7 +93,7 @@ export function MariaAt(x: number, y: number, z: number) {
  * mesh that can't show them needn't work them out).
  */
 export function MoonHeight(x: number, y: number, z: number, finest = 0) {
-  const maria = MariaAt(x, y, z);
+  const maria = MariaAt(x, y, z, 1);
   // The highlands roll; the seas are low and flat.
   let height = (fractal(x, y, z, 3, 5, 77) - 0.5) * 4000 * (1 - maria) - 1800 * maria;
   let cell = LargestCell;
