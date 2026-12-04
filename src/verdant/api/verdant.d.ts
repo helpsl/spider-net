@@ -1,9 +1,9 @@
-// Verdant's api/verdant.d.ts, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-03.
+// Verdant's api/verdant.d.ts, copied from Verdant f8316e5 (feature/cmake-native-build) by scripts/update-verdant.ts.
+// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
 // Verdant's generator API: the messages between a page (or game) and the worker that
 // generates plants, and the plant those messages carry. One file for every engine
-// behind the worker: today the JavaScript prototype (src/verdant-core.js), later the
-// C++ core built to WebAssembly. Renderer-neutral: plain typed arrays, no GL.
+// behind the worker: the C++ core built to WebAssembly (cpp/; it replaced the JavaScript
+// prototype at API 17). Renderer-neutral: plain typed arrays, no GL.
 //
 // Units: in the parameter names (plant-params.d.ts); output in metres and radians, the
 // plant's own frame, +Y up.
@@ -49,8 +49,11 @@
  * (material.leafPubescence01, leafGlaucousness01, leafCuticleGloss01,
  * reproductiveBloom01, reproductiveCuticleGloss01) as KHR_materials_sheen and
  * KHR_materials_clearcoat.
- * 16: boxes for an engine's impostors and culling: Template.bounds, PlantOutput.bounds. */
-export type ApiVersion = 16;
+ * 16: boxes for an engine's impostors and culling: Template.bounds, PlantOutput.bounds.
+ * 17: RecordedOrganSet.form is the module's bytes (the C++ core's organ set), evaluated
+ * by the module (src/verdant-wasm.js: form(bytes).evaluate(x)); the JavaScript core is
+ * gone. */
+export type ApiVersion = 17;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -536,14 +539,17 @@ export interface FrondOrganSet {
  * lamina that is not flat and open (tubular, leaf.laminaClosure > 0.12; peltate,
  * leaf.petioleInsertion > 0.32; torn or holed; a round petiole; over water), and the
  * leaves of an apical rosette (habit.meristemLayout ApicalRosette), which ride the trunk
- * tip. `form` is the core's organ set (inputs as a + b x, each leaf's random draws, a
- * crown's anchor: the trunk's nodes, and its light field between node times), for the
- * core's evaluator: VerdantCore.evalOrganSet(form, x, buf). docs/parametric-organs.md. */
+ * tip. `form` is the core's organ set as bytes (inputs as a + b x, each leaf's random
+ * draws, a crown's anchor: the trunk's nodes, and its light field between node times),
+ * read only by the same build of the core's module: src/verdant-wasm.js form(bytes) gives
+ * its mesh at any age fraction (evaluate(x), a MeshStream), and for leaves on axes or a
+ * crown's fronds their Blade/FrondOrganSets with each organ's row at x.
+ * docs/parametric-organs.md. */
 export interface RecordedOrganSet {
   kind: 'recorded';
   material: 'leaves';
   years: number;
-  form: Record<string, unknown>;
+  form: Uint8Array;
 }
 
 /** Organs whose every vertex moves linearly with the age fraction (a basal rosette's
@@ -574,7 +580,7 @@ export interface PlantOutput {
   /** The plant's key (16 hex digits): the same key, the same output. It covers every
    * parameter the build reads (not `view`), the options that change the output and the
    * generator's version; not the season (it changes only what's drawn). An engine can key a cache of plant variants or of
-   * their impostor bakes by it. (The prototype's key; the C++ engine has its own.) */
+   * their impostor bakes by it. */
   key: string;
   meshes: {
     wood: MeshStream;
@@ -646,7 +652,7 @@ export type ToWorker =
    * the rest from Described.defaults. */
   | { type: 'generate'; id: number; params: ParamsPatch; options?: GenerateOptions }
   /** Drop a waiting request (answered `cancelled`). A build already running can't be
-   * interrupted (neither engine yields mid-build): to abandon one, terminate the worker. */
+   * interrupted (the engine doesn't yield mid-build): to abandon one, terminate the worker. */
   | { type: 'cancel'; id: number }
   /** The receiver dropped these templates: send them again if a later plant uses them. */
   | { type: 'forget'; ids: TemplateId[] }
@@ -656,7 +662,7 @@ export type ToWorker =
 
 export interface Described {
   apiVersion: ApiVersion;
-  /** "verdant-prototype-js" or "verdant-wasm". */
+  /** "verdant-wasm" (the C++ core as WebAssembly). */
   engine: string;
   defaults: PlantParams;
   /** Example parameter sets by name: each holds only the values that differ from the defaults. */

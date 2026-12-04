@@ -1,5 +1,5 @@
-// Verdant's src/verdant-presets.js, copied from https://helpsl.github.io/Verdant/ by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Fetched 2026-12-03.
+// Verdant's src/verdant-presets.js, copied from Verdant f8316e5 (feature/cmake-native-build) by scripts/update-verdant.ts.
+// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
 // Verdant's example presets: parameter sets, nothing more (docs/PLAN.md §7.0), written as
 // struct paths (api/plant-params.d.ts; fromPaths builds the structs) in the order and with
 // the notes they were tuned with. Colours are written '#rrggbb' (sRGB, as a colour picker
@@ -9,7 +9,7 @@
 'use strict';
 
 // a colour as written here ('#rrggbb', sRGB) in the structs' linear RGB
-const rgb = (hex) => globalThis.VerdantCore.hexToRgb(hex);
+const rgb = (hex) => globalThis.VerdantParams.hexToRgb(hex);
 
 // {'environment.gravityMps2': 0, 'orders[1].leaf.sizeM': 0.2, ...} as nested structs
 function fromPaths(paths) {
@@ -731,6 +731,6 @@ const PRESET_PARAMS = {
 };
 
 // The presets in the generator's flat form (the page's state; the tools)
-const PRESETS = Object.fromEntries(Object.entries(PRESET_PARAMS).map(([name, p]) => [name, globalThis.VerdantCore.paramsToFlat(p)]));
+const PRESETS = Object.fromEntries(Object.entries(PRESET_PARAMS).map(([name, p]) => [name, globalThis.VerdantParams.paramsToFlat(p)]));
 
-Object.assign(globalThis.VerdantCore, { PRESET_PARAMS, PRESETS });
+Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
