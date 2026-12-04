@@ -519,7 +519,14 @@ void main() {
   vec3 toEye = normalize(-v_fromCamera);
   float soil = u_soilReach.y > 0.0 ? 1.0 - smoothstep(u_soilReach.x, u_soilReach.y, length(v_fromCamera - u_soilCentre)) : 0.0;
   // The woods' shade on the ground under them (where TreeCards puts trees: see WoodsGLSL).
-  float canopy = wooded(v_chart) * forestLand(v_land);
+  // Beyond where trees are drawn (TreeCards.Reach), the woods are only this
+  // darker ground: there, with soft, ragged edges rather than the sharp
+  // outline the trees stand within, so they don't show as hard blobs.
+  float canopy = wooded(v_chart);
+  float distantWoods = smoothstep(1100.0, 1700.0, length(v_fromCamera));
+  if (distantWoods > 0.0)
+    canopy = mix(canopy, smoothstep(0.12, 0.6, woodsNoise(v_chart, 160.0) + (woodsNoise(v_chart, 37.0) - 0.5) * 0.35) * 0.85, distantWoods);
+  canopy *= forestLand(v_land);
   // The regions' drier and wetter land (the 3D grass takes the same tint: see ClimateTint).
   float climate = v_climate;
   vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, u_waterTime, v_relief, v_variety, climate);
