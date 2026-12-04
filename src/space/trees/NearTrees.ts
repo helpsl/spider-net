@@ -844,7 +844,9 @@ export default class NearTrees {
     // Trees whole: their data for the season the pictures are of (asked for
     // once; until it comes, the last season's), or all let go when the
     // setting's off.
-    if (!Settings.DetailedTrees) {
+    // (No trees in 3D at all with Settings.TreeDistance3D 0.)
+    const detailedOn = Settings.DetailedTrees && Settings.TreeDistance3D > 0;
+    if (!detailedOn) {
       if (this.detailed)
         this.dropDetailed(true);
     } else if (this.detailed?.season !== season && this.detailedRequested !== season && this.RequestDetailed && !Number.isNaN(season)) {
@@ -894,7 +896,7 @@ export default class NearTrees {
     // frame stays so until StickyMetres further out, so one at the edge of
     // the range doesn't switch back and forth.
     const whole = new Set<Placed>();
-    if (Settings.DetailedTrees && this.detailed) {
+    if (detailedOn && this.detailed) {
       const trees = this.detailed.trees;
       const wasWhole = this.wholeLast;
       // How far the camera and the player are outside the tree's bounding

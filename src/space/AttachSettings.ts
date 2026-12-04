@@ -23,8 +23,8 @@ const Choices: { key: 'TreeDetail' | 'TreeDistance3D', label: string, detail: st
   },
   {
     key: 'TreeDistance3D', label: '3D trees within',
-    detail: 'Trees nearer than this are drawn in 3D; further ones as pictures. Nearer is lighter on the GPU.',
-    options: [[25, '25 m'], [40, '40 m'], [70, '70 m'], [100, '100 m']],
+    detail: 'Trees nearer than this are drawn in 3D; further ones as pictures. Nearer is lighter on the GPU; Off draws every tree as a picture (and none whole, whatever Detailed trees close up says).',
+    options: [[0, 'Off'], [25, '25 m'], [40, '40 m'], [70, '70 m'], [100, '100 m']],
   },
 ];
 
