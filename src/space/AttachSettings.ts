@@ -5,10 +5,6 @@ type SwitchKey = { [K in keyof GameSettings]: GameSettings[K] extends boolean ? 
 /** The settings shown as switches: their labels and what they do. */
 const Switches: { key: SwitchKey, label: string, detail: string }[] = [
   {
-    key: 'DetailedTrees', label: 'Detailed trees close up',
-    detail: 'Draws nearby trees whole in 3D, every leaf and twig, instead of their foliage as pictures. Turn off if the game runs slowly.',
-  },
-  {
     key: 'SmoothFoliage', label: 'Smooth leaf edges',
     detail: 'Softens the edges of leaves and grass in the distance. Slower, especially on phones.',
   },
@@ -23,7 +19,7 @@ const Choices: { key: 'TreeDetail' | 'TreeDistance3D', label: string, detail: st
   },
   {
     key: 'TreeDistance3D', label: '3D trees within',
-    detail: 'Trees nearer than this are drawn in 3D; further ones as pictures. Nearer is lighter on the GPU; Off draws every tree as a picture (and none whole, whatever Detailed trees close up says).',
+    detail: 'Trees nearer than this are drawn in 3D, the nearest every leaf and twig; further ones as pictures. Nearer is lighter on the GPU; Off draws every tree as a picture.',
     options: [[0, 'Off'], [25, '25 m'], [40, '40 m'], [70, '70 m'], [100, '100 m']],
   },
 ];

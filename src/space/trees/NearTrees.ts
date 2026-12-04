@@ -52,7 +52,7 @@ const Spacing = TreeSpacing;
 /** Floats per sprite vertex: the cluster's centre in the tree's frame (3), its reach, corner (2), atlas cell (2). */
 const SpriteFloats = 8;
 /**
- * Trees drawn whole (Settings.DetailedTrees): every one whose bounding box
+ * Trees drawn whole (Settings.TreeDistance3D): every one whose bounding box
  * (oriented with it: see Placed.toTree) the camera or the player is in, or
  * within this many metres of. (Further out,
  * the 3D trunk and limbs with the foliage as pictures look the same, for a
@@ -223,7 +223,7 @@ void main() {
 }`;
 
 /**
- * A tree drawn whole (Settings.DetailedTrees; see DetailedTree): placed by
+ * A tree drawn whole (Settings.TreeDistance3D; see DetailedTree): placed by
  * uniforms (one tree a draw), its own meshes as the wood is, and its
  * templates' instances below.
  */
@@ -457,7 +457,7 @@ export default class NearTrees {
   private readonly multisampled: boolean;
 
   /**
-   * Trees drawn whole (Settings.DetailedTrees): the trees as the tree
+   * Trees drawn whole (Settings.TreeDistance3D): the trees as the tree
    * worker sent them for a season (asked for with RequestDetailed); their
    * templates' and each tree's buffers, uploaded the first time a tree of
    * that kind is drawn whole, and let go when the setting goes off or the
@@ -651,7 +651,7 @@ export default class NearTrees {
 
   /** The trees whole in a season, from the tree worker (see RequestDetailed): kept, and uploaded tree by tree as they're drawn. */
   SetDetailed(reply: DetailedReply) {
-    if (reply.detailedSeason !== this.detailedRequested || !Settings.DetailedTrees)
+    if (reply.detailedSeason !== this.detailedRequested || Settings.TreeDistance3D <= 0)
       return;
     this.dropDetailed(false);
     for (const template of reply.templates)
@@ -889,9 +889,8 @@ export default class NearTrees {
     const { gl } = this;
     // Trees whole: their data for the season the pictures are of (asked for
     // once; until it comes, the last season's), or all let go when the
-    // setting's off.
-    // (No trees in 3D at all with Settings.TreeDistance3D 0.)
-    const detailedOn = Settings.DetailedTrees && Settings.TreeDistance3D > 0;
+    // trees aren't drawn in 3D at all (Settings.TreeDistance3D 0).
+    const detailedOn = Settings.TreeDistance3D > 0;
     if (!detailedOn) {
       if (this.detailed)
         this.dropDetailed(true);

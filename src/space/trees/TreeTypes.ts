@@ -36,7 +36,7 @@ export interface TreePlants {
 /**
  * Messages to TreeWorker: the plants, then (as often as wanted) the trees
  * as they are in a season (0..1, DayNight.Season), for the pictures; or
- * (for Settings.DetailedTrees) the trees whole, as Verdant's instances, in
+ * (for Settings.TreeDistance3D) the trees whole, as Verdant's instances, in
  * a season (see DetailedReply). The plants can come one at a time, as each
  * is grown (with an empty TreePlants first, for the species), and the trees
  * be asked for one at a time (`only`: its index), so the first trees can
@@ -160,7 +160,7 @@ export interface TreeReply {
 export const TreeFloatsPerVertex = 7;
 
 /**
- * A tree whole, for drawing it close up in 3D (Settings.DetailedTrees), as
+ * A tree whole, for drawing it close up in 3D (Settings.TreeDistance3D), as
  * Verdant keeps it: its own meshes (the wood, and any leaves, stalks and
  * cones meshed rather than instanced), and its instances of shared
  * templates (leaves, needle shoots, twig clusters, flowers, fruit), in a

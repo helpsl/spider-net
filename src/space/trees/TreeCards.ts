@@ -717,7 +717,7 @@ export default class TreeCards {
     if (this.worker)
       return;
     const worker = this.worker = new Worker(TreeWorkerUrl);
-    // The near trees ask for the trees whole (Settings.DetailedTrees) through here.
+    // The near trees ask for the trees whole (Settings.TreeDistance3D) through here.
     this.near.RequestDetailed = (season) => worker.postMessage({ detailedSeason: season } satisfies TreeRequest);
     const waiting = new Map<number, (reply: TreeReply) => void>();
     worker.onmessage = (event: MessageEvent<TreeReply | DetailedReply>) => {
