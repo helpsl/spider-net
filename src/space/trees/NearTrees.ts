@@ -1,15 +1,16 @@
 import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
-import UploadCardAtlas, { NextFrame, ReadPixelsAsync, UploadBufferAsync } from "../CardAtlas";
+import UploadCardAtlas, { NextFrame, ReadPixelsAsync } from "../CardAtlas";
 import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
 import { NearFade, Settings } from "../Settings";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { Climate, TerrainHeight } from "../TerrainNoise";
+import { DrawTreeCopies, DrawTreeOwn, ReleaseTree, ReleaseTreeTemplates, UploadTree, UploadTreeTemplates } from "./TreeDraw";
 import { cellHash, forestLand, treeSpecies, TreeSpacing, wooded, woodsDensity } from "./Woods";
-import { ClusterFloats, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearSwitch, TreeFloatsPerVertex, Variants, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
+import { ClusterFloats, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, Variants, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
  * Trees close up (within Settings.TreeDistance3D), in 3D, as engines draw them between
@@ -358,9 +359,13 @@ layout (location = 1) in vec3 a_color;
 layout (location = 2) in float a_ao;
 uniform mat4 u_viewProjection;
 out vec3 v_color;
+${TreeInstanceGLSL}
 void main() {
-  v_color = a_color * (0.45 + 0.55 * a_ao);
-  gl_Position = u_viewProjection * vec4(a_position, 1.0);
+  vec3 position, colour;
+  float ao;
+  treeVertex(a_position, a_color, a_ao, position, colour, ao);
+  v_color = colour * (0.45 + 0.55 * ao);
+  gl_Position = u_viewProjection * vec4(position, 1.0);
 }`;
 
 const bakeFragmentShader = `#version 300 es
@@ -513,7 +518,7 @@ export default class NearTrees {
    * TreeCards to call when its pictures of the same trees are ready too.
    * Leaves the default framebuffer and viewport bound.
    */
-  async Bake(trees: TreeMesh[]): Promise<() => void> {
+  async Bake(trees: TreeMesh[], templates: TreeTemplate[]): Promise<() => void> {
     const { gl } = this;
     const total = trees.reduce((n, t) => n + t.Clusters.length / ClusterFloats, 0);
     const rows = Math.ceil(total / AtlasColumns);
@@ -534,20 +539,23 @@ export default class NearTrees {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     const bake = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
     const viewProjectionLocation = GetUniformLocation(gl, bake, 'u_viewProjection');
+    const instancedLocation = GetUniformLocation(gl, bake, 'u_instanced');
+    const gpuTemplates = await UploadTreeTemplates(gl, templates);
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
 
     let cell = 0;
     const species: NearTrees['species'] = [];
     for (const tree of trees) {
-      // The whole tree's vertices; its trunk and limbs (and, for baking, its clusters) by index ranges.
-      const vertices = await UploadBufferAsync(gl, tree.Vertices), indices = await UploadBufferAsync(gl, tree.Indices);
+      // The whole tree: its own meshes (its trunk and limbs, and its clusters, by index ranges) and its copies of templates.
+      const onGPU = await UploadTree(gl, tree, gpuTemplates);
       await NextFrame();
       gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
       gl.enable(gl.DEPTH_TEST);
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
       gl.useProgram(bake);
-      const vertexArray = (instances: WebGLBuffer | null, vertexBuffer = vertices, indexBuffer = indices) => {
+      gl.uniform1i(instancedLocation, 0);
+      const vertexArray = (instances: WebGLBuffer | null, vertexBuffer: WebGLBuffer, indexBuffer: WebGLBuffer) => {
         const array = gl.createVertexArray()!;
         gl.bindVertexArray(array);
         gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
@@ -561,7 +569,6 @@ export default class NearTrees {
           this.bindInstances(instances);
         return array;
       };
-      const bakeArray = vertexArray(null);
 
       // Each cluster seen from outside the crown, framed by its reach.
       const sprites: number[] = [];
@@ -573,14 +580,15 @@ export default class NearTrees {
         mat4.multiply(viewProjection, projection, view);
         gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
         gl.viewport(column * CellPixels, row * CellPixels, CellPixels, CellPixels);
-        if (count > 0)
-          gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
+        DrawTreeOwn(gl, onGPU, first, count);
+        const cluster = k / ClusterFloats;
+        for (const set of onGPU.sets)
+          DrawTreeCopies(gl, set, set.runs[cluster * 2], set.runs[cluster * 2 + 1], instancedLocation);
         for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]])
           sprites.push(cx, cy, cz, reach, x, y, column, row);
         cell++;
       }
       gl.bindVertexArray(null);
-      gl.deleteVertexArray(bakeArray);
       // Only the trunk and limbs are drawn from here on (the rest is in the
       // pictures): just their vertices (the first ones: the wood mesh comes
       // first) and triangles are kept, and the whole tree's let go.
@@ -591,8 +599,7 @@ export default class NearTrees {
       gl.bufferData(gl.ARRAY_BUFFER, tree.Vertices.subarray(0, woodVertexCount * TreeFloatsPerVertex), gl.STATIC_DRAW);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, woodIndexBuffer);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, woodIndices, gl.STATIC_DRAW);
-      gl.deleteBuffer(vertices);
-      gl.deleteBuffer(indices);
+      ReleaseTree(gl, onGPU);
 
       const instances = gl.createBuffer()!, spriteVertices = gl.createBuffer()!;
       gl.bindBuffer(gl.ARRAY_BUFFER, instances);
@@ -621,6 +628,7 @@ export default class NearTrees {
       gl.enable(gl.CULL_FACE);
     }
     gl.deleteProgram(bake);
+    ReleaseTreeTemplates(gl, gpuTemplates);
     // Read back and made into mipmaps without holding up a frame.
     const [pixels] = await ReadPixelsAsync(gl, framebuffer, 1, width, height);
     gl.deleteFramebuffer(framebuffer);

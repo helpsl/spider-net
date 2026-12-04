@@ -3,7 +3,7 @@ import type { InstanceSet, MeshStream, Template } from "../../verdant/api/verdan
 import type { Plant } from "../../verdant/VerdantGenerator";
 import { DecodeInstances, InstanceFloats as LeafInstanceStride } from "../../verdant/Instances";
 import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
-import { DetailedChunks, DetailedInstanceBytes, DetailedRank, DetailedTemplateFloats, ThinBands, ThinGrowth, TreeFloatsPerVertex, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreePlants, type TreeReply, type TreeRequest } from "./TreeTypes";
+import { DetailedChunks, DetailedInstanceBytes, DetailedRank, DetailedTemplateFloats, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreePlants, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
  * Prepares trees grown by Verdant (in its own worker: VerdantGenerator) for
@@ -50,21 +50,32 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
     return;
   }
   const only = message.only;
-  const trees = only !== undefined
-    ? [Merge(plants[only], message.season, species[only].leafScale, species[only].tint, species[only].trunkOrders)]
-    : plants.map((plant, s) => Merge(plant, message.season, species[s].leafScale, species[s].tint, species[s].trunkOrders));
-  const reply: TreeReply = { season: message.season, only, trees };
-  (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, t.Clusters.buffer]));
+  const templates = new Map<string, TreeTemplate>();
+  const merge = (s: number) => Merge(plants[s], message.season, species[s].leafScale, species[s].tint, species[s].trunkOrders, templates);
+  const trees = only !== undefined ? [merge(only)] : plants.map((_, s) => merge(s));
+  const reply: TreeReply = { season: message.season, only, trees, templates: [...templates.values()] };
+  (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, [
+    ...trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, t.Clusters.buffer, ...t.Sets.flatMap((set) => [set.Instances.buffer, set.Runs.buffer])]),
+    ...reply.templates.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer]),
+  ]);
 };
 
 /** Clusters of leaves per tree, for drawing it close up (see NearTrees). */
 const ClusterCount = 22;
 
-function Merge(plant: Plant, season: number, leafScale: number, tint: number, trunkOrders: number): TreeMesh {
+/**
+ * A tree as it is in `season` (see TreeMesh): its own meshes (trunk and
+ * limbs first), and its instances of templates (leaves, needle shoots,
+ * twig clusters) as they are, for drawing instanced; the templates added
+ * to `templates` (TreeTemplate: each part at its coarsest level, as it
+ * looks in the season), once each. Copies whose colour ripens one by one
+ * (fruit) are copied into the own meshes instead.
+ */
+function Merge(plant: Plant, season: number, leafScale: number, tint: number, trunkOrders: number, templates: Map<string, TreeTemplate>): TreeMesh {
   const vertices: number[] = [];
   /** Triangles kept as real geometry (trunk and limbs). */
   const wood: number[] = [];
-  /** The rest, each with where it is (its centroid, or its leaf's base), for clustering, and whether it's there this season. */
+  /** The rest of the own meshes' triangles, each with where it is (its centroid, or its leaf's base), for clustering, and whether it's there this season. */
   const rest: number[] = [];
   const restAt: number[] = [];
   const restThere: boolean[] = [];
@@ -72,15 +83,21 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   const foliage: number[] = [];
   let height = 0, radius = 0;
   const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-  /** A vertex; `full` is where it is when everything's out (the tree's size is from that, the same all year). */
+  /** A point where the tree is when everything's out (its size is from these, the same all year). */
+  const reachTo = (x: number, y: number, z: number) => {
+    height = Math.max(height, y);
+    radius = Math.max(radius, Math.hypot(x, z));
+    if (x < box[0]) box[0] = x;
+    if (y < box[1]) box[1] = y;
+    if (z < box[2]) box[2] = z;
+    if (x > box[3]) box[3] = x;
+    if (y > box[4]) box[4] = y;
+    if (z > box[5]) box[5] = z;
+  };
+  /** A vertex of the own meshes; `full` where it is when everything's out. */
   const add = (p: number[], full: number[], r: number, g: number, b: number, ao: number) => {
     vertices.push(p[0], p[1], p[2], r * tint, g * tint, b * tint, ao);
-    height = Math.max(height, full[1]);
-    radius = Math.max(radius, Math.hypot(full[0], full[2]));
-    for (let a = 0; a < 3; a++) {
-      box[a] = Math.min(box[a], full[a]);
-      box[a + 3] = Math.max(box[a + 3], full[a]);
-    }
+    reachTo(full[0], full[1], full[2]);
   };
   const centroid = (i: number, j: number, k: number) => [0, 1, 2].map((a) => (vertices[i * TreeFloatsPerVertex + a] + vertices[j * TreeFloatsPerVertex + a] + vertices[k * TreeFloatsPerVertex + a]) / 3);
   const { seasonKeys } = plant;
@@ -117,19 +134,13 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
         foliage.push(...at);
     }
   };
-  /** A template's copies (one part of it), placed and bent by the set's instances. */
-  const addInstances = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number) => {
+  /** Copies of a template's part whose colour ripens one by one (fruit), copied into the own meshes, placed and bent. */
+  const addCopies = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number) => {
     const { instances: I, timeline, loadOffset } = DecodeInstances(set), tp = mesh.position, ti = mesh.index;
     const load = crop && loadOffset;
-    // A twig cluster's leaves come and go one by one: the template's own
-    // per-vertex timeline (appearing and going, not growing), the same in
-    // every copy.
     const vertexThere = mesh.timeline && Uint8Array.from({ length: mesh.vertexCount },
       (_, v) => TimelineAt(mesh.timeline!, v * 4, 'organ', season).size > 0 ? 1 : 0);
     for (let j = 0; j < set.count; j++) {
-      // Leaves and needles from when they come out in spring until they
-      // fall; flowers until they wilt; fruit until it falls, ripening
-      // (api/verdant.d.ts InstanceSet.timeline).
       let size = 1, ripeness = 0;
       if (timeline && template.timeline)
         ({ size, ripeness } = TimelineAt(timeline, j * 4, template.timeline, season));
@@ -152,6 +163,53 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       }
     }
   };
+  /** Each instanced template part's copies: placed, sized for the season (only those there), and where each grows (for the clusters). */
+  const instanced: { key: string, triangles: number, instances: Float32Array, there: Uint8Array, at: Float32Array }[] = [];
+  const addInstanced = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number, key: string) => {
+    const { instances: I, timeline, loadOffset } = DecodeInstances(set), tp = mesh.position;
+    const load = crop && loadOffset;
+    if (!templates.has(key)) {
+      // The part as it looks in the season: its colours, and only the
+      // triangles out (a twig cluster's leaves come and go one by one).
+      const vertexThere = mesh.timeline && Uint8Array.from({ length: mesh.vertexCount },
+        (_, v) => TimelineAt(mesh.timeline!, v * 4, 'organ', season).size > 0 ? 1 : 0);
+      const templateVertices = new Float32Array(mesh.vertexCount * TreeFloatsPerVertex);
+      for (let v = 0; v < mesh.vertexCount; v++)
+        templateVertices.set([tp[v * 3], tp[v * 3 + 1], tp[v * 3 + 2], ColourAt(mesh, v, 0, season, seasonKeys), ColourAt(mesh, v, 1, season, seasonKeys), ColourAt(mesh, v, 2, season, seasonKeys), mesh.ao ? mesh.ao[v] : 1], v * TreeFloatsPerVertex);
+      const kept: number[] = [];
+      for (let t = 0; t < mesh.index.length; t += 3)
+        if (!vertexThere || (vertexThere[mesh.index[t]] && vertexThere[mesh.index[t + 1]] && vertexThere[mesh.index[t + 2]]))
+          kept.push(mesh.index[t], mesh.index[t + 1], mesh.index[t + 2]);
+      templates.set(key, { Id: key, Vertices: templateVertices, Indices: Uint32Array.from(kept) });
+    }
+    const instances = new Float32Array(set.count * TreeInstanceFloats), there = new Uint8Array(set.count), at = new Float32Array(set.count * 3);
+    for (let j = 0; j < set.count; j++) {
+      let size = 1;
+      if (timeline && template.timeline)
+        ({ size } = TimelineAt(timeline, j * 4, template.timeline, season));
+      const o = j * LeafInstanceStride, out = j * TreeInstanceFloats;
+      const [bx, by, th] = [I[o + 12], I[o + 13], I[o + 14]];
+      // The tree's size: every vertex of every copy at full size, there or not.
+      for (let v = 0; v < tp.length; v += 3) {
+        const [px, py, pz] = Bend(tp[v], tp[v + 1], tp[v + 2], bx, by, th);
+        reachTo(I[o] + (load ? load[j * 3] * crop : 0) + (I[o + 3] * px + I[o + 6] * py + I[o + 9] * pz) * scale,
+          I[o + 1] + (load ? load[j * 3 + 1] * crop : 0) + (I[o + 4] * px + I[o + 7] * py + I[o + 10] * pz) * scale,
+          I[o + 2] + (load ? load[j * 3 + 2] * crop : 0) + (I[o + 5] * px + I[o + 8] * py + I[o + 11] * pz) * scale);
+      }
+      at.set([I[o], I[o + 1], I[o + 2]], j * 3);
+      foliage.push(I[o], I[o + 1], I[o + 2]);
+      there[j] = size > 0 ? 1 : 0;
+      const s = scale * (size > 0 ? size : 1);
+      instances.set([
+        I[o] + (load ? load[j * 3] * crop : 0), I[o + 1] + (load ? load[j * 3 + 1] * crop : 0), I[o + 2] + (load ? load[j * 3 + 2] * crop : 0), I[o + 16],
+        I[o + 3] * s, I[o + 4] * s, I[o + 5] * s, I[o + 18],
+        I[o + 6] * s, I[o + 7] * s, I[o + 8] * s, bx,
+        I[o + 9] * s, I[o + 10] * s, I[o + 11] * s, by,
+        th, tint, 0, 0,
+      ], out);
+    }
+    instanced.push({ key, triangles: mesh.index.length / 3, instances, there, at });
+  };
   addMesh(plant.meshes.wood, 'wood');
   addMesh(plant.meshes.reproductive, 'foliage');
   addMesh(plant.meshes.leaves, 'foliage');
@@ -161,17 +219,22 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       return;
     // Leaves and needles scaled up; clusters (rigid, already full) not.
     const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
-    for (const part of template.parts) {
+    template.parts.forEach((part, p) => {
       // The coarsest level there is (a level is null where it wouldn't be coarser).
       const mesh = [...part.lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0);
-      if (mesh)
-        addInstances(set, template, mesh, scale);
-    }
+      if (!mesh)
+        return;
+      // (Colours that ripen copy by copy: copied, each its own colour.)
+      if (template.timeline === 'fruit' || (mesh.color2 && !mesh.color3))
+        addCopies(set, template, mesh, scale);
+      else
+        addInstanced(set, template, mesh, scale, `${set.template}/${p}`);
+    });
   });
 
   // Clusters: k-means on where the foliage is (fine twigs go with the
   // nearest), all of it whatever the season, so they stay put all year.
-  const points = foliage.length >= ClusterCount * 3 ? foliage : restAt;
+  const points = foliage.length >= ClusterCount * 3 ? foliage : restAt.length ? restAt : instanced.flatMap((i) => [...i.at]);
   const count = Math.max(1, Math.min(ClusterCount, Math.floor(points.length / 3)));
   const centres = Array.from({ length: count }, (_, c) => points.slice(Math.floor(c * points.length / 3 / count) * 3, Math.floor(c * points.length / 3 / count) * 3 + 3));
   const nearest = (x: number, y: number, z: number) => {
@@ -190,29 +253,64 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     }
     sums.forEach((s, c) => { if (s[3]) centres[c] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; });
   }
+  // Each own triangle's cluster, and each copy's (whole: all its triangles go where it grows).
   const members: number[][] = Array.from({ length: count }, () => []);
   for (let t = 0; t < rest.length / 3; t++)
     members[nearest(restAt[t * 3], restAt[t * 3 + 1], restAt[t * 3 + 2])].push(t);
+  const copyCluster = instanced.map(({ at }) => Int32Array.from({ length: at.length / 3 }, (_, j) => nearest(at[j * 3], at[j * 3 + 1], at[j * 3 + 2])));
+  const copiesIn = Array.from({ length: count }, () => 0);
+  copyCluster.forEach((clusters) => clusters.forEach((c) => copiesIn[c]++));
 
   const indices = [...wood];
   const clusters: number[] = [];
-  members.forEach((list, c) => {
-    if (!list.length)
+  /** The clusters drawn (in Clusters' order): the ones with anything in them at all, whatever the season. */
+  const kept: number[] = [];
+  centres.forEach((centre, c) => {
+    if (!members[c].length && !copiesIn[c])
       return;
-    // How far its triangles reach from its centre (a little past nine in ten of them).
-    const distances = list.map((t) => Math.hypot(restAt[t * 3] - centres[c][0], restAt[t * 3 + 1] - centres[c][1], restAt[t * 3 + 2] - centres[c][2])).sort((a, b) => a - b);
-    const reach = distances[Math.floor(distances.length * 0.9)] * 1.25 + 0.15;
-    const out = Math.hypot(centres[c][0], centres[c][2]);
+    kept.push(c);
+    // How far its triangles reach from its centre (a little past nine in ten
+    // of them; a copy counts for each of its triangles).
+    const distances: [number, number][] = members[c].map((t) => [Math.hypot(restAt[t * 3] - centre[0], restAt[t * 3 + 1] - centre[1], restAt[t * 3 + 2] - centre[2]), 1]);
+    instanced.forEach(({ at, triangles }, i) => copyCluster[i].forEach((cluster, j) => {
+      if (cluster === c)
+        distances.push([Math.hypot(at[j * 3] - centre[0], at[j * 3 + 1] - centre[1], at[j * 3 + 2] - centre[2]), triangles]);
+    }));
+    distances.sort((a, b) => a[0] - b[0]);
+    const total = distances.reduce((n, [, w]) => n + w, 0), wanted = Math.floor(total * 0.9);
+    let passed = 0, at90 = distances[distances.length - 1][0];
+    for (const [d, w] of distances) {
+      if (passed + w > wanted) { at90 = d; break; }
+      passed += w;
+    }
+    const reach = at90 * 1.25 + 0.15;
+    const out = Math.hypot(centre[0], centre[2]);
     const first = indices.length;
     // Only what's there this season (a bare cluster draws nothing).
-    for (const t of list)
+    for (const t of members[c])
       if (restThere[t])
         indices.push(rest[t * 3], rest[t * 3 + 1], rest[t * 3 + 2]);
-    clusters.push(...centres[c], reach, out > 1e-3 ? centres[c][0] / out : 0, out > 1e-3 ? centres[c][2] / out : 1, first, indices.length - first);
+    clusters.push(...centre, reach, out > 1e-3 ? centre[0] / out : 0, out > 1e-3 ? centre[2] / out : 1, first, indices.length - first);
   });
+  // Each part's copies there now, sorted by cluster (each cluster a run).
+  const sets: TreeSet[] = instanced.map(({ key, instances, there }, i) => {
+    const runs = new Uint32Array(kept.length * 2);
+    const sorted: number[] = [];
+    kept.forEach((c, k) => {
+      runs[k * 2] = sorted.length;
+      copyCluster[i].forEach((cluster, j) => {
+        if (cluster === c && there[j])
+          sorted.push(j);
+      });
+      runs[k * 2 + 1] = sorted.length - runs[k * 2];
+    });
+    const out = new Float32Array(sorted.length * TreeInstanceFloats);
+    sorted.forEach((j, n) => out.set(instances.subarray(j * TreeInstanceFloats, (j + 1) * TreeInstanceFloats), n * TreeInstanceFloats));
+    return { Template: key, Instances: out, Runs: runs };
+  }).filter((set) => set.Instances.length > 0);
   return {
     Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Height: height, Radius: radius,
-    Box: [box[0], box[1], box[2], box[3], box[4], box[5]], WoodIndexCount: wood.length, Clusters: Float32Array.from(clusters),
+    Box: [box[0], box[1], box[2], box[3], box[4], box[5]], WoodIndexCount: wood.length, Clusters: Float32Array.from(clusters), Sets: sets,
   };
 }
 

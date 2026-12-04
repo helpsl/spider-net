@@ -47,22 +47,101 @@ export type TreeRequest = TreePlants | { season: number, only?: number } | { det
   | { plant: Plant, index: number };
 
 /**
- * One tree: its whole mesh (wood, leaves, cones...), interleaved
- * (TreeFloatsPerVertex each), its size; and, for drawing it close up
- * (NearTrees), its triangles sorted into the trunk and limbs (the first
- * WoodIndexCount indices) and then clusters of leaves and fine twigs.
+ * One tree as it is in a season: its own meshes (wood, meshed leaves,
+ * cones...), interleaved (TreeFloatsPerVertex each), and its copies of
+ * Verdant's templates (leaves, needle shoots, twig clusters: Sets), drawn
+ * instanced (TreeInstanceGLSL), not copied into it; its size; and, for
+ * drawing it close up (NearTrees), its own triangles sorted into the trunk
+ * and limbs (the first WoodIndexCount indices) and then clusters of leaves
+ * and fine twigs, and its copies sorted into the same clusters.
  */
 export interface TreeMesh {
   Vertices: Float32Array;
   Indices: Uint32Array;
+  /** Its copies of each template part there in the season. */
+  Sets: TreeSet[];
   /** Height of its top above its base, and how far its widest part spreads from the trunk, metres. */
   Height: number;
   Radius: number;
   /** The box round all of it in its own frame (y up), at its fullest all year: min x, y, z, then max. */
   Box: [number, number, number, number, number, number];
   WoodIndexCount: number;
-  /** Per cluster, ClusterFloats: centre (3), radius, outward (x, z: from the trunk), first index, index count. */
+  /** Per cluster, ClusterFloats: centre (3), radius, outward (x, z: from the trunk), first index, index count (of its own triangles). */
   Clusters: Float32Array;
+}
+
+/** A tree's copies of a template's part (TreeTemplate), TreeInstanceFloats each, sorted by cluster. */
+export interface TreeSet {
+  Template: string;
+  Instances: Float32Array;
+  /** Per cluster (in Clusters' order): its copies' first, count. */
+  Runs: Uint32Array;
+}
+
+/** A template's part (its coarsest level) as it looks in a season, TreeFloatsPerVertex a vertex, for every tree that uses it. */
+export interface TreeTemplate {
+  Id: string;
+  Vertices: Float32Array;
+  Indices: Uint32Array;
+}
+
+/**
+ * Floats per copy (TreeSet.Instances), as TreeInstanceGLSL reads them:
+ * where it is, its colour multiplier; its axes (times its size) and ambient
+ * occlusion, Verdant's bend's direction (x, y); its curvature, the
+ * species' tint, unused (2).
+ */
+export const TreeInstanceFloats = 20;
+
+/**
+ * Verdant's bend (its bendLeafVertex): the centre line turns towards
+ * (b.x, b.y, 0) by b.z radians per unit along +z, a circular arc.
+ */
+export const BendGLSL = `
+vec3 bend(vec3 p, vec3 b) {
+  if (b.z < 1e-6)
+    return p;
+  float ph = b.z * p.z, c = cos(ph), s = sin(ph);
+  float h = p.x * b.x + p.y * b.y;
+  vec2 r = p.xy - h * b.xy;
+  return vec3(r + ((1.0 - c) / b.z + h * c) * b.xy, s / b.z - h * s);
+}
+`;
+
+/**
+ * A tree's vertex (position, colour, ambient occlusion: TreeFloatsPerVertex),
+ * placed: as it is in the own meshes, or (u_instanced) a template's,
+ * placed, bent and coloured by its copy (TreeInstanceFloats, at locations
+ * 3 to 7: see BindTreeInstances), as Verdant places them.
+ */
+export const TreeInstanceGLSL = `
+layout (location = 3) in vec4 i_place;
+layout (location = 4) in vec4 i_x;
+layout (location = 5) in vec4 i_y;
+layout (location = 6) in vec4 i_z;
+layout (location = 7) in vec4 i_more;
+uniform bool u_instanced;
+${BendGLSL}
+void treeVertex(vec3 p, vec3 colour, float ao, out vec3 position, out vec3 outColour, out float outAo) {
+  if (!u_instanced) {
+    position = p; outColour = colour; outAo = ao;
+    return;
+  }
+  vec3 q = bend(p, vec3(i_y.w, i_z.w, i_more.x));
+  position = i_place.xyz + i_x.xyz * q.x + i_y.xyz * q.y + i_z.xyz * q.z;
+  outColour = min(colour * i_place.w, vec3(1.0)) * i_more.y;
+  outAo = ao * i_x.w;
+}
+`;
+
+/** Points locations 3 to 7 (TreeInstanceGLSL) at `buffer`'s copies from `first`, one a copy, in the bound vertex array. */
+export function BindTreeInstances(gl: WebGL2RenderingContext, buffer: WebGLBuffer, first = 0) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  for (let k = 0; k < 5; k++) {
+    gl.enableVertexAttribArray(3 + k);
+    gl.vertexAttribPointer(3 + k, 4, gl.FLOAT, false, TreeInstanceFloats * 4, (first * TreeInstanceFloats + k * 4) * 4);
+    gl.vertexAttribDivisor(3 + k, 1);
+  }
 }
 
 export const ClusterFloats = 8;
@@ -72,6 +151,8 @@ export interface TreeReply {
   season: number;
   /** The tree asked for alone (its index), if one was: `trees` is just it. */
   only?: number;
+  /** The template parts the trees' Sets use, each once. */
+  templates: TreeTemplate[];
   trees: TreeMesh[];
 }
 
