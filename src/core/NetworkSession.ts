@@ -1,5 +1,6 @@
 import type NetworkSessionType from "../types/NetworkSessionType";
 import { LocalNetworkGamer, NetworkGamer, type PacketSender } from "./net/NetworkGamer";
+import { GetIdentity, IdForPublicKey, Verify, type Identity } from "./net/Identity";
 import Peer from "./net/Peer";
 import Relay, { CreateRelayChannel, RelayBrokers, type RelayChannel } from "./net/Relay";
 import type SendDataOptions from "./net/SendDataOptions";
@@ -29,6 +30,32 @@ export type NetworkSessionEndReason =
 
 export interface NetworkSessionEndedEventArgs {
   EndReason: NetworkSessionEndReason;
+}
+
+/** Choices for NetworkSession.Create and Join. */
+export interface NetworkSessionOptions {
+  /**
+   * Which kind of page this is ("chat"; absent for games). Invites and
+   * same-browser sessions only work between pages of the same kind.
+   */
+  App?: string;
+  /**
+   * When the host leaves, the player who joined first after it becomes the
+   * host, instead of the session ending. Players not directly connected to
+   * the new host leave.
+   */
+  KeepGoingWithoutHost?: boolean;
+  /** Refuse to start without WebCrypto (Identity), instead of falling back to unverified ids. */
+  RequireIdentity?: boolean;
+}
+
+/** Someone in the session as the host lists them, connected directly to this player or not. */
+export interface SessionMember {
+  readonly Id: string;
+  readonly Gamertag: string;
+  readonly JoinOrder: number;
+  /** Signing key (Identity), or null on a page without WebCrypto. */
+  readonly PublicKey: string | null;
 }
 
 /** A session found by NetworkSession.Find. */
@@ -84,7 +111,7 @@ let localGamertag = (() => {
 // can list and join them without exchanging codes. Handy for local testing.
 
 type LocalMessage =
-  | { t: 'announce', s: string, host: string, count: number, max: number }
+  | { t: 'announce', s: string, host: string, count: number, max: number, app?: string }
   | { t: 'gone', s: string }
   | { t: 'join', s: string, from: string }
   | { t: 'invite', to: string, code: string }
@@ -129,7 +156,7 @@ function ParseRelayJoinMessage(text: string): RelayJoinMessage | null {
   }
 }
 const local = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('network-sessions');
-const announced = new Map<string, AvailableNetworkSession & { seen: number }>();
+const announced = new Map<string, AvailableNetworkSession & { seen: number, app?: string }>();
 const localListeners = new Set<(message: LocalMessage) => void>();
 
 if (local) {
@@ -137,6 +164,7 @@ if (local) {
     const message = e.data;
     if (message.t === 'announce') {
       announced.set(message.s, {
+        app: message.app,
         SessionId: message.s,
         HostGamertag: message.host,
         CurrentGamerCount: message.count,
@@ -183,8 +211,13 @@ export default class NetworkSession implements PacketSender {
   }
 
   readonly Id: string;
-  readonly IsHost: boolean;
   readonly MaxGamers: number;
+  /**
+   * Everyone in the session as the host lists them, including players this
+   * one couldn't connect to directly (who aren't in AllGamers). Players
+   * reached directly are in both.
+   */
+  Members: SessionMember[] = [];
   readonly AllGamers: NetworkGamer[] = [];
   readonly LocalGamers: LocalNetworkGamer[] = [];
 
@@ -204,6 +237,8 @@ export default class NetworkSession implements PacketSender {
    */
   ReplyArrived?: (connected: Promise<boolean>) => void;
 
+  /** Members changed (raised during Update, like the other events). */
+  MembersChanged?: () => void;
   GamerJoined?: (e: GamerJoinedEventArgs) => void;
   GamerLeft?: (e: GamerLeftEventArgs) => void;
   SessionEnded?: (e: NetworkSessionEndedEventArgs) => void;
@@ -216,7 +251,16 @@ export default class NetworkSession implements PacketSender {
    */
   PacketReceived?: (e: PacketReceivedEventArgs) => void;
 
-  private readonly hostId: string;
+  private isHost: boolean;
+  private hostId: string;
+  private readonly options: NetworkSessionOptions;
+  private readonly identity: Identity | null;
+  /** Peers whose hello has been checked (and, with identities, its signature verified). */
+  private readonly verified = new WeakSet<Peer>();
+  /** Each peer's control messages, handled one after another (checking a hello takes a moment). */
+  private readonly controlQueues = new WeakMap<Peer, Promise<void>>();
+  /** Peers that said they were leaving, rather than their connection failing. */
+  private readonly saidBye = new WeakSet<Peer>();
   /** Open (or opening) connections, by the remote gamer's id. */
   private readonly peers = new Map<string, Peer>();
   /** Host only: invites handed out and waiting for a reply, by invite id; and joins through the relays being connected, by "join:" and their id. */
@@ -245,20 +289,46 @@ export default class NetworkSession implements PacketSender {
   private ended = false;
   private disposed = false;
 
-  private constructor(isHost: boolean, sessionId: string, hostId: string | null, maxGamers: number) {
-    this.IsHost = isHost;
+  private constructor(isHost: boolean, sessionId: string, hostId: string | null, maxGamers: number, identity: Identity | null, options: NetworkSessionOptions) {
+    this.isHost = isHost;
     this.Id = sessionId;
     this.MaxGamers = maxGamers;
+    this.identity = identity;
+    this.options = options;
 
-    const me = new LocalNetworkGamer(CreateRandomId(), localGamertag, isHost, 0, this);
+    const me = new LocalNetworkGamer(identity?.Id ?? CreateRandomId(), localGamertag, isHost, 0, this);
+    me.PublicKey = identity?.PublicKey ?? null;
     this.hostId = hostId ?? me.Id;
     this.LocalGamers.push(me);
     // The host is in straight away; a joiner joins once the host admits it.
     if (isHost) {
       me.JoinOrder = 0;
       this.addGamerInJoinOrder(me);
+      this.updateMembers();
     }
     localListeners.add(this.sameBrowserMessageHandler);
+  }
+
+  private static async identityFor(options: NetworkSessionOptions) {
+    const identity = await GetIdentity();
+    if (!identity && options.RequireIdentity)
+      throw new Error("This page needs a secure connection (https) for encryption. Open it over https and try again.");
+    return identity;
+  }
+
+  /** Whether this player is the host (which can change, see NetworkSessionOptions.KeepGoingWithoutHost). */
+  get IsHost() {
+    return this.isHost;
+  }
+
+  /**
+   * The direct connection to a gamer, for sending media tracks
+   * (Peer.AddTrack); undefined for local gamers and players not reached
+   * directly.
+   */
+  PeerFor(gamer: NetworkGamer): Peer | undefined {
+    const peer = this.peers.get(gamer.Id);
+    return peer && this.verified.has(peer) ? peer : undefined;
   }
 
   get Host(): NetworkGamer | undefined {
@@ -275,21 +345,22 @@ export default class NetworkSession implements PacketSender {
   }
 
   /** Starts hosting a session. */
-  static async Create(_sessionType: NetworkSessionType, _maxLocalGamers: number, maxGamers: number): Promise<NetworkSession> {
-    const session = new NetworkSession(true, CreateRandomId(), null, maxGamers);
+  static async Create(_sessionType: NetworkSessionType, _maxLocalGamers: number, maxGamers: number, options: NetworkSessionOptions = {}): Promise<NetworkSession> {
+    const identity = await NetworkSession.identityFor(options);
+    const session = new NetworkSession(true, CreateRandomId(), null, maxGamers, identity, options);
     session.announceToSameBrowserTabs();
     session.announceTimer = window.setInterval(() => session.announceToSameBrowserTabs(), AnnounceIntervalMs);
     return session;
   }
 
   /** Sessions hosted in other tabs of this browser. */
-  static Find(_sessionType: NetworkSessionType, _maxLocalGamers: number): AvailableNetworkSession[] {
+  static Find(_sessionType: NetworkSessionType, _maxLocalGamers: number, app?: string): AvailableNetworkSession[] {
     const now = performance.now();
     const result: AvailableNetworkSession[] = [];
     for (const [id, session] of announced) {
       if (now - session.seen > AnnounceIntervalMs * 3)
         announced.delete(id);
-      else if (session.OpenPublicGamerSlots > 0)
+      else if (session.OpenPublicGamerSlots > 0 && session.app === app)
         result.push(session);
     }
     return result;
@@ -299,12 +370,15 @@ export default class NetworkSession implements PacketSender {
    * Joins a session from an invite code or link, or one returned by Find.
    * With a code, the session waits for the host to accept ReplyCode.
    */
-  static async Join(target: string | AvailableNetworkSession): Promise<NetworkSession> {
+  static async Join(target: string | AvailableNetworkSession, options: NetworkSessionOptions = {}): Promise<NetworkSession> {
     if (typeof target === 'string') {
       const invite = await DecodeSignal(target);
-      if (invite?.kind !== 'invite')
+      if (invite?.kind !== 'invite' || typeof invite.host !== 'string' || typeof invite.session !== 'string')
         throw new Error("That isn't an invite code. Ask the host for a new invite link.");
-      const session = new NetworkSession(false, invite.session, invite.host, Infinity);
+      if (invite.app !== options.App)
+        throw new Error("That invite is for a different page.");
+      const identity = await NetworkSession.identityFor(options);
+      const session = new NetworkSession(false, invite.session, invite.host, Infinity, identity, options);
       if (invite.relay) {
         // Fresh connection details, swapped through the relays now (see joinThroughRelays).
         session.SendsReplyAutomatically = true;
@@ -332,7 +406,7 @@ export default class NetworkSession implements PacketSender {
       postToSameBrowserTabs({ t: 'join', s: target.SessionId, from: me });
     });
 
-    const joined = await NetworkSession.Join(code);
+    const joined = await NetworkSession.Join(code, options);
     if (joined.ReplyCode)
       postToSameBrowserTabs({ t: 'reply', s: joined.Id, code: joined.ReplyCode });
     return joined;
@@ -473,7 +547,7 @@ export default class NetworkSession implements PacketSender {
     this.HasPublicAddress = peer.HasPublicAddress;
 
     if (!relay)
-      return EncodeSignal({ kind: 'invite', session: this.Id, host: this.hostId, hostTag: this.LocalGamers[0].Gamertag, invite: inviteId, sdp });
+      return EncodeSignal({ kind: 'invite', session: this.Id, host: this.hostId, hostTag: this.LocalGamers[0].Gamertag, invite: inviteId, sdp, app: this.options.App });
 
     // Listen for the reply on a fresh relay channel, so the joiner needn't send it back by hand.
     const relays = this.relay ??= new Relay();
@@ -496,7 +570,7 @@ export default class NetworkSession implements PacketSender {
         .then(({ connected }) => this.ReplyArrived?.(connected))
         .catch((e) => console.warn('Relayed reply:', e));
     });
-    return EncodeSignal({ kind: 'invite', session: this.Id, host: this.hostId, hostTag: this.LocalGamers[0].Gamertag, invite: inviteId, sdp, relay: channel });
+    return EncodeSignal({ kind: 'invite', session: this.Id, host: this.hostId, hostTag: this.LocalGamers[0].Gamertag, invite: inviteId, sdp, relay: channel, app: this.options.App });
   }
 
   /**
@@ -644,7 +718,7 @@ export default class NetworkSession implements PacketSender {
   }
 
   private announceToSameBrowserTabs() {
-    postToSameBrowserTabs({ t: 'announce', s: this.Id, host: this.LocalGamers[0].Gamertag, count: this.AllGamers.length, max: this.MaxGamers });
+    postToSameBrowserTabs({ t: 'announce', s: this.Id, host: this.LocalGamers[0].Gamertag, count: this.AllGamers.length, max: this.MaxGamers, app: this.options.App });
   }
 
   private async handleSameBrowserMessage(message: LocalMessage) {
@@ -687,11 +761,14 @@ export default class NetworkSession implements PacketSender {
   }
 
   private attachPeerHandlers(peer: Peer) {
-    const me = this.LocalGamers[0];
-    peer.OnOpen = () => peer.SendControl({ t: 'hello', id: me.Id, tag: me.Gamertag, host: this.IsHost, order: me.JoinOrder });
-    peer.OnControl = (message) => { void this.handleControlMessage(peer, message); };
+    peer.OnOpen = () => { void this.sendHello(peer).catch((e) => console.warn('NetworkSession: hello', e)); };
+    peer.OnControl = (message) => {
+      const previous = this.controlQueues.get(peer) ?? Promise.resolve();
+      this.controlQueues.set(peer, previous.then(() => this.handleControlMessage(peer, message))
+        .catch((e) => console.warn('NetworkSession: control message', e)));
+    };
     peer.OnData = (data) => {
-      const sender = this.AllGamers.find((g) => g.Id === peer.RemoteId);
+      const sender = this.verified.has(peer) ? this.AllGamers.find((g) => g.Id === peer.RemoteId) : undefined;
       if (!sender) {
         // Data can overtake the 'hello' that introduces its sender (they go
         // on different channels): keep it until the sender is known.
@@ -704,7 +781,7 @@ export default class NetworkSession implements PacketSender {
       this.deliverData(sender, data);
     };
     peer.OnLatestData = (data) => {
-      const sender = this.AllGamers.find((g) => g.Id === peer.RemoteId);
+      const sender = this.verified.has(peer) ? this.AllGamers.find((g) => g.Id === peer.RemoteId) : undefined;
       if (sender)
         this.receiveLatestPacket(sender, data);
     };
@@ -719,86 +796,238 @@ export default class NetworkSession implements PacketSender {
     }
   }
 
+  /**
+   * Introduces this player on a newly opened connection. With identities,
+   * the hello is signed together with both ends' DTLS fingerprints, so it
+   * only verifies on this exact connection: whoever passed the connection
+   * details along (the host, or the relays) can't sit in the middle.
+   */
+  private async sendHello(peer: Peer) {
+    const me = this.LocalGamers[0];
+    const { local, remote } = peer.Fingerprints;
+    const sig = this.identity ? await this.identity.Sign(['hello', this.Id, me.Id, me.Gamertag, local, remote]) : undefined;
+    peer.SendControl({ t: 'hello', id: me.Id, tag: me.Gamertag, order: me.JoinOrder, key: this.identity?.PublicKey, sig });
+  }
+
+  /** Checks a hello (see sendHello); returns the sender's gamer, or null to drop the connection. */
+  private async checkHello(peer: Peer, message: Record<string, unknown>): Promise<NetworkGamer | null> {
+    const id = message.id, tag = message.tag, key = message.key;
+    if (typeof id !== 'string' || id.length > 64 || typeof tag !== 'string')
+      return null;
+    // A connection made for someone in particular must be with them.
+    if (peer.RemoteId !== null && peer.RemoteId !== id)
+      return null;
+    if (id === this.LocalGamers[0].Id)
+      return null;
+    // Without identities, an id already here can't be told from someone
+    // claiming it; with them, it's the same player on a new connection.
+    if (!this.identity && this.AllGamers.some((g) => g.Id === id))
+      return null;
+    let publicKey: string | null = null;
+    if (this.identity) {
+      if (typeof key !== 'string' || await IdForPublicKey(key) !== id)
+        return null;
+      const { local, remote } = peer.Fingerprints;
+      // Their local fingerprint is our remote one.
+      if (!await Verify(key, ['hello', this.Id, id, tag, remote, local], message.sig))
+        return null;
+      publicKey = key;
+    }
+    const gamer = new NetworkGamer(id, tag.slice(0, 40), id === this.hostId);
+    gamer.PublicKey = publicKey;
+    const order = Number(message.order);
+    gamer.JoinOrder = Number.isInteger(order) ? order : -1;
+    return gamer;
+  }
+
   private async handleControlMessage(peer: Peer, message: Record<string, unknown>) {
     if (this.ended)
       return;
-    switch (message.t) {
-      case 'hello': {
-        const id = String(message.id);
-        if (this.AllGamers.some((g) => g.Id === id))
-          return;
-        if (this.IsHost && this.AllGamers.length >= this.MaxGamers) {
-          peer.SendControl({ t: 'full' });
-          setTimeout(() => peer.Close(), 500);
-          return;
+    if (message.t === 'hello') {
+      if (this.verified.has(peer))
+        return;
+      const gamer = await this.checkHello(peer, message);
+      if (this.ended)
+        return;
+      if (!gamer) {
+        console.warn('NetworkSession: hello failed its checks; closing that connection');
+        peer.Close();
+        return;
+      }
+      if (this.IsHost && this.AllGamers.length >= this.MaxGamers) {
+        peer.SendControl({ t: 'full' });
+        setTimeout(() => peer.Close(), 500);
+        return;
+      }
+      for (const [inviteId, pending] of this.pendingInvites)
+        if (pending === peer)
+          this.pendingInvites.delete(inviteId);
+      // The same player again (verified above), on a new connection: a
+      // reconnect, so the old connection goes, as if they'd left.
+      const existing = this.peers.get(gamer.Id);
+      if (existing && existing !== peer) {
+        this.peers.delete(gamer.Id);
+        existing.Close();
+        const old = this.AllGamers.find((g) => g.Id === gamer.Id);
+        if (old) {
+          this.AllGamers.splice(this.AllGamers.indexOf(old), 1);
+          old.HasLeftSession = true;
+          this.queueEvent(() => this.GamerLeft?.({ Gamer: old }));
         }
-        for (const [inviteId, pending] of this.pendingInvites)
-          if (pending === peer)
-            this.pendingInvites.delete(inviteId);
-        peer.RemoteId = id;
-        this.peers.set(id, peer);
-        const gamer = new NetworkGamer(id, String(message.tag), message.host === true);
-        gamer.JoinOrder = Number(message.order);
+      }
+      peer.RemoteId = gamer.Id;
+      peer.Polite = this.LocalGamers[0].Id < gamer.Id;
+      this.peers.set(gamer.Id, peer);
+      this.verified.add(peer);
 
-        // The host admits a newcomer: gives it the next place in the join
-        // order and says who else is here. The newcomer then connects to
-        // each of them, with the host relaying the handshake.
-        if (this.IsHost) {
-          gamer.JoinOrder = this.nextJoinOrder++;
-          const others = this.RemoteGamers.map((g) => g.Id);
-          peer.SendControl({ t: 'welcome', order: gamer.JoinOrder, gamers: others });
+      // The host admits a newcomer: gives it the next place in the join
+      // order and says who else is here. The newcomer then connects to
+      // each of them, with the host passing the handshake along.
+      if (this.IsHost) {
+        gamer.JoinOrder = this.nextJoinOrder++;
+        const others = this.RemoteGamers.map((g) => g.Id);
+        peer.SendControl({ t: 'welcome', order: gamer.JoinOrder, gamers: others });
+      } else {
+        // The host's word on join order, where it has one.
+        const member = this.Members.find((m) => m.Id === gamer.Id);
+        if (member)
+          gamer.JoinOrder = member.JoinOrder;
+      }
+      this.addGamerInJoinOrder(gamer);
+      if (this.IsHost)
+        this.updateMembers();
+      // Anything that arrived before this introduction.
+      const early = this.earlyData.get(peer);
+      this.earlyData.delete(peer);
+      for (const data of early ?? [])
+        this.deliverData(gamer, data);
+      return;
+    }
+
+    // Nothing else counts until the hello has.
+    if (!this.verified.has(peer))
+      return;
+    const fromHost = peer.RemoteId === this.hostId;
+
+    switch (message.t) {
+      case 'welcome': {
+        const me = this.LocalGamers[0];
+        const gamers = message.gamers;
+        const order = Number(message.order);
+        if (!fromHost || this.IsConnected || !Number.isInteger(order) || !Array.isArray(gamers))
+          return;
+        me.JoinOrder = order;
+        this.addGamerInJoinOrder(me);
+        for (const id of gamers.slice(0, 64)) {
+          if (typeof id !== 'string' || this.peers.has(id) || id === me.Id)
+            continue;
+          const offer = await this.createPeerFor(id).CreateOffer();
+          peer.SendControl({ t: 'relay', to: id, kind: 'offer', sdp: offer });
         }
-        this.addGamerInJoinOrder(gamer);
-        // Anything that arrived before this introduction.
-        const early = this.earlyData.get(peer);
-        this.earlyData.delete(peer);
-        for (const data of early ?? [])
-          this.deliverData(gamer, data);
         return;
       }
 
-      case 'welcome': {
-        const me = this.LocalGamers[0];
-        if (this.IsConnected)
+      case 'members': {
+        if (!fromHost || !Array.isArray(message.members))
           return;
-        me.JoinOrder = Number(message.order);
-        this.addGamerInJoinOrder(me);
-        const host = this.peers.get(this.hostId);
-        for (const id of message.gamers as string[]) {
-          if (this.peers.has(id) || id === this.LocalGamers[0].Id)
+        const members: SessionMember[] = [];
+        for (const value of message.members.slice(0, 256) as Record<string, unknown>[]) {
+          if (typeof value !== 'object' || value === null)
             continue;
-          const offer = await this.createPeerFor(id).CreateOffer();
-          host?.SendControl({ t: 'relay', to: id, from: this.LocalGamers[0].Id, kind: 'offer', sdp: offer });
+          const { id, tag, order, key } = value;
+          if (typeof id !== 'string' || typeof tag !== 'string' || !Number.isInteger(order))
+            continue;
+          if (this.identity && (typeof key !== 'string' || await IdForPublicKey(key) !== id))
+            continue;
+          members.push({ Id: id, Gamertag: tag.slice(0, 40), JoinOrder: order as number, PublicKey: typeof key === 'string' ? key : null });
         }
+        this.setMembers(members);
         return;
       }
 
       case 'relay': {
-        const to = String(message.to);
-        const from = String(message.from);
-        if (to !== this.LocalGamers[0].Id) {
-          // Host: pass the handshake between two other players.
-          if (this.IsHost)
-            this.peers.get(to)?.SendControl(message);
+        const to = message.to;
+        const sdp = message.sdp;
+        if (typeof to !== 'string' || typeof sdp !== 'string' || (message.kind !== 'offer' && message.kind !== 'answer'))
+          return;
+        if (this.IsHost) {
+          // Pass the handshake between two other players, saying who it's
+          // from (it can only be from whoever sent it).
+          const target = this.peers.get(to);
+          if (target && this.verified.has(target) && to !== peer.RemoteId)
+            target.SendControl({ t: 'relay', to, from: peer.RemoteId, kind: message.kind, sdp });
           return;
         }
+        // Handshakes come only through the host.
+        const from = message.from;
+        if (!fromHost || to !== this.LocalGamers[0].Id || typeof from !== 'string')
+          return;
         if (message.kind === 'offer') {
-          const answer = await this.createPeerFor(from).AcceptOffer(String(message.sdp));
-          peer.SendControl({ t: 'relay', to: from, from: to, kind: 'answer', sdp: answer });
-        } else if (message.kind === 'answer') {
-          await this.peers.get(from)?.AcceptAnswer(String(message.sdp));
+          // A newcomer connecting; never replaces a connection already made.
+          if (this.peers.has(from) || from === this.hostId)
+            return;
+          const answer = await this.createPeerFor(from).AcceptOffer(sdp);
+          peer.SendControl({ t: 'relay', to: from, kind: 'answer', sdp: answer });
+        } else {
+          const target = this.peers.get(from);
+          if (target && !this.verified.has(target))
+            await target.AcceptAnswer(sdp);
         }
         return;
       }
 
       case 'full':
-        this.endSession('SessionFull');
+        if (fromHost)
+          this.endSession('SessionFull');
         return;
 
       case 'bye':
+        this.saidBye.add(peer);
         peer.Close();
         return;
     }
+  }
+
+  /** Host: lists everyone it's connected to, and tells them. */
+  private updateMembers() {
+    // A host leaving closes its connections one by one: don't tell the rest each time.
+    if (!this.IsHost || this.disposed)
+      return;
+    const members = this.AllGamers.map((g) => ({ Id: g.Id, Gamertag: g.Gamertag, JoinOrder: g.JoinOrder, PublicKey: g.PublicKey }));
+    this.setMembers(members);
+    const wire = members.map((m) => ({ id: m.Id, tag: m.Gamertag, order: m.JoinOrder, key: m.PublicKey ?? undefined }));
+    for (const gamer of this.RemoteGamers)
+      this.peers.get(gamer.Id)?.SendControl({ t: 'members', members: wire });
+  }
+
+  private setMembers(members: SessionMember[]) {
+    this.Members = members.sort((a, b) => a.JoinOrder - b.JoinOrder);
+    this.queueEvent(() => this.MembersChanged?.());
+  }
+
+  /**
+   * The host left a session that carries on without it: the member who
+   * joined first after it takes over. Returns whether this player is
+   * still in the session.
+   */
+  private replaceHost(oldHost: string): boolean {
+    const me = this.LocalGamers[0];
+    const next = this.Members.filter((m) => m.Id !== oldHost && m.JoinOrder >= 0)[0];
+    if (!next || (next.Id !== me.Id && !this.AllGamers.some((g) => g.Id === next.Id)))
+      return false;
+    this.hostId = next.Id;
+    for (const gamer of this.AllGamers)
+      gamer.IsHost = gamer.Id === next.Id;
+    if (next.Id === me.Id) {
+      this.isHost = true;
+      this.nextJoinOrder = Math.max(0, ...this.AllGamers.map((g) => g.JoinOrder)) + 1;
+      this.announceToSameBrowserTabs();
+      this.announceTimer = window.setInterval(() => this.announceToSameBrowserTabs(), AnnounceIntervalMs);
+      this.updateMembers();
+    } else {
+      this.setMembers(this.Members.filter((m) => m.Id !== oldHost));
+    }
+    return true;
   }
 
   private handlePeerClosed(peer: Peer) {
@@ -822,7 +1051,13 @@ export default class NetworkSession implements PacketSender {
       this.queueEvent(() => this.GamerLeft?.({ Gamer: gamer }));
     }
 
-    if (!this.IsHost && id === this.hostId)
-      this.endSession(gamer ? 'HostEndedSession' : 'Disconnected');
+    if (this.IsHost)
+      this.updateMembers();
+    else if (id === this.hostId) {
+      // Only a host that said goodbye is replaced: a connection to it that
+      // failed doesn't mean it's gone for everyone else.
+      if (!gamer || !this.options.KeepGoingWithoutHost || !this.saidBye.has(peer) || !this.IsConnected || !this.replaceHost(id))
+        this.endSession(gamer && !(this.options.KeepGoingWithoutHost && !this.saidBye.has(peer)) ? 'HostEndedSession' : 'Disconnected');
+    }
   }
 }

@@ -1,0 +1,333 @@
+// The chat page. Everything is under .chat, in the site's colours
+// (style.scss): surfaces from its lightness tokens, accents in the brand hue.
+
+@function tone($light, $chroma: var(--surface-chroma), $hue: var(--surface-hue)) {
+    @return lch(var($light) $chroma $hue);
+}
+
+.chat {
+    max-width: 1100px;
+    margin: 0 auto 2em;
+
+    --chat-accent: #{tone(--text2-light, var(--brand-chroma), var(--brand-hue))};
+    --chat-line: #{tone(--surface4-light)};
+
+    input[type="text"],
+    textarea,
+    select {
+        font: inherit;
+        color: inherit;
+        background: tone(--surface1-light);
+        border: 1px solid var(--chat-line);
+        border-radius: .5em;
+        padding: .45em .6em;
+        min-width: 0;
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--chat-accent);
+        outline-offset: 2px;
+    }
+
+    button {
+        border-width: 1px;
+
+        &[aria-pressed="true"],
+        &.chat-primary {
+            background-color: tone(--surface4-light, var(--brand-chroma), var(--brand-hue));
+            color: tone(--text1-light);
+        }
+
+        &:disabled {
+            opacity: .5;
+            cursor: default;
+        }
+    }
+
+    [hidden] {
+        display: none !important;
+    }
+}
+
+.chat-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.chat-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5em;
+    align-items: center;
+
+    > input[type="text"] {
+        flex: 1 1 12em;
+    }
+}
+
+.chat-lobby {
+    max-width: 640px;
+    margin: 1.5em auto;
+    padding: 1em 1.5em 1.5em;
+    border-radius: 1em;
+
+    h1 {
+        margin-top: .25em;
+    }
+}
+
+.chat-lobby-form {
+    display: grid;
+    gap: .4em;
+
+    .chat-row {
+        margin-top: .75em;
+    }
+}
+
+.chat-warning {
+    padding: .5em .75em;
+    border-radius: .5em;
+    border: 1px solid tone(--text2-light, var(--brand-chroma), var(--complementary-hue));
+}
+
+.chat-status:empty {
+    display: none;
+}
+
+.chat-room {
+    margin: 1em auto;
+    border-radius: 1em;
+    padding: .75em;
+    display: grid;
+    gap: .75em;
+}
+
+.chat-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5em;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.chat-title {
+    margin: 0;
+    font-size: 1.2em;
+}
+
+.chat-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4em;
+}
+
+.chat-panel {
+    border-radius: .75em;
+    padding: .75em;
+    display: grid;
+    gap: .4em;
+
+    p {
+        margin: 0;
+    }
+}
+
+.chat-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 14em;
+    gap: .75em;
+    min-height: 22em;
+
+    @media (max-width: 700px) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.chat-conversation {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: .75em;
+    min-width: 0;
+}
+
+.chat-log {
+    list-style: none;
+    margin: 0;
+    padding: .5em;
+    height: min(60vh, 32em);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: .5em;
+    border: 1px solid var(--chat-line);
+    border-radius: .75em;
+}
+
+.chat-message {
+    max-width: 85%;
+    align-self: flex-start;
+    padding: .4em .7em;
+    border-radius: .75em;
+    background: tone(--surface3-light);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+
+    &.chat-mine {
+        align-self: flex-end;
+        background: tone(--surface4-light, var(--brand-chroma), var(--brand-hue));
+    }
+
+    &.chat-private {
+        border: 1px dashed var(--chat-accent);
+    }
+
+    img {
+        display: block;
+        max-width: 100%;
+        max-height: 20em;
+        margin-top: .4em;
+        border-radius: .5em;
+    }
+}
+
+.chat-meta {
+    display: block;
+    font-size: .8em;
+    opacity: .8;
+    white-space: normal;
+}
+
+.chat-notice {
+    align-self: center;
+    font-size: .85em;
+    opacity: .8;
+    text-align: center;
+}
+
+.chat-file {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5em;
+    align-items: center;
+    margin-top: .3em;
+
+    progress {
+        flex: 1 1 8em;
+    }
+}
+
+.chat-people {
+    border-radius: .75em;
+    padding: .5em .75em;
+
+    h3 {
+        margin: .25em 0 .5em;
+        font-size: 1em;
+    }
+
+    ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: .4em;
+    }
+
+    button {
+        width: 100%;
+        text-align: left;
+        padding: .35em .6em;
+        line-height: 1.3;
+    }
+}
+
+.chat-person-detail {
+    display: block;
+    font-size: .8em;
+    opacity: .8;
+    font-variant-numeric: tabular-nums;
+}
+
+.chat-media {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(12em, 1fr));
+    gap: .5em;
+}
+
+.chat-tile {
+    position: relative;
+    margin: 0;
+    aspect-ratio: 16 / 9;
+    background: black;
+    border-radius: .5em;
+    overflow: hidden;
+
+    video {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+    }
+
+    figcaption {
+        position: absolute;
+        left: .4em;
+        bottom: .3em;
+        padding: 0 .4em;
+        border-radius: .3em;
+        font-size: .8em;
+        color: white;
+        background: rgb(0 0 0 / 55%);
+    }
+}
+
+.chat-composer {
+    display: grid;
+    gap: .5em;
+}
+
+.chat-input-row textarea {
+    flex: 1 1 14em;
+    resize: vertical;
+}
+
+.chat-attach {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: .5em .8em;
+    border-radius: .5em;
+    cursor: pointer;
+    background-color: tone(--surface1-light);
+
+    input {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        cursor: pointer;
+    }
+
+    &:focus-within {
+        outline: 2px solid var(--chat-accent);
+    }
+}
+
+.chat-emoji {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(2.6em, 1fr));
+    gap: .25em;
+    padding: .5em;
+    border-radius: .75em;
+
+    button {
+        padding: .25em;
+        font-size: 1.3em;
+        line-height: 1.2;
+    }
+}

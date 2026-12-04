@@ -14,6 +14,8 @@ export interface InviteCode {
   /** Which of the host's pending invites this is. */
   invite: string;
   sdp: string;
+  /** Which kind of page the session is on (NetworkSessionOptions.App); absent for games. */
+  app?: string;
   /** Where to send the reply automatically, instead of the player copying it back. */
   relay?: RelayChannel;
 }

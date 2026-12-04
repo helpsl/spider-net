@@ -59,6 +59,8 @@ const channelConfigs: Record<SendDataOptions, RTCDataChannelInit> = {
   [SendDataOptions.ReliableInOrder]: { ordered: true },
 };
 const ControlChannelId = 4;
+/** Control message type Peer keeps for itself: renegotiation for media tracks. */
+const NegotiationMessage = 'peer-sdp';
 /** Unordered and unreliable: carries SendLatest messages, where only the newest matters. */
 const LatestChannelId = 5;
 /**
@@ -106,6 +108,19 @@ export default class Peer {
   private readonly addedCandidates = new Set<string>();
 
   /**
+   * For media sent after connecting: which side gives way when both start
+   * renegotiating at once ("perfect negotiation"). Exactly one side of a
+   * connection must be polite; NetworkSession picks by comparing ids.
+   */
+  Polite = false;
+  private makingOffer = false;
+  /** A track was added or removed before the connection opened: renegotiate once it does. */
+  private renegotiateOnOpen = false;
+  /** Tracks that arrived before OnTrack was set, handed over when it is. */
+  private readonly earlyTracks: RTCTrackEvent[] = [];
+  private onTrack?: (e: RTCTrackEvent) => void;
+
+  /**
    * An address found after the connection details were handed out (for
    * sending on, "trickle ICE"): phones often find their local address
    * seconds after their public one, and the details are sealed once the
@@ -118,11 +133,20 @@ export default class Peer {
   constructor() {
     this.control = this.pc.createDataChannel('control', { negotiated: true, id: ControlChannelId, ordered: true });
     this.control.onmessage = (e) => {
+      let message: Record<string, unknown>;
       try {
-        this.OnControl?.(JSON.parse(e.data as string) as Record<string, unknown>);
+        message = JSON.parse(e.data as string) as Record<string, unknown>;
       } catch (error) {
         console.warn('Peer: bad control message', error);
+        return;
       }
+      if (typeof message !== 'object' || message === null || Array.isArray(message))
+        return;
+      // Renegotiation for media tracks is the connection's own business.
+      if (message.t === NegotiationMessage)
+        void this.receiveNegotiation(message.d).catch((error) => console.warn('Peer: renegotiation', error));
+      else
+        this.OnControl?.(message);
     };
 
     for (const [option, config] of Object.entries(channelConfigs)) {
@@ -145,12 +169,27 @@ export default class Peer {
         if (!this.opened && all.every((c) => c.readyState === 'open')) {
           this.opened = true;
           this.OnOpen?.();
+          if (this.renegotiateOnOpen)
+            void this.renegotiate().catch((error) => console.warn('Peer: renegotiation', error));
           // Anything sent with SendLatest before the connection opened.
           this.sendPendingLatest();
         }
       };
       channel.onclose = () => this.Close();
     }
+
+    this.pc.onnegotiationneeded = () => {
+      // The first negotiation is the offer and answer swapped as codes;
+      // only later changes (media tracks) go over the control channel.
+      if (this.opened)
+        void this.renegotiate().catch((error) => console.warn('Peer: renegotiation', error));
+    };
+    this.pc.ontrack = (e) => {
+      if (this.onTrack)
+        this.onTrack(e);
+      else if (this.earlyTracks.length < 16)
+        this.earlyTracks.push(e);
+    };
 
     this.pc.oniceconnectionstatechange = () => console.info(`Peer: ${this.Diagnostics}`);
     this.pc.addEventListener('icecandidate', (e) => {
@@ -196,6 +235,107 @@ export default class Peer {
       return found.size ? [...found].join(' + ') : 'none';
     };
     return `you: ${kinds(this.pc.localDescription?.sdp)}; them: ${this.pc.remoteDescription ? kinds(this.pc.remoteDescription.sdp) : '(not yet)'}; ${this.pc.iceConnectionState}`;
+  }
+
+  /**
+   * The DTLS certificate fingerprints in this side's and the other side's
+   * connection details. Data and media are encrypted to these certificates,
+   * so whoever signs them (see NetworkSession's hello) is provably the one
+   * at the other end, not someone who swapped the details in between.
+   */
+  get Fingerprints() {
+    const of = (sdp: string | undefined) => [...(sdp ?? '').matchAll(/^a=fingerprint:(\S+ \S+)/gm)].map((m) => m[1].toUpperCase()).sort().join(',');
+    return { local: of(this.pc.localDescription?.sdp), remote: of(this.pc.remoteDescription?.sdp) };
+  }
+
+  /**
+   * Sends a media track to the other side (renegotiating over the control
+   * channel), or replaces nothing and returns null if the connection closed.
+   */
+  AddTrack(track: MediaStreamTrack, ...streams: MediaStream[]): RTCRtpSender | null {
+    if (this.closed)
+      return null;
+    if (!this.opened)
+      this.renegotiateOnOpen = true;
+    return this.pc.addTrack(track, ...streams);
+  }
+
+  RemoveTrack(sender: RTCRtpSender) {
+    if (this.closed)
+      return;
+    if (!this.opened)
+      this.renegotiateOnOpen = true;
+    try {
+      this.pc.removeTrack(sender);
+    } catch {
+      // Already removed.
+    }
+  }
+
+  /** Media tracks from the other side; tracks that arrived before it was set are handed over at once. */
+  set OnTrack(handler: ((e: RTCTrackEvent) => void) | undefined) {
+    this.onTrack = handler;
+    if (handler)
+      for (const e of this.earlyTracks.splice(0))
+        handler(e);
+  }
+  get OnTrack() {
+    return this.onTrack;
+  }
+
+  private async renegotiate() {
+    if (this.closed || this.control.readyState !== 'open')
+      return;
+    this.renegotiateOnOpen = false;
+    try {
+      this.makingOffer = true;
+      await this.pc.setLocalDescription();
+      this.control.send(JSON.stringify({ t: NegotiationMessage, d: this.pc.localDescription }));
+    } finally {
+      this.makingOffer = false;
+    }
+  }
+
+  private async receiveNegotiation(value: unknown) {
+    const d = value as RTCSessionDescriptionInit | null;
+    if (this.closed || typeof d !== 'object' || d === null || (d.type !== 'offer' && d.type !== 'answer') || typeof d.sdp !== 'string')
+      return;
+    const collision = d.type === 'offer' && (this.makingOffer || this.pc.signalingState !== 'stable');
+    if (collision && !this.Polite)
+      return;
+    if (d.type === 'answer' && this.pc.signalingState !== 'have-local-offer')
+      return;
+    await this.pc.setRemoteDescription(d);
+    if (d.type === 'offer') {
+      await this.pc.setLocalDescription();
+      this.control.send(JSON.stringify({ t: NegotiationMessage, d: this.pc.localDescription }));
+    }
+  }
+
+  /** Bytes queued on a data channel, not yet sent. */
+  BufferedAmount(options: SendDataOptions) {
+    return this.channels.get(options)?.bufferedAmount ?? 0;
+  }
+
+  /**
+   * Resolves once at most `limit` bytes are queued on the channel (at once
+   * if so already, or if it's closed), for sending a lot without filling
+   * the browser's buffer, which closes the channel when it overflows.
+   */
+  WhenBuffered(options: SendDataOptions, limit: number): Promise<void> {
+    const channel = this.channels.get(options);
+    if (!channel || channel.readyState !== 'open' || channel.bufferedAmount <= limit)
+      return Promise.resolve();
+    return new Promise((resolve) => {
+      channel.bufferedAmountLowThreshold = limit;
+      const done = () => {
+        channel.removeEventListener('bufferedamountlow', done);
+        channel.removeEventListener('close', done);
+        resolve();
+      };
+      channel.addEventListener('bufferedamountlow', done);
+      channel.addEventListener('close', done);
+    });
   }
 
   /** Resolves true once open, or false if it isn't open after `timeoutMs` or closes. */
