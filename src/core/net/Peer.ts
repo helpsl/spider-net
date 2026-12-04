@@ -114,6 +114,19 @@ export default class Peer {
   private checksTimer: ReturnType<typeof setInterval> | undefined;
   /** The ICE state when this side gave up on the connection (Close), for Diagnostics. */
   private gaveUpWhile: RTCIceConnectionState | null = null;
+  /** Each route tried (this side's address to theirs) and how its checks went, as last read (see Report). */
+  private routes: string[] = [];
+  /** What happened when, in seconds from this connection's start (see Report). */
+  private readonly timeline: string[] = [];
+  private readonly started = performance.now();
+  /** Kinds of address already in the timeline. */
+  private readonly noted = new Set<string>();
+
+  /** Adds to the timeline (see Report). */
+  private note(what: string) {
+    if (this.timeline.length < 60)
+      this.timeline.push(`${((performance.now() - this.started) / 1000).toFixed(1)}s ${what}`);
+  }
 
   /**
    * For media sent after connecting: which side gives way when both start
@@ -176,6 +189,7 @@ export default class Peer {
       channel.onopen = () => {
         if (!this.opened && all.every((c) => c.readyState === 'open')) {
           this.opened = true;
+          this.note('open');
           this.OnOpen?.();
           if (this.renegotiateOnOpen)
             void this.renegotiate().catch((error) => console.warn('Peer: renegotiation', error));
@@ -199,13 +213,20 @@ export default class Peer {
         this.earlyTracks.push(e);
     };
 
+    this.pc.onicegatheringstatechange = () => this.note(`finding addresses: ${this.pc.iceGatheringState}`);
     this.pc.oniceconnectionstatechange = () => {
       console.info(`Peer: ${this.Diagnostics}`);
+      this.note(`checks: ${this.pc.iceConnectionState}`);
       // Counted from when checking starts until it opens or closes.
       if (this.pc.iceConnectionState === 'checking' && !this.checksTimer)
         this.checksTimer = setInterval(() => void this.countChecks(), 1000);
     };
     this.pc.addEventListener('icecandidate', (e) => {
+      const kind = e.candidate ? DescribeCandidate(e.candidate.protocol ?? '', e.candidate.address ?? '', e.candidate.type ?? '') : null;
+      if (kind && !this.noted.has(`you ${kind}`)) {
+        this.noted.add(`you ${kind}`);
+        this.note(`found ${kind}${this.detailsTaken ? ' (late, sent on)' : ''}`);
+      }
       if (e.candidate && this.detailsTaken)
         this.OnLateCandidate?.(e.candidate.toJSON());
     });
@@ -265,9 +286,27 @@ export default class Peer {
       clearInterval(this.checksTimer);
       return;
     }
+    await this.readStats();
+  }
+
+  /** Reads the checks' totals (for Diagnostics) and each route's (for Report) from the browser's stats. */
+  private async readStats() {
+    const stats = await this.pc.getStats();
+    if (this.closed)
+      return;
+    type Candidate = RTCStats & { address?: string, protocol?: string, candidateType?: string };
+    const candidates = new Map<string, string>();
+    stats.forEach((report: Candidate) => {
+      if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
+        const kind = DescribeCandidate(report.protocol ?? '', report.address ?? '', report.candidateType ?? '');
+        // An address the other side's checks came from, not one it offered.
+        candidates.set(report.id, report.candidateType === 'prflx' ? `${kind} (seen in checks)` : kind);
+      }
+    });
     let pairs = 0, sent = 0, answered = 0, arrived = 0;
     let succeeded = false;
-    (await this.pc.getStats()).forEach((report: RTCStats & Partial<RTCIceCandidatePairStats>) => {
+    const routes: [number, string][] = [];
+    stats.forEach((report: RTCStats & Partial<RTCIceCandidatePairStats>) => {
       if (report.type !== 'candidate-pair')
         return;
       pairs++;
@@ -275,9 +314,28 @@ export default class Peer {
       answered += report.responsesReceived ?? 0;
       arrived += report.requestsReceived ?? 0;
       succeeded ||= report.state === 'succeeded';
+      const from = candidates.get(report.localCandidateId ?? '') ?? '?', to = candidates.get(report.remoteCandidateId ?? '') ?? '?';
+      routes.push([report.requestsSent ?? 0, `${from} -> ${to}: ${report.state}${report.nominated ? ', in use' : ''}; `
+        + `checks sent ${report.requestsSent ?? 0}, answered ${report.responsesReceived ?? 0}; theirs arrived ${report.requestsReceived ?? 0}, answered ${report.responsesSent ?? 0}`]);
     });
+    this.checks = `; ${pairs} routes, checks sent ${sent}, answered ${answered}, theirs arrived ${arrived}${succeeded ? ', a route worked' : ''}`;
+    this.routes = routes.sort((a, b) => b[0] - a[0]).slice(0, 20).map(([, route]) => route);
+  }
+
+  /**
+   * Everything known about how connecting went, for the player to copy
+   * and send to whoever's helping: Diagnostics, each route tried with its
+   * checks, and the timeline. Kinds of address only, never the addresses.
+   */
+  async Report() {
     if (!this.closed)
-      this.checks = `; ${pairs} routes, checks sent ${sent}, answered ${answered}, theirs arrived ${arrived}${succeeded ? ', a route worked' : ''}`;
+      await this.readStats().catch(() => undefined);
+    return [
+      this.Diagnostics,
+      `routes tried (${this.routes.length}):`,
+      ...this.routes.map((route) => `  ${route}`),
+      `timeline: ${this.timeline.join(', ')}`,
+    ].join('\n');
   }
 
   /**
@@ -410,7 +468,8 @@ export default class Peer {
     if (pc.iceGatheringState === 'complete')
       return Promise.resolve();
     return new Promise<void>((resolve) => {
-      let timer = setTimeout(stopWaiting, GatherTimeoutMs);
+      const note = (what: string) => this.note(what);
+      let timer = setTimeout(() => { note('gave up waiting for a public address'); stopWaiting(); }, GatherTimeoutMs);
       let graceStarted = false;
       function stopWaiting() {
         clearTimeout(timer);
@@ -456,6 +515,12 @@ export default class Peer {
       return;
     }
     this.addedCandidates.add(key);
+    const match = /^candidate:\S+ \d+ (\S+) \d+ (\S+) \d+ typ (\w+)/.exec(key);
+    const kind = match && DescribeCandidate(match[1].toLowerCase(), match[2], match[3]);
+    if (kind && !this.noted.has(`them ${kind}`)) {
+      this.noted.add(`them ${kind}`);
+      this.note(`their ${kind} arrived late`);
+    }
     this.pc.addIceCandidate(candidate).catch((e) => console.warn('Peer: candidate', e));
   }
 
@@ -534,6 +599,7 @@ export default class Peer {
     clearInterval(this.checksTimer);
     if (!this.opened)
       this.gaveUpWhile = this.pc.iceConnectionState;
+    this.note('closed');
     this.pc.close();
     this.OnClose?.();
   }
