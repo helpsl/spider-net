@@ -627,7 +627,7 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   vec3 meadow = mix(vec3(0.27, 0.45, 0.20), dryness > 0.0 ? vec3(0.42, 0.47, 0.22) : vec3(0.17, 0.38, 0.15), abs(dryness));
   // Regions tens of kilometres across: drier ones steppe, the grass gone
   // to straw and the soil showing; wetter ones lusher and darker.
-  float arid = clamp(climate * 3.0, -1.0, 1.0);
+  float arid = clamp(climate * 5.0, -1.0, 1.0);
   meadow = mix(meadow, vec3(0.52, 0.47, 0.29), max(arid, 0.0) * 0.75);
   meadow = mix(meadow, vec3(0.14, 0.31, 0.12), max(-arid, 0.0) * 0.55);
   vec3 forest = vec3(0.16, 0.30, 0.14) * (1.0 - 0.25 * variety) * mix(vec3(1.0), vec3(1.35, 1.15, 0.85), max(arid, 0.0) * 0.6);
