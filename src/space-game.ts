@@ -305,6 +305,8 @@ export default class SpaceGame extends Game {
     }
     if (input.IsNewPress('KeyR', Buttons.Start))
       this.Reset();
+    if (input.IsNewKeyPress('KeyN'))
+      this.Teleport();
     if (input.IsNewKeyPress('KeyM') && this.ChoosesMode)
       this.SetMode((this.modeId + 1) % ModeCount);
     if (lobby.Session)
@@ -376,9 +378,11 @@ export default class SpaceGame extends Game {
     const { lobby } = this;
     const shortcutHint = (key: string) => TouchPanel.IsTouchActive ? '' : ` (${key})`;
     const reset: OnScreenButton = { label: `Reset${shortcutHint('R')}`, onPress: () => this.Reset() };
-    const modeButtons: OnScreenButton[] = this.ChoosesMode
-      ? [{ label: `${ModeNames[this.modeId]}${shortcutHint('M')}`, onPress: () => this.SetMode((this.modeId + 1) % ModeCount) }]
-      : [];
+    const teleport: OnScreenButton = { label: `${this.NearMoon ? 'Go to Earth' : 'Go to the moon'}${shortcutHint('N')}`, onPress: () => this.Teleport() };
+    const modeButtons: OnScreenButton[] = [
+      ...this.ChoosesMode ? [{ label: `${ModeNames[this.modeId]}${shortcutHint('M')}`, onPress: () => this.SetMode((this.modeId + 1) % ModeCount) }] : [],
+      teleport,
+    ];
     if (lobby.Session) {
       // With several players, a button to step through them as targets.
       const nextTarget: OnScreenButton[] = this.targeting.Contacts.length > 1
@@ -403,6 +407,34 @@ export default class SpaceGame extends Game {
       this.Mode.OnReset(this.modeContext);
     else
       this.ResetShip();
+  }
+
+  /** Whether the ship is by the moon (within its reach), not the planet. */
+  get NearMoon() {
+    return BodyAt(this.ship.Position) === Body.Moon;
+  }
+
+  /**
+   * N: by the planet, to the moon, landed on it; by the moon, back to the
+   * start on the planet. On the moon it sets down on the side facing the
+   * planet, as far round towards the sun as keeps the planet in the sky.
+   */
+  Teleport() {
+    if (this.NearMoon) {
+      this.ResetShip();
+      return;
+    }
+    this.walker = null;
+    const toEarth = vec3.normalize(vec3.create(), [Centre[0] - MoonCentre[0], Centre[1] - MoonCentre[1], Centre[2] - MoonCentre[2]]);
+    const toSun = this.dayNight.ToSun;
+    const out = vec3.scaleAndAdd(vec3.create(), toEarth, toSun, 1.2);
+    // (At new moon the sun is behind it: just the side facing the sun.)
+    if (vec3.length(out) < 0.3)
+      vec3.copy(out, toSun);
+    vec3.normalize(out, out);
+    const spot = Position(MoonCentre[0] + out[0] * (LunarRadius + 10_000), MoonCentre[1] + out[1] * (LunarRadius + 10_000), MoonCentre[2] + out[2] * (LunarRadius + 10_000));
+    this.ship.LandAt(spot);
+    this.throttleLever = 0;
   }
 
   /** Whether the pilot can climb out: landed and stopped (and the ship not wrecked). */
@@ -866,7 +898,8 @@ export default class SpaceGame extends Game {
     const speed = ship.Speed < 3000 ? `${Math.round(ship.Speed * 3.6)} km/h` : `${Math.round(ship.Speed / 1000).toLocaleString()} km/s`;
     const altitude = ship.Altitude < 10_000 ? `${Math.round(ship.Altitude)} m` : `${Math.round(ship.Altitude / 1000).toLocaleString()} km`;
     const readout = walker ? 'On foot' : `${speed}    ${altitude}    ${power}`;
-    this.DrawShadowedString(readout, [24, 92], 0.9);
+    const below = this.controls.TopBottom;
+    this.DrawShadowedString(readout, [24, below + 12], 0.9);
     if (!walker) {
       this.Mode.DrawHud(this.modeContext);
       this.targetingHud.Draw(spriteBatch, this.targeting, this.worldViewProjection, this.projection, ship.Position, ship.Forward);
@@ -878,11 +911,11 @@ export default class SpaceGame extends Game {
       this.markers.DrawMarker(spriteBatch, MoonCentre, this.worldViewProjection, `Moon  ${Math.round(toMoon / 1000).toLocaleString()} km`, Color.White);
     const sessionLine = this.SessionSummary();
     if (sessionLine)
-      this.DrawShadowedString(sessionLine, [24, 134], 0.6);
+      this.DrawShadowedString(sessionLine, [24, below + 54], 0.6);
     if (this.lobby.StatusMessage)
       this.DrawShadowedString(this.lobby.StatusMessage, [24, SpaceGame.screenHeight - 90], 0.6);
     if (!TouchPanel.IsTouchActive && walker)
-      this.DrawShadowedString(`W A S D: walk    Arrows / drag: look    Shift: run    Space: jump    ${this.CanBoard ? 'E: board ship' : 'Walk back to the ship to board'}    R: reset`, [24, SpaceGame.screenHeight - 44], 0.65);
+      this.DrawShadowedString(`W A S D: walk    Arrows / drag: look    Shift: run    Space: jump    ${this.CanBoard ? 'E: board ship' : 'Walk back to the ship to board'}    R: reset    N: ${this.NearMoon ? 'Earth' : 'moon'}`, [24, SpaceGame.screenHeight - 44], 0.65);
     else if (!TouchPanel.IsTouchActive)
       this.DrawShadowedString(`${this.CanLeaveShip ? 'E: leave ship    ' : ''}W A S D / arrows: steer    Space / Shift: throttle up / down    ${this.Mode.HelpText || 'R: reset'}${this.ChoosesMode ? '    M: mode' : ''}${this.targeting.Contacts.length > 1 ? '    T: next target' : ''}`, [24, SpaceGame.screenHeight - 44], 0.65);
     if (!this.IsActive && !TouchPanel.IsTouchActive) {

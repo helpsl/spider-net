@@ -20,6 +20,13 @@ export const LunarDistance = 384_400_000;
 /** Gravity at the moon's surface, metres per second². */
 export const LunarGravity = 1.62;
 
+/**
+ * The finest detail the surface has, metres: about the spacing of the
+ * finest mesh drawn (MoonRenderer), so the ground stood on is the ground
+ * seen.
+ */
+export const FinestDetail = 1.3;
+
 /** The largest craters' lattice cell, as a fraction of the radius (about 520 km): each cell holds at most one crater. */
 const LargestCell = 0.3;
 /** Crater sizes: each octave's cells half the last's, down to about 2 m. */
@@ -76,28 +83,46 @@ function smoothstep(edge0: number, edge1: number, x: number) {
   return t * t * (3 - 2 * t);
 }
 
-/** How much of a sea (0 highland .. 1 sea) the point is in: big dark patches, mostly on the side facing the planet (+x). */
-export function MariaAt(x: number, y: number, z: number) {
-  const n = fractal(x, y, z, 1.6, 4, 401);
-  return smoothstep(0.5, 0.58, n + 0.16 * x - 0.03);
+/**
+ * How much of a sea (0 highland .. 1 sea) the point is in: big dark
+ * patches, mostly on the side facing the planet (+x). Their dark edges are
+ * sharp (`soft` 0); the ground falls to them gently (`soft` 1), over tens
+ * of kilometres, not down a cliff.
+ */
+export function MariaAt(x: number, y: number, z: number, soft = 0) {
+  const n = fractal(x, y, z, 1.6, 4, 401) + 0.16 * x - 0.03;
+  return smoothstep(0.5 - 0.1 * soft, 0.58 + 0.1 * soft, n);
 }
 
 /**
  * Height of the surface above LunarRadius at unit direction (x, y, z), in
- * metres. Craters smaller than `finest` metres across are left out (a
- * mesh that can't show them needn't work them out).
+ * metres. Detail less than a few `finest` metres across is left out (a
+ * mesh with points that far apart can't show it; it would only flicker),
+ * and none finer than FinestDetail ever.
  */
-export function MoonHeight(x: number, y: number, z: number, finest = 0) {
-  const maria = MariaAt(x, y, z);
+export function MoonHeight(x: number, y: number, z: number, finest = FinestDetail) {
+  finest = Math.max(finest, FinestDetail);
+  const maria = MariaAt(x, y, z, 1);
   // The highlands roll; the seas are low and flat.
   let height = (fractal(x, y, z, 3, 5, 77) - 0.5) * 4000 * (1 - maria) - 1800 * maria;
+  // Between the craters the ground is rough at every size, a little over
+  // a hundredth as high as it is across (less in the smooth seas): from
+  // ridges kilometres long to knobs a few metres across. Only sizes at
+  // least a few mesh cells across (`finest`), fading in, so none flickers.
+  const rough = 0.012 * (1 - 0.5 * maria);
+  for (let wavelength = 16_000, octave = 0; wavelength > finest * 4; wavelength *= 0.5, octave++) {
+    const f = LunarRadius / wavelength;
+    const fadeIn = smoothstep(finest * 4, finest * 8, wavelength);
+    height += (valueNoise(x * f, y * f, z * f, 500 + octave) - 0.5) * 2 * rough * wavelength * fadeIn;
+  }
   let cell = LargestCell;
   for (let octave = 0; octave < CraterOctaves; octave++, cell *= 0.5) {
     const metres = cell * LunarRadius;
-    if (metres * 0.9 < finest)
+    // A crater is about a third of its cell across: only those a few mesh cells across, fading in.
+    if (metres < finest * 10)
       break;
     // The seas came later than the big craters: fewer of them there.
-    const amount = octave < 9 ? 1 - 0.85 * maria : 1;
+    const amount = (octave < 9 ? 1 - 0.85 * maria : 1) * smoothstep(finest * 10, finest * 20, metres);
     height += cratersAt(x, y, z, cell, metres, octave, amount);
   }
   return height;
@@ -105,16 +130,20 @@ export function MoonHeight(x: number, y: number, z: number, finest = 0) {
 
 /**
  * The craters of one size round (x, y, z): each lattice cell of size `cell`
- * holds at most one, somewhere inside it, its radius under half the cell,
- * so only the cells next to the point's can reach it.
+ * that the surface passes through holds at most one, centred on the
+ * surface inside it, reaching (with its ejecta) under half a cell, so only
+ * the cells next to the point's can reach it. `amount` scales them all
+ * (where there are fewer, or they're fading in).
  */
 function cratersAt(x: number, y: number, z: number, cell: number, metres: number, octave: number, amount: number) {
   const px = x / cell, py = y / cell, pz = z / cell;
   const ix = Math.floor(px), iy = Math.floor(py), iz = Math.floor(pz);
   // The point's place in its cell: craters reach at most half a cell (with their ejecta), so only the nearer neighbours on each axis count.
   const sx = px - ix < 0.5 ? -1 : 1, sy = py - iy < 0.5 ? -1 : 1, sz = pz - iz < 0.5 ? -1 : 1;
-  // Bigger craters are rarer per cell; most cells at small sizes hold one.
-  const chance = (octave < 4 ? 0.3 : 0.55) * amount;
+  // Bigger craters are rarer; at small sizes nearly every cell the surface crosses holds one.
+  const chance = octave < 4 ? 0.5 : 0.9;
+  if (amount <= 0)
+    return 0;
   // Big craters are shallow for their size, small ones a fifth as deep as wide.
   let height = 0;
   for (let a = 0; a < 2; a++)
@@ -124,36 +153,48 @@ function cratersAt(x: number, y: number, z: number, cell: number, metres: number
         let h = cellHash(cx, cy, cz, 1000 + octave);
         if (h / 4294967296 >= chance)
           continue;
-        h = next(h); const ox = 0.3 + 0.4 * h / 4294967296;
-        h = next(h); const oy = 0.3 + 0.4 * h / 4294967296;
-        h = next(h); const oz = 0.3 + 0.4 * h / 4294967296;
+        h = next(h); const ox = h / 4294967296;
+        h = next(h); const oy = h / 4294967296;
+        h = next(h); const oz = h / 4294967296;
         h = next(h); const size = h / 4294967296;
-        h = next(h); const age = 0.35 + 0.65 * h / 4294967296;
-        // Radius as a fraction of the cell; the ejecta reaches 2.2 radii, within the next cell.
-        const radius = 0.08 + 0.14 * size;
-        const dx = px - cx - ox, dy = py - cy - oy, dz = pz - cz - oz;
+        // Most craters are old, worn shallow by the ones that came after; a few are fresh and deep.
+        h = next(h); const fresh = h / 4294967296; const age = 0.15 + 0.85 * fresh * fresh * fresh;
+        // Radius as a fraction of the cell; the ejecta reaches EjectaReach
+        // radii, under half a cell, so within the next cell whatever the centre.
+        const radius = 0.1 + 0.2 * size;
+        // Centred on the surface, straight below or above a point in the
+        // cell: if that's still in the cell (the surface passes through it there).
+        const ex0 = cx + ox, ey0 = cy + oy, ez0 = cz + oz;
+        const down = 1 / cell / Math.sqrt(ex0 * ex0 + ey0 * ey0 + ez0 * ez0);
+        const ex = ex0 * down, ey = ey0 * down, ez = ez0 * down;
+        if (Math.floor(ex) !== cx || Math.floor(ey) !== cy || Math.floor(ez) !== cz)
+          continue;
+        const dx = px - ex, dy = py - ey, dz = pz - ez;
         const t = Math.sqrt(dx * dx + dy * dy + dz * dz) / radius;
-        if (t >= 2.2)
+        if (t >= EjectaReach)
           continue;
         const r = radius * metres;
         const depth = r * 0.4 / (1 + r / 8000) * age;
         const rim = depth * 0.25;
-        height += CraterProfile(t, depth, rim, Math.min(1.5, r / 15000));
+        height += CraterProfile(t, depth * amount, rim * amount, Math.min(1.5, r / 15000));
       }
   return height;
 }
 
+/** How far a crater's ejecta reaches, in its radii. */
+const EjectaReach = 1.6;
+
 /**
  * A crater's height at `t` radii from its centre: a bowl `depth` deep
  * (with a flat floor as `flat` grows, for big ones), a rim `rim` high, and
- * the ejecta falling away outside to nothing at 2.2 radii.
+ * the ejecta falling away outside to nothing at EjectaReach radii.
  */
 function CraterProfile(t: number, depth: number, rim: number, flat: number) {
   if (t < 1) {
     const bowl = Math.min(1, (1 - t * t) * (1 + flat));
     return -depth * bowl + rim * t ** 6;
   }
-  const out = (2.2 - t) / 1.2;
+  const out = (EjectaReach - t) / (EjectaReach - 1);
   return rim * out * out * out;
 }
 

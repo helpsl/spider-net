@@ -25,41 +25,60 @@ import CardMipsWorkerUrl from "./CardMipsWorker.ts?worker";
  */
 export default async function UploadCardAtlas(gl: WebGL2RenderingContext, pixels: Uint8Array, width: number, height: number,
   columns: number, rows: number, cellPixels: number, maxLevel: number, background: readonly [number, number, number], fill = 0): Promise<WebGLTexture> {
+  const levels = await CardMipsAsync(pixels, width, height, columns, rows, cellPixels, maxLevel, background, fill);
+  const texture = CreateCardAtlas(gl, width, height, levels.length);
+  await UploadCardLevels(gl, texture, levels, 0, 0, width, height);
+  return texture;
+}
+
+/** CardMips for `pixels` (as UploadCardAtlas takes them), in a worker: each level, the full size first. */
+export async function CardMipsAsync(pixels: Uint8Array, width: number, height: number, columns: number, rows: number, cellPixels: number,
+  maxLevel: number, background: readonly [number, number, number], fill = 0): Promise<Uint8Array[]> {
   const worker = new Worker(CardMipsWorkerUrl);
-  const levels = await new Promise<Uint8Array[]>((resolve, reject) => {
+  return new Promise<Uint8Array[]>((resolve, reject) => {
     worker.onmessage = (event: MessageEvent<Uint8Array[]>) => resolve(event.data);
     worker.onerror = (event) => reject(new Error(event.message));
     const request: CardMipsRequest = { pixels, width, height, columns, rows, cellPixels, maxLevel, background: [...background], fill };
     worker.postMessage(request, [pixels.buffer]);
   }).finally(() => worker.terminate());
+}
 
+/** An atlas's texture, `levels` mip levels, nothing in it yet (all clear: every card cut out). */
+export function CreateCardAtlas(gl: WebGL2RenderingContext, width: number, height: number, levels: number): WebGLTexture {
   const texture = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texStorage2D(gl.TEXTURE_2D, levels.length, gl.RGBA8, width, height);
+  gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, width, height);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels.length - 1);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels - 1);
   gl.bindTexture(gl.TEXTURE_2D, null);
-  // A band of rows at a time, UploadBudget bytes a frame.
+  return texture;
+}
+
+/**
+ * Uploads `levels` (a picture `width` x `height` and its mipmaps: see
+ * CardMipsAsync) into `texture` at (x, y) (in full-size texels; each level
+ * at that, halved), a band of rows at a time, UploadBudget bytes a frame.
+ */
+export async function UploadCardLevels(gl: WebGL2RenderingContext, texture: WebGLTexture, levels: Uint8Array[], x: number, y: number, width: number, height: number) {
   let budget = UploadBudget;
   for (let l = 0; l < levels.length; l++) {
     const w = Math.max(1, width >> l), h = Math.max(1, height >> l);
     const rowsAtOnce = Math.max(1, Math.floor(UploadBudget / (w * 4)));
-    for (let y = 0; y < h; y += rowsAtOnce) {
+    for (let row = 0; row < h; row += rowsAtOnce) {
       if (budget <= 0) {
         await NextFrame();
         budget = UploadBudget;
       }
-      const n = Math.min(rowsAtOnce, h - y);
+      const n = Math.min(rowsAtOnce, h - row);
       gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texSubImage2D(gl.TEXTURE_2D, l, 0, y, w, n, gl.RGBA, gl.UNSIGNED_BYTE, levels[l].subarray(y * w * 4, (y + n) * w * 4));
+      gl.texSubImage2D(gl.TEXTURE_2D, l, x >> l, (y >> l) + row, w, n, gl.RGBA, gl.UNSIGNED_BYTE, levels[l].subarray(row * w * 4, (row + n) * w * 4));
       gl.bindTexture(gl.TEXTURE_2D, null);
       budget -= w * n * 4;
     }
   }
-  return texture;
 }
 
 /** Most bytes of texture uploaded in a frame. */

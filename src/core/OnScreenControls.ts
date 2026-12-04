@@ -44,6 +44,8 @@ export default class OnScreenControls {
   private readonly width: number;
   private readonly height: number;
   private buttons: { button: OnScreenButton, rect: Rect }[] = [];
+  /** Where the top-right buttons end, pixels down (more when they wrap onto more rows): for what's drawn below them. */
+  TopBottom = 80;
   private sticksVisible = false;
 
   constructor(content: ContentManager, font: SpriteFont, width: number, height: number) {
@@ -147,15 +149,35 @@ export default class OnScreenControls {
     const sizes = buttons.map((b) => this.font.MeasureString(b.label)[0] * ButtonTextScale + ButtonPadding * 2);
     if (layout === 'top-right' || layout === 'bottom-center') {
       // A row, reading left to right in the given order: against the right
-      // edge at the top, or centred at the bottom.
-      const total = sizes.reduce((sum, w) => sum + w, 0) + Math.max(buttons.length - 1, 0) * ButtonGap;
-      let x = layout === 'top-right' ? this.width - 16 - total : (this.width - total) / 2;
-      const y = layout === 'top-right' ? 16 : this.height - 16 - ButtonHeight - 70;
-      return buttons.map((button, i) => {
-        const rect = { x, y, w: sizes[i], h: ButtonHeight };
-        x += sizes[i] + ButtonGap;
-        return { button, rect };
+      // edge at the top, or centred at the bottom; more rows, below the
+      // top one or above the bottom one, when they don't fit across.
+      const rows: number[][] = [[]];
+      let across = 0;
+      sizes.forEach((w, i) => {
+        const row = rows[rows.length - 1];
+        if (row.length > 0 && across + ButtonGap + w > this.width - 32) {
+          rows.push([i]);
+          across = w;
+        } else {
+          row.push(i);
+          across += (row.length > 1 ? ButtonGap : 0) + w;
+        }
       });
+      const laid: { button: OnScreenButton, rect: Rect }[] = [];
+      rows.forEach((row, r) => {
+        const total = row.reduce((sum, i) => sum + sizes[i], 0) + Math.max(row.length - 1, 0) * ButtonGap;
+        let x = layout === 'top-right' ? this.width - 16 - total : (this.width - total) / 2;
+        const y = layout === 'top-right'
+          ? 16 + r * (ButtonHeight + ButtonGap)
+          : this.height - 16 - ButtonHeight - 70 - (rows.length - 1 - r) * (ButtonHeight + ButtonGap);
+        for (const i of row) {
+          laid.push({ button: buttons[i], rect: { x, y, w: sizes[i], h: ButtonHeight } });
+          x += sizes[i] + ButtonGap;
+        }
+      });
+      if (layout === 'top-right')
+        this.TopBottom = Math.max(80, ...laid.map(({ rect }) => rect.y + rect.h));
+      return laid;
     }
     const w = Math.max(...sizes, 0);
     const total = buttons.length * ButtonHeight + (buttons.length - 1) * ButtonGap;

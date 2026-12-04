@@ -22,6 +22,10 @@
 
 /** Height of the sea surface. Terrain below it is drawn as water. */
 export const SeaLevel = 0;
+/** The 3D grass grows up to this height (the high pastures); above, rock and alpine ground to the snow (about 1,100 m). */
+export const GrassTop = 600;
+/** Trees grow up to about this height (the tree line). */
+export const TreeLine = 500;
 
 /** Cell sizes of the noise layers' first octaves, in metres (powers of two; see above). */
 const PlanetScale = 2 ** 21;    // continents and oceans, ~2,000 km
@@ -35,6 +39,16 @@ const WarpScale = 2 ** 12;
 const WarpMetres = 900;
 /** Ranges rise and fall over this distance: some low and rounded, some high and jagged. */
 const RangeScale = 2 ** 13;
+/**
+ * The great ranges: in belts some tens of kilometres across (where a noise
+ * this coarse is high), massifs of broad ridges this wide rise up to
+ * MassifMetres above the hills, kilometres high, snow-capped.
+ */
+const BeltScale = 2 ** 16;
+const MassifScale = 2 ** 12;
+const MassifMetres = 2400;
+/** Seed of the great ranges: chosen so the start is in gentle country, with a range in sight (some tens of kilometres off). */
+const BeltSeed = 153;
 
 // lowbias32 integer hash by Chris Wellons (public domain).
 function hash32(x: number) {
@@ -106,14 +120,61 @@ export function TerrainHeight(x: number, y: number, z: number): number {
   const land = planet * 2.2 + region * 0.5;
   const mountainMask = Math.min(Math.max((land - 0.05) * 3, 0), 1);
   const range = mountainRange(fractalNoise(x, y, z, RangeScale, 1, 71));
-  let mountains = 0;
+  const belt = mountainBelt(fractalNoise(x, y, z, BeltScale, 2, BeltSeed));
+  let mountains = 0, massif = 0;
   if (mountainMask > 0) {
     const wx = fractalNoise(x, y, z, WarpScale, 1, 61) * WarpMetres;
     const wy = fractalNoise(x, y, z, WarpScale, 1, 64) * WarpMetres;
     const wz = fractalNoise(x, y, z, WarpScale, 1, 67) * WarpMetres;
     mountains = ridgedNoise(x + wx, y + wy, z + wz, RidgeScale, 6, 41);
+    if (belt > 0)
+      massif = ridgedNoise(x + wx * 2, y + wy * 2, z + wz * 2, MassifScale, 7, 141);
   }
-  return land * 120 + hills * 28 * (0.6 + 0.4 * range) + mountainMask * mountainMask * mountains * 340 * range - 12;
+  const mask = mountainMask * mountainMask;
+  return land * 120 + hills * 28 * (0.6 + 0.4 * range) + mask * mountains * 340 * range + mask * belt * massif * MassifMetres - 12;
+}
+
+/** Regions this wide are drier or wetter (Climate). */
+const ClimateScale = 2 ** 16;
+
+/**
+ * How dry (+) or wet (-) the region round a surface point is, about -0.5..0.5:
+ * the land's colour from afar and the grass's near (ClimateTint) go by it.
+ * (TerrainHeights works out the same for the GPU, its fourth channel.)
+ */
+export function Climate(x: number, y: number, z: number) {
+  return fractalNoise(x, y, z, ClimateScale, 3, 91);
+}
+
+/** The grass's colour in a region of `climate` (Climate), over its own: straw in dry regions, deeper green in wet. As ClimateGLSL's climateTint. */
+export function ClimateTint(climate: number): [number, number, number] {
+  const arid = Math.max(-1, Math.min(1, climate * 5));
+  return [0, 1, 2].map((i) => {
+    const base = GrassBase[i];
+    const towards = arid > 0 ? base + (Steppe[i] - base) * arid * 0.75 : base + (Lush[i] - base) * -arid * 0.55;
+    return towards / base;
+  }) as [number, number, number];
+}
+/** ClimateTint at `p` (world, from Planet's frame: the planet's centre at `centre`), for the grass round there. */
+export function ClimateTintAt(p: ArrayLike<number>, centre: ArrayLike<number> = [0, -6_371_000, 0]) {
+  const x = p[0] - centre[0], y = p[1] - centre[1], z = p[2] - centre[2];
+  const s = 6_371_000 / Math.hypot(x, y, z);
+  return ClimateTint(Climate(x * s, y * s, z * s));
+}
+const GrassBase = [0.27, 0.45, 0.20], Steppe = [0.52, 0.47, 0.29], Lush = [0.14, 0.31, 0.12];
+const glslVec = (v: number[]) => `vec3(${v.map((x) => x.toFixed(2)).join(', ')})`;
+/** ClimateTint in GLSL. */
+export const ClimateGLSL = `
+vec3 climateTint(float climate) {
+  float arid = clamp(climate * 5.0, -1.0, 1.0);
+  vec3 base = ${glslVec(GrassBase)};
+  return (arid > 0.0 ? mix(base, ${glslVec(Steppe)}, arid * 0.75) : mix(base, ${glslVec(Lush)}, -arid * 0.55)) / base;
+}`;
+
+/** How much of a great range's belt a point is in (0..1), from a coarse noise value. */
+function mountainBelt(n: number) {
+  const t = Math.min(Math.max((n - 0.05) / 0.25, 0), 1);
+  return t * t * (3 - 2 * t);
 }
 
 /** How high the mountains are here (about 0.35 to 1.8), from a coarse noise value. */
@@ -124,6 +185,8 @@ function mountainRange(n: number) {
 /** The same functions in GLSL ES 3.0, for shaders that include this text. */
 export const TerrainNoiseGLSL = `
 const float SeaLevel = ${SeaLevel.toFixed(1)};
+const float GrassTop = ${GrassTop.toFixed(1)};
+const float TreeLine = ${TreeLine.toFixed(1)};
 
 uint hash32(uint x) {
   x ^= x >> 16u;
@@ -217,6 +280,7 @@ float ridgedNoise(vec3 base, vec3 offset, float scale, int octaves, int seed, fl
 struct TerrainBroad {
   float planet;
   float range;
+  float belt;   // how much of a great range's belt (mountainBelt)
   vec3 warp;
 };
 
@@ -224,6 +288,7 @@ TerrainBroad terrainBroad(vec3 base, vec3 offset, float spacing) {
   TerrainBroad broad;
   broad.planet = fractalNoise(base, offset, ${PlanetScale.toFixed(1)}, 6, ${PlanetSeed}, spacing);
   broad.range = clamp(1.05 + fractalNoise(base, offset, ${RangeScale.toFixed(1)}, 1, 71, spacing) * 1.6, 0.35, 1.8);
+  broad.belt = smoothstep(0.05, 0.3, fractalNoise(base, offset, ${BeltScale.toFixed(1)}, 2, ${BeltSeed}, spacing));
   broad.warp = vec3(0.0);
   // Only where there can be mountains (whatever the region adds).
   if (broad.planet * 2.2 + 0.5 > 0.05)
@@ -243,12 +308,16 @@ float terrainHeightWith(TerrainBroad broad, vec3 base, vec3 offset, float spacin
   float hills = fractalNoise(base, offset, ${HillScale.toFixed(1)}, 6, 23, spacing);
   float land = broad.planet * 2.2 + region * 0.5;
   float mountainMask = clamp((land - 0.05) * 3.0, 0.0, 1.0);
-  float mountains = 0.0;
-  if (mountainMask > 0.0)
+  float mountains = 0.0, massif = 0.0;
+  if (mountainMask > 0.0) {
     mountains = ridgedNoise(base, offset + broad.warp, ${RidgeScale.toFixed(1)}, 6, 41, spacing);
+    if (broad.belt > 0.0)
+      massif = ridgedNoise(base, offset + broad.warp * 2.0, ${MassifScale.toFixed(1)}, 7, 141, spacing);
+  }
+  float mask = mountainMask * mountainMask;
   float hillHeight = hills * 28.0 * (0.6 + 0.4 * broad.range);
-  float mountainHeight = mountainMask * mountainMask * mountains * 340.0 * broad.range;
-  relief = hillHeight + (mountainMask > 0.0 ? mountainMask * mountainMask * (mountains - 0.35) * 340.0 * broad.range * 0.4 : 0.0);
+  float mountainHeight = mask * mountains * 340.0 * broad.range + mask * broad.belt * massif * ${MassifMetres.toFixed(1)};
+  relief = hillHeight + (mountainMask > 0.0 ? mask * ((mountains - 0.35) * 340.0 * broad.range * 0.4 + broad.belt * (massif - 0.35) * ${MassifMetres.toFixed(1)} * 0.1) : 0.0);
   return land * 120.0 + hillHeight + mountainHeight - 12.0;
 }
 
