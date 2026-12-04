@@ -34,9 +34,12 @@ function DescribeCandidate(protocol: string, address: string, type: string) {
     kind = type;
   else if (address.endsWith('.local'))
     kind = 'hidden local';
-  else if (v6)
-    kind = address.toLowerCase().startsWith('fe80') ? 'link-local v6' : 'local v6';
-  else {
+  else if (v6) {
+    // The device's own IPv6 address is public unless it's link-local
+    // (fe80::) or unique-local (fc00::/7): there's no NAT to look past.
+    const start = address.toLowerCase();
+    kind = start.startsWith('fe80') ? 'link-local v6' : /^f[cd]/.test(start) ? 'local v6' : 'public v6';
+  } else {
     // Private ranges with their network part (not the device's), so two
     // players can see whether they're on the same part of a network: an
     // extender or mesh node can put them on separate ones.
@@ -106,6 +109,11 @@ export default class Peer {
   private readonly earlyCandidates: RTCIceCandidateInit[] = [];
   /** Candidates from the other side already added. */
   private readonly addedCandidates = new Set<string>();
+  /** How the connectivity checks are going (see Diagnostics), read from the browser's stats while connecting. */
+  private checks = '';
+  private checksTimer: ReturnType<typeof setInterval> | undefined;
+  /** The ICE state when this side gave up on the connection (Close), for Diagnostics. */
+  private gaveUpWhile: RTCIceConnectionState | null = null;
 
   /**
    * For media sent after connecting: which side gives way when both start
@@ -191,7 +199,12 @@ export default class Peer {
         this.earlyTracks.push(e);
     };
 
-    this.pc.oniceconnectionstatechange = () => console.info(`Peer: ${this.Diagnostics}`);
+    this.pc.oniceconnectionstatechange = () => {
+      console.info(`Peer: ${this.Diagnostics}`);
+      // Counted from when checking starts until it opens or closes.
+      if (this.pc.iceConnectionState === 'checking' && !this.checksTimer)
+        this.checksTimer = setInterval(() => void this.countChecks(), 1000);
+    };
     this.pc.addEventListener('icecandidate', (e) => {
       if (e.candidate && this.detailsTaken)
         this.OnLateCandidate?.(e.candidate.toJSON());
@@ -234,7 +247,37 @@ export default class Peer {
         found.add(DescribeCandidate(match[1].toLowerCase(), match[2], match[3]));
       return found.size ? [...found].join(' + ') : 'none';
     };
-    return `you: ${kinds(this.pc.localDescription?.sdp)}; them: ${this.pc.remoteDescription ? kinds(this.pc.remoteDescription.sdp) : '(not yet)'}; ${this.pc.iceConnectionState}`;
+    const state = !this.gaveUpWhile ? this.pc.iceConnectionState
+      : this.gaveUpWhile === 'new' ? 'gave up before any checks' : `gave up while ${this.gaveUpWhile}`;
+    return `you: ${kinds(this.pc.localDescription?.sdp)}; them: ${this.pc.remoteDescription ? kinds(this.pc.remoteDescription.sdp) : '(not yet)'}; ${state}${this.checks}`;
+  }
+
+  /**
+   * Reads how the connectivity checks are going (for Diagnostics): each
+   * side sends checks to each of the other's addresses, and answers the
+   * other's. Checks sent with none answered and none arriving from the
+   * other side mean nothing gets through either way (a firewall, or Wi-Fi
+   * that keeps its devices apart); theirs arriving but ours unanswered,
+   * only one way.
+   */
+  private async countChecks() {
+    if (this.opened || this.closed) {
+      clearInterval(this.checksTimer);
+      return;
+    }
+    let pairs = 0, sent = 0, answered = 0, arrived = 0;
+    let succeeded = false;
+    (await this.pc.getStats()).forEach((report: RTCStats & Partial<RTCIceCandidatePairStats>) => {
+      if (report.type !== 'candidate-pair')
+        return;
+      pairs++;
+      sent += report.requestsSent ?? 0;
+      answered += report.responsesReceived ?? 0;
+      arrived += report.requestsReceived ?? 0;
+      succeeded ||= report.state === 'succeeded';
+    });
+    if (!this.closed)
+      this.checks = `; ${pairs} routes, checks sent ${sent}, answered ${answered}, theirs arrived ${arrived}${succeeded ? ', a route worked' : ''}`;
   }
 
   /**
@@ -488,6 +531,9 @@ export default class Peer {
     if (this.closed)
       return;
     this.closed = true;
+    clearInterval(this.checksTimer);
+    if (!this.opened)
+      this.gaveUpWhile = this.pc.iceConnectionState;
     this.pc.close();
     this.OnClose?.();
   }
