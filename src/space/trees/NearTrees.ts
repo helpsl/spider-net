@@ -1,16 +1,16 @@
 import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
-import UploadCardAtlas, { NextFrame, ReadPixelsAsync } from "../CardAtlas";
+import { CardMipsAsync, CreateCardAtlas, NextFrame, ReadPixelsAsync, UploadCardLevels } from "../CardAtlas";
 import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
 import { NearFade, Settings } from "../Settings";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { Climate, TerrainHeight } from "../TerrainNoise";
-import { DrawTreeCopies, DrawTreeOwn, ReleaseTree, ReleaseTreeTemplates, UploadTree, UploadTreeTemplates } from "./TreeDraw";
+import { DrawTreeCopies, DrawTreeOwn, ReleaseTree, ReleaseTreeTemplates, UploadTree, UploadTreeTemplates, type TemplatesOnGPU } from "./TreeDraw";
 import { cellHash, forestLand, treeSpecies, TreeSpacing, wooded, woodsDensity } from "./Woods";
-import { ClusterFloats, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, Variants, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
+import { ClusterFloats, MaxClusters, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, Variants, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
  * Trees close up (within Settings.TreeDistance3D), in 3D, as engines draw them between
@@ -37,6 +37,8 @@ import { ClusterFloats, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL,
 
 /** Pictures in the cluster atlas: across, and each this many pixels square. */
 const AtlasColumns = 12, CellPixels = 128, MaxLevel = 5;
+/** Rows of the atlas each tree has: room for its most clusters (MaxClusters), so each can be baked on its own (see BakeTree). */
+const RowsPerTree = Math.ceil(MaxClusters / AtlasColumns);
 /** Round the clusters (transparent): dark foliage, so edges blend to it. */
 const Background: [number, number, number] = [0.14, 0.24, 0.1];
 /**
@@ -434,8 +436,8 @@ export default class NearTrees {
   private readonly woodProgram: WebGLProgram;
   private readonly woodUniforms: Record<string, WebGLUniformLocation>;
   /** Per tree, once baked: sprite and wood (trunk and limbs) vertex arrays, counts, instances buffer, crown height, buffers. */
-  private species: { sprites: WebGLVertexArrayObject, spriteCount: number, wood: WebGLVertexArrayObject, woodCount: number,
-    instances: WebGLBuffer, crownHeight: number, height: number, radius: number, box: TreeMesh['Box'], buffers: WebGLBuffer[] }[] = [];
+  private species: ({ sprites: WebGLVertexArrayObject, spriteCount: number, wood: WebGLVertexArrayObject, woodCount: number,
+    instances: WebGLBuffer, crownHeight: number, height: number, radius: number, box: TreeMesh['Box'], buffers: WebGLBuffer[] } | undefined)[] = [];
   private atlas: WebGLTexture | null = null;
   private atlasCells: [number, number] = [1, 1];
   private placed: Placed[] = [];
@@ -486,7 +488,7 @@ export default class NearTrees {
   private readonly detailWoodUniforms: Record<string, WebGLUniformLocation>;
   private readonly detailTemplateUniforms: Record<string, WebGLUniformLocation>;
   /** Asks for the trees whole in a season (TreeCards: from the tree worker; the reply comes to SetDetailed). */
-  RequestDetailed: ((season: number) => void) | null = null;
+  RequestDetailed: ((season: number, only?: number) => void) | null = null;
 
   constructor(gl: WebGL2RenderingContext) {
     this.multisampled = !!gl.getContextAttributes()?.antialias;
@@ -512,17 +514,77 @@ export default class NearTrees {
 
   /**
    * Bakes the cluster pictures and uploads each tree's trunk and limbs,
-   * from the tree worker's meshes (in TreeCards.Trees order), a tree a frame; the
-   * trees drawn meanwhile are the ones before (if any). Resolves to a
-   * function that swaps the new ones in and lets the old ones go, for
-   * TreeCards to call when its pictures of the same trees are ready too.
-   * Leaves the default framebuffer and viewport bound.
+   * from the tree worker's meshes (in TreeCards.Trees order), a tree a
+   * frame, into new ones; the trees drawn meanwhile are the ones before.
+   * Resolves to a function that swaps the new ones in and lets the old
+   * ones go, for TreeCards to call when its pictures of the same trees are
+   * ready too. Leaves the default framebuffer and viewport bound.
    */
   async Bake(trees: TreeMesh[], templates: TreeTemplate[]): Promise<() => void> {
     const { gl } = this;
-    const total = trees.reduce((n, t) => n + t.Clusters.length / ClusterFloats, 0);
-    const rows = Math.ceil(total / AtlasColumns);
-    const width = AtlasColumns * CellPixels, height = rows * CellPixels;
+    const gpuTemplates = await UploadTreeTemplates(gl, templates);
+    const species: NearTrees['species'] = [];
+    let atlas: WebGLTexture | null = null;
+    for (let t = 0; t < trees.length; t++) {
+      const { entry, levels } = await this.bakeTree(trees[t], gpuTemplates, t);
+      atlas ??= CreateCardAtlas(gl, AtlasColumns * CellPixels, trees.length * RowsPerTree * CellPixels, levels.length);
+      await UploadCardLevels(gl, atlas, levels, 0, t * RowsPerTree * CellPixels, AtlasColumns * CellPixels, RowsPerTree * CellPixels);
+      species[t] = entry;
+    }
+    ReleaseTreeTemplates(gl, gpuTemplates);
+    return () => {
+      this.species.forEach((old) => old && this.releaseSpecies(old));
+      if (this.atlas)
+        gl.deleteTexture(this.atlas);
+      this.species = species;
+      this.atlas = atlas;
+      this.atlasCells = [AtlasColumns, trees.length * RowsPerTree];
+    };
+  }
+
+  /**
+   * Bakes tree `index` (of `count`: TreeCards.Trees) alone, as it's grown
+   * (see TreeCards.startGrowing), and draws it from then on: the trees
+   * close up come in one by one, as the cards do (a tree not ready yet
+   * drawn as its species' first, if that is: see Prepare).
+   */
+  async BakeTree(index: number, count: number, tree: TreeMesh, templates: TreeTemplate[]) {
+    const { gl } = this;
+    const gpuTemplates = await UploadTreeTemplates(gl, templates);
+    const { entry, levels } = await this.bakeTree(tree, gpuTemplates, index);
+    ReleaseTreeTemplates(gl, gpuTemplates);
+    if (!this.atlas) {
+      this.atlas = CreateCardAtlas(gl, AtlasColumns * CellPixels, count * RowsPerTree * CellPixels, levels.length);
+      this.atlasCells = [AtlasColumns, count * RowsPerTree];
+    }
+    await UploadCardLevels(gl, this.atlas, levels, 0, index * RowsPerTree * CellPixels, AtlasColumns * CellPixels, RowsPerTree * CellPixels);
+    const old = this.species[index];
+    if (old)
+      this.releaseSpecies(old);
+    this.species[index] = entry;
+  }
+
+  /** Whether tree `index` (TreeCards.Trees) is drawn close up yet (see BakeTree). */
+  Ready(index: number) {
+    return !!this.atlas && !!this.species[index];
+  }
+
+  private releaseSpecies(old: NonNullable<NearTrees['species'][number]>) {
+    const { gl } = this;
+    gl.deleteVertexArray(old.sprites);
+    gl.deleteVertexArray(old.wood);
+    old.buffers.forEach((buffer) => gl.deleteBuffer(buffer));
+  }
+
+  /**
+   * A tree's cluster pictures, as its block of the atlas (`slot`: its
+   * RowsPerTree rows, from slot * RowsPerTree) and their mipmaps, ready to
+   * upload there; and the tree's trunk and limbs uploaded, with its
+   * sprites pointing at that block.
+   */
+  private async bakeTree(tree: TreeMesh, gpuTemplates: TemplatesOnGPU, slot: number) {
+    const { gl } = this;
+    const width = AtlasColumns * CellPixels, height = RowsPerTree * CellPixels;
     const target = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, target);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -540,123 +602,125 @@ export default class NearTrees {
     const bake = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
     const viewProjectionLocation = GetUniformLocation(gl, bake, 'u_viewProjection');
     const instancedLocation = GetUniformLocation(gl, bake, 'u_instanced');
-    const gpuTemplates = await UploadTreeTemplates(gl, templates);
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
 
-    let cell = 0;
-    const species: NearTrees['species'] = [];
-    for (const tree of trees) {
-      // The whole tree: its own meshes (its trunk and limbs, and its clusters, by index ranges) and its copies of templates.
-      const onGPU = await UploadTree(gl, tree, gpuTemplates);
-      await NextFrame();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-      gl.enable(gl.DEPTH_TEST);
-      gl.disable(gl.CULL_FACE);
-      gl.disable(gl.BLEND);
-      gl.useProgram(bake);
-      gl.uniform1i(instancedLocation, 0);
-      const vertexArray = (instances: WebGLBuffer | null, vertexBuffer: WebGLBuffer, indexBuffer: WebGLBuffer) => {
-        const array = gl.createVertexArray()!;
-        gl.bindVertexArray(array);
-        gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
-        const stride = TreeFloatsPerVertex * 4;
-        [[0, 3, 0], [1, 3, 3], [2, 1, 6]].forEach(([location, size, offset]) => {
-          gl.enableVertexAttribArray(location);
-          gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
-        });
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-        if (instances)
-          this.bindInstances(instances);
-        return array;
-      };
+    // The whole tree: its own meshes (its trunk and limbs, and its clusters, by index ranges) and its copies of templates.
+    const onGPU = await UploadTree(gl, tree, gpuTemplates);
+    await NextFrame();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    gl.useProgram(bake);
+    gl.uniform1i(instancedLocation, 0);
 
-      // Each cluster seen from outside the crown, framed by its reach.
-      const sprites: number[] = [];
-      for (let k = 0; k < tree.Clusters.length; k += ClusterFloats) {
-        const [cx, cy, cz, reach, ox, oz, first, count] = tree.Clusters.subarray(k, k + ClusterFloats);
-        const column = cell % AtlasColumns, row = Math.floor(cell / AtlasColumns);
-        mat4.ortho(projection, -reach, reach, -reach, reach, 0.05, reach * 8);
-        mat4.lookAt(view, [cx + ox * reach * 4, cy, cz + oz * reach * 4], [cx, cy, cz], [0, 1, 0]);
-        mat4.multiply(viewProjection, projection, view);
-        gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
-        gl.viewport(column * CellPixels, row * CellPixels, CellPixels, CellPixels);
-        DrawTreeOwn(gl, onGPU, first, count);
-        const cluster = k / ClusterFloats;
-        for (const set of onGPU.sets)
-          DrawTreeCopies(gl, set, set.runs[cluster * 2], set.runs[cluster * 2 + 1], instancedLocation);
-        for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]])
-          sprites.push(cx, cy, cz, reach, x, y, column, row);
-        cell++;
-      }
-      gl.bindVertexArray(null);
-      // Only the trunk and limbs are drawn from here on (the rest is in the
-      // pictures): just their vertices (the first ones: the wood mesh comes
-      // first) and triangles are kept, and the whole tree's let go.
-      const woodIndices = tree.Indices.subarray(0, tree.WoodIndexCount);
-      const woodVertexCount = woodIndices.reduce((most, i) => Math.max(most, i + 1), 0);
-      const woodVertexBuffer = gl.createBuffer()!, woodIndexBuffer = gl.createBuffer()!;
-      gl.bindBuffer(gl.ARRAY_BUFFER, woodVertexBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, tree.Vertices.subarray(0, woodVertexCount * TreeFloatsPerVertex), gl.STATIC_DRAW);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, woodIndexBuffer);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, woodIndices, gl.STATIC_DRAW);
-      ReleaseTree(gl, onGPU);
-
-      const instances = gl.createBuffer()!, spriteVertices = gl.createBuffer()!;
-      gl.bindBuffer(gl.ARRAY_BUFFER, instances);
-      gl.bufferData(gl.ARRAY_BUFFER, this.instanceData.byteLength, gl.DYNAMIC_DRAW);
-      const spriteArray = gl.createVertexArray()!;
-      gl.bindVertexArray(spriteArray);
-      gl.bindBuffer(gl.ARRAY_BUFFER, spriteVertices);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(sprites), gl.STATIC_DRAW);
-      const stride = SpriteFloats * 4;
-      [[0, 3, 0], [1, 1, 3], [2, 2, 4], [3, 2, 6]].forEach(([location, size, offset]) => {
-        gl.enableVertexAttribArray(location);
-        gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
-      });
-      this.bindInstances(instances);
-      gl.bindVertexArray(null);
-      const wood = vertexArray(instances, woodVertexBuffer, woodIndexBuffer);
-      gl.bindVertexArray(null);
-      species.push({
-        sprites: spriteArray, spriteCount: sprites.length / SpriteFloats,
-        wood, woodCount: tree.WoodIndexCount,
-        instances, crownHeight: tree.Height * 0.6, height: tree.Height, radius: tree.Radius, box: tree.Box,
-        buffers: [woodVertexBuffer, woodIndexBuffer, instances, spriteVertices],
-      });
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-      gl.enable(gl.CULL_FACE);
+    // Each cluster seen from outside the crown, framed by its reach.
+    const sprites: number[] = [];
+    for (let k = 0, cell = 0; k < tree.Clusters.length && cell < AtlasColumns * RowsPerTree; k += ClusterFloats, cell++) {
+      const [cx, cy, cz, reach, ox, oz, first, count] = tree.Clusters.subarray(k, k + ClusterFloats);
+      const column = cell % AtlasColumns, row = Math.floor(cell / AtlasColumns);
+      mat4.ortho(projection, -reach, reach, -reach, reach, 0.05, reach * 8);
+      mat4.lookAt(view, [cx + ox * reach * 4, cy, cz + oz * reach * 4], [cx, cy, cz], [0, 1, 0]);
+      mat4.multiply(viewProjection, projection, view);
+      gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
+      gl.viewport(column * CellPixels, row * CellPixels, CellPixels, CellPixels);
+      DrawTreeOwn(gl, onGPU, first, count);
+      const cluster = k / ClusterFloats;
+      for (const set of onGPU.sets)
+        DrawTreeCopies(gl, set, set.runs[cluster * 2], set.runs[cluster * 2 + 1], instancedLocation);
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]])
+        sprites.push(cx, cy, cz, reach, x, y, column, slot * RowsPerTree + row);
     }
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    gl.enable(gl.CULL_FACE);
     gl.deleteProgram(bake);
-    ReleaseTreeTemplates(gl, gpuTemplates);
+    ReleaseTree(gl, onGPU);
+
+    // Only the trunk and limbs are drawn from here on (the rest is in the
+    // pictures): just their vertices (the first ones: the wood mesh comes
+    // first) and triangles are kept.
+    const woodIndices = tree.Indices.subarray(0, tree.WoodIndexCount);
+    const woodVertexCount = woodIndices.reduce((most, i) => Math.max(most, i + 1), 0);
+    const woodVertexBuffer = gl.createBuffer()!, woodIndexBuffer = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, woodVertexBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, tree.Vertices.subarray(0, woodVertexCount * TreeFloatsPerVertex), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, woodIndexBuffer);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, woodIndices, gl.STATIC_DRAW);
+
+    const instances = gl.createBuffer()!, spriteVertices = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, instances);
+    gl.bufferData(gl.ARRAY_BUFFER, this.instanceData.byteLength, gl.DYNAMIC_DRAW);
+    const spriteArray = gl.createVertexArray()!;
+    gl.bindVertexArray(spriteArray);
+    gl.bindBuffer(gl.ARRAY_BUFFER, spriteVertices);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(sprites), gl.STATIC_DRAW);
+    const stride = SpriteFloats * 4;
+    [[0, 3, 0], [1, 1, 3], [2, 2, 4], [3, 2, 6]].forEach(([location, size, offset]) => {
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
+    });
+    this.bindInstances(instances);
+    const wood = gl.createVertexArray()!;
+    gl.bindVertexArray(wood);
+    gl.bindBuffer(gl.ARRAY_BUFFER, woodVertexBuffer);
+    const woodStride = TreeFloatsPerVertex * 4;
+    [[0, 3, 0], [1, 3, 3], [2, 1, 6]].forEach(([location, size, offset]) => {
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, woodStride, offset * 4);
+    });
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, woodIndexBuffer);
+    this.bindInstances(instances);
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    const entry = {
+      sprites: spriteArray, spriteCount: sprites.length / SpriteFloats,
+      wood, woodCount: tree.WoodIndexCount,
+      instances, crownHeight: tree.Height * 0.6, height: tree.Height, radius: tree.Radius, box: tree.Box,
+      buffers: [woodVertexBuffer, woodIndexBuffer, instances, spriteVertices],
+    };
+
     // Read back and made into mipmaps without holding up a frame.
     const [pixels] = await ReadPixelsAsync(gl, framebuffer, 1, width, height);
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
     gl.deleteTexture(target);
-    const atlas = await UploadCardAtlas(gl, pixels, width, height, AtlasColumns, rows, CellPixels, MaxLevel, Background, 0.6);
-    return () => {
-      for (const old of this.species) {
-        gl.deleteVertexArray(old.sprites);
-        gl.deleteVertexArray(old.wood);
-        old.buffers.forEach((buffer) => gl.deleteBuffer(buffer));
-      }
-      if (this.atlas)
-        gl.deleteTexture(this.atlas);
-      this.species = species;
-      this.atlas = atlas;
-      this.atlasCells = [AtlasColumns, rows];
-    };
+    const levels = await CardMipsAsync(pixels, width, height, AtlasColumns, RowsPerTree, CellPixels, MaxLevel, Background, 0.6);
+    return { entry, levels };
   }
 
-  /** The trees whole in a season, from the tree worker (see RequestDetailed): kept, and uploaded tree by tree as they're drawn. */
+  /**
+   * The trees whole in a season, from the tree worker (see RequestDetailed;
+   * or one of them: see RequestDetailedTree): kept, and uploaded tree by
+   * tree as they're drawn.
+   */
   SetDetailed(reply: DetailedReply) {
     if (reply.detailedSeason !== this.detailedRequested || Settings.TreeDistance3D <= 0)
       return;
-    this.dropDetailed(false);
     for (const template of reply.templates)
       this.templates.set(template.Id, template);
-    this.detailed = { season: reply.detailedSeason, trees: reply.trees };
+    if (reply.only !== undefined && this.detailed?.season === reply.detailedSeason) {
+      this.detailed.trees[reply.only] = reply.trees[0];
+      return;
+    }
+    this.dropDetailed(false);
+    const trees: DetailedTree[] = [];
+    if (reply.only !== undefined)
+      trees[reply.only] = reply.trees[0];
+    this.detailed = { season: reply.detailedSeason, trees: reply.only !== undefined ? trees : reply.trees };
+  }
+
+  /**
+   * Asks for tree `index` whole in `season` alone, as it's grown (see
+   * TreeCards.startGrowing), so it can be drawn whole before the rest are
+   * (if trees are drawn in 3D at all).
+   */
+  RequestDetailedTree(season: number, index: number) {
+    if (Settings.TreeDistance3D <= 0 || !this.RequestDetailed)
+      return;
+    this.detailedRequested = season;
+    this.RequestDetailed(season, index);
   }
 
   /** Uploads tree `index`'s meshes and instances (and any templates of its not yet uploaded), if they aren't already. */
@@ -909,9 +973,18 @@ export default class NearTrees {
       this.placedFor = key;
     }
 
+    // Each tree as the one drawn for it: while they're still coming in one
+    // by one, its species' first until its own is ready (as the cards do:
+    // see TreeCards' u_trees); or none yet.
+    const ready = (s: number) => this.species[s] ? s : this.species[s - s % Variants] ? s - s % Variants : -1;
+    const placed = this.placed.flatMap((tree) => {
+      const species = ready(tree.species);
+      return species < 0 ? [] : species === tree.species ? [tree] : [{ ...tree, species }];
+    });
+
     // The crowns, for the exposure: each a sphere round the upper part of
     // its box, relative to the camera.
-    for (const tree of this.placed) {
+    for (const tree of placed) {
       const kind = this.species[tree.species];
       if (!kind)
         continue;
@@ -926,7 +999,7 @@ export default class NearTrees {
     // Each tree's bounds (a sphere round its crown, relative to the camera),
     // and whether any of it is on screen: trees off screen aren't drawn.
     const bounds = new Map<Placed, { centre: number[], radius: number, onScreen: boolean }>();
-    for (const tree of this.placed) {
+    for (const tree of placed) {
       const kind = this.species[tree.species];
       if (!kind)
         continue;
@@ -954,8 +1027,8 @@ export default class NearTrees {
           return -100 + toTrunk * 0.01;   // inside it: first
         return fromCrown + toTrunk * 0.01 - (wasWhole.has(TreeKey(tree)) ? StickyMetres : 0);
       };
-      const ranks = new Map(this.placed.map((tree) => [tree, bounds.has(tree) ? rank(tree) : Infinity]));
-      const candidates = this.placed.filter((tree) => trees[tree.species] && bounds.get(tree)?.onScreen && ranks.get(tree)! < DetailRange)
+      const ranks = new Map(placed.map((tree) => [tree, bounds.has(tree) ? rank(tree) : Infinity]));
+      const candidates = placed.filter((tree) => trees[tree.species] && bounds.get(tree)?.onScreen && ranks.get(tree)! < DetailRange)
         .sort((a, b) => ranks.get(a)! - ranks.get(b)!);
       for (const tree of candidates) {
         whole.add(tree);
@@ -970,16 +1043,18 @@ export default class NearTrees {
     this.wholeLast = new Set([...whole].map(TreeKey));
 
     // Each species' trees in reach, relative to the camera, with their fades.
-    const counts = this.species.map(() => 0);
-    const lists = this.species.map(() => [] as number[]);
+    const counts = Array.from(this.species, () => 0);
+    const lists = Array.from(this.species, () => [] as number[]);
     const nearFade = NearFade(), fade = 1;
-    for (const tree of this.placed) {
+    for (const tree of placed) {
       if (whole.has(tree) || vec3.distance(tree.base, around) >= NearSwitch(tree.order, nearFade) || !bounds.get(tree)?.onScreen)
         continue;
       lists[tree.species].push(tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2], tree.up[0], tree.up[1], tree.up[2], tree.yaw, tree.size, fade);
       counts[tree.species]++;
     }
     this.species.forEach((species, s) => {
+      if (!species)
+        return;
       this.drawCounts[s] = Math.min(counts[s], this.instanceData.length / InstanceFloats);
       if (!counts[s])
         return;
@@ -1136,7 +1211,7 @@ export default class NearTrees {
     setCommon(this.woodUniforms);
     this.species.forEach((species, s) => {
       const count = this.drawCounts[s] ?? 0;
-      if (!count)
+      if (!count || !species)
         return;
       this.TreesDrawn += count;
       gl.bindVertexArray(species.wood);
@@ -1152,7 +1227,7 @@ export default class NearTrees {
       gl.uniform1i(u.u_atlas, 0);
       this.species.forEach((species, s) => {
         const count = this.drawCounts[s] ?? 0;
-        if (!count)
+        if (!count || !species)
           return;
         gl.uniform1f(u.u_crownHeight, species.crownHeight);
         gl.bindVertexArray(species.sprites);

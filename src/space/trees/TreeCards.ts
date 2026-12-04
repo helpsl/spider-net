@@ -333,10 +333,9 @@ uniform vec3 u_anchorFromCamera;          // the anchor's surface point, relativ
 uniform vec3 u_chartX;                    // the chart's X axis: trees' headings are from it
 uniform vec3 u_aroundFromCamera;          // the player
 uniform float u_ring;                     // 0 near, 1 far
-uniform float u_near;                     // 1 once the trees close up are drawn in 3D (NearTrees)
 uniform vec2 u_nearFade;                  // where trees switch to 3D: from, to (NearFade)
 uniform vec2 u_fade;                      // this ring's outer distance and band
-uniform vec3 u_trees[${Trees.length}];  // per tree (see Trees): the card's half size, its centre's height, (unused)
+uniform vec3 u_trees[${Trees.length}];  // per tree (see Trees): the card's half size, its centre's height, 1 once it's drawn in 3D close up (NearTrees)
 uniform float u_time;
 uniform float u_haze;                     // 1: work out the air between
 // The three views blended (see FramesGLSL): each one's picture coordinates
@@ -398,6 +397,7 @@ void main() {
   float distance = length(base - u_aroundFromCamera);
   float order = a_tree.z;
   bool standsIn = a_tree.y >= ${Trees.length.toFixed(1)};
+  bool closeUp = false;
   float size = 1.0;
   if (u_ring < 0.5) {
     if (standsIn) {
@@ -411,8 +411,8 @@ void main() {
       if (size <= 0.0) { hide(); return; }
     }
     // Close up, the tree is drawn in 3D instead (NearTrees), once that's
-    // ready: whole, switching at its own distance (NearSwitch).
-    if (u_near > 0.5 && distance < u_nearFade.x + (u_nearFade.y - u_nearFade.x) * order) { hide(); return; }
+    // ready (see below): whole, switching at its own distance (NearSwitch).
+    closeUp = distance < u_nearFade.x + (u_nearFade.y - u_nearFade.x) * order;
   } else {
     if (distance < ${Handover.toFixed(1)}) { hide(); return; }
     size = ${StandIn.toFixed(2)} * leaving(distance, u_fade.x - (u_fade.y - ${LeaveBand.toFixed(1)}) * order);
@@ -426,6 +426,9 @@ void main() {
   if (u_trees[which].x <= 0.0)
     which -= which % ${Variants};
   if (u_trees[which].x <= 0.0) { hide(); return; }
+  // (NearTrees bakes each tree before its card, and stands in for one not
+  // ready the same way, so this one is drawn in 3D if it's ready there.)
+  if (closeUp && u_trees[which].z > 0.5) { hide(); return; }
   species = float(which);
   vec3 tree = u_trees[which];
 
@@ -636,7 +639,8 @@ export default class TreeCards {
   get Crowns(): readonly number[] {
     return this.near.Crowns;
   }
-  private nearReady = false;
+  /** Whether every tree has been baked close up (NearTrees): all the trees have come in. */
+  nearReady = false;
 
   /**
    * Whether the canvas is multisampled (for alpha to coverage). Asked once:
@@ -649,7 +653,7 @@ export default class TreeCards {
     this.multisampled = !!gl.getContextAttributes()?.antialias;
     this.gl = gl;
     this.near = new NearTrees(gl);
-    const names = ['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_near', 'u_nearFade', 'u_fade', 'u_trees', 'u_time', 'u_haze',
+    const names = ['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_nearFade', 'u_fade', 'u_trees', 'u_time', 'u_haze',
       'u_logDepthFar', 'u_centreFromCamera', 'u_exposure', 'u_atlas', 'u_normals', 'u_cellPixels', 'u_coverage', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor'];
     const make = (fragment: string) => {
       const program = CreateShaderProgram(gl, cardVertexShader, fragment);
@@ -718,7 +722,7 @@ export default class TreeCards {
       return;
     const worker = this.worker = new Worker(TreeWorkerUrl);
     // The near trees ask for the trees whole (Settings.TreeDistance3D) through here.
-    this.near.RequestDetailed = (season) => worker.postMessage({ detailedSeason: season } satisfies TreeRequest);
+    this.near.RequestDetailed = (season, only) => worker.postMessage({ detailedSeason: season, only } satisfies TreeRequest);
     const waiting = new Map<number, (reply: TreeReply) => void>();
     worker.onmessage = (event: MessageEvent<TreeReply | DetailedReply>) => {
       if ('detailedSeason' in event.data) {
@@ -746,12 +750,11 @@ export default class TreeCards {
       worker.postMessage({ plants: [], species } satisfies TreeRequest);
       // Each tree shown as soon as it's ready, one by one (each species'
       // first variant first: the others stand in for it till then), the
-      // rest still growing meanwhile; then all of them close up in 3D.
+      // rest still growing meanwhile: close up in 3D (NearTrees: first, so
+      // the card can hand over to it at once), its card, and it whole.
       this.baking = true;
       const step = SeasonStep(season);
       const order = Trees.map((_, t) => t).sort((a, b) => a % Variants - b % Variants || a - b);
-      const meshes: TreeMesh[] = [];
-      const templates = new Map<string, TreeTemplate>();
       for (const t of order) {
         const plant = await growing[t];
         worker.postMessage({ plant, index: t } satisfies TreeRequest, PlantBuffers(plant));
@@ -759,14 +762,11 @@ export default class TreeCards {
           waiting.set(t, resolve);
           worker.postMessage({ season: step, only: t } satisfies TreeRequest);
         });
+        await this.near.BakeTree(t, Trees.length, reply.trees[0], reply.templates);
+        this.near.RequestDetailedTree(step, t);
         await this.bake(reply.trees, reply.templates, t);
-        meshes[t] = reply.trees[0];
-        for (const template of reply.templates)
-          templates.set(template.Id, template);
       }
       this.grown = true;
-      const commitNear = await this.near.Bake(meshes, [...templates.values()]);
-      commitNear();
       this.nearReady = true;
       this.bakedSeason = step;
     })().catch((e) => console.warn('Trees:', e)).finally(() => { this.baking = false; });
@@ -1072,6 +1072,8 @@ export default class TreeCards {
       gl.uniform3f(u.u_anchorFromCamera, Centre[0] + a[0] * Radius - eye[0], Centre[1] + a[1] * Radius - eye[1], Centre[2] + a[2] * Radius - eye[2]);
       gl.uniform3fv(u.u_chartX, chart.AxisX);
       gl.uniform3f(u.u_aroundFromCamera, around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]);
+      for (let t = 0; t < Trees.length; t++)
+        this.trees[t * 3 + 2] = this.near.Ready(t) ? 1 : 0;
       gl.uniform3fv(u.u_trees, this.trees);
       gl.uniform1f(u.u_time, this.time);
       gl.uniform1f(u.u_logDepthFar, logDepthFar);
@@ -1096,7 +1098,6 @@ export default class TreeCards {
 
       for (const { ring, offsets, placements, cardArray, centre } of this.rings) {
         gl.uniform1f(u.u_ring, ring === Rings[0] ? 0 : 1);
-        gl.uniform1f(u.u_near, this.nearReady ? 1 : 0);
         gl.uniform2fv(u.u_nearFade, NearFade());
         gl.uniform2f(u.u_fade, ring.outer, ring.outerBand);
         gl.uniform1f(u.u_haze, ring.haze ? 1 : 0);

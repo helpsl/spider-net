@@ -42,7 +42,7 @@ export interface TreePlants {
  * be asked for one at a time (`only`: its index), so the first trees can
  * be shown before the rest are ready.
  */
-export type TreeRequest = TreePlants | { season: number, only?: number } | { detailedSeason: number }
+export type TreeRequest = TreePlants | { season: number, only?: number } | { detailedSeason: number, only?: number }
   /** One of the plants, as it's grown (the others sent the same way, or with TreePlants). */
   | { plant: Plant, index: number };
 
@@ -145,6 +145,9 @@ export function BindTreeInstances(gl: WebGL2RenderingContext, buffer: WebGLBuffe
 }
 
 export const ClusterFloats = 8;
+
+/** Most clusters of leaves per tree, for drawing it close up (see NearTrees). */
+export const MaxClusters = 22;
 
 export interface TreeReply {
   /** The season asked for. */
@@ -258,6 +261,8 @@ export const DetailedTemplateFloats = 17;
 export interface DetailedReply {
   /** The season asked for. */
   detailedSeason: number;
+  /** Asked for one tree alone (its index): `trees` is just that one. */
+  only?: number;
   trees: DetailedTree[];
   /** Every template the trees use. */
   templates: DetailedTemplate[];

@@ -3,7 +3,7 @@ import type { InstanceSet, MeshStream, Template } from "../../verdant/api/verdan
 import type { Plant } from "../../verdant/VerdantGenerator";
 import { DecodeInstances, InstanceFloats as LeafInstanceStride } from "../../verdant/Instances";
 import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
-import { DetailedChunks, DetailedInstanceBytes, DetailedRank, DetailedTemplateFloats, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreePlants, type TreeReply, type TreeRequest } from "./TreeTypes";
+import { DetailedChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, DetailedTemplateFloats, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreePlants, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
  * Prepares trees grown by Verdant (in its own worker: VerdantGenerator) for
@@ -41,8 +41,10 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
   const { plants, species } = request;
   if ('detailedSeason' in message) {
     const templates = new Map<string, DetailedTemplate>();
-    const trees = plants.map((plant, s) => Detailed(plant, message.detailedSeason, species[s].tint, species[s].leafScale, templates));
-    const reply: DetailedReply = { detailedSeason: message.detailedSeason, trees, templates: [...templates.values()] };
+    const detailed = (s: number) => Detailed(plants[s], message.detailedSeason, species[s].tint, species[s].leafScale, templates);
+    const only = message.only;
+    const trees = only !== undefined ? [detailed(only)] : plants.map((_, s) => detailed(s));
+    const reply: DetailedReply = { detailedSeason: message.detailedSeason, only, trees, templates: [...templates.values()] };
     (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, [
       ...trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, ...t.Sets.flatMap((set) => [set.Instances.buffer, set.Ranges.buffer]), t.Chunks.buffer, t.WoodChunks.buffer, t.WoodRanges.buffer]),
       ...reply.templates.flatMap((t) => t.Parts.flatMap((part) => [part.Vertices.buffer, part.Indices.buffer])),
@@ -60,8 +62,6 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
   ]);
 };
 
-/** Clusters of leaves per tree, for drawing it close up (see NearTrees). */
-const ClusterCount = 22;
 
 /**
  * A tree as it is in `season` (see TreeMesh): its own meshes (trunk and
@@ -234,8 +234,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
 
   // Clusters: k-means on where the foliage is (fine twigs go with the
   // nearest), all of it whatever the season, so they stay put all year.
-  const points = foliage.length >= ClusterCount * 3 ? foliage : restAt.length ? restAt : instanced.flatMap((i) => [...i.at]);
-  const count = Math.max(1, Math.min(ClusterCount, Math.floor(points.length / 3)));
+  const points = foliage.length >= MaxClusters * 3 ? foliage : restAt.length ? restAt : instanced.flatMap((i) => [...i.at]);
+  const count = Math.max(1, Math.min(MaxClusters, Math.floor(points.length / 3)));
   const centres = Array.from({ length: count }, (_, c) => points.slice(Math.floor(c * points.length / 3 / count) * 3, Math.floor(c * points.length / 3 / count) * 3 + 3));
   const nearest = (x: number, y: number, z: number) => {
     let best = 0, bestDistance = Infinity;
