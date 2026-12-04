@@ -7,7 +7,7 @@ import GetUniformLocation from "../../utils/GetUniformLocation";
 import type DayNight from "../DayNight";
 import { Centre, EarthHeightAboveGround as HeightAboveGround, Position, Radius } from "../Planet";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
-import { SeaLevel, TerrainHeight } from "../TerrainNoise";
+import { ClimateTintAt, GrassTop, SeaLevel, TerrainHeight } from "../TerrainNoise";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import type TerrainHeights from "../TerrainHeights";
 import { BindTussockVertices, FloatsPerVertex, SeasonColourGLSL, type GrassTussock } from "./GrassTypes";
@@ -192,6 +192,7 @@ uniform vec3 u_ambient;
 uniform vec3 u_moonDirection;
 uniform vec3 u_moonColor;
 uniform vec3 u_seasonTint;   // the grass's colour now over its colour as grown, on average (GrassRenderer.SeasonTint)
+uniform vec3 u_climateTint;  // the region's (TerrainNoise.ClimateTint), as the land round about
 out vec4 outColor;
 void main() {
   // Blades are thin: lit from either side, and glowing when the sun's behind them.
@@ -205,7 +206,7 @@ void main() {
   // (The blades' own colours follow the season; the tips' highlight, the season on average.)
   vec3 tip = mix(vec3(0.42, 0.62, 0.22), vec3(0.68, 0.66, 0.30), v_hue) * u_seasonTint;
   vec3 color = mix(v_color * 0.55, mix(v_color * 1.15, tip, 0.55), smoothstep(0.0, 0.85, v_height));
-  outColor = vec4(color * light, 1.0);
+  outColor = vec4(color * u_climateTint * light, 1.0);
 }`;
 
 interface Instance { offset: [number, number, number]; up: [number, number, number]; yaw: number; scale: number; tint: number; slope: [number, number, number] }
@@ -295,7 +296,7 @@ export default class GrassRenderer {
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.cards = new GrassCards(gl);
     this.uniforms = Object.fromEntries(['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
-      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys']
+      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
   }
 
@@ -380,7 +381,7 @@ export default class GrassRenderer {
     // Wherever the terrain is green (see GrassDetailGLSL's grassy): above
     // the beach, below the snow, not so steep it's rock: the same limits
     // as the shader's.
-    if (here.land < SeaLevel + 2.5 || here.land > 200)
+    if (here.land < SeaLevel + 2.5 || here.land > GrassTop)
       return null;
     const riseU = height(1, 0).land - here.land, riseV = height(0, 1).land - here.land;
     // A rise of 1.1 m per metre is where the shader's grass gives way to rock (1 - normal's up part about 0.36).
@@ -524,6 +525,7 @@ export default class GrassRenderer {
     gl.uniform1f(u.u_time, this.time);
     gl.uniform1f(u.u_wind, 0.6);
     gl.uniform3fv(u.u_seasonTint, this.SeasonTint);
+    gl.uniform3fv(u.u_climateTint, ClimateTintAt(around));
     gl.uniform1f(u.u_season, dayNight.Season);
     gl.uniform4fv(u.u_seasonKeys, this.seasonKeys);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);

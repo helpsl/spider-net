@@ -1,3 +1,4 @@
+import { TreeLine } from "../TerrainNoise";
 /**
  * Where the woods are, in GLSL: shared by the tree cards (TreeCards: which
  * cells have a tree) and the terrain (shade on the forest floor under them),
@@ -26,6 +27,6 @@ float wooded(vec2 w) {
 // Where trees can grow, by land height: from about 50 m above the sea up to
 // the tree line, below the snow.
 float forestLand(float land) {
-  return smoothstep(45.0, 70.0, land) * (1.0 - smoothstep(170.0, 190.0, land));
+  return smoothstep(45.0, 70.0, land) * (1.0 - smoothstep(${TreeLine.toFixed(1)} - 20.0, ${TreeLine.toFixed(1)}, land));
 }
 `;

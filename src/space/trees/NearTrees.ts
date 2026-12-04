@@ -7,7 +7,7 @@ import { Centre, Position, Radius } from "../Planet";
 import { Settings } from "../Settings";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
-import { TerrainHeight } from "../TerrainNoise";
+import { TerrainHeight, TreeLine } from "../TerrainNoise";
 import { ClusterFloats, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearFadeEnd, NearSwitch, TreeFloatsPerVertex, Variants, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
@@ -434,7 +434,7 @@ function woodsNoise(u: number, v: number, size: number) {
   return (a + (b - a) * fu) + ((c + (d - c) * fu) - (a + (b - a) * fu)) * fv;
 }
 const wooded = (u: number, v: number) => smoothstep(0.25, 0.42, woodsNoise(u, v, 160)) * (0.8 + 0.2 * smoothstep(0.3, 0.7, woodsNoise(u, v, 45)));
-const forestLand = (land: number) => smoothstep(45, 70, land) * (1 - smoothstep(170, 190, land));
+const forestLand = (land: number) => smoothstep(45, 70, land) * (1 - smoothstep(TreeLine - 20, TreeLine, land));
 
 export default class NearTrees {
   private readonly gl: WebGL2RenderingContext;

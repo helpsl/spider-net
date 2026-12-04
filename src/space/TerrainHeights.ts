@@ -189,7 +189,7 @@ void main() {
   float relief;
   float land = terrainHeightWith(broad, u_anchorBase, u_anchorFraction + offset, u_spacing, relief);
   float variety = fractalNoise(u_anchorBase, u_anchorFraction + offset, 1024.0, 1, 81, u_spacing);
-  float climate = fractalNoise(u_anchorBase, u_anchorFraction + offset, 65536.0, 3, 91, u_spacing);
+  float climate = fractalNoise(u_anchorBase, u_anchorFraction + offset, 65536.0, 3, 91, u_spacing);   // (TerrainNoise's Climate)
   outHeights = vec4(land, relief, variety, climate);
 }`;
 

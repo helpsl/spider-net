@@ -5,6 +5,7 @@ import type DayNight from "../DayNight";
 import { Centre, EarthHeightAboveGround as HeightAboveGround, Position, Radius } from "../Planet";
 import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
 import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
+import { ClimateTintAt, GrassTop } from "../TerrainNoise";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
 import { BindTussockVertices, SeasonColourGLSL } from "./GrassTypes";
 import { DrawCutOut, UniformsOf } from "../CutOut";
@@ -178,7 +179,7 @@ void main() {
   float leaves = ${Outer.toFixed(1)} - ${OuterBand.toFixed(1)} * order;
   float arrives = ${Inner.toFixed(1)} + ${InnerBand.toFixed(1)} * order;
   float size = smoothstep(leaves, leaves - ${OuterShrink.toFixed(1)}, distance) * smoothstep(arrives, arrives + 1.5, distance);
-  if (land < 2.5 || land > 200.0 || rise > 1.1 || size <= 0.0) {
+  if (land < 2.5 || land > ${GrassTop.toFixed(1)} || rise > 1.1 || size <= 0.0) {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);   // outside the view: nothing drawn
     return;
   }
@@ -234,6 +235,7 @@ uniform vec3 u_toSun;
 uniform vec3 u_sunColor;
 uniform vec3 u_ambient;
 uniform vec3 u_moonColor;
+uniform vec3 u_climateTint;   // the region's (TerrainNoise.ClimateTint), as the land round about
 out vec4 outColor;
 void main() {
   // Between the two pictures nearest the height it's seen from.
@@ -261,7 +263,7 @@ void main() {
   vec3 light = u_ambient * 0.85 + u_sunColor * (0.78 * direct + through) + u_moonColor * 0.35;
   // A little darker and less yellow than the pictures: from afar a clump is
   // mostly its shaded inside, not the lit tips the pictures show.
-  outColor = vec4(picture.rgb * vec3(0.8, 0.85, 0.8) * light, 1.0);
+  outColor = vec4(picture.rgb * vec3(0.8, 0.85, 0.8) * u_climateTint * light, 1.0);
 }`;
 
 /** The cards' colour pass after a depth prepass (see CutOut): no discard (only pixels at the prepass's depth are drawn). */
@@ -304,7 +306,7 @@ export default class GrassCards {
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     const names = ['u_viewProjection', 'u_playerCell', 'u_aroundFromCamera', 'u_time', 'u_wind', 'u_logDepthFar',
-      ...ChartUniformNames, ...TerrainHeights.UniformNames, 'u_atlas', 'u_normals', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor'];
+      ...ChartUniformNames, ...TerrainHeights.UniformNames, 'u_atlas', 'u_normals', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor', 'u_climateTint'];
     const make = (fragment: string) => {
       const program = CreateShaderProgram(gl, cardVertexShader, fragment);
       // (Null where a pass doesn't use one: setting it does nothing.)
@@ -527,6 +529,7 @@ export default class GrassCards {
       gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
       gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
       gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
+      gl.uniform3fv(u.u_climateTint, ClimateTintAt(around));
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.atlas);
       gl.uniform1i(u.u_atlas, 0);
