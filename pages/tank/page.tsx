@@ -58,9 +58,12 @@ export function Page() {
       <h2>Network and privacy</h2>
       <p>
         Game data goes directly between players&apos; browsers. To find a route between different
-        networks, browsers ask Google&apos;s public STUN server for their public address, so that
-        server sees each player&apos;s IP address, as does every other player in the session. Some
-        networks block direct connections; there is no relay server, so those players can&apos;t join.
+        networks, browsers ask Google&apos;s and Cloudflare&apos;s public STUN servers for their public
+        address, so those servers see each player&apos;s IP address, as does every other player in the
+        session. Invite links pass connection details through public MQTT brokers, encrypted with a key
+        only the link holds; the brokers see the IP addresses of the browsers that connect to them, but
+        not what they send. Some networks block direct connections; there is no relay server, so those
+        players can&apos;t join.
       </p>
     </section>
   </>;

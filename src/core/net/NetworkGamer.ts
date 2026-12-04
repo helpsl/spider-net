@@ -6,7 +6,10 @@ import SendDataOptions from "./SendDataOptions";
 export class NetworkGamer {
   readonly Id: string;
   readonly Gamertag: string;
-  readonly IsHost: boolean;
+  /** Changes only if the host leaves a session that carries on without it (NetworkSessionOptions.KeepGoingWithoutHost). */
+  IsHost: boolean;
+  /** Public signing key (Identity), when the page has WebCrypto: the id is its hash. */
+  PublicKey: string | null = null;
   readonly IsLocal: boolean = false;
   /** No voice chat over WebRTC data channels yet, so always false. */
   readonly IsTalking = false;
