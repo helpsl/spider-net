@@ -152,7 +152,8 @@ function showRoom(joined: ChatRoom) {
   joined.Events.MediaRemoved = (gamer, streamId) => removeTile(`${gamer.Id}/${streamId}`);
   joined.Events.Ended = (reason) => leave(reason === 'SessionFull' ? 'That room is full.'
     : reason === 'HostEndedSession' ? "The host left, and you weren't connected directly to whoever took over."
-      : "Couldn't connect to the room. Ask for a new invite link, or send them your reply code.");
+      : joined.Session.IsConnected ? 'Lost the connection to the host. Ask for a new invite link to rejoin.'
+        : "Couldn't connect to the room. Ask for a new invite link, or send them your reply code.");
 
   if (joined.Session.IsHost) {
     addNotice(`You started a room. Your safety code is ${SafetyCode(joined.MyId)}.`);

@@ -25,6 +25,14 @@ const MaxSeen = 50000;
 
 const JsonFrame = 0, ChunkFrame = 1;
 
+/**
+ * The number of this page's next post. Posts are known by author and
+ * number, and the author (Identity) is the same for every room on the page,
+ * so numbers carry on from room to room: rejoining a room doesn't reuse
+ * numbers the others have already seen (and would drop as repeats).
+ */
+let nextPostNumber = Date.now();
+
 export type MediaKind = 'mic' | 'camera' | 'screen';
 
 /** Messages between directly connected players (JSON frames). */
@@ -121,7 +129,6 @@ export default class ChatRoom {
   readonly Events: ChatEvents = {};
   private readonly identity: Identity;
   private readonly me: LocalNetworkGamer;
-  private counter = 0;
   /** Public posts in arrival order, by id. */
   private readonly posts = new Map<string, Post>();
   /** Post ids seen (kept and not), to drop repeats. */
@@ -140,7 +147,8 @@ export default class ChatRoom {
   private readonly remoteStreams = new Map<string, Map<string, MediaStream>>();
   /** Posts from authors the host hasn't listed yet (the list can arrive just after them), tried again when it does. */
   private pendingPosts: { sender: NetworkGamer, p: unknown }[] = [];
-  private historyAsked = false;
+  /** Who this player asked for the posts so far: history is only taken from them. */
+  private historyFrom: string | null = null;
   private linksTimer = 0;
   private readonly pump: number;
   private closed = false;
@@ -214,7 +222,10 @@ export default class ChatRoom {
   // Sending
 
   private async post(body: PostBody) {
-    const post = await SignPost(this.identity, this.Session.Id, ++this.counter, body);
+    // Held to the same limit everyone else holds this player's posts to.
+    if ((body.type === 'text' || body.type === 'file') && !this.allow(this.MyId))
+      throw new Error("You're sending too fast; wait a moment.");
+    const post = await SignPost(this.identity, this.Session.Id, nextPostNumber++, body);
     this.accept(post, null, false);
     return post;
   }
@@ -247,6 +258,8 @@ export default class ChatRoom {
    * signed; the file itself only to those who download it.
    */
   async ShareFile(file: File) {
+    if (!this.allow(this.MyId))
+      throw new Error("You're sending too fast; wait a moment.");
     if (file.size > MaxFileBytes)
       throw new Error(`That file is too big to share (the most is ${MaxFileBytes / 1024 / 1024} MB).`);
     const chunkSize = ChunkSizeFor(file.size);
@@ -254,7 +267,7 @@ export default class ChatRoom {
     for (let offset = 0; offset < file.size || hashes.length === 0; offset += chunkSize)
       hashes.push(await sha256(await file.slice(offset, offset + chunkSize).arrayBuffer()));
     const info: FileInfo = { name: file.name.slice(0, 255) || 'file', size: file.size, mime: (file.type || 'application/octet-stream').slice(0, 100), chunkSize, hashes };
-    const post = await SignPost(this.identity, this.Session.Id, ++this.counter, { type: 'file', name: this.MyName, file: info });
+    const post = await SignPost(this.identity, this.Session.Id, nextPostNumber++, { type: 'file', name: this.MyName, file: info });
     // Known as a source before anyone hears of it.
     const blob = file.slice(0, file.size, SafeMime(info.mime));
     this.files.set(PostId(post), { post: post as FileState['post'], blob, url: URL.createObjectURL(blob), chunks: null, received: info.hashes.length, asked: new Map(), sources: new Set() });
@@ -309,7 +322,7 @@ export default class ChatRoom {
     if (missing)
       throw new Error(`${this.NameOf(missing)}'s encryption key hasn't arrived yet. Try again in a moment.`);
     const to = route[route.length - 1];
-    const post = await SignPost(this.identity, this.Session.Id, ++this.counter, { type: 'private', name: this.MyName, text: trimmed, to });
+    const post = await SignPost(this.identity, this.Session.Id, nextPostNumber++, { type: 'private', name: this.MyName, text: trimmed, to });
     let layer: unknown = { post };
     for (let i = route.length - 1; i >= 0; i--) {
       const plain = new TextEncoder().encode(JSON.stringify({ next: i === route.length - 1 ? null : route[i + 1], inner: layer }));
@@ -558,10 +571,9 @@ export default class ChatRoom {
             this.pendingPosts.push({ sender, p: message.p });
           return;
         }
-        if (!this.allow(from))
-          return;
         const post = await CheckPost(message.p, this.Session.Id);
-        if (post)
+        // Counted only once it's checked, so nobody can use up someone else's allowance.
+        if (post && this.allow(from))
           this.accept(post, sender.Id, false);
         return;
       }
@@ -584,7 +596,7 @@ export default class ChatRoom {
       }
 
       case 'history': {
-        if (!Array.isArray(message.posts))
+        if (!Array.isArray(message.posts) || sender.Id !== this.historyFrom)
           return;
         for (const value of message.posts.slice(0, 500)) {
           const id = this.peekId(value);
@@ -618,7 +630,8 @@ export default class ChatRoom {
         }
         const inner = layer.inner as { post?: unknown };
         const post = await CheckPost(inner?.post, this.Session.Id);
-        if (post?.body.type !== 'private' || post.body.to !== this.MyId || this.seen.has(PostId(post)))
+        if (post?.body.type !== 'private' || post.body.to !== this.MyId || this.seen.has(PostId(post))
+          || !this.Session.Members.some((m) => m.Id === post.from))
           return;
         this.remember(PostId(post));
         this.Events.Private?.(post);
@@ -741,8 +754,8 @@ export default class ChatRoom {
     if (this.media.size)
       this.announceMedia();
     // Everything said so far comes from the first person connected.
-    if (!this.historyAsked) {
-      this.historyAsked = true;
+    if (!this.historyFrom) {
+      this.historyFrom = gamer.Id;
       this.sendTo(gamer.Id, { k: 'history?' });
     }
     // Keys and connection lists, which they may have missed (this player's

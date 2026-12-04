@@ -259,6 +259,8 @@ export default class NetworkSession implements PacketSender {
   private readonly verified = new WeakSet<Peer>();
   /** Each peer's control messages, handled one after another (checking a hello takes a moment). */
   private readonly controlQueues = new WeakMap<Peer, Promise<void>>();
+  /** Peers that said they were leaving, rather than their connection failing. */
+  private readonly saidBye = new WeakSet<Peer>();
   /** Open (or opening) connections, by the remote gamer's id. */
   private readonly peers = new Map<string, Peer>();
   /** Host only: invites handed out and waiting for a reply, by invite id; and joins through the relays being connected, by "join:" and their id. */
@@ -815,7 +817,11 @@ export default class NetworkSession implements PacketSender {
     // A connection made for someone in particular must be with them.
     if (peer.RemoteId !== null && peer.RemoteId !== id)
       return null;
-    if (id === this.LocalGamers[0].Id || this.AllGamers.some((g) => g.Id === id))
+    if (id === this.LocalGamers[0].Id)
+      return null;
+    // Without identities, an id already here can't be told from someone
+    // claiming it; with them, it's the same player on a new connection.
+    if (!this.identity && this.AllGamers.some((g) => g.Id === id))
       return null;
     let publicKey: string | null = null;
     if (this.identity) {
@@ -856,11 +862,18 @@ export default class NetworkSession implements PacketSender {
       for (const [inviteId, pending] of this.pendingInvites)
         if (pending === peer)
           this.pendingInvites.delete(inviteId);
-      // Never replace a working connection with a newer one.
+      // The same player again (verified above), on a new connection: a
+      // reconnect, so the old connection goes, as if they'd left.
       const existing = this.peers.get(gamer.Id);
       if (existing && existing !== peer) {
-        peer.Close();
-        return;
+        this.peers.delete(gamer.Id);
+        existing.Close();
+        const old = this.AllGamers.find((g) => g.Id === gamer.Id);
+        if (old) {
+          this.AllGamers.splice(this.AllGamers.indexOf(old), 1);
+          old.HasLeftSession = true;
+          this.queueEvent(() => this.GamerLeft?.({ Gamer: old }));
+        }
       }
       peer.RemoteId = gamer.Id;
       peer.Polite = this.LocalGamers[0].Id < gamer.Id;
@@ -969,6 +982,7 @@ export default class NetworkSession implements PacketSender {
         return;
 
       case 'bye':
+        this.saidBye.add(peer);
         peer.Close();
         return;
     }
@@ -1040,8 +1054,10 @@ export default class NetworkSession implements PacketSender {
     if (this.IsHost)
       this.updateMembers();
     else if (id === this.hostId) {
-      if (!gamer || !this.options.KeepGoingWithoutHost || !this.IsConnected || !this.replaceHost(id))
-        this.endSession(gamer ? 'HostEndedSession' : 'Disconnected');
+      // Only a host that said goodbye is replaced: a connection to it that
+      // failed doesn't mean it's gone for everyone else.
+      if (!gamer || !this.options.KeepGoingWithoutHost || !this.saidBye.has(peer) || !this.IsConnected || !this.replaceHost(id))
+        this.endSession(gamer && !(this.options.KeepGoingWithoutHost && !this.saidBye.has(peer)) ? 'HostEndedSession' : 'Disconnected');
     }
   }
 }
