@@ -49,7 +49,7 @@ precision highp float;
 layout(location = 0) in vec3 a_position;   // relative to the patch's centre, in the moon's frame
 layout(location = 1) in vec3 a_normal;
 layout(location = 2) in float a_albedo;
-layout(location = 3) in float a_sunlit;  // how much of the sun the ground round about leaves in sight (its shadows)
+layout(location = 3) in float a_sunlit;  // how far the sun stands above the ground round about, as a slope (below it: shadow)
 uniform mat4 u_viewProjection;
 uniform mat3 u_rotation;    // world from the moon's frame
 uniform vec3 u_offset;      // the patch's centre, relative to the camera (world)
@@ -100,7 +100,11 @@ void main() {
   float mu0 = max(dot(n, u_toSun), 0.0);
   float mu = max(dot(n, toEye), 0.0);
   float dust = 2.0 * mu0 / (mu0 + max(mu, 0.1));
-  float sun = mix(mu0, dust, 0.6) * v_sunlit;
+  // In the ground's shadow where the sun's below its horizon; the edge
+  // softened by the sun's width (half of it a slope of 0.0047), or by the
+  // mesh's coarseness if that's more, so it's smooth, not stepped.
+  float shadowEdge = max(0.0094, 1.5 * fwidth(v_sunlit));
+  float sun = mix(mu0, dust, 0.6) * clamp(0.5 + v_sunlit / shadowEdge, 0.0, 1.0);
   // Brighter looking straight down the sunlight (the opposition surge).
   sun *= 1.0 + 0.3 * smoothstep(0.97, 1.0, dot(toEye, u_toSun));
   vec3 lit = v_albedo * (u_sunLight * sun + u_earthLight * max(dot(n, u_toEarth), 0.0) + u_ambient);
@@ -281,10 +285,10 @@ export default class MoonRenderer {
   }
 
   /**
-   * How much of the sun each of a patch's vertices sees past the ground
-   * round about (0 in shadow, 1 in full sun, between in the penumbra the
-   * sun's width makes): the highest the ground rises towards the sun from
-   * each, against the sun's height there. Near, from the patch's own grid
+   * How far the sun stands above the ground round about at each of a
+   * patch's vertices, as a slope (below 0, in its shadow; the shader
+   * softens the edge): the sun's height there less the highest the ground
+   * rises towards it. Near, from the patch's own grid
    * of points (`wide` a side, `spacing` metres apart), for every vertex;
    * further, out to where even the tallest ground couldn't reach the
    * sun's height, from MoonSurface itself, coarser further off, for a few
@@ -375,8 +379,8 @@ export default class MoonRenderer {
         const further = (far[g] * (1 - fx) + far[g + 1] * fx) * (1 - fy) + (far[g + across] * (1 - fx) + far[g + across + 1] * fx) * fy;
         const v = y * Side + x;
         const h = Math.max(horizon[v], further);
-        const s = (sunSlope[v] - h + penumbra) / (2 * penumbra);
-        lit[v] = Math.max(0, Math.min(1, s));
+        // (Kept within a little either side: only near the edge does the size matter.)
+        lit[v] = Math.max(-0.2, Math.min(0.2, sunSlope[v] - h));
       }
     return lit;
   }
