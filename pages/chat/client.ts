@@ -34,6 +34,10 @@ const mediaButtons: Record<MediaKind, HTMLButtonElement> = {
   screen: byId('chat-screen'),
 };
 const mediaView = byId('chat-media');
+const relayButton = byId<HTMLButtonElement>('chat-relay');
+const relayPanel = byId('chat-relay-panel');
+const relaySelect = byId<HTMLSelectElement>('chat-relay-via');
+const relayWarning = byId('chat-relay-warning');
 const log = byId<HTMLOListElement>('chat-log');
 const people = byId<HTMLUListElement>('chat-people');
 const composer = byId<HTMLFormElement>('chat-composer');
@@ -200,6 +204,9 @@ function leave(reason?: string) {
   localMedia.clear();
   for (const button of Object.values(mediaButtons))
     button.setAttribute('aria-pressed', 'false');
+  relayButton.setAttribute('aria-pressed', 'false');
+  relayButton.textContent = 'Relay…';
+  setPanel(relayPanel, relayButton, false);
   room?.Leave();
   room = null;
   for (const tile of tiles.values())
@@ -270,12 +277,39 @@ inviteButton.addEventListener('click', () => {
 });
 routeToggle.addEventListener('click', () => togglePanel(routePanel, routeToggle));
 emojiToggle.addEventListener('click', () => togglePanel(emojiPanel, emojiToggle));
+relayButton.addEventListener('click', () => togglePanel(relayPanel, relayButton));
+
+relaySelect.addEventListener('change', () => {
+  if (!room)
+    return;
+  try {
+    room.SetRelay(relaySelect.value || null);
+  } catch (error) {
+    addNotice(error instanceof Error ? error.message : String(error));
+  }
+  renderRelay();
+});
+
+/** The relay panel: who this player's media goes through, with a warning while it's on. */
+function renderRelay() {
+  if (!room)
+    return;
+  const via = room.RelayVia;
+  const direct = room.Session.Members.filter((m) => m.Id !== room?.MyId && room?.IsDirect(m.Id));
+  relaySelect.replaceChildren(new Option("Straight to everyone I'm connected to", ''),
+    ...direct.map((m) => new Option(`Through ${room?.NameOf(m.Id)}`, m.Id)));
+  relaySelect.value = via ?? '';
+  relayWarning.hidden = !via;
+  relayWarning.textContent = via ? `${room.NameOf(via)} can see and hear everything you send while this is on, and passes it on to everyone else.` : '';
+  relayButton.setAttribute('aria-pressed', String(Boolean(via)));
+  relayButton.textContent = via ? `Relay: ${room.NameOf(via)}` : 'Relay…';
+}
 
 // Escape closes whichever panel is open, back to its button.
 roomView.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape')
     return;
-  for (const [panel, button] of [[emojiPanel, emojiToggle], [routePanel, routeToggle], [invitePanel, inviteButton]] as const)
+  for (const [panel, button] of [[emojiPanel, emojiToggle], [routePanel, routeToggle], [relayPanel, relayButton], [invitePanel, inviteButton]] as const)
     if (!panel.hidden) {
       setPanel(panel, button, false);
       button.focus();
@@ -354,6 +388,7 @@ function renderPeople() {
     return button;
   }));
   renderRoute();
+  renderRelay();
 }
 
 function renderRoute() {
@@ -570,10 +605,12 @@ function removeTile(key: string) {
   mediaView.hidden = ![...tiles.values()].some((t) => !t.hidden);
 }
 
-function addMedia({ gamer, stream, kind }: RemoteMedia) {
-  const name = room?.NameOf(gamer.Id) ?? gamer.Gamertag;
-  tile(`${gamer.Id}/${stream.id}`, kind === 'screen' ? `${name}'s screen` : name, stream, false);
-  stream.addEventListener('addtrack', () => tile(`${gamer.Id}/${stream.id}`, kind === 'screen' ? `${name}'s screen` : name, stream, false));
+function addMedia({ gamer, stream, kind, origin }: RemoteMedia) {
+  const sender = room?.NameOf(gamer.Id) ?? gamer.Gamertag;
+  const name = origin ? room?.NameOf(origin) ?? 'Someone' : sender;
+  const label = (kind === 'screen' ? `${name}'s screen` : name) + (origin ? ` (passed on by ${sender})` : '');
+  tile(`${gamer.Id}/${stream.id}`, label, stream, false);
+  stream.addEventListener('addtrack', () => tile(`${gamer.Id}/${stream.id}`, label, stream, false));
 }
 
 async function toggleMedia(kind: MediaKind) {

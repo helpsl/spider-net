@@ -49,13 +49,25 @@ type Wire =
   /** Has the whole of a file, so can be asked for chunks. */
   | { k: 'have', file: string }
   /** Which of the sender's media streams is which. */
-  | { k: 'media', streams: Record<string, MediaKind> };
+  | { k: 'media', streams: Record<string, MediaKind> }
+  /** Asks the receiver to pass the sender's media on to everyone else it's connected to (or to stop). */
+  | { k: 'relay', on: boolean }
+  /** Which of the sender's streams are someone else's media it's passing on, and whose (by their word). */
+  | { k: 'relayed', streams: Record<string, { kind: MediaKind, origin: string }> };
+
+/** Most people one player passes media on for. */
+const MaxRelayedOrigins = 4;
 
 /** One person's media, as they arrive. */
 export interface RemoteMedia {
   gamer: NetworkGamer;
   stream: MediaStream;
   kind: MediaKind | 'unknown';
+  /**
+   * Set when `gamer` is passing on someone else's media (relay mode): whose
+   * it says it is. It can't be proven: the forwarder decodes and re-sends it.
+   */
+  origin?: string;
 }
 
 export interface Download {
@@ -145,6 +157,12 @@ export default class ChatRoom {
   /** Remote streams' kinds, per gamer id and stream id. */
   private readonly remoteKinds = new Map<string, Record<string, MediaKind>>();
   private readonly remoteStreams = new Map<string, Map<string, MediaStream>>();
+  /** Relay mode: the person this player's media goes through, instead of to everyone. */
+  private relayVia: string | null = null;
+  /** Passing on others' media: whose, and the senders for it, by "gamer id/track id". */
+  private readonly forwards = new Map<string, Map<string, RTCRtpSender>>();
+  /** Others' media streams passed on to this player, by forwarder id then stream id. */
+  private readonly relayedKinds = new Map<string, Record<string, { kind: MediaKind, origin: string }>>();
   /** Posts from authors the host hasn't listed yet (the list can arrive just after them), tried again when it does. */
   private pendingPosts: { sender: NetworkGamer, p: unknown }[] = [];
   /** Who this player asked for the posts so far: history is only taken from them. */
@@ -457,12 +475,7 @@ export default class ChatRoom {
   SetMedia(kind: MediaKind, stream: MediaStream | null) {
     const old = this.media.get(kind);
     if (old) {
-      for (const [id, senders] of old.senders) {
-        const gamer = this.Session.AllGamers.find((g) => g.Id === id);
-        const peer = gamer && this.Session.PeerFor(gamer);
-        for (const sender of senders)
-          peer?.RemoveTrack(sender);
-      }
+      this.stopSending(old);
       this.media.delete(kind);
     }
     if (stream) {
@@ -473,10 +486,50 @@ export default class ChatRoom {
     this.announceMedia();
   }
 
+  private stopSending(entry: { senders: Map<string, RTCRtpSender[]> }) {
+    for (const [id, senders] of entry.senders) {
+      const gamer = this.Session.AllGamers.find((g) => g.Id === id);
+      const peer = gamer && this.Session.PeerFor(gamer);
+      for (const sender of senders)
+        peer?.RemoveTrack(sender);
+    }
+    entry.senders.clear();
+  }
+
+  /** Who this player's media goes through (relay mode), or null for straight to everyone. */
+  get RelayVia() {
+    return this.relayVia;
+  }
+
+  /**
+   * Relay mode: sends this player's media only to `id`, who passes it on
+   * to everyone else they're connected to (for a connection that can't
+   * send to everyone at once). They decode it to pass it on, so they can
+   * see and hear it. Null sends it straight to everyone again.
+   */
+  SetRelay(id: string | null) {
+    if (id !== null && (!this.IsDirect(id) || id === this.MyId))
+      throw new Error(`You aren't connected to ${this.NameOf(id ?? '')} directly, so they can't pass on your media.`);
+    const previous = this.relayVia;
+    if (previous === id)
+      return;
+    this.relayVia = id;
+    if (previous)
+      this.sendTo(previous, { k: 'relay', on: false });
+    if (id)
+      this.sendTo(id, { k: 'relay', on: true });
+    for (const [kind, entry] of this.media) {
+      this.stopSending(entry);
+      for (const gamer of this.directGamers())
+        this.sendMediaTo(gamer, kind);
+    }
+    this.announceMedia();
+  }
+
   private sendMediaTo(gamer: NetworkGamer, kind: MediaKind) {
     const entry = this.media.get(kind);
     const peer = this.Session.PeerFor(gamer);
-    if (!entry || !peer)
+    if (!entry || !peer || (this.relayVia && gamer.Id !== this.relayVia))
       return;
     const senders = entry.stream.getTracks().map((track) => peer.AddTrack(track, entry.stream)).filter((s): s is RTCRtpSender => s !== null);
     entry.senders.set(gamer.Id, senders);
@@ -499,18 +552,74 @@ export default class ChatRoom {
       const mine = this.remoteStreams.get(gamer.Id) ?? new Map<string, MediaStream>();
       this.remoteStreams.set(gamer.Id, mine);
       mine.set(stream.id, stream);
-      const kind = this.remoteKinds.get(gamer.Id)?.[stream.id] ?? 'unknown';
-      this.Events.MediaAdded?.({ gamer, stream, kind });
+      this.Events.MediaAdded?.(this.describeStream(gamer, stream));
+      this.refreshForwards(gamer.Id);
       // A track the other side stops sending is removed from its stream.
       const gone = () => {
         if (mine.get(stream.id) === stream && stream.getTracks().every((t) => t.readyState === 'ended')) {
           mine.delete(stream.id);
           this.Events.MediaRemoved?.(gamer, stream.id);
         }
+        this.refreshForwards(gamer.Id);
       };
       e.track.addEventListener('ended', gone);
       stream.addEventListener('removetrack', gone);
     };
+  }
+
+  private describeStream(gamer: NetworkGamer, stream: MediaStream): RemoteMedia {
+    const relayed = this.relayedKinds.get(gamer.Id)?.[stream.id];
+    if (relayed)
+      return { gamer, stream, kind: relayed.kind, origin: relayed.origin };
+    return { gamer, stream, kind: this.remoteKinds.get(gamer.Id)?.[stream.id] ?? 'unknown' };
+  }
+
+  /**
+   * Passing on `origin`'s media: sends each of their live tracks to
+   * everyone else connected directly, and stops sending ones that ended
+   * (or everything, once they stop asking).
+   */
+  private refreshForwards(origin: string) {
+    const senders = this.forwards.get(origin);
+    if (!senders)
+      return;
+    const wanted = new Map<string, { gamer: NetworkGamer, track: MediaStreamTrack, stream: MediaStream }>();
+    if (this.IsDirect(origin)) {
+      const kinds = this.remoteKinds.get(origin) ?? {};
+      for (const [id, stream] of this.remoteStreams.get(origin) ?? [])
+        if (kinds[id])
+          for (const track of stream.getTracks())
+            if (track.readyState === 'live')
+              for (const gamer of this.directGamers())
+                if (gamer.Id !== origin)
+                  wanted.set(`${gamer.Id}/${track.id}`, { gamer, track, stream });
+    }
+    for (const [key, sender] of senders)
+      if (!wanted.has(key)) {
+        const gamer = this.Session.AllGamers.find((g) => g.Id === key.split('/')[0]);
+        if (gamer)
+          this.Session.PeerFor(gamer)?.RemoveTrack(sender);
+        senders.delete(key);
+      }
+    for (const [key, { gamer, track, stream }] of wanted)
+      if (!senders.has(key)) {
+        const sender = this.Session.PeerFor(gamer)?.AddTrack(track, stream);
+        if (sender)
+          senders.set(key, sender);
+      }
+    this.announceRelayed();
+  }
+
+  /** Tells everyone connected directly which streams this player is passing on, and whose. */
+  private announceRelayed() {
+    const streams: Record<string, { kind: MediaKind, origin: string }> = {};
+    for (const origin of this.forwards.keys())
+      for (const [id, kind] of Object.entries(this.remoteKinds.get(origin) ?? {}))
+        if (this.remoteStreams.get(origin)?.has(id))
+          streams[id] = { kind, origin };
+    for (const gamer of this.directGamers())
+      if (!this.forwards.has(gamer.Id))
+        this.sendTo(gamer.Id, { k: 'relayed', streams });
   }
 
   // -------------------------------------------------------------------------
@@ -666,10 +775,54 @@ export default class ChatRoom {
         // Streams that arrived before their description.
         for (const [id, stream] of this.remoteStreams.get(sender.Id) ?? [])
           if (kinds[id])
-            this.Events.MediaAdded?.({ gamer: sender, stream, kind: kinds[id] });
+            this.Events.MediaAdded?.(this.describeStream(sender, stream));
+        this.refreshForwards(sender.Id);
+        return;
+      }
+
+      case 'relay': {
+        if (message.on === true && !this.forwards.has(sender.Id)) {
+          if (this.forwards.size >= MaxRelayedOrigins)
+            return;
+          this.forwards.set(sender.Id, new Map());
+          this.Events.Notice?.(`${this.NameOf(sender.Id)} asked you to pass their voice and video on to the others; you're doing so.`);
+          this.refreshForwards(sender.Id);
+        } else if (message.on === false && this.forwards.has(sender.Id)) {
+          this.stopForwarding(sender.Id);
+          this.Events.Notice?.(`You've stopped passing on ${this.NameOf(sender.Id)}'s voice and video.`);
+        }
+        return;
+      }
+
+      case 'relayed': {
+        if (typeof message.streams !== 'object' || message.streams === null)
+          return;
+        const streams: Record<string, { kind: MediaKind, origin: string }> = {};
+        for (const [id, value] of Object.entries(message.streams).slice(0, 4 * MaxRelayedOrigins)) {
+          const { kind, origin } = (value ?? {}) as { kind?: unknown, origin?: unknown };
+          if ((kind === 'mic' || kind === 'camera' || kind === 'screen') && typeof origin === 'string' && this.Session.Members.some((m) => m.Id === origin))
+            streams[id] = { kind, origin };
+        }
+        this.relayedKinds.set(sender.Id, streams);
+        for (const [id, stream] of this.remoteStreams.get(sender.Id) ?? [])
+          if (streams[id])
+            this.Events.MediaAdded?.(this.describeStream(sender, stream));
         return;
       }
     }
+  }
+
+  private stopForwarding(origin: string) {
+    const senders = this.forwards.get(origin);
+    if (!senders)
+      return;
+    this.forwards.delete(origin);
+    for (const [key, sender] of senders) {
+      const gamer = this.Session.AllGamers.find((g) => g.Id === key.split('/')[0]);
+      if (gamer)
+        this.Session.PeerFor(gamer)?.RemoveTrack(sender);
+    }
+    this.announceRelayed();
   }
 
   /** A post's id, if it looks like one, before checking its signature. */
@@ -753,6 +906,8 @@ export default class ChatRoom {
       this.sendMediaTo(gamer, kind);
     if (this.media.size)
       this.announceMedia();
+    for (const origin of this.forwards.keys())
+      this.refreshForwards(origin);
     // Everything said so far comes from the first person connected.
     if (!this.historyFrom) {
       this.historyFrom = gamer.Id;
@@ -770,6 +925,16 @@ export default class ChatRoom {
 
   private gamerLeft(gamer: NetworkGamer) {
     this.remoteKinds.delete(gamer.Id);
+    this.relayedKinds.delete(gamer.Id);
+    this.stopForwarding(gamer.Id);
+    for (const senders of this.forwards.values())
+      for (const key of [...senders.keys()])
+        if (key.startsWith(`${gamer.Id}/`))
+          senders.delete(key);
+    if (this.relayVia === gamer.Id) {
+      this.Events.Notice?.(`${this.NameOf(gamer.Id)} was passing on your voice and video and is no longer connected; sending it to everyone directly again.`);
+      this.SetRelay(null);
+    }
     for (const id of this.remoteStreams.get(gamer.Id)?.keys() ?? [])
       this.Events.MediaRemoved?.(gamer, id);
     this.remoteStreams.delete(gamer.Id);

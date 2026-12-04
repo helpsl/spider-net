@@ -38,6 +38,7 @@ export function Page() {
             <button id="chat-mic" type="button" aria-pressed="false">Mic</button>
             <button id="chat-camera" type="button" aria-pressed="false">Camera</button>
             <button id="chat-screen" type="button" aria-pressed="false">Share screen</button>
+            <button id="chat-relay" type="button" aria-expanded="false" aria-controls="chat-relay-panel">Relay…</button>
             <button id="chat-leave" type="button">Leave</button>
           </div>
         </header>
@@ -58,6 +59,19 @@ export function Page() {
           </div>
           <p id="chat-guest-invite" hidden>
             Only the host can invite people. If the host leaves, whoever joined next takes over.
+          </p>
+        </div>
+
+        <div id="chat-relay-panel" className="chat-panel surface3" hidden>
+          <label htmlFor="chat-relay-via">Send my voice, video and screen</label>
+          <select id="chat-relay-via">
+            <option value="">Straight to everyone I&apos;m connected to</option>
+          </select>
+          <p id="chat-relay-warning" className="chat-warning" role="status" hidden></p>
+          <p className="text2">
+            For a connection that can&apos;t send to everyone at once: one person receives it and passes
+            it on to everyone else. To pass it on they have to decode it, so unlike messages, they can
+            see and hear it.
           </p>
         </div>
 
@@ -140,8 +154,9 @@ export function Page() {
       <p>
         Shared files aren&apos;t sent until someone chooses to download them, and then in pieces, each
         checked against the sharer&apos;s signed fingerprint of it. Anyone who has downloaded a file can
-        pass it on. Files can be up to 200 MB. Voice, video and screen sharing go only to the people
-        you&apos;re connected to directly.
+        pass it on. Files can be up to 200 MB. Voice, video and screen sharing go to the people you&apos;re
+        connected to directly, or, with <em>Relay</em>, to one person who passes them on to everyone else.
+        That person can see and hear what they pass on, and the others see whose it is only on their word.
       </p>
 
       <h2>Network and privacy</h2>
