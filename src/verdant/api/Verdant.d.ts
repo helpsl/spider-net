@@ -1,4 +1,4 @@
-// Verdant's api/Verdant.d.ts, copied from Verdant 40a33e7 (feature/cmake-native-build) by scripts/update-verdant.ts.
+// Verdant's api/Verdant.d.ts, copied from Verdant e854ae1 (feature/cmake-native-build) by scripts/update-verdant.ts.
 // Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
 // Verdant's generator API: the messages between a page (or game) and the worker that
 // generates plants, and the plant those messages carry. One file for every engine

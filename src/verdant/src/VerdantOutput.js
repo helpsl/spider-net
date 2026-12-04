@@ -1,4 +1,4 @@
-// Verdant's src/VerdantOutput.js, copied from Verdant 40a33e7 (feature/cmake-native-build) by scripts/update-verdant.ts.
+// Verdant's src/VerdantOutput.js, copied from Verdant e854ae1 (feature/cmake-native-build) by scripts/update-verdant.ts.
 // Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
 // @ts-check
 // Readers of api/Verdant.d.ts's PlantOutput and Templates (the core's module makes them:

@@ -1,4 +1,4 @@
-// Verdant's src/VerdantFlatParams.d.ts, copied from Verdant 40a33e7 (feature/cmake-native-build) by scripts/update-verdant.ts.
+// Verdant's src/VerdantFlatParams.d.ts, copied from Verdant e854ae1 (feature/cmake-native-build) by scripts/update-verdant.ts.
 // Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
 // The core's flat parameters (src/VerdantParams.js DEFAULTS), one typed key each: what
 // the core reads (cpp/tools/GenerateParams.mjs generates its Params struct and the packer

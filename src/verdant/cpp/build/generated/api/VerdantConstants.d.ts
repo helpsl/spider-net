@@ -1,4 +1,4 @@
-// Verdant's cpp/build/generated/api/VerdantConstants.d.ts, copied from Verdant 40a33e7 (feature/cmake-native-build) by scripts/update-verdant.ts (generated with its patches).
+// Verdant's cpp/build/generated/api/VerdantConstants.d.ts, copied from Verdant e854ae1 (feature/cmake-native-build) by scripts/update-verdant.ts (generated with its patches).
 // Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
 // GENERATED from cpp/include/VerdantConstants.hpp by cpp/tools/GenerateConstants.mjs.
 

@@ -1,4 +1,4 @@
-// Verdant's api/PlantParams.d.ts, copied from Verdant 40a33e7 (feature/cmake-native-build) by scripts/update-verdant.ts.
+// Verdant's api/PlantParams.d.ts, copied from Verdant e854ae1 (feature/cmake-native-build) by scripts/update-verdant.ts.
 // Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
 // Verdant's plant parameters: the C API's structs (docs/PLAN.md §4.5), field for field.
 // Hand-maintained (it began generated from the prototype's keys). tools/ParamsCheck.js
