@@ -113,8 +113,8 @@ function cratersAt(x: number, y: number, z: number, cell: number, metres: number
   const ix = Math.floor(px), iy = Math.floor(py), iz = Math.floor(pz);
   // The point's place in its cell: craters reach at most half a cell (with their ejecta), so only the nearer neighbours on each axis count.
   const sx = px - ix < 0.5 ? -1 : 1, sy = py - iy < 0.5 ? -1 : 1, sz = pz - iz < 0.5 ? -1 : 1;
-  // Bigger craters are rarer per cell; most cells at small sizes hold one.
-  const chance = (octave < 4 ? 0.3 : 0.55) * amount;
+  // Bigger craters are rarer per cell; at small sizes most cells near the surface hold one.
+  const chance = (octave < 4 ? 0.5 : 0.9) * amount;
   // Big craters are shallow for their size, small ones a fifth as deep as wide.
   let height = 0;
   for (let a = 0; a < 2; a++)
@@ -130,9 +130,20 @@ function cratersAt(x: number, y: number, z: number, cell: number, metres: number
         h = next(h); const size = h / 4294967296;
         h = next(h); const age = 0.35 + 0.65 * h / 4294967296;
         // Radius as a fraction of the cell; the ejecta reaches 2.2 radii, within the next cell.
-        const radius = 0.08 + 0.14 * size;
-        const dx = px - cx - ox, dy = py - cy - oy, dz = pz - cz - oz;
-        const t = Math.sqrt(dx * dx + dy * dy + dz * dz) / radius;
+        const ball = 0.08 + 0.14 * size;
+        // The crater is where a ball round its centre meets the surface:
+        // a circle, centred on the surface under the ball's centre, smaller
+        // the further the centre is off the surface. (Measured straight
+        // from that centre on the surface, so each is a whole bowl, not a
+        // ring cut out of the side of one.) Too far off, there's none.
+        const ex = cx + ox, ey = cy + oy, ez = cz + oz;
+        const off = Math.sqrt(ex * ex + ey * ey + ez * ez) - 1 / cell;
+        if (Math.abs(off) > ball * 0.8)
+          continue;
+        const radius = Math.sqrt(ball * ball - off * off);
+        const dx = px - ex, dy = py - ey, dz = pz - ez;
+        const along = Math.max(0, dx * dx + dy * dy + dz * dz - off * off);
+        const t = Math.sqrt(along) / radius;
         if (t >= 2.2)
           continue;
         const r = radius * metres;
