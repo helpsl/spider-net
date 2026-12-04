@@ -38,6 +38,13 @@ import { ClusterFloats, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL,
 const AtlasColumns = 12, CellPixels = 128, MaxLevel = 5;
 /** Round the clusters (transparent): dark foliage, so edges blend to it. */
 const Background: [number, number, number] = [0.14, 0.24, 0.1];
+/**
+ * The trees' cells are worked out ahead of need, out to this many metres
+ * beyond where they're drawn, PrefetchPerFrame a frame (see place), so
+ * moving on seldom has to work any out at once.
+ */
+const Prefetch = 21, PrefetchPerFrame = 12;
+
 /** Grid spacing, metres: as the cards' fine grid (TreeCards FineSpacing). */
 const Spacing = TreeSpacing;
 
@@ -430,6 +437,8 @@ export default class NearTrees {
   /** Each grid cell's tree (or none), as place found it, for the chart's version `cacheFor` (so moving on only works out the cells newly in reach). */
   private readonly cache = new Map<string, Placed | null>();
   private cacheFor = NaN;
+  /** Whether cells ahead are still to be worked out (see Prefetch). */
+  private prefetching = false;
   private placedFor = '';
   private readonly instanceData = new Float32Array(1024 * InstanceFloats);
   /** Trees drawn last frame. */
@@ -790,32 +799,40 @@ export default class NearTrees {
     const { Anchor: a, AxisX: ax, AxisZ: az } = chart;
     const ci = Math.round(pu / Spacing), cj = Math.round(pv / Spacing);
     const nearFadeEnd = NearFade()[1];
-    const reach = Math.ceil(nearFadeEnd / Spacing) + 1;
+    const reach = Math.ceil((nearFadeEnd + Prefetch) / Spacing) + 1;
     const landAt = (u: number, v: number) => {
       const d = [0, 1, 2].map((k) => a[k] * Radius + ax[k] * u + az[k] * v);
       const length = Math.hypot(d[0], d[1], d[2]);
       const up = d.map((x) => x / length) as [number, number, number];
       return { up, land: TerrainHeight(up[0] * Radius, up[1] * Radius, up[2] * Radius) };
     };
-    if (this.cacheFor !== chart.Version || this.cache.size > 4000) {
+    if (this.cacheFor !== chart.Version || this.cache.size > 6000) {
       this.cache.clear();
       this.cacheFor = chart.Version;
     }
     this.placed = [];
+    let budget = PrefetchPerFrame, pending = false;
     for (let j = cj - reach; j <= cj + reach; j++)
       for (let i = ci - reach; i <= ci + reach; i++) {
         const u = (i + 0.1 + 0.8 * cellHash(i, j, 1)) * Spacing, v = (j + 0.1 + 0.8 * cellHash(i, j, 2)) * Spacing;
-        if (Math.hypot(u - pu, v - pv) > nearFadeEnd + 6)
+        const distance = Math.hypot(u - pu, v - pv);
+        if (distance > nearFadeEnd + 6 + Prefetch)
           continue;
         const key = `${i} ${j}`;
         let tree = this.cache.get(key);
         if (tree === undefined) {
+          // Those further out (ahead of where they're needed) a few at a time.
+          if (distance > nearFadeEnd + 6 && budget-- <= 0) {
+            pending = true;
+            continue;
+          }
           tree = this.treeAt(i, j, u, v, landAt, ax);
           this.cache.set(key, tree);
         }
-        if (tree)
+        if (tree && distance <= nearFadeEnd + 6)
           this.placed.push(tree);
       }
+    return pending;
   }
 
   /** The tree in grid cell (i, j), at (u, v) on the chart, as the cards' placement shader places it; or none. */
@@ -880,8 +897,8 @@ export default class NearTrees {
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
     const key = `${chart.Version} ${Math.round(pu / Spacing)} ${Math.round(pv / Spacing)} ${Settings.TreeDistance3D}`;
-    if (key !== this.placedFor) {
-      this.place(pu, pv, chart);
+    if (key !== this.placedFor || this.prefetching) {
+      this.prefetching = this.place(pu, pv, chart);
       this.placedFor = key;
     }
 

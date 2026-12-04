@@ -206,6 +206,8 @@ const Rings: Ring[] = [
  * every few metres, the whole ring each time, cost a lot in flight.
  */
 const PlaceStep = FineSpacing * Stride * 2, PlaceSlack = PlaceStep;
+/** Cells placed a frame at most, when placing again as the player moves (a ring takes a few frames). */
+const PlaceCellsPerFrame = 4096;
 
 /** Floats a tree's placement takes (see placeVertexShader): base, up, (size, species, order, yaw). */
 const PlacementFloats = 10;
@@ -591,6 +593,11 @@ export default class TreeCards {
   private readonly rings: {
     ring: Ring, offsets: ReturnType<typeof SectorOffsets>, cellArray: WebGLVertexArrayObject, placements: WebGLBuffer,
     cardArray: WebGLVertexArrayObject, placedFor: string, centre: [number, number],
+    /** The chart's version the placements are for (relative to its anchor: another needs them placed again at once). */
+    version: number,
+    /** Being placed meanwhile, a slice a frame (see PlaceCellsPerFrame), into `back`; drawn from `placements` until it's done, then swapped. */
+    back: WebGLBuffer,
+    job: { key: string, cell: [number, number], centre: [number, number], done: number } | null,
   }[];
   private readonly visible = new Uint8Array(Sectors);
   private atlas: WebGLTexture | null = null;
@@ -654,9 +661,12 @@ export default class TreeCards {
       gl.bufferData(gl.ARRAY_BUFFER, offsets.cells, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(1);
       gl.vertexAttribPointer(1, 2, gl.SHORT, false, 4, 0);
-      const placements = gl.createBuffer()!;
-      gl.bindBuffer(gl.ARRAY_BUFFER, placements);
-      gl.bufferData(gl.ARRAY_BUFFER, count * PlacementFloats * 4, gl.DYNAMIC_COPY);
+      const [placements, back] = [0, 1].map(() => {
+        const buffer = gl.createBuffer()!;
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, count * PlacementFloats * 4, gl.DYNAMIC_COPY);
+        return buffer;
+      });
       const cardArray = gl.createVertexArray()!;
       gl.bindVertexArray(cardArray);
       gl.bindBuffer(gl.ARRAY_BUFFER, corners);
@@ -669,7 +679,7 @@ export default class TreeCards {
       }
       gl.bindVertexArray(null);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      return { ring, offsets, cellArray, placements, cardArray, placedFor: '', centre: [0, 0] as [number, number] };
+      return { ring, offsets, cellArray, placements, cardArray, placedFor: '', centre: [0, 0] as [number, number], version: NaN, back, job: null };
     });
   }
 
@@ -854,10 +864,10 @@ export default class TreeCards {
 
   /**
    * Works out where a ring's trees stand round the player's cell (see
-   * placeVertexShader), into its placements buffer.
+   * placeVertexShader), its cells `first` to `first + count`, into `target`.
    */
   private place(r: TreeCards['rings'][number], playerCell: [number, number], detailCentre: [number, number], eye: ReadonlyVec3,
-    chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }) {
+    chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }, target: WebGLBuffer, first: number, count: number) {
     const { gl } = this;
     const u = this.placeUniforms as Record<string, WebGLUniformLocation>;
     gl.useProgram(this.placeProgram);
@@ -868,9 +878,9 @@ export default class TreeCards {
     gl.bindVertexArray(r.cellArray);
     gl.enable(gl.RASTERIZER_DISCARD);
     gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, this.feedback);
-    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, r.placements);
+    gl.bindBufferRange(gl.TRANSFORM_FEEDBACK_BUFFER, 0, target, first * PlacementFloats * 4, count * PlacementFloats * 4);
     gl.beginTransformFeedback(gl.POINTS);
-    gl.drawArrays(gl.POINTS, 0, r.offsets.cells.length / 2);
+    gl.drawArrays(gl.POINTS, first, count);
     gl.endTransformFeedback();
     gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
     gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
@@ -906,19 +916,46 @@ export default class TreeCards {
     const centre: [number, number] = [Math.round(pu / PlaceStep) * PlaceStep, Math.round(pv / PlaceStep) * PlaceStep];
     // (Into a framebuffer of its own: placing draws, with nothing rasterised,
     // and on some GPUs it would otherwise break the frame's render pass.)
-    // One ring a frame at most, so as not to hold up any one frame.
+    // Placed again in the background, a slice a frame (see
+    // PlaceCellsPerFrame), the old placements drawn meanwhile (they reach
+    // PlaceSlack further, so they cover the player till then); at once only
+    // at first, or when the chart's moved (the old ones are relative to its
+    // old anchor).
     let bound = false;
+    const bind = () => {
+      if (!bound)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.placeTarget());
+      bound = true;
+    };
+    let budget = PlaceCellsPerFrame;
     for (const r of this.rings) {
       const spacing = FineSpacing * r.ring.stride;
       const cell: [number, number] = [Math.round(centre[0] / spacing), Math.round(centre[1] / spacing)];
       const key = `${chart.Version} ${cell[0]} ${cell[1]}`;
-      if (r.placedFor !== key) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.placeTarget());
-        bound = true;
-        this.place(r, cell, centre, eye, chart);
-        r.placedFor = key;
-        r.centre = centre;
-        break;
+      const count = r.offsets.cells.length / 2;
+      if (r.version !== chart.Version) {
+        bind();
+        this.place(r, cell, centre, eye, chart, r.placements, 0, count);
+        Object.assign(r, { placedFor: key, centre, version: chart.Version, job: null });
+        continue;
+      }
+      if (r.placedFor === key) {
+        r.job = null;
+        continue;
+      }
+      if (r.job?.key !== key)
+        r.job = { key, cell, centre, done: 0 };
+      const job = r.job;
+      if (budget <= 0)
+        continue;
+      const slice = Math.min(budget, count - job.done);
+      bind();
+      this.place(r, job.cell, job.centre, eye, chart, r.back, job.done, slice);
+      job.done += slice;
+      budget -= slice;
+      if (job.done >= count) {
+        [r.placements, r.back] = [r.back, r.placements];
+        Object.assign(r, { placedFor: key, centre: job.centre, job: null });
       }
     }
     if (bound)
