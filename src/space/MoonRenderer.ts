@@ -24,6 +24,8 @@ const BuildBudget = 4;
 const KeepFrames = 120, KeepPatches = 700;
 /** Further than FarTo from the moon's centre, it's drawn twice its size; nearer than FarFrom, its own. */
 const FarFrom = 100_000_000, FarTo = 250_000_000;
+/** The most sunlit ground is opened up by when you're on the moon in the dark (DayNight.LightScale is about 1.2 by day). */
+const SunlitScale = 3;
 
 function smoothstep(edge0: number, edge1: number, x: number) {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -87,6 +89,7 @@ uniform vec3 u_earthLight;   // the planet's light on it (earthshine)
 uniform vec3 u_toEarth;      // from the moon towards the planet
 uniform vec3 u_ambient;      // light thrown back off the ground round about
 uniform float u_lightScale;  // DayNight.LightScale, limited from afar (see MoonRenderer.Draw)
+uniform float u_sunScale;    // the same for sunlit ground, limited at night (see MoonRenderer.Draw)
 out vec4 outColor;
 ${ToneMapGLSL}
 ${NightGLSL}
@@ -107,9 +110,10 @@ void main() {
   float sun = mix(mu0, dust, 0.6) * clamp(0.5 + v_sunlit / shadowEdge, 0.0, 1.0);
   // Brighter looking straight down the sunlight (the opposition surge).
   sun *= 1.0 + 0.3 * smoothstep(0.97, 1.0, dot(toEye, u_toSun));
-  vec3 lit = v_albedo * (u_sunLight * sun + u_earthLight * max(dot(n, u_toEarth), 0.0) + u_ambient);
+  vec3 sunlit = v_albedo * u_sunLight * sun;
+  vec3 dim = v_albedo * (u_earthLight * max(dot(n, u_toEarth), 0.0) + u_ambient);
   // Bright as it is, softly limited so the brightest shows detail.
-  vec3 x = scotopic(lit, u_scotopic) * u_lightScale;
+  vec3 x = scotopic(dim, u_scotopic) * u_lightScale + sunlit * u_sunScale;
   vec3 shown = mix(x, 0.7 + 0.3 * (1.0 - exp(-(x - 0.7) / 0.3)), step(0.7, x));
   outColor = vec4(shown * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
@@ -156,7 +160,7 @@ export default class MoonRenderer {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.u = Object.fromEntries(['u_viewProjection', 'u_rotation', 'u_offset', 'u_scale', 'u_logDepthFar', 'u_centreFromCamera', 'u_toSun',
-      'u_exposure', 'u_sunLight', 'u_earthLight', 'u_toEarth', 'u_ambient', 'u_lightScale', 'u_scotopic']
+      'u_exposure', 'u_sunLight', 'u_earthLight', 'u_toEarth', 'u_ambient', 'u_lightScale', 'u_sunScale', 'u_scotopic']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
     const indices = MoonRenderer.buildIndices();
     this.indexCount = indices.length;
@@ -487,7 +491,13 @@ export default class MoonRenderer {
     gl.uniform3f(u.u_ambient, bounce, bounce, bounce);
     // From afar, the moon is a small bright thing in a dark sky: the eye
     // takes it in on its own, not opened up as wide as for the dark land.
-    gl.uniform1f(u.u_lightScale, onMoon ? dayNight.LightScale : Math.min(dayNight.LightScale, 10));
+    const lightScale = onMoon ? dayNight.LightScale : Math.min(dayNight.LightScale, 10);
+    gl.uniform1f(u.u_lightScale, lightScale);
+    // Standing in the dark after sunset, the eye opens up thousands of
+    // times for the ground round about; sunlit ground in sight (far crater
+    // walls, peaks) is taken in on its own, as from afar, a little brighter
+    // than by day, so it shows its shape and shading instead of flat white.
+    gl.uniform1f(u.u_sunScale, onMoon ? Math.min(lightScale, SunlitScale) : lightScale);
     // From the planet it's drawn twice its size, as the sun is (it reads
     // better on a small screen), back to its own size on the way there.
     const scale = 1 + smoothstep(FarFrom, FarTo, distance);
