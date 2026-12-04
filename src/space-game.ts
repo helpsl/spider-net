@@ -898,7 +898,8 @@ export default class SpaceGame extends Game {
     const speed = ship.Speed < 3000 ? `${Math.round(ship.Speed * 3.6)} km/h` : `${Math.round(ship.Speed / 1000).toLocaleString()} km/s`;
     const altitude = ship.Altitude < 10_000 ? `${Math.round(ship.Altitude)} m` : `${Math.round(ship.Altitude / 1000).toLocaleString()} km`;
     const readout = walker ? 'On foot' : `${speed}    ${altitude}    ${power}`;
-    this.DrawShadowedString(readout, [24, 92], 0.9);
+    const below = this.controls.TopBottom;
+    this.DrawShadowedString(readout, [24, below + 12], 0.9);
     if (!walker) {
       this.Mode.DrawHud(this.modeContext);
       this.targetingHud.Draw(spriteBatch, this.targeting, this.worldViewProjection, this.projection, ship.Position, ship.Forward);
@@ -910,11 +911,11 @@ export default class SpaceGame extends Game {
       this.markers.DrawMarker(spriteBatch, MoonCentre, this.worldViewProjection, `Moon  ${Math.round(toMoon / 1000).toLocaleString()} km`, Color.White);
     const sessionLine = this.SessionSummary();
     if (sessionLine)
-      this.DrawShadowedString(sessionLine, [24, 134], 0.6);
+      this.DrawShadowedString(sessionLine, [24, below + 54], 0.6);
     if (this.lobby.StatusMessage)
       this.DrawShadowedString(this.lobby.StatusMessage, [24, SpaceGame.screenHeight - 90], 0.6);
     if (!TouchPanel.IsTouchActive && walker)
-      this.DrawShadowedString(`W A S D: walk    Arrows / drag: look    Shift: run    Space: jump    ${this.CanBoard ? 'E: board ship' : 'Walk back to the ship to board'}    R: reset`, [24, SpaceGame.screenHeight - 44], 0.65);
+      this.DrawShadowedString(`W A S D: walk    Arrows / drag: look    Shift: run    Space: jump    ${this.CanBoard ? 'E: board ship' : 'Walk back to the ship to board'}    R: reset    N: ${this.NearMoon ? 'Earth' : 'moon'}`, [24, SpaceGame.screenHeight - 44], 0.65);
     else if (!TouchPanel.IsTouchActive)
       this.DrawShadowedString(`${this.CanLeaveShip ? 'E: leave ship    ' : ''}W A S D / arrows: steer    Space / Shift: throttle up / down    ${this.Mode.HelpText || 'R: reset'}${this.ChoosesMode ? '    M: mode' : ''}${this.targeting.Contacts.length > 1 ? '    T: next target' : ''}`, [24, SpaceGame.screenHeight - 44], 0.65);
     if (!this.IsActive && !TouchPanel.IsTouchActive) {
