@@ -427,6 +427,9 @@ export default class NearTrees {
   private atlas: WebGLTexture | null = null;
   private atlasCells: [number, number] = [1, 1];
   private placed: Placed[] = [];
+  /** Each grid cell's tree (or none), as place found it, for the chart's version `cacheFor` (so moving on only works out the cells newly in reach). */
+  private readonly cache = new Map<string, Placed | null>();
+  private cacheFor = NaN;
   private placedFor = '';
   private readonly instanceData = new Float32Array(1024 * InstanceFloats);
   /** Trees drawn last frame. */
@@ -783,7 +786,7 @@ export default class NearTrees {
    * The trees near the player's spot on the chart, as the cards' placement
    * shader places them (TreeCards placeVertexShader, its finest ring).
    */
-  private place(pu: number, pv: number, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }) {
+  private place(pu: number, pv: number, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }) {
     const { Anchor: a, AxisX: ax, AxisZ: az } = chart;
     const ci = Math.round(pu / Spacing), cj = Math.round(pv / Spacing);
     const nearFadeEnd = NearFade()[1];
@@ -794,33 +797,51 @@ export default class NearTrees {
       const up = d.map((x) => x / length) as [number, number, number];
       return { up, land: TerrainHeight(up[0] * Radius, up[1] * Radius, up[2] * Radius) };
     };
+    if (this.cacheFor !== chart.Version || this.cache.size > 4000) {
+      this.cache.clear();
+      this.cacheFor = chart.Version;
+    }
     this.placed = [];
     for (let j = cj - reach; j <= cj + reach; j++)
       for (let i = ci - reach; i <= ci + reach; i++) {
         const u = (i + 0.1 + 0.8 * cellHash(i, j, 1)) * Spacing, v = (j + 0.1 + 0.8 * cellHash(i, j, 2)) * Spacing;
-        const woods = wooded(u, v);
-        if (Math.hypot(u - pu, v - pv) > nearFadeEnd + 6 || cellHash(i, j, 6) > woods)
+        if (Math.hypot(u - pu, v - pv) > nearFadeEnd + 6)
           continue;
-        const { up, land } = landAt(u, v);
-        const climate = Climate(up[0] * Radius, up[1] * Radius, up[2] * Radius);
-        if (cellHash(i, j, 6) > woods * woodsDensity(climate) || cellHash(i, j, 7) > forestLand(land))
-          continue;
-        const rise = Math.hypot(landAt(u + 6, v).land - land, landAt(u, v + 6).land - land) / 6;
-        if (rise > 0.6)
-          continue;
-        const species = treeSpecies(land, climate, cellHash(i, j, 8), cellHash(i, j, 5), cellHash(i, j, 11));
-        const r = Radius + land - 0.4;
-        const base = Position(Centre[0] + up[0] * r, Centre[1] + up[1] * r, Centre[2] + up[2] * r);
-        const yaw = cellHash(i, j, 9) * Math.PI * 2, size = 0.9 + 0.45 * cellHash(i, j, 4);
-        this.placed.push({
-          base, up: vec3.fromValues(up[0], up[1], up[2]),
-          // The tree (species and variant) as the cards' placement shader picks it.
-          species: species * Variants + Math.min(Math.floor(cellHash(i, j, 10) * Variants), Variants - 1),
-          yaw, size,
-          order: cellHash(i, j, 3),
-          toTree: ToTree(base, up, ax, yaw, size),
-        });
+        const key = `${i} ${j}`;
+        let tree = this.cache.get(key);
+        if (tree === undefined) {
+          tree = this.treeAt(i, j, u, v, landAt, ax);
+          this.cache.set(key, tree);
+        }
+        if (tree)
+          this.placed.push(tree);
       }
+  }
+
+  /** The tree in grid cell (i, j), at (u, v) on the chart, as the cards' placement shader places it; or none. */
+  private treeAt(i: number, j: number, u: number, v: number, landAt: (u: number, v: number) => { up: [number, number, number], land: number }, ax: ReadonlyVec3): Placed | null {
+    const woods = wooded(u, v);
+    if (cellHash(i, j, 6) > woods)
+      return null;
+    const { up, land } = landAt(u, v);
+    const climate = Climate(up[0] * Radius, up[1] * Radius, up[2] * Radius);
+    if (cellHash(i, j, 6) > woods * woodsDensity(climate) || cellHash(i, j, 7) > forestLand(land))
+      return null;
+    const rise = Math.hypot(landAt(u + 6, v).land - land, landAt(u, v + 6).land - land) / 6;
+    if (rise > 0.6)
+      return null;
+    const species = treeSpecies(land, climate, cellHash(i, j, 8), cellHash(i, j, 5), cellHash(i, j, 11));
+    const r = Radius + land - 0.4;
+    const base = Position(Centre[0] + up[0] * r, Centre[1] + up[1] * r, Centre[2] + up[2] * r);
+    const yaw = cellHash(i, j, 9) * Math.PI * 2, size = 0.9 + 0.45 * cellHash(i, j, 4);
+    return {
+      base, up: vec3.fromValues(up[0], up[1], up[2]),
+      // The tree (species and variant) as the cards' placement shader picks it.
+      species: species * Variants + Math.min(Math.floor(cellHash(i, j, 10) * Variants), Variants - 1),
+      yaw, size,
+      order: cellHash(i, j, 3),
+      toTree: ToTree(base, up, ax, yaw, size),
+    };
   }
 
   /** Each species' trees in reach this frame (see Prepare). */

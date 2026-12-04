@@ -69,6 +69,13 @@ export const Species: TreeSpecies[] = [
 ];
 /** Every tree grown: species by species, its variants in turn (tree index = species × Variants + variant). */
 export const Trees: TreeSpecies[] = Species.flatMap((species) => Array.from({ length: Variants }, () => species));
+/** The point on the planet's surface (sea level) at (u, v) on the chart, in Planet's frame. */
+function ChartPoint(chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }, u: number, v: number) {
+  const d = [0, 1, 2].map((k) => chart.Anchor[k] * Radius + chart.AxisX[k] * u + chart.AxisZ[k] * v);
+  const scale = Radius / Math.hypot(d[0], d[1], d[2]);
+  return Position(Centre[0] + d[0] * scale, Centre[1] + d[1] * scale, Centre[2] + d[2] * scale);
+}
+
 /** A tree's settings at a detail (TreeDetailFactor): its branches times `factor`, its leaves' and needles' density by its square root. */
 function AtDetail(params: ParamsPatch, factor: number): ParamsPatch {
   if (factor === 1)
@@ -190,6 +197,16 @@ const Rings: Ring[] = [
   { stride: 1, inner: 0, outer: Handover, outerBand: 0, haze: false },
   { stride: Stride, inner: Handover, outer: 1600, outerBand: 350, haze: true },
 ];
+/**
+ * The trees are placed again (on the GPU: see placeVertexShader) only when
+ * the player's moved into another square this many metres across (each
+ * ring's grid lines up with it), over the ring's reach with PlaceSlack
+ * more round it, so the trees round where the player is now are always
+ * there; which are drawn goes by where the player really is. Placing
+ * every few metres, the whole ring each time, cost a lot in flight.
+ */
+const PlaceStep = FineSpacing * Stride * 2, PlaceSlack = PlaceStep;
+
 /** Floats a tree's placement takes (see placeVertexShader): base, up, (size, species, order, yaw). */
 const PlacementFloats = 10;
 
@@ -568,11 +585,12 @@ export default class TreeCards {
    * Per ring: its cells round the player (SectorOffsets), a vertex array of
    * them for placing, the placements (PlacementFloats a cell, in the same
    * order, written by placeVertexShader), a vertex array drawing cards from
-   * them, and the player's cell and chart they were placed for.
+   * them, and the cell and chart they were placed for, and where that is
+   * on the chart (see PlaceStep).
    */
   private readonly rings: {
     ring: Ring, offsets: ReturnType<typeof SectorOffsets>, cellArray: WebGLVertexArrayObject, placements: WebGLBuffer,
-    cardArray: WebGLVertexArrayObject, placedFor: string,
+    cardArray: WebGLVertexArrayObject, placedFor: string, centre: [number, number],
   }[];
   private readonly visible = new Uint8Array(Sectors);
   private atlas: WebGLTexture | null = null;
@@ -628,7 +646,7 @@ export default class TreeCards {
     gl.bindBuffer(gl.ARRAY_BUFFER, corners);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     this.rings = Rings.map((ring) => {
-      const offsets = SectorOffsets(FineSpacing * ring.stride, ring.inner, ring.outer);
+      const offsets = SectorOffsets(FineSpacing * ring.stride, Math.max(0, ring.inner - PlaceSlack), ring.outer + PlaceSlack);
       const count = offsets.cells.length / 2;
       const cellArray = gl.createVertexArray()!;
       gl.bindVertexArray(cellArray);
@@ -651,7 +669,7 @@ export default class TreeCards {
       }
       gl.bindVertexArray(null);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      return { ring, offsets, cellArray, placements, cardArray, placedFor: '' };
+      return { ring, offsets, cellArray, placements, cardArray, placedFor: '', centre: [0, 0] as [number, number] };
     });
   }
 
@@ -882,25 +900,25 @@ export default class TreeCards {
     const along = vec3.dot(fromCentre, a);
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
-    // The terrain's detail under the trees is reckoned from the player's
-    // coarse cell, the same for both rings, so a tree stands at the same
-    // height in either (each ring is placed again whenever that changes).
-    const coarse = FineSpacing * Stride;
-    const detailCentre: [number, number] = [Math.round(pu / coarse) * coarse, Math.round(pv / coarse) * coarse];
+    // Where they're placed round (see PlaceStep). The terrain's detail under
+    // the trees is reckoned from there too, the same for both rings, so a
+    // tree stands at the same height in either.
+    const centre: [number, number] = [Math.round(pu / PlaceStep) * PlaceStep, Math.round(pv / PlaceStep) * PlaceStep];
     // (Into a framebuffer of its own: placing draws, with nothing rasterised,
     // and on some GPUs it would otherwise break the frame's render pass.)
+    // One ring a frame at most, so as not to hold up any one frame.
     let bound = false;
     for (const r of this.rings) {
       const spacing = FineSpacing * r.ring.stride;
-      const cell: [number, number] = [Math.round(pu / spacing), Math.round(pv / spacing)];
-      const key = `${chart.Version} ${cell[0]} ${cell[1]} ${detailCentre[0]} ${detailCentre[1]}`;
+      const cell: [number, number] = [Math.round(centre[0] / spacing), Math.round(centre[1] / spacing)];
+      const key = `${chart.Version} ${cell[0]} ${cell[1]}`;
       if (r.placedFor !== key) {
-        if (!bound) {
-          gl.bindFramebuffer(gl.FRAMEBUFFER, this.placeTarget());
-          bound = true;
-        }
-        this.place(r, cell, detailCentre, eye, chart);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.placeTarget());
+        bound = true;
+        this.place(r, cell, centre, eye, chart);
         r.placedFor = key;
+        r.centre = centre;
+        break;
       }
     }
     if (bound)
@@ -970,7 +988,7 @@ export default class TreeCards {
       // chosen: see CutOut. (The alpha isn't written: the canvas would show the page through.)
       gl.uniform1f(u.u_coverage, pass === 'smooth' ? 1 : 0);
 
-      for (const { ring, offsets, placements, cardArray } of this.rings) {
+      for (const { ring, offsets, placements, cardArray, centre } of this.rings) {
         gl.uniform1f(u.u_ring, ring === Rings[0] ? 0 : 1);
         gl.uniform1f(u.u_near, this.nearReady ? 1 : 0);
         gl.uniform2fv(u.u_nearFade, NearFade());
@@ -979,7 +997,9 @@ export default class TreeCards {
         gl.bindVertexArray(cardArray);
         gl.bindBuffer(gl.ARRAY_BUFFER, placements);
         // Runs of wedges on screen, each drawn from its place in the placements.
-        const visible = FindVisibleSectors(this.visible, viewProjection, ring.inner, ring.outer, around, eye, chart, -220, 260);
+        // (The wedges are round where the ring was placed round: see PlaceStep.)
+        const visible = FindVisibleSectors(this.visible, viewProjection, Math.max(0, ring.inner - PlaceSlack), ring.outer + PlaceSlack,
+          ChartPoint(chart, centre[0], centre[1]), eye, chart, -220, 260);
         let first = 0;
         for (let sector = 0; sector < Sectors;) {
           if (!visible[sector]) {
