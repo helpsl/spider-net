@@ -4,33 +4,53 @@
  */
 export interface GameSettings {
   /**
-   * Trees close up drawn whole in 3D, every leaf and twig (as Verdant grows
-   * them), instead of the trunk and limbs in 3D with the foliage as pictures
-   * (NearTrees). On by default; off is lighter on the GPU.
-   */
-  DetailedTrees: boolean;
-  /**
    * Leaves' and blades' edges on the cut-out pictures (trees and grass
    * further off) smoothed by alpha to coverage, on a multisampled canvas.
    * Slower, especially on phones (see CutOut).
    */
   SmoothFoliage: boolean;
+  /**
+   * How finely the trees are grown (TreeDetailFactor): fewer branches and
+   * leaves (each bigger, so the crowns stay as full) on Low, more on High.
+   * Taken when the trees are grown, as the game loads.
+   */
+  TreeDetail: 'Low' | 'Normal' | 'High';
+  /**
+   * Within this many metres, trees are drawn in 3D rather than as pictures
+   * (TreeCards): the nearest whole, every leaf and twig as Verdant grows
+   * them, and the rest with their trunk and limbs in 3D and their foliage as
+   * pictures (NearTrees). 0: none in 3D.
+   */
+  TreeDistance3D: number;
+}
+
+/** How much of each tree's branches (Verdant's maxAxes) each TreeDetail grows, and its leaves' density (by the square root). */
+export const TreeDetailFactor: Record<GameSettings['TreeDetail'], number> = { Low: 0.5, Normal: 1, High: 1.8 };
+
+/**
+ * Where a tree switches between its picture and 3D (see NearSwitch): each
+ * at its own distance in the last fifth of Settings.TreeDistance3D.
+ */
+export function NearFade(): [number, number] {
+  return [Settings.TreeDistance3D * 0.8, Settings.TreeDistance3D];
 }
 
 /**
  * Where they're kept. (Version 2: detailed trees became the default. The
- * first version kept every setting, chosen or not, so its DetailedTrees is
- * left behind; its other settings carry over.)
+ * first version kept every setting, chosen or not, so its switch for them,
+ * DetailedTrees, is left behind; its other settings carry over. That switch
+ * has since gone, TreeDistance3D 0 taking its place: dropped from both.)
  */
 const StorageKey = 'space-game-settings-2';
 const OldStorageKey = 'space-game-settings';
-const Defaults: GameSettings = { DetailedTrees: true, SmoothFoliage: false };
+const Defaults: GameSettings = { SmoothFoliage: false, TreeDetail: 'Normal', TreeDistance3D: 40 };
 
 function load(): GameSettings {
   try {
-    const old = JSON.parse(localStorage.getItem(OldStorageKey) ?? '{}') as Partial<GameSettings>;
+    const old = JSON.parse(localStorage.getItem(OldStorageKey) ?? '{}') as Partial<GameSettings> & { DetailedTrees?: boolean };
     delete old.DetailedTrees;
-    const saved = JSON.parse(localStorage.getItem(StorageKey) ?? '{}') as Partial<GameSettings>;
+    const saved = JSON.parse(localStorage.getItem(StorageKey) ?? '{}') as Partial<GameSettings> & { DetailedTrees?: boolean };
+    delete saved.DetailedTrees;
     return { ...Defaults, ...old, ...saved };
   } catch {
     return { ...Defaults };

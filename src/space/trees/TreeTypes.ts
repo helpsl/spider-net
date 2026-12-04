@@ -36,35 +36,126 @@ export interface TreePlants {
 /**
  * Messages to TreeWorker: the plants, then (as often as wanted) the trees
  * as they are in a season (0..1, DayNight.Season), for the pictures; or
- * (for Settings.DetailedTrees) the trees whole, as Verdant's instances, in
- * a season (see DetailedReply).
+ * (for Settings.TreeDistance3D) the trees whole, as Verdant's instances, in
+ * a season (see DetailedReply). The plants can come one at a time, as each
+ * is grown (with an empty TreePlants first, for the species), and the trees
+ * be asked for one at a time (`only`: its index), so the first trees can
+ * be shown before the rest are ready.
  */
-export type TreeRequest = TreePlants | { season: number } | { detailedSeason: number };
+export type TreeRequest = TreePlants | { season: number, only?: number } | { detailedSeason: number, only?: number }
+  /** One of the plants, as it's grown (the others sent the same way, or with TreePlants). */
+  | { plant: Plant, index: number };
 
 /**
- * One tree: its whole mesh (wood, leaves, cones...), interleaved
- * (TreeFloatsPerVertex each), its size; and, for drawing it close up
- * (NearTrees), its triangles sorted into the trunk and limbs (the first
- * WoodIndexCount indices) and then clusters of leaves and fine twigs.
+ * One tree as it is in a season: its own meshes (wood, meshed leaves,
+ * cones...), interleaved (TreeFloatsPerVertex each), and its copies of
+ * Verdant's templates (leaves, needle shoots, twig clusters: Sets), drawn
+ * instanced (TreeInstanceGLSL), not copied into it; its size; and, for
+ * drawing it close up (NearTrees), its own triangles sorted into the trunk
+ * and limbs (the first WoodIndexCount indices) and then clusters of leaves
+ * and fine twigs, and its copies sorted into the same clusters.
  */
 export interface TreeMesh {
   Vertices: Float32Array;
   Indices: Uint32Array;
+  /** Its copies of each template part there in the season. */
+  Sets: TreeSet[];
   /** Height of its top above its base, and how far its widest part spreads from the trunk, metres. */
   Height: number;
   Radius: number;
   /** The box round all of it in its own frame (y up), at its fullest all year: min x, y, z, then max. */
   Box: [number, number, number, number, number, number];
   WoodIndexCount: number;
-  /** Per cluster, ClusterFloats: centre (3), radius, outward (x, z: from the trunk), first index, index count. */
+  /** Per cluster, ClusterFloats: centre (3), radius, outward (x, z: from the trunk), first index, index count (of its own triangles). */
   Clusters: Float32Array;
+}
+
+/** A tree's copies of a template's part (TreeTemplate), TreeInstanceFloats each, sorted by cluster. */
+export interface TreeSet {
+  Template: string;
+  Instances: Float32Array;
+  /** Per cluster (in Clusters' order): its copies' first, count. */
+  Runs: Uint32Array;
+}
+
+/** A template's part (its coarsest level) as it looks in a season, TreeFloatsPerVertex a vertex, for every tree that uses it. */
+export interface TreeTemplate {
+  Id: string;
+  Vertices: Float32Array;
+  Indices: Uint32Array;
+}
+
+/**
+ * Floats per copy (TreeSet.Instances), as TreeInstanceGLSL reads them:
+ * where it is, its colour multiplier; its axes (times its size) and ambient
+ * occlusion, Verdant's bend's direction (x, y); its curvature, the
+ * species' tint, unused (2).
+ */
+export const TreeInstanceFloats = 20;
+
+/**
+ * Verdant's bend (its bendLeafVertex): the centre line turns towards
+ * (b.x, b.y, 0) by b.z radians per unit along +z, a circular arc.
+ */
+export const BendGLSL = `
+vec3 bend(vec3 p, vec3 b) {
+  if (b.z < 1e-6)
+    return p;
+  float ph = b.z * p.z, c = cos(ph), s = sin(ph);
+  float h = p.x * b.x + p.y * b.y;
+  vec2 r = p.xy - h * b.xy;
+  return vec3(r + ((1.0 - c) / b.z + h * c) * b.xy, s / b.z - h * s);
+}
+`;
+
+/**
+ * A tree's vertex (position, colour, ambient occlusion: TreeFloatsPerVertex),
+ * placed: as it is in the own meshes, or (u_instanced) a template's,
+ * placed, bent and coloured by its copy (TreeInstanceFloats, at locations
+ * 3 to 7: see BindTreeInstances), as Verdant places them.
+ */
+export const TreeInstanceGLSL = `
+layout (location = 3) in vec4 i_place;
+layout (location = 4) in vec4 i_x;
+layout (location = 5) in vec4 i_y;
+layout (location = 6) in vec4 i_z;
+layout (location = 7) in vec4 i_more;
+uniform bool u_instanced;
+${BendGLSL}
+void treeVertex(vec3 p, vec3 colour, float ao, out vec3 position, out vec3 outColour, out float outAo) {
+  if (!u_instanced) {
+    position = p; outColour = colour; outAo = ao;
+    return;
+  }
+  vec3 q = bend(p, vec3(i_y.w, i_z.w, i_more.x));
+  position = i_place.xyz + i_x.xyz * q.x + i_y.xyz * q.y + i_z.xyz * q.z;
+  outColour = min(colour * i_place.w, vec3(1.0)) * i_more.y;
+  outAo = ao * i_x.w;
+}
+`;
+
+/** Points locations 3 to 7 (TreeInstanceGLSL) at `buffer`'s copies from `first`, one a copy, in the bound vertex array. */
+export function BindTreeInstances(gl: WebGL2RenderingContext, buffer: WebGLBuffer, first = 0) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  for (let k = 0; k < 5; k++) {
+    gl.enableVertexAttribArray(3 + k);
+    gl.vertexAttribPointer(3 + k, 4, gl.FLOAT, false, TreeInstanceFloats * 4, (first * TreeInstanceFloats + k * 4) * 4);
+    gl.vertexAttribDivisor(3 + k, 1);
+  }
 }
 
 export const ClusterFloats = 8;
 
+/** Most clusters of leaves per tree, for drawing it close up (see NearTrees). */
+export const MaxClusters = 22;
+
 export interface TreeReply {
   /** The season asked for. */
   season: number;
+  /** The tree asked for alone (its index), if one was: `trees` is just it. */
+  only?: number;
+  /** The template parts the trees' Sets use, each once. */
+  templates: TreeTemplate[];
   trees: TreeMesh[];
 }
 
@@ -72,7 +163,7 @@ export interface TreeReply {
 export const TreeFloatsPerVertex = 7;
 
 /**
- * A tree whole, for drawing it close up in 3D (Settings.DetailedTrees), as
+ * A tree whole, for drawing it close up in 3D (Settings.TreeDistance3D), as
  * Verdant keeps it: its own meshes (the wood, and any leaves, stalks and
  * cones meshed rather than instanced), and its instances of shared
  * templates (leaves, needle shoots, twig clusters, flowers, fruit), in a
@@ -170,21 +261,22 @@ export const DetailedTemplateFloats = 17;
 export interface DetailedReply {
   /** The season asked for. */
   detailedSeason: number;
+  /** Asked for one tree alone (its index): `trees` is just that one. */
+  only?: number;
   trees: DetailedTree[];
   /** Every template the trees use. */
   templates: DetailedTemplate[];
 }
 
 /**
- * Within NearFadeEnd metres of the player, trees are drawn in 3D (NearTrees)
- * instead of as cards (TreeCards). Each tree switches at its own distance
- * between NearFadeStart and NearFadeEnd (NearSwitch, by its `order`), whole:
+ * Within Settings.TreeDistance3D metres of the player, trees are drawn in 3D
+ * (NearTrees) instead of as cards (TreeCards). Each tree switches at its own
+ * distance across the last fifth of that (NearFade; by its `order`), whole:
  * a card beyond it, 3D within. Crossfading both (each partly covered) left
  * every tree in the band half see-through, which the GPU shows as dots or
  * stripes; the two look alike, so switching outright barely shows.
  */
-export const NearFadeStart = 32, NearFadeEnd = 40;
-export const NearSwitch = (order: number) => NearFadeStart + (NearFadeEnd - NearFadeStart) * order;
+export const NearSwitch = (order: number, [start, end]: [number, number]) => start + (end - start) * order;
 
 /**
  * A tree drawn whole is split into this many parts of its crown (its

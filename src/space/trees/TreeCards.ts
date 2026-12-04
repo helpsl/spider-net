@@ -2,7 +2,7 @@ import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import { AtmosphereGLSL, ToneMapGLSL } from "../Atmosphere";
-import UploadCardAtlas, { NextFrame, ReadPixelsAsync, UploadBufferAsync } from "../CardAtlas";
+import UploadCardAtlas, { CardMipsAsync, CreateCardAtlas, NextFrame, ReadPixelsAsync, UploadCardLevels } from "../CardAtlas";
 import type DayNight from "../DayNight";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "../grass/Sectors";
 import { Centre, EarthHeightAboveGround as HeightAboveGround, Position, Radius } from "../Planet";
@@ -10,12 +10,13 @@ import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "..
 import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
 import { GrowSeason } from "../../verdant/Season";
-import { TreeFloatsPerVertex, Variants, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies } from "./TreeTypes";
-import { WoodsGLSL } from "./Woods";
+import { TreeInstanceGLSL, Variants, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies, type TreeTemplate } from "./TreeTypes";
+import { ReleaseTree, ReleaseTreeTemplates, TreePieces, UploadTree, UploadTreeTemplates } from "./TreeDraw";
+import { TreeSpacing, WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
-import { Settings } from "../Settings";
-import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
+import { NearFade, Settings, TreeDetailFactor } from "../Settings";
+import type { ParamsPatch } from "../../verdant/api/verdant";
 
 /**
  * Forests, as cards: each tree a single quad facing the camera, showing a
@@ -39,8 +40,8 @@ import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
  *   jittered spot on the terrain's chart, the land there (the terrain's own
  *   noise), and whether a tree stands there: on the forest-coloured land
  *   (from about 50 m above the sea up to the tree line, below the snow),
- *   not too steep, in woods with clearings (a slow noise), broadleaf lower
- *   down and conifers higher up. No CPU work per tree.
+ *   not too steep, in woods with clearings (a slow noise), the species by
+ *   the region's climate and the height (Woods.treeSpecies). No CPU work per tree.
  * - Two rings on one grid: every tree nearby; further off, one tree in
  *   nine, grown to stand in for the rest (see Stride), out to 1.6 km. The
  *   same trees at the same places in both, so they hand over invisibly.
@@ -55,7 +56,10 @@ import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
 /** Steps of the year the trees' pictures are rendered again at, as the season changes with the place (DayNight.SeasonAt). */
 const SeasonSteps = 32;
 
-/** The species grown: two broadleaf, two conifers (see the placement shader). */
+/** The step of the year (SeasonSteps) the trees' pictures are rendered for in `season` (DayNight.Season): its middle. */
+const SeasonStep = (season: number) => (Math.floor(season * SeasonSteps) + 0.5) / SeasonSteps;
+
+/** The species grown, in Woods' Tree order (which grows where: see Woods.treeSpecies). */
 export const Species: TreeSpecies[] = [
   { preset: 'oak', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 1.7, tint: 1, trunkOrders: 1 },
   { preset: 'birch', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 2.2, tint: 0.72, trunkOrders: 1 },
@@ -63,9 +67,36 @@ export const Species: TreeSpecies[] = [
   // they'd all fall in autumn. Pines keep theirs, as its spruce does.)
   { preset: 'pine', settings: { orderCount: 4, orders: [{ segmentsPerM: 2, needles: { perM: 1200 }, leaf: { abscission01: 0 } }] }, leafScale: 2.4, tint: 1, trunkOrders: 1 },
   { preset: 'spruce', settings: { orderCount: 3, orders: [{ segmentsPerM: 2, needles: { perM: 800 } }] }, leafScale: 2.9, tint: 1, trunkOrders: 0 },
+  // (All four orders: the last is its hanging whips.)
+  { preset: 'willow', settings: { maxAxes: 1500, orders: [{ segmentsPerM: 2 }, null, { internodeLengthM: 0.08 }, { internodeLengthM: 0.08 }] }, leafScale: 2.6, tint: 1, trunkOrders: 1 },
+  { preset: 'baobab', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 1.6, tint: 1, trunkOrders: 1 },
 ];
 /** Every tree grown: species by species, its variants in turn (tree index = species × Variants + variant). */
 export const Trees: TreeSpecies[] = Species.flatMap((species) => Array.from({ length: Variants }, () => species));
+/** The point on the planet's surface (sea level) at (u, v) on the chart, in Planet's frame. */
+function ChartPoint(chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }, u: number, v: number) {
+  const d = [0, 1, 2].map((k) => chart.Anchor[k] * Radius + chart.AxisX[k] * u + chart.AxisZ[k] * v);
+  const scale = Radius / Math.hypot(d[0], d[1], d[2]);
+  return Position(Centre[0] + d[0] * scale, Centre[1] + d[1] * scale, Centre[2] + d[2] * scale);
+}
+
+/** A tree's settings at a detail (TreeDetailFactor): its branches times `factor`, its leaves' and needles' density by its square root. */
+function AtDetail(params: ParamsPatch, factor: number): ParamsPatch {
+  if (factor === 1)
+    return params;
+  const p = structuredClone(params) as { maxAxes?: number, orders?: ({ leaf?: { leafDensity?: number }, needles?: { perM?: number } } | null)[] };
+  p.maxAxes = Math.max(200, Math.round((p.maxAxes ?? 3000) * factor));
+  const first = p.orders?.[0] ?? (p.orders = [{}])[0]!;
+  first.leaf = { ...first.leaf, leafDensity: (first.leaf?.leafDensity ?? 1) * Math.sqrt(factor) };
+  p.orders!.forEach((order) => {
+    if (order?.needles?.perM)
+      order.needles.perM *= Math.sqrt(factor);
+    if (order !== first && order?.leaf?.leafDensity)
+      order.leaf.leafDensity *= Math.sqrt(factor);
+  });
+  return p as ParamsPatch;
+}
+
 /** The seed of a species' variant: its preset's for the first, then others. */
 function SeedFor(presetSeed: number | undefined, variant: number) {
   return ((presetSeed ?? 1) + variant * 7919) % 1_000_003;
@@ -139,7 +170,7 @@ const TreeFill = 0.85;
 const NormalBackground: [number, number, number] = [0.5, 0.5, 1];
 
 /** Trees stand on a grid this many metres apart (one tree a cell, if the ground suits). */
-export const FineSpacing = 9;
+export const FineSpacing = TreeSpacing;
 /**
  * Beyond Handover metres, one tree in Stride x Stride (the middle one of
  * each block) stands in for the rest: across the HandoverBand before it,
@@ -170,6 +201,18 @@ const Rings: Ring[] = [
   { stride: 1, inner: 0, outer: Handover, outerBand: 0, haze: false },
   { stride: Stride, inner: Handover, outer: 1600, outerBand: 350, haze: true },
 ];
+/**
+ * The trees are placed again (on the GPU: see placeVertexShader) only when
+ * the player's moved into another square this many metres across (each
+ * ring's grid lines up with it), over the ring's reach with PlaceSlack
+ * more round it, so the trees round where the player is now are always
+ * there; which are drawn goes by where the player really is. Placing
+ * every few metres, the whole ring each time, cost a lot in flight.
+ */
+const PlaceStep = FineSpacing * Stride * 2, PlaceSlack = PlaceStep;
+/** Cells placed a frame at most, when placing again as the player moves (a ring takes a few frames). */
+const PlaceCellsPerFrame = 4096;
+
 /** Floats a tree's placement takes (see placeVertexShader): base, up, (size, species, order, yaw). */
 const PlacementFloats = 10;
 
@@ -183,18 +226,22 @@ uniform vec3 u_crownCentre;
 uniform vec3 u_crownRadii;
 out vec3 v_color;
 out vec3 v_normal;
+${TreeInstanceGLSL}
 void main() {
+  vec3 position, colour;
+  float ao;
+  treeVertex(a_position, a_color, a_ao, position, colour, ao);
   // Unlit (the cards are lit when drawn), with Verdant's ambient occlusion:
   // the inside of the crown darker.
-  v_color = a_color * (0.45 + 0.55 * a_ao);
+  v_color = colour * (0.45 + 0.55 * ao);
   // The crown's normal, not the leaf's: a leaf's own normal is mostly the
   // angle it happens to hang at; the crown's (an ellipsoid round it, its
   // surface normal at this point's direction) lights the tree as a rounded
   // mass, as it looks from a distance. In the tree's own frame, so the same
   // spot on the crown has the same normal in every view.
-  vec3 fromCentre = (a_position - u_crownCentre) / (u_crownRadii * u_crownRadii);
+  vec3 fromCentre = (position - u_crownCentre) / (u_crownRadii * u_crownRadii);
   v_normal = normalize(fromCentre + vec3(0.0, 1e-4, 0.0));
-  gl_Position = u_viewProjection * vec4(a_position, 1.0);
+  gl_Position = u_viewProjection * vec4(position, 1.0);
 }`;
 
 // Two pictures at once: colour, and the normal (in the tree's frame, 0..1).
@@ -240,13 +287,18 @@ void main() {
   float standsIn = inBlock == ivec2(${Math.floor(Stride / 2)}) ? ${Trees.length.toFixed(1)} : 0.0;
   vec2 w = (cell + 0.1 + 0.8 * vec2(cellHash(c, 1), cellHash(c, 2))) * ${FineSpacing.toFixed(1)};
   // Woods with clearings, on forest land (see WoodsGLSL: the terrain shades the floor under them).
-  if (cellHash(c, 6) > wooded(w))
+  float woods = wooded(w);
+  if (cellHash(c, 6) > woods)
     return;
   // At about the detail the terrain's mesh shows at that distance (so the
   // tree stands on it), coarser still for the slope.
   float detail = clamp(length(w - u_detailCentre) * 0.04, 1.0, 32.0);
   vec3 offset, up, o, u;
   surfaceFromChart(w, offset, up);
+  // Thinner woods in dry regions, and which trees (TerrainNoise's Climate).
+  float climate = fractalNoise(u_anchorBase, u_anchorFraction + offset, 65536.0, 3, 91, detail);
+  if (cellHash(c, 6) > woods * woodsDensity(climate))
+    return;
   TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
   float land = landAtWith(broad, w, detail, offset, up);
   if (cellHash(c, 7) > forestLand(land))
@@ -255,9 +307,7 @@ void main() {
   float rise = length(vec2(landAtWith(broad, w + vec2(6.0, 0.0), coarse, o, u) - land, landAtWith(broad, w + vec2(0.0, 6.0), coarse, o, u) - land)) / 6.0;
   if (rise > 0.6)
     return;
-  // Broadleaf lower down, conifers higher up (mixed between).
-  float conifer = smoothstep(85.0, 140.0, land + (cellHash(c, 8) - 0.5) * 50.0);
-  float species = (conifer > 0.5 ? 2.0 : 0.0) + step(0.5, cellHash(c, 5));
+  float species = float(treeSpecies(land, climate, cellHash(c, 8), cellHash(c, 5), cellHash(c, 11)));
   // Which of the species' trees (its variants: see Trees).
   float tree = species * ${Variants.toFixed(1)} + min(floor(cellHash(c, 10) * ${Variants.toFixed(1)}), ${(Variants - 1).toFixed(1)});
   // A little into the ground, so it never stands above it where the terrain's mesh is coarser.
@@ -283,9 +333,9 @@ uniform vec3 u_anchorFromCamera;          // the anchor's surface point, relativ
 uniform vec3 u_chartX;                    // the chart's X axis: trees' headings are from it
 uniform vec3 u_aroundFromCamera;          // the player
 uniform float u_ring;                     // 0 near, 1 far
-uniform float u_near;                     // 1 once the trees close up are drawn in 3D (NearTrees)
+uniform vec2 u_nearFade;                  // where trees switch to 3D: from, to (NearFade)
 uniform vec2 u_fade;                      // this ring's outer distance and band
-uniform vec3 u_trees[${Trees.length}];  // per tree (see Trees): the card's half size, its centre's height, (unused)
+uniform vec3 u_trees[${Trees.length}];  // per tree (see Trees): the card's half size, its centre's height, 1 once it's drawn in 3D close up (NearTrees)
 uniform float u_time;
 uniform float u_haze;                     // 1: work out the air between
 // The three views blended (see FramesGLSL): each one's picture coordinates
@@ -347,6 +397,7 @@ void main() {
   float distance = length(base - u_aroundFromCamera);
   float order = a_tree.z;
   bool standsIn = a_tree.y >= ${Trees.length.toFixed(1)};
+  bool closeUp = false;
   float size = 1.0;
   if (u_ring < 0.5) {
     if (standsIn) {
@@ -360,8 +411,8 @@ void main() {
       if (size <= 0.0) { hide(); return; }
     }
     // Close up, the tree is drawn in 3D instead (NearTrees), once that's
-    // ready: whole, switching at its own distance (NearSwitch).
-    if (u_near > 0.5 && distance < ${NearFadeStart.toFixed(1)} + ${(NearFadeEnd - NearFadeStart).toFixed(1)} * order) { hide(); return; }
+    // ready (see below): whole, switching at its own distance (NearSwitch).
+    closeUp = distance < u_nearFade.x + (u_nearFade.y - u_nearFade.x) * order;
   } else {
     if (distance < ${Handover.toFixed(1)}) { hide(); return; }
     size = ${StandIn.toFixed(2)} * leaving(distance, u_fade.x - (u_fade.y - ${LeaveBand.toFixed(1)}) * order);
@@ -369,7 +420,17 @@ void main() {
   }
   size *= a_tree.x;
   float species = mod(a_tree.y, ${Trees.length.toFixed(1)});   // (the tree: species and variant, see Trees)
-  vec3 tree = u_trees[int(species)];
+  // While the trees are still coming in one by one (see startGrowing): its
+  // species' first instead, until its own is ready; or none yet.
+  int which = int(species);
+  if (u_trees[which].x <= 0.0)
+    which -= which % ${Variants};
+  if (u_trees[which].x <= 0.0) { hide(); return; }
+  // (NearTrees bakes each tree before its card, and stands in for one not
+  // ready the same way, so this one is drawn in 3D if it's ready there.)
+  if (closeUp && u_trees[which].z > 0.5) { hide(); return; }
+  species = float(which);
+  vec3 tree = u_trees[which];
 
   // The tree's own axes: the chart's, turned by its heading (as NearTrees').
   vec3 cx = normalize(u_chartX - up * dot(u_chartX, up));
@@ -544,11 +605,17 @@ export default class TreeCards {
    * Per ring: its cells round the player (SectorOffsets), a vertex array of
    * them for placing, the placements (PlacementFloats a cell, in the same
    * order, written by placeVertexShader), a vertex array drawing cards from
-   * them, and the player's cell and chart they were placed for.
+   * them, and the cell and chart they were placed for, and where that is
+   * on the chart (see PlaceStep).
    */
   private readonly rings: {
     ring: Ring, offsets: ReturnType<typeof SectorOffsets>, cellArray: WebGLVertexArrayObject, placements: WebGLBuffer,
-    cardArray: WebGLVertexArrayObject, placedFor: string,
+    cardArray: WebGLVertexArrayObject, placedFor: string, centre: [number, number],
+    /** The chart's version the placements are for (relative to its anchor: another needs them placed again at once). */
+    version: number,
+    /** Being placed meanwhile, a slice a frame (see PlaceCellsPerFrame), into `back`; drawn from `placements` until it's done, then swapped. */
+    back: WebGLBuffer,
+    job: { key: string, cell: [number, number], centre: [number, number], done: number } | null,
   }[];
   private readonly visible = new Uint8Array(Sectors);
   private atlas: WebGLTexture | null = null;
@@ -559,6 +626,8 @@ export default class TreeCards {
   private worker: Worker | null = null;
   /** The plants are with the worker; a season's trees are being asked for or baked; the season the pictures are of (NaN: none yet). */
   private grown = false;
+  /** The atlases (colour, normals) the first trees are put into one by one, as each is ready (see startGrowing). */
+  private streaming: [WebGLTexture, WebGLTexture] | null = null;
   private baking = false;
   private bakedSeason = NaN;
   private time = 0;
@@ -570,7 +639,8 @@ export default class TreeCards {
   get Crowns(): readonly number[] {
     return this.near.Crowns;
   }
-  private nearReady = false;
+  /** Whether every tree has been baked close up (NearTrees): all the trees have come in. */
+  nearReady = false;
 
   /**
    * Whether the canvas is multisampled (for alpha to coverage). Asked once:
@@ -583,7 +653,7 @@ export default class TreeCards {
     this.multisampled = !!gl.getContextAttributes()?.antialias;
     this.gl = gl;
     this.near = new NearTrees(gl);
-    const names = ['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_near', 'u_fade', 'u_trees', 'u_time', 'u_haze',
+    const names = ['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_nearFade', 'u_fade', 'u_trees', 'u_time', 'u_haze',
       'u_logDepthFar', 'u_centreFromCamera', 'u_exposure', 'u_atlas', 'u_normals', 'u_cellPixels', 'u_coverage', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor'];
     const make = (fragment: string) => {
       const program = CreateShaderProgram(gl, cardVertexShader, fragment);
@@ -604,7 +674,7 @@ export default class TreeCards {
     gl.bindBuffer(gl.ARRAY_BUFFER, corners);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     this.rings = Rings.map((ring) => {
-      const offsets = SectorOffsets(FineSpacing * ring.stride, ring.inner, ring.outer);
+      const offsets = SectorOffsets(FineSpacing * ring.stride, Math.max(0, ring.inner - PlaceSlack), ring.outer + PlaceSlack);
       const count = offsets.cells.length / 2;
       const cellArray = gl.createVertexArray()!;
       gl.bindVertexArray(cellArray);
@@ -612,9 +682,12 @@ export default class TreeCards {
       gl.bufferData(gl.ARRAY_BUFFER, offsets.cells, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(1);
       gl.vertexAttribPointer(1, 2, gl.SHORT, false, 4, 0);
-      const placements = gl.createBuffer()!;
-      gl.bindBuffer(gl.ARRAY_BUFFER, placements);
-      gl.bufferData(gl.ARRAY_BUFFER, count * PlacementFloats * 4, gl.DYNAMIC_COPY);
+      const [placements, back] = [0, 1].map(() => {
+        const buffer = gl.createBuffer()!;
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, count * PlacementFloats * 4, gl.DYNAMIC_COPY);
+        return buffer;
+      });
       const cardArray = gl.createVertexArray()!;
       gl.bindVertexArray(cardArray);
       gl.bindBuffer(gl.ARRAY_BUFFER, corners);
@@ -627,7 +700,7 @@ export default class TreeCards {
       }
       gl.bindVertexArray(null);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      return { ring, offsets, cellArray, placements, cardArray, placedFor: '' };
+      return { ring, offsets, cellArray, placements, cardArray, placedFor: '', centre: [0, 0] as [number, number], version: NaN, back, job: null };
     });
   }
 
@@ -639,32 +712,64 @@ export default class TreeCards {
   /**
    * Starts growing the trees on a worker (once): grown by Verdant (in its
    * worker), then kept in ours (TreeWorker), which prepares them for the
-   * season the pictures are rendered for (see followSeason).
+   * season the pictures are rendered for (see followSeason). The first
+   * time, each tree's pictures are rendered and shown as soon as it's
+   * grown, one by one, so the woods fill in as they come rather than all
+   * at once at the end.
    */
-  private startGrowing() {
+  private startGrowing(season: number) {
     if (this.worker)
       return;
     const worker = this.worker = new Worker(TreeWorkerUrl);
-    // The near trees ask for the trees whole (Settings.DetailedTrees) through here.
-    this.near.RequestDetailed = (season) => worker.postMessage({ detailedSeason: season } satisfies TreeRequest);
+    // The near trees ask for the trees whole (Settings.TreeDistance3D) through here.
+    this.near.RequestDetailed = (season, only) => worker.postMessage({ detailedSeason: season, only } satisfies TreeRequest);
+    const waiting = new Map<number, (reply: TreeReply) => void>();
     worker.onmessage = (event: MessageEvent<TreeReply | DetailedReply>) => {
       if ('detailedSeason' in event.data) {
         this.near.SetDetailed(event.data);
         return;
       }
-      const { season, trees } = event.data;
+      if (event.data.only !== undefined) {
+        waiting.get(event.data.only)?.(event.data);
+        waiting.delete(event.data.only);
+        return;
+      }
+      const { season, trees, templates } = event.data;
       // (Not tried again for this step if it fails: it would likely fail again.)
-      this.bake(trees).catch((e) => console.warn('Trees:', e))
+      this.bake(trees, templates).catch((e) => console.warn('Trees:', e))
         .finally(() => { this.bakedSeason = season; this.baking = false; });
     };
     void (async () => {
       const { presets } = await Verdant.Describe();
-      const plants = await Promise.all(Trees.map((tree, t) => Verdant.Generate(WithSettings(presets[tree.preset],
-        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason } }), undefined, 1)));
-      const request: TreeRequest = { plants, species: Trees };
-      worker.postMessage(request, plants.flatMap(PlantBuffers));
+      // At the detail chosen (Settings.TreeDetail): fewer or more branches,
+      // and leaves (each bigger or smaller, so the crown's as full).
+      const factor = TreeDetailFactor[Settings.TreeDetail] ?? 1;
+      const species = Trees.map((tree) => ({ ...tree, leafScale: tree.leafScale / Math.pow(factor, 0.25) }));
+      const growing = Trees.map((tree, t) => Verdant.Generate(AtDetail(WithSettings(presets[tree.preset],
+        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason } }), factor), undefined, 1));
+      worker.postMessage({ plants: [], species } satisfies TreeRequest);
+      // Each tree shown as soon as it's ready, one by one (each species'
+      // first variant first: the others stand in for it till then), the
+      // rest still growing meanwhile: close up in 3D (NearTrees: first, so
+      // the card can hand over to it at once), its card, and it whole.
+      this.baking = true;
+      const step = SeasonStep(season);
+      const order = Trees.map((_, t) => t).sort((a, b) => a % Variants - b % Variants || a - b);
+      for (const t of order) {
+        const plant = await growing[t];
+        worker.postMessage({ plant, index: t } satisfies TreeRequest, PlantBuffers(plant));
+        const reply = await new Promise<TreeReply>((resolve) => {
+          waiting.set(t, resolve);
+          worker.postMessage({ season: step, only: t } satisfies TreeRequest);
+        });
+        await this.near.BakeTree(t, Trees.length, reply.trees[0], reply.templates);
+        this.near.RequestDetailedTree(step, t);
+        await this.bake(reply.trees, reply.templates, t);
+      }
       this.grown = true;
-    })().catch((e) => console.warn('Trees:', e));
+      this.nearReady = true;
+      this.bakedSeason = step;
+    })().catch((e) => console.warn('Trees:', e)).finally(() => { this.baking = false; });
   }
 
   /**
@@ -675,7 +780,7 @@ export default class TreeCards {
    * new ones are ready.
    */
   private followSeason(season: number) {
-    const step = (Math.floor(season * SeasonSteps) + 0.5) / SeasonSteps;
+    const step = SeasonStep(season);
     if (!this.grown || this.baking || step === this.bakedSeason)
       return;
     this.baking = true;
@@ -687,10 +792,12 @@ export default class TreeCards {
    * Frames: colour, and the crown's normals), framed by its size; then
    * their mipmaps. Leaves the default framebuffer and viewport bound.
    */
-  private async bake(trees: TreeMesh[]) {
+  private async bake(trees: TreeMesh[], templates: TreeTemplate[], index?: number) {
     const { gl } = this;
     const cellPixels = CellPixelsFor(gl), maxLevel = 5;
-    const width = cellPixels * AtlasColumns, height = cellPixels * AtlasRows;
+    // One tree alone (`index`: see startGrowing): its block only.
+    const single = index !== undefined;
+    const width = single ? cellPixels * Frames : cellPixels * AtlasColumns, height = single ? cellPixels * Frames : cellPixels * AtlasRows;
     const targets = [0, 1].map(() => {
       const texture = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -715,37 +822,41 @@ export default class TreeCards {
     const location = (name: string) => GetUniformLocation(gl, program, name);
     const viewProjectionLocation = location('u_viewProjection');
     const crownCentreLocation = location('u_crownCentre'), crownRadiiLocation = location('u_crownRadii');
+    const instancedLocation = location('u_instanced');
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
     const cardSizes = new Float32Array(this.trees.length);
+    const gpuTemplates = await UploadTreeTemplates(gl, templates);
 
     // A few views a frame (`budget` triangles' worth), not all at once: a
     // whole tree's triangles 256 times over held up one frame for a long
     // time. Gentler again for the season's pictures, once there are some
     // to draw meanwhile.
-    const budget = this.atlas ? SeasonBakeTriangles : BakeTriangles;
-    for (const [species, tree] of trees.entries()) {
+    const budget = this.atlas && !single ? SeasonBakeTriangles : BakeTriangles;
+    for (const [k, tree] of trees.entries()) {
+      const species = index ?? k;
       // The card: square, round the tree's middle, big enough for its crown.
       const half = Math.max(tree.Height / 2, tree.Radius) * 1.06;
       const centreHeight = tree.Height / 2;
       cardSizes.set([half, centreHeight, 0], species * 3);
-      const vertices = await UploadBufferAsync(gl, tree.Vertices), indices = await UploadBufferAsync(gl, tree.Indices);
-      const vao = gl.createVertexArray()!;
-      gl.bindVertexArray(vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
-      const stride = TreeFloatsPerVertex * 4;
-      [[0, 3, 0], [1, 3, 3], [2, 1, 6]].forEach(([attribute, size, offset]) => {
-        gl.enableVertexAttribArray(attribute);
-        gl.vertexAttribPointer(attribute, size, gl.FLOAT, false, stride, offset * 4);
-      });
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
-      gl.bindVertexArray(null);
+      const onGPU = await UploadTree(gl, tree, gpuTemplates);
       mat4.ortho(projection, -half, half, -half, half, 0.1, half * 6);
-      const block = [species % AtlasBlocks, Math.floor(species / AtlasBlocks)];
-      // Each view drawn in parts (its triangles a range at a time) when a
-      // whole one is more than a frame's budget, or several views a frame.
-      const triangles = tree.Indices.length / 3;
-      const part = Math.min(triangles, budget), parts = Math.ceil(triangles / part);
-      const viewsAtOnce = Math.max(1, Math.floor(budget / triangles));
+      const block = single ? [0, 0] : [species % AtlasBlocks, Math.floor(species / AtlasBlocks)];
+      // Each view drawn in batches of pieces (TreePieces: about `budget`
+      // triangles each) when a whole one is more than a frame's budget, or
+      // several views a frame.
+      const batches: (() => void)[][] = [];
+      let inBatch = Infinity, triangles = 0;
+      for (const piece of TreePieces(gl, onGPU, tree.Indices.length, budget, instancedLocation)) {
+        if (inBatch + piece.triangles > budget) {
+          batches.push([]);
+          inBatch = 0;
+        }
+        batches[batches.length - 1].push(piece.draw);
+        inBatch += piece.triangles;
+        triangles += piece.triangles;
+      }
+      const parts = Math.max(1, batches.length);
+      const viewsAtOnce = Math.max(1, Math.floor(budget / Math.max(1, triangles)));
       for (let step = 0; step < Frames * Frames * parts; step += parts > 1 ? 1 : viewsAtOnce) {
         await NextFrame();
         gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
@@ -753,12 +864,12 @@ export default class TreeCards {
         gl.disable(gl.CULL_FACE);
         gl.disable(gl.BLEND);
         gl.useProgram(program);
+        gl.uniform1i(instancedLocation, 0);
         // The crown: an ellipsoid round the upper part of the tree.
         gl.uniform3f(crownCentreLocation, 0, tree.Height * 0.6, 0);
         gl.uniform3f(crownRadiiLocation, Math.max(tree.Radius, tree.Height * 0.2), tree.Height * 0.45, Math.max(tree.Radius, tree.Height * 0.2));
-        gl.bindVertexArray(vao);
         const first = Math.floor(step / parts), last = parts > 1 ? first + 1 : Math.min(first + viewsAtOnce, Frames * Frames);
-        const from = parts > 1 ? (step % parts) * part : 0, count = parts > 1 ? Math.min(part, triangles - from) : triangles;
+        const batch = batches[parts > 1 ? step % parts : 0] ?? [];
         for (let k = first; k < last; k++) {
           const i = k % Frames, j = Math.floor(k / Frames);
           // From view (i, j)'s direction, its picture axes as the card shader
@@ -769,23 +880,37 @@ export default class TreeCards {
           mat4.multiply(viewProjection, projection, view);
           gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
           gl.viewport((block[0] * Frames + i) * cellPixels, (block[1] * Frames + j) * cellPixels, cellPixels, cellPixels);
-          gl.drawElements(gl.TRIANGLES, count * 3, gl.UNSIGNED_INT, from * 3 * 4);
+          batch.forEach((draw) => draw());
         }
-        gl.bindVertexArray(null);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
         gl.enable(gl.CULL_FACE);
       }
-      gl.deleteVertexArray(vao);
-      gl.deleteBuffer(vertices);
-      gl.deleteBuffer(indices);
+      ReleaseTree(gl, onGPU);
     }
+    ReleaseTreeTemplates(gl, gpuTemplates);
     gl.deleteProgram(program);
 
     const pixels = await ReadPixelsAsync(gl, framebuffer, 2, width, height);
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
     targets.forEach((texture) => gl.deleteTexture(texture));
+    if (single) {
+      // Into the atlases (made, empty, for the first), at its block; then shown.
+      const [colour, normal] = await Promise.all([
+        CardMipsAsync(pixels[0], width, height, Frames, Frames, cellPixels, maxLevel, Background, TreeFill),
+        CardMipsAsync(pixels[1], width, height, Frames, Frames, cellPixels, maxLevel, NormalBackground, TreeFill),
+      ]);
+      const full = [cellPixels * AtlasColumns, cellPixels * AtlasRows] as const;
+      this.streaming ??= [CreateCardAtlas(gl, full[0], full[1], colour.length), CreateCardAtlas(gl, full[0], full[1], normal.length)];
+      const at = [(index % AtlasBlocks) * width, Math.floor(index / AtlasBlocks) * height] as const;
+      await UploadCardLevels(gl, this.streaming[0], colour, at[0], at[1], width, height);
+      await UploadCardLevels(gl, this.streaming[1], normal, at[0], at[1], width, height);
+      [this.atlas, this.normals] = this.streaming;
+      this.cellPixels = cellPixels;
+      this.trees.set(cardSizes.subarray(index * 3, index * 3 + 3), index * 3);
+      return;
+    }
     const [atlas, normals] = await Promise.all([
       UploadCardAtlas(gl, pixels[0], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, Background, TreeFill),
       UploadCardAtlas(gl, pixels[1], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, NormalBackground, TreeFill),
@@ -793,7 +918,7 @@ export default class TreeCards {
     // The same trees, for drawing close up; then both swapped in at once
     // (the pictures of one season with the near trees of the same one), and
     // the old ones let go.
-    const commitNear = await this.near.Bake(trees);
+    const commitNear = await this.near.Bake(trees, templates);
     if (this.atlas)
       gl.deleteTexture(this.atlas);
     if (this.normals)
@@ -808,10 +933,10 @@ export default class TreeCards {
 
   /**
    * Works out where a ring's trees stand round the player's cell (see
-   * placeVertexShader), into its placements buffer.
+   * placeVertexShader), its cells `first` to `first + count`, into `target`.
    */
   private place(r: TreeCards['rings'][number], playerCell: [number, number], detailCentre: [number, number], eye: ReadonlyVec3,
-    chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }) {
+    chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }, target: WebGLBuffer, first: number, count: number) {
     const { gl } = this;
     const u = this.placeUniforms as Record<string, WebGLUniformLocation>;
     gl.useProgram(this.placeProgram);
@@ -822,9 +947,9 @@ export default class TreeCards {
     gl.bindVertexArray(r.cellArray);
     gl.enable(gl.RASTERIZER_DISCARD);
     gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, this.feedback);
-    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, r.placements);
+    gl.bindBufferRange(gl.TRANSFORM_FEEDBACK_BUFFER, 0, target, first * PlacementFloats * 4, count * PlacementFloats * 4);
     gl.beginTransformFeedback(gl.POINTS);
-    gl.drawArrays(gl.POINTS, 0, r.offsets.cells.length / 2);
+    gl.drawArrays(gl.POINTS, first, count);
     gl.endTransformFeedback();
     gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
     gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
@@ -841,7 +966,7 @@ export default class TreeCards {
     around: ReadonlyVec3, dayNight: DayNight) {
     if (HeightAboveGround(around) > TreeCards.Reach)
       return;
-    this.startGrowing();
+    this.startGrowing(dayNight.Season);
     this.followSeason(dayNight.Season);
     if (!this.atlas)
       return;
@@ -854,25 +979,52 @@ export default class TreeCards {
     const along = vec3.dot(fromCentre, a);
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
-    // The terrain's detail under the trees is reckoned from the player's
-    // coarse cell, the same for both rings, so a tree stands at the same
-    // height in either (each ring is placed again whenever that changes).
-    const coarse = FineSpacing * Stride;
-    const detailCentre: [number, number] = [Math.round(pu / coarse) * coarse, Math.round(pv / coarse) * coarse];
+    // Where they're placed round (see PlaceStep). The terrain's detail under
+    // the trees is reckoned from there too, the same for both rings, so a
+    // tree stands at the same height in either.
+    const centre: [number, number] = [Math.round(pu / PlaceStep) * PlaceStep, Math.round(pv / PlaceStep) * PlaceStep];
     // (Into a framebuffer of its own: placing draws, with nothing rasterised,
     // and on some GPUs it would otherwise break the frame's render pass.)
+    // Placed again in the background, a slice a frame (see
+    // PlaceCellsPerFrame), the old placements drawn meanwhile (they reach
+    // PlaceSlack further, so they cover the player till then); at once only
+    // at first, or when the chart's moved (the old ones are relative to its
+    // old anchor).
     let bound = false;
+    const bind = () => {
+      if (!bound)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.placeTarget());
+      bound = true;
+    };
+    let budget = PlaceCellsPerFrame;
     for (const r of this.rings) {
       const spacing = FineSpacing * r.ring.stride;
-      const cell: [number, number] = [Math.round(pu / spacing), Math.round(pv / spacing)];
-      const key = `${chart.Version} ${cell[0]} ${cell[1]} ${detailCentre[0]} ${detailCentre[1]}`;
-      if (r.placedFor !== key) {
-        if (!bound) {
-          gl.bindFramebuffer(gl.FRAMEBUFFER, this.placeTarget());
-          bound = true;
-        }
-        this.place(r, cell, detailCentre, eye, chart);
-        r.placedFor = key;
+      const cell: [number, number] = [Math.round(centre[0] / spacing), Math.round(centre[1] / spacing)];
+      const key = `${chart.Version} ${cell[0]} ${cell[1]}`;
+      const count = r.offsets.cells.length / 2;
+      if (r.version !== chart.Version) {
+        bind();
+        this.place(r, cell, centre, eye, chart, r.placements, 0, count);
+        Object.assign(r, { placedFor: key, centre, version: chart.Version, job: null });
+        continue;
+      }
+      if (r.placedFor === key) {
+        r.job = null;
+        continue;
+      }
+      if (r.job?.key !== key)
+        r.job = { key, cell, centre, done: 0 };
+      const job = r.job;
+      if (budget <= 0)
+        continue;
+      const slice = Math.min(budget, count - job.done);
+      bind();
+      this.place(r, job.cell, job.centre, eye, chart, r.back, job.done, slice);
+      job.done += slice;
+      budget -= slice;
+      if (job.done >= count) {
+        [r.placements, r.back] = [r.back, r.placements];
+        Object.assign(r, { placedFor: key, centre: job.centre, job: null });
       }
     }
     if (bound)
@@ -920,6 +1072,8 @@ export default class TreeCards {
       gl.uniform3f(u.u_anchorFromCamera, Centre[0] + a[0] * Radius - eye[0], Centre[1] + a[1] * Radius - eye[1], Centre[2] + a[2] * Radius - eye[2]);
       gl.uniform3fv(u.u_chartX, chart.AxisX);
       gl.uniform3f(u.u_aroundFromCamera, around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]);
+      for (let t = 0; t < Trees.length; t++)
+        this.trees[t * 3 + 2] = this.near.Ready(t) ? 1 : 0;
       gl.uniform3fv(u.u_trees, this.trees);
       gl.uniform1f(u.u_time, this.time);
       gl.uniform1f(u.u_logDepthFar, logDepthFar);
@@ -942,15 +1096,17 @@ export default class TreeCards {
       // chosen: see CutOut. (The alpha isn't written: the canvas would show the page through.)
       gl.uniform1f(u.u_coverage, pass === 'smooth' ? 1 : 0);
 
-      for (const { ring, offsets, placements, cardArray } of this.rings) {
+      for (const { ring, offsets, placements, cardArray, centre } of this.rings) {
         gl.uniform1f(u.u_ring, ring === Rings[0] ? 0 : 1);
-        gl.uniform1f(u.u_near, this.nearReady ? 1 : 0);
+        gl.uniform2fv(u.u_nearFade, NearFade());
         gl.uniform2f(u.u_fade, ring.outer, ring.outerBand);
         gl.uniform1f(u.u_haze, ring.haze ? 1 : 0);
         gl.bindVertexArray(cardArray);
         gl.bindBuffer(gl.ARRAY_BUFFER, placements);
         // Runs of wedges on screen, each drawn from its place in the placements.
-        const visible = FindVisibleSectors(this.visible, viewProjection, ring.inner, ring.outer, around, eye, chart, -220, 260);
+        // (The wedges are round where the ring was placed round: see PlaceStep.)
+        const visible = FindVisibleSectors(this.visible, viewProjection, Math.max(0, ring.inner - PlaceSlack), ring.outer + PlaceSlack,
+          ChartPoint(chart, centre[0], centre[1]), eye, chart, -220, 260);
         let first = 0;
         for (let sector = 0; sector < Sectors;) {
           if (!visible[sector]) {
