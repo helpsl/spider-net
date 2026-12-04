@@ -1,4 +1,4 @@
-import type { InstanceSet } from "./api/verdant";
+import type { InstanceSet } from "./api/Verdant";
 
 /** Floats per instance once decoded: position, the template's X, Y, Z axes (scaled), bend (direction x, y, curvature), (unused), colour scale, order, ambient occlusion, sway, flutter, phase. */
 export const InstanceFloats = 22;
@@ -18,9 +18,9 @@ function fromHalf(h: number) {
 }
 
 /**
- * Verdant's quantised instance set (api/verdant.d.ts InstanceSet: 24 bytes
+ * Verdant's quantised instance set (api/Verdant.d.ts InstanceSet: 24 bytes
  * an instance, codes over per-set ranges) as plain floats, as its reference
- * decoder (verdant-output.js decodeInstance) reads them.
+ * decoder (VerdantOutput.js decodeInstance) reads them.
  */
 export function DecodeInstances(set: InstanceSet): DecodedInstances {
   const n = set.count, out = new Float32Array(n * InstanceFloats);

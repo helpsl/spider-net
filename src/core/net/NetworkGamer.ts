@@ -6,7 +6,10 @@ import SendDataOptions from "./SendDataOptions";
 export class NetworkGamer {
   readonly Id: string;
   readonly Gamertag: string;
-  readonly IsHost: boolean;
+  /** Changes only if the host leaves a session that carries on without it (NetworkSessionOptions.KeepGoingWithoutHost). */
+  IsHost: boolean;
+  /** Public signing key (Identity), when the page has WebCrypto: the id is its hash. */
+  PublicKey: string | null = null;
   readonly IsLocal: boolean = false;
   /** No voice chat over WebRTC data channels yet, so always false. */
   readonly IsTalking = false;
@@ -85,6 +88,12 @@ export class LocalNetworkGamer extends NetworkGamer {
       throw new Error("ReceiveData: no data available; check IsDataAvailable first");
     packet.LoadPacket(next.data);
     return next.sender;
+  }
+
+  /** The oldest received packet as it came, with who sent it, or null if there's none. */
+  ReceiveBytes(): { sender: NetworkGamer, data: ArrayBuffer } | null {
+    const next = this.inbox.shift();
+    return next ? { sender: next.sender, data: next.data } : null;
   }
 
   /** Called by the session when a packet arrives for this gamer. */

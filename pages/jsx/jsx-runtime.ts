@@ -73,6 +73,8 @@ type ElementProperties<E> = {
 interface CommonAttributes {
   children?: Child;
   style?: CSSProperties;
+  /** ARIA role (a DOM property only in newer TypeScript DOM types). */
+  role?: string;
   [aria: `aria-${string}`]: AttributeValue;
   [data: `data-${string}`]: AttributeValue;
 }

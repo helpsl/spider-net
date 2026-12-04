@@ -16,7 +16,7 @@ import { TreeSpacing, WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { NearFade, Settings, TreeDetailFactor } from "../Settings";
-import type { ParamsPatch } from "../../verdant/api/verdant";
+import type { ParamsPatch } from "../../verdant/api/Verdant";
 
 /**
  * Forests, as cards: each tree a single quad facing the camera, showing a

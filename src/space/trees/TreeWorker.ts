@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import type { InstanceSet, MeshStream, Template } from "../../verdant/api/verdant";
+import type { InstanceSet, MeshStream, Template } from "../../verdant/api/Verdant";
 import type { Plant } from "../../verdant/VerdantGenerator";
 import { DecodeInstances, InstanceFloats as LeafInstanceStride } from "../../verdant/Instances";
 import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
@@ -315,7 +315,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
 }
 
 /**
- * Verdant's leaf bend (its bendLeafVertex, positions only; api/verdant.d.ts InstanceSet): in template
+ * Verdant's leaf bend (its bendLeafVertex, positions only; api/Verdant.d.ts InstanceSet): in template
  * space the centre line turns towards (bx, by, 0) by th radians per unit
  * along +z, a circular arc (a blade is 1 long, so th is its whole angle).
  */

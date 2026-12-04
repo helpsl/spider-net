@@ -1,4 +1,5 @@
 import PortfolioPreview from './PortfolioPreview';
+import chat from './chat.json';
 import game from './game.json';
 import h22 from './halloween.json';
 import primitives from './primitives.json';
@@ -9,6 +10,7 @@ import './page.css';
 
 // Newest first.
 const projects = [
+  chat,
   verdant,
   solarSystem,
   game,
