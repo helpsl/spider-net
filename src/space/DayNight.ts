@@ -339,7 +339,8 @@ export default class DayNight {
       vec3.set(this.MoonColor, 1.0 * shine, 1.1 * shine, 1.3 * shine);
       vec3.set(this.MoonDirection, fromEarth[0], fromEarth[1], fromEarth[2]);
       // No sky: only the light thrown back off the sunlit ground round about.
-      skyAmount = 0.04 * visible + shine * 0.1;
+      // (Its shadows aren't black: the sunlit slopes round about light them, a tenth as bright.)
+      skyAmount = 0.1 * visible + shine * 0.1;
     }
     const sunLuminance = Luminance(this.SunColor), moonLuminance = Luminance(this.MoonColor);
     if (sunLuminance >= moonLuminance)

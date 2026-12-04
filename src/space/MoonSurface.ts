@@ -157,7 +157,8 @@ function cratersAt(x: number, y: number, z: number, cell: number, metres: number
         h = next(h); const oy = h / 4294967296;
         h = next(h); const oz = h / 4294967296;
         h = next(h); const size = h / 4294967296;
-        h = next(h); const age = 0.35 + 0.65 * h / 4294967296;
+        // Most craters are old, worn shallow by the ones that came after; a few are fresh and deep.
+        h = next(h); const fresh = h / 4294967296; const age = 0.15 + 0.85 * fresh * fresh * fresh;
         // Radius as a fraction of the cell; the ejecta reaches EjectaReach
         // radii, under half a cell, so within the next cell whatever the centre.
         const radius = 0.1 + 0.2 * size;
