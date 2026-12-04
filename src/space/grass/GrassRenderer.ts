@@ -11,7 +11,7 @@ import { ClimateTintAt, GrassTop, SeaLevel, TerrainHeight } from "../TerrainNois
 import { LogDepthGLSL } from "../TerrainRenderer";
 import type TerrainHeights from "../TerrainHeights";
 import { BindTussockVertices, FloatsPerVertex, SeasonColourGLSL, type GrassTussock } from "./GrassTypes";
-import type { MeshStream } from "../../verdant/api/verdant";
+import type { MeshStream } from "../../verdant/api/Verdant";
 import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
 import { ColourAt, GrowSeason, MeanColours } from "../../verdant/Season";
 

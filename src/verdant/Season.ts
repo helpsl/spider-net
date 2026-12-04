@@ -1,7 +1,7 @@
-import type { MeshStream } from "./api/verdant";
+import type { MeshStream } from "./api/Verdant";
 
 /**
- * Reading Verdant's seasons (api/verdant.d.ts): times are in the plant's
+ * Reading Verdant's seasons (api/Verdant.d.ts): times are in the plant's
  * year, 0 the start of spring to 1 the end of winter.
  */
 

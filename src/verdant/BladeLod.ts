@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import type { ParamsPatch } from "./api/verdant";
+import type { ParamsPatch } from "./api/Verdant";
 
 /**
  * This site's bladeLod, in Verdant's worker (see VerdantWorker): every

@@ -1,30 +1,31 @@
-// Verdant's src/verdant-worker.js, copied from Verdant f8316e5 (feature/cmake-native-build) by scripts/update-verdant.ts.
+// Verdant's src/VerdantWorker.js, copied from Verdant 40a33e7 (feature/cmake-native-build) by scripts/update-verdant.ts.
 // Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
 // @ts-check
-// Verdant's generator worker: answers the messages in api/verdant.d.ts with the C++ core
-// built as WebAssembly (cpp/CMakeLists.txt: cpp/build/verdant-core.wasm; src/verdant-wasm.js
-// reads its output back), the parameter structs (verdant-params.js) and example presets
-// (verdant-presets.js). The page runs it as new Worker('src/verdant-worker.js') (a
-// standalone copy, tools/build_page.js: from a Blob of its inlined blocks, the module's
-// bytes in self.VERDANT_WASM_BASE64); elsewhere, new Worker('verdant-worker.js') next to
+// Verdant's generator worker: answers the messages in api/Verdant.d.ts with the C++ core
+// built as WebAssembly (cpp/CMakeLists.txt: cpp/build/verdant-core.wasm; src/VerdantWasm.js
+// reads its output back), the parameter structs (VerdantParams.js) and example presets
+// (VerdantPresets.js). The page runs it as new Worker('src/VerdantWorker.js') (a
+// standalone copy, tools/BuildPage.js: from a Blob of its inlined blocks, the module's
+// bytes in self.VERDANT_WASM_BASE64); elsewhere, new Worker('VerdantWorker.js') next to
 // them, the module fetched from self.VERDANT_WASM_URL (default
 // ../cpp/build/verdant-core.wasm). A module that doesn't load answers every build `error`.
 // One build at a time; only the newest waiting request is kept.
-/** @typedef {import('../api/verdant').ToWorker} ToWorker */
-/** @typedef {import('../api/verdant').FromWorker} FromWorker */
-// (TemplateId: a typedef of verdant-output.js, a script loaded beside this one)
+/** @typedef {import('../api/Verdant').ToWorker} ToWorker */
+/** @typedef {import('../api/Verdant').FromWorker} FromWorker */
+// (TemplateId: a typedef of VerdantOutput.js, a script loaded beside this one)
 'use strict';
 
 (() => {
   const scope = /** @type {DedicatedWorkerGlobalScope} */ (/** @type {unknown} */ (self));
   const g = /** @type {any} */ (scope);
-  // (verdant-output.js for the template ids and the plant key)
-  if (!g.VerdantParams) scope.importScripts('verdant-params.js', 'verdant-presets.js');
-  if (!g.VerdantOutput) scope.importScripts('verdant-output.js');
-  if (!g.VerdantWasm) scope.importScripts('verdant-wasm.js');
-  if (!g.packParams) scope.importScripts('../cpp/js/params-pack.js');
+  if (!g.VerdantConstants) scope.importScripts('../cpp/build/generated/js/VerdantConstants.js');
+  if (!g.VerdantParams) scope.importScripts('VerdantParams.js', 'VerdantPresets.js');
+  // (VerdantOutput.js for the template ids and the plant key)
+  if (!g.VerdantOutput) scope.importScripts('VerdantOutput.js');
+  if (!g.VerdantWasm) scope.importScripts('VerdantWasm.js');
+  if (!g.packParams) scope.importScripts('../cpp/build/generated/js/ParamsPack.js');
   const P = g.VerdantParams;
-  const ENGINE = 'verdant-wasm';
+  const ENGINE = 'VerdantWasm';
   /** the module, once loaded @type {any} */
   let wasm = null;
   /** why it didn't load @type {string | null} */

@@ -1,7 +1,7 @@
-// Verdant's src/verdant-presets.js, copied from Verdant f8316e5 (feature/cmake-native-build) by scripts/update-verdant.ts.
+// Verdant's src/VerdantPresets.js, copied from Verdant 40a33e7 (feature/cmake-native-build) by scripts/update-verdant.ts.
 // Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
 // Verdant's example presets: parameter sets, nothing more (docs/PLAN.md §7.0), written as
-// struct paths (api/plant-params.d.ts; fromPaths builds the structs) in the order and with
+// struct paths (api/PlantParams.d.ts; fromPaths builds the structs) in the order and with
 // the notes they were tuned with. Colours are written '#rrggbb' (sRGB, as a colour picker
 // shows them): rgb() turns them into the structs' linear RGB. Each preset holds only what
 // differs from the defaults (DEFAULT_PARAMS); orders[k] values hold for order k and the

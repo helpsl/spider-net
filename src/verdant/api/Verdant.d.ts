@@ -1,17 +1,17 @@
-// Verdant's api/verdant.d.ts, copied from Verdant f8316e5 (feature/cmake-native-build) by scripts/update-verdant.ts.
+// Verdant's api/Verdant.d.ts, copied from Verdant 40a33e7 (feature/cmake-native-build) by scripts/update-verdant.ts.
 // Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
 // Verdant's generator API: the messages between a page (or game) and the worker that
 // generates plants, and the plant those messages carry. One file for every engine
 // behind the worker: the C++ core built to WebAssembly (cpp/; it replaced the JavaScript
 // prototype at API 17). Renderer-neutral: plain typed arrays, no GL.
 //
-// Units: in the parameter names (plant-params.d.ts); output in metres and radians, the
+// Units: in the parameter names (PlantParams.d.ts); output in metres and radians, the
 // plant's own frame, +Y up.
 //
 // Checked by tools/typecheck.sh (tsc, a development tool the page never loads).
 
 /** Bumped whenever a message or the output layout changes incompatibly. 2: parameters
- * are the C API's structs (plant-params.d.ts), no longer the prototype's flat keys.
+ * are the C API's structs (PlantParams.d.ts), no longer the prototype's flat keys.
  * 3: instanced shapes are Templates, sent once and referred to by id. 4: flowers and
  * fruit as instances with timelines. 5: the plant's year (season units throughout:
  * the growth dates replace growth.phenologyStage01; leaves come out and fall on their
@@ -51,7 +51,7 @@
  * KHR_materials_clearcoat.
  * 16: boxes for an engine's impostors and culling: Template.bounds, PlantOutput.bounds.
  * 17: RecordedOrganSet.form is the module's bytes (the C++ core's organ set), evaluated
- * by the module (src/verdant-wasm.js: form(bytes).evaluate(x)); the JavaScript core is
+ * by the module (src/VerdantWasm.js: form(bytes).evaluate(x)); the JavaScript core is
  * gone. */
 export type ApiVersion = 17;
 
@@ -65,10 +65,10 @@ export interface Bounds {
 // Parameters
 // ---------------------------------------------------------------------------
 
-/** A plant's parameters: the C API's structs, every field typed (plant-params.d.ts;
+/** A plant's parameters: the C API's structs, every field typed (PlantParams.d.ts;
  * docs/PLAN.md §4.5). */
-import type { VerdantPlantParams, VerdantParamsPatch, VerdantPreset } from './plant-params';
-export type * from './plant-params';
+import type { VerdantPlantParams, VerdantParamsPatch, VerdantPreset } from './PlantParams';
+export type * from './PlantParams';
 /** Complete parameters (Described.defaults). */
 export type PlantParams = VerdantPlantParams;
 /** Only what differs from the defaults (a request; a preset without its view). */
@@ -479,7 +479,7 @@ export interface BladeShape {
  * (a, a + 1, b), (a + 1, b + 1, b) with a = s × cols + c, b = a + cols (cells of no area,
  * the blade's ends, may be left out). Material `leaves`, wind and order as MeshStream's.
  *
- * `organs`: organCount × 44 floats (VerdantOutput.ORGAN_STRIDE): base [a 0..2, b 3..5];
+ * `organs`: organCount × VerdantConstants.ORGAN_STRIDE (44) floats: base [a 0..2, b 3..5];
  * dir 6..8, side 9..11 (unit: the blade's way out at its base, and its side); length
  * [a 12, b 13]; aspect 14 (width / length); arch 15; camber 16; ruffle 17; petiole
  * fraction 18; tint 19; wind 20..22 (sway, flutter, phase); light 23 (AO = clamp(light,
@@ -541,7 +541,7 @@ export interface FrondOrganSet {
  * leaves of an apical rosette (habit.meristemLayout ApicalRosette), which ride the trunk
  * tip. `form` is the core's organ set as bytes (inputs as a + b x, each leaf's random
  * draws, a crown's anchor: the trunk's nodes, and its light field between node times),
- * read only by the same build of the core's module: src/verdant-wasm.js form(bytes) gives
+ * read only by the same build of the core's module: src/VerdantWasm.js form(bytes) gives
  * its mesh at any age fraction (evaluate(x), a MeshStream), and for leaves on axes or a
  * crown's fronds their Blade/FrondOrganSets with each organ's row at x.
  * docs/parametric-organs.md. */
@@ -662,7 +662,7 @@ export type ToWorker =
 
 export interface Described {
   apiVersion: ApiVersion;
-  /** "verdant-wasm" (the C++ core as WebAssembly). */
+  /** "VerdantWasm" (the C++ core as WebAssembly). */
   engine: string;
   defaults: PlantParams;
   /** Example parameter sets by name: each holds only the values that differ from the defaults. */

@@ -1,9 +1,9 @@
-import type { Described, FromWorker, GenerateOptions, MeshStream, ParamsPatch, PlantOutput, Preset, Template, TemplateId, ToWorker } from "./api/verdant";
+import type { Described, FromWorker, GenerateOptions, MeshStream, ParamsPatch, PlantOutput, Preset, Template, TemplateId, ToWorker } from "./api/Verdant";
 import VerdantWorkerUrl from "./VerdantWorker.ts?worker";
 
 /**
  * Parameters for a plant: only what differs from Verdant's defaults (its
- * structs: api/plant-params.d.ts). Plus bladeLod, this site's patch to
+ * structs: api/PlantParams.d.ts). Plus bladeLod, this site's patch to
  * Verdant's core (see BladeLod): every blade's level of detail (0 full, 2
  * about 14 triangles a blade, 3 six).
  */
@@ -46,7 +46,7 @@ export function WithSettings(preset: Preset, settings: ParamsPatch): ParamsPatch
 
 /**
  * Builds plants with Verdant's generator, in Verdant's own worker
- * (VerdantWorker: its messages are api/verdant.d.ts's). One worker for the
+ * (VerdantWorker: its messages are api/Verdant.d.ts's). One worker for the
  * whole site, started when first needed and stopped when idle: it builds
  * one plant at a time and, given several, would drop all but the newest
  * waiting, so requests are sent one after another, most urgent first

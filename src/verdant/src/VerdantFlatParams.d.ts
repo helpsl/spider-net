@@ -1,9 +1,9 @@
-// Verdant's src/verdant-flat-params.d.ts, copied from Verdant f8316e5 (feature/cmake-native-build) by scripts/update-verdant.ts.
+// Verdant's src/VerdantFlatParams.d.ts, copied from Verdant 40a33e7 (feature/cmake-native-build) by scripts/update-verdant.ts.
 // Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
-// The core's flat parameters (src/verdant-params.js DEFAULTS), one typed key each: what
-// the core reads (cpp/tools/gen_params.mjs generates its Params struct and the packer
-// from this file). Internal: hosts use the structs of api/plant-params.d.ts, which
-// src/verdant-params.js maps onto these keys. Edited by hand; tools/params_check.js
+// The core's flat parameters (src/VerdantParams.js DEFAULTS), one typed key each: what
+// the core reads (cpp/tools/GenerateParams.mjs generates its Params struct and the packer
+// from this file). Internal: hosts use the structs of api/PlantParams.d.ts, which
+// src/VerdantParams.js maps onto these keys. Edited by hand; tools/ParamsCheck.js
 // checks DEFAULTS and the flat presets against it.
 
 /** A colour, "#rrggbb" (sRGB). */
@@ -210,7 +210,7 @@ export interface FlatParams {
   inflPos: InflPos;
   /** Terminal Organ. Default "none". */
   terminalOrgan: TerminalOrgan;
-  /** Growth dates (the plant's year, see api/plant-params.d.ts VerdantGrowth). */
+  /** Growth dates (the plant's year, see api/PlantParams.d.ts VerdantGrowth). */
   bloomTime: number;
   floweringTime: number;
   ripeTime: number;

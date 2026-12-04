@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import type { InstanceSet, MeshStream, PlantOutput, Template } from "./api/verdant";
+import type { InstanceSet, MeshStream, PlantOutput, Template } from "./api/Verdant";
 
 /**
  * What this site takes of Verdant's output, in Verdant's worker (see

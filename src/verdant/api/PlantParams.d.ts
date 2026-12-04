@@ -1,8 +1,8 @@
-// Verdant's api/plant-params.d.ts, copied from Verdant f8316e5 (feature/cmake-native-build) by scripts/update-verdant.ts.
+// Verdant's api/PlantParams.d.ts, copied from Verdant 40a33e7 (feature/cmake-native-build) by scripts/update-verdant.ts.
 // Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
 // Verdant's plant parameters: the C API's structs (docs/PLAN.md §4.5), field for field.
-// Hand-maintained (it began generated from the prototype's keys). tools/params_check.js
-// checks the defaults and every preset against it; src/verdant-params.js maps it to the
+// Hand-maintained (it began generated from the prototype's keys). tools/ParamsCheck.js
+// checks the defaults and every preset against it; src/VerdantParams.js maps it to the
 // prototype generator's flat keys (the "(Prototype: …)" names below).
 //
 // Units are in the names: M metres, Deg degrees, Mps2, Mps, Gpa, Years, K; 01 a value in

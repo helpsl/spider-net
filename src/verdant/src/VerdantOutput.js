@@ -1,14 +1,14 @@
-// Verdant's src/verdant-output.js, copied from Verdant f8316e5 (feature/cmake-native-build) by scripts/update-verdant.ts.
+// Verdant's src/VerdantOutput.js, copied from Verdant 40a33e7 (feature/cmake-native-build) by scripts/update-verdant.ts.
 // Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
 // @ts-check
-// Readers of api/verdant.d.ts's PlantOutput and Templates (the core's module makes them:
-// cpp/src/pack.cpp, read back by src/verdant-wasm.js): a template's content id and the
+// Readers of api/Verdant.d.ts's PlantOutput and Templates (the core's module makes them:
+// cpp/src/Pack.cpp, read back by src/VerdantWasm.js): a template's content id and the
 // plant's key (the worker's), the reference decoders of quantised instances and tubes
 // (what a viewer's shaders do), the crop's weight at a season.
-/** @typedef {import('../api/verdant').InstanceSet} InstanceSet */
-/** @typedef {import('../api/verdant').TubeSet} TubeSet */
-/** @typedef {import('../api/verdant').Template} Template */
-/** @typedef {import('../api/verdant').TemplateId} TemplateId */
+/** @typedef {import('../api/Verdant').InstanceSet} InstanceSet */
+/** @typedef {import('../api/Verdant').TubeSet} TubeSet */
+/** @typedef {import('../api/Verdant').Template} Template */
+/** @typedef {import('../api/Verdant').TemplateId} TemplateId */
 'use strict';
 
 (() => {
@@ -61,9 +61,7 @@
 
   // ---- quantised instance sets (InstanceSet) ----
 
-  // InstanceSet.timeline's codes: 0 "always" (there from before the year), 255 "never"
-  // (not decided), 1 .. 254 the set's real times: decoded as these
-  const TIME_ALWAYS = -2, TIME_NEVER = 3;
+  const { TIME_ALWAYS, TIME_NEVER } = VerdantConstants;
 
   /** Instance i's years [appear, gone) (InstanceSet.life; gone Infinity: there at the age)
    * @param {InstanceSet} set @param {number} i @returns {[number, number]} */
@@ -203,10 +201,10 @@
 
   // ---- parametric organs (OrganSet) ----
 
-  /** Floats an organ (OrganSet.organs; api/verdant.d.ts has the layout). */
-  const ORGAN_STRIDE = 44;
+  /** Floats an organ (OrganSet.organs; api/Verdant.d.ts has the layout). */
+  const { ORGAN_STRIDE } = VerdantConstants;
   /** Floats a frond (FrondOrganSet.organs). */
-  const FROND_STRIDE = 40;
+  const { FROND_STRIDE } = VerdantConstants;
 
   /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, templateId, plantKey, cropWeightAt, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
 })();
