@@ -47,6 +47,8 @@ const RangeScale = 2 ** 13;
 const BeltScale = 2 ** 16;
 const MassifScale = 2 ** 12;
 const MassifMetres = 2400;
+/** Seed of the great ranges: chosen so the start is in gentle country, with a range in sight (some tens of kilometres off). */
+const BeltSeed = 153;
 
 // lowbias32 integer hash by Chris Wellons (public domain).
 function hash32(x: number) {
@@ -118,7 +120,7 @@ export function TerrainHeight(x: number, y: number, z: number): number {
   const land = planet * 2.2 + region * 0.5;
   const mountainMask = Math.min(Math.max((land - 0.05) * 3, 0), 1);
   const range = mountainRange(fractalNoise(x, y, z, RangeScale, 1, 71));
-  const belt = mountainBelt(fractalNoise(x, y, z, BeltScale, 2, 131));
+  const belt = mountainBelt(fractalNoise(x, y, z, BeltScale, 2, BeltSeed));
   let mountains = 0, massif = 0;
   if (mountainMask > 0) {
     const wx = fractalNoise(x, y, z, WarpScale, 1, 61) * WarpMetres;
@@ -286,7 +288,7 @@ TerrainBroad terrainBroad(vec3 base, vec3 offset, float spacing) {
   TerrainBroad broad;
   broad.planet = fractalNoise(base, offset, ${PlanetScale.toFixed(1)}, 6, ${PlanetSeed}, spacing);
   broad.range = clamp(1.05 + fractalNoise(base, offset, ${RangeScale.toFixed(1)}, 1, 71, spacing) * 1.6, 0.35, 1.8);
-  broad.belt = smoothstep(0.05, 0.3, fractalNoise(base, offset, ${BeltScale.toFixed(1)}, 2, 131, spacing));
+  broad.belt = smoothstep(0.05, 0.3, fractalNoise(base, offset, ${BeltScale.toFixed(1)}, 2, ${BeltSeed}, spacing));
   broad.warp = vec3(0.0);
   // Only where there can be mountains (whatever the region adds).
   if (broad.planet * 2.2 + 0.5 > 0.05)

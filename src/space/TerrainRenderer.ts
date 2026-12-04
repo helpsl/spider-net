@@ -672,7 +672,7 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   }
   vec3 land = mix(sand, meadow, 1.0 - sandy);
   // Darker in the woods (where the trees are: canopy), from afar where the trees are too small to show; open meadows keep the grass's colour.
-  land = mix(land, forest, canopy * 0.8);
+  land = mix(land, forest, canopy * 0.6);
   // Above the trees and the grass, thin alpine turf and scree, browner and greyer up to the snow.
   land = mix(land, vec3(0.42, 0.40, 0.33), smoothstep(${(GrassTop - 100).toFixed(1)}, 1000.0, h) * 0.8);
   // Close to the player, the 3D tussocks are the grass: between them, soil and thatch.
