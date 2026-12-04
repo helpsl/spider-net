@@ -15,6 +15,25 @@ export interface GameSettings {
    * Slower, especially on phones (see CutOut).
    */
   SmoothFoliage: boolean;
+  /**
+   * How finely the trees are grown (TreeDetailFactor): fewer branches and
+   * leaves (each bigger, so the crowns stay as full) on Low, more on High.
+   * Taken when the trees are grown, as the game loads.
+   */
+  TreeDetail: 'Low' | 'Normal' | 'High';
+  /** Within this many metres, trees are drawn in 3D (NearTrees) rather than as pictures (TreeCards). */
+  TreeDistance3D: number;
+}
+
+/** How much of each tree's branches (Verdant's maxAxes) each TreeDetail grows, and its leaves' density (by the square root). */
+export const TreeDetailFactor: Record<GameSettings['TreeDetail'], number> = { Low: 0.5, Normal: 1, High: 1.8 };
+
+/**
+ * Where a tree switches between its picture and 3D (see NearSwitch): each
+ * at its own distance in the last fifth of Settings.TreeDistance3D.
+ */
+export function NearFade(): [number, number] {
+  return [Settings.TreeDistance3D * 0.8, Settings.TreeDistance3D];
 }
 
 /**
@@ -24,7 +43,7 @@ export interface GameSettings {
  */
 const StorageKey = 'space-game-settings-2';
 const OldStorageKey = 'space-game-settings';
-const Defaults: GameSettings = { DetailedTrees: true, SmoothFoliage: false };
+const Defaults: GameSettings = { DetailedTrees: true, SmoothFoliage: false, TreeDetail: 'Normal', TreeDistance3D: 40 };
 
 function load(): GameSettings {
   try {

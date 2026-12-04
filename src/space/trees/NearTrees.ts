@@ -4,15 +4,15 @@ import GetUniformLocation from "../../utils/GetUniformLocation";
 import UploadCardAtlas, { NextFrame, ReadPixelsAsync, UploadBufferAsync } from "../CardAtlas";
 import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
-import { Settings } from "../Settings";
+import { NearFade, Settings } from "../Settings";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { Climate, TerrainHeight } from "../TerrainNoise";
 import { cellHash, forestLand, treeSpecies, TreeSpacing, wooded, woodsDensity } from "./Woods";
-import { ClusterFloats, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearFadeEnd, NearSwitch, TreeFloatsPerVertex, Variants, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
+import { ClusterFloats, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearSwitch, TreeFloatsPerVertex, Variants, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
- * Trees close up (within NearFadeEnd), in 3D, as engines draw them between
+ * Trees close up (within Settings.TreeDistance3D), in 3D, as engines draw them between
  * their flat pictures and full models ("billboard clouds"): the trunk and
  * main limbs as real geometry, and the leaves and fine twigs as a couple of
  * dozen small pictures, each a cluster of the real tree's foliage, standing
@@ -428,7 +428,7 @@ export default class NearTrees {
   private atlasCells: [number, number] = [1, 1];
   private placed: Placed[] = [];
   private placedFor = '';
-  private readonly instanceData = new Float32Array(256 * InstanceFloats);
+  private readonly instanceData = new Float32Array(1024 * InstanceFloats);
   /** Trees drawn last frame. */
   TreesDrawn = 0;
 
@@ -786,7 +786,8 @@ export default class NearTrees {
   private place(pu: number, pv: number, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }) {
     const { Anchor: a, AxisX: ax, AxisZ: az } = chart;
     const ci = Math.round(pu / Spacing), cj = Math.round(pv / Spacing);
-    const reach = Math.ceil(NearFadeEnd / Spacing) + 1;
+    const nearFadeEnd = NearFade()[1];
+    const reach = Math.ceil(nearFadeEnd / Spacing) + 1;
     const landAt = (u: number, v: number) => {
       const d = [0, 1, 2].map((k) => a[k] * Radius + ax[k] * u + az[k] * v);
       const length = Math.hypot(d[0], d[1], d[2]);
@@ -798,7 +799,7 @@ export default class NearTrees {
       for (let i = ci - reach; i <= ci + reach; i++) {
         const u = (i + 0.1 + 0.8 * cellHash(i, j, 1)) * Spacing, v = (j + 0.1 + 0.8 * cellHash(i, j, 2)) * Spacing;
         const woods = wooded(u, v);
-        if (Math.hypot(u - pu, v - pv) > NearFadeEnd + 6 || cellHash(i, j, 6) > woods)
+        if (Math.hypot(u - pu, v - pv) > nearFadeEnd + 6 || cellHash(i, j, 6) > woods)
           continue;
         const { up, land } = landAt(u, v);
         const climate = Climate(up[0] * Radius, up[1] * Radius, up[2] * Radius);
@@ -855,7 +856,7 @@ export default class NearTrees {
     const along = vec3.dot(fromCentre, a);
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
-    const key = `${chart.Version} ${Math.round(pu / Spacing)} ${Math.round(pv / Spacing)}`;
+    const key = `${chart.Version} ${Math.round(pu / Spacing)} ${Math.round(pv / Spacing)} ${Settings.TreeDistance3D}`;
     if (key !== this.placedFor) {
       this.place(pu, pv, chart);
       this.placedFor = key;
@@ -924,9 +925,9 @@ export default class NearTrees {
     // Each species' trees in reach, relative to the camera, with their fades.
     const counts = this.species.map(() => 0);
     const lists = this.species.map(() => [] as number[]);
+    const nearFade = NearFade(), fade = 1;
     for (const tree of this.placed) {
-      const fade = 1;
-      if (whole.has(tree) || vec3.distance(tree.base, around) >= NearSwitch(tree.order) || !bounds.get(tree)?.onScreen)
+      if (whole.has(tree) || vec3.distance(tree.base, around) >= NearSwitch(tree.order, nearFade) || !bounds.get(tree)?.onScreen)
         continue;
       lists[tree.species].push(tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2], tree.up[0], tree.up[1], tree.up[2], tree.yaw, tree.size, fade);
       counts[tree.species]++;

@@ -14,8 +14,8 @@ import { TreeFloatsPerVertex, Variants, type DetailedReply, type TreeMesh, type 
 import { TreeSpacing, WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
-import { Settings } from "../Settings";
-import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
+import { NearFade, Settings, TreeDetailFactor } from "../Settings";
+import type { ParamsPatch } from "../../verdant/api/verdant";
 
 /**
  * Forests, as cards: each tree a single quad facing the camera, showing a
@@ -64,11 +64,28 @@ export const Species: TreeSpecies[] = [
   { preset: 'pine', settings: { orderCount: 4, orders: [{ segmentsPerM: 2, needles: { perM: 1200 }, leaf: { abscission01: 0 } }] }, leafScale: 2.4, tint: 1, trunkOrders: 1 },
   { preset: 'spruce', settings: { orderCount: 3, orders: [{ segmentsPerM: 2, needles: { perM: 800 } }] }, leafScale: 2.9, tint: 1, trunkOrders: 0 },
   // (All four orders: the last is its hanging whips.)
-  { preset: 'willow', settings: { maxAxes: 2500, orders: [{ segmentsPerM: 2 }] }, leafScale: 2.2, tint: 1, trunkOrders: 1 },
+  { preset: 'willow', settings: { maxAxes: 1500, orders: [{ segmentsPerM: 2 }, null, { internodeLengthM: 0.08 }, { internodeLengthM: 0.08 }] }, leafScale: 2.6, tint: 1, trunkOrders: 1 },
   { preset: 'baobab', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 1.6, tint: 1, trunkOrders: 1 },
 ];
 /** Every tree grown: species by species, its variants in turn (tree index = species × Variants + variant). */
 export const Trees: TreeSpecies[] = Species.flatMap((species) => Array.from({ length: Variants }, () => species));
+/** A tree's settings at a detail (TreeDetailFactor): its branches times `factor`, its leaves' and needles' density by its square root. */
+function AtDetail(params: ParamsPatch, factor: number): ParamsPatch {
+  if (factor === 1)
+    return params;
+  const p = structuredClone(params) as { maxAxes?: number, orders?: ({ leaf?: { leafDensity?: number }, needles?: { perM?: number } } | null)[] };
+  p.maxAxes = Math.max(200, Math.round((p.maxAxes ?? 3000) * factor));
+  const first = p.orders?.[0] ?? (p.orders = [{}])[0]!;
+  first.leaf = { ...first.leaf, leafDensity: (first.leaf?.leafDensity ?? 1) * Math.sqrt(factor) };
+  p.orders!.forEach((order) => {
+    if (order?.needles?.perM)
+      order.needles.perM *= Math.sqrt(factor);
+    if (order !== first && order?.leaf?.leafDensity)
+      order.leaf.leafDensity *= Math.sqrt(factor);
+  });
+  return p as ParamsPatch;
+}
+
 /** The seed of a species' variant: its preset's for the first, then others. */
 function SeedFor(presetSeed: number | undefined, variant: number) {
   return ((presetSeed ?? 1) + variant * 7919) % 1_000_003;
@@ -290,6 +307,7 @@ uniform vec3 u_chartX;                    // the chart's X axis: trees' headings
 uniform vec3 u_aroundFromCamera;          // the player
 uniform float u_ring;                     // 0 near, 1 far
 uniform float u_near;                     // 1 once the trees close up are drawn in 3D (NearTrees)
+uniform vec2 u_nearFade;                  // where trees switch to 3D: from, to (NearFade)
 uniform vec2 u_fade;                      // this ring's outer distance and band
 uniform vec3 u_trees[${Trees.length}];  // per tree (see Trees): the card's half size, its centre's height, (unused)
 uniform float u_time;
@@ -367,7 +385,7 @@ void main() {
     }
     // Close up, the tree is drawn in 3D instead (NearTrees), once that's
     // ready: whole, switching at its own distance (NearSwitch).
-    if (u_near > 0.5 && distance < ${NearFadeStart.toFixed(1)} + ${(NearFadeEnd - NearFadeStart).toFixed(1)} * order) { hide(); return; }
+    if (u_near > 0.5 && distance < u_nearFade.x + (u_nearFade.y - u_nearFade.x) * order) { hide(); return; }
   } else {
     if (distance < ${Handover.toFixed(1)}) { hide(); return; }
     size = ${StandIn.toFixed(2)} * leaving(distance, u_fade.x - (u_fade.y - ${LeaveBand.toFixed(1)}) * order);
@@ -589,7 +607,7 @@ export default class TreeCards {
     this.multisampled = !!gl.getContextAttributes()?.antialias;
     this.gl = gl;
     this.near = new NearTrees(gl);
-    const names = ['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_near', 'u_fade', 'u_trees', 'u_time', 'u_haze',
+    const names = ['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_near', 'u_nearFade', 'u_fade', 'u_trees', 'u_time', 'u_haze',
       'u_logDepthFar', 'u_centreFromCamera', 'u_exposure', 'u_atlas', 'u_normals', 'u_cellPixels', 'u_coverage', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor'];
     const make = (fragment: string) => {
       const program = CreateShaderProgram(gl, cardVertexShader, fragment);
@@ -665,9 +683,13 @@ export default class TreeCards {
     };
     void (async () => {
       const { presets } = await Verdant.Describe();
-      const plants = await Promise.all(Trees.map((tree, t) => Verdant.Generate(WithSettings(presets[tree.preset],
-        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason } }), undefined, 1)));
-      const request: TreeRequest = { plants, species: Trees };
+      // At the detail chosen (Settings.TreeDetail): fewer or more branches,
+      // and leaves (each bigger or smaller, so the crown's as full).
+      const factor = TreeDetailFactor[Settings.TreeDetail] ?? 1;
+      const species = Trees.map((tree) => ({ ...tree, leafScale: tree.leafScale / Math.pow(factor, 0.25) }));
+      const plants = await Promise.all(Trees.map((tree, t) => Verdant.Generate(AtDetail(WithSettings(presets[tree.preset],
+        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason } }), factor), undefined, 1)));
+      const request: TreeRequest = { plants, species };
       worker.postMessage(request, plants.flatMap(PlantBuffers));
       this.grown = true;
     })().catch((e) => console.warn('Trees:', e));
@@ -951,6 +973,7 @@ export default class TreeCards {
       for (const { ring, offsets, placements, cardArray } of this.rings) {
         gl.uniform1f(u.u_ring, ring === Rings[0] ? 0 : 1);
         gl.uniform1f(u.u_near, this.nearReady ? 1 : 0);
+        gl.uniform2fv(u.u_nearFade, NearFade());
         gl.uniform2f(u.u_fade, ring.outer, ring.outerBand);
         gl.uniform1f(u.u_haze, ring.haze ? 1 : 0);
         gl.bindVertexArray(cardArray);

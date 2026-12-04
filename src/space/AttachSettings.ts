@@ -1,7 +1,9 @@
 import { ChangeSetting, Settings, type GameSettings } from "./Settings";
 
-/** The settings shown, each a switch: its label and what it does. */
-const Switches: { key: keyof GameSettings, label: string, detail: string }[] = [
+type SwitchKey = { [K in keyof GameSettings]: GameSettings[K] extends boolean ? K : never }[keyof GameSettings];
+
+/** The settings shown as switches: their labels and what they do. */
+const Switches: { key: SwitchKey, label: string, detail: string }[] = [
   {
     key: 'DetailedTrees', label: 'Detailed trees close up',
     detail: 'Draws nearby trees whole in 3D, every leaf and twig, instead of their foliage as pictures. Turn off if the game runs slowly.',
@@ -9,6 +11,20 @@ const Switches: { key: keyof GameSettings, label: string, detail: string }[] = [
   {
     key: 'SmoothFoliage', label: 'Smooth leaf edges',
     detail: 'Softens the edges of leaves and grass in the distance. Slower, especially on phones.',
+  },
+];
+
+/** The settings shown as a choice of a few: their labels, what they do, and the choices (value, name). */
+const Choices: { key: 'TreeDetail' | 'TreeDistance3D', label: string, detail: string, options: [GameSettings['TreeDetail'] | number, string][] }[] = [
+  {
+    key: 'TreeDetail', label: 'Tree detail',
+    detail: 'How many branches and leaves each tree has. Lower is lighter on the GPU and quicker to load. Takes effect when the game is next loaded.',
+    options: [['Low', 'Low'], ['Normal', 'Normal'], ['High', 'High']],
+  },
+  {
+    key: 'TreeDistance3D', label: '3D trees within',
+    detail: 'Trees nearer than this are drawn in 3D; further ones as pictures. Nearer is lighter on the GPU.',
+    options: [[25, '25 m'], [40, '40 m'], [70, '70 m'], [100, '100 m']],
   },
 ];
 
@@ -48,6 +64,30 @@ export default function AttachSettings(button: HTMLButtonElement, frame: HTMLEle
     note.textContent = detail;
     Object.assign(note.style, { gridColumn: '2', fontSize: '13px', opacity: '0.8' });
     row.append(input, name, note);
+    box.append(row);
+  }
+  for (const { key, label, detail, options } of Choices) {
+    const row = document.createElement('label');
+    Object.assign(row.style, { display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px 10px', alignItems: 'center', margin: '0 0 12px' });
+    const name = document.createElement('span');
+    name.textContent = label;
+    name.style.fontWeight = '600';
+    const select = document.createElement('select');
+    for (const [value, text] of options) {
+      const option = document.createElement('option');
+      option.value = String(value);
+      option.textContent = text;
+      option.selected = Settings[key] === value;
+      select.append(option);
+    }
+    select.addEventListener('change', () => {
+      const [value] = options[select.selectedIndex];
+      (ChangeSetting as (key: string, value: unknown) => void)(key, value);
+    });
+    const note = document.createElement('span');
+    note.textContent = detail;
+    Object.assign(note.style, { gridColumn: '1 / span 2', fontSize: '13px', opacity: '0.8' });
+    row.append(name, select, note);
     box.append(row);
   }
   const close = document.createElement('button');

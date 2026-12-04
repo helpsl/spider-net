@@ -176,15 +176,14 @@ export interface DetailedReply {
 }
 
 /**
- * Within NearFadeEnd metres of the player, trees are drawn in 3D (NearTrees)
- * instead of as cards (TreeCards). Each tree switches at its own distance
- * between NearFadeStart and NearFadeEnd (NearSwitch, by its `order`), whole:
+ * Within Settings.TreeDistance3D metres of the player, trees are drawn in 3D
+ * (NearTrees) instead of as cards (TreeCards). Each tree switches at its own
+ * distance across the last fifth of that (NearFade; by its `order`), whole:
  * a card beyond it, 3D within. Crossfading both (each partly covered) left
  * every tree in the band half see-through, which the GPU shows as dots or
  * stripes; the two look alike, so switching outright barely shows.
  */
-export const NearFadeStart = 32, NearFadeEnd = 40;
-export const NearSwitch = (order: number) => NearFadeStart + (NearFadeEnd - NearFadeStart) * order;
+export const NearSwitch = (order: number, [start, end]: [number, number]) => start + (end - start) * order;
 
 /**
  * A tree drawn whole is split into this many parts of its crown (its
