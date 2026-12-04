@@ -7,7 +7,8 @@ import { Centre, Position, Radius } from "../Planet";
 import { Settings } from "../Settings";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
-import { TerrainHeight, TreeLine } from "../TerrainNoise";
+import { Climate, TerrainHeight } from "../TerrainNoise";
+import { cellHash, forestLand, treeSpecies, TreeSpacing, wooded, woodsDensity } from "./Woods";
 import { ClusterFloats, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearFadeEnd, NearSwitch, TreeFloatsPerVertex, Variants, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
@@ -38,7 +39,7 @@ const AtlasColumns = 12, CellPixels = 128, MaxLevel = 5;
 /** Round the clusters (transparent): dark foliage, so edges blend to it. */
 const Background: [number, number, number] = [0.14, 0.24, 0.1];
 /** Grid spacing, metres: as the cards' fine grid (TreeCards FineSpacing). */
-const Spacing = 9;
+const Spacing = TreeSpacing;
 
 /** Floats per sprite vertex: the cluster's centre in the tree's frame (3), its reach, corner (2), atlas cell (2). */
 const SpriteFloats = 8;
@@ -413,28 +414,6 @@ function ToTree(base: ReadonlyVec3, up: ReadonlyVec3, chartX: ReadonlyVec3, yaw:
   m[15] = 1;
   return m;
 }
-
-/** A hash of a cell and a salt to [0, 1): the same as the cards' placement shader's cellHash. */
-function cellHash(i: number, j: number, salt: number) {
-  let h = Math.imul(i | 0, 0x27d4eb2d) ^ Math.imul(j | 0, 0x165667b1) ^ Math.imul(salt, 0x9e3779b9);
-  h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-const smoothstep = (a: number, b: number, x: number) => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-/** WoodsGLSL's woodsNoise, wooded and forestLand, on the CPU. */
-function woodsNoise(u: number, v: number, size: number) {
-  const gu = u / size, gv = v / size, i = Math.floor(gu), j = Math.floor(gv);
-  let fu = gu - i, fv = gv - j;
-  fu = fu * fu * (3 - 2 * fu);
-  fv = fv * fv * (3 - 2 * fv);
-  const a = cellHash(i, j, 41), b = cellHash(i + 1, j, 41), c = cellHash(i, j + 1, 41), d = cellHash(i + 1, j + 1, 41);
-  return (a + (b - a) * fu) + ((c + (d - c) * fu) - (a + (b - a) * fu)) * fv;
-}
-const wooded = (u: number, v: number) => smoothstep(0.25, 0.42, woodsNoise(u, v, 160)) * (0.8 + 0.2 * smoothstep(0.3, 0.7, woodsNoise(u, v, 45)));
-const forestLand = (land: number) => smoothstep(45, 70, land) * (1 - smoothstep(TreeLine - 20, TreeLine, land));
 
 export default class NearTrees {
   private readonly gl: WebGL2RenderingContext;
@@ -818,22 +797,24 @@ export default class NearTrees {
     for (let j = cj - reach; j <= cj + reach; j++)
       for (let i = ci - reach; i <= ci + reach; i++) {
         const u = (i + 0.1 + 0.8 * cellHash(i, j, 1)) * Spacing, v = (j + 0.1 + 0.8 * cellHash(i, j, 2)) * Spacing;
-        if (Math.hypot(u - pu, v - pv) > NearFadeEnd + 6 || cellHash(i, j, 6) > wooded(u, v))
+        const woods = wooded(u, v);
+        if (Math.hypot(u - pu, v - pv) > NearFadeEnd + 6 || cellHash(i, j, 6) > woods)
           continue;
         const { up, land } = landAt(u, v);
-        if (cellHash(i, j, 7) > forestLand(land))
+        const climate = Climate(up[0] * Radius, up[1] * Radius, up[2] * Radius);
+        if (cellHash(i, j, 6) > woods * woodsDensity(climate) || cellHash(i, j, 7) > forestLand(land))
           continue;
         const rise = Math.hypot(landAt(u + 6, v).land - land, landAt(u, v + 6).land - land) / 6;
         if (rise > 0.6)
           continue;
-        const conifer = smoothstep(85, 140, land + (cellHash(i, j, 8) - 0.5) * 50);
+        const species = treeSpecies(land, climate, cellHash(i, j, 8), cellHash(i, j, 5), cellHash(i, j, 11));
         const r = Radius + land - 0.4;
         const base = Position(Centre[0] + up[0] * r, Centre[1] + up[1] * r, Centre[2] + up[2] * r);
         const yaw = cellHash(i, j, 9) * Math.PI * 2, size = 0.9 + 0.45 * cellHash(i, j, 4);
         this.placed.push({
           base, up: vec3.fromValues(up[0], up[1], up[2]),
           // The tree (species and variant) as the cards' placement shader picks it.
-          species: ((conifer > 0.5 ? 2 : 0) + (cellHash(i, j, 5) >= 0.5 ? 1 : 0)) * Variants + Math.min(Math.floor(cellHash(i, j, 10) * Variants), Variants - 1),
+          species: species * Variants + Math.min(Math.floor(cellHash(i, j, 10) * Variants), Variants - 1),
           yaw, size,
           order: cellHash(i, j, 3),
           toTree: ToTree(base, up, ax, yaw, size),

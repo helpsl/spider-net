@@ -11,7 +11,7 @@ import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
 import { GrowSeason } from "../../verdant/Season";
 import { TreeFloatsPerVertex, Variants, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies } from "./TreeTypes";
-import { WoodsGLSL } from "./Woods";
+import { TreeSpacing, WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { Settings } from "../Settings";
@@ -39,8 +39,8 @@ import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
  *   jittered spot on the terrain's chart, the land there (the terrain's own
  *   noise), and whether a tree stands there: on the forest-coloured land
  *   (from about 50 m above the sea up to the tree line, below the snow),
- *   not too steep, in woods with clearings (a slow noise), broadleaf lower
- *   down and conifers higher up. No CPU work per tree.
+ *   not too steep, in woods with clearings (a slow noise), the species by
+ *   the region's climate and the height (Woods.treeSpecies). No CPU work per tree.
  * - Two rings on one grid: every tree nearby; further off, one tree in
  *   nine, grown to stand in for the rest (see Stride), out to 1.6 km. The
  *   same trees at the same places in both, so they hand over invisibly.
@@ -55,7 +55,7 @@ import { NearFadeEnd, NearFadeStart } from "./TreeTypes";
 /** Steps of the year the trees' pictures are rendered again at, as the season changes with the place (DayNight.SeasonAt). */
 const SeasonSteps = 32;
 
-/** The species grown: two broadleaf, two conifers (see the placement shader). */
+/** The species grown, in Woods' Tree order (which grows where: see Woods.treeSpecies). */
 export const Species: TreeSpecies[] = [
   { preset: 'oak', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 1.7, tint: 1, trunkOrders: 1 },
   { preset: 'birch', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 2.2, tint: 0.72, trunkOrders: 1 },
@@ -63,6 +63,9 @@ export const Species: TreeSpecies[] = [
   // they'd all fall in autumn. Pines keep theirs, as its spruce does.)
   { preset: 'pine', settings: { orderCount: 4, orders: [{ segmentsPerM: 2, needles: { perM: 1200 }, leaf: { abscission01: 0 } }] }, leafScale: 2.4, tint: 1, trunkOrders: 1 },
   { preset: 'spruce', settings: { orderCount: 3, orders: [{ segmentsPerM: 2, needles: { perM: 800 } }] }, leafScale: 2.9, tint: 1, trunkOrders: 0 },
+  // (All four orders: the last is its hanging whips.)
+  { preset: 'willow', settings: { maxAxes: 2500, orders: [{ segmentsPerM: 2 }] }, leafScale: 2.2, tint: 1, trunkOrders: 1 },
+  { preset: 'baobab', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 1.6, tint: 1, trunkOrders: 1 },
 ];
 /** Every tree grown: species by species, its variants in turn (tree index = species × Variants + variant). */
 export const Trees: TreeSpecies[] = Species.flatMap((species) => Array.from({ length: Variants }, () => species));
@@ -139,7 +142,7 @@ const TreeFill = 0.85;
 const NormalBackground: [number, number, number] = [0.5, 0.5, 1];
 
 /** Trees stand on a grid this many metres apart (one tree a cell, if the ground suits). */
-export const FineSpacing = 9;
+export const FineSpacing = TreeSpacing;
 /**
  * Beyond Handover metres, one tree in Stride x Stride (the middle one of
  * each block) stands in for the rest: across the HandoverBand before it,
@@ -240,13 +243,18 @@ void main() {
   float standsIn = inBlock == ivec2(${Math.floor(Stride / 2)}) ? ${Trees.length.toFixed(1)} : 0.0;
   vec2 w = (cell + 0.1 + 0.8 * vec2(cellHash(c, 1), cellHash(c, 2))) * ${FineSpacing.toFixed(1)};
   // Woods with clearings, on forest land (see WoodsGLSL: the terrain shades the floor under them).
-  if (cellHash(c, 6) > wooded(w))
+  float woods = wooded(w);
+  if (cellHash(c, 6) > woods)
     return;
   // At about the detail the terrain's mesh shows at that distance (so the
   // tree stands on it), coarser still for the slope.
   float detail = clamp(length(w - u_detailCentre) * 0.04, 1.0, 32.0);
   vec3 offset, up, o, u;
   surfaceFromChart(w, offset, up);
+  // Thinner woods in dry regions, and which trees (TerrainNoise's Climate).
+  float climate = fractalNoise(u_anchorBase, u_anchorFraction + offset, 65536.0, 3, 91, detail);
+  if (cellHash(c, 6) > woods * woodsDensity(climate))
+    return;
   TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
   float land = landAtWith(broad, w, detail, offset, up);
   if (cellHash(c, 7) > forestLand(land))
@@ -255,9 +263,7 @@ void main() {
   float rise = length(vec2(landAtWith(broad, w + vec2(6.0, 0.0), coarse, o, u) - land, landAtWith(broad, w + vec2(0.0, 6.0), coarse, o, u) - land)) / 6.0;
   if (rise > 0.6)
     return;
-  // Broadleaf lower down, conifers higher up (mixed between).
-  float conifer = smoothstep(85.0, 140.0, land + (cellHash(c, 8) - 0.5) * 50.0);
-  float species = (conifer > 0.5 ? 2.0 : 0.0) + step(0.5, cellHash(c, 5));
+  float species = float(treeSpecies(land, climate, cellHash(c, 8), cellHash(c, 5), cellHash(c, 11)));
   // Which of the species' trees (its variants: see Trees).
   float tree = species * ${Variants.toFixed(1)} + min(floor(cellHash(c, 10) * ${Variants.toFixed(1)}), ${(Variants - 1).toFixed(1)});
   // A little into the ground, so it never stands above it where the terrain's mesh is coarser.

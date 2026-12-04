@@ -522,13 +522,13 @@ void main() {
   // Beyond where trees are drawn (TreeCards.Reach), the woods are only this
   // darker ground: there, with soft, ragged edges rather than the sharp
   // outline the trees stand within, so they don't show as hard blobs.
+  // The regions' drier and wetter land (the 3D grass takes the same tint: see ClimateTint).
+  float climate = v_climate;
   float canopy = wooded(v_chart);
   float distantWoods = smoothstep(1100.0, 1700.0, length(v_fromCamera));
   if (distantWoods > 0.0)
-    canopy = mix(canopy, smoothstep(0.12, 0.6, woodsNoise(v_chart, 160.0) + (woodsNoise(v_chart, 37.0) - 0.5) * 0.35) * 0.85, distantWoods);
-  canopy *= forestLand(v_land);
-  // The regions' drier and wetter land (the 3D grass takes the same tint: see ClimateTint).
-  float climate = v_climate;
+    canopy = mix(canopy, smoothstep(0.08, 0.55, woodsNoise(v_chart, 160.0) + (woodsNoise(v_chart, 37.0) - 0.5) * 0.35) * 0.9, distantWoods);
+  canopy *= forestLand(v_land) * woodsDensity(climate);
   vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, u_waterTime, v_relief, v_variety, climate);
   // Seen through the air: dimmed, and with the air's own light added.
   outColor = vec4(lit * u_lightScale * v_transmittance + toneMap(v_inscatter), 1.0);
