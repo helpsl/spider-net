@@ -90,6 +90,12 @@ export class LocalNetworkGamer extends NetworkGamer {
     return next.sender;
   }
 
+  /** The oldest received packet as it came, with who sent it, or null if there's none. */
+  ReceiveBytes(): { sender: NetworkGamer, data: ArrayBuffer } | null {
+    const next = this.inbox.shift();
+    return next ? { sender: next.sender, data: next.data } : null;
+  }
+
   /** Called by the session when a packet arrives for this gamer. */
   DeliverPacket(sender: NetworkGamer, data: ArrayBuffer) {
     this.inbox.push({ sender, data });
