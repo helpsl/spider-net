@@ -1,0 +1,1 @@
+Verdant f8316e5 (feature/cmake-native-build), built by scripts/update-verdant.ts with its patches, 2026-12-04.

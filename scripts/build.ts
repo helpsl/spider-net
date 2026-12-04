@@ -107,6 +107,28 @@ const rawTextPlugin: esbuild.Plugin = {
 };
 
 /**
+ * `import url from './x.wasm?url'`: the file copied as it is, under a hashed
+ * name (assets/static/); the import is its URL (e.g. a worker's WebAssembly
+ * module, which the worker fetches).
+ */
+const fileUrlPlugin: esbuild.Plugin = {
+  name: 'file-url',
+  setup(build) {
+    build.onResolve({ filter: /\?url$/ }, (args) => ({
+      path: resolve(args.resolveDir, args.path.slice(0, -'?url'.length)),
+      namespace: 'file-url',
+    }));
+    build.onLoad({ filter: /.*/, namespace: 'file-url' }, (args) => {
+      const bytes = readFileSync(args.path);
+      const name = `assets/static/${basename(args.path, extname(args.path))}.${contentHash(bytes)}${extname(args.path)}`;
+      mkdirSync(join(outDir, 'assets/static'), { recursive: true });
+      writeFileSync(join(outDir, name), bytes);
+      return { contents: `export default ${JSON.stringify(basePath + name)};`, loader: 'js', watchFiles: [args.path] };
+    });
+  },
+};
+
+/**
  * `import url from './x.ts?worker'`: x.ts bundled on its own (with what it
  * imports) as a classic worker script, written to assets/workers/ under a
  * hashed name; the import is its URL, for `new Worker(url)`. A separate file,
@@ -131,7 +153,7 @@ const workerPlugin: esbuild.Plugin = {
         write: false,
         metafile: true,
         logLevel: 'warning',
-        plugins: [rawTextPlugin],
+        plugins: [rawTextPlugin, fileUrlPlugin],
       });
       const code = result.outputFiles[0].contents;
       const name = `assets/workers/${basename(args.path, extname(args.path))}.${contentHash(code)}.js`;
@@ -245,7 +267,7 @@ async function buildClientScripts(pages: SitePage[]) {
     outdir: outDir,
     entryNames: 'assets/entries/[name].[hash]',
     chunkNames: 'assets/chunks/chunk.[hash]',
-    plugins: [rawTextPlugin, workerPlugin],
+    plugins: [rawTextPlugin, fileUrlPlugin, workerPlugin],
   });
   const metafile = metafileOf(result);
   const scripts = new Map<string, string>();
