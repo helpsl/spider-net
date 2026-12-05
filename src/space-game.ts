@@ -1,4 +1,4 @@
-import { mat4, vec2, vec3, type ReadonlyVec3 } from "gl-matrix";
+import { mat4, vec2, vec3, type quat, type ReadonlyVec3 } from "gl-matrix";
 import BasicEffect from "./core/BasicEffect";
 import Game from "./core/Game";
 import type NetworkSession from "./core/NetworkSession";
@@ -9,6 +9,7 @@ import SendDataOptions from "./core/net/SendDataOptions";
 import PacketWriter from "./core/PacketWriter";
 import SessionLobby from "./core/SessionLobby";
 import SpriteBatch from "./core/SpriteBatch";
+import PageButtons from "./core/PageButtons";
 import SpriteFont from "./core/SpriteFont";
 import TouchPanel from "./core/TouchPanel";
 import PrimitiveMesh from "./core/PrimitiveMesh";
@@ -33,16 +34,18 @@ import ShipModel, { type ShipState } from "./space/ShipModel";
 import ShipRenderer from "./space/ShipRenderer";
 import LocalLights from "./space/LocalLights";
 import AutoExposure from "./space/AutoExposure";
-import DayNight, { PlanetAxis, Scotopic } from "./space/DayNight";
+import DayNight, { OffPlanetAt, PlanetAxis, Scotopic } from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
 import {
-  Body, BodyAt, CarryWithSky, Centre, EarthHeightAboveSea, EarthUpAt, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame,
-  MoonCentre, Position, Radius, SaveSkyFrame, SetMoonFrame, SetSkyAngle, SkyFrame, UpAt,
+  BodyAt, BodyCentre, BodyRotations, CarryWithSky, Centre, EarthHeightAboveSea, HasGround, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame,
+  Position, Radius, SaveSkyFrame, SetBodyFrames, SetMoonFrame, SetSkyAngle, SkyFrame, SunCentre, UpAt,
 } from "./space/Planet";
 import MoonRenderer from "./space/MoonRenderer";
-import { LunarDistance, LunarRadius } from "./space/MoonSurface";
+import { Bodies, DaysSinceJ2000, EarthIndex, MoonIndex, MoonsOf } from "./space/Bodies";
+import { FarDistance } from "./space/BodySizes";
+import { LunarDistance, SurfaceBounds } from "./space/MoonSurface";
 import { SeaLevel } from "./space/TerrainNoise";
-import TerrainRenderer, { FarDistance, FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
+import TerrainRenderer, { FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
 import { SpaceFactor } from "./space/SkyRenderer";
 import Walker, { BoardingReach, type WalkInput } from "./space/Walker";
 import InputState from "./core/InputState";
@@ -96,7 +99,7 @@ export default class SpaceGame extends Game {
   private effect!: BasicEffect;
   private terrain!: TerrainRenderer;
   private sky!: SkyRenderer;
-  private moon!: MoonRenderer;
+  private bodies!: MoonRenderer;
   /** The moon and the sky as they were last update, for carrying things with them (Planet.CarryWithSky); null before the first. */
   private skyBefore: SkyFrame | null = null;
   private grass!: GrassRenderer;
@@ -149,6 +152,10 @@ export default class SpaceGame extends Game {
    * triggers and touch stick move it, and it stays put when let go.
    */
   private throttleLever = 0.3;
+  /** Hosting and joining, in the page by the canvas (see ButtonsForCurrentState). */
+  private readonly pageButtons = new PageButtons();
+  /** Whether the travel list (N) is showing, in place of the other buttons. */
+  private travelling = false;
   /** Whether the ship was on the ground last update: touching down closes the throttle. */
   private wasLanded = false;
   /** Joining: move alongside the host when its first packet arrives. */
@@ -181,7 +188,7 @@ export default class SpaceGame extends Game {
     this.effect = new BasicEffect(gl);
     this.terrain = new TerrainRenderer(gl);
     this.sky = new SkyRenderer(gl);
-    this.moon = new MoonRenderer(gl);
+    this.bodies = new MoonRenderer(gl);
     this.grass = new GrassRenderer(gl);
     this.trees = new TreeCards(gl);
     this.markers = new HudMarkers(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
@@ -309,7 +316,7 @@ export default class SpaceGame extends Game {
     if (input.IsNewPress('KeyR', Buttons.Start))
       this.Reset();
     if (input.IsNewKeyPress('KeyN'))
-      this.Teleport();
+      this.travelling = !this.travelling;
     if (input.IsNewKeyPress('KeyM') && this.ChoosesMode)
       this.SetMode((this.modeId + 1) % ModeCount);
     if (lobby.Session)
@@ -359,9 +366,10 @@ export default class SpaceGame extends Game {
   private UpdateSky() {
     const { dayNight } = this;
     const eye = this.Eye;
-    const onMoon = BodyAt(eye) === Body.Moon ? { height: HeightAboveSea(eye), fromEarth: EarthUpAt(eye) } : null;
-    dayNight.Update(UpAt(eye), EarthHeightAboveSea(eye), onMoon);
+    // (Off the planet, the sun from where the bodies were last frame: it turns with the sky a hundredth of a degree a frame.)
+    dayNight.Update(UpAt(eye), EarthHeightAboveSea(eye), OffPlanetAt(eye));
     SetMoonFrame(dayNight.MoonFromCentre, LunarDistance, PlanetAxis);
+    SetBodyFrames(dayNight.EquatorialToWorld, DaysSinceJ2000(Date.now()));
     SetSkyAngle(dayNight.SkyAngle);
     if (!this.skyBefore)
       this.skyBefore = SkyFrame();
@@ -381,23 +389,40 @@ export default class SpaceGame extends Game {
     const { lobby } = this;
     const shortcutHint = (key: string) => TouchPanel.IsTouchActive ? '' : ` (${key})`;
     const reset: OnScreenButton = { label: `Reset${shortcutHint('R')}`, onPress: () => this.Reset() };
-    const teleport: OnScreenButton = { label: `${this.NearMoon ? 'Go to Earth' : 'Go to the moon'}${shortcutHint('N')}`, onPress: () => this.Teleport() };
+    if (this.travelling) {
+      // The travel list, in place of the rest.
+      const here = this.NearBody;
+      return [
+        { label: `Back${shortcutHint('N')}`, onPress: () => { this.travelling = false; } },
+        ...SpaceGame.Destinations.map((body): OnScreenButton => ({
+          label: body === here ? `[${Bodies[body].name}]` : Bodies[body].name, onPress: () => this.TravelTo(body),
+        })),
+      ];
+    }
+    const teleport: OnScreenButton = { label: `Travel${shortcutHint('N')}`, onPress: () => { this.travelling = true; } };
     const modeButtons: OnScreenButton[] = [
       ...this.ChoosesMode ? [{ label: `${ModeNames[this.modeId]}${shortcutHint('M')}`, onPress: () => this.SetMode((this.modeId + 1) % ModeCount) }] : [],
       teleport,
     ];
-    if (lobby.Session) {
-      // With several players, a button to step through them as targets.
-      const nextTarget: OnScreenButton[] = this.targeting.Contacts.length > 1
-        ? [{ label: `Next target${shortcutHint('T')}`, onPress: () => this.targeting.CycleTarget() }]
-        : [];
-      return [reset, ...modeButtons, ...nextTarget, ...lobby.SessionButtons(shortcutHint)];
-    }
+    // With several players, a button to step through them as targets.
+    const nextTarget: OnScreenButton[] = lobby.Session && this.targeting.Contacts.length > 1
+      ? [{ label: `Next target${shortcutHint('T')}`, onPress: () => this.targeting.CycleTarget() }]
+      : [];
+    const canvas = [reset, ...modeButtons, ...nextTarget];
+    // Hosting and joining: by the page's full screen and settings buttons, if it has a place for them.
+    const session = this.SessionButtons(shortcutHint);
+    this.pageButtons.Update(this.pageButtons.Available ? session : []);
+    return this.pageButtons.Available ? canvas : [...canvas, ...session];
+  }
+
+  /** Hosting and joining when alone, or the session's buttons (invites, leaving) when not. */
+  private SessionButtons(shortcutHint: (key: string) => string): OnScreenButton[] {
+    const { lobby } = this;
+    if (lobby.Session)
+      return lobby.SessionButtons(shortcutHint);
     if (lobby.BusyMessage)
-      return [reset, ...modeButtons];
+      return [];
     return [
-      reset,
-      ...modeButtons,
       { label: `Host a game${shortcutHint('H')}`, onPress: () => lobby.CreateSession() },
       { label: `Join in this browser${shortcutHint('J')}`, onPress: () => lobby.JoinSession() },
       { label: `Paste an invite link${shortcutHint('Ctrl+V')}`, onPress: () => lobby.PasteFromClipboard() },
@@ -412,32 +437,76 @@ export default class SpaceGame extends Game {
       this.ResetShip();
   }
 
-  /** Whether the ship is by the moon (within its reach), not the planet. */
-  get NearMoon() {
-    return BodyAt(this.ship.Position) === Body.Moon;
+  /** Which body the ship is by (within its reach). */
+  get NearBody() {
+    return BodyAt(this.ship.Position);
   }
 
+  /** The destinations in the travel list (N): each planet, then its moons, in order out from the sun. */
+  private static readonly Destinations = (() => {
+    const order: number[] = [];
+    const planets = Bodies.map((_, i) => i).filter((i) => Bodies[i].parent < 0)
+      .sort((a, b) => Bodies[a].explorer - Bodies[b].explorer);
+    for (const planet of planets)
+      order.push(planet, ...MoonsOf(planet));
+    return order;
+  })();
+
   /**
-   * N: by the planet, to the moon, landed on it; by the moon, back to the
-   * start on the planet. On the moon it sets down on the side facing the
-   * planet, as far round towards the sun as keeps the planet in the sky.
+   * Off to `body`: the planet, back to the start; anywhere with ground,
+   * landed on it, on the side facing its planet (a moon) as far round
+   * towards the sun as keeps the planet in the sky, or (a planet) a little
+   * way round from where the sun's overhead, so its shadows show the
+   * ground's shape; a giant, flying high over its cloud tops on the day
+   * side, heading for the night.
    */
-  Teleport() {
-    if (this.NearMoon) {
+  TravelTo(body: number) {
+    this.travelling = false;
+    if (body === EarthIndex) {
       this.ResetShip();
       return;
     }
     this.walker = null;
-    const toEarth = vec3.normalize(vec3.create(), [Centre[0] - MoonCentre[0], Centre[1] - MoonCentre[1], Centre[2] - MoonCentre[2]]);
-    const toSun = this.dayNight.ToSun;
-    const out = vec3.scaleAndAdd(vec3.create(), toEarth, toSun, 1.2);
-    // (At new moon the sun is behind it: just the side facing the sun.)
-    if (vec3.length(out) < 0.3)
-      vec3.copy(out, toSun);
-    vec3.normalize(out, out);
-    const spot = Position(MoonCentre[0] + out[0] * (LunarRadius + 10_000), MoonCentre[1] + out[1] * (LunarRadius + 10_000), MoonCentre[2] + out[2] * (LunarRadius + 10_000));
-    this.ship.LandAt(spot);
     this.throttleLever = 0;
+    const centre = BodyCentre(body), radius = Bodies[body].radius;
+    const toSun = vec3.normalize(vec3.create(), [SunCentre[0] - centre[0], SunCentre[1] - centre[1], SunCentre[2] - centre[2]]);
+    // Square to the sun: towards the planet (a moon), else its pole.
+    const parent = Bodies[body].parent;
+    const aside = parent >= 0
+      ? vec3.sub(vec3.create(), BodyCentre(parent), centre)
+      : vec3.transformQuat(vec3.create(), [0, 1, 0], BodyRotations[body] as unknown as quat);
+    vec3.normalize(aside, aside);
+    const out = vec3.create();
+    if (!HasGround(body)) {
+      // 40° from where the sun's overhead, the ship's nose towards the night.
+      vec3.scaleAndAdd(aside, aside, toSun, -vec3.dot(aside, toSun));
+      if (vec3.length(aside) < 1e-3)
+        vec3.set(aside, toSun[1], -toSun[0], 0);
+      vec3.normalize(aside, aside);
+      const angle = 40 * Math.PI / 180;
+      vec3.scale(out, toSun, Math.cos(angle));
+      vec3.scaleAndAdd(out, out, aside, Math.sin(angle));
+      const height = radius * (1 + Math.max(0.12, 3 * SurfaceBounds(body).highest / radius));
+      const spot = Position(centre[0] + out[0] * height, centre[1] + out[1] * height, centre[2] + out[2] * height);
+      // Nose down by most of how far the horizon dips, so the cloud tops fill the lower part of the view.
+      const across = vec3.scaleAndAdd(vec3.create(), aside, out, -vec3.dot(aside, out));
+      vec3.normalize(across, across);
+      const dip = 0.8 * Math.acos(radius / height);
+      const forward = vec3.scale(vec3.create(), across, Math.cos(dip));
+      vec3.scaleAndAdd(forward, forward, out, -Math.sin(dip));
+      this.ship.FlyAt(spot, forward, 0);
+      return;
+    }
+    if (parent >= 0) {
+      vec3.scaleAndAdd(out, aside, toSun, 1.2);
+      // (At new moon the sun is behind it: just the side facing the sun.)
+      if (vec3.length(out) < 0.3)
+        vec3.copy(out, toSun);
+    } else
+      vec3.scaleAndAdd(out, toSun, aside, 0.5);
+    vec3.normalize(out, out);
+    const above = radius + SurfaceBounds(body).highest + 1000;
+    this.ship.LandAt(Position(centre[0] + out[0] * above, centre[1] + out[1] * above, centre[2] + out[2] * above));
   }
 
   /** Whether the pilot can climb out: landed and stopped (and the ship not wrecked). */
@@ -722,7 +791,7 @@ export default class SpaceGame extends Game {
   private updateCamera(eye: ReadonlyVec3) {
     const { ship, walker } = this;
     // On foot, grass is right in front of the eyes: a nearer near plane.
-    TerrainProjection(this.projection, this.BackBufferWidth / this.BackBufferHeight, eye, walker ? 0.05 : 0.5);
+    TerrainProjection(this.projection, this.BackBufferWidth / this.BackBufferHeight, eye, FieldOfView / this.gl.drawingBufferHeight, walker ? 0.05 : 0.5);
     const target = vec3.sub(vec3.create(), walker?.Target ?? ship.CameraTarget, eye);
     if (!walker) {
       // The hull buffeted by the air (and the engines' rumble): the chase camera shakes a little with it.
@@ -753,7 +822,7 @@ export default class SpaceGame extends Game {
     const eye = this.Eye;
     const up = UpAt(eye);
     const space = SpaceFactor(EarthHeightAboveSea(eye));
-    const logDepthFar = FarDistance(eye);
+    const logDepthFar = FarDistance(eye, FieldOfView / gl.drawingBufferHeight);
     // (The camera's matrices: worked out in PrepareDraw, for this same eye.)
     this.effect.LogDepthFar = logDepthFar;
 
@@ -798,10 +867,14 @@ export default class SpaceGame extends Game {
       if (remote.ship.OnFoot)
         this.DrawWalker(remote.ship.WalkerPosition, remote.ship.Color);
     this.Mode.Draw3D(this.modeContext);
-    // The moon, where it is (out in the sky, or all round on it).
-    this.moon.Draw(this.viewProjection, eye, dayNight, logDepthFar, BodyAt(eye) === Body.Moon);
+    // The moon, the other planets and theirs, where they are (out in the sky, or all round on one).
+    const pixelAngle = FieldOfView / gl.drawingBufferHeight;
+    this.bodies.Draw(this.viewProjection, eye, dayNight, logDepthFar, pixelAngle);
     // The sky last, only where nothing else has been drawn.
     this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);
+    // Those too small to make out, as points of light; Saturn's rings, over what's behind them.
+    this.bodies.DrawPoints(this.viewProjection, eye, dayNight, pixelAngle);
+    this.bodies.DrawRings(this.viewProjection, eye, dayNight, logDepthFar);
     // The sun's glare, on the sky only (behind anything in front of it).
     this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.sunVisible, this.lastDrawDelta);
     // The ships' lights, on top (behind anything nearer).
@@ -851,6 +924,31 @@ export default class SpaceGame extends Game {
     vec3.scale(effect.AmbientLightColor, dayNight.LitAmbient, 0.35);
   }
 
+  /**
+   * Where the bodies are, and how far, until you're there: the moon by the
+   * planet (an arrow at the edge when it's out of sight); and in sight, the
+   * planets, and the moons of the one you're by.
+   */
+  private DrawBodyMarkers(spriteBatch: SpriteBatch) {
+    const { ship } = this;
+    const here = this.NearBody;
+    const system = Bodies[here].parent >= 0 ? Bodies[here].parent : here;
+    for (let body = 0; body < Bodies.length; body++) {
+      if (body === here || (Bodies[body].parent >= 0 && Bodies[body].parent !== system))
+        continue;
+      const c = BodyCentre(body);
+      const distance = Math.hypot(ship.Position[0] - c[0], ship.Position[1] - c[1], ship.Position[2] - c[2]) - Bodies[body].radius;
+      if (distance < 20_000_000)
+        continue;
+      const point = this.markers.Project(c, this.worldViewProjection);
+      if (!(body === MoonIndex && here === EarthIndex) && !this.markers.IsOnScreen(point))
+        continue;
+      const km = distance / 1000;
+      const far = km < 1e6 ? `${Math.round(km).toLocaleString()} km` : `${(km / 1e6).toLocaleString(undefined, { maximumFractionDigits: km < 1e8 ? 1 : 0 })} million km`;
+      this.markers.DrawMarker(spriteBatch, c, this.worldViewProjection, `${Bodies[body].name}  ${far}`, Color.White, 6);
+    }
+  }
+
   /** Whether the sun can be seen from `eye`: not behind the planet, nor a nearby hill. */
   IsSunVisibleFrom(eye: vec3) {
     const toSun = this.dayNight.ToSun;
@@ -860,11 +958,13 @@ export default class SpaceGame extends Game {
     const closest = vec3.dot(fromCentre, fromCentre) - along * along;
     if (along < 0 && closest < Radius * Radius)
       return false;
-    // Behind the moon, likewise.
-    const fromMoon = vec3.sub(Position(), eye, MoonCentre);
-    const alongMoon = vec3.dot(fromMoon, toSun);
-    if (alongMoon < 0 && vec3.dot(fromMoon, fromMoon) - alongMoon * alongMoon < LunarRadius * LunarRadius)
-      return false;
+    // Behind the moon or another body, likewise.
+    for (let body = 1; body < Bodies.length; body++) {
+      const from = vec3.sub(Position(), eye, BodyCentre(body));
+      const along = vec3.dot(from, toSun), radius = Bodies[body].radius;
+      if (along < 0 && vec3.dot(from, from) - along * along < radius * radius)
+        return false;
+    }
     // A hill in the way: step along the line to the sun, a few kilometres.
     const point = new Float64Array(3) as unknown as vec3;
     for (let distance = 20; distance < 6000; distance *= 1.35) {
@@ -926,17 +1026,15 @@ export default class SpaceGame extends Game {
       this.targetingHud.Draw(spriteBatch, this.targeting, this.worldViewProjection, this.projection, ship.Position, ship.Forward);
     } else if (!this.CanBoard)
       this.markers.DrawMarker(spriteBatch, ship.Position, this.worldViewProjection, 'Your ship', Color.White);
-    // Where the moon is, and how far, until you're there.
-    const toMoon = Math.hypot(ship.Position[0] - MoonCentre[0], ship.Position[1] - MoonCentre[1], ship.Position[2] - MoonCentre[2]) - LunarRadius;
-    if (!walker && toMoon > 20_000_000)
-      this.markers.DrawMarker(spriteBatch, MoonCentre, this.worldViewProjection, `Moon  ${Math.round(toMoon / 1000).toLocaleString()} km`, Color.White);
+    if (!walker)
+      this.DrawBodyMarkers(spriteBatch);
     const sessionLine = this.SessionSummary();
     if (sessionLine)
       this.DrawShadowedString(sessionLine, [24, below + 54], 0.6);
     if (this.lobby.StatusMessage)
       this.DrawShadowedString(this.lobby.StatusMessage, [24, SpaceGame.screenHeight - 90], 0.6);
     if (!TouchPanel.IsTouchActive && walker)
-      this.DrawShadowedString(`W A S D: walk    Arrows / drag: look    Shift: run    Space: jump    ${this.CanBoard ? 'E: board ship' : 'Walk back to the ship to board'}    R: reset    N: ${this.NearMoon ? 'Earth' : 'moon'}`, [24, SpaceGame.screenHeight - 44], 0.65);
+      this.DrawShadowedString(`W A S D: walk    Arrows / drag: look    Shift: run    Space: jump    ${this.CanBoard ? 'E: board ship' : 'Walk back to the ship to board'}    R: reset    N: travel`, [24, SpaceGame.screenHeight - 44], 0.65);
     else if (!TouchPanel.IsTouchActive)
       this.DrawShadowedString(`${this.CanLeaveShip ? 'E: leave ship    ' : ''}W A S D / arrows: steer    Space / Shift: throttle up / down    ${this.Mode.HelpText || 'R: reset'}${this.ChoosesMode ? '    M: mode' : ''}${this.targeting.Contacts.length > 1 ? '    T: next target' : ''}`, [24, SpaceGame.screenHeight - 44], 0.65);
     if (!this.IsActive && !TouchPanel.IsTouchActive) {

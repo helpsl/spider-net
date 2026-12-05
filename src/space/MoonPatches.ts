@@ -1,11 +1,13 @@
 import { vec3, type ReadonlyVec3 } from "gl-matrix";
 import { Position } from "./Planet";
-import { LunarRadius, MoonAlbedo, MoonHeight } from "./MoonSurface";
+import { Bodies, MoonIndex } from "./Bodies";
+import { SurfaceAlbedo, SurfaceBounds, SurfaceHeight } from "./MoonSurface";
 
 /**
- * The moon's surface patches (MoonRenderer), built from MoonSurface: on a
- * worker (MoonPatchWorker), as each takes milliseconds of noise and shadow
- * finding, and flying low and fast over the moon needs many a second.
+ * The surface patches of the bodies other than the planet (MoonRenderer),
+ * built from MoonSurface: on a worker (MoonPatchWorker), as each takes
+ * milliseconds of noise and shadow finding, and flying low and fast over
+ * a moon needs many a second.
  */
 
 /** Grid cells along a patch's side. */
@@ -49,21 +51,28 @@ export function FaceDirection(face: number, u: number, v: number, out: Float64Ar
   return out;
 }
 
-/** Size of a patch at `level`, metres across (about). */
-export function PatchSize(level: number) {
-  return LunarRadius * Math.PI / 2 / 2 ** level;
+/** Size of a patch at `level` on a body, metres across (about). */
+export function PatchSize(body: number, level: number) {
+  return Bodies[body].radius * Math.PI / 2 / 2 ** level;
+}
+
+/** A body's finest patches' level: about 20 m across, their cells a little over a metre (the moon's: 17). */
+export function FinestLevel(body: number) {
+  return Math.max(4, Math.round(Math.log2(Bodies[body].radius * Math.PI / 2 / 20)));
 }
 
 /**
- * Builds a patch's mesh from MoonSurface, for the sun in direction `sun`
- * (moon frame): per vertex, its position (relative to the patch's centre),
- * normal, albedo and how sunlit it is (shadows); then its skirt's.
+ * Builds a patch of a body's mesh from MoonSurface, for the sun in
+ * direction `sun` (the body's frame): per vertex, its position (relative to
+ * the patch's centre), normal, albedo and how sunlit it is (shadows); then
+ * its skirt's.
  */
-export function BuildPatch(face: number, level: number, px: number, py: number, sun: ArrayLike<number>): BuiltPatch {
+export function BuildPatch(body: number, face: number, level: number, px: number, py: number, sun: ArrayLike<number>): BuiltPatch {
+  const bodyRadius = Bodies[body].radius;
   const count = 2 ** level;
   const step = 2 / count / Cells;
   const u0 = -1 + 2 * px / count, v0 = -1 + 2 * py / count;
-  const spacing = PatchSize(level) / Cells;
+  const spacing = PatchSize(body, level) / Cells;
   // Heights over a grid one wider each side, for the normals at the edges.
   const wide = Side + 2;
   const points = new Float64Array(wide * wide * 3);
@@ -71,7 +80,7 @@ export function BuildPatch(face: number, level: number, px: number, py: number, 
   for (let j = 0; j < wide; j++)
     for (let i = 0; i < wide; i++) {
       FaceDirection(face, u0 + (i - 1) * step, v0 + (j - 1) * step, dir);
-      const r = LunarRadius + MoonHeight(dir[0], dir[1], dir[2], spacing);
+      const r = bodyRadius + SurfaceHeight(body, dir[0], dir[1], dir[2], spacing);
       const k = (j * wide + i) * 3;
       points[k] = dir[0] * r; points[k + 1] = dir[1] * r; points[k + 2] = dir[2] * r;
     }
@@ -80,7 +89,7 @@ export function BuildPatch(face: number, level: number, px: number, py: number, 
   // Position, normal and albedo per vertex; then the skirt's.
   const edge = EdgeOrder();
   const data = new Float32Array((Side * Side + edge.length) * 8);
-  const sunlit = shadows(points, wide, spacing, sun);
+  const sunlit = shadows(body, points, wide, spacing, sun);
   const normal = vec3.create();
   const across = Position(), along = Position();
   for (let y = 0; y < Side; y++)
@@ -99,7 +108,7 @@ export function BuildPatch(face: number, level: number, px: number, py: number, 
       data[o + 1] = points[k + 1] - centre[1];
       data[o + 2] = points[k + 2] - centre[2];
       data[o + 3] = normal[0]; data[o + 4] = normal[1]; data[o + 5] = normal[2];
-      data[o + 6] = MoonAlbedo(points[k] / length, points[k + 1] / length, points[k + 2] / length);
+      data[o + 6] = SurfaceAlbedo(body, points[k] / length, points[k + 1] / length, points[k + 2] / length);
       data[o + 7] = sunlit[y * Side + x];
     }
   // The skirt hangs straight down from the edge, far enough to cover any crack.
@@ -128,7 +137,10 @@ export function BuildPatch(face: number, level: number, px: number, py: number, 
  * vertices, in between for the rest. The sun barely moves in the moon's
  * sky (a month a turn), so this holds till it has (see Draw).
  */
-function shadows(points: Float64Array, wide: number, spacing: number, sun: ArrayLike<number>) {
+function shadows(body: number, points: Float64Array, wide: number, spacing: number, sun: ArrayLike<number>) {
+  const bodyRadius = Bodies[body].radius;
+  // (How far the tallest ground rises over the lowest, at most: 16 km, as always for the moon.)
+  const bounds = SurfaceBounds(body), tallest = body === MoonIndex ? 16_000 : Math.min(16_000, bounds.highest - bounds.lowest);
   const lit = new Float32Array(Side * Side);
   const radius = new Float64Array(wide * wide);
   for (let i = 0; i < radius.length; i++)
@@ -172,7 +184,7 @@ function shadows(points: Float64Array, wide: number, spacing: number, sun: Array
         const fx = gx - ix, fy = gy - iy, g = iy * wide + ix;
         const h = (radius[g] * (1 - fx) + radius[g + 1] * fx) * (1 - fy) + (radius[g + wide] * (1 - fx) + radius[g + wide + 1] * fx) * fy;
         const d = step * n;
-        best = Math.max(best, (h - radius[k] - d * d / (2 * LunarRadius)) / d);
+        best = Math.max(best, (h - radius[k] - d * d / (2 * bodyRadius)) / d);
       }
       horizon[v] = best;
     }
@@ -187,19 +199,19 @@ function shadows(points: Float64Array, wide: number, spacing: number, sun: Array
       for (let i = 0; i < 3; i++) p[i] = points[k + i] / r0;
       const sine = dot(p, sun);
       // (Sun overhead, or down: nothing to find; the sun's slope at most this, past what the tallest ground could rise to.)
-      if (sine > 0.8 || sine < -0.05)
+      if (sine > 0.8 || sine < -0.05 || tallest <= 0)
         continue;
       const slope = sine / Math.sqrt(1 - sine * sine);
-      const reach = Math.min(150_000, 16_000 / Math.max(0.01, slope + penumbra));
+      const reach = Math.min(150_000, bodyRadius, tallest / Math.max(0.01, slope + penumbra));
       const tl = Math.sqrt(1 - sine * sine);
       for (let i = 0; i < 3; i++) t[i] = (sun[i] - p[i] * sine) / tl;
       let best = -1;
       for (let d = spacing * 2; d < reach; d *= 1.5) {
-        const angle = d / LunarRadius;
+        const angle = d / bodyRadius;
         for (let i = 0; i < 3; i++) q[i] = p[i] + t[i] * angle;
         const l = Math.hypot(q[0], q[1], q[2]);
         const cos = 1 / l, sin = angle / l;
-        const h = LunarRadius + MoonHeight(q[0] / l, q[1] / l, q[2] / l, Math.max(spacing, 0.03 * d));
+        const h = bodyRadius + SurfaceHeight(body, q[0] / l, q[1] / l, q[2] / l, Math.max(spacing, 0.03 * d));
         best = Math.max(best, (h * cos - r0) / (h * sin));
       }
       far[fy * across + fx] = best;

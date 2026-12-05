@@ -47,6 +47,13 @@ export function Page() {
         <li>R, Start, or the Reset button: back to the start</li>
         <li>T, gamepad Y, or the Next target button: track the next player</li>
         <li>M or the mode button: change game mode (when playing alone, or hosting)</li>
+        <li>
+          N or the Travel button: go to the moon, another planet, or one of its moons, where they
+          really are today. You land on anything with ground; over a giant (Jupiter, Saturn, Uranus,
+          Neptune) you fly above the clouds. Earth takes you back to the start. Or fly there: far
+          out, top speed grows to get you anywhere in a few minutes.
+        </li>
+        <li>H, J and Ctrl+V, or the buttons under the game: host a game, join one, or paste an invite</li>
       </ul>
 
       <h2>Game modes</h2>

@@ -1,10 +1,10 @@
 import { mat4, quat, vec2, vec3, type ReadonlyQuat, type ReadonlyVec2, type ReadonlyVec3 } from "gl-matrix";
 import {
-  Attitude, AttitudeFrom, Body, BodyRadius, CarryWithSky, type SkyFrame, BodyAt, DistanceFrom, EarthHeightAboveSea, GravityAt, HeadingAt, HeightAboveGround,
+  Attitude, AttitudeFrom, Body, BodyRadius, CarryWithSky, HasGround, type SkyFrame, BodyAt, DistanceFrom, EarthHeightAboveSea, GravityAt, HeadingAt, HeightAboveGround,
   IsUnderWater, LandHeightBelow, LevelAttitude, LocalFrame, MoveOverPlanet, PointOnMap, Position, SetHeightAboveGround,
   TurnBetween, UpAt, UpFrom,
 } from "./Planet";
-import { LunarRadius } from "./MoonSurface";
+import { Bodies } from "./Bodies";
 
 /** Speed below which steering on the ground starts to lose bite, metres per second. */
 export const MinSpeed = 15;
@@ -85,16 +85,21 @@ const TaxiTurnRate = 0.6;
 /** Top speed out in space: about orbital speed, metres per second. */
 const SpaceSpeed = 8000;
 /**
- * Far out, top speed is the distance to the nearest surface (the planet's
- * or the moon's) over this many seconds, so the 384,000 km to the moon
- * takes a few minutes: the ship speeds up as it leaves one and slows as it
- * nears the other, all by itself.
+ * Far out, top speed is the distance to the nearest surface (any body's)
+ * over this many seconds, so the 384,000 km to the moon takes a few
+ * minutes, and the billions of kilometres to the other planets not many
+ * more: the ship speeds up as it leaves one and slows as it nears the
+ * other, all by itself.
  */
 const CruiseTime = 10;
 /** Past SpaceSpeed, the engines gain this much push per metre per second of top speed: about this many seconds to reach it. */
 const CruiseAcceleration = 8;
-/** The fastest the ship ever goes, metres per second: about the most it reaches halfway to the moon, and a limit for a ship that misses it. */
-const CruiseSpeed = 20_000_000;
+/**
+ * The fastest the ship ever goes, metres per second: about the most it
+ * reaches halfway to Neptune (a hundred times light's speed: this is a
+ * game), and a limit for a ship that misses where it was going.
+ */
+const CruiseSpeed = 30_000_000_000;
 /**
  * Up to this high above the body it's near (metres), level flight follows
  * the curve of the ground, as in the air; fading out by five times as high,
@@ -112,22 +117,25 @@ export function TopSpeedAt(height: number) {
 }
 
 /**
- * Top speed where the ship is: in the planet's air, TopSpeedAt; by the
- * moon, which has none, MaxSpeed near its ground; and far from both,
- * faster the further from the nearest surface (CruiseTime).
+ * Top speed where the ship is: in the planet's air, TopSpeedAt; by other
+ * bodies, which have none drawn, MaxSpeed near their ground; and far from
+ * them all, faster the further from the nearest surface (CruiseTime).
  */
 export function TopSpeedHere(position: ReadonlyVec3) {
+  const body = BodyAt(position);
   const earth = EarthHeightAboveSea(position);
-  const onMoon = BodyAt(position) === Body.Moon;
-  // (By the moon, from its ground: its hills and craters go kilometres either side of its radius.)
-  const moon = onMoon ? Math.max(0, HeightAboveGround(position)) : DistanceFrom(Body.Moon, position) - LunarRadius;
-  const near = onMoon ? MaxSpeed : TopSpeedAt(earth);
-  return Math.max(near, Math.min(CruiseSpeed, Math.min(earth, moon) / CruiseTime));
+  // (By the body it's near, from its ground: its hills and craters go kilometres either side of its radius.)
+  let nearest = body === Body.Earth ? earth : Math.min(earth, Math.max(0, HeightAboveGround(position)));
+  for (let i = 1; i < Bodies.length; i++)
+    if (i !== body)
+      nearest = Math.min(nearest, DistanceFrom(i, position) - BodyRadius(i));
+  const near = body === Body.Earth ? TopSpeedAt(earth) : MaxSpeed;
+  return Math.max(near, Math.min(CruiseSpeed, nearest / CruiseTime));
 }
 
-/** The air's density where the ship is, against near the ground's (0..1): what drag and the wings' lift go by. The moon has none. */
+/** The air's density where the ship is, against near the ground's (0..1): what drag and the wings' lift go by. Only the planet's air is here. */
 function AirDensity(position: ReadonlyVec3) {
-  return BodyAt(position) === Body.Moon ? 0 : (MaxSpeed / TopSpeedAt(EarthHeightAboveSea(position))) ** 2;
+  return BodyAt(position) !== Body.Earth ? 0 : (MaxSpeed / TopSpeedAt(EarthHeightAboveSea(position))) ** 2;
 }
 
 /**
@@ -496,7 +504,9 @@ export default class Ship {
     return this.CanLand && this.Speed <= SafeLandingSpeed
       && vec3.dot(this.Forward, UpAt(this.Position)) > -MaxTouchdownDive
       && !IsUnderWater(this.Position, -0.5)
-      && this.SkidSlope() <= MaxLandingSlope;
+      && this.SkidSlope() <= MaxLandingSlope
+      // (A giant's cloud tops hold the ship up, but aren't ground to land on.)
+      && HasGround(BodyAt(this.Position));
   }
 
   /** How steep the ground under the ship's three skids is (1 - its plane's up part: see onSkids), on its heading. */
@@ -733,6 +743,13 @@ export default class Ship {
     this.Landed = false;
     vec2.zero(this.SmoothedSteer);
     this.updateOrientation();
+  }
+
+  /** Moves the ship to `position`, flying level along `forward` at `speed`, the camera with it. */
+  FlyAt(position: ReadonlyVec3, forward: ReadonlyVec3, speed: number) {
+    this.SetLevelFlight(position, 0, speed);
+    this.PointAlong(forward);
+    this.snapCamera();
   }
 
   /** Points the ship along `forward`, keeping it upright. */

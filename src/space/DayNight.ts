@@ -1,6 +1,25 @@
 import { vec3, type ReadonlyVec3 } from "gl-matrix";
 import { SunTransmittance } from "./Atmosphere";
-import { LunarRadius } from "./MoonSurface";
+import { Bodies, EarthIndex } from "./Bodies";
+import { BodyAt, BodyCentre, BodyCentres, BodyRadius, Centre, DistanceFrom, Position, SunCentre } from "./Planet";
+
+/**
+ * Where the camera is when it's by any body but the planet (DayNight.Update):
+ * the body's radius and the height above it; the direction of the sun from
+ * there (unit) and its light against at the planet (1/r²); and, for a moon,
+ * the direction from its planet to the camera (unit), and that planet's
+ * light on it with all its face lit (as a fraction of the planet's
+ * sunlight: FullEarth for the planet's on the moon), and colour.
+ */
+export interface OffPlanet {
+  radius: number;
+  height: number;
+  toSun: ReadonlyVec3;
+  sunlight: number;
+  fromPlanet: ReadonlyVec3 | null;
+  planetShine: number;
+  planetColour: ReadonlyVec3;
+}
 
 /** Real seconds per day: a whole turn of the planet. */
 export const DaySeconds = 12 * 60;
@@ -138,6 +157,8 @@ vec3 scotopic(vec3 light, float amount) {
 
 /** The light (DayNight's total) below which eyes start to open up: about an overcast afternoon's. */
 const AdaptedAbove = 0.6;
+/** The light above which they close down (nearer the sun than the planet, on Mercury or Venus): brighter than any noon here. */
+const AdaptedBelow = 1.3;
 /**
  * How much dimmer light looks once the eyes have adapted (DayNight.Adaptation),
  * in powers of ten per power of ten the light itself falls below
@@ -193,6 +214,13 @@ export default class DayNight {
   readonly ToSun = vec3.create();
   /** Unit vector towards the moon (MoonOnDate); the direction its light travels. */
   readonly ToMoon = vec3.create();
+  /**
+   * The turn from the equatorial frame (J2000: x towards the March
+   * equinox, z the planet's north pole) to the world as the sky now
+   * stands: its columns, the images of x, y and z (doubles). Where the
+   * other planets go (Planet.SetBodyFrames).
+   */
+  readonly EquatorialToWorld = new Float64Array(9);
   /** ToMoon as doubles: where the moon is (Planet.SetMoonFrame) needs them, 384,000 km out. */
   readonly MoonFromCentre = new Float64Array(3) as unknown as vec3;
   readonly MoonDirection = vec3.create();
@@ -282,12 +310,13 @@ export default class DayNight {
   /**
    * Moves the sun on, and works out the light for a place whose up is
    * `up`, `height` metres above the sea (the camera's). On the moon,
-   * `onMoon` gives the height above its surface (its radius: LunarRadius)
-   * and `fromEarth` the direction from the planet's centre to the camera:
-   * there's no air, the moon's own horizon hides the sun, and the
-   * planet's light (earthshine) takes the moon's place.
+   * `onMoon` (by any body but the planet: OffPlanet) says where: there's
+   * no air drawn, the sun is where it is from there and as bright as it
+   * is that far out, the body's own horizon hides it, and the light off
+   * the planet it goes round (earthshine on the moon) takes the moon's
+   * place.
    */
-  Update(up: ReadonlyVec3, height: number, onMoon: { height: number, fromEarth: ReadonlyVec3 } | null = null) {
+  Update(up: ReadonlyVec3, height: number, onMoon: OffPlanet | null = null) {
     const sun = SunOnDate(Date.now());
     this.Declination = sun.declination;
     this.Season = SeasonAt(up, sun.longitude);
@@ -299,6 +328,21 @@ export default class DayNight {
     const across = Math.cos(this.Declination), along = Math.sin(this.Declination);
     vec3.set(this.ToSun, c * across, s * Math.cos(StartLatitude) * across, s * Math.sin(StartLatitude) * across);
     vec3.scaleAndAdd(this.ToSun, this.ToSun, PlanetAxis, along);
+    // The same turn for anything in the equatorial frame: a body at right
+    // ascension a goes round as the sun does, lagging it by a less the
+    // sun's (as the moon, below). Across (east at sunrise), and the axis.
+    const turned = angle + SunRightAscension(sun.longitude);
+    const tc = Math.cos(turned), ts = Math.sin(turned);
+    const yAcross = [0, Math.cos(StartLatitude), Math.sin(StartLatitude)];
+    for (let k = 0; k < 3; k++) {
+      const x = k === 0 ? 1 : 0;
+      this.EquatorialToWorld[k] = tc * x + ts * yAcross[k];
+      this.EquatorialToWorld[3 + k] = ts * x - tc * yAcross[k];
+      this.EquatorialToWorld[6 + k] = PlanetAxis[k];
+    }
+    // Off the planet, the sun is where it is from there.
+    if (onMoon)
+      vec3.copy(this.ToSun, onMoon.toSun);
 
     const sunUp = vec3.dot(this.ToSun, up);
     this.Daylight = smoothstep(-0.12, 0.12, sunUp);
@@ -335,24 +379,31 @@ export default class DayNight {
     vec3.scale(this.MoonColor, SunTransmittance(height, moonUp, this.Haze), 1.15 * this.MoonStrength);
     let skyAmount = SkyShare(sunUp) + this.MoonStrength * SkyShare(moonUp);
     if (onMoon) {
-      // No air: the sun shines white until the moon's own horizon hides it.
-      const r = LunarRadius + Math.max(0, onMoon.height);
-      const horizon = -Math.sqrt(Math.max(0, 1 - (LunarRadius / r) ** 2));
+      // No air: the sun shines white (as bright as it is this far out)
+      // until the body's own horizon hides it.
+      const r = onMoon.radius + Math.max(0, onMoon.height);
+      const horizon = -Math.sqrt(Math.max(0, 1 - (onMoon.radius / r) ** 2));
       const visible = smoothstep(horizon - 0.01, horizon + 0.02, sunUp);
-      vec3.set(this.SunColor, 1.15 * visible, 1.15 * visible, 1.15 * visible);
+      const sun = 1.15 * visible * onMoon.sunlight;
+      vec3.set(this.SunColor, sun, sun, sun);
       this.Daylight = visible;
       this.Stars = 1;
-      // The planet's light (earthshine) instead of the moon's: as much of
-      // its face as is lit from here (its phase), from where it hangs.
-      const fromEarth = onMoon.fromEarth;
-      const lit = (1 + vec3.dot(fromEarth, this.ToSun)) / 2;
-      const earthUp = -vec3.dot(fromEarth, up);
-      const shine = FullEarth * lit * smoothstep(horizon - 0.02, horizon + 0.02, earthUp);
-      vec3.set(this.MoonColor, 1.0 * shine, 1.1 * shine, 1.3 * shine);
-      vec3.set(this.MoonDirection, fromEarth[0], fromEarth[1], fromEarth[2]);
+      // The light off the planet it goes round (earthshine, on the moon)
+      // instead of the moon's: as much of its face as is lit from here
+      // (its phase), from where it hangs. None on a planet.
+      let shine = 0;
+      const fromPlanet = onMoon.fromPlanet;
+      if (fromPlanet) {
+        const lit = (1 + vec3.dot(fromPlanet, this.ToSun)) / 2;
+        const planetUp = -vec3.dot(fromPlanet, up);
+        shine = onMoon.planetShine * lit * smoothstep(horizon - 0.02, horizon + 0.02, planetUp);
+        vec3.scale(this.MoonColor, onMoon.planetColour, shine);
+        vec3.set(this.MoonDirection, fromPlanet[0], fromPlanet[1], fromPlanet[2]);
+      } else
+        vec3.zero(this.MoonColor);
       // No sky: only the light thrown back off the sunlit ground round about.
       // (Its shadows aren't black: the sunlit slopes round about light them, a tenth as bright.)
-      skyAmount = 0.1 * visible + shine * 0.1;
+      skyAmount = 0.1 * visible * onMoon.sunlight + shine * 0.1;
     }
     const sunLuminance = Luminance(this.SunColor), moonLuminance = Luminance(this.MoonColor);
     if (sunLuminance >= moonLuminance)
@@ -370,7 +421,9 @@ export default class DayNight {
     const total = Luminance(this.Ambient) + 0.78 * (sunLuminance + moonLuminance);
     const depth = Math.max(0, Math.log10(AdaptedAbove / Math.max(total, 1e-12)));
     const dimmer = LooksDimmer * depth + (LooksDimmerPastMoon - LooksDimmer) * Knee * Math.log10(1 + 10 ** ((depth - FullMoonDepth) / Knee));
-    this.Adaptation = 10 ** (depth - dimmer);
+    // (In fiercer sunlight than the planet's, they close down: it looks only a little brighter.)
+    const closed = Math.min(1, (AdaptedBelow / Math.max(total, 1e-12)) ** 0.85);
+    this.Adaptation = 10 ** (depth - dimmer) * closed;
     this.Scotopic = 0.85 * smoothstep(-3.5, -5.6, Math.log10(Math.max(total, 1e-12)));
     this.SetExposure(this.Exposure, this.LightScale);
   }
@@ -412,4 +465,46 @@ export function Scotopic(light: vec3, amount: number) {
 function smoothstep(edge0: number, edge1: number, x: number) {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
+}
+
+/** The planet's light on the moon (FullEarth) is for this much of the moon's sky filled by it: (its radius over the moon's distance)². */
+const EarthFromMoon = (6_371_000 / 384_400_000) ** 2;
+/** The planet's albedo (all its face lit) as FullEarth assumes it. */
+const EarthAlbedo = 0.3;
+
+/**
+ * Where `eye` is, for the light (DayNight.Update), when it's by a body
+ * other than the planet (null by the planet): the sun from that body and
+ * its light there; and, by a moon, its planet's light on it, as bright as
+ * its albedo and how big it looks from there make it.
+ */
+export function OffPlanetAt(eye: ReadonlyVec3): OffPlanet | null {
+  const body = BodyAt(eye);
+  if (body === EarthIndex)
+    return null;
+  const c = BodyCentres[body];
+  const toSun = Position(SunCentre[0] - c[0], SunCentre[1] - c[1], SunCentre[2] - c[2]);
+  const sunDistance = vec3.length(toSun);
+  vec3.scale(toSun, toSun, 1 / sunDistance);
+  const earthSunDistance = Math.hypot(SunCentre[0] - Centre[0], SunCentre[1] - Centre[1], SunCentre[2] - Centre[2]);
+  const sunlight = (earthSunDistance / sunDistance) ** 2;
+  const parent = Bodies[body].parent;
+  let fromPlanet: vec3 | null = null, planetShine = 0;
+  const planetColour = vec3.fromValues(1.0, 1.1, 1.3);
+  if (parent >= 0) {
+    const pc = BodyCentre(parent);
+    fromPlanet = Position(eye[0] - pc[0], eye[1] - pc[1], eye[2] - pc[2]);
+    const distance = vec3.length(fromPlanet);
+    vec3.scale(fromPlanet, fromPlanet, 1 / distance);
+    const size = (BodyRadius(parent) / distance) ** 2 / EarthFromMoon;
+    if (parent === EarthIndex)
+      planetShine = FullEarth * size * sunlight;
+    else {
+      const colour = Bodies[parent].colour;
+      const albedo = 0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2];
+      planetShine = FullEarth * size * albedo / EarthAlbedo * sunlight;
+      vec3.scale(planetColour, colour, 1 / albedo);
+    }
+  }
+  return { radius: BodyRadius(body), height: DistanceFrom(body, eye) - BodyRadius(body), toSun, sunlight, fromPlanet, planetShine, planetColour };
 }

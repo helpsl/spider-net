@@ -1,10 +1,12 @@
 import { quat, vec3, type ReadonlyVec3 } from "gl-matrix";
 import { SeaLevel, TerrainHeight } from "./TerrainNoise";
-import { LunarGravity, LunarRadius, MoonHeight } from "./MoonSurface";
+import { SurfaceHeight } from "./MoonSurface";
+import { Bodies, EarthIndex, Ground, MoonIndex, PlaceBodies, PoleEquatorial, Reach } from "./Bodies";
 
 /**
- * The planet: an Earth-sized sphere whose surface is the terrain; and its
- * moon, which can be flown to and landed on.
+ * The planet: an Earth-sized sphere whose surface is the terrain; its
+ * moon; and the other planets and their moons (Bodies.ts), all of which
+ * can be flown to, and landed on but for the giants.
  *
  * World coordinates are metres, as doubles (Float64Array or plain numbers:
  * float32 would only hold positions to about half a metre out here). The
@@ -13,9 +15,10 @@ import { LunarGravity, LunarRadius, MoonHeight } from "./MoonSurface";
  * Directions on the planet are radial: up at a point is away from the centre.
  *
  * The planet stays put in world coordinates; the sky turns round it (see
- * DayNight), and the moon with it, a long way out (MoonCentre, set each
- * frame by SetMoonFrame). Most of the helpers here go by whichever body a
- * point is near (BodyAt): up is away from the moon's centre near the moon,
+ * DayNight), and the moon and the planets with it, a long way out
+ * (BodyCentres, set each frame by SetMoonFrame and SetBodyFrames). Most of
+ * the helpers here go by whichever body a point is near (BodyAt): up is
+ * away from the moon's centre near the moon,
  * and so on, so the ship and the walker work the same on either. The
  * planet's own renderers use the Earth* versions, which never do.
  */
@@ -31,31 +34,64 @@ export function Position(x = 0, y = 0, z = 0): vec3 {
   return v;
 }
 
-/** The moon's centre, world coordinates (doubles): SetMoonFrame. Far off until it's set. */
-export const MoonCentre = Position(0, 0, 1e15);
+/** A body: its index in Bodies (Bodies.ts): the planet 0, its moon 1. */
+export type Body = number;
+export const Body = { Earth: EarthIndex, Moon: MoonIndex } as const;
+
 /**
- * The moon's turn, world from its own frame (doubles): its +x faces the
- * planet, +y is its north (towards the planet's axis), as MoonSurface's points.
+ * Each body's centre, world coordinates (doubles), as Bodies: the planet's
+ * is Centre; the others are set each frame (SetMoonFrame, SetBodyFrames),
+ * far off and apart until then.
  */
-export const MoonRotation = Attitude();
-/** Within this distance of the moon's centre, the moon is the body that counts (its gravity outpulls the planet's at about 60,000 km). */
-export const MoonReach = 60_000_000;
+export const BodyCentres: vec3[] = Bodies.map((_, i) => i === EarthIndex ? Position(Centre[0], Centre[1], Centre[2]) : Position(0, 0, 1e15 + i * 1e14));
+/**
+ * Each body's turn, world from its own frame (doubles): a moon's +x faces
+ * its planet and +y is its north (its planet's pole), as the surfaces'
+ * points (MoonSurface); a planet's +y is its north pole. The planet's own
+ * is unused (it has its own frame: up is +y at the origin).
+ */
+export const BodyRotations: quat[] = Bodies.map(() => Attitude());
+/** The sun's centre, world coordinates (doubles): SetBodyFrames. */
+export const SunCentre = Position(0, 0, 1e18);
+/** The moon's centre and turn (BodyCentres, BodyRotations). */
+export const MoonCentre = BodyCentres[MoonIndex];
+export const MoonRotation = BodyRotations[MoonIndex];
+/** Within this distance of the moon's centre, the moon is the body that counts (Bodies.Reach: about 60,000 km, where its pull outdoes the planet's). */
+export const MoonReach = Reach[MoonIndex];
+/** Within this far of a body's centre, things go round with it (they're held still on it), easing off out to its Reach. */
+const Hold = Reach.map((r) => r / 3);
 
-/** A body: the planet or the moon. */
-export const enum Body { Earth, Moon }
-
-/** Which body `p` is near: the moon within MoonReach of it, otherwise the planet. */
+/** Which body `p` is near: the innermost whose Reach it's within (a moon before its planet), otherwise the planet. */
 export function BodyAt(p: ReadonlyVec3) {
-  const dx = p[0] - MoonCentre[0], dy = p[1] - MoonCentre[1], dz = p[2] - MoonCentre[2];
-  return dx * dx + dy * dy + dz * dz < MoonReach * MoonReach ? Body.Moon : Body.Earth;
+  return bodyAmong(p, BodyCentres);
+}
+
+function bodyAmong(p: ReadonlyVec3, centres: readonly ReadonlyVec3[]) {
+  let best = EarthIndex, bestReach = Infinity;
+  for (let i = 1; i < centres.length; i++) {
+    const r = Reach[i];
+    if (r >= bestReach)
+      continue;
+    const c = centres[i];
+    const dx = p[0] - c[0], dy = p[1] - c[1], dz = p[2] - c[2];
+    if (dx * dx + dy * dy + dz * dz < r * r) {
+      best = i;
+      bestReach = r;
+    }
+  }
+  return best;
 }
 
 /** A body's centre (world) and radius. */
 export function BodyCentre(body: Body): ReadonlyVec3 {
-  return body === Body.Moon ? MoonCentre : Centre;
+  return body === EarthIndex ? Centre : BodyCentres[body];
 }
 export function BodyRadius(body: Body) {
-  return body === Body.Moon ? LunarRadius : Radius;
+  return Bodies[body].radius;
+}
+/** Whether a body has ground to land and walk on: not a giant, which has only cloud tops. */
+export function HasGround(body: Body) {
+  return Bodies[body].ground !== Ground.Giant;
 }
 
 /**
@@ -67,23 +103,82 @@ export function BodyRadius(body: Body) {
 export function SetMoonFrame(toMoon: ReadonlyVec3, distance: number, axis: ReadonlyVec3) {
   for (let i = 0; i < 3; i++)
     MoonCentre[i] = Centre[i] + toMoon[i] * distance;
-  // +x towards the planet, +y the axis made square to it, +z across.
-  const x = Position(-toMoon[0], -toMoon[1], -toMoon[2]);
-  const along = vec3.dot(axis, x);
-  const y = Position(axis[0] - x[0] * along, axis[1] - x[1] * along, axis[2] - x[2] * along);
+  lockedFrame(MoonRotation, Position(-toMoon[0], -toMoon[1], -toMoon[2]), axis);
+}
+
+/** A tidally locked moon's turn: +x towards its planet (`x`, unit), +y its planet's pole (`pole`) made square to it, +z across. */
+function lockedFrame(out: quat, x: ReadonlyVec3, pole: ReadonlyVec3) {
+  const along = vec3.dot(pole, x);
+  const y = Position(pole[0] - x[0] * along, pole[1] - x[1] * along, pole[2] - x[2] * along);
   vec3.normalize(y, y);
   const z = vec3.cross(Position(), x, y);
+  fromAxes(out, x, y, z);
+}
+
+/** The turn taking the x, y and z axes to `x`, `y` and `z`. */
+function fromAxes(out: quat, x: ReadonlyVec3, y: ReadonlyVec3, z: ReadonlyVec3) {
   const m = new Float64Array([x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2]]);
-  quat.fromMat3(MoonRotation, m as unknown as Parameters<typeof quat.fromMat3>[1]);
-  quat.normalize(MoonRotation, MoonRotation);
+  quat.fromMat3(out, m as unknown as Parameters<typeof quat.fromMat3>[1]);
+  quat.normalize(out, out);
+}
+
+const equatorial = Bodies.map(() => new Float64Array(3));
+const sunEquatorial = new Float64Array(3);
+const poles: vec3[] = Bodies.map(() => Position());
+
+/**
+ * Places the sun, the other planets and their moons (BodyCentres,
+ * BodyRotations, SunCentre) for `days` after J2000 (Bodies.ts), through the
+ * turning sky: `toWorld` takes the equatorial frame's axes to the world's
+ * (DayNight.EquatorialToWorld: its columns, the images of x, y and z). The
+ * planets don't turn against the stars (nor do they in the solar system
+ * explorer); the moons keep a face to their planet.
+ */
+export function SetBodyFrames(toWorld: ArrayLike<number>, days: number) {
+  PlaceBodies(days, equatorial, sunEquatorial);
+  const map = (v: ArrayLike<number>, out: vec3, from: ReadonlyVec3 | null) => {
+    for (let k = 0; k < 3; k++)
+      out[k] = (from ? from[k] : 0) + toWorld[k] * v[0] + toWorld[3 + k] * v[1] + toWorld[6 + k] * v[2];
+    return out;
+  };
+  map(sunEquatorial, SunCentre, Centre);
+  for (let i = 0; i < Bodies.length; i++) {
+    if (i === EarthIndex || i === MoonIndex)
+      continue;
+    map(equatorial[i], BodyCentres[i], Centre);
+    if (Bodies[i].parent >= 0)
+      continue;
+    // A planet: +y its pole; +x square to it and the equator's pole, fixed against the stars.
+    const pole = PoleEquatorial(i) as unknown as vec3;
+    const x = vec3.cross(Position(), pole, [0, 0, 1]);
+    if (vec3.length(x) < 1e-6)
+      vec3.set(x, 1, 0, 0);
+    vec3.normalize(x, x);
+    const z = vec3.cross(Position(), x, pole);
+    map(pole, poles[i], null);
+    fromAxes(BodyRotations[i], map(x, Position(), null), poles[i], map(z, Position(), null));
+  }
+  for (let i = 0; i < Bodies.length; i++) {
+    const parent = Bodies[i].parent;
+    if (i === MoonIndex || parent <= 0)
+      continue;
+    const c = BodyCentres[i], pc = BodyCentres[parent];
+    const toPlanet = vec3.normalize(Position(), Position(pc[0] - c[0], pc[1] - c[1], pc[2] - c[2]));
+    lockedFrame(BodyRotations[i], toPlanet, poles[parent]);
+  }
+}
+
+/** `p` (world) in a body's own frame, relative to its centre (doubles). */
+export function ToBodyFrame(body: Body, p: ReadonlyVec3, out: vec3 = Position()) {
+  vec3.sub(out, p, BodyCentres[body]);
+  const inverse = Attitude();
+  quat.conjugate(inverse, BodyRotations[body]);
+  return vec3.transformQuat(out, out, inverse);
 }
 
 /** `p` (world) in the moon's own frame, relative to its centre (doubles). */
 export function ToMoonFrame(p: ReadonlyVec3, out: vec3 = Position()) {
-  vec3.sub(out, p, MoonCentre);
-  const inverse = Attitude();
-  quat.conjugate(inverse, MoonRotation);
-  return vec3.transformQuat(out, out, inverse);
+  return ToBodyFrame(MoonIndex, p, out);
 }
 
 /**
@@ -127,26 +222,28 @@ export function EarthLandHeightBelow(p: ReadonlyVec3) {
   return TerrainHeight((p[0] - Centre[0]) * s, (p[1] - Centre[1]) * s, (p[2] - Centre[2]) * s);
 }
 
-/** The moon's surface height (above LunarRadius) straight below or above `p`. */
-export function MoonHeightBelow(p: ReadonlyVec3) {
-  const local = ToMoonFrame(p);
+/** A body's (not the planet's) surface height, above its radius, straight below or above `p`. */
+export function SurfaceHeightBelow(body: Body, p: ReadonlyVec3) {
+  const local = ToBodyFrame(body, p);
   const d = Math.hypot(local[0], local[1], local[2]);
-  return MoonHeight(local[0] / d, local[1] / d, local[2] / d);
+  return SurfaceHeight(body, local[0] / d, local[1] / d, local[2] / d);
 }
 
 /** Land height (may be below the sea) at the surface point straight below or above `p`, on whichever body it's near. */
 export function LandHeightBelow(p: ReadonlyVec3) {
-  return BodyAt(p) === Body.Moon ? MoonHeightBelow(p) : EarthLandHeightBelow(p);
+  const body = BodyAt(p);
+  return body !== EarthIndex ? SurfaceHeightBelow(body, p) : EarthLandHeightBelow(p);
 }
 
-/** Whether the ground below `p` is under water (the sea's at least `depth` deep): never on the moon. */
+/** Whether the ground below `p` is under water (the sea's at least `depth` deep): only on the planet. */
 export function IsUnderWater(p: ReadonlyVec3, depth = 0) {
   return BodyAt(p) === Body.Earth && EarthLandHeightBelow(p) < SeaLevel - depth;
 }
 
 /** Height of the surface (land, or the sea above sunken land) below `p`, above the body's radius (sea level on the planet). */
 export function GroundHeightBelow(p: ReadonlyVec3) {
-  return BodyAt(p) === Body.Moon ? MoonHeightBelow(p) : Math.max(EarthLandHeightBelow(p), SeaLevel);
+  const body = BodyAt(p);
+  return body !== EarthIndex ? SurfaceHeightBelow(body, p) : Math.max(EarthLandHeightBelow(p), SeaLevel);
 }
 
 /** Height of `p` above sea level (above the radius, on the moon). */
@@ -168,7 +265,7 @@ export function EarthHeightAboveGround(p: ReadonlyVec3) {
 /** Gravity at `p`, metres per second²: the body it's near's, falling off with the square of the distance. */
 export function GravityAt(p: ReadonlyVec3) {
   const body = BodyAt(p);
-  const surface = body === Body.Moon ? LunarGravity : EarthGravity;
+  const surface = body === EarthIndex ? EarthGravity : Bodies[body].gravity;
   return surface * (BodyRadius(body) / Math.max(BodyRadius(body), DistanceFrom(body, p))) ** 2;
 }
 
@@ -266,8 +363,8 @@ export function EarthLocalFrame(p: ReadonlyVec3) {
 export function LocalFrameOn(body: Body, p: ReadonlyVec3) {
   const up = UpFrom(body, p);
   // "North" is towards the planet's -z pole, as -z is ahead at the start;
-  // on the moon, towards its own north (+y in its frame).
-  const pole: ReadonlyVec3 = body === Body.Moon ? vec3.transformQuat(Position(), [0, 1, 0], MoonRotation) : [0, 0, -1];
+  // on other bodies, towards their own north (+y in their frames).
+  const pole: ReadonlyVec3 = body !== EarthIndex ? vec3.transformQuat(Position(), [0, 1, 0], BodyRotations[body]) : [0, 0, -1];
   let north = vec3.scaleAndAdd(vec3.create(), pole, up, -vec3.dot(pole, up));
   if (vec3.length(north) < 1e-6)
     north = vec3.fromValues(1, 0, 0);
@@ -304,21 +401,23 @@ export function HeadingAt(p: ReadonlyVec3, forward: ReadonlyVec3) {
   return Math.atan2(-vec3.dot(forward, east), vec3.dot(forward, north));
 }
 
-/** Where the moon was (MoonCentre, MoonRotation) at some moment, and how far the sky had turned (DayNight.SkyAngle): for CarryWithSky. */
+/** Where the bodies were (BodyCentres, BodyRotations) at some moment, and how far the sky had turned (DayNight.SkyAngle): for CarryWithSky. */
 export interface SkyFrame {
-  readonly MoonCentre: vec3;
-  readonly MoonRotation: quat;
+  readonly Centres: vec3[];
+  readonly Rotations: quat[];
   SkyAngle: number;
 }
 
 export function SkyFrame(): SkyFrame {
-  return { MoonCentre: Position(), MoonRotation: Attitude(), SkyAngle: 0 };
+  return { Centres: Bodies.map(() => Position()), Rotations: Bodies.map(() => Attitude()), SkyAngle: 0 };
 }
 
-/** Records the moon's place now, and the sky's angle, into `out`. */
+/** Records the bodies' places now, and the sky's angle, into `out`. */
 export function SaveSkyFrame(out: SkyFrame, skyAngle: number) {
-  vec3.copy(out.MoonCentre, MoonCentre);
-  quat.copy(out.MoonRotation, MoonRotation);
+  for (let i = 0; i < Bodies.length; i++) {
+    vec3.copy(out.Centres[i], BodyCentres[i]);
+    quat.copy(out.Rotations[i], BodyRotations[i]);
+  }
   out.SkyAngle = skyAngle;
 }
 
@@ -326,35 +425,34 @@ export function SaveSkyFrame(out: SkyFrame, skyAngle: number) {
 const SkyHoldFrom = 2 * Radius;
 /** Beyond this, things are held still against the stars (the sky): the planet turns under them. */
 const SkyHoldTo = 12 * Radius;
-/** Within this distance of the moon's centre, things go round with the moon (they're held still on it), easing off out to MoonReach. */
-const MoonHold = 20_000_000;
 
 /**
  * Carries a ship (or anything: `attitude` may be null) along with the sky
- * between two frames (`before`, then the moon where it is now, after the
- * sky has turned to `skyAngle`). The planet stays put while the sky turns
- * round it, once in DaySeconds (see DayNight): fine near the planet, but
- * out towards the moon, 384,000 km away, the moon sweeps past at over
- * 3,000 km a second, too fast for any ship. So far out, ships are carried
- * round with the sky (held still against the stars, as they really would
- * be: the planet turns under them), and near the moon they go round with
- * the moon itself, so it stays still under them and they can land on it.
- * Near the planet nothing changes.
+ * between two frames (`before`, then the bodies where they are now, after
+ * the sky has turned to `skyAngle`). The planet stays put while the sky
+ * turns round it, once in DaySeconds (see DayNight): fine near the planet,
+ * but out towards the moon, 384,000 km away, the moon sweeps past at over
+ * 3,000 km a second, too fast for any ship (the planets, further out,
+ * faster still). So far out, ships are carried round with the sky (held
+ * still against the stars, as they really would be: the planet turns
+ * under them), and near a body they go round with it (a moon, then its
+ * planet as the moon's hold eases off), so it stays still under them and
+ * they can land on it. Near the planet nothing changes.
  */
 export function CarryWithSky(position: vec3, attitude: quat | null, before: SkyFrame, skyAngle: number) {
-  const { onMoon, withSky } = carriedBy(position, before.MoonCentre);
-  if (onMoon <= 0 && withSky <= 0)
+  const { carriers, withSky } = carriedBy(position, before.Centres);
+  if (carriers.length === 0 && withSky <= 0)
     return;
   const moved = Position();
   const turn = Attitude();
-  if (onMoon > 0) {
-    // Into the moon's frame as it was, and back out as it is now.
-    const inverse = quat.conjugate(Attitude(), before.MoonRotation);
-    const local = vec3.transformQuat(Position(), vec3.sub(Position(), position, before.MoonCentre), inverse);
-    const after = vec3.add(Position(), vec3.transformQuat(local, local, MoonRotation), MoonCentre);
-    vec3.scaleAndAdd(moved, moved, vec3.sub(after, after, position), onMoon);
-    const moonTurn = quat.multiply(Attitude(), MoonRotation, inverse);
-    quat.slerp(turn, turn, moonTurn, onMoon);
+  for (const [body, weight] of carriers) {
+    // Into the body's frame as it was, and back out as it is now.
+    const inverse = quat.conjugate(Attitude(), before.Rotations[body]);
+    const local = vec3.transformQuat(Position(), vec3.sub(Position(), position, before.Centres[body]), inverse);
+    const after = vec3.add(Position(), vec3.transformQuat(local, local, BodyRotations[body]), BodyCentres[body]);
+    vec3.scaleAndAdd(moved, moved, vec3.sub(after, after, position), weight);
+    const bodyTurn = quat.multiply(Attitude(), BodyRotations[body], inverse);
+    quat.multiply(turn, quat.slerp(Attitude(), Attitude(), bodyTurn, weight), turn);
   }
   if (withSky > 0) {
     // The sky turns about the planet's axis, the other way round (DayNight): about -axis.
@@ -362,8 +460,7 @@ export function CarryWithSky(position: vec3, attitude: quat | null, before: SkyF
     const fromCentre = vec3.sub(Position(), position, Centre);
     const after = vec3.transformQuat(Position(), fromCentre, skyTurn);
     vec3.scaleAndAdd(moved, moved, vec3.sub(after, after, fromCentre), withSky);
-    const partTurn = quat.slerp(Attitude(), Attitude(), skyTurn, withSky);
-    quat.multiply(turn, partTurn, turn);
+    quat.multiply(turn, quat.slerp(Attitude(), Attitude(), skyTurn, withSky), turn);
   }
   vec3.add(position, position, moved);
   if (attitude) {
@@ -372,12 +469,26 @@ export function CarryWithSky(position: vec3, attitude: quat | null, before: SkyF
   }
 }
 
-/** How much `position` is carried with the moon (centred at `moonCentre`), and how much with the sky (0..1 each). */
-function carriedBy(position: ReadonlyVec3, moonCentre: ReadonlyVec3) {
-  const toMoon = Math.hypot(position[0] - moonCentre[0], position[1] - moonCentre[1], position[2] - moonCentre[2]);
-  const onMoon = 1 - smoothstep(MoonHold, MoonReach, toMoon);
-  const withSky = (1 - onMoon) * smoothstep(SkyHoldFrom, SkyHoldTo, DistanceFromCentre(position));
-  return { onMoon, withSky };
+/**
+ * What carries `position` (the bodies centred at `centres`), and how much
+ * (0..1 each, adding up to at most 1): the body it's near, fully within
+ * its Hold, easing off out to its Reach; then that body's planet the same
+ * way, for what's left; then the sky, for what's left of that, far enough
+ * from the planet.
+ */
+function carriedBy(position: ReadonlyVec3, centres: readonly ReadonlyVec3[]) {
+  const carriers: [number, number][] = [];
+  let left = 1;
+  for (let body = bodyAmong(position, centres); body > EarthIndex && left > 0; body = Bodies[body].parent) {
+    const c = centres[body];
+    const d = Math.hypot(position[0] - c[0], position[1] - c[1], position[2] - c[2]);
+    const weight = left * (1 - smoothstep(Hold[body], Reach[body], d));
+    if (weight > 0)
+      carriers.push([body, weight]);
+    left -= weight;
+  }
+  const withSky = left * smoothstep(SkyHoldFrom, SkyHoldTo, DistanceFromCentre(position));
+  return { carriers, withSky };
 }
 
 /** How far the sky has turned now (DayNight.SkyAngle): SetMoonFrame's. */
@@ -388,26 +499,32 @@ export function SetSkyAngle(angle: number) {
 
 /**
  * The frame a position is sent across the network in. Each machine's sky
- * and moon are where its own clock puts them, and the clocks agree only to
- * within a message's time in transit; out where things are carried round
- * with the sky or the moon (CarryWithSky), that's hundreds of kilometres.
- * So there positions go in the sky's frame or the moon's, which every
- * machine agrees on, and each turns them back into its own world.
+ * and bodies are where its own clock puts them, and the clocks agree only
+ * to within a message's time in transit; out where things are carried
+ * round with the sky or a body (CarryWithSky), that's hundreds of
+ * kilometres. So there positions go in the sky's frame or the body's,
+ * which every machine agrees on, and each turns them back into its own
+ * world. The world 0, the sky 1, a body 1 + its index (the moon 2).
  */
-export const enum SharedFrame { World = 0, Sky = 1, Moon = 2 }
+export type SharedFrame = number;
+export const SharedFrame = { World: 0, Sky: 1, Moon: 1 + MoonIndex } as const;
 
 /** Which frame to send `p` in: whichever mostly carries it. */
 export function SharedFrameAt(p: ReadonlyVec3): SharedFrame {
-  const { onMoon, withSky } = carriedBy(p, MoonCentre);
-  return onMoon >= 0.5 ? SharedFrame.Moon : withSky >= 0.5 ? SharedFrame.Sky : SharedFrame.World;
+  const { carriers, withSky } = carriedBy(p, BodyCentres);
+  for (const [body, weight] of carriers)
+    if (weight >= 0.5)
+      return 1 + body;
+  return withSky >= 0.5 ? SharedFrame.Sky : SharedFrame.World;
 }
 
 /** Turns a world position (and attitude, if given) into `frame`'s, in place; `back` turns it back. */
 export function ToSharedFrame(frame: SharedFrame, p: vec3, attitude: quat | null, back = false) {
-  if (frame === SharedFrame.World)
+  if (frame === SharedFrame.World || frame > Bodies.length)
     return;
-  const turn = frame === SharedFrame.Moon ? quat.copy(Attitude(), MoonRotation) : quat.setAxisAngle(Attitude(), SkyAxis, skyAngleNow);
-  const centre = frame === SharedFrame.Moon ? MoonCentre : Centre;
+  const onBody = frame !== SharedFrame.Sky;
+  const turn = onBody ? quat.copy(Attitude(), BodyRotations[frame - 1]) : quat.setAxisAngle(Attitude(), SkyAxis, skyAngleNow);
+  const centre = onBody ? BodyCentres[frame - 1] : Centre;
   if (back) {
     vec3.add(p, vec3.transformQuat(p, p, turn), centre);
     if (attitude)

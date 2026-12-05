@@ -6,9 +6,9 @@ import GetUniformLocation from "../utils/GetUniformLocation";
 import { AtmosphereGLSL, ToneMapGLSL } from "./Atmosphere";
 import { NightGLSL, type default as DayNight } from "./DayNight";
 import {
-  Centre, DistanceFromCentre, MoonCentre, EarthHeightAboveGround as HeightAboveGround, EarthLocalFrame as LocalFrame, Position, Radius, EarthUpAt as UpAt,
+  Centre, EarthHeightAboveGround as HeightAboveGround, EarthLocalFrame as LocalFrame, Position, Radius, EarthUpAt as UpAt,
 } from "./Planet";
-import { LunarRadius } from "./MoonSurface";
+import { FarDistance } from "./BodySizes";
 import { ChartGLSL, SetChartUniforms } from "./Chart";
 import { ClimateGLSL, GrassTop, TerrainNoiseGLSL } from "./TerrainNoise";
 import TerrainHeights, { BlendFraction, RingCells, RingGrid, RingsFor } from "./TerrainHeights";
@@ -1228,20 +1228,14 @@ function blockOnScreenImpl(viewProjection: ReadonlyMat4, anchorFromCamera: Array
 /** Vertical field of view, radians. */
 export const FieldOfView = Math.PI / 3.2;
 
-/** The farthest anything is drawn from `eye`: past the planet's far side. */
-export function FarDistance(eye: ReadonlyVec3) {
-  const moon = Math.hypot(eye[0] - MoonCentre[0], eye[1] - MoonCentre[1], eye[2] - MoonCentre[2]);
-  return Math.max(DistanceFromCentre(eye) + Radius * 1.1, moon + LunarRadius * 1.1);
-}
-
 /**
  * A camera-relative perspective projection. Depth is logarithmic in the
  * shaders (LogDepthGLSL), so the near and far planes only bound what's
  * drawn: near is small enough for the ship 20 m away (closer on foot),
- * far reaches past the planet.
+ * far reaches past everything drawn in 3D (BodySizes.FarDistance).
  */
-export function TerrainProjection(out: mat4, aspect: number, eye: ReadonlyVec3, near = 0.5) {
-  return mat4.perspective(out, FieldOfView, aspect, near, FarDistance(eye));
+export function TerrainProjection(out: mat4, aspect: number, eye: ReadonlyVec3, pixelAngle: number, near = 0.5) {
+  return mat4.perspective(out, FieldOfView, aspect, near, FarDistance(eye, pixelAngle));
 }
 
 const MoonUniformNames = ['u_toMoon', 'u_moonLight', 'u_moonStrength', 'u_scotopic'];

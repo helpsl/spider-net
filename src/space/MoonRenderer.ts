@@ -3,43 +3,47 @@ import CreateShaderProgram from "../utils/CreateShaderProgram";
 import GetUniformLocation from "../utils/GetUniformLocation";
 import { AtmosphereGLSL, ToneMapGLSL } from "./Atmosphere";
 import type DayNight from "./DayNight";
-import { NightGLSL } from "./DayNight";
-import { Centre, MoonCentre, MoonRotation, Position } from "./Planet";
+import { FullEarth, NightGLSL } from "./DayNight";
+import { BodyAt, BodyCentre, BodyCentres, BodyRotations, Centre, HasGround, Position, SunCentre } from "./Planet";
 import { LogDepthGLSL } from "./TerrainRenderer";
-import { LunarRadius } from "./MoonSurface";
-import { BuildPatch, Cells, EdgeOrder, FaceDirection, PatchSize, Side, type BuiltPatch } from "./MoonPatches";
+import { DistanceTo, DrawScale, DrawnAsMesh, MeshPixels, OnScreenRadius } from "./BodySizes";
+import { DrawnAlbedo, SurfaceBounds } from "./MoonSurface";
+import { Bodies, EarthIndex, Ground, MoonIndex } from "./Bodies";
+import { BuildPatch, Cells, EdgeOrder, FaceDirection, FinestLevel, PatchSize, Side, type BuiltPatch } from "./MoonPatches";
 import MoonPatchWorkerUrl from "./MoonPatchWorker.ts?worker";
 
 /** Patches split into four as the camera comes within this many of their sizes. */
 const SplitDistance = 2.2;
-/** The finest patches: about 20 m across, their cells a little over a metre. */
-const MaxLevel = 17;
-/** The lowest and highest the surface goes (for what the horizon hides), metres from LunarRadius. */
-const Lowest = -9000, Highest = 7000;
-/** At most this many patches being built on the worker at once (asked for nearest first, so the nearest come soonest). */
+/** At most this many patches being built on the worker at once, all bodies together (asked for nearest first, so the nearest come soonest). */
 const InFlight = 8;
-/** Patches no longer drawn are kept this many frames, then freed, once there are more than KeepPatches. */
+/** Patches no longer drawn are kept this many frames, then freed, once there are more than KeepPatches (all bodies together). */
 const KeepFrames = 120, KeepPatches = 700;
-/** Further than FarTo from the moon's centre, it's drawn twice its size; nearer than FarFrom, its own. */
-const FarFrom = 100_000_000, FarTo = 250_000_000;
-/** The most sunlit ground is opened up by when you're on the moon in the dark (DayNight.LightScale is about 1.2 by day). */
+/** The most sunlit ground is opened up by when you're on a body in the dark (DayNight.LightScale is about 1.2 by day). */
 const SunlitScale = 3;
+/**
+ * The light (albedo, sunlight, lit share of its face and how much of a pixel
+ * its disc covers, times the light scale) a point of light is shown fully
+ * bright at: Venus's from the planet, at its brightest. Fainter ones are
+ * shown as its square root, as magnitudes go: Saturn's a faint star.
+ */
+const PointFull = 2.4e-3;
+/** The planet, seen from far off as a point: its albedo and colour (all its sea, cloud and land together). */
+const EarthPoint = { albedo: 0.3, colour: [0.75, 0.85, 1.1] as const };
+/** The light the planet throws on its moon from all its face lit, seen from the moon (as a fraction of sunlight): FullEarth, for its size seen from there. */
+const EarthFromMoon = (6_371_000 / 384_400_000) ** 2;
 
-function smoothstep(edge0: number, edge1: number, x: number) {
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-}
+const luminance = (c: ReadonlyVec3) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
 const vertexShader = `#version 300 es
 precision highp float;
-layout(location = 0) in vec3 a_position;   // relative to the patch's centre, in the moon's frame
+layout(location = 0) in vec3 a_position;   // relative to the patch's centre, in the body's frame
 layout(location = 1) in vec3 a_normal;
 layout(location = 2) in float a_albedo;
 layout(location = 3) in float a_sunlit;  // how far the sun stands above the ground round about, as a slope (below it: shadow)
 uniform mat4 u_viewProjection;
-uniform mat3 u_rotation;    // world from the moon's frame
+uniform mat3 u_rotation;    // world from the body's frame
 uniform vec3 u_offset;      // the patch's centre, relative to the camera (world)
-uniform float u_scale;      // drawn this much bigger than it is (from afar: see Draw)
+uniform float u_scale;      // drawn this much bigger than it is (the moon, from afar: see Draw)
 out vec3 v_fromCamera;
 out vec3 v_normal;
 out float v_albedo;
@@ -68,12 +72,14 @@ in float v_sunlit;
 in vec3 v_inscatter;
 in vec3 v_transmittance;
 uniform vec3 u_toSun;
-uniform vec3 u_sunLight;     // the sunlight on the moon (white: no air there)
-uniform vec3 u_earthLight;   // the planet's light on it (earthshine)
-uniform vec3 u_toEarth;      // from the moon towards the planet
+uniform vec3 u_sunLight;     // the sunlight on the body (white: no air drawn there)
+uniform vec3 u_earthLight;   // the light of the planet it goes round, on it (earthshine, on the moon)
+uniform vec3 u_toEarth;      // from the body towards that planet
 uniform vec3 u_ambient;      // light thrown back off the ground round about
-uniform float u_lightScale;  // DayNight.LightScale, limited from afar (see MoonRenderer.Draw)
-uniform float u_sunScale;    // the same for sunlit ground, limited at night (see MoonRenderer.Draw)
+uniform vec3 u_tint;         // its colour (Bodies.ts), the albedo's hue
+uniform float u_dust;        // how much its ground scatters light back as dust does (0: a giant's clouds, Lambert)
+uniform float u_lightScale;  // DayNight.LightScale, limited from afar (see Draw)
+uniform float u_sunScale;    // the same for sunlit ground, limited at night (see Draw)
 out vec4 outColor;
 ${ToneMapGLSL}
 ${NightGLSL}
@@ -91,45 +97,133 @@ void main() {
   // softened by the sun's width (half of it a slope of 0.0047), or by the
   // mesh's coarseness if that's more, so it's smooth, not stepped.
   float shadowEdge = max(0.0094, 1.5 * fwidth(v_sunlit));
-  float sun = mix(mu0, dust, 0.6) * clamp(0.5 + v_sunlit / shadowEdge, 0.0, 1.0);
+  float sun = mix(mu0, dust, u_dust) * clamp(0.5 + v_sunlit / shadowEdge, 0.0, 1.0);
   // Brighter looking straight down the sunlight (the opposition surge).
-  sun *= 1.0 + 0.3 * smoothstep(0.97, 1.0, dot(toEye, u_toSun));
-  vec3 sunlit = v_albedo * u_sunLight * sun;
-  vec3 dim = v_albedo * (u_earthLight * max(dot(n, u_toEarth), 0.0) + u_ambient);
+  sun *= 1.0 + 0.5 * u_dust * smoothstep(0.97, 1.0, dot(toEye, u_toSun));
+  vec3 albedo = v_albedo * u_tint;
+  vec3 sunlit = albedo * u_sunLight * sun;
+  vec3 dim = albedo * (u_earthLight * max(dot(n, u_toEarth), 0.0) + u_ambient);
   // Bright as it is, softly limited so the brightest shows detail.
   vec3 x = scotopic(dim, u_scotopic) * u_lightScale + sunlit * u_sunScale;
   vec3 shown = mix(x, 0.7 + 0.3 * (1.0 - exp(-(x - 0.7) / 0.3)), step(0.7, x));
   outColor = vec4(shown * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 
-/** A patch asked of the worker (MoonPatchWorker), and its reply. */
-export interface PatchRequest { key: string, face: number, level: number, x: number, y: number, sun: [number, number, number] }
-export interface PatchReply { key: string, sun: [number, number, number], patch: BuiltPatch }
+// The bodies too small to draw, as points of light, at the far plane (behind everything drawn).
+const pointVertexShader = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_direction;   // towards the body from the camera (unit)
+layout(location = 1) in vec3 a_colour;      // as shown
+uniform mat4 u_viewProjection;
+uniform float u_size;
+out vec3 v_colour;
+void main() {
+  v_colour = a_colour;
+  vec4 clip = u_viewProjection * vec4(a_direction, 0.0);
+  gl_Position = clip.xyww;
+  gl_PointSize = u_size;
+}`;
 
-/** A built patch: its buffers, its centre (moon frame, doubles) and when it was last drawn. */
+const pointFragmentShader = `#version 300 es
+precision highp float;
+in vec3 v_colour;
+out vec4 outColor;
+void main() {
+  // Round, soft-edged.
+  float r = length(gl_PointCoord - 0.5) * 2.0;
+  outColor = vec4(v_colour * (1.0 - smoothstep(0.5, 1.0, r)), 1.0);
+}`;
+
+// A giant's rings: a flat annulus in its equator, lit by the sun, in the giant's shadow behind it.
+const ringVertexShader = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 a_corner;   // -1..1, the square the rings sit in
+uniform mat4 u_viewProjection;
+uniform vec3 u_centre;      // the giant's centre, relative to the camera
+uniform vec3 u_across, u_along;   // its equator's axes, times the rings' outer radius
+out vec3 v_fromCamera;
+out vec2 v_plane;
+${LogDepthGLSL}
+void main() {
+  v_plane = a_corner;
+  v_fromCamera = u_centre + u_across * a_corner.x + u_along * a_corner.y;
+  gl_Position = logDepth(u_viewProjection * vec4(v_fromCamera, 1.0));
+}`;
+
+const ringFragmentShader = `#version 300 es
+precision highp float;
+in vec3 v_fromCamera;
+in vec2 v_plane;
+uniform vec3 u_centre;
+uniform float u_outer;       // the rings' outer radius, metres
+uniform float u_inner;       // their inner radius, as a fraction of the outer
+uniform float u_planet;      // the giant's radius, as a fraction of the outer
+uniform vec3 u_toSun;
+uniform vec3 u_light;        // sunlight on them, as shown, times their colour
+uniform float u_opacity;
+out vec4 outColor;
+void main() {
+  float r = length(v_plane);
+  if (r > 1.0 || r < u_inner)
+    discard;
+  // How dense they are across: faint inside (the C ring), dense (B), the
+  // Cassini gap, then the A ring a little thinner (common.glsl's radii, as
+  // fractions of the A ring's outer edge).
+  float t = r * 2.3582;
+  float density = 0.15 * smoothstep(1.2872, 1.30, t)
+    + 0.85 * smoothstep(1.5862, 1.60, t) * (1.0 - smoothstep(2.015, 2.0272, t))
+    + 0.6 * smoothstep(2.1064, 2.12, t);
+  density *= 0.85 + 0.15 * sin(t * 180.0) * sin(t * 47.0);
+  // In the giant's shadow: the sun's ray from here passes within its radius.
+  vec3 p = v_fromCamera - u_centre;
+  float along = dot(p, u_toSun);
+  float miss = length(p - u_toSun * along);
+  float lit = along > 0.0 ? 1.0 : smoothstep(u_planet * u_outer * 0.98, u_planet * u_outer * 1.02, miss);
+  float a = density * u_opacity;
+  outColor = vec4(u_light * (0.15 + 0.85 * lit) * a, a);
+}`;
+
+/** A patch asked of the worker (MoonPatchWorker), and its reply. */
+export interface PatchRequest { body: number, key: string, face: number, level: number, x: number, y: number, sun: [number, number, number] }
+export interface PatchReply { body: number, key: string, sun: [number, number, number], patch: BuiltPatch }
+
+/** A built patch: its buffers, its centre (body's frame, doubles) and when it was last drawn. */
 interface Patch {
   vao: WebGLVertexArrayObject;
   buffer: WebGLBuffer;
   centre: Float64Array;
-  /** The sun's direction (moon frame) its shadows were worked out for. */
+  /** The sun's direction (body's frame) its shadows were worked out for. */
   sun: Float64Array;
   lastUsed: number;
 }
 
+/** A body's patches, and what's wanted and being built of them. */
+interface BodyState {
+  readonly patches: Map<string, Patch>;
+  readonly building: Set<string>;
+  readonly lowest: number;
+  readonly highest: number;
+  readonly finest: number;
+}
+
 /**
- * The moon, in 3D, its real size where it really is (Planet.MoonCentre).
- * Its surface is a cube's faces blown out to a sphere, each face a tree of
- * square patches, split into four as the camera nears (each a 16 by 16
- * grid), down to cells a metre across where you stand; patches are built
- * from MoonSurface (the ground the ship and walker stand on) on a worker
- * (MoonPatches), coarser ones standing in meanwhile. Each patch carries
- * a skirt hanging below its edges, hiding the cracks where a finer patch
- * meets a coarser one. Positions are relative to each patch's centre, so
- * floats hold them to millimetres.
+ * The bodies other than the planet (Bodies.ts: its moon, the other planets
+ * and theirs), in 3D, their real sizes where they really are
+ * (Planet.BodyCentres). Each one's surface is a cube's faces blown out to a
+ * sphere, each face a tree of square patches, split into four as the
+ * camera nears (each a 16 by 16 grid), down to cells a metre across where
+ * you stand; patches are built from MoonSurface (the ground the ship and
+ * walker stand on) on a worker (MoonPatches), coarser ones standing in
+ * meanwhile. Each patch carries a skirt hanging below its edges, hiding
+ * the cracks where a finer patch meets a coarser one. Positions are
+ * relative to each patch's centre, so floats hold them to millimetres.
  *
- * It's lit by the sun (no air: white), the planet's light on it and a
- * little thrown back off the ground; seen from the planet it's through the
- * planet's air, as the land is.
+ * They're lit by the sun (no air drawn: white, as bright as it is that far
+ * out), the light of the planet they go round and a little thrown back off
+ * the ground; seen from the planet, through its air, as the land is. Ones
+ * too small to see as more than a point (and the planet itself, from far
+ * enough off) are drawn as points of light (DrawPoints); Saturn's rings
+ * are drawn after (DrawRings).
  */
 export default class MoonRenderer {
   private readonly gl: WebGL2RenderingContext;
@@ -137,24 +231,29 @@ export default class MoonRenderer {
   private readonly u: Record<string, WebGLUniformLocation | null>;
   private readonly indices: WebGLBuffer;
   private readonly indexCount: number;
-  private readonly patches = new Map<string, Patch>();
+  private readonly bodies: (BodyState | null)[];
   private frame = 0;
   private readonly rotation = mat3.create();
-  private readonly wanted: { key: string, face: number, level: number, x: number, y: number, priority: number, again?: boolean }[] = [];
-  /** The sun's direction in the moon's frame, this frame. */
-  private readonly sun = new Float64Array([1, 0, 0]);
-  /** Builds patches off the main thread (MoonPatches). */
+  /** Builds patches off the main thread (MoonPatches), for every body. */
   private readonly worker = new Worker(MoonPatchWorkerUrl);
-  /** Patches asked of the worker, not back yet. */
-  private readonly building = new Set<string>();
   /** Patches back from the worker, to upload. */
   private readonly arrived: PatchReply[] = [];
+  /** Which bodies were drawn in 3D this frame (the rest as points). */
+  private readonly drawn: boolean[] = Bodies.map(() => false);
+  private readonly pointProgram: WebGLProgram;
+  private readonly pointU: Record<string, WebGLUniformLocation | null>;
+  private readonly pointVao: WebGLVertexArrayObject;
+  private readonly pointBuffer: WebGLBuffer;
+  private readonly pointData = new Float32Array(Bodies.length * 6);
+  private readonly ringProgram: WebGLProgram;
+  private readonly ringU: Record<string, WebGLUniformLocation | null>;
+  private readonly ringVao: WebGLVertexArrayObject;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.u = Object.fromEntries(['u_viewProjection', 'u_rotation', 'u_offset', 'u_scale', 'u_logDepthFar', 'u_centreFromCamera', 'u_toSun', 'u_haze',
-      'u_exposure', 'u_sunLight', 'u_earthLight', 'u_toEarth', 'u_ambient', 'u_lightScale', 'u_sunScale', 'u_scotopic']
+      'u_exposure', 'u_sunLight', 'u_earthLight', 'u_toEarth', 'u_ambient', 'u_tint', 'u_dust', 'u_lightScale', 'u_sunScale', 'u_scotopic']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
     const indices = MoonRenderer.buildIndices();
     this.indexCount = indices.length;
@@ -162,8 +261,38 @@ export default class MoonRenderer {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    this.bodies = Bodies.map((_, i) => {
+      if (i === EarthIndex)
+        return null;
+      const { lowest, highest } = SurfaceBounds(i);
+      return { patches: new Map(), building: new Set(), lowest, highest, finest: FinestLevel(i) };
+    });
     this.worker.onmessage = (event: MessageEvent<PatchReply>) => this.arrived.push(event.data);
-    this.worker.onerror = (event) => console.warn('Moon: building patches:', event.message);
+    this.worker.onerror = (event) => console.warn('Bodies: building patches:', event.message);
+
+    this.pointProgram = CreateShaderProgram(gl, pointVertexShader, pointFragmentShader);
+    this.pointU = Object.fromEntries(['u_viewProjection', 'u_size'].map((name) => [name, GetUniformLocation(gl, this.pointProgram, name)]));
+    this.pointVao = gl.createVertexArray()!;
+    gl.bindVertexArray(this.pointVao);
+    this.pointBuffer = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.pointBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, this.pointData.byteLength, gl.DYNAMIC_DRAW);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+    gl.enableVertexAttribArray(0);
+    gl.enableVertexAttribArray(1);
+
+    this.ringProgram = CreateShaderProgram(gl, ringVertexShader, ringFragmentShader);
+    this.ringU = Object.fromEntries(['u_viewProjection', 'u_centre', 'u_across', 'u_along', 'u_logDepthFar', 'u_outer', 'u_inner', 'u_planet', 'u_toSun', 'u_light', 'u_opacity']
+      .map((name) => [name, GetUniformLocation(gl, this.ringProgram, name)]));
+    this.ringVao = gl.createVertexArray()!;
+    gl.bindVertexArray(this.ringVao);
+    const corners = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, corners);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.enableVertexAttribArray(0);
+    gl.bindVertexArray(null);
   }
 
   /** A patch's vertices onto the GPU. */
@@ -188,11 +317,12 @@ export default class MoonRenderer {
   /** The patches back from the worker, in place of what stood in for them (or their older selves). */
   private takeArrived() {
     for (const reply of this.arrived) {
-      this.building.delete(reply.key);
-      const old = this.patches.get(reply.key);
+      const body = this.bodies[reply.body]!;
+      body.building.delete(reply.key);
+      const old = body.patches.get(reply.key);
       if (old)
         this.free(old);
-      this.patches.set(reply.key, this.upload(reply.patch, reply.sun));
+      body.patches.set(reply.key, this.upload(reply.patch, reply.sun));
     }
     this.arrived.length = 0;
   }
@@ -217,60 +347,162 @@ export default class MoonRenderer {
     return new Uint16Array(list);
   }
 
-  private get(face: number, level: number, x: number, y: number) {
-    return this.patches.get(`${face}/${level}/${x}/${y}`);
+  /**
+   * Draws the bodies big enough on screen (`pixelAngle` radians a pixel)
+   * for a camera at `eye` (world, doubles). Call with the opaque scene,
+   * before the sky.
+   */
+  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, pixelAngle: number) {
+    const { gl, u } = this;
+    this.frame++;
+    this.takeArrived();
+    const near = BodyAt(eye);
+    const wanted: Want[] = [];
+    const toDraw: { body: number, patches: Patch[], distance: number }[] = [];
+    for (let i = 1; i < Bodies.length; i++) {
+      this.drawn[i] = false;
+      const distance = DistanceTo(i, eye);
+      if (!DrawnAsMesh(i, distance, pixelAngle))
+        continue;
+      const patches = this.choose(i, eye, wanted, i === MoonIndex);
+      if (patches) {
+        toDraw.push({ body: i, patches, distance });
+        this.drawn[i] = true;
+      }
+    }
+    // Ask the worker for what's wanted, coarsest and nearest first, a few at a time.
+    wanted.sort((a, b) => a.level - b.level || a.priority - b.priority);
+    let inFlight = this.bodies.reduce((n, b) => n + (b?.building.size ?? 0), 0);
+    for (const want of wanted) {
+      if (inFlight >= InFlight)
+        break;
+      const body = this.bodies[want.body]!;
+      if (body.building.has(want.key) || (body.patches.has(want.key) && !want.again))
+        continue;
+      body.building.add(want.key);
+      inFlight++;
+      const request: PatchRequest = { body: want.body, key: want.key, face: want.face, level: want.level, x: want.x, y: want.y, sun: want.sun };
+      this.worker.postMessage(request);
+    }
+    this.evict();
+    if (toDraw.length === 0)
+      return;
+
+    gl.useProgram(this.program);
+    gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
+    gl.uniform1f(u.u_logDepthFar, logDepthFar);
+    gl.uniform3f(u.u_centreFromCamera, Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]);
+    gl.uniform1f(u.u_haze, dayNight.Haze);
+    gl.uniform1f(u.u_exposure, dayNight.Exposure);
+    gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
+    const offset = Position();
+    // (From afar, a body's shown no brighter than this: as bright as the sunlight where you are allows.)
+    const farScale = Math.min(dayNight.LightScale, 10 / lightOn(near).sunlight);
+    for (const { body, patches, distance } of toDraw) {
+      const centre = BodyCentres[body], rotation = BodyRotations[body];
+      mat3.fromQuat(this.rotation, rotation as unknown as quat);
+      gl.uniformMatrix3fv(u.u_rotation, false, this.rotation);
+      const light = lightOn(body);
+      gl.uniform3fv(u.u_toSun, light.toSun);
+      gl.uniform3f(u.u_sunLight, 1.15 * light.sunlight, 1.15 * light.sunlight, 1.15 * light.sunlight);
+      gl.uniform3f(u.u_earthLight, light.planetLight[0], light.planetLight[1], light.planetLight[2]);
+      gl.uniform3fv(u.u_toEarth, light.toPlanet);
+      // Its colour, as a hue on its albedo (softened for ground: the explorer's are vivid, for show).
+      const hue = Bodies[body].colour.map((c) => c / luminance(Bodies[body].colour));
+      const strength = body === MoonIndex ? 0 : HasGround(body) ? 0.85 : 1;
+      gl.uniform3f(u.u_tint, 1 + (hue[0] - 1) * strength, 1 + (hue[1] - 1) * strength, 1 + (hue[2] - 1) * strength);
+      // Dust scatters light back (the moon's 0.6); ice less so; a giant's clouds, not at all.
+      const ground = Bodies[body].ground;
+      gl.uniform1f(u.u_dust, ground === Ground.Giant ? 0 : ground === Ground.Icy ? 0.3 : 0.6);
+      // Light thrown back off the sunlit ground round about: only worth
+      // counting where you are (DayNight's, on the body), as is the dark it leaves at night.
+      const on = body === near;
+      const bounce = on ? dayNight.SkyAmount * 0.75 : 0;
+      gl.uniform3f(u.u_ambient, bounce, bounce, bounce);
+      // From afar, a body is a small bright thing in a dark sky: the eye
+      // takes it in on its own, not opened up as wide as for the dark land.
+      const lightScale = on ? dayNight.LightScale : farScale;
+      gl.uniform1f(u.u_lightScale, lightScale);
+      // Standing in the dark after sunset, the eye opens up thousands of
+      // times for the ground round about; sunlit ground in sight (far crater
+      // walls, peaks) is taken in on its own, as from afar, a little brighter
+      // than by day, so it shows its shape and shading instead of flat white.
+      // (Where the sun's fainter, further out, it may open up further: the sunlit ground's no brighter for it.)
+      gl.uniform1f(u.u_sunScale, on ? Math.min(lightScale, SunlitScale / light.sunlight) : lightScale);
+      const scale = DrawScale(body, distance);
+      gl.uniform1f(u.u_scale, scale);
+      for (const patch of patches) {
+        vec3.transformQuat(offset, patch.centre as unknown as vec3, rotation as unknown as quat);
+        gl.uniform3f(u.u_offset, centre[0] + offset[0] * scale - eye[0], centre[1] + offset[1] * scale - eye[1], centre[2] + offset[2] * scale - eye[2]);
+        gl.bindVertexArray(patch.vao);
+        gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
+      }
+    }
+    gl.bindVertexArray(null);
   }
 
   /**
-   * Draws the moon for a camera at `eye` (world, doubles). Call with the
-   * opaque scene, before the sky.
+   * A body's patches to draw for a camera at `eye`: split where the camera
+   * is near, as far as they've been built, adding what's wanted built to
+   * `wanted`; null till its coarsest are all here. The moon's coarsest are
+   * built straight away (`now`): it's always in sight.
    */
-  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, onMoon: boolean) {
-    const { gl, u } = this;
-    this.frame++;
-    // The camera in the moon's frame.
-    const inverse = quat.conjugate(quat.create(), MoonRotation as unknown as quat);
-    const local = Position(eye[0] - MoonCentre[0], eye[1] - MoonCentre[1], eye[2] - MoonCentre[2]);
-    vec3.transformQuat(local, local, inverse);
+  private choose(body: number, eye: ReadonlyVec3, wanted: Want[], now: boolean): Patch[] | null {
+    const state = this.bodies[body]!;
+    const radius = Bodies[body].radius;
+    // The camera and the sun, in the body's frame (its shadows are worked out for the sun).
+    const inverse = quat.conjugate(quat.create(), BodyRotations[body] as unknown as quat);
+    const c = BodyCentres[body];
+    const local = vec3.transformQuat(Position(), Position(eye[0] - c[0], eye[1] - c[1], eye[2] - c[2]), inverse);
     const distance = Math.hypot(local[0], local[1], local[2]);
-    // The sun, in the moon's frame (its shadows are worked out for it).
-    const sun = vec3.transformQuat(vec3.create(), dayNight.ToSun, inverse);
+    const sun = vec3.transformQuat(Position(), lightOn(body).toSun, inverse);
     vec3.normalize(sun, sun);
-    this.sun.set(sun);
-    this.takeArrived();
+    const sunArray: [number, number, number] = [sun[0], sun[1], sun[2]];
+    const key = (face: number, level: number, x: number, y: number) => `${face}/${level}/${x}/${y}`;
+    let ready = true;
+    for (let face = 0; face < 6; face++) {
+      if (state.patches.has(key(face, 0, 0, 0)))
+        continue;
+      if (now)
+        state.patches.set(key(face, 0, 0, 0), this.upload(BuildPatch(body, face, 0, 0, 0, sun), sun));
+      else {
+        ready = false;
+        wanted.push({ body, key: key(face, 0, 0, 0), face, level: 0, x: 0, y: 0, priority: 0, sun: sunArray });
+      }
+    }
+    if (!ready)
+      return null;
     const eyeDirection = Position(local[0] / distance, local[1] / distance, local[2] / distance);
     // What the horizon hides: past it, even the highest ground is out of sight.
-    const low = LunarRadius + Lowest, high = LunarRadius + Highest;
+    const low = radius + state.lowest, high = radius + state.highest;
     const horizon = Math.acos(Math.min(1, low / distance)) + Math.acos(low / high);
 
-    // The patches to draw: split where the camera is near, as far as they've been built.
     const draw: Patch[] = [];
-    this.wanted.length = 0;
     const dir = new Float64Array(3);
     const near0 = (patch: Patch) => Math.hypot(local[0] - patch.centre[0], local[1] - patch.centre[1], local[2] - patch.centre[2]);
     const visit = (face: number, level: number, x: number, y: number): void => {
-      const patch = this.get(face, level, x, y)!;
+      const patch = state.patches.get(key(face, level, x, y))!;
       patch.lastUsed = this.frame;
-      const size = PatchSize(level);
+      const size = PatchSize(body, level);
       const count = 2 ** level;
       FaceDirection(face, -1 + 2 * (x + 0.5) / count, -1 + 2 * (y + 0.5) / count, dir);
       const angle = Math.acos(Math.max(-1, Math.min(1, dir[0] * eyeDirection[0] + dir[1] * eyeDirection[1] + dir[2] * eyeDirection[2])));
-      if (angle - size * 0.8 / LunarRadius > horizon)
+      if (angle - size * 0.8 / radius > horizon)
         return;
       // Shadows worked out for where the sun was a while ago (it's moved by half its width): again.
       if (patch.sun[0] * sun[0] + patch.sun[1] * sun[1] + patch.sun[2] * sun[2] < 0.99999)
-        this.wanted.push({ key: `${face}/${level}/${x}/${y}`, face, level, x, y, priority: near0(patch) / size, again: true });
+        wanted.push({ body, key: key(face, level, x, y), face, level, x, y, priority: near0(patch) / size, again: true, sun: sunArray });
       const near = near0(patch);
-      if (level < MaxLevel && near < size * SplitDistance) {
-        let ready = true;
+      if (level < state.finest && near < size * SplitDistance) {
+        let split = true;
         for (let k = 0; k < 4; k++) {
           const cx = x * 2 + (k & 1), cy = y * 2 + (k >> 1);
-          if (!this.get(face, level + 1, cx, cy)) {
-            ready = false;
-            this.wanted.push({ key: `${face}/${level + 1}/${cx}/${cy}`, face, level: level + 1, x: cx, y: cy, priority: near / size });
+          if (!state.patches.has(key(face, level + 1, cx, cy))) {
+            split = false;
+            wanted.push({ body, key: key(face, level + 1, cx, cy), face, level: level + 1, x: cx, y: cy, priority: near / size, sun: sunArray });
           }
         }
-        if (ready) {
+        if (split) {
           for (let k = 0; k < 4; k++)
             visit(face, level + 1, x * 2 + (k & 1), y * 2 + (k >> 1));
           return;
@@ -278,67 +510,102 @@ export default class MoonRenderer {
       }
       draw.push(patch);
     };
-    for (let face = 0; face < 6; face++) {
-      // (The coarsest, once, here: everything else stands on them.)
-      if (!this.get(face, 0, 0, 0))
-        this.patches.set(`${face}/0/0/0`, this.upload(BuildPatch(face, 0, 0, 0, this.sun), this.sun));
+    for (let face = 0; face < 6; face++)
       visit(face, 0, 0, 0);
-    }
-    // Ask the worker for what's wanted, coarsest and nearest first, a few at a time.
-    this.wanted.sort((a, b) => a.level - b.level || a.priority - b.priority);
-    for (const want of this.wanted) {
-      if (this.building.size >= InFlight)
-        break;
-      if (this.building.has(want.key) || (this.patches.has(want.key) && !want.again))
-        continue;
-      this.building.add(want.key);
-      const request: PatchRequest = { key: want.key, face: want.face, level: want.level, x: want.x, y: want.y, sun: [sun[0], sun[1], sun[2]] };
-      this.worker.postMessage(request);
-    }
-    this.evict();
+    return draw;
+  }
 
-    gl.useProgram(this.program);
-    gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
-    mat3.fromQuat(this.rotation, MoonRotation as unknown as quat);
-    gl.uniformMatrix3fv(u.u_rotation, false, this.rotation);
-    gl.uniform1f(u.u_logDepthFar, logDepthFar);
-    gl.uniform3f(u.u_centreFromCamera, Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]);
-    gl.uniform3fv(u.u_toSun, dayNight.ToSun);
-    gl.uniform1f(u.u_haze, dayNight.Haze);
-    gl.uniform1f(u.u_exposure, dayNight.Exposure);
-    gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
-    // Sunlight, unfiltered; the planet's light on it, by how much of its face is lit as seen from the moon.
-    const toEarth = vec3.normalize(vec3.create(), [Centre[0] - MoonCentre[0], Centre[1] - MoonCentre[1], Centre[2] - MoonCentre[2]]);
-    const earthLit = (1 - vec3.dot(toEarth, dayNight.ToSun)) / 2;
-    const shine = 1e-4 * earthLit;
-    gl.uniform3f(u.u_sunLight, 1.15, 1.15, 1.15);
-    gl.uniform3f(u.u_earthLight, shine, shine * 1.1, shine * 1.3);
-    gl.uniform3fv(u.u_toEarth, toEarth);
-    // Light thrown back off the sunlit ground round about: only worth
-    // counting where you are (DayNight's, on the moon), as is the dark it leaves at night.
-    const bounce = onMoon ? dayNight.SkyAmount * 0.75 : 0;
-    gl.uniform3f(u.u_ambient, bounce, bounce, bounce);
-    // From afar, the moon is a small bright thing in a dark sky: the eye
-    // takes it in on its own, not opened up as wide as for the dark land.
-    const lightScale = onMoon ? dayNight.LightScale : Math.min(dayNight.LightScale, 10);
-    gl.uniform1f(u.u_lightScale, lightScale);
-    // Standing in the dark after sunset, the eye opens up thousands of
-    // times for the ground round about; sunlit ground in sight (far crater
-    // walls, peaks) is taken in on its own, as from afar, a little brighter
-    // than by day, so it shows its shape and shading instead of flat white.
-    gl.uniform1f(u.u_sunScale, onMoon ? Math.min(lightScale, SunlitScale) : lightScale);
-    // From the planet it's drawn twice its size, as the sun is (it reads
-    // better on a small screen), back to its own size on the way there.
-    const scale = 1 + smoothstep(FarFrom, FarTo, distance);
-    gl.uniform1f(u.u_scale, scale);
-    const offset = Position();
-    for (const patch of draw) {
-      vec3.transformQuat(offset, patch.centre as unknown as vec3, MoonRotation as unknown as quat);
-      gl.uniform3f(u.u_offset, MoonCentre[0] + offset[0] * scale - eye[0], MoonCentre[1] + offset[1] * scale - eye[1], MoonCentre[2] + offset[2] * scale - eye[2]);
-      gl.bindVertexArray(patch.vao);
-      gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
+  /**
+   * The bodies too small on screen to draw in 3D (the planet too, from far
+   * enough off) as points of light: as bright as they'd look (their size,
+   * albedo, how much of their face is lit, the sunlight that far out),
+   * the faint lifted as the eye does (PointFull). Call after the sky, with the depth test on:
+   * they're at the far plane, behind everything drawn.
+   */
+  DrawPoints(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, pixelAngle: number) {
+    const { gl } = this;
+    let count = 0;
+    const lightScale = Math.min(dayNight.LightScale, 10 / lightOn(BodyAt(eye)).sunlight);
+    for (let i = 0; i < Bodies.length; i++) {
+      if (this.drawn[i] || (i === EarthIndex && BodyAt(eye) === EarthIndex))
+        continue;
+      const c = BodyCentre(i);
+      const to = [c[0] - eye[0], c[1] - eye[1], c[2] - eye[2]];
+      const distance = Math.hypot(to[0], to[1], to[2]);
+      const pixels = OnScreenRadius(i, distance) / pixelAngle;
+      if (i === EarthIndex && pixels >= MeshPixels)
+        continue;
+      const light = lightOn(i);
+      // How much of its face we see is lit (its phase).
+      const lit = (1 - (to[0] * light.toSun[0] + to[1] * light.toSun[1] + to[2] * light.toSun[2]) / distance) / 2;
+      const colour = i === EarthIndex ? EarthPoint.colour : Bodies[i].colour.map((v) => v / luminance(Bodies[i].colour));
+      const albedo = i === EarthIndex ? EarthPoint.albedo : DrawnAlbedo(Bodies[i].colour);
+      // Its disc's light, shared over the pixel it covers part of.
+      const share = Math.PI * pixels * pixels;
+      const brightness = Math.min(1, Math.sqrt(albedo * light.sunlight * lit * share * lightScale / PointFull));
+      if (brightness < 0.004)
+        continue;
+      for (let k = 0; k < 3; k++) {
+        this.pointData[count * 6 + k] = to[k] / distance;
+        this.pointData[count * 6 + 3 + k] = Math.min(1, colour[k] * brightness);
+      }
+      count++;
     }
+    if (count === 0)
+      return;
+    gl.useProgram(this.pointProgram);
+    gl.uniformMatrix4fv(this.pointU.u_viewProjection, false, viewProjection);
+    gl.uniform1f(this.pointU.u_size, Math.max(2, 2.5 * gl.drawingBufferHeight / 900));
+    gl.bindVertexArray(this.pointVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.pointBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.pointData, 0, count * 6);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(false);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.drawArrays(gl.POINTS, 0, count);
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    gl.depthFunc(gl.LESS);
     gl.bindVertexArray(null);
+  }
+
+  /** The rings of the giants drawn in 3D this frame (Saturn's), blended over what's behind. Call after the opaque scene. */
+  DrawRings(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number) {
+    const { gl, ringU: u } = this;
+    for (let i = 1; i < Bodies.length; i++) {
+      const rings = Bodies[i].rings;
+      if (!rings || !this.drawn[i])
+        continue;
+      const radius = Bodies[i].radius, outer = rings.outer * radius;
+      const c = BodyCentres[i], rotation = BodyRotations[i] as unknown as quat;
+      const across = vec3.transformQuat(vec3.create(), [outer, 0, 0], rotation);
+      const along = vec3.transformQuat(vec3.create(), [0, 0, outer], rotation);
+      const light = lightOn(i);
+      const shown = 1.15 * light.sunlight * Math.min(dayNight.LightScale, 10 / lightOn(BodyAt(eye)).sunlight) * 0.6;
+      gl.useProgram(this.ringProgram);
+      gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
+      gl.uniform1f(u.u_logDepthFar, logDepthFar);
+      gl.uniform3f(u.u_centre, c[0] - eye[0], c[1] - eye[1], c[2] - eye[2]);
+      gl.uniform3fv(u.u_across, across);
+      gl.uniform3fv(u.u_along, along);
+      gl.uniform1f(u.u_outer, outer);
+      gl.uniform1f(u.u_inner, rings.inner / rings.outer);
+      gl.uniform1f(u.u_planet, 1 / rings.outer);
+      gl.uniform3fv(u.u_toSun, light.toSun);
+      gl.uniform3f(u.u_light, rings.colour[0] * shown, rings.colour[1] * shown, rings.colour[2] * shown);
+      gl.uniform1f(u.u_opacity, rings.opacity);
+      gl.bindVertexArray(this.ringVao);
+      gl.disable(gl.CULL_FACE);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.CULL_FACE);
+      gl.bindVertexArray(null);
+    }
   }
 
   private free(patch: Patch) {
@@ -346,15 +613,59 @@ export default class MoonRenderer {
     this.gl.deleteBuffer(patch.buffer);
   }
 
-  /** Frees patches not drawn for a while, once there are many. */
+  /** Frees patches not drawn for a while, once there are many (all bodies together). */
   private evict() {
-    if (this.patches.size <= KeepPatches)
+    const total = this.bodies.reduce((n, b) => n + (b?.patches.size ?? 0), 0);
+    if (total <= KeepPatches)
       return;
-    for (const [key, patch] of this.patches) {
-      if (this.frame - patch.lastUsed > KeepFrames) {
-        this.free(patch);
-        this.patches.delete(key);
+    for (const body of this.bodies) {
+      if (!body)
+        continue;
+      for (const [key, patch] of body.patches) {
+        // (A body's coarsest stay while it's kept at all: everything else stands on them.)
+        if (this.frame - patch.lastUsed > KeepFrames && !key.includes('/0/0/0')) {
+          this.free(patch);
+          body.patches.delete(key);
+        }
       }
     }
   }
+}
+
+/** A patch wanted built. */
+interface Want { body: number, key: string, face: number, level: number, x: number, y: number, priority: number, again?: boolean, sun: [number, number, number] }
+
+/**
+ * The light on a body: the sun's direction from it (world, unit) and its
+ * light against at the planet; and the light of the planet it goes round
+ * on it (as a fraction of the planet's sunlight, coloured, as bright as all
+ * its face we see lit, how big it looks and its albedo make it), and that
+ * planet's direction.
+ */
+function lightOn(body: number) {
+  const c = BodyCentre(body);
+  const toSun = Position(SunCentre[0] - c[0], SunCentre[1] - c[1], SunCentre[2] - c[2]);
+  const sunDistance = vec3.length(toSun);
+  vec3.scale(toSun, toSun, 1 / sunDistance);
+  const earthSun = Math.hypot(SunCentre[0] - Centre[0], SunCentre[1] - Centre[1], SunCentre[2] - Centre[2]);
+  const sunlight = body === EarthIndex ? 1 : (earthSun / sunDistance) ** 2;
+  const planetLight = vec3.create(), toPlanet = vec3.fromValues(0, 1, 0);
+  const parent = Bodies[body].parent;
+  if (parent >= 0) {
+    const pc = BodyCentre(parent);
+    vec3.set(toPlanet, pc[0] - c[0], pc[1] - c[1], pc[2] - c[2]);
+    const distance = vec3.length(toPlanet);
+    vec3.scale(toPlanet, toPlanet, 1 / distance);
+    const lit = (1 - vec3.dot(toPlanet, toSun)) / 2;
+    const size = (Bodies[parent].radius / distance) ** 2 / EarthFromMoon;
+    if (parent === EarthIndex) {
+      const shine = FullEarth * lit * size * sunlight;
+      vec3.set(planetLight, shine, shine * 1.1, shine * 1.3);
+    } else {
+      const colour = Bodies[parent].colour, albedo = luminance(colour);
+      const shine = FullEarth * lit * size * albedo / EarthPoint.albedo * sunlight;
+      vec3.scale(planetLight, colour, shine / albedo);
+    }
+  }
+  return { toSun, sunlight, planetLight, toPlanet };
 }
