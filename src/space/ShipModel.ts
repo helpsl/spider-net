@@ -239,6 +239,28 @@ function HullAxis(z: number): ReadonlyVec3 {
 }
 const FromHullAxis = (m: ReadonlyVec3) => vec3.sub(vec3.create(), m, HullAxis(m[2]));
 
+/** The hull's section at z, between stations as the hull's facets join them: its half width, top and (flat) bottom. */
+function StationAt(z: number): [number, number, number] {
+  let i = 0;
+  while (i + 2 < Stations.length && z > Stations[i + 1][0])
+    i++;
+  const [z0, w0, t0, b0] = Stations[i], [z1, w1, t1, b1] = Stations[i + 1];
+  const t = Math.min(1, Math.max(0, (z - z0) / (z1 - z0)));
+  return [w0 + (w1 - w0) * t, t0 + (t1 - t0) * t, b0 + (b1 - b0) * t];
+}
+
+/**
+ * The height of the hull's top at (x, z), on the curve its corners lie on
+ * (a little above the flat facets between them), for setting things onto
+ * it: between stations it's interpolated as the hull is.
+ */
+function HullTopAt(x: number, z: number): number {
+  const [w, top, bottom] = StationAt(z);
+  const chineY = bottom + 0.28 * (top - bottom);
+  const c = Math.min(1, Math.abs(x) / w);
+  return chineY + Math.sqrt(1 - c * c) * (top - chineY);
+}
+
 /** An engine: its exit's centre (in the base) and radius, as ShipRenderer's plumes start from. */
 export interface Nozzle { exit: ReadonlyVec3; radius: number }
 /** The three engines in the base: a bigger one above, two below either side, swivelling (gimballed) to steer. */
@@ -291,13 +313,13 @@ export default function ShipModel(gl: WebGL2RenderingContext): ShipPart[] {
   const sections = Stations.map(Section);
   // The nose cap, tip to the first station, all heat shield; then the
   // underside (heat shield) and the top (paint) back to the base.
-  const ringAt0: ReadonlyVec3[] = [...sections[0].bottom, ...[...sections[0].top].reverse().slice(1, -1)];
+  const ringAt0: ReadonlyVec3[] = [...sections[0].bottom, ...sections[0].top.slice(1, -1)];
   const noseCap: Triangle[] = ringAt0.map((p, i) => [NoseTip, p, ringAt0[(i + 1) % ringAt0.length]] as Triangle);
   const underside = LoftStrips(sections.map((s) => s.bottom));
   const top = LoftStrips(sections.map((s) => s.top));
   // The base: flat, closing the hull's last section.
   const last = sections[sections.length - 1];
-  const baseRing: ReadonlyVec3[] = [...last.bottom, ...[...last.top].reverse().slice(1, -1)];
+  const baseRing: ReadonlyVec3[] = [...last.bottom, ...last.top.slice(1, -1)];
   const baseCentre: ReadonlyVec3 = HullAxis(HullBase);
   const base: Triangle[] = baseRing.map((p, i) => [baseCentre, p, baseRing[(i + 1) % baseRing.length]] as Triangle);
 
@@ -317,10 +339,12 @@ export default function ShipModel(gl: WebGL2RenderingContext): ShipPart[] {
   };
   const cant = 0.75;   // radians out from upright
   const starboardFinNormal = vec3.fromValues(Math.cos(cant), -Math.sin(cant), 0);
-  const starboardFin = fin([[1.42, 0.62, 0.4], [1.42, 0.55, 3.2]], [[2.45, 1.62, 2.05], [2.45, 1.62, 3.25]], 0.09, starboardFinNormal);
-  const portFin = fin([[-1.42, 0.62, 0.4], [-1.42, 0.55, 3.2]], [[-2.45, 1.62, 2.05], [-2.45, 1.62, 3.25]], 0.09,
+  // The roots sit a little into the hull, so there's no gap between them however it curves.
+  const finRoot = (x: number, z: number): ReadonlyVec3 => [x, HullTopAt(x, z) - 0.06, z];
+  const starboardFin = fin([finRoot(1.42, 0.4), finRoot(1.42, 3.2)], [[2.45, 1.62, 2.05], [2.45, 1.62, 3.25]], 0.09, starboardFinNormal);
+  const portFin = fin([finRoot(-1.42, 0.4), finRoot(-1.42, 3.2)], [[-2.45, 1.62, 2.05], [-2.45, 1.62, 3.25]], 0.09,
     vec3.fromValues(-starboardFinNormal[0], starboardFinNormal[1], 0));
-  const centreFin = fin([[0, 0.96, 1.4], [0, 0.85, 3.2]], [[0, 1.6, 2.6], [0, 1.6, 3.25]], 0.08, [1, 0, 0]);
+  const centreFin = fin([finRoot(0, 1.4), finRoot(0, 3.2)], [[0, 1.6, 2.6], [0, 1.6, 3.25]], 0.08, [1, 0, 0]);
   // Body flaps under the base, either side of the lower engines.
   const flap = (x0: number, x1: number) => SlabBetweenOutlines(
     [[x0, -0.82, 3.15], [x1, -0.82, 3.15], [x1, -0.78, 3.6], [x0, -0.78, 3.6]],
@@ -351,9 +375,14 @@ export default function ShipModel(gl: WebGL2RenderingContext): ShipPart[] {
   const quads = Quads.map(([x, y, z]) => block(x, y, z, 0.13));
 
   // Skids, folded flush under the hull: two aft, one under the nose.
-  const skid = (x: number, z0: number, z1: number, w: number) => SlabBetweenOutlines(
-    [[x - w, -0.86, z0], [x + w, -0.86, z0], [x + w, -0.86, z1], [x - w, -0.86, z1]],
-    [[x - w, -0.93, z0], [x + w, -0.93, z0], [x + w, -0.93, z1], [x - w, -0.93, z1]]);
+  // Their tops are set into the hull's flat bottom (deeper than the 3 cm
+  // they spring down: ShipState.compression), so no gap shows above them.
+  const skid = (x: number, z0: number, z1: number, w: number) => {
+    const top0 = StationAt(z0)[2] + 0.05, top1 = StationAt(z1)[2] + 0.05;
+    return SlabBetweenOutlines(
+      [[x - w, top0, z0], [x + w, top0, z0], [x + w, top1, z1], [x - w, top1, z1]],
+      [[x - w, -0.93, z0], [x + w, -0.93, z0], [x + w, -0.93, z1], [x - w, -0.93, z1]]);
+  };
 
   const paint: ShipMaterial = { base: [0.86, 0.87, 0.88, 1], metalness: 0, roughness: 0.4, surface: 'paint' };
   // Heat-shield tiles: black glass-coated ceramic, a little sheen.
