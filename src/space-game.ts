@@ -802,10 +802,11 @@ export default class SpaceGame extends Game {
     this.moon.Draw(this.viewProjection, eye, dayNight, logDepthFar, BodyAt(eye) === Body.Moon);
     // The sky last, only where nothing else has been drawn.
     this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);
+    // The sun's glare, on the sky only (behind anything in front of it).
+    this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.sunVisible, this.lastDrawDelta);
     // The ships' lights, on top (behind anything nearer).
     this.shipRenderer.DrawGlows(this.viewProjection, logDepthFar, FieldOfView / gl.drawingBufferHeight);
     gl.disable(gl.DEPTH_TEST);
-    this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.sunVisible, this.lastDrawDelta);
 
     this.DrawHud();
   }
