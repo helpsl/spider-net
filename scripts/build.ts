@@ -83,7 +83,9 @@ const sharedOptions: esbuild.BuildOptions = {
   splitting: true,
   metafile: true,
   logLevel: 'warning',
-  define: { SITE_BASE_PATH: JSON.stringify(basePath) },
+  // CHECK_SHADERS: whether shaders' compile and link are checked (asking WebGL waits
+  // for the driver to finish them): only while developing (--dev).
+  define: { SITE_BASE_PATH: JSON.stringify(basePath), CHECK_SHADERS: JSON.stringify(process.argv[2] === '--dev') },
   // Media imported by pages: copied with a hashed name; the import is its URL.
   loader: { '.jpg': 'file', '.png': 'file', '.webp': 'file', '.mp4': 'file' },
   assetNames: 'assets/static/[name].[hash]',

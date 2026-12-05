@@ -3,6 +3,9 @@
 /** The site's base path, e.g. '/' or '/spider-net/', set at build time from BASE_PATH. */
 declare const SITE_BASE_PATH: string;
 
+/** Whether shaders' compile and link are checked (only while developing: asking WebGL for them waits for the driver), set at build time. */
+declare const CHECK_SHADERS: boolean;
+
 // Media imported by pages becomes the URL of a hashed copy in the build.
 declare module '*.jpg' { const url: string; export default url; }
 declare module '*.png' { const url: string; export default url; }
