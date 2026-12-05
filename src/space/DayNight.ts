@@ -261,6 +261,8 @@ export default class DayNight {
   Season = TropicalSeason;
   /** The low haze at the sea, over the air's own Mie scattering there (AtmosphereGLSL's u_haze). */
   Haze = 1.5;
+  private lastSunUp = 0;
+  private sunRising = true;
   /** The sun's declination today (SunOnDate), radians north of the planet's equator. */
   Declination = 0;
 
@@ -322,10 +324,13 @@ export default class DayNight {
 
     // Sunlight and moonlight, through the air; the brighter leads.
     // The low haze: some all day, thickest in the cool hour or two after
-    // dawn (mist in the valleys), a little more again at dusk.
-    const t = this.TimeOfDay;
-    const hazeAt = (centre: number, width: number) => Math.exp(-((((t - centre + 1.5) % 1 - 0.5) / width) ** 2));
-    this.Haze = onMoon ? 0 : 1.5 + 7 * hazeAt(0.28, 0.05) + 1.5 * hazeAt(0.76, 0.04);
+    // dawn (mist in the valleys), a little more again at dusk; by the sun
+    // where the camera is (rising or setting: how its height is changing).
+    if (sunUp !== this.lastSunUp)
+      this.sunRising = sunUp > this.lastSunUp;
+    this.lastSunUp = sunUp;
+    const near = (height: number, width: number) => Math.exp(-(((sunUp - height) / width) ** 2));
+    this.Haze = onMoon ? 0 : 1.5 + (this.sunRising ? 7 * near(0.12, 0.12) : 1.5 * near(0.0, 0.08));
     vec3.scale(this.SunColor, SunTransmittance(height, sunUp, this.Haze), 1.15);
     vec3.scale(this.MoonColor, SunTransmittance(height, moonUp, this.Haze), 1.15 * this.MoonStrength);
     let skyAmount = SkyShare(sunUp) + this.MoonStrength * SkyShare(moonUp);

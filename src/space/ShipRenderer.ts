@@ -547,11 +547,13 @@ export default class ShipRenderer {
     }
 
     // The air heated coming in from space: a sheath of glowing air from just
-    // ahead of the nose back round the hull, longer the hotter.
+    // ahead of the nose back round the hull, longer the hotter: no more than
+    // 12 m, so it stays well clear of the chase camera (20 m back) and only
+    // covers a little of the screen.
     const sheathHeat = Math.max(0, (state.heat ?? 0) - 0.05);
     if (sheathHeat > 0) {
       along([0, -0.35, -6.1], [0, 0.12, 1]);
-      this.plumes.push(point[0], point[1], point[2], axis[0], axis[1], axis[2], 1.6, 10 + 40 * Math.min(sheathHeat, 1.2), 0, 1,
+      this.plumes.push(point[0], point[1], point[2], axis[0], axis[1], axis[2], 1.6, 6 + 6 * Math.min(sheathHeat, 1), 0, 1,
         exposure * Math.min(sheathHeat, 1) * 0.7, 2);
     }
 

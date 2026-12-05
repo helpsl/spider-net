@@ -534,7 +534,10 @@ vec2 treeShade(vec2 w, float woods, vec3 s, float footReach) {
     vec2 q = w + along * CrownHeight;
     vec2 g = q / ${TreeSpacing.toFixed(1)} - 0.5;
     ivec2 c0 = ivec2(floor(g));
-    vec2 sh = s.xy;
+    // (Its stretch along the sun held to what the cells round q cover, and
+    // fading out as the sun gets low, rather than cut off square.)
+    vec2 sh = s.xy * min(1.0, 0.78 / max(length(s.xy), 1e-3));
+    float strength = 0.72 * smoothstep(0.08, 0.3, s.z);
     for (int k = 0; k < 4; k++) {
       ivec2 c = c0 + ivec2(k & 1, k >> 1);
       if (cellHash(c, 6) > woods)
@@ -545,7 +548,7 @@ vec2 treeShade(vec2 w, float woods, vec3 s, float footReach) {
       // (Across the ray, the ball's shadow stretched out along the sun as it gets low.)
       float across2 = dot(d, d) - dot(d, sh) * dot(d, sh);
       float r = CrownRadius * size;
-      shade.x *= 1.0 - 0.72 * (1.0 - smoothstep(0.55 * r * r, 1.1 * r * r, across2));
+      shade.x *= 1.0 - strength * (1.0 - smoothstep(0.55 * r * r, 1.1 * r * r, across2));
     }
   }
   if (footReach > 0.0) {

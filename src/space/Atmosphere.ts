@@ -126,8 +126,8 @@ vec3 scatteringFrom(vec3 rd, float maxDistance, int steps, vec3 toLight, out vec
     float r = length(position);
     float height = max(r - GroundRadius, 0.0);
     float densityR = exp(-height / RayleighHeight) * stepLength;
-    // (The haze is more of the same: Mie scattering, lower down.)
-    float hazeDensity = u_haze * exp(-height / HazeHeight);
+    // (The haze is more of the same: Mie scattering, lower down; nothing to add high up.)
+    float hazeDensity = height < 4000.0 ? u_haze * exp(-height / HazeHeight) : 0.0;
     float densityM = (exp(-height / MieHeight) + hazeDensity) * stepLength;
     depthR += densityR;
     depthM += densityM;
@@ -137,7 +137,10 @@ vec3 scatteringFrom(vec3 rd, float maxDistance, int steps, vec3 toLight, out vec
     float visible = smoothstep(horizon, horizon + 0.03, muSun);
     if (visible <= 0.0) continue;
     float sunR = opticalDepthToSpace(densityR / stepLength, r, muSun, RayleighHeight);
-    float sunM = opticalDepthToSpace(densityM / stepLength - hazeDensity, r, muSun, MieHeight) + opticalDepthToSpace(hazeDensity, r, muSun, HazeHeight);
+    // (The sunlight's way out through the haze taken as through the air's
+    // own Mie layer, which is deeper: a little more dimmed when the sun's
+    // low, for one sum less a step, a step a pixel in the sky.)
+    float sunM = opticalDepthToSpace(densityM / stepLength, r, muSun, MieHeight);
     vec3 tau = BetaRayleigh * (depthR + sunR) + BetaMie * 1.1 * (depthM + sunM);
     // The direct light, plus a wide, dim lobe for light scattered more than once.
     vec3 wide = exp(-tau * 0.25);
