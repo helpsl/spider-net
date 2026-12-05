@@ -5,40 +5,91 @@ import type Color from "../types/Color";
 
 type Triangle = [ReadonlyVec3, ReadonlyVec3, ReadonlyVec3];
 
+/** Two faces meeting at less than this angle are shaded as one smooth surface; more, as an edge. */
+const CreaseAngle = 40 * Math.PI / 180;
+
 /**
- * Flat-shaded geometry for one or more convex pieces drawn as one mesh.
- * Each triangle is wound so it faces away from its own piece's centre, so
- * the winding can't come out inside out however the corners are listed;
- * or, given `facing`, towards the direction it gives for the triangle's
- * middle (for pieces that aren't convex, such as the inside of the
- * engine's nozzle). Separate blocks (the skids, flaps, thruster quads) must
- * be separate pieces: one centre between them would turn the faces of each
- * that look towards it inside out, and culling would leave holes.
+ * Geometry for one or more convex pieces drawn as one mesh. Each triangle
+ * is wound so it faces away from its own piece's centre, so the winding
+ * can't come out inside out however the corners are listed; or, given
+ * `facing`, towards the direction it gives for the triangle's middle (for
+ * pieces that aren't convex, such as the inside of the engine's nozzle).
+ * Separate blocks (the skids, flaps, thruster quads) must be separate
+ * pieces: one centre between them would turn the faces of each that look
+ * towards it inside out, and culling would leave holes.
+ *
+ * Shaded smooth where faces meet at under CreaseAngle (the hull's curves,
+ * the engine bells), with edges kept where they meet more sharply (a fin's
+ * edges, the hull's chine, a block's corners): each corner's normal is the
+ * faces' round it that lie near enough its own, weighted by their size.
+ * `neighbours` adds faces from other meshes to that (the hull's top,
+ * underside and nose are drawn apart, for their materials, but are one
+ * surface), oriented by `facing` too.
  */
-function ConvexPiecesGeometry(pieces: Triangle[][], facing?: (middle: ReadonlyVec3) => ReadonlyVec3): Geometry {
-  const triangles = pieces.flat();
-  const data = new Float32Array(triangles.length * 3 * 6);
-  let k = 0;
-  for (const group of pieces) {
+function ConvexPiecesGeometry(pieces: Triangle[][], facing?: (middle: ReadonlyVec3) => ReadonlyVec3, neighbours: Triangle[] = []): Geometry {
+  const faces: { corners: ReadonlyVec3[], normal: vec3, area: number, piece: number }[] = [];
+  const orient = (group: Triangle[], piece: number, keep: boolean) => {
     const centre = vec3.create();
     for (const t of group)
       for (const p of t)
         vec3.add(centre, centre, p);
     vec3.scale(centre, centre, 1 / (group.length * 3));
+    const out: typeof faces = [];
     for (const [a, b0, c0] of group) {
       let b = b0, c = c0;
       const normal = vec3.cross(vec3.create(), vec3.sub(vec3.create(), b, a), vec3.sub(vec3.create(), c, a));
       const middle = vec3.fromValues((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3);
-      const out = facing ? facing(middle) : vec3.sub(vec3.create(), middle, centre);
-      if (vec3.dot(normal, out) < 0) {
+      const outward = facing ? facing(middle) : vec3.sub(vec3.create(), middle, centre);
+      if (vec3.dot(normal, outward) < 0) {
         [b, c] = [c, b];
         vec3.negate(normal, normal);
       }
-      vec3.normalize(normal, normal);
-      for (const p of [a, b, c]) {
-        data.set([p[0], p[1], p[2], normal[0], normal[1], normal[2]], k);
-        k += 6;
+      const area = vec3.length(normal);
+      if (area > 0)
+        vec3.scale(normal, normal, 1 / area);
+      out.push({ corners: [a, b, c], normal, area, piece: keep ? piece : -1 });
+    }
+    return out;
+  };
+  pieces.forEach((group, i) => faces.push(...orient(group, i, true)));
+  const drawn = faces.length;
+  if (neighbours.length)
+    faces.push(...orient(neighbours, -1, false));
+
+  // Faces round each corner (by where it is, to a tenth of a millimetre), in their own piece or shared.
+  const key = (p: ReadonlyVec3, piece: number) => `${piece}:${Math.round(p[0] * 1e4)},${Math.round(p[1] * 1e4)},${Math.round(p[2] * 1e4)}`;
+  const around = new Map<string, number[]>();
+  faces.forEach((f, i) => {
+    for (const p of f.corners) {
+      // (A neighbour counts for every drawn piece: it's another mesh's face of the same surface.)
+      const pieceKeys = f.piece >= 0 ? [f.piece] : pieces.map((_, j) => j);
+      for (const piece of pieceKeys) {
+        const k = key(p, piece);
+        const list = around.get(k);
+        if (list)
+          list.push(i);
+        else
+          around.set(k, [i]);
       }
+    }
+  });
+  const cosCrease = Math.cos(CreaseAngle);
+
+  const data = new Float32Array(drawn * 3 * 6);
+  const normal = vec3.create();
+  let k = 0;
+  for (let i = 0; i < drawn; i++) {
+    const f = faces[i];
+    for (const p of f.corners) {
+      vec3.zero(normal);
+      for (const j of around.get(key(p, f.piece)) ?? [i]) {
+        const g = faces[j];
+        if (vec3.dot(g.normal, f.normal) >= cosCrease)
+          vec3.scaleAndAdd(normal, normal, g.normal, g.area);
+      }
+      vec3.normalize(normal, normal);
+      data.set([p[0], p[1], p[2], normal[0], normal[1], normal[2]], k);
+      k += 6;
     }
   }
 
@@ -50,13 +101,13 @@ function ConvexPiecesGeometry(pieces: Triangle[][], facing?: (middle: ReadonlyVe
     vertexBuffer: data.buffer,
     stride: 24,
     mode: 'TRIANGLES',
-    indexBuffer: Uint16Array.from({ length: triangles.length * 3 }, (_, i) => i),
+    indexBuffer: Uint16Array.from({ length: drawn * 3 }, (_, i) => i),
   };
 }
 
 /** ConvexPiecesGeometry for a single convex piece. */
-function ConvexPieceGeometry(triangles: Triangle[], facing?: (middle: ReadonlyVec3) => ReadonlyVec3): Geometry {
-  return ConvexPiecesGeometry([triangles], facing);
+function ConvexPieceGeometry(triangles: Triangle[], facing?: (middle: ReadonlyVec3) => ReadonlyVec3, neighbours: Triangle[] = []): Geometry {
+  return ConvexPiecesGeometry([triangles], facing, neighbours);
 }
 
 /** Triangles joining two rings of corners (same count), plus caps if asked. */
@@ -389,9 +440,10 @@ export default function ShipModel(gl: WebGL2RenderingContext): ShipPart[] {
   const tiles: ShipMaterial = { base: [0.035, 0.035, 0.04, 1], metalness: 0, roughness: 0.6, surface: 'tiles' };
   const mesh = (g: Geometry) => new PrimitiveMesh(gl, g);
   const parts: ShipPart[] = [
-    { mesh: mesh(ConvexPieceGeometry(top, FromHullAxis)), material: paint, painted: true },
-    { mesh: mesh(ConvexPieceGeometry(underside, FromHullAxis)), material: tiles, painted: false },
-    { mesh: mesh(ConvexPieceGeometry(noseCap, FromHullAxis)), material: tiles, painted: false },
+    // (The hull's top, underside and nose: one surface, shaded smooth across where they meet.)
+    { mesh: mesh(ConvexPieceGeometry(top, FromHullAxis, [...underside, ...noseCap])), material: paint, painted: true },
+    { mesh: mesh(ConvexPieceGeometry(underside, FromHullAxis, [...top, ...noseCap])), material: tiles, painted: false },
+    { mesh: mesh(ConvexPieceGeometry(noseCap, FromHullAxis, [...top, ...underside])), material: tiles, painted: false },
     // The base: bare, sooty metal round the engines.
     { mesh: mesh(ConvexPieceGeometry(base, () => [0, 0, 1])), material: { base: [0.16, 0.16, 0.17, 1], metalness: 1, roughness: 0.6, surface: 'base' }, painted: false },
     { mesh: mesh(ConvexPieceGeometry(windows, FromHullAxis)), material: { base: [0.03, 0.04, 0.05, 1], metalness: 0, roughness: 0.04, emission: 'instruments' }, painted: false },
