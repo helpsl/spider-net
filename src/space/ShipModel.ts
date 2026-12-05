@@ -93,6 +93,13 @@ export interface ShipMaterial {
   roughness: number;
   /** Light it gives off of its own (see ShipState): the engine's hot core with the throttle, the cockpit's instruments faintly. */
   emission?: 'engine' | 'instruments';
+  /**
+   * The detail worked out on it per pixel (ShipRenderer): painted panels
+   * (panel lines, soot towards the base), heat-shield tiles (a staggered
+   * grid, each tile a little different, some replaced), the base's sooty
+   * metal, or an engine's bell (heat tinted towards its exit). None if left out.
+   */
+  surface?: 'paint' | 'tiles' | 'base' | 'bell';
 }
 
 export interface ShipPart {
@@ -100,6 +107,8 @@ export interface ShipPart {
   material: ShipMaterial;
   /** Painted in the player's colour on other players' ships. */
   painted: boolean;
+  /** The skids: they stay on the ground as the hull sinks onto them (ShipState.compression). */
+  skids?: boolean;
 }
 
 /**
@@ -128,6 +137,10 @@ export interface ShipLight {
  */
 export interface ShipState {
   throttle: number;
+  /** How hot the air makes it (Ship.ReentryHeat): its nose and belly glow, and a trail of glowing air streams back. */
+  heat?: number;
+  /** How far the hull's sunk onto its skids (Ship.Compression), metres: they're drawn that much higher in its frame, so they stay on the ground. */
+  compression?: number;
   landed: boolean;
   time: number;
   steer?: ReadonlyVec2;
@@ -332,29 +345,29 @@ export default function ShipModel(gl: WebGL2RenderingContext): ShipPart[] {
     [[x - w, -0.86, z0], [x + w, -0.86, z0], [x + w, -0.86, z1], [x - w, -0.86, z1]],
     [[x - w, -0.93, z0], [x + w, -0.93, z0], [x + w, -0.93, z1], [x - w, -0.93, z1]]);
 
-  const paint: ShipMaterial = { base: [0.86, 0.87, 0.88, 1], metalness: 0, roughness: 0.4 };
+  const paint: ShipMaterial = { base: [0.86, 0.87, 0.88, 1], metalness: 0, roughness: 0.4, surface: 'paint' };
   // Heat-shield tiles: black glass-coated ceramic, a little sheen.
-  const tiles: ShipMaterial = { base: [0.035, 0.035, 0.04, 1], metalness: 0, roughness: 0.6 };
+  const tiles: ShipMaterial = { base: [0.035, 0.035, 0.04, 1], metalness: 0, roughness: 0.6, surface: 'tiles' };
   const mesh = (g: Geometry) => new PrimitiveMesh(gl, g);
   const parts: ShipPart[] = [
     { mesh: mesh(ConvexPieceGeometry(top, FromHullAxis)), material: paint, painted: true },
     { mesh: mesh(ConvexPieceGeometry(underside, FromHullAxis)), material: tiles, painted: false },
     { mesh: mesh(ConvexPieceGeometry(noseCap, FromHullAxis)), material: tiles, painted: false },
     // The base: bare, sooty metal round the engines.
-    { mesh: mesh(ConvexPieceGeometry(base, () => [0, 0, 1])), material: { base: [0.16, 0.16, 0.17, 1], metalness: 1, roughness: 0.6 }, painted: false },
+    { mesh: mesh(ConvexPieceGeometry(base, () => [0, 0, 1])), material: { base: [0.16, 0.16, 0.17, 1], metalness: 1, roughness: 0.6, surface: 'base' }, painted: false },
     { mesh: mesh(ConvexPieceGeometry(windows, FromHullAxis)), material: { base: [0.03, 0.04, 0.05, 1], metalness: 0, roughness: 0.04, emission: 'instruments' }, painted: false },
     { mesh: mesh(ConvexPieceGeometry(starboardFin)), material: paint, painted: true },
     { mesh: mesh(ConvexPieceGeometry(portFin)), material: paint, painted: true },
-    { mesh: mesh(ConvexPieceGeometry(centreFin)), material: { base: [0.85, 0.32, 0.18, 1], metalness: 0, roughness: 0.45 }, painted: false },
+    { mesh: mesh(ConvexPieceGeometry(centreFin)), material: { base: [0.85, 0.32, 0.18, 1], metalness: 0, roughness: 0.45, surface: 'paint' }, painted: false },
     { mesh: mesh(ConvexPieceGeometry([...flap(-1.25, -0.35), ...flap(0.35, 1.25)])), material: tiles, painted: false },
     { mesh: mesh(ConvexPieceGeometry(quads)), material: { base: [0.2, 0.2, 0.21, 1], metalness: 0.6, roughness: 0.5 }, painted: false },
     { mesh: mesh(ConvexPieceGeometry([...skid(-1.0, 1.0, 2.8, 0.1), ...skid(1.0, 1.0, 2.8, 0.1), ...skid(0, -3.0, -2.2, 0.12)])),
-      material: { base: [0.3, 0.3, 0.32, 1], metalness: 1, roughness: 0.5 }, painted: false },
+      material: { base: [0.3, 0.3, 0.32, 1], metalness: 1, roughness: 0.5 }, painted: false, skids: true },
   ];
   for (const e of engines)
     parts.push(
       // Titanium, blued and strawed by the heat.
-      { mesh: mesh(e.outside), material: { base: [0.5, 0.46, 0.44, 1], metalness: 1, roughness: 0.35 }, painted: false },
+      { mesh: mesh(e.outside), material: { base: [0.5, 0.46, 0.44, 1], metalness: 1, roughness: 0.35, surface: 'bell' }, painted: false },
       { mesh: mesh(e.lip), material: { base: [0.38, 0.36, 0.4, 1], metalness: 1, roughness: 0.4 }, painted: false },
       { mesh: mesh(e.throat), material: { base: [0.12, 0.11, 0.1, 1], metalness: 1, roughness: 0.65 }, painted: false },
       { mesh: mesh(e.core), material: { base: [0.05, 0.05, 0.05, 1], metalness: 0, roughness: 0.8, emission: 'engine' }, painted: false },

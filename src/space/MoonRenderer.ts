@@ -159,7 +159,7 @@ export default class MoonRenderer {
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
-    this.u = Object.fromEntries(['u_viewProjection', 'u_rotation', 'u_offset', 'u_scale', 'u_logDepthFar', 'u_centreFromCamera', 'u_toSun',
+    this.u = Object.fromEntries(['u_viewProjection', 'u_rotation', 'u_offset', 'u_scale', 'u_logDepthFar', 'u_centreFromCamera', 'u_toSun', 'u_haze',
       'u_exposure', 'u_sunLight', 'u_earthLight', 'u_toEarth', 'u_ambient', 'u_lightScale', 'u_sunScale', 'u_scotopic']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
     const indices = MoonRenderer.buildIndices();
@@ -476,6 +476,7 @@ export default class MoonRenderer {
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
     gl.uniform3f(u.u_centreFromCamera, Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]);
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
+    gl.uniform1f(u.u_haze, dayNight.Haze);
     gl.uniform1f(u.u_exposure, dayNight.Exposure);
     gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
     // Sunlight, unfiltered; the planet's light on it, by how much of its face is lit as seen from the moon.

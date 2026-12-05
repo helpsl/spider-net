@@ -130,6 +130,18 @@ function AirDensity(position: ReadonlyVec3) {
   return BodyAt(position) === Body.Moon ? 0 : (MaxSpeed / TopSpeedAt(EarthHeightAboveSea(position))) ** 2;
 }
 
+/**
+ * How hot the air flowing over the ship makes its nose and belly (0 none,
+ * about 1 coming in from space): as convective heating goes, with the
+ * square root of the air's density and the speed cubed. Nothing near the
+ * ground at the speeds flown there; only fast in thin air, coming back in.
+ */
+export function ReentryHeat(position: ReadonlyVec3, speed: number) {
+  // (AirDensity stops thinning where TopSpeedAt stops growing: the air's gone by the top of the sky's glow, 60 to 100 km.)
+  const thins = Math.min(1, Math.max(0, (EarthHeightAboveSea(position) - 60_000) / 40_000));
+  return Math.min(1.5, Math.sqrt(AirDensity(position)) * (speed / 2500) ** 3) * (1 - thins);
+}
+
 /** How much the air holds the ship up when it's too slow (0..1): fully in the planet's air; where there's too little for the hull to bite, the thrusters hold it. */
 function StallAir(position: ReadonlyVec3) {
   return Math.min(1, AirDensity(position) / ThrusterAir);
@@ -170,6 +182,9 @@ export default class Ship {
    * flight state, so other players' predictions of a landed ship match.
    */
   Landed = false;
+  /** How far the hull's sunk onto its skids' springs, metres (drawn only: see springSkids). */
+  Compression = 0;
+  private compressionRate = 0;
   /** Whether a gentle touchdown lands it (see CanLandHere); drones don't. */
   CanLand = true;
   /** Whether the last Update had to hold the ship up off the ground (it touched down). */
@@ -311,6 +326,11 @@ export default class Ship {
   }
 
   /** Height of the ship above the ground (or sea) below it. */
+  /** How hot the air flowing over it makes it (ReentryHeat). */
+  get Heat() {
+    return ReentryHeat(this.Position, this.Speed);
+  }
+
   get Altitude() {
     return HeightAboveGround(this.Position);
   }
@@ -322,6 +342,7 @@ export default class Ship {
    */
   Update(input: ShipInput, dt: number, followCamera = true) {
     this.TouchedGround = false;
+    this.springSkids(dt);
     this.Throttle = input.Throttle;
     if (this.Landed) {
       // On the ground: the throttle drives the takeoff roll; fast enough, the ship lifts off.
@@ -485,6 +506,10 @@ export default class Ship {
 
   /** On the ground at speed: on its skids, on its heading, rolling on (see rollOn). */
   private touchDown() {
+    // The skids take the landing: the hull sinks onto them and springs
+    // back, more the faster it was coming down.
+    const sink = Math.max(0, -vec3.dot(this.Forward, UpAt(this.Position))) * this.Speed;
+    this.compressionRate = Math.min(2, 0.5 + sink);
     this.Landed = true;
     quat.copy(this.Attitude, this.onSkids(this.Yaw).attitude);
     this.Bank = 0;
@@ -578,6 +603,42 @@ export default class Ship {
   /** Landed: how high the ship's centre stands above the ground under it, on its skids (see onSkids). */
   private restHeight() {
     return HeightAboveGround(this.onSkids(this.Yaw).centre);
+  }
+
+  /**
+   * The skids' springs: how far the hull's sunk onto them (Compression),
+   * a damped spring (about 2 Hz, settling in half a second or so). Only
+   * what's drawn: the ship's own position doesn't move.
+   */
+  private springSkids(dt: number) {
+    if (!this.Landed) {
+      this.Compression = this.compressionRate = 0;
+      return;
+    }
+    const omega = 14, damping = 0.35;
+    // (In small steps: stable at any frame time.)
+    for (let left = Math.min(dt, 0.1); left > 0; left -= 0.01) {
+      const step = Math.min(left, 0.01);
+      this.compressionRate += (-omega * omega * this.Compression - 2 * damping * omega * this.compressionRate) * step;
+      this.Compression = Math.max(-0.03, Math.min(0.15, this.Compression + this.compressionRate * step));
+    }
+  }
+
+  /**
+   * The chase camera's shake this frame, radians across and up: the hull
+   * buffeted by the air, more the harder it's pushing through it (speed
+   * squared and the air's density: at its fastest in the air, and pulling
+   * hard), and shaking coming in from space; the engines rumbling on the
+   * ground at full throttle. Smooth, random-looking (sums of sines).
+   */
+  CameraShake(time: number): [number, number] {
+    const air = AirDensity(this.Position);
+    const push = Math.min(1.5, air * (this.Speed / MaxSpeed) ** 2);
+    const amount = (this.Landed ? 0.0008 * Math.max(0, this.Throttle) * Math.min(1, this.Speed / 20 + 0.5) : 0.0025 * push * push) + 0.006 * Math.min(1, this.Heat);
+    if (amount < 1e-5)
+      return [0, 0];
+    const wave = (a: number, b: number, c: number) => (Math.sin(time * a) + 0.6 * Math.sin(time * b + 1.3) + 0.4 * Math.sin(time * c + 2.1)) / 2;
+    return [amount * wave(37, 53.3, 91.7), amount * wave(43.1, 61.7, 83.3)];
   }
 
   /** Landed: down onto the skids (at SettleRate, after touching down), or up if the ground under them rises. */
@@ -713,9 +774,10 @@ export default class Ship {
    */
   GetWorldMatrix(out: mat4, eye: ReadonlyVec3) {
     mat4.fromQuat(out, this.orientation);
-    out[12] = this.Position[0] - eye[0];
-    out[13] = this.Position[1] - eye[1];
-    out[14] = this.Position[2] - eye[2];
+    // (Sunk onto its skids' springs: down its own up. The skids themselves stay on the ground: ShipState.compression.)
+    out[12] = this.Position[0] - eye[0] - out[4] * this.Compression;
+    out[13] = this.Position[1] - eye[1] - out[5] * this.Compression;
+    out[14] = this.Position[2] - eye[2] - out[6] * this.Compression;
     return out;
   }
 }

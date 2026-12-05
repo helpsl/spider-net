@@ -132,7 +132,9 @@ uniform float u_coverage;   // 1: alpha to coverage (multisampled canvas), else 
 vec3 light(vec3 n, vec3 up, vec3 toEye) {
   float sun = max(dot(n, u_toSun) * 0.6 + 0.4, 0.0);
   float sky = 0.8 + 0.3 * dot(n, up);
-  float through = pow(max(dot(-toEye, u_toSun), 0.0), 6.0) * 0.2;
+  // The sun through the leaves when it's behind them: yellower, as light through a leaf is (as TreeCards').
+  float behind = max(dot(-toEye, u_toSun), 0.0);
+  vec3 through = vec3(1.05, 1.12, 0.55) * (pow(behind, 4.0) * 0.4 + behind * 0.06);
   return u_ambient * sky + u_sunColor * (0.95 * sun + through) + u_moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
 }
 bool covered(float alpha) {
