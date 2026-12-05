@@ -252,19 +252,6 @@ export function MoveOverPlanet(p: vec3, direction: ReadonlyVec3, distance: numbe
   return p;
 }
 
-/**
- * How steep the land is below `p`: 1 minus the up part of its normal (0
- * flat, 1 a cliff), from heights 3 m either side.
- */
-export function SlopeAt(p: ReadonlyVec3) {
-  const d = 3;
-  const { north, east } = LocalFrame(p);
-  const height = (de: number, dn: number) => LandHeightBelow(vec3.scaleAndAdd(Position(), vec3.scaleAndAdd(Position(), p, east, de), north, dn));
-  const he = height(d, 0) - height(-d, 0), hn = height(0, d) - height(0, -d);
-  // The normal in the local frame is (-he, 2d, -hn); one minus its up part, normalised:
-  return 1 - 2 * d / Math.hypot(he, 2 * d, hn);
-}
-
 /** Unit vectors at `p`: up, and north and east along the surface (north towards -z at the origin). */
 export function LocalFrame(p: ReadonlyVec3) {
   return LocalFrameOn(BodyAt(p), p);
