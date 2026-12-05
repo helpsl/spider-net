@@ -627,9 +627,10 @@ export default class NetworkSession implements PacketSender {
     const peer = this.IsHost ? this.lastJoin ?? invite : this.peers.get(this.hostId);
     const ua = navigator.userAgent;
     const browser = /(Edg|OPR|SamsungBrowser|Firefox|CriOS|FxiOS|Chrome|Version)\/(\d+)/.exec(ua);
-    const system = /Android|iPhone|iPad|Windows|Mac OS X|Linux|CrOS/.exec(ua);
+    // The most specific first: Android's says Linux as well, and an iPad's may say Mac OS X.
+    const system = ['Android', 'iPhone', 'iPad', 'CrOS', 'Windows', 'Mac OS X', 'Linux'].find((name) => ua.includes(name));
     return [
-      `${this.options.App ?? 'game'}, ${this.IsHost ? 'hosting' : 'joining'}; ${browser ? `${browser[1] === 'Version' ? 'Safari' : browser[1]} ${browser[2]}` : 'browser?'} on ${system?.[0] ?? '?'}`,
+      `${this.options.App ?? 'game'}, ${this.IsHost ? 'hosting' : 'joining'}; ${browser ? `${browser[1] === 'Version' ? 'Safari' : browser[1]} ${browser[2]}` : 'browser?'} on ${system ?? '?'}`,
       // What Diagnostics adds to the connection's own (in its report).
       `${!this.IsHost && this.joinAttempt ? `attempt ${this.joinAttempt} of ${JoinAttempts}, ${this.joinPhase}; ` : ''}${this.IsConnected ? 'in the session' : 'not in the session yet'}; `
         + (this.relay ? `relays ${this.relay.ConnectedCount}/${RelayBrokerCount}` : 'no relays'),

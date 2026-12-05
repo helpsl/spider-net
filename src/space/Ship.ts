@@ -10,8 +10,16 @@ import { LunarRadius } from "./MoonSurface";
 export const MinSpeed = 15;
 /** Top speed near the ground; thinner air higher up allows more (see TopSpeedAt). */
 export const MaxSpeed = 220;
-/** Closest the ship's centre may get to the ground, in metres. */
+/** Closest the ship's centre may get to the ground in flight, in metres (room for a fin's tip, banked). */
 const Clearance = 3.5;
+/** How far the skids reach below the ship's centre (ShipModel's), metres: landed, it stands on them. */
+const SkidDepth = 0.93;
+/** Where the skids touch the ground: across (towards the right) and along (towards the nose) from the centre, metres. */
+const SkidPoints: [number, number][] = [[0, 2.6], [-1, -1.9], [1, -1.9]];
+/** How fast a ship that's touched down settles onto its skids, metres per second. */
+const SettleRate = 3;
+/** How fast the lowest it may fly rises back to Clearance after lifting off, metres per second. */
+const LiftOffClimb = 2;
 /** Fastest the nose can swing at full stick, radians per second, by the air over the body (its flaps and fins): see MaxLoad. */
 const TurnRate = 0.95;
 /** Most the hull's lift may pull, in g: the turn's limit at speed (a small, stiff craft's). */
@@ -168,6 +176,8 @@ export default class Ship {
   TouchedGround = false;
   /** Seconds since the ship last lifted off the ground. */
   private sinceLiftOff = Infinity;
+  /** The ship's height above the ground when it last lifted off (see flightFloor). */
+  private liftOffHeight = Clearance;
   /** The throttle of the last Update's input. */
   Throttle = 0;
   /** How much of the last Update's turning the thrusters did (0..1): for drawing them firing (with SmoothedSteer). */
@@ -225,11 +235,11 @@ export default class Ship {
   Land() {
     this.Landed = true;
     this.Speed = 0;
-    SetHeightAboveGround(this.Position, Clearance);
     LevelAttitude(this.Position, this.Yaw, this.Attitude);
     this.Bank = 0;
     vec2.zero(this.SmoothedSteer);
     this.updateOrientation();
+    SetHeightAboveGround(this.Position, this.restHeight());
   }
 
   /**
@@ -318,7 +328,9 @@ export default class Ship {
         this.Landed = false;
         this.sinceLiftOff = 0;
         quat.rotateX(this.Attitude, this.Attitude, 0.15);
-        SetHeightAboveGround(this.Position, Clearance + 0.5);
+        // Up off the skids (clear of the tail as the nose rises), then climbing on to flying height (flightFloor).
+        this.liftOffHeight = HeightAboveGround(this.Position) + 0.6;
+        SetHeightAboveGround(this.Position, this.liftOffHeight);
         this.updateOrientation();
       } else {
         if (followCamera)
@@ -390,8 +402,9 @@ export default class Ship {
     // dry ground; otherwise pull up instead of crashing. (Just after lifting
     // off, ground rising ahead only pulls the ship up: it isn't a touchdown.)
     this.sinceLiftOff += dt;
-    if (HeightAboveGround(this.Position) < Clearance) {
-      SetHeightAboveGround(this.Position, Clearance);
+    const floor = this.flightFloor;
+    if (HeightAboveGround(this.Position) < floor) {
+      SetHeightAboveGround(this.Position, floor);
       const liftingOff = this.sinceLiftOff < LiftOffGrace;
       this.TouchedGround = !liftingOff;
       if (!liftingOff && this.CanLandHere())
@@ -480,8 +493,10 @@ export default class Ship {
     const brakes = input.Throttle > 0 ? 0 : AutoBrake + Math.max(0, -input.Throttle) * WheelBrake;
     const speed = Ship.SpeedAfter(this.Position, this.Forward, this.Speed, input.Throttle, dt);
     this.Speed = Math.max(0, speed - (RollingResistance + brakes) * dt);
-    if (this.Speed <= 0)
+    if (this.Speed <= 0) {
+      this.settle(dt);
       return;
+    }
     // Steering bites less as the ship slows.
     const heading = this.Yaw - input.Steer[0] * TaxiTurnRate * Math.min(1, this.Speed / MinSpeed) * dt;
     const before = vec3.copy(Position(), this.Position);  // doubles: vec3.clone would round to floats
@@ -491,9 +506,45 @@ export default class Ship {
       vec3.copy(this.Position, before);
       this.Speed = 0;
     }
-    SetHeightAboveGround(this.Position, Clearance);
+    // As high above the ground as before the move, then settling onto the skids there.
+    SetHeightAboveGround(this.Position, HeightAboveGround(before));
     LevelAttitude(this.Position, heading, this.Attitude);
     this.updateOrientation();
+    this.settle(dt);
+  }
+
+  /**
+   * The lowest the ship may fly: Clearance, but just after lifting off from
+   * its skids, lower, rising to it at LiftOffClimb (so it doesn't jump up).
+   */
+  private get flightFloor() {
+    return Math.min(Clearance, this.liftOffHeight + this.sinceLiftOff * LiftOffClimb);
+  }
+
+  /**
+   * Landed: how high the ship's centre stands above the ground under it, on
+   * its skids. Where the ground's uneven, on the highest under a skid, so
+   * none of them sinks in. (Level on its heading: Forward and ShipRight
+   * lie along the ground.)
+   */
+  private restHeight() {
+    const centre = HeightAboveGround(this.Position);
+    const forward = this.Forward, right = this.ShipRight;
+    const p = Position();
+    let rise = 0;
+    for (const [across, along] of SkidPoints) {
+      vec3.copy(p, this.Position);
+      vec3.scaleAndAdd(p, p, right, across);
+      vec3.scaleAndAdd(p, p, forward, along);
+      rise = Math.max(rise, centre - HeightAboveGround(p));
+    }
+    return SkidDepth + rise;
+  }
+
+  /** Landed: down onto the skids (at SettleRate, after touching down), or up if the ground under them rises. */
+  private settle(dt: number) {
+    const rest = this.restHeight(), height = HeightAboveGround(this.Position);
+    SetHeightAboveGround(this.Position, height > rest ? Math.max(rest, height - SettleRate * dt) : rest);
   }
 
   /** Rolls about the nose by up to `maxAngle` towards the ship's up being the sky's. */

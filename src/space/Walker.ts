@@ -4,8 +4,8 @@ import {
 } from "./Planet";
 import { SeaLevel } from "./TerrainNoise";
 
-/** Eye height above the feet, metres. */
-const EyeHeight = 1.7;
+/** Eye height above the feet, metres: an adult of average height, about 1.7 m tall. */
+const EyeHeight = 1.6;
 const WalkSpeed = 4;
 const RunSpeed = 9;
 const JumpSpeed = 4.5;
