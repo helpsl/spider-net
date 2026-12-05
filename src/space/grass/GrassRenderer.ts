@@ -11,7 +11,7 @@ import { ClimateTintAt, GrassTop, SeaLevel, TerrainHeight } from "../TerrainNois
 import { LogDepthGLSL } from "../TerrainRenderer";
 import type TerrainHeights from "../TerrainHeights";
 import { FloatsPerVertex, SeasonColourGLSL, type GrassTussock } from "./GrassTypes";
-import type { BladeOrganSet, MeshStream } from "../../verdant/api/Verdant";
+import type { BladeOrganSet, MeshStream } from "../../verdant/package/Verdant";
 import type { TussockMesh } from "./GrassCards";
 import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
 import { ColourAt, GrowSeason, MeanColours } from "../../verdant/Season";
@@ -24,7 +24,7 @@ import { ColourAt, GrowSeason, MeanColours } from "../../verdant/Season";
  * (GrassDetailGLSL).
  *
  * - Each blade is built on the GPU from Verdant's parametric organs
- *   (api/Verdant.d.ts: BladeOrganSet; its docs/parametric-organs.md): a
+ *   (package/Verdant.d.ts: BladeOrganSet; its docs/parametric-organs.md): a
  *   few numbers a blade (its base, direction, length, arch...) in a float
  *   texture, and the vertex shader walks along the blade to its vertex as
  *   Verdant's own does (its page's VS_ORGAN), with as many rows and columns
@@ -477,8 +477,8 @@ export default class GrassRenderer {
       // Each variant twice: its blades as Verdant's organs, for the shader
       // to build; and as a mesh, the same blades, for the cards' pictures
       // and the average colour.
-      const [organs, meshes] = await Promise.all([false, true].map((organsAsMesh) => Promise.all(Array.from({ length: VariantsPerTier }, (_, v) =>
-        Verdant.Generate({ ...settings(v), organsAsMesh })))));
+      const [organs, meshes] = await Promise.all((['sets', 'mesh'] as const).map((organs) => Promise.all(Array.from({ length: VariantsPerTier }, (_, v) =>
+        Verdant.Generate(settings(v), { organs, tubes: false })))));
       this.seasonKeys = meshes[0].seasonKeys;
       // Drawn in the season they were grown for, tinted for the season it is
       // (UpdateSeason): by how their average colour moves from one to the other.

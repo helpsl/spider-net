@@ -1,7 +1,7 @@
-import type { TubeSet } from "../../verdant/api/Verdant";
+import type { TubeSet } from "../../verdant/package/Verdant";
 
 /**
- * A tree's wood as Verdant's tubes (api/Verdant.d.ts TubeSet; its
+ * A tree's wood as Verdant's tubes (package/Verdant.d.ts TubeSet; its
  * docs/tubes.md), for the GPU to build (NearTrees: one instance a segment,
  * as many sides as its size on screen calls for). Worked out once here, in
  * the tree worker, at the plant's age, as Verdant's reference

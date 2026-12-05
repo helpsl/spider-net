@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import ModuleUrl from './cpp/verdant-core.wasm?url';
+import ModuleUrl from './package/verdant-core.wasm?url';
 
 /**
  * Where Verdant's worker (see VerdantWorker) fetches its module from: where

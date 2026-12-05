@@ -1,5 +1,5 @@
 /** Messages between the game and TreeWorker. */
-import type { ParamsPatch } from "../../verdant/api/Verdant";
+import type { ParamsPatch } from "../../verdant/package/Verdant";
 import type { Plant } from "../../verdant/VerdantGenerator";
 
 export interface TreeSpecies {
@@ -227,7 +227,7 @@ export interface DetailedTree {
 }
 
 /**
- * Bytes per instance in DetailedTree.Sets: Verdant's own (api/Verdant.d.ts
+ * Bytes per instance in DetailedTree.Sets: Verdant's own (package/Verdant.d.ts
  * InstanceSet), drawn as they are, except where they're the game's:
  *
  * | bytes | type | meaning |

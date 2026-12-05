@@ -1,1 +1,0 @@
-Verdant 01540b7 (main), built by scripts/update-verdant.ts, 2026-12-05.

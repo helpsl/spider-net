@@ -1,13 +1,5 @@
-import type { Described, FromWorker, GenerateOptions, MeshStream, ParamsPatch, PlantOutput, Preset, Template, TemplateId, ToWorker } from "./api/Verdant";
+import type { Described, FromWorker, GenerateOptions, MeshStream, OrganSet, ParamsPatch, PlantOutput, Preset, Template, TemplateId, ToWorker } from "./package/Verdant";
 import VerdantWorkerUrl from "./VerdantWorker.ts?worker";
-
-/**
- * Parameters for a plant: only what differs from Verdant's defaults (its
- * structs: api/PlantParams.d.ts). Plus organsAsMesh (see OrgansAsMesh):
- * false for the parametric organs as Verdant's organ sets (default: built
- * into the leaves mesh).
- */
-export type GenerateParams = ParamsPatch & { organsAsMesh?: boolean };
 
 /**
  * A plant from Verdant, with the templates its instance sets place (Verdant
@@ -46,7 +38,7 @@ export function WithSettings(preset: Preset, settings: ParamsPatch): ParamsPatch
 
 /**
  * Builds plants with Verdant's generator, in Verdant's own worker
- * (VerdantWorker: its messages are api/Verdant.d.ts's). One worker for the
+ * (VerdantWorker: its messages are package/Verdant.d.ts's). One worker for the
  * whole site, started when first needed and stopped when idle: it builds
  * one plant at a time and, given several, would drop all but the newest
  * waiting, so requests are sent one after another, most urgent first
@@ -80,16 +72,25 @@ class VerdantGenerator {
   }
 
   /**
-   * A plant from parameters (filled from Verdant's defaults). Lower
+   * A plant from parameters (only what differs from Verdant's defaults: its
+   * structs, package/PlantParams.d.ts), as the plant stands at its age (no
+   * growth playback: GenerateOptions.playback), with `options` (Verdant's:
+   * its parametric organs as sets or a mesh, its tubes or not). Lower
    * `priority` goes first: cheap plants the player sees first (grass) needn't
-   * wait behind slow ones (trees).
+   * wait behind slow ones (trees). Its colours on the sRGB curve (see
+   * ToSrgb).
    */
-  Generate(params: GenerateParams, options: GenerateOptions = { progress: false }, priority = 0): Promise<Plant> {
-    return this.request<Plant>((id) => ({ type: 'generate', id, params, options }), (message) => {
+  Generate(params: ParamsPatch, options: GenerateOptions = {}, priority = 0): Promise<Plant> {
+    const sent: GenerateOptions = { progress: false, playback: false, ...options };
+    return this.request<Plant>((id) => ({ type: 'generate', id, params, options: sent }), (message) => {
       if (message.type !== 'result')
         return null;
-      for (const template of message.templates)
+      for (const template of message.templates) {
+        for (const part of template.parts)
+          part.lods.forEach((mesh) => mesh && MeshToSrgb(mesh));
         this.templates.set(template.id, template);
+      }
+      PlantToSrgb(message.plant);
       const templates = new Map<TemplateId, Template>();
       for (const set of message.plant.instanceSets) {
         const template = this.templates.get(set.template);
@@ -202,6 +203,9 @@ export function PlantBuffers(plant: PlantOutput): ArrayBuffer[] {
         buffers.add(value.buffer as ArrayBuffer);
   };
   Object.values(plant.meshes).forEach(add);
+  for (const array of [plant.tubes.tubes, plant.tubes.points, plant.tubes.loadOffset])
+    if (array)
+      buffers.add(array.buffer as ArrayBuffer);
   for (const set of plant.instanceSets) {
     buffers.add(set.instances.buffer as ArrayBuffer);
     for (const stream of [set.timeline, set.bend, set.loadOffset])
@@ -209,4 +213,33 @@ export function PlantBuffers(plant: PlantOutput): ArrayBuffer[] {
         buffers.add(stream.buffer as ArrayBuffer);
   }
   return [...buffers];
+}
+
+/**
+ * Colours as the game's lighting was tuned for: Verdant's are linear RGB
+ * (since its API 15), where they were the sRGB values / 255, as the game's
+ * own (terrain, grass textures) still are. Turned once, as each plant and
+ * template arrives: its meshes' colours, its blade organs' colour keys
+ * (floats 32 to 40 of each), its tubes' colour stops.
+ */
+const ToSrgb = (c: number) => c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
+
+function MeshToSrgb(mesh: MeshStream) {
+  for (const colours of new Set([mesh.color, mesh.color2, mesh.color3]))
+    if (colours)
+      for (let i = 0; i < colours.length; i++)
+        colours[i] = ToSrgb(colours[i]);
+}
+
+function PlantToSrgb(plant: PlantOutput) {
+  Object.values(plant.meshes).forEach((mesh) => mesh && MeshToSrgb(mesh));
+  plant.organSets.forEach((set: OrganSet) => {
+    if (set.kind !== 'blade')
+      return;
+    const stride = set.organs.length / set.organCount;
+    for (let o = 0; o < set.organCount; o++)
+      for (let k = 32; k < 41; k++)
+        set.organs[o * stride + k] = ToSrgb(set.organs[o * stride + k]);
+  });
+  plant.tubes.tintColors = plant.tubes.tintColors.map((c) => c.map(ToSrgb) as [number, number, number]);
 }

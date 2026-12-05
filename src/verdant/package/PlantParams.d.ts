@@ -1,5 +1,3 @@
-// Verdant's api/PlantParams.d.ts, copied from Verdant 01540b7 (main) by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-05.
 // Verdant's plant parameters. Hand-maintained; tools/ParamsCheck.js checks the defaults and
 // every preset against it, and src/VerdantParams.js maps it to the core's flat keys.
 //
