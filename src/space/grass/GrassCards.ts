@@ -35,7 +35,7 @@ import UploadCardAtlas, { ReadPixelsAsync } from "../CardAtlas";
  */
 
 /** Grid spacing, metres: a card each (if the ground's grassy). */
-const Spacing = 3;
+const Spacing = 2.4;
 /** Cards from this distance (arriving one by one over InnerBand) out to Outer (leaving over OuterBand). */
 const Inner = 8, InnerBand = 4, Outer = 180, OuterBand = 45;
 /** How far a card at the far edge takes to shrink into the ground, metres (see the vertex shader). */
@@ -48,7 +48,7 @@ const Columns = 4, Rows = 4, CellPixels = 256;
 /** The view heights the rows show: from the side (0) up to this many radians above the ground. */
 const TopElevation = 80 * Math.PI / 180;
 /** Tussocks in a clump. */
-const ClumpSize = 6;
+const ClumpSize = 16;
 /** Most mip levels made (cells 256 pixels down to 4). */
 const MaxLevel = 6;
 /** Steps of the year the pictures are rendered again at (as the trees': the season changes with the place, see DayNight.SeasonAt). */
@@ -419,7 +419,7 @@ export default class GrassCards {
     gl.uniform3fv(location('u_tipTint'), tipTint(season));
     const viewProjectionLocation = location('u_viewProjection'), viewLocation = location('u_view');
 
-    // A clump per column: tussocks scattered over a metre or so, seeded
+    // A clump per column: tussocks scattered over a couple of metres (as dense as the 3D ones), seeded
     // (the same each time, so a season's pictures line up with the last).
     let seed = 0x6c0b;
     const random = () => {
@@ -434,7 +434,7 @@ export default class GrassCards {
       // (Laid out as GrassRenderer's instances: offset, up, yaw-scale-tint, slope: on flat ground.)
       const clump = new Float32Array(ClumpSize * 12);
       for (let t = 0; t < ClumpSize; t++) {
-        const angle = random() * Math.PI * 2, distance = (t === 0 ? 0 : 0.35 + 0.65 * Math.sqrt(random()));
+        const angle = random() * Math.PI * 2, distance = (t === 0 ? 0 : 0.2 + 1.0 * Math.sqrt(random()));
         clump.set([Math.cos(angle) * distance, 0, Math.sin(angle) * distance, 0, 1, 0,
           random() * Math.PI * 2, scale[0] + (scale[1] - scale[0]) * random(), 0.85 + 0.3 * random(), 0, 0, 0], t * 12);
       }

@@ -682,9 +682,9 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   land = mix(land, forest, canopy * 0.6);
   // Above the trees and the grass, thin alpine turf and scree, browner and greyer up to the snow.
   land = mix(land, vec3(0.42, 0.40, 0.33), smoothstep(${(GrassTop - 100).toFixed(1)}, 1000.0, h) * 0.8);
-  // Close to the player, the 3D tussocks are the grass: between them, soil and thatch.
+  // Close to the player, the 3D tussocks are the grass: between them, thatch and the sward's low growth (half soil, half the ground's grass).
   if (soil > 0.0 && grassy > 0.0)
-    land = mix(land, soilDetail(grassPoint, dpdx, dpdy, up), soil * grassy);
+    land = mix(land, soilDetail(grassPoint, dpdx, dpdy, up), soil * grassy * 0.5);
   // Under the woods: leaf litter and moss, darker and browner than the open grass.
   canopy *= 1.0 - rocky;
   land = mix(land, vec3(0.16, 0.2, 0.1), canopy * 0.45);

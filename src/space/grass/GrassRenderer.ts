@@ -18,9 +18,9 @@ import { ColourAt, GrowSeason, MeanColours } from "../../verdant/Season";
 /**
  * Grass on the planet's grassy ground: tussocks grown by Verdant's
  * generator (in its worker: VerdantGenerator), drawn instanced round the
- * player (the ship, or the walker) in three tiers out to 120 m: close,
- * detailed tussocks; then sparser, bigger, simpler ones, twice; then the
- * terrain's own grass (GrassDetailGLSL, matched to the 3D field).
+ * player (the ship, or the walker) out to 12 m in two tiers (detailed
+ * blades, then simpler ones); then cards, pictures of clumps of the same
+ * tussocks (GrassCards); then the terrain's own grass (GrassDetailGLSL).
  *
  * - Only what's on screen is drawn: each tier keeps its tussocks in 16
  *   wedges round the player, and draws the runs of wedges in view (as
@@ -67,12 +67,15 @@ interface Tier {
 }
 
 // Round the player (the ship, which the chase camera looks at, or the
-// walker): close, detailed meadow tussocks, handing over across their outer
+// walker): meadow tussocks a couple of hand-spans apart (a real sward hides
+// the ground), detailed blades for the first few metres and simpler ones
+// (level 3: six triangles a blade) past them, handing over across their outer
 // band to cards (GrassCards: pictures of clumps of these same tussocks)
 // out to a couple of hundred metres. (More tiers of 3D tussocks work too,
 // each's inner band the previous one's outer band; the cards replaced them.)
 const Tiers: Tier[] = [
-  { spacing: 0.9, inner: 0, innerBand: 0, outer: 12, outerBand: 4, budget: 60, scale: [0.9, 1.25], density: 0.5, lod: 2, aspect: 0.035, arch: 0.45 },
+  { spacing: 0.45, inner: 0, innerBand: 0, outer: 5, outerBand: 2, budget: 120, scale: [0.9, 1.25], density: 0.5, lod: 2, aspect: 0.035, arch: 0.45 },
+  { spacing: 0.45, inner: 3, innerBand: 2, outer: 12, outerBand: 4, budget: 200, scale: [0.9, 1.25], density: 0.5, lod: 3, aspect: 0.035, arch: 0.45 },
 ];
 /** Blade length, metres: meadow grass. Arched over, a tussock stands 0.8 of it tall, times its tier's scale: 0.4 to 0.55 m. */
 const BladeLength = 0.55;
@@ -250,15 +253,15 @@ export default class GrassRenderer {
   private chartVersion = -1;
   /**
    * Distances from the player within which the ground under the grass
-   * should be soil (fully, then fading out), as the first tier's dense
+   * should be soil and thatch (fully, then fading out), as the tiers' dense
    * tussocks are the grass there; null until they're grown. Past it, they
    * thin out and the terrain's own grass takes over.
    */
   get SoilReach(): [number, number] | null {
     if (this.meshes.length < Tiers.length)
       return null;
-    const near = Tiers[0];
-    return [near.outer - near.outerBand - 1, near.outer - 1];
+    const last = Tiers[Tiers.length - 1];
+    return [last.outer - last.outerBand - 1, last.outer - 1];
   }
 
   /** Triangles drawn last frame (for checking the cost). */
