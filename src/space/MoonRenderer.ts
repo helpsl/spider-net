@@ -542,7 +542,8 @@ export default class MoonRenderer {
       const albedo = i === EarthIndex ? EarthPoint.albedo : DrawnAlbedo(Bodies[i].colour);
       // Its disc's light, shared over the pixel it covers part of.
       const share = Math.PI * pixels * pixels;
-      const brightness = Math.min(1, Math.sqrt(albedo * light.sunlight * lit * share * lightScale / PointFull));
+      // (Mostly lost in the day sky's light, as the stars are: the brightest still faintly there.)
+      const brightness = Math.min(1, Math.sqrt(albedo * light.sunlight * lit * share * lightScale / PointFull)) * (0.15 + 0.85 * dayNight.Stars);
       if (brightness < 0.004)
         continue;
       for (let k = 0; k < 3; k++) {

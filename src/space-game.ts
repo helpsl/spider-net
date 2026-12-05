@@ -153,7 +153,7 @@ export default class SpaceGame extends Game {
    */
   private throttleLever = 0.3;
   /** Hosting and joining, in the page by the canvas (see ButtonsForCurrentState). */
-  private readonly pageButtons = new PageButtons();
+  private readonly pageButtons = new PageButtons(typeof HTMLCanvasElement !== 'undefined' && this.gl.canvas instanceof HTMLCanvasElement ? this.gl.canvas : null);
   /** Whether the travel list (N) is showing, in place of the other buttons. */
   private travelling = false;
   /** Whether the ship was on the ground last update: touching down closes the throttle. */

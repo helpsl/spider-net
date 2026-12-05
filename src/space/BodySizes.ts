@@ -36,7 +36,7 @@ export function DrawnAsMesh(body: number, distance: number, pixelAngle: number) 
 /**
  * The farthest anything drawn in 3D can be from `eye` (the log depth's far
  * plane), with `pixelAngle` radians a pixel: only the bodies big enough on
- * screen count (the planet included), so the depth's precision isn't
+ * screen count (the planet included, and Saturn's rings), so the depth's precision isn't
  * spread out to points of light billions of kilometres off.
  */
 export function FarDistance(eye: ReadonlyVec3, pixelAngle: number) {
@@ -44,7 +44,7 @@ export function FarDistance(eye: ReadonlyVec3, pixelAngle: number) {
   for (let i = 0; i < Bodies.length; i++) {
     const d = DistanceTo(i, eye);
     if (DrawnAsMesh(i, d, pixelAngle))
-      far = Math.max(far, d + Bodies[i].radius * DrawScale(i, d) * 1.1);
+      far = Math.max(far, d + Bodies[i].radius * DrawScale(i, d) * Math.max(1.1, Bodies[i].rings?.outer ?? 0));
   }
   return far;
 }

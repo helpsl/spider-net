@@ -11,7 +11,8 @@ export default class PageButtons {
   private shown = '';
   private current: OnScreenButton[] = [];
 
-  constructor(id = 'canvas-page-buttons') {
+  /** @param focus What to give the keyboard back to once pressed (the game's canvas, whose keys fly it). */
+  constructor(private readonly focus: HTMLElement | null = null, id = 'canvas-page-buttons') {
     this.row = typeof document === 'undefined' ? null : document.getElementById(id);
   }
 
@@ -31,7 +32,10 @@ export default class PageButtons {
       const element = document.createElement('button');
       element.type = 'button';
       element.textContent = button.label;
-      element.addEventListener('click', () => this.current[i]?.onPress());
+      element.addEventListener('click', () => {
+        this.current[i]?.onPress();
+        this.focus?.focus({ preventScroll: true });
+      });
       return element;
     }));
   }
