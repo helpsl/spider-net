@@ -209,6 +209,21 @@ export interface DetailedTree {
   SeasonKeys: number[];
   /** All its colours times this (TreeSpecies.tint: its own meshes' already are). */
   Tint: number;
+  /**
+   * Its branches finer than TreeSpecies.trunkOrders, as Verdant's tubes
+   * (Tubes.ts: the rings, TubeTexels texels each, TubeRowRings a row; its
+   * mesh leaves them out). Segments: each one's first ring (the next ring
+   * is its other end); tips: a tube's last ring (RoundTip set: a round end).
+   * Each sorted by order, then by part of the crown (as WoodRanges, with
+   * where each starts: orders x DetailedChunks + 1), and each order and
+   * part's thickest radius.
+   */
+  TubeRings: Float32Array;
+  TubeSegments: Uint32Array;
+  TubeRanges: Uint32Array;
+  TubeTips: Uint32Array;
+  TipRanges: Uint32Array;
+  TubeRadii: Float32Array;
 }
 
 /**

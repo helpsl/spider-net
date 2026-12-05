@@ -18,8 +18,11 @@ import type { BladeOrganSet, InstanceSet, MeshStream, PlantOutput, Template } fr
  *   OrgansAsMesh), the grass's: the game's shader builds the blades from
  *   them (GrassRenderer). Other kinds left out (the game has no evaluator
  *   for them: plants that have them are asked for as a mesh).
- * - No tubes or growth streams: the game draws the wood mesh. Left out, so
- *   they aren't copied across to the page.
+ * - The wood as tubes (TubeSet), for the trees drawn whole (their finer
+ *   branches: see TreeWorker's Detailed), their colour stops as the other
+ *   colours; without the growth playback's AO keys.
+ * - No growth streams otherwise (left out, so they aren't copied across to
+ *   the page).
  */
 interface Generator {
   generate: (...args: unknown[]) => { plant: PlantOutput, templates: Template[], transfer: Transferable[] };
@@ -46,10 +49,7 @@ function Kept({ plant, templates }: ReturnType<Generator['generate']>) {
     ...plant,
     instanceSets: plant.instanceSets.map(Living).filter((set) => set.count > 0),
     organSets: plant.organSets.filter((set): set is BladeOrganSet => set.kind === 'blade').map(OrgansToSrgb),
-    tubes: {
-      ...plant.tubes, tubeCount: 0, pointCount: 0, tubes: new Uint8Array(0), points: new Uint8Array(0),
-      loadOffset: undefined, aoKeys: undefined,
-    },
+    tubes: { ...plant.tubes, tintColors: plant.tubes.tintColors.map((c) => c.map(Srgb) as [number, number, number]), aoKeys: undefined },
   };
   return { plant: kept, templates, transfer: Buffers(kept, templates) };
 }
