@@ -10,8 +10,7 @@ import ModuleUrl from './package/verdant-core.wasm?url';
  * runs, which loads it at once.
  */
 const scope = self as unknown as { VERDANT_WASM_URL?: string, VERDANT_WASM_BASE64?: string };
+scope.VERDANT_WASM_URL = new URL(ModuleUrl, self.location.href).href;   // (it works this out first whichever way it loads)
 const inlined = /^data:[^,]*;base64,/.exec(ModuleUrl);
 if (inlined)
   scope.VERDANT_WASM_BASE64 = ModuleUrl.slice(inlined[0].length);
-else
-  scope.VERDANT_WASM_URL = new URL(ModuleUrl, self.location.href).href;
