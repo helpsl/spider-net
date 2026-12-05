@@ -6,34 +6,39 @@ import type Color from "../types/Color";
 type Triangle = [ReadonlyVec3, ReadonlyVec3, ReadonlyVec3];
 
 /**
- * Flat-shaded geometry for one convex piece. Each triangle is wound so it
- * faces away from the piece's centre, so the winding can't come out inside
- * out however the corners are listed; or, given `facing`, towards the
- * direction it gives for the triangle's middle (for pieces that aren't
- * convex, such as the inside of the engine's nozzle).
+ * Flat-shaded geometry for one or more convex pieces drawn as one mesh.
+ * Each triangle is wound so it faces away from its own piece's centre, so
+ * the winding can't come out inside out however the corners are listed;
+ * or, given `facing`, towards the direction it gives for the triangle's
+ * middle (for pieces that aren't convex, such as the inside of the
+ * engine's nozzle). Separate blocks (the skids, flaps, thruster quads) must
+ * be separate pieces: one centre between them would turn the faces of each
+ * that look towards it inside out, and culling would leave holes.
  */
-function ConvexPieceGeometry(triangles: Triangle[], facing?: (middle: ReadonlyVec3) => ReadonlyVec3): Geometry {
-  const centre = vec3.create();
-  for (const t of triangles)
-    for (const p of t)
-      vec3.add(centre, centre, p);
-  vec3.scale(centre, centre, 1 / (triangles.length * 3));
-
+function ConvexPiecesGeometry(pieces: Triangle[][], facing?: (middle: ReadonlyVec3) => ReadonlyVec3): Geometry {
+  const triangles = pieces.flat();
   const data = new Float32Array(triangles.length * 3 * 6);
   let k = 0;
-  for (const [a, b0, c0] of triangles) {
-    let b = b0, c = c0;
-    const normal = vec3.cross(vec3.create(), vec3.sub(vec3.create(), b, a), vec3.sub(vec3.create(), c, a));
-    const middle = vec3.fromValues((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3);
-    const out = facing ? facing(middle) : vec3.sub(vec3.create(), middle, centre);
-    if (vec3.dot(normal, out) < 0) {
-      [b, c] = [c, b];
-      vec3.negate(normal, normal);
-    }
-    vec3.normalize(normal, normal);
-    for (const p of [a, b, c]) {
-      data.set([p[0], p[1], p[2], normal[0], normal[1], normal[2]], k);
-      k += 6;
+  for (const group of pieces) {
+    const centre = vec3.create();
+    for (const t of group)
+      for (const p of t)
+        vec3.add(centre, centre, p);
+    vec3.scale(centre, centre, 1 / (group.length * 3));
+    for (const [a, b0, c0] of group) {
+      let b = b0, c = c0;
+      const normal = vec3.cross(vec3.create(), vec3.sub(vec3.create(), b, a), vec3.sub(vec3.create(), c, a));
+      const middle = vec3.fromValues((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3);
+      const out = facing ? facing(middle) : vec3.sub(vec3.create(), middle, centre);
+      if (vec3.dot(normal, out) < 0) {
+        [b, c] = [c, b];
+        vec3.negate(normal, normal);
+      }
+      vec3.normalize(normal, normal);
+      for (const p of [a, b, c]) {
+        data.set([p[0], p[1], p[2], normal[0], normal[1], normal[2]], k);
+        k += 6;
+      }
     }
   }
 
@@ -47,6 +52,11 @@ function ConvexPieceGeometry(triangles: Triangle[], facing?: (middle: ReadonlyVe
     mode: 'TRIANGLES',
     indexBuffer: Uint16Array.from({ length: triangles.length * 3 }, (_, i) => i),
   };
+}
+
+/** ConvexPiecesGeometry for a single convex piece. */
+function ConvexPieceGeometry(triangles: Triangle[], facing?: (middle: ReadonlyVec3) => ReadonlyVec3): Geometry {
+  return ConvexPiecesGeometry([triangles], facing);
 }
 
 /** Triangles joining two rings of corners (same count), plus caps if asked. */
@@ -338,7 +348,7 @@ export default function ShipModel(gl: WebGL2RenderingContext): ShipPart[] {
     const b: ReadonlyVec3[] = [[x - s, y - s, z - s * 1.2], [x + s, y - s, z - s * 1.2], [x + s, y + s, z - s * 1.2], [x - s, y + s, z - s * 1.2]];
     return SlabBetweenOutlines(b, b.map(([px, py, pz]) => vec3.fromValues(px, py, pz + s * 2.4)));
   };
-  const quads = Quads.flatMap(([x, y, z]) => block(x, y, z, 0.13));
+  const quads = Quads.map(([x, y, z]) => block(x, y, z, 0.13));
 
   // Skids, folded flush under the hull: two aft, one under the nose.
   const skid = (x: number, z0: number, z1: number, w: number) => SlabBetweenOutlines(
@@ -359,9 +369,9 @@ export default function ShipModel(gl: WebGL2RenderingContext): ShipPart[] {
     { mesh: mesh(ConvexPieceGeometry(starboardFin)), material: paint, painted: true },
     { mesh: mesh(ConvexPieceGeometry(portFin)), material: paint, painted: true },
     { mesh: mesh(ConvexPieceGeometry(centreFin)), material: { base: [0.85, 0.32, 0.18, 1], metalness: 0, roughness: 0.45, surface: 'paint' }, painted: false },
-    { mesh: mesh(ConvexPieceGeometry([...flap(-1.25, -0.35), ...flap(0.35, 1.25)])), material: tiles, painted: false },
-    { mesh: mesh(ConvexPieceGeometry(quads)), material: { base: [0.2, 0.2, 0.21, 1], metalness: 0.6, roughness: 0.5 }, painted: false },
-    { mesh: mesh(ConvexPieceGeometry([...skid(-1.0, 1.0, 2.8, 0.1), ...skid(1.0, 1.0, 2.8, 0.1), ...skid(0, -3.0, -2.2, 0.12)])),
+    { mesh: mesh(ConvexPiecesGeometry([flap(-1.25, -0.35), flap(0.35, 1.25)])), material: tiles, painted: false },
+    { mesh: mesh(ConvexPiecesGeometry(quads)), material: { base: [0.2, 0.2, 0.21, 1], metalness: 0.6, roughness: 0.5 }, painted: false },
+    { mesh: mesh(ConvexPiecesGeometry([skid(-1.0, 1.0, 2.8, 0.1), skid(1.0, 1.0, 2.8, 0.1), skid(0, -3.0, -2.2, 0.12)])),
       material: { base: [0.3, 0.3, 0.32, 1], metalness: 1, roughness: 0.5 }, painted: false, skids: true },
   ];
   for (const e of engines)
