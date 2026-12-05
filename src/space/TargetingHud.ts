@@ -4,7 +4,7 @@ import ScreenLines from "../core/ScreenLines";
 import type SpriteBatch from "../core/SpriteBatch";
 import type SpriteFont from "../core/SpriteFont";
 import type Color from "../types/Color";
-import { HeightAboveGround } from "./Planet";
+import { HeightAboveGround, Position } from "./Planet";
 import TargetingSystem, { LockConeRadians, type TargetData } from "./TargetingSystem";
 
 const HudGreen: Color = [0.45, 1, 0.55, 1];
@@ -71,7 +71,8 @@ export default class TargetingHud {
    */
   Draw(spriteBatch: SpriteBatch, targeting: TargetingSystem, viewProjection: ReadonlyMat4, projection: ReadonlyMat4,
     nosePosition: ReadonlyVec3, noseForward: ReadonlyVec3) {
-    const boresight = this.project(vec3.scaleAndAdd(vec3.create(), nosePosition, noseForward, 2000), viewProjection);
+    // (In doubles: far out, world positions are too big for floats to hold to the metre, or the kilometre.)
+    const boresight = this.project(vec3.scaleAndAdd(Position(), nosePosition, noseForward, 2000), viewProjection);
     this.drawBoresight(spriteBatch, boresight.position);
 
     for (const data of targeting.Contacts) {
