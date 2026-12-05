@@ -1,7 +1,7 @@
 import { mat4, quat, vec2, vec3, type ReadonlyQuat, type ReadonlyVec2, type ReadonlyVec3 } from "gl-matrix";
 import {
   Attitude, AttitudeFrom, Body, BodyRadius, CarryWithSky, type SkyFrame, BodyAt, DistanceFrom, EarthHeightAboveSea, GravityAt, HeadingAt, HeightAboveGround,
-  IsUnderWater, LandHeightBelow, LevelAttitude, LocalFrame, MoveOverPlanet, PointOnMap, Position, SetHeightAboveGround, SlopeAt,
+  IsUnderWater, LandHeightBelow, LevelAttitude, LocalFrame, MoveOverPlanet, PointOnMap, Position, SetHeightAboveGround,
   TurnBetween, UpAt, UpFrom,
 } from "./Planet";
 import { LunarRadius } from "./MoonSurface";
@@ -231,15 +231,17 @@ export default class Ship {
     this.snapCamera();
   }
 
-  /** Sets the ship down where it is: stopped, level on its heading, on the ground. */
+  /** Sets the ship down where it is: stopped, on its heading, standing on its skids on the ground. */
   Land() {
     this.Landed = true;
     this.Speed = 0;
-    LevelAttitude(this.Position, this.Yaw, this.Attitude);
+    const heading = this.Yaw;
     this.Bank = 0;
     vec2.zero(this.SmoothedSteer);
+    const { attitude, centre } = this.onSkids(heading);
+    quat.copy(this.Attitude, attitude);
+    vec3.copy(this.Position, centre);
     this.updateOrientation();
-    SetHeightAboveGround(this.Position, this.restHeight());
   }
 
   /**
@@ -465,21 +467,73 @@ export default class Ship {
     return Math.min(1, (speed / TopSpeedHere(position)) ** 2);
   }
 
-  /** Whether touching down now would be a landing: slow, not diving, on level, dry ground. */
+  /**
+   * Whether touching down now would be a landing: slow, not diving, on
+   * dry ground level enough (as the ground under its three skids lies).
+   */
   CanLandHere() {
     return this.CanLand && this.Speed <= SafeLandingSpeed
       && vec3.dot(this.Forward, UpAt(this.Position)) > -MaxTouchdownDive
       && !IsUnderWater(this.Position, -0.5)
-      && SlopeAt(this.Position) <= MaxLandingSlope;
+      && this.SkidSlope() <= MaxLandingSlope;
   }
 
-  /** On the ground at speed: level on its heading, rolling on (see rollOn). */
+  /** How steep the ground under the ship's three skids is (1 - its plane's up part: see onSkids), on its heading. */
+  SkidSlope() {
+    return 1 - vec3.dot(this.onSkids(this.Yaw).up, UpAt(this.Position));
+  }
+
+  /** On the ground at speed: on its skids, on its heading, rolling on (see rollOn). */
   private touchDown() {
     this.Landed = true;
-    LevelAttitude(this.Position, this.Yaw, this.Attitude);
+    quat.copy(this.Attitude, this.onSkids(this.Yaw).attitude);
     this.Bank = 0;
     vec2.zero(this.SmoothedSteer);
     this.updateOrientation();
+  }
+
+  /**
+   * The ship standing on its skids, on a compass `heading`: the ground
+   * under each of its three skids (SkidPoints), the plane through them
+   * (three points always make one: so all three touch), and the ship lying
+   * on it, nose along the heading, its centre SkidDepth above it. `up` is
+   * the plane's (as the ship's up then is), `attitude` and `centre` the
+   * ship's. (The ground's worked out under the skids where the last guess
+   * put them, twice: tilted, they move a little across it.)
+   */
+  private onSkids(heading: number) {
+    const level = LevelAttitude(this.Position, heading, quat.create());
+    const forward = vec3.transformQuat(vec3.create(), [0, 0, -1], level);
+    const up = UpAt(this.Position, vec3.create());
+    const ground = SkidPoints.map(() => Position());
+    const centre = Position();
+    for (let pass = 0; pass < 2; pass++) {
+      const right = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), forward, up));
+      SkidPoints.forEach(([across, along], k) => {
+        const p = ground[k];
+        vec3.copy(p, this.Position);
+        vec3.scaleAndAdd(p, p, right, across);
+        vec3.scaleAndAdd(p, p, forward, along);
+        SetHeightAboveGround(p, 0);
+      });
+      const a = vec3.sub(vec3.create(), ground[1], ground[0]), b = vec3.sub(vec3.create(), ground[2], ground[0]);
+      const normal = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), a, b));
+      const sky = UpAt(this.Position);
+      if (vec3.dot(normal, sky) < 0)
+        vec3.negate(normal, normal);
+      vec3.copy(up, normal);
+      // The nose along the heading, made to lie in the plane.
+      const level = LevelAttitude(this.Position, heading, quat.create());
+      vec3.transformQuat(forward, [0, 0, -1], level);
+      vec3.normalize(forward, vec3.scaleAndAdd(forward, forward, up, -vec3.dot(forward, up)));
+    }
+    // The centre: from the skids' feet (their middle, less where it sits
+    // from the centre), SkidDepth up from the plane.
+    const right = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), forward, up));
+    const middle = [0, 1].map((k) => SkidPoints.reduce((sum, point) => sum + point[k], 0) / SkidPoints.length);
+    for (let k = 0; k < 3; k++)
+      centre[k] = (ground[0][k] + ground[1][k] + ground[2][k]) / 3 - right[k] * middle[0] - forward[k] * middle[1] + up[k] * SkidDepth;
+    return { up, centre, attitude: AttitudeFrom(forward, up) };
   }
 
   /**
@@ -508,7 +562,7 @@ export default class Ship {
     }
     // As high above the ground as before the move, then settling onto the skids there.
     SetHeightAboveGround(this.Position, HeightAboveGround(before));
-    LevelAttitude(this.Position, heading, this.Attitude);
+    quat.copy(this.Attitude, this.onSkids(heading).attitude);
     this.updateOrientation();
     this.settle(dt);
   }
@@ -521,24 +575,9 @@ export default class Ship {
     return Math.min(Clearance, this.liftOffHeight + this.sinceLiftOff * LiftOffClimb);
   }
 
-  /**
-   * Landed: how high the ship's centre stands above the ground under it, on
-   * its skids. Where the ground's uneven, on the highest under a skid, so
-   * none of them sinks in. (Level on its heading: Forward and ShipRight
-   * lie along the ground.)
-   */
+  /** Landed: how high the ship's centre stands above the ground under it, on its skids (see onSkids). */
   private restHeight() {
-    const centre = HeightAboveGround(this.Position);
-    const forward = this.Forward, right = this.ShipRight;
-    const p = Position();
-    let rise = 0;
-    for (const [across, along] of SkidPoints) {
-      vec3.copy(p, this.Position);
-      vec3.scaleAndAdd(p, p, right, across);
-      vec3.scaleAndAdd(p, p, forward, along);
-      rise = Math.max(rise, centre - HeightAboveGround(p));
-    }
-    return SkidDepth + rise;
+    return HeightAboveGround(this.onSkids(this.Yaw).centre);
   }
 
   /** Landed: down onto the skids (at SettleRate, after touching down), or up if the ground under them rises. */

@@ -1,21 +1,9 @@
 /// <reference lib="webworker" />
-// The site's entry for Verdant's generator worker: the constants it shares
-// with its module (self.VerdantConstants), its parameter structs and
-// presets (which set self.VerdantParams), its output helpers
-// (self.VerdantOutput), its module's loader (self.VerdantWasm) and parameter
-// packer (self.packParams), where this site serves the module (WasmUrl),
-// what this site takes of the module's output (GameOutput), this site's
-// bladeLod and organsAsMesh (BladeLod), and its worker script (which then
-// loads the module and answers the messages in api/Verdant.d.ts), bundled
-// into one worker script by the build's ?worker imports. Verdant's files are
+// The site's entry for Verdant's generator worker: where this site serves
+// its module (WasmUrl), then the worker itself, as Verdant's release has it
+// (package/VerdantWorker.js: its scripts in one file, which loads the
+// module and answers the messages in package/Verdant.d.ts), bundled into
+// one worker script by the build's ?worker import. Verdant's package is
 // copied by scripts/update-verdant.ts; imports run in this order.
-import './cpp/build/generated/js/VerdantConstants.js';
-import './src/VerdantParams.js';
-import './src/VerdantPresets.js';
-import './src/VerdantOutput.js';
-import './src/VerdantWasm.js';
-import './cpp/build/generated/js/ParamsPack.js';
 import './WasmUrl';
-import './GameOutput';
-import './BladeLod';
-import './src/VerdantWorker.js';
+import './package/VerdantWorker.js';

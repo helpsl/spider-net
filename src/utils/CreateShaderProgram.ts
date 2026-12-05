@@ -22,8 +22,11 @@ export default function CreateShaderProgram(gl: WebGL2RenderingContext, vs: stri
     );
   }
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-    throw new Error(gl.getProgramInfoLog(program) ?? 'Failed to link shader program');
+  // Checked only while developing: asking WebGL waits for the driver to
+  // compile and link (a failure in the game shows as nothing drawn).
+  if (CHECK_SHADERS && !gl.getProgramParameter(program, gl.LINK_STATUS))
+    throw new Error([vShader, fShader].map((shader) => gl.getShaderInfoLog(shader)).filter(Boolean).join('\n')
+      || gl.getProgramInfoLog(program) || 'Failed to link shader program');
 
   gl.deleteShader(vShader);
   gl.deleteShader(fShader);

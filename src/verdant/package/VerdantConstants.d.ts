@@ -1,5 +1,3 @@
-// Verdant's cpp/build/generated/api/VerdantConstants.d.ts, copied from Verdant e854ae1 (feature/cmake-native-build) by scripts/update-verdant.ts (generated with its patches).
-// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
 // GENERATED from cpp/include/VerdantConstants.hpp by cpp/tools/GenerateConstants.mjs.
 
 export interface Constants {
@@ -41,11 +39,11 @@ export interface Constants {
     /** a per-order override of a field that doesn't exist */
     readonly Field: 5;
   };
-  /** Floats per organ row: a BladeOrganSet's organs, and vd_form_axis_place's rows. */
+  /** Floats per organ row: a BladeOrganSet's organs, and VerdantFormAxisPlace's rows. */
   readonly ORGAN_STRIDE: 44;
   /** Floats per frond row: a FrondOrganSet's organs. */
   readonly FROND_STRIDE: 40;
-  /** Floats per placed frond (vd_form_crown_place). */
+  /** Floats per placed frond (VerdantFormCrownPlace). */
   readonly CROWN_PLACE_STRIDE: 20;
   /** An InstanceSet.timeline code's decoded time for code 0: there from before the year. */
   readonly TIME_ALWAYS: -2;

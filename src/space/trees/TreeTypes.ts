@@ -1,5 +1,5 @@
 /** Messages between the game and TreeWorker. */
-import type { ParamsPatch } from "../../verdant/api/Verdant";
+import type { ParamsPatch } from "../../verdant/package/Verdant";
 import type { Plant } from "../../verdant/VerdantGenerator";
 
 export interface TreeSpecies {
@@ -209,10 +209,25 @@ export interface DetailedTree {
   SeasonKeys: number[];
   /** All its colours times this (TreeSpecies.tint: its own meshes' already are). */
   Tint: number;
+  /**
+   * Its branches finer than TreeSpecies.trunkOrders, as Verdant's tubes
+   * (Tubes.ts: the rings, TubeTexels texels each, TubeRowRings a row; its
+   * mesh leaves them out). Segments: each one's first ring (the next ring
+   * is its other end); tips: a tube's last ring (RoundTip set: a round end).
+   * Each sorted by order, then by part of the crown (as WoodRanges, with
+   * where each starts: orders x DetailedChunks + 1), and each order and
+   * part's thickest radius.
+   */
+  TubeRings: Float32Array;
+  TubeSegments: Uint32Array;
+  TubeRanges: Uint32Array;
+  TubeTips: Uint32Array;
+  TipRanges: Uint32Array;
+  TubeRadii: Float32Array;
 }
 
 /**
- * Bytes per instance in DetailedTree.Sets: Verdant's own (api/Verdant.d.ts
+ * Bytes per instance in DetailedTree.Sets: Verdant's own (package/Verdant.d.ts
  * InstanceSet), drawn as they are, except where they're the game's:
  *
  * | bytes | type | meaning |

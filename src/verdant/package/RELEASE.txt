@@ -1,0 +1,3 @@
+@helpsl/verdant 0.2.0: https://github.com/helpsl/verdant/releases/download/v0.2.0/helpsl-verdant-0.2.0.tgz
+sha256 a817d816d29f87163812eff4127302245349d20cff813259f7170ac460dc01bc
+Copied by scripts/update-verdant.ts. Don't edit these files: update Verdant, then rerun the script.

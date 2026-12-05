@@ -90,7 +90,7 @@ const UploadBudget = 4 * 1024 * 1024;
  * vertices (Float32Array) for ARRAY_BUFFER, indices (Uint32Array) for
  * ELEMENT_ARRAY_BUFFER. (WebGL fixes a buffer's kind when it's first bound,
  * so each is uploaded through its own target; indices with no vertex array
- * bound, the one that was put back after.)
+ * bound, and none bound after: as everywhere, between draws none is.)
  */
 export async function UploadBufferAsync(gl: WebGL2RenderingContext, data: Float32Array | Uint32Array): Promise<WebGLBuffer> {
   const buffer = gl.createBuffer()!;
@@ -99,7 +99,6 @@ export async function UploadBufferAsync(gl: WebGL2RenderingContext, data: Float3
   for (let first = 0; first < data.length || first === 0; first += step) {
     if (first > 0)
       await NextFrame();
-    const vertexArray = target === gl.ELEMENT_ARRAY_BUFFER ? gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null : null;
     if (target === gl.ELEMENT_ARRAY_BUFFER)
       gl.bindVertexArray(null);
     gl.bindBuffer(target, buffer);
@@ -108,8 +107,6 @@ export async function UploadBufferAsync(gl: WebGL2RenderingContext, data: Float3
     if (data.length)
       gl.bufferSubData(target, first * data.BYTES_PER_ELEMENT, data, first, Math.min(step, data.length - first));
     gl.bindBuffer(target, null);
-    if (target === gl.ELEMENT_ARRAY_BUFFER)
-      gl.bindVertexArray(vertexArray);
   }
   return buffer;
 }

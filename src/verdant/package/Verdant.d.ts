@@ -1,59 +1,36 @@
-// Verdant's api/Verdant.d.ts, copied from Verdant e854ae1 (feature/cmake-native-build) by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
-// Verdant's generator API: the messages between a page (or game) and the worker that
-// generates plants, and the plant those messages carry. One file for every engine
-// behind the worker: the C++ core built to WebAssembly (cpp/; it replaced the JavaScript
-// prototype at API 17). Renderer-neutral: plain typed arrays, no GL.
+// Verdant's generator API: the messages between a page (or game) and the generator worker,
+// and the plant they carry. Renderer-neutral: plain typed arrays, no GL.
 //
-// Units: in the parameter names (PlantParams.d.ts); output in metres and radians, the
-// plant's own frame, +Y up.
-//
-// Checked by tools/typecheck.sh (tsc, a development tool the page never loads).
+// Units: parameters carry theirs in their names (PlantParams.d.ts); output is in metres and
+// radians, in the plant's own frame, +Y up.
 
-/** Bumped whenever a message or the output layout changes incompatibly. 2: parameters
- * are the C API's structs (PlantParams.d.ts), no longer the prototype's flat keys.
- * 3: instanced shapes are Templates, sent once and referred to by id. 4: flowers and
- * fruit as instances with timelines. 5: the plant's year (season units throughout:
- * the growth dates replace growth.phenologyStage01; leaves come out and fall on their
- * timelines), MeshStream.origin, PlantOutput.key. 6: fruit mass (Template.collider.massKg),
- * PlantOutput.materials, cluster pools kept across workers (clusterPool, clusterPools),
- * the fruit-weight bend (MeshStream.loadOffset, InstanceSet.loadOffset, PlantOutput.cropLoad).
- * 7: flower.petalLengthM a plain value (no longer from the fruit), fruit.setFraction01.
- * 8: variants per organ (orders.leaf.variantCount, flower.variantCount,
- * fruit.variantCount) and how unlike they are (orders.leaf.outlineJitter01,
- * flower.petalJitter01, fruit.asymmetry01); GenerateOptions.bakeInstances gone (instances
- * stay instances, the kept form too); keys change once (the option left the key).
- * Shared templates and reproductive instances always on: habit.shareTemplatesAcrossSeeds
- * and habit.reproductiveInstances gone (templates never depend on the seed; flowers and
- * fruit are always instances), and the key never holds the season.
- * 9: instance sets quantised (24 bytes an instance: position, one scale, a quaternion,
- * AO, colour, wind, order; per-set ranges and normalUp), timelines unorm8 over per-set
- * ranges, bend only on flowers and fruit that droop, load offsets snorm16 and only where
- * something moves.
- * 10: the wood as tubes (PlantOutput.tubes, TubeSet): every axis ever grown, shed ones
- * too, as points with when each forms and six (time, radius) keys, to draw wood and play
- * growth back without a mesh.
- * 11: growth playback of the foliage (InstanceSet.life): every leaf, needle shoot and
- * juvenile leaf the plant ever carried, gone ones too, each with the years it shows;
- * a viewer shows only those there at its growth time.
- * 12: parametric organs (PlantOutput.organSets, OrganSet): a rosette's flat blades as
- * their inputs over the growth time, exact at every age, no longer in meshes.leaves.
- * 13: every other organ the shaders don't evaluate as RecordedOrganSets (other laminae,
- * crowns on a trunk, leaves and tendrils on axes).
- * 14: the bark's light over time (TubeSet.aoKeys), optional: a viewer without it draws
- * each point's AO at the age, as before.
- * 15: materials as glTF 2.0 material objects (Material: pbrMetallicRoughness,
- * doubleSided, KHR_materials_diffuse_transmission); every colour linear RGB, as glTF's
- * (vertex colours, instance and organ colours, tube tints: they were the parameters' sRGB
- * values / 255); material.reproductiveSubsurfaceColor; the surface's coverings
- * (material.leafPubescence01, leafGlaucousness01, leafCuticleGloss01,
- * reproductiveBloom01, reproductiveCuticleGloss01) as KHR_materials_sheen and
+/** Bumped whenever a message or the output layout changes incompatibly.
+ * 2: parameters are structs (PlantParams.d.ts).
+ * 3: instanced shapes are Templates, sent once and referred to by id.
+ * 4: flowers and fruit are instances with timelines.
+ * 5: season units throughout (growth dates replace growth.phenologyStage01),
+ * MeshStream.origin, PlantOutput.key.
+ * 6: Template.collider.massKg, PlantOutput.materials, clusterPool/clusterPools, the
+ * fruit-weight bend (MeshStream.loadOffset, InstanceSet.loadOffset, PlantOutput.cropLoad).
+ * 7: flower.petalLengthM independent of the fruit; fruit.setFraction01.
+ * 8: organ variants (variantCount, outlineJitter01, petalJitter01, asymmetry01);
+ * GenerateOptions.bakeInstances, habit.shareTemplatesAcrossSeeds and
+ * habit.reproductiveInstances removed (always instances, seed-independent templates); the
+ * key never holds the season.
+ * 9: quantised instance sets (24 bytes each), unorm8 timelines, snorm16 load offsets.
+ * 10: wood as tubes (PlantOutput.tubes, TubeSet).
+ * 11: foliage growth playback (InstanceSet.life).
+ * 12: parametric organs (PlantOutput.organSets), no longer in meshes.leaves.
+ * 13: RecordedOrganSet for organs the shaders don't evaluate.
+ * 14: TubeSet.aoKeys (optional).
+ * 15: glTF 2.0 Material objects; every colour linear RGB (was sRGB / 255);
+ * material.reproductiveSubsurfaceColor; coverings as KHR_materials_sheen and
  * KHR_materials_clearcoat.
- * 16: boxes for an engine's impostors and culling: Template.bounds, PlantOutput.bounds.
- * 17: RecordedOrganSet.form is the module's bytes (the C++ core's organ set), evaluated
- * by the module (src/VerdantWasm.js: form(bytes).evaluate(x)); the JavaScript core is
- * gone. */
-export type ApiVersion = 17;
+ * 16: Template.bounds, PlantOutput.bounds.
+ * 17: RecordedOrganSet.form is the module's bytes, evaluated by src/VerdantWasm.js
+ * form(bytes).
+ * 18: GenerateOptions.organs, bladeLod, playback and tubes. */
+export type ApiVersion = 18;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -61,12 +38,6 @@ export interface Bounds {
   max: [number, number, number];
 }
 
-// ---------------------------------------------------------------------------
-// Parameters
-// ---------------------------------------------------------------------------
-
-/** A plant's parameters: the C API's structs, every field typed (PlantParams.d.ts;
- * docs/PLAN.md §4.5). */
 import type { VerdantPlantParams, VerdantParamsPatch, VerdantPreset } from './PlantParams';
 export type * from './PlantParams';
 /** Complete parameters (Described.defaults). */
@@ -75,10 +46,6 @@ export type PlantParams = VerdantPlantParams;
 export type ParamsPatch = VerdantParamsPatch;
 /** An example parameter set. */
 export type Preset = VerdantPreset;
-
-// ---------------------------------------------------------------------------
-// Output
-// ---------------------------------------------------------------------------
 
 /** One mesh with one material. Attributes are per vertex, tightly packed; `index` holds
  * triangles (three per triangle), wound counter-clockwise seen from outside. Optional
@@ -91,7 +58,7 @@ export interface MeshStream {
   normal: Float32Array;
   /** uv per vertex: u around (0..1), v along. */
   uv: Float32Array;
-  /** Tangent xyz and handedness w (+1 or -1). The C++ core; the prototype has none. */
+  /** Tangent xyz and handedness w (+1 or -1). */
   tangent?: Float32Array;
   /** Linear RGB 0..1 per vertex. */
   color?: Float32Array;
@@ -125,20 +92,18 @@ export interface MeshStream {
   index: Uint32Array;
 }
 
-/** Floats per instance in `InstanceSet.instances`. */
+/** Unused: since API 9 an instance is 24 bytes (see InstanceSet). */
 export type InstanceStride = 22;
 
-/** A template's content id: FNV-1a 64 over its kind, level-of-detail settings and the
- * bytes of every level, as 16 hex digits. The same bytes give the same id whichever
- * plant, seed or request made it, so one template serves every plant that uses it. */
+/** FNV-1a 64 over a template's kind, LOD settings and every level's bytes, as 16 hex
+ * digits. Independent of plant, seed and request, so one template serves every plant. */
 export type TemplateId = string;
 
 /**
- * A shape placed many times: a leaf blade, a needle shoot, a twig cluster, a flower or a
- * fruit. Built
- * in its own frame (the blade runs along +Z from 0 to 1) and placed by an InstanceSet.
- * A worker sends each template once (in a `result`, before the plants that use it);
- * the receiver keeps it until it calls `forget`.
+ * A shape placed many times by an InstanceSet: a leaf blade, needle shoot, twig cluster,
+ * flower or fruit, built in its own frame (a blade runs along +Z from 0 to 1). A worker
+ * sends each template once, with the first plant that uses it; the receiver keeps it
+ * until it calls `forget`.
  */
 export interface Template {
   id: TemplateId;
@@ -148,17 +113,16 @@ export interface Template {
    * shape; a level may be null where it would not be coarser than the one before. */
   parts: { material: 'wood' | 'leaves' | 'reproductive'; lods: (MeshStream | null)[] }[];
   /** How a viewer picks a level. "rows": a blade, drawn at the coarsest level whose rows
-   * (lodRows[level], 0 = all; the coarsest a kite of two triangles) are a few pixels apart. "needles": a needle shoot keeping
-   * every 1st, 2nd, 4th, 8th, 16th needle while one needle (needleWidth, m) stays a pixel wide.
-   * A cluster's foliage part uses its foliage's kind ("rows" or "needles") with
-   * lodSize. "none": one level (flowers, fruit). ("distance": reserved.) */
+   * (lodRows[level], 0 = all; the coarsest is a two-triangle kite) are a few pixels apart.
+   * "needles": a needle shoot keeping every 1st, 2nd, 4th, 8th, 16th needle while one
+   * needle (needleWidth, m) stays a pixel wide. A cluster's foliage part uses its foliage's
+   * kind with lodSize. "none": one level (flowers, fruit). "distance": reserved. */
   lodKind: 'rows' | 'needles' | 'none' | 'distance';
   lodRows?: number[];
   needleWidth?: number;
-  /** A cluster: one leaf's length ("rows") or one needle's width ("needles") in the
-   * template's units; a viewer multiplies it by the instance's scale to pick the foliage part's level. The wood part has one level.
-   * A compound leaf ("rows"): its longest leaflet's length, the blade whose rows the
-   * levels thin (absent: the leaf's own length, 1). */
+  /** In template units, times the instance's scale to pick a level. A cluster: one leaf's
+   * length ("rows") or one needle's width ("needles"); its wood part has one level. A
+   * compound leaf: its longest leaflet's length (absent: the leaf's own length, 1). */
   lodSize?: number;
   /** How its sets' timelines read (see InstanceSet.timeline): "organ" (a flower, a
    * leaf, a needle shoot) or "fruit". A flower or fruit is built full size (open, or grown
@@ -287,7 +251,7 @@ export interface InstanceSet {
 }
 
 /**
- * The wood as tubes (docs/PLAN.md §5.4.6): every axis the plant grew up to its age, the
+ * The wood as tubes: every axis the plant grew up to its age, the
  * shed ones too, each a curve through points with a radius that grows over time. A
  * viewer draws the plant at any time t from 0 to `age` (years since it began): a tube
  * stands from its first point forming until its death; its points formed by t are drawn,
@@ -428,7 +392,6 @@ export interface PlantStats {
   ms: number;
 }
 
-/** A generated plant. Meshes are one per material; empty meshes have vertexCount 0. */
 /** A blade's shape, shared by an OrganSet's organs (docs/parametric-organs.md). */
 export interface BladeShape {
   /** The outline: half-width envelope sin(lu^peakPow pi), lu along the lamina. */
@@ -576,11 +539,11 @@ export interface BladeOrganSet {
   organs: Float32Array;
 }
 
+/** A generated plant. Meshes are one per material; empty meshes have vertexCount 0. */
 export interface PlantOutput {
-  /** The plant's key (16 hex digits): the same key, the same output. It covers every
-   * parameter the build reads (not `view`), the options that change the output and the
-   * generator's version; not the season (it changes only what's drawn). An engine can key a cache of plant variants or of
-   * their impostor bakes by it. */
+  /** 16 hex digits; the same key means the same output. Covers every parameter the build
+   * reads (not `view`, not the season, which only changes what's drawn) and the generator
+   * version. Suitable for keying a cache of variants or impostor bakes. */
   key: string;
   meshes: {
     wood: MeshStream;
@@ -633,31 +596,43 @@ export interface PlantOutput {
   stats: PlantStats;
 }
 
-// ---------------------------------------------------------------------------
-// Messages
-// ---------------------------------------------------------------------------
-
+/** How a plant comes out. An unknown option or a value of the wrong kind answers `error`.
+ * Each changes PlantOutput.key, so a cache keyed by it keeps them apart. */
 export interface GenerateOptions {
   /** Send progress messages. Default true. */
   progress?: boolean;
+  /** The parametric organs: 'sets' (default) as PlantOutput.organSets, for shaders that
+   * evaluate them (and form() for recorded sets); 'mesh' built into meshes.leaves at the
+   * plant's age, organSets empty, for an engine that draws meshes only. */
+  organs?: 'sets' | 'mesh';
+  /** The level of detail of blades built into meshes.leaves (with organs 'mesh', every
+   * rosette and tussock blade): 0 (default) full, 1 .. 4 as Template.lodRows' levels with
+   * 'rows' (8, 4, 2, 1 rows a blade; grass about 14 triangles a blade at 2, 6 at 3). A
+   * distant field asks for a coarse level. Templates keep every level regardless. */
+  bladeLod?: 0 | 1 | 2 | 3 | 4;
+  /** Growth playback. false: only what the plant shows at its age. Instances gone by
+   * then are left out with their streams, InstanceSet.life and anchorTube are absent, a
+   * set left empty is dropped, and templates only it used aren't sent. Default true. */
+  playback?: boolean;
+  /** PlantOutput.tubes. false: an empty TubeSet (tubeCount 0), for an engine that draws
+   * meshes.wood. Default true. */
+  tubes?: boolean;
 }
 
 /** Page → worker. `id`s are chosen by the sender and echoed in replies. */
 export type ToWorker =
   /** Ask for the engine, its defaults and the example presets. */
   | { type: 'describe'; id: number }
-  /** Build a plant. A worker builds one at a time and keeps only the newest request
-   * waiting: a waiting request replaced by a newer one is answered `cancelled`. */
-  /** params: only the values that differ from the defaults are needed; the worker fills
-   * the rest from Described.defaults. */
+  /** Build a plant. One build at a time; only the newest request waits, and a replaced
+   * one is answered `cancelled`. params need only differ from Described.defaults. */
   | { type: 'generate'; id: number; params: ParamsPatch; options?: GenerateOptions }
   /** Drop a waiting request (answered `cancelled`). A build already running can't be
    * interrupted (the engine doesn't yield mid-build): to abandon one, terminate the worker. */
   | { type: 'cancel'; id: number }
   /** The receiver dropped these templates: send them again if a later plant uses them. */
   | { type: 'forget'; ids: TemplateId[] }
-  /** Twig-cluster pools a worker sent (`clusterPool`), handed to a worker that replaces it
-   * (one terminated mid-build), so it doesn't grow their reference trees again. */
+  /** Pools a previous worker sent (`clusterPool`), so a replacement doesn't regrow their
+   * reference trees. */
   | { type: 'clusterPools'; pools: { key: string; pool: unknown }[] };
 
 export interface Described {
@@ -676,13 +651,12 @@ export type FromWorker =
   | ({ type: 'described'; id: number } & Described)
   /** Building: `pass` names the stage; fraction 0..1 of the expected work. */
   | { type: 'progress'; id: number; pass: string; fraction: number }
-  /** The plant, and the templates it uses that this worker hasn't sent before (a new
-   * worker sends them all again); typed arrays are transferred, not copied. */
+  /** The plant and the templates this worker hasn't sent before (a new worker resends
+   * all); typed arrays are transferred, not copied. */
   | { type: 'result'; id: number; plant: PlantOutput; templates: Template[] }
   | { type: 'cancelled'; id: number }
   | { type: 'error'; id: number; message: string }
-  /** A twig-cluster pool the worker just built (habit.clusterMaxSizeRatio), opaque: sent
-   * mid-build, before the plant's result. Keep the last few and give them to a worker
-   * that replaces this one (`clusterPools`). (A pool serves every seed and season of the
-   * same other settings: Age moved within a step, a forest's seeds.) */
+  /** An opaque twig-cluster pool (habit.clusterMaxSizeRatio), sent mid-build before the
+   * result. Keep the last few for a replacement worker (`clusterPools`). A pool serves
+   * every seed and season with the same other settings, and ages within one step. */
   | { type: 'clusterPool'; key: string; pool: unknown };

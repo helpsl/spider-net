@@ -16,7 +16,7 @@ import { TreeSpacing, WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { NearFade, Settings, TreeDetailFactor } from "../Settings";
-import type { ParamsPatch } from "../../verdant/api/Verdant";
+import type { ParamsPatch } from "../../verdant/package/Verdant";
 
 /**
  * Forests, as cards: each tree a single quad facing the camera, showing a
@@ -746,7 +746,9 @@ export default class TreeCards {
       const factor = TreeDetailFactor[Settings.TreeDetail] ?? 1;
       const species = Trees.map((tree) => ({ ...tree, leafScale: tree.leafScale / Math.pow(factor, 0.25) }));
       const growing = Trees.map((tree, t) => Verdant.Generate(AtDetail(WithSettings(presets[tree.preset],
-        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason } }), factor), undefined, 1));
+        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason } }), factor),
+        // (its leaves all as instances or its mesh; its wood as tubes too, for the finer branches of trees drawn whole)
+        { organs: 'mesh' }, 1));
       worker.postMessage({ plants: [], species } satisfies TreeRequest);
       // Each tree shown as soon as it's ready, one by one (each species'
       // first variant first: the others stand in for it till then), the

@@ -5,7 +5,7 @@ import type { OnScreenButton } from "../../core/OnScreenControls";
 import type PacketReader from "../../core/PacketReader";
 import type Color from "../../types/Color";
 import { MaxLandingSlope, SafeLandingSpeed, type ShipInput } from "../Ship";
-import { Centre, LandHeightBelow, LocalFrame, Position, Radius, SlopeAt, UpAt } from "../Planet";
+import { Centre, LandHeightBelow, LocalFrame, Position, Radius, UpAt } from "../Planet";
 import { SeaLevel } from "../TerrainNoise";
 import { ModeId, type GameMode, type ModeContext } from "./GameMode";
 import { HashString, SeededRandom } from "./Random";
@@ -121,7 +121,7 @@ export default class LandingMode implements GameMode {
   private touchDown(ctx: ModeContext) {
     const ship = ctx.Ship;
     const inSea = LandHeightBelow(ship.Position) < SeaLevel + 0.5;
-    const slope = SlopeAt(ship.Position);
+    const slope = ship.SkidSlope();
     const onPad = this.padUnder(ship.Position);
     if (!inSea && ship.Speed <= SafeLandingSpeed && (slope <= MaxLandingSlope || onPad)) {
       ship.Land();
