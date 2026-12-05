@@ -614,6 +614,28 @@ export default class NetworkSession implements PacketSender {
     return this.lastJoin && !this.lastJoin.IsOpen ? `Last player connecting: ${this.lastJoin.Diagnostics}; ${relays}` : null;
   }
 
+  /**
+   * The full story of the connection Diagnostics is about, for the player
+   * to copy and send to whoever's helping (Peer.Report: every route tried
+   * and a timeline), with the browser and what this side is doing. Kinds
+   * of address only, never the addresses themselves.
+   */
+  async DiagnosticsReport(): Promise<string> {
+    // Hosting with no one connecting yet: the newest invite's connection, for what this side found.
+    const invite = [...this.pendingInvites.values()].at(-1);
+    const peer = this.IsHost ? this.lastJoin ?? invite : this.peers.get(this.hostId);
+    const ua = navigator.userAgent;
+    const browser = /(Edg|OPR|SamsungBrowser|Firefox|CriOS|FxiOS|Chrome|Version)\/(\d+)/.exec(ua);
+    const system = /Android|iPhone|iPad|Windows|Mac OS X|Linux|CrOS/.exec(ua);
+    return [
+      `${this.options.App ?? 'game'}, ${this.IsHost ? 'hosting' : 'joining'}; ${browser ? `${browser[1] === 'Version' ? 'Safari' : browser[1]} ${browser[2]}` : 'browser?'} on ${system?.[0] ?? '?'}`,
+      // What Diagnostics adds to the connection's own (in its report).
+      `${!this.IsHost && this.joinAttempt ? `attempt ${this.joinAttempt} of ${JoinAttempts}, ${this.joinPhase}; ` : ''}${this.IsConnected ? 'in the session' : 'not in the session yet'}; `
+        + (this.relay ? `relays ${this.relay.ConnectedCount}/${RelayBrokerCount}` : 'no relays'),
+      peer ? `${!this.IsHost ? '' : peer === this.lastJoin ? 'last player connecting: ' : 'newest invite, no one connecting yet: '}${await peer.Report()}` : 'no invite made yet',
+    ].join('\n');
+  }
+
   /** Raises queued events. Call once per game update. */
   Update() {
     const pending = this.events.splice(0);

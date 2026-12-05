@@ -243,6 +243,22 @@ export default class SessionLobby {
     });
   }
 
+  /** Copies the full connection report (NetworkSession.DiagnosticsReport), for whoever's helping. */
+  CopyConnectionDetails() {
+    const session = this.Session;
+    if (!session)
+      return;
+    // Clipboard writes need the click's user activation: hand over a promise, where the browser takes one.
+    const report = session.DiagnosticsReport();
+    const done = () => this.ShowStatusMessage("Connection details copied. Paste them to whoever's helping you.");
+    const failed = () => this.ShowStatusMessage("Couldn't copy the connection details: clipboard access was blocked.");
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write)
+      navigator.clipboard.write([new ClipboardItem({ 'text/plain': report.then((text) => new Blob([text], { type: 'text/plain' })) })]).then(done)
+        .catch(() => report.then((text) => navigator.clipboard.writeText(text)).then(done, failed));
+    else
+      void report.then((text) => navigator.clipboard.writeText(text)).then(done, failed);
+  }
+
   /**
    * On-screen buttons for the current session: invite and reply-code
    * handling, and leaving. Empty when not in a session.
@@ -252,16 +268,20 @@ export default class SessionLobby {
     const session = this.Session;
     if (!session)
       return [];
+    // Hosting, or joining until connected: what this side found, and how any connecting went.
+    const details = session.IsHost || !session.IsConnected ? [{ label: 'Copy connection details', onPress: () => this.CopyConnectionDetails() }] : [];
     if (session.IsHost)
       return [
         { label: `Copy invite link${shortcutHint('I')}`, onPress: () => this.CopyInviteLink() },
         { label: `Paste reply code${shortcutHint('Ctrl+V')}`, onPress: () => this.PasteFromClipboard() },
+        ...details,
         { label: `Leave${shortcutHint('Esc')}`, onPress: () => this.LeaveSession() },
       ];
     if (!session.IsConnected)
       return [
         // Only when there's one to copy: joining through the relays, there isn't, unless they can't reach the host.
         ...(session.ReplyCode ? [{ label: `Copy reply code${shortcutHint('C')}`, onPress: () => this.CopyReplyCode() }] : []),
+        ...details,
         { label: `Cancel${shortcutHint('Esc')}`, onPress: () => this.LeaveSession() },
       ];
     return [{ label: `Leave${shortcutHint('Esc')}`, onPress: () => this.LeaveSession() }];
