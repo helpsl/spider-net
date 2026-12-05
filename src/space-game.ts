@@ -25,12 +25,13 @@ import DogfightMode from "./space/modes/DogfightMode";
 import LandingMode from "./space/modes/LandingMode";
 import RaceMode from "./space/modes/RaceMode";
 import RemoteShip, { WriteWalker } from "./space/RemoteShip";
-import Ship, { type ShipInput } from "./space/Ship";
+import Ship, { ReentryHeat, type ShipInput } from "./space/Ship";
 import TargetingHud from "./space/TargetingHud";
 import TargetingSystem, { type Contact } from "./space/TargetingSystem";
 import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipState } from "./space/ShipModel";
 import ShipRenderer from "./space/ShipRenderer";
+import LocalLights from "./space/LocalLights";
 import AutoExposure from "./space/AutoExposure";
 import DayNight, { PlanetAxis, Scotopic } from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
@@ -112,6 +113,8 @@ export default class SpaceGame extends Game {
   private modeId = ModeId.Free;
   private modeContext!: ModeContext;
   private shipRenderer!: ShipRenderer;
+  /** The player's ship's shadow and engines' light on the ground and grass this frame. */
+  private readonly localLights = new LocalLights();
   /** This frame's camera and sky, for drawing ships (set in Draw: see DrawShip). */
   private readonly frameUp = vec3.create();
   private frameSpace = 0;
@@ -721,6 +724,16 @@ export default class SpaceGame extends Game {
     // On foot, grass is right in front of the eyes: a nearer near plane.
     TerrainProjection(this.projection, this.BackBufferWidth / this.BackBufferHeight, eye, walker ? 0.05 : 0.5);
     const target = vec3.sub(vec3.create(), walker?.Target ?? ship.CameraTarget, eye);
+    if (!walker) {
+      // The hull buffeted by the air (and the engines' rumble): the chase camera shakes a little with it.
+      const [across, up] = ship.CameraShake(performance.now() / 1000);
+      if (across || up) {
+        const distance = vec3.length(target);
+        const right = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), target, ship.CameraUp));
+        vec3.scaleAndAdd(target, target, right, across * distance);
+        vec3.scaleAndAdd(target, target, ship.CameraUp, up * distance);
+      }
+    }
     mat4.lookAt(this.view, [0, 0, 0], target, walker?.Up ?? ship.CameraUp);
     mat4.multiply(this.viewProjection, this.projection, this.view);
     const toCamera = new Float64Array(16) as unknown as mat4;
@@ -753,26 +766,33 @@ export default class SpaceGame extends Game {
     this.frameSpace = space;
     this.frameLogDepthFar = logDepthFar;
     this.shipRenderer.BeginFrame();
-    if (!this.Mode.IsShipHidden?.(this.modeContext.MyId))
-      this.DrawShip(ship.GetWorldMatrix(this.world, eye), null, { throttle: walker ? 0 : ship.Throttle, landed: ship.Landed, steer: ship.SmoothedSteer, thrusters: walker ? 0 : ship.ThrusterShare });
+    this.localLights.Update(null, 0, 0);
+    if (!this.Mode.IsShipHidden?.(this.modeContext.MyId)) {
+      const world = ship.GetWorldMatrix(this.world, eye), throttle = walker ? 0 : ship.Throttle;
+      // Its shadow on the ground and the grass, and its engines' light there.
+      this.localLights.Update(world, throttle, ship.Altitude);
+      this.DrawShip(world, null, { throttle, landed: ship.Landed, steer: ship.SmoothedSteer, thrusters: walker ? 0 : ship.ThrusterShare, heat: ship.Heat,
+        compression: ship.Compression });
+    }
     for (const remote of this.VisibleRemoteShips())
       if (!this.Mode.IsShipHidden?.(remote.id))
         this.DrawShip(remote.ship.GetWorldMatrix(this.world, eye), remote.ship.Color,
-          { throttle: remote.ship.OnFoot ? 0 : remote.ship.Throttle, landed: remote.ship.Landed, steer: remote.ship.Steer, thrusters: remote.ship.OnFoot ? 0 : remote.ship.ThrusterShare });
+          { throttle: remote.ship.OnFoot ? 0 : remote.ship.Throttle, landed: remote.ship.Landed, steer: remote.ship.Steer, thrusters: remote.ship.OnFoot ? 0 : remote.ship.ThrusterShare,
+            heat: ReentryHeat(remote.ship.Position, remote.ship.Speed) });
     // Grass round whoever the player is; flattened below the ship while it flies.
     // Its colour follows the season, on the terrain's grassy ground too.
     this.grass.UpdateSeason(dayNight.Season);
     vec3.copy(this.terrain.GrassSeason, this.grass.SeasonTint);
     this.terrain.UpdateChart(eye);
     this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
-      ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta);
+      ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta, this.localLights);
     this.trees.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position, dayNight, logDepthFar, this.lastDrawDelta);
     // On foot, among the grass, the ground between the tussocks is soil. (Not
     // from the chase camera: from there they're too small to hide it, and
     // it shows as a bare patch round the ship.)
     const soilReach = walker && this.grass.SoilReach;
     this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar,
-      walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null);
+      walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null, this.localLights);
     // Other players out on foot.
     for (const remote of this.VisibleRemoteShips())
       if (remote.ship.OnFoot)
@@ -782,10 +802,11 @@ export default class SpaceGame extends Game {
     this.moon.Draw(this.viewProjection, eye, dayNight, logDepthFar, BodyAt(eye) === Body.Moon);
     // The sky last, only where nothing else has been drawn.
     this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);
+    // The sun's glare, on the sky only (behind anything in front of it).
+    this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.sunVisible, this.lastDrawDelta);
     // The ships' lights, on top (behind anything nearer).
     this.shipRenderer.DrawGlows(this.viewProjection, logDepthFar, FieldOfView / gl.drawingBufferHeight);
     gl.disable(gl.DEPTH_TEST);
-    this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.sunVisible, this.lastDrawDelta);
 
     this.DrawHud();
   }

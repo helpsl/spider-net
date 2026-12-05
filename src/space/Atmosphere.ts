@@ -18,6 +18,13 @@ const BetaRayleigh = [5.8e-6, 13.5e-6, 33.1e-6];
 const BetaMie = 21e-6;
 const RayleighHeight = 8000;
 const MieHeight = 1200;
+/**
+ * A low haze (mist, dust, smoke) lying in the lowlands and valleys: more
+ * Mie scattering, thinning out with height above the sea faster than the
+ * air's (its scale height, metres); how much of it there is varies through
+ * the day (DayNight.Haze: thickest just after dawn).
+ */
+const HazeHeight = 300;
 /** Top of the atmosphere above sea level. */
 export const AtmosphereHeight = 100_000;
 /** Brightness of the sunlight going in. */
@@ -36,9 +43,11 @@ const float GroundRadius = ${Radius.toFixed(1)};
 const float AtmosphereRadius = ${(Radius + AtmosphereHeight).toFixed(1)};
 const float SunIntensity = ${SunIntensity.toFixed(1)};
 const float MultipleScattering = ${MultipleScattering.toFixed(2)};
+const float HazeHeight = ${HazeHeight.toFixed(1)};
 
 uniform vec3 u_centreFromCamera;   // the planet's centre, relative to the camera
 uniform vec3 u_toSun;              // unit vector towards the sun
+uniform float u_haze;              // the low haze at the sea, over the air's own Mie scattering there (DayNight.Haze)
 
 // Distances along the ray (from origin \`ro\`, unit direction \`rd\`) where it
 // enters and leaves a sphere; (-1, -1) if it misses.
@@ -72,7 +81,8 @@ vec3 lightTransmittance(float r, vec3 up, vec3 toLight) {
   float horizon = -sqrt(max(1.0 - (GroundRadius * GroundRadius) / (r * r), 0.0));
   float visible = smoothstep(horizon - 0.01, horizon + 0.02, mu);
   float depthR = opticalDepthToSpace(exp(-height / RayleighHeight), r, mu, RayleighHeight);
-  float depthM = opticalDepthToSpace(exp(-height / MieHeight), r, mu, MieHeight);
+  float depthM = opticalDepthToSpace(exp(-height / MieHeight), r, mu, MieHeight)
+    + u_haze * opticalDepthToSpace(exp(-height / HazeHeight), r, mu, HazeHeight);
   return exp(-(BetaRayleigh * depthR + BetaMie * 1.1 * depthM)) * visible;
 }
 
@@ -116,7 +126,9 @@ vec3 scatteringFrom(vec3 rd, float maxDistance, int steps, vec3 toLight, out vec
     float r = length(position);
     float height = max(r - GroundRadius, 0.0);
     float densityR = exp(-height / RayleighHeight) * stepLength;
-    float densityM = exp(-height / MieHeight) * stepLength;
+    // (The haze is more of the same: Mie scattering, lower down; nothing to add high up.)
+    float hazeDensity = height < 4000.0 ? u_haze * exp(-height / HazeHeight) : 0.0;
+    float densityM = (exp(-height / MieHeight) + hazeDensity) * stepLength;
     depthR += densityR;
     depthM += densityM;
     vec3 up = position / r;
@@ -125,6 +137,9 @@ vec3 scatteringFrom(vec3 rd, float maxDistance, int steps, vec3 toLight, out vec
     float visible = smoothstep(horizon, horizon + 0.03, muSun);
     if (visible <= 0.0) continue;
     float sunR = opticalDepthToSpace(densityR / stepLength, r, muSun, RayleighHeight);
+    // (The sunlight's way out through the haze taken as through the air's
+    // own Mie layer, which is deeper: a little more dimmed when the sun's
+    // low, for one sum less a step, a step a pixel in the sky.)
     float sunM = opticalDepthToSpace(densityM / stepLength, r, muSun, MieHeight);
     vec3 tau = BetaRayleigh * (depthR + sunR) + BetaMie * 1.1 * (depthM + sunM);
     // The direct light, plus a wide, dim lobe for light scattered more than once.
@@ -166,7 +181,7 @@ export function Exposure(sunColor: ArrayLike<number>) {
 }
 
 /** CPU version of sunTransmittance, for lighting ships: the sunlight's colour after the air above `height`. */
-export function SunTransmittance(height: number, sunHeightCosine: number): [number, number, number] {
+export function SunTransmittance(height: number, sunHeightCosine: number, haze = 0): [number, number, number] {
   const r = Radius + Math.max(height, 0);
   const chapman = (density: number, mu: number, H: number) => {
     const ch = Math.sqrt(mu * mu + H / (Radius * 1.570796));
@@ -179,6 +194,7 @@ export function SunTransmittance(height: number, sunHeightCosine: number): [numb
   const t = Math.max(0, Math.min(1, (sunHeightCosine - (horizon - 0.01)) / 0.03));
   const visible = t * t * (3 - 2 * t);
   const depthR = chapman(Math.exp(-Math.max(height, 0) / RayleighHeight), sunHeightCosine, RayleighHeight);
-  const depthM = chapman(Math.exp(-Math.max(height, 0) / MieHeight), sunHeightCosine, MieHeight);
+  const depthM = chapman(Math.exp(-Math.max(height, 0) / MieHeight), sunHeightCosine, MieHeight)
+    + haze * chapman(Math.exp(-Math.max(height, 0) / HazeHeight), sunHeightCosine, HazeHeight);
   return BetaRayleigh.map((beta) => Math.exp(-(beta * depthR + BetaMie * 1.1 * depthM)) * visible) as [number, number, number];
 }

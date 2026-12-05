@@ -2,7 +2,8 @@ import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import { AtmosphereGLSL, ToneMapGLSL } from "../Atmosphere";
-import UploadCardAtlas, { CardMipsAsync, CreateCardAtlas, NextFrame, ReadPixelsAsync, UploadCardLevels } from "../CardAtlas";
+import { CreateCardAtlas, NextFrame } from "../CardAtlas";
+import { MipCardAtlas } from "../CardMipsGpu";
 import type DayNight from "../DayNight";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "../grass/Sectors";
 import { Centre, EarthHeightAboveGround as HeightAboveGround, Position, Radius } from "../Planet";
@@ -30,7 +31,7 @@ import type { ParamsPatch } from "../../verdant/package/Verdant";
  *   spread over the hemisphere above it (octahedral impostors: see Frames),
  *   three of which are blended on each card, so a tree keeps its shape
  *   from every side and from above.
- *   Its mipmaps keep each tree's coverage (UploadCardAtlas). A second atlas
+ *   Its mipmaps keep each tree's coverage (MipCardAtlas). A second atlas
  *   holds the crowns' normals, so the cards are lit by the real sun: the
  *   sunny side bright, the far side in shade.
  * - Where they grow is worked out on the GPU (placeVertexShader), as for
@@ -164,7 +165,7 @@ const Background: [number, number, number] = [0.14, 0.24, 0.1];
 const BakeTriangles = 1_500_000;
 /** The same, for the pictures rendered again as the season moves on (taking longer, with the old ones drawn meanwhile). */
 const SeasonBakeTriangles = 250_000;
-/** How far smaller (further) pictures close the gaps between leaves (see UploadCardAtlas). */
+/** How far smaller (further) pictures close the gaps between leaves (see MipCardAtlas). */
 const TreeFill = 0.85;
 /** Round the trees in the normals' picture: facing the camera. */
 const NormalBackground: [number, number, number] = [0.5, 0.5, 1];
@@ -337,7 +338,7 @@ uniform vec2 u_nearFade;                  // where trees switch to 3D: from, to 
 uniform vec2 u_fade;                      // this ring's outer distance and band
 uniform vec3 u_trees[${Trees.length}];  // per tree (see Trees): the card's half size, its centre's height, 1 once it's drawn in 3D close up (NearTrees)
 uniform float u_time;
-uniform float u_haze;                     // 1: work out the air between
+uniform float u_aerial;                   // 1: work out the air between
 // The three views blended (see FramesGLSL): each one's picture coordinates
 // as a ratio (x, y over z), exact across the card, since both are linear
 // in the point on it; which views (atlas cells, flat); and their weights
@@ -484,7 +485,7 @@ void main() {
   // The air between, for the far ring: per vertex, as the terrain's.
   float far = length(world);
   v_transmittance = vec3(1.0);
-  v_inscatter = u_haze > 0.0 ? scattering(world / far, far, 2, v_transmittance) : vec3(0.0);
+  v_inscatter = u_aerial > 0.0 ? scattering(world / far, far, 2, v_transmittance) : vec3(0.0);
   gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
 }`;
 
@@ -558,7 +559,9 @@ void main() {
   vec3 toEye = normalize(-v_fromCamera);
   float sun = max(dot(n, u_toSun) * 0.6 + 0.4, 0.0);
   float sky = 0.8 + 0.3 * dot(n, up);
-  float through = pow(max(dot(-toEye, u_toSun), 0.0), 6.0) * 0.2;
+  // The sun through the leaves when it's behind them: yellower, as light through a leaf is (as NearTrees').
+  float behind = max(dot(-toEye, u_toSun), 0.0);
+  vec3 through = vec3(1.05, 1.12, 0.55) * (pow(behind, 4.0) * 0.4 + behind * 0.06);
   vec3 light = u_ambient * sky + u_sunColor * (0.95 * sun + through) + u_moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
   outColor = vec4(colour * light * v_transmittance + toneMap(v_inscatter), u_coverage > 0.5 ? alpha : 1.0);
 }`;
@@ -653,8 +656,8 @@ export default class TreeCards {
     this.multisampled = !!gl.getContextAttributes()?.antialias;
     this.gl = gl;
     this.near = new NearTrees(gl);
-    const names = ['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_nearFade', 'u_fade', 'u_trees', 'u_time', 'u_haze',
-      'u_logDepthFar', 'u_centreFromCamera', 'u_exposure', 'u_atlas', 'u_normals', 'u_cellPixels', 'u_coverage', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor'];
+    const names = ['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_nearFade', 'u_fade', 'u_trees', 'u_time', 'u_aerial',
+      'u_logDepthFar', 'u_centreFromCamera', 'u_exposure', 'u_atlas', 'u_normals', 'u_cellPixels', 'u_coverage', 'u_toSun', 'u_haze', 'u_sunColor', 'u_ambient', 'u_moonColor'];
     const make = (fragment: string) => {
       const program = CreateShaderProgram(gl, cardVertexShader, fragment);
       return { program, u: UniformsOf(gl, program, names) };
@@ -893,30 +896,26 @@ export default class TreeCards {
     ReleaseTreeTemplates(gl, gpuTemplates);
     gl.deleteProgram(program);
 
-    const pixels = await ReadPixelsAsync(gl, framebuffer, 2, width, height);
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
-    targets.forEach((texture) => gl.deleteTexture(texture));
+    // The pictures and their mipmaps, made on the GPU into the atlases (see MipCardAtlas), at (x, y), of `columns` x `rows` views.
+    const mip = async (atlases: [WebGLTexture, WebGLTexture], x: number, y: number, columns: number, rows: number) => {
+      await MipCardAtlas(gl, targets[0], width, height, atlases[0], x, y, columns, rows, cellPixels, maxLevel, Background, TreeFill);
+      await MipCardAtlas(gl, targets[1], width, height, atlases[1], x, y, columns, rows, cellPixels, maxLevel, NormalBackground, TreeFill);
+      targets.forEach((texture) => gl.deleteTexture(texture));
+    };
     if (single) {
       // Into the atlases (made, empty, for the first), at its block; then shown.
-      const [colour, normal] = await Promise.all([
-        CardMipsAsync(pixels[0], width, height, Frames, Frames, cellPixels, maxLevel, Background, TreeFill),
-        CardMipsAsync(pixels[1], width, height, Frames, Frames, cellPixels, maxLevel, NormalBackground, TreeFill),
-      ]);
       const full = [cellPixels * AtlasColumns, cellPixels * AtlasRows] as const;
-      this.streaming ??= [CreateCardAtlas(gl, full[0], full[1], colour.length), CreateCardAtlas(gl, full[0], full[1], normal.length)];
-      const at = [(index % AtlasBlocks) * width, Math.floor(index / AtlasBlocks) * height] as const;
-      await UploadCardLevels(gl, this.streaming[0], colour, at[0], at[1], width, height);
-      await UploadCardLevels(gl, this.streaming[1], normal, at[0], at[1], width, height);
+      this.streaming ??= [CreateCardAtlas(gl, full[0], full[1], maxLevel + 1), CreateCardAtlas(gl, full[0], full[1], maxLevel + 1)];
+      await mip(this.streaming, (index % AtlasBlocks) * width, Math.floor(index / AtlasBlocks) * height, Frames, Frames);
       [this.atlas, this.normals] = this.streaming;
       this.cellPixels = cellPixels;
       this.trees.set(cardSizes.subarray(index * 3, index * 3 + 3), index * 3);
       return;
     }
-    const [atlas, normals] = await Promise.all([
-      UploadCardAtlas(gl, pixels[0], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, Background, TreeFill),
-      UploadCardAtlas(gl, pixels[1], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, NormalBackground, TreeFill),
-    ]);
+    const [atlas, normals] = [CreateCardAtlas(gl, width, height, maxLevel + 1), CreateCardAtlas(gl, width, height, maxLevel + 1)];
+    await mip([atlas, normals], 0, 0, AtlasColumns, AtlasRows);
     // The same trees, for drawing close up; then both swapped in at once
     // (the pictures of one season with the near trees of the same one), and
     // the old ones let go.
@@ -1082,6 +1081,7 @@ export default class TreeCards {
       gl.uniform3f(u.u_centreFromCamera, Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]);
       gl.uniform1f(u.u_exposure, dayNight.Exposure);
       gl.uniform3fv(u.u_toSun, dayNight.ToSun);
+      gl.uniform1f(u.u_haze, dayNight.Haze);
       gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
       gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
       gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
@@ -1102,7 +1102,7 @@ export default class TreeCards {
         gl.uniform1f(u.u_ring, ring === Rings[0] ? 0 : 1);
         gl.uniform2fv(u.u_nearFade, NearFade());
         gl.uniform2f(u.u_fade, ring.outer, ring.outerBand);
-        gl.uniform1f(u.u_haze, ring.haze ? 1 : 0);
+        gl.uniform1f(u.u_aerial, ring.haze ? 1 : 0);
         gl.bindVertexArray(cardArray);
         gl.bindBuffer(gl.ARRAY_BUFFER, placements);
         // Runs of wedges on screen, each drawn from its place in the placements.

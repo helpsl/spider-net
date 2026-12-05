@@ -1,4 +1,4 @@
-import { mat3, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
+import { mat3, mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import type Color from "../types/Color";
 import type DayNight from "./DayNight";
@@ -13,11 +13,15 @@ uniform mat4 u_viewProjection;   // camera-relative
 uniform mat3 u_normalMatrix;
 out vec3 v_fromCamera;
 out vec3 v_normal;
+out vec3 v_local;        // in the ship's own frame (ShipModel's), for the detail drawn on it
+out vec3 v_localNormal;
 ${LogDepthGLSL}
 void main() {
   vec4 world = u_world * vec4(a_position, 1.0);
   v_fromCamera = world.xyz;
   v_normal = u_normalMatrix * a_normal;
+  v_local = a_position;
+  v_localNormal = a_normal;
   gl_Position = logDepth(u_viewProjection * world);
 }`;
 
@@ -31,11 +35,25 @@ void main() {
  *   them most at grazing angles: the canopy's glass). In space the sky is
  *   black, so only the lit planet below shows.
  * - Light of its own (emission), as bright as the exposure makes it.
+ * - The engines' light on the base and flaps round them.
+ * - Detail worked out per pixel in the ship's own frame (no textures): the
+ *   paint's panel lines and soot towards the base, the heat shield's tiles
+ *   (each a little different in shade and sheen, a few newer and greyer),
+ *   soot round the engines, their bells tinted straw to blue by the heat.
+ *   Lines fade out as they get thinner than a pixel, so they don't shimmer.
+ * - Coming in from space, the nose and belly glowing with the heat of the
+ *   air (ShipState.heat), hottest where they face into the flow.
  */
 const fragmentShader = `#version 300 es
 precision highp float;
 in vec3 v_fromCamera;
 in vec3 v_normal;
+in vec3 v_local;
+in vec3 v_localNormal;
+uniform int u_surface;         // ShipMaterial.surface: 0 none, 1 paint, 2 tiles, 3 the base, 4 an engine's bell
+uniform float u_heat;          // ShipState.heat
+uniform vec3 u_heatLight;      // the glow at full heat, exposed
+uniform vec3 u_plumeLight;     // the engines' light (colour times strength, exposed), from PlumeAt
 uniform vec3 u_base;           // as the game's colours (sRGB values, lit as they are elsewhere)
 uniform float u_metalness;
 uniform float u_roughness;
@@ -49,6 +67,28 @@ uniform vec3 u_ground;         // the ground's, from below
 out vec4 outColor;
 
 const float PI = 3.14159265;
+const vec3 PlumeAt = vec3(0.0, -0.1, 4.6);
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// How much of a line at each whole value of c covers the pixel (0..1),
+// 'width' wide (in c's units); faded out as the lines close up to a pixel
+// or two apart, where they'd only shimmer.
+float lines(vec2 c, float width) {
+  vec2 fw = fwidth(c);
+  vec2 e = abs(fract(c + 0.5) - 0.5);
+  vec2 cover = (1.0 - smoothstep(width - fw * 0.5, width + fw * 0.5, e)) * (1.0 - smoothstep(0.12, 0.35, fw));
+  return max(cover.x, cover.y);
+}
+
+// Coordinates across a surface facing local normal n at local point p: on
+// the plane it faces most nearly.
+vec2 across(vec3 p, vec3 n) {
+  vec3 a = abs(n);
+  return a.y >= a.x && a.y >= a.z ? p.xz : a.x >= a.z ? p.zy : p.xy;
+}
 
 // What's seen in a direction: the ground below, the sky above (brighter at the horizon).
 vec3 surroundings(vec3 d, float blur) {
@@ -61,9 +101,44 @@ void main() {
   vec3 n = normalize(gl_FrontFacing ? v_normal : -v_normal);
   vec3 v = normalize(-v_fromCamera);
   float nv = max(dot(n, v), 1e-3);
-  float rough = max(u_roughness, 0.03), a = rough * rough, a2 = a * a;
-  vec3 f0 = mix(vec3(0.04), u_base, u_metalness);
-  vec3 albedo = u_base * (1.0 - u_metalness);
+  vec3 base = u_base;
+  float roughness = u_roughness;
+  vec3 ln = normalize(v_localNormal);
+  if (u_surface == 1) {
+    // Painted panels, about 1.2 m by 0.9, each a shade different; dark
+    // seams between; soot and grime streaking back towards the base.
+    vec2 c = across(v_local, ln) / vec2(0.9, 1.2);
+    float panel = hash(floor(c) + 3.0);
+    base *= 0.97 + 0.06 * panel;
+    roughness += (panel - 0.5) * 0.1;
+    base *= 1.0 - 0.45 * lines(c, 0.008);
+    float streaks = 0.6 + 0.4 * hash(vec2(floor(v_local.x * 9.0), 1.0));
+    base *= 1.0 - 0.45 * smoothstep(1.6, 3.25, v_local.z) * streaks;
+  } else if (u_surface == 2) {
+    // Heat-shield tiles, 0.2 m square, rows staggered; each tile's shade
+    // and sheen a little different; a few newer ones, greyer; gaps dark.
+    vec2 c = across(v_local, ln) / 0.2;
+    c.x += 0.5 * mod(floor(c.y), 2.0);
+    vec2 id = floor(c);
+    float tile = hash(id), newer = step(0.93, hash(id + 17.0));
+    base *= 0.8 + 0.45 * tile;
+    base = mix(base, vec3(0.11, 0.105, 0.1), newer * 0.8);
+    roughness = clamp(roughness + (tile - 0.5) * 0.3 - newer * 0.15, 0.2, 1.0);
+    base *= 1.0 - 0.7 * lines(c, 0.03);
+  } else if (u_surface == 3) {
+    // The base round the engines: sootier the closer to an exit.
+    float soot = 1.0 - smoothstep(0.3, 0.75, min(length(v_local.xy - vec2(0.0, 0.25)), min(length(v_local.xy - vec2(-0.78, -0.4)), length(v_local.xy - vec2(0.78, -0.4)))));
+    base *= 1.0 - 0.6 * soot;
+    roughness = min(1.0, roughness + 0.3 * soot);
+  } else if (u_surface == 4) {
+    // A bell, its titanium tinted by the heat: straw, then blue, towards the exit.
+    float t = clamp((v_local.z - 3.2) / 0.55, 0.0, 1.0);
+    base = mix(base, vec3(0.62, 0.5, 0.34), smoothstep(0.2, 0.55, t));
+    base = mix(base, vec3(0.3, 0.33, 0.5), smoothstep(0.6, 0.95, t));
+  }
+  float rough = max(roughness, 0.03), a = rough * rough, a2 = a * a;
+  vec3 f0 = mix(vec3(0.04), base, u_metalness);
+  vec3 albedo = base * (1.0 - u_metalness);
 
   // The main light.
   vec3 l = u_toLight, hv = normalize(l + v);
@@ -85,7 +160,22 @@ void main() {
   vec3 mirrored = mix(surroundings(r, rough), irradiance, rough * rough);
   vec3 ambient = albedo * (1.0 - fresnelView) * irradiance + fresnelView * mirrored;
 
-  outColor = vec4(min(lit + ambient + u_emission, vec3(1.0)), 1.0);
+  // The engines' light, on what faces it (the base, the flaps, the fins' insides).
+  vec3 toPlume = PlumeAt - v_local;
+  float d2 = dot(toPlume, toPlume);
+  vec3 plume = albedo * u_plumeLight * max(dot(ln, toPlume), 0.0) * inversesqrt(d2) / (d2 + 1.0);
+
+  // The heat of the air coming in from space: hottest facing into the
+  // flow (the nose and, nose a little up, the belly), dull red to
+  // yellow-white with it.
+  vec3 glow = vec3(0.0);
+  if (u_heat > 0.0) {
+    float facing = max(dot(ln, normalize(vec3(0.0, -0.35, -1.0))), 0.0);
+    float t = u_heat * facing * facing;
+    glow = u_heatLight * vec3(t, t * t * 0.55, t * t * t * 0.25);
+  }
+
+  outColor = vec4(min(lit + ambient + plume + u_emission + glow, vec3(1.0)), 1.0);
 }`;
 
 const glowVertexShader = `#version 300 es
@@ -126,7 +216,9 @@ float PlumeSpread(float air) {
   return 0.06 + 0.5 * (1.0 - air) * (1.0 - air);
 }
 // A thruster's jet: small, short, and spreading wide (they fire where there's next to no air).
-const float ThrusterSpread = 0.5;`;
+const float ThrusterSpread = 0.5;
+// The glowing air streaming back from the hull coming in from space: a sheath round it, widening slowly.
+const float SheathSpread = 0.12;`;
 
 /**
  * The engine's exhaust plume, worked out per pixel: a ray marched through
@@ -145,7 +237,7 @@ layout (location = 0) in vec2 a_corner;
 layout (location = 1) in vec3 a_origin;      // the nozzle's exit, relative to the camera
 layout (location = 2) in vec3 a_axis;        // the way the exhaust goes (unit)
 layout (location = 3) in vec4 a_plume;       // exit radius, length, throttle (0..1), air (1 at the sea, 0 in space)
-layout (location = 4) in vec2 a_style;      // how bright (as exposed); 0 an engine's exhaust, 1 a thruster's jet
+layout (location = 4) in vec2 a_style;      // how bright (as exposed); 0 an engine's exhaust, 1 a thruster's jet, 2 heated air (ShipState.heat)
 uniform mat4 u_viewProjection;
 out vec3 v_ray;
 flat out vec3 v_origin;
@@ -157,7 +249,7 @@ ${LogDepthGLSL}
 ${PlumeSpreadGLSL}
 void main() {
   float r0 = a_plume.x, length_ = a_plume.y;
-  float widest = r0 + (a_style.y > 0.5 ? ThrusterSpread : PlumeSpread(a_plume.w)) * length_;
+  float widest = r0 + (a_style.y > 1.5 ? SheathSpread : a_style.y > 0.5 ? ThrusterSpread : PlumeSpread(a_plume.w)) * length_;
   vec3 centre = a_origin + a_axis * (length_ * 0.5);
   float radius = sqrt(length_ * length_ * 0.25 + widest * widest * 2.25);
   vec3 toCamera = normalize(-centre);
@@ -196,8 +288,8 @@ void main() {
   float t0 = max(-b - h, 0.0), t1 = -b + h;
   if (t1 <= t0) discard;
   float r0 = v_plume.x, length_ = v_plume.y, throttle = v_plume.z, air = v_plume.w;
-  bool thruster = v_style.y > 0.5;
-  float spread = thruster ? ThrusterSpread : PlumeSpread(air);
+  bool sheath = v_style.y > 1.5, thruster = !sheath && v_style.y > 0.5;
+  float spread = sheath ? SheathSpread : thruster ? ThrusterSpread : PlumeSpread(air);
   // Shock diamonds: spaced by about the jet's width, further apart as the
   // jet's pressure over the air's grows (more thrust, thinner air); there
   // only with enough of both.
@@ -218,6 +310,15 @@ void main() {
     if (rho > radius * 1.5) continue;
     float across = rho / radius;
     float flicker = 0.9 + 0.1 * sin(u_time * 61.0 - s * 7.0) * sin(u_time * 23.0 + s * 3.0);
+    if (sheath) {
+      // Hottest at the shock just ahead of the nose, orange-pink, a hollow
+      // sheath round the hull (the air's pushed out round it), fading back
+      // into a violet wake.
+      float shell = exp(-pow((across - 0.75) / 0.3, 2.0)) + 0.3 * exp(-across * across * 3.0);
+      float fade = exp(-s / (0.3 * length_));
+      sum += mix(vec3(0.55, 0.3, 1.0), vec3(1.0, 0.5, 0.3), fade) * fade * shell * 0.5 * flicker;
+      continue;
+    }
     if (thruster) {
       // A thruster's puff: pale, brightest at its little nozzle, gone within a metre or two.
       sum += vec3(1.0, 0.92, 0.8) * exp(-s / (0.3 * length_)) * exp(-across * across * 2.0) * 0.8 * flicker;
@@ -297,11 +398,12 @@ export default class ShipRenderer {
   /** The exhaust plumes and thruster jets to draw this frame: origin (3), axis (3), plume (4), style (2) each. */
   private plumes: number[] = [];
   private readonly normalMatrix = mat3.create();
+  private readonly skidWorld = mat4.create();
 
   constructor(private readonly gl: WebGL2RenderingContext, private readonly parts: ShipPart[]) {
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.u = Object.fromEntries(['u_world', 'u_viewProjection', 'u_normalMatrix', 'u_logDepthFar', 'u_base', 'u_metalness', 'u_roughness', 'u_emission',
-      'u_toLight', 'u_light', 'u_up', 'u_sky', 'u_horizon', 'u_ground'].map((name) => [name, gl.getUniformLocation(this.program, name)]));
+      'u_toLight', 'u_light', 'u_up', 'u_sky', 'u_horizon', 'u_ground', 'u_surface', 'u_heat', 'u_heatLight', 'u_plumeLight'].map((name) => [name, gl.getUniformLocation(this.program, name)]));
     this.glowProgram = CreateShaderProgram(gl, glowVertexShader, glowFragmentShader);
     this.glowU = Object.fromEntries(['u_viewProjection', 'u_pixel', 'u_pixelAngle', 'u_logDepthFar']
       .map((name) => [name, gl.getUniformLocation(this.glowProgram, name)]));
@@ -380,17 +482,34 @@ export default class ShipRenderer {
     // adapting to the dark (DayNight.Adaptation, up to 1e5 or so: that's
     // for reflected light; lights don't dim at night), opening up a little
     // at night as the glows were made for.
-    const exposure = dayNight.LightScale / dayNight.Adaptation * (1 + 1.5 * (1 - dayNight.Daylight));
+    const exposure = dayNight.LightsExposure;
+    // Heating's glow: as bright as the engines' at full throttle.
+    const heat = Math.max(0, (state.heat ?? 0) - 0.02);
+    gl.uniform1f(u.u_heat, heat);
+    gl.uniform3f(u.u_heatLight, 1.8 * exposure, 1.4 * exposure, 1.2 * exposure);
+    // The engines' light on the hull round them (as LocalLights' on the ground).
+    const plumeLight = 1.0 * Math.max(0, Math.min(1, state.throttle)) * exposure;
+    gl.uniform3f(u.u_plumeLight, plumeLight, plumeLight * 0.62, plumeLight * 0.32);
+    const surfaces = { paint: 1, tiles: 2, base: 3, bell: 4 };
     for (const part of this.parts) {
       const m: ShipMaterial = part.material;
       const base = paint && part.painted ? paint : m.base;
       gl.uniform3f(u.u_base, base[0], base[1], base[2]);
       gl.uniform1f(u.u_metalness, m.metalness);
       gl.uniform1f(u.u_roughness, m.roughness);
+      gl.uniform1i(u.u_surface, m.surface ? surfaces[m.surface] : 0);
       const glow = m.emission === 'engine' ? EngineColour(state.throttle)
         // Instruments: dim, green and amber, seen through tinted glass.
         : m.emission === 'instruments' ? [0.02, 0.045, 0.03] : [0, 0, 0];
       gl.uniform3f(u.u_emission, glow[0] * exposure, glow[1] * exposure, glow[2] * exposure);
+      if (part.skids && state.compression) {
+        // Up the ship's own up by as much as the hull's sunk: on the ground still.
+        mat4.translate(this.skidWorld, world, [0, state.compression, 0]);
+        gl.uniformMatrix4fv(u.u_world, false, this.skidWorld);
+        part.mesh.Draw(gl);
+        gl.uniformMatrix4fv(u.u_world, false, world);
+        continue;
+      }
       part.mesh.Draw(gl);
     }
 
@@ -425,6 +544,17 @@ export default class ShipRenderer {
         this.plumes.push(point[0], point[1], point[2], axis[0], axis[1], axis[2], r0, 1.6 * Math.min(1, firing) * r0 / 0.05, 0, 0,
           exposure * Math.min(1, firing) * 0.25, 1);
       }
+    }
+
+    // The air heated coming in from space: a sheath of glowing air from just
+    // ahead of the nose back round the hull, longer the hotter: no more than
+    // 12 m, so it stays well clear of the chase camera (20 m back) and only
+    // covers a little of the screen.
+    const sheathHeat = Math.max(0, (state.heat ?? 0) - 0.05);
+    if (sheathHeat > 0) {
+      along([0, -0.35, -6.1], [0, 0.12, 1]);
+      this.plumes.push(point[0], point[1], point[2], axis[0], axis[1], axis[2], 1.6, 6 + 6 * Math.min(sheathHeat, 1), 0, 1,
+        exposure * Math.min(sheathHeat, 1) * 0.7, 2);
     }
 
     // Its lights, for DrawGlows: each faded by how far round from where it

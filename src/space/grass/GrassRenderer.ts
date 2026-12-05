@@ -10,6 +10,7 @@ import { UniformsOf } from "../CutOut";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
 import { ClimateTintAt, GrassTop, SeaLevel } from "../TerrainNoise";
 import { LogDepthGLSL } from "../TerrainRenderer";
+import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "../LocalLights";
 import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
 import { FloatsPerVertex, SeasonColourGLSL, type GrassTussock } from "./GrassTypes";
 import type { BladeOrganSet, MeshStream } from "../../verdant/package/Verdant";
@@ -355,13 +356,24 @@ uniform vec3 u_moonColor;
 uniform vec3 u_seasonTint;   // the grass's colour now over its colour as grown, on average (GrassRenderer.SeasonTint)
 uniform vec3 u_climateTint;  // the region's (TerrainNoise.ClimateTint), as the land round about
 out vec4 outColor;
+${LocalLightsGLSL}
 void main() {
   // Blades are thin: lit from either side, and glowing when the sun's behind them.
   vec3 n = normalize(gl_FrontFacing ? v_normal : -v_normal);
   vec3 toEye = normalize(-v_fromCamera);
-  float direct = max(dot(n, u_toSun), 0.0);
-  float through = pow(max(dot(-toEye, u_toSun), 0.0), 4.0) * 0.6;
-  vec3 light = u_ambient * (0.45 + 0.55 * v_ao) + u_sunColor * (0.78 * direct + through) + u_moonColor * max(dot(n, -u_moonDirection), 0.0) * 0.5;
+  // Down among the tussock the other blades hide much of the sun, as of the
+  // sky (v_ao): the roots in shade, the tips in the open. And the ship's shadow.
+  float open = mix(0.3, 1.0, smoothstep(0.0, 0.7, v_height)) * shipShadow(v_fromCamera, u_toSun);
+  float direct = max(dot(n, u_toSun), 0.0) * open;
+  // The sun through a blade: brightest straight behind it, the light
+  // through the leaf yellower and stronger at the thin tips than at the
+  // thick base, and none when the sun's below the horizon.
+  float behind = max(dot(-toEye, u_toSun), 0.0);
+  float through = (pow(behind, 3.0) * 0.55 + behind * 0.12) * open * mix(0.5, 1.0, v_height);
+  vec3 light = u_ambient * (0.45 + 0.55 * v_ao) + u_sunColor * (0.78 * direct) + u_sunColor * vec3(1.05, 1.1, 0.6) * through
+    + u_moonColor * max(dot(n, -u_moonDirection), 0.0) * 0.5;
+  if (u_engineLight.r > 0.0)
+    light += engineLightBothSides(v_fromCamera, n);
   // Dark, shaded roots; light tips, from fresh green to straw, so tussocks
   // stand out against the ground they grow from.
   // (The blades' own colours follow the season; the tips' highlight, the season on average.)
@@ -474,7 +486,7 @@ export default class GrassRenderer {
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.cards = new GrassCards(gl);
     this.uniforms = UniformsOf(gl, this.program, ['u_viewProjection', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
-      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint',
+      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint', ...LocalLightsUniforms,
       'u_playerCell', 'u_level', 'u_levelUntil', 'u_organs', 'u_tussockBlades', 'u_variantBlades', 'u_variantRow', 'u_rows', 'u_cols',
       'u_peakPow', 'u_vFold', 'u_normalBias', 'u_sag', 'u_apexShape', 'u_baseShape', 'u_lobes', 'u_lobeDepth',
       'u_serration', 'u_teeth', 'u_bendDeg', 'u_variegation', 'u_gravity', 'u_floor', 'u_variegationColor', 'u_gravityDir', 'u_plantUp',
@@ -599,7 +611,7 @@ export default class GrassRenderer {
    * @param viewProjection Camera-relative (the camera at `eye`).
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number, Heights?: TerrainHeights },
-    around: ReadonlyVec3, shipPosition: ReadonlyVec3, downdraft: number, dayNight: DayNight, logDepthFar: number, deltaTime: number) {
+    around: ReadonlyVec3, shipPosition: ReadonlyVec3, downdraft: number, dayNight: DayNight, logDepthFar: number, deltaTime: number, local: LocalLights) {
     if (HeightAboveGround(around) > MaxHeight || !this.ready)
       return;
     const { gl, uniforms: u } = this;
@@ -636,6 +648,7 @@ export default class GrassRenderer {
     gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
     gl.uniform3fv(u.u_moonDirection, dayNight.MoonDirection);
     gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
+    local.Set(gl, u, dayNight.LightsExposure);
     gl.uniform4f(u.u_fade, tier.inner, tier.innerBand, tier.outer, tier.outerBand);
     this.useBlades();
     this.TrianglesDrawn = 0;

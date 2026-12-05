@@ -12,7 +12,8 @@ import { LunarRadius } from "./MoonSurface";
 import { ChartGLSL, SetChartUniforms } from "./Chart";
 import { ClimateGLSL, GrassTop, TerrainNoiseGLSL } from "./TerrainNoise";
 import TerrainHeights, { BlendFraction, RingCells, RingGrid, RingsFor } from "./TerrainHeights";
-import { WoodsGLSL } from "./trees/Woods";
+import { TreeSpacing, WoodsGLSL } from "./trees/Woods";
+import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "./LocalLights";
 import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
 import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileMetres, SoilTileMetres, TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
 
@@ -500,6 +501,7 @@ in vec3 v_sunLight;
 in vec3 v_grassPoint;
 
 uniform vec3 u_toSun;
+uniform mat3 u_chart;   // (ChartGLSL's: the chart's axes, and up at the anchor)
 // Soil under the 3D tussocks: round the player (relative to the camera),
 // fully within u_soilReach.x, none past u_soilReach.y (0: no soil).
 uniform vec3 u_soilCentre;
@@ -511,7 +513,57 @@ out vec4 outColor;
 ${WoodsGLSL}
 ${LandColourGLSL()}
 ${ToneMapGLSL}
+${LocalLightsGLSL}
 uniform float u_lightScale;   // DayNight.LightScale
+
+// The near trees' shade on the ground at chart point w, where the woods are
+// 'woods' thick (wooded, as the trees are placed: see WoodsGLSL): each tree
+// (or none) in its cell, as TreeCards and NearTrees place them, its crown
+// a ball about CrownHeight up casting a shadow along the sun (s: the sun's
+// direction in the chart's axes, up last), lighter than black as leaves
+// let some through; and the ground right round its foot a little darker
+// (less of the sky reaches it). The cells round the point only (two by
+// two): crowns are smaller than a cell. Returns the sun's share (x) and
+// the sky's (y).
+const float CrownHeight = 6.0, CrownRadius = 2.6;
+vec2 treeShade(vec2 w, float woods, vec3 s, float footReach) {
+  vec2 shade = vec2(1.0);
+  if (s.z > 0.08) {
+    // Where the sun's ray from here is at the crowns' height; the crowns round there.
+    vec2 along = s.xy / s.z;
+    vec2 q = w + along * CrownHeight;
+    vec2 g = q / ${TreeSpacing.toFixed(1)} - 0.5;
+    ivec2 c0 = ivec2(floor(g));
+    // (Its stretch along the sun held to what the cells round q cover, and
+    // fading out as the sun gets low, rather than cut off square.)
+    vec2 sh = s.xy * min(1.0, 0.78 / max(length(s.xy), 1e-3));
+    float strength = 0.72 * smoothstep(0.08, 0.3, s.z);
+    for (int k = 0; k < 4; k++) {
+      ivec2 c = c0 + ivec2(k & 1, k >> 1);
+      if (cellHash(c, 6) > woods)
+        continue;
+      vec2 at = (vec2(c) + 0.1 + 0.8 * vec2(cellHash(c, 1), cellHash(c, 2))) * ${TreeSpacing.toFixed(1)};
+      float size = 0.9 + 0.45 * cellHash(c, 4);
+      vec2 d = q - at;
+      // (Across the ray, the ball's shadow stretched out along the sun as it gets low.)
+      float across2 = dot(d, d) - dot(d, sh) * dot(d, sh);
+      float r = CrownRadius * size;
+      shade.x *= 1.0 - strength * (1.0 - smoothstep(0.55 * r * r, 1.1 * r * r, across2));
+    }
+  }
+  if (footReach > 0.0) {
+    vec2 g = w / ${TreeSpacing.toFixed(1)} - 0.5;
+    ivec2 c0 = ivec2(floor(g));
+    for (int k = 0; k < 4; k++) {
+      ivec2 c = c0 + ivec2(k & 1, k >> 1);
+      if (cellHash(c, 6) > woods)
+        continue;
+      vec2 at = (vec2(c) + 0.1 + 0.8 * vec2(cellHash(c, 1), cellHash(c, 2))) * ${TreeSpacing.toFixed(1)};
+      shade.y *= 1.0 - 0.45 * footReach * exp(-dot(w - at, w - at) / 4.0);
+    }
+  }
+  return shade;
+}
 
 void main() {
   vec3 n = normalize(v_normal);
@@ -528,8 +580,22 @@ void main() {
   float distantWoods = smoothstep(1100.0, 1700.0, length(v_fromCamera));
   if (distantWoods > 0.0)
     canopy = mix(canopy, smoothstep(0.08, 0.55, woodsNoise(v_chart, 160.0) + (woodsNoise(v_chart, 37.0) - 0.5) * 0.35) * 0.9, distantWoods);
-  canopy *= forestLand(v_land) * woodsDensity(climate);
-  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, u_waterTime, v_relief, v_variety, climate);
+  float woods = forestLand(v_land) * woodsDensity(climate);
+  // Near, each tree's own shadow and the shade round its foot (where the
+  // trees stand: none beyond where they're drawn, nor in the open); further
+  // off, the woods' shade as a whole.
+  float distance = length(v_fromCamera);
+  float near = 1.0 - smoothstep(180.0, 260.0, distance);
+  vec2 shade = vec2(1.0);
+  if (near > 0.0 && canopy > 0.0) {
+    shade = mix(vec2(1.0), treeShade(v_chart, canopy * woods, transpose(u_chart) * u_toSun, 1.0 - smoothstep(50.0, 80.0, distance)), near);
+  }
+  canopy *= woods;
+  // The player's ship's shadow, and its engines' light near the ground.
+  shade.x *= shipShadow(v_fromCamera, u_toSun);
+  vec3 extra = u_engineLight.r > 0.0 ? engineLight(v_fromCamera, n) : vec3(0.0);
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, u_waterTime, v_relief, v_variety, climate,
+    shade.x, shade.y, canopy * 0.6 * (1.0 - near), extra);
   // Seen through the air: dimmed, and with the air's own light added.
   outColor = vec4(lit * u_lightScale * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
@@ -628,8 +694,12 @@ vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient,
 // waterTime: seconds, for the waves (see waterSurface).
 // relief: about how far above the land around, metres (ridges +, hollows -);
 // variety: broad patches of drier (+) and lusher (-) land, about -0.5..0.5.
+// sunShade, skyShade: the share of the sun's and the sky's light reaching
+// it past what's nearby (trees' and the ship's shadows); woodsShade: how
+// much the woods as a whole shade it (where the trees aren't near enough
+// to shade it themselves); extraLight: light from nearby (the engines').
 vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy, float waterTime,
-    float relief, float variety, float climate) {
+    float relief, float variety, float climate, float sunShade, float skyShade, float woodsShade, vec3 extraLight) {
   float slope = 1.0 - dot(n, up);
 
 
@@ -698,17 +768,17 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // the twilight, the moon and the stars light at night (NightGLSL). Light
   // this dim looks blue-grey (scotopic).
   float sunHeight = dot(up, u_toSun);
-  vec3 sunColor = sunLight * 1.15;
+  vec3 sunColor = sunLight * 1.15 * sunShade;
   vec3 toMoon = u_toMoon;
   float moonHeight = dot(up, toMoon);
   vec3 moonColor = scotopic(u_moonLight * v_moonLight, u_scotopic);
   float daylight = smoothstep(-0.12, 0.12, sunHeight);
   float sky = skyAmount(sunHeight, moonHeight, u_moonStrength);
-  vec3 ambient = scotopic(vec3(0.26, 0.33, 0.49) * sky + starLight(), u_scotopic);
+  vec3 ambient = scotopic(vec3(0.26, 0.33, 0.49) * sky + starLight(), u_scotopic) * skyShade;
 
-  vec3 light = ambient + 0.78 * (sunColor * max(dot(n, u_toSun), 0.0) + moonColor * max(dot(n, toMoon), 0.0));
-  // ... and in the trees' shade: less sun reaches it.
-  vec3 litLand = land * mix(light, ambient + 0.78 * 0.35 * sunColor * max(dot(n, u_toSun), 0.0), canopy * 0.6);
+  vec3 light = ambient + 0.78 * (sunColor * max(dot(n, u_toSun), 0.0) + moonColor * max(dot(n, toMoon), 0.0)) + extraLight;
+  // ... and in the woods' shade: less sun reaches it.
+  vec3 litLand = land * mix(light, ambient + 0.78 * 0.35 * sunColor * max(dot(n, u_toSun), 0.0) + extraLight, woodsShade);
   // Snow sparkles in the sun.
   if (detail && snowy > 0.0)
     litLand += sunColor * snowSparkle(grassPoint, n, toEye, pixel) * snowy * daylight;
@@ -771,7 +841,7 @@ uniform float u_lightScale;   // DayNight.LightScale
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, vec3(0.0));
   outColor = vec4(lit * u_lightScale * v_transmittance + toneMap(v_inscatter), 1.0);
 }`;
 
@@ -835,7 +905,7 @@ export default class TerrainRenderer {
     this.uniforms = Object.fromEntries([
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
-      'u_toSun', 'u_logDepthFar', 'u_exposure', 'u_lightScale', ...MoonUniformNames,
+      'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', 'u_lightScale', ...MoonUniformNames, ...LocalLightsUniforms,
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
       'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
       'u_waterTime', 'u_ring', 'u_coarseOffset',
@@ -894,7 +964,7 @@ export default class TerrainRenderer {
     // The globe: a latitude-longitude sphere of unit directions.
     this.globeProgram = CreateShaderProgram(gl, globeVertexShader, globeFragmentShader);
     const g = (name: string) => GetUniformLocation(gl, this.globeProgram, name);
-    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_logDepthFar', 'u_exposure', 'u_lightScale', 'u_grassSeason', ...MoonUniformNames]
+    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', 'u_lightScale', 'u_grassSeason', ...MoonUniformNames]
       .map((name) => [name, g(name)]));
     const rows = 96, columns = 192;
     const directions = new Float32Array((rows + 1) * (columns + 1) * 3);
@@ -967,7 +1037,7 @@ export default class TerrainRenderer {
    *   tussocks round the player: see GrassRenderer.SoilReach), if anywhere.
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number,
-    soil: { Centre: ReadonlyVec3, Reach: readonly [number, number] } | null = null) {
+    soil: { Centre: ReadonlyVec3, Reach: readonly [number, number] } | null, local: LocalLights) {
     const { gl, uniforms: u } = this;
     // (The rings' heights brought up to date too, if they weren't this frame.)
     this.UpdateChart(eye);
@@ -988,9 +1058,11 @@ export default class TerrainRenderer {
     SetChartUniforms(gl, u, eye, this.Chart);
     gl.uniform3f(u.u_centreFromCamera, Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]);
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
+    gl.uniform1f(u.u_haze, dayNight.Haze);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
     gl.uniform1f(u.u_exposure, dayNight.Exposure);
     gl.uniform1f(u.u_lightScale, dayNight.LightScale);
+    local.Set(gl, u, dayNight.LightsExposure / dayNight.LightScale);
     SetMoonUniforms(gl, u, dayNight);
     // The camera from the centre, less whole GrassPeriods (in doubles, so exact).
     const wrap = (x: number) => ((x % GrassPeriod) + GrassPeriod) % GrassPeriod;
@@ -1097,6 +1169,7 @@ export default class TerrainRenderer {
     gl.uniform3f(u.u_centreFromCamera, Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]);
     gl.uniform1f(u.u_radius, Radius);
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
+    gl.uniform1f(u.u_haze, dayNight.Haze);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
     gl.uniform1f(u.u_exposure, dayNight.Exposure);
     gl.uniform1f(u.u_lightScale, dayNight.LightScale);

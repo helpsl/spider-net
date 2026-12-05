@@ -259,6 +259,10 @@ export default class DayNight {
 
   /** The season where the camera is (SeasonAt), 0..1 in Verdant's terms (see verdant/Season): 0 the start of spring, 1 the end of winter. */
   Season = TropicalSeason;
+  /** The low haze at the sea, over the air's own Mie scattering there (AtmosphereGLSL's u_haze). */
+  Haze = 1.5;
+  private lastSunUp = 0;
+  private sunRising = true;
   /** The sun's declination today (SunOnDate), radians north of the planet's equator. */
   Declination = 0;
 
@@ -319,8 +323,16 @@ export default class DayNight {
     const moonUp = vec3.dot(this.ToMoon, up);
 
     // Sunlight and moonlight, through the air; the brighter leads.
-    vec3.scale(this.SunColor, SunTransmittance(height, sunUp), 1.15);
-    vec3.scale(this.MoonColor, SunTransmittance(height, moonUp), 1.15 * this.MoonStrength);
+    // The low haze: some all day, thickest in the cool hour or two after
+    // dawn (mist in the valleys), a little more again at dusk; by the sun
+    // where the camera is (rising or setting: how its height is changing).
+    if (sunUp !== this.lastSunUp)
+      this.sunRising = sunUp > this.lastSunUp;
+    this.lastSunUp = sunUp;
+    const near = (height: number, width: number) => Math.exp(-(((sunUp - height) / width) ** 2));
+    this.Haze = onMoon ? 0 : 1.5 + (this.sunRising ? 7 * near(0.12, 0.12) : 1.5 * near(0.0, 0.08));
+    vec3.scale(this.SunColor, SunTransmittance(height, sunUp, this.Haze), 1.15);
+    vec3.scale(this.MoonColor, SunTransmittance(height, moonUp, this.Haze), 1.15 * this.MoonStrength);
     let skyAmount = SkyShare(sunUp) + this.MoonStrength * SkyShare(moonUp);
     if (onMoon) {
       // No air: the sun shines white until the moon's own horizon hides it.
@@ -361,6 +373,16 @@ export default class DayNight {
     this.Adaptation = 10 ** (depth - dimmer);
     this.Scotopic = 0.85 * smoothstep(-3.5, -5.6, Math.log10(Math.max(total, 1e-12)));
     this.SetExposure(this.Exposure, this.LightScale);
+  }
+
+  /**
+   * How bright lights (the ships', their engines' light on what's round
+   * them) are shown: the exposure without the eyes' adapting to the dark
+   * (that's for reflected light; lights don't dim at night), opening up a
+   * little at night as the glows were made for.
+   */
+  get LightsExposure() {
+    return this.LightScale / this.Adaptation * (1 + 1.5 * (1 - this.Daylight));
   }
 
   /** Sets the exposure and the light on surfaces (see Exposure): AutoExposure's. */

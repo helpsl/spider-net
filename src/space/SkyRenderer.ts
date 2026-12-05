@@ -111,7 +111,8 @@ uniform vec2 u_size;     // the glow's half size, in clip space
 out vec2 v_offset;
 void main() {
   v_offset = a_position;
-  gl_Position = vec4(u_centre + a_position * u_size, 0.0, 1.0);
+  // At the far plane: depth tested against the scene (LEQUAL), only the sky (left at the far plane) takes it.
+  gl_Position = vec4(u_centre + a_position * u_size, 1.0, 1.0);
 }`;
 
 const glareFragmentShader = `#version 300 es
@@ -146,7 +147,7 @@ export default class SkyRenderer {
     const s = (name: string) => GetUniformLocation(gl, this.sky, name);
     this.skyUniforms = {
       inverseViewProjection: s('u_inverseViewProjection'), centreFromCamera: s('u_centreFromCamera'), axis: s('u_axis'),
-      stars: s('u_stars'), skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), exposure: s('u_exposure'),
+      stars: s('u_stars'), skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), haze: s('u_haze'), exposure: s('u_exposure'),
       toMoon: s('u_toMoon'), moonSky: s('u_moonSky'), nightGlow: s('u_nightGlow'), scotopic: s('u_scotopic'),
     };
     const g = (name: string) => GetUniformLocation(gl, this.glare, name);
@@ -182,6 +183,7 @@ export default class SkyRenderer {
     gl.uniform3fv(u.centreFromCamera, centreFromCamera);
     gl.uniform3fv(u.axis, PlanetAxis);
     gl.uniform3fv(u.toSun, dayNight.ToSun);
+    gl.uniform1f(u.haze, dayNight.Haze);
     gl.uniform1f(u.exposure, dayNight.Exposure);
     gl.uniform1f(u.stars, Math.max(dayNight.Stars, space));
     gl.uniform1f(u.skyAngle, dayNight.SkyAngle);
@@ -232,9 +234,17 @@ export default class SkyRenderer {
     gl.uniform3f(u.color, glow * sun[0] / brightest, glow * sun[1] / brightest, glow * sun[2] / brightest);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
+    // Only where the sky shows: anything in front of the sun (the ship, a
+    // tree, a hill) hides its glare, read from the depth buffer the scene's
+    // just been drawn into (no resolve or copy).
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(false);
     gl.bindVertexArray(this.quad);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.bindVertexArray(null);
+    gl.depthMask(true);
+    gl.depthFunc(gl.LESS);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.BLEND);
   }
