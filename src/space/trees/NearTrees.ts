@@ -7,10 +7,11 @@ import { Centre, Position, Radius } from "../Planet";
 import { NearFade, Settings } from "../Settings";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
-import { Climate, TerrainHeight } from "../TerrainNoise";
 import { DrawTreeCopies, DrawTreeOwn, ReleaseTree, ReleaseTreeTemplates, UploadTree, UploadTreeTemplates, type TemplatesOnGPU } from "./TreeDraw";
 import { RoundTip, TubeRowRings, TubeTexels } from "./Tubes";
-import { cellHash, forestLand, treeSpecies, TreeSpacing, wooded, woodsDensity } from "./Woods";
+import { TreeSpacing } from "./Woods";
+import { PlaceBlock, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
+import TreePlaceWorkerUrl from "./TreePlaceWorker.ts?worker";
 import { ClusterFloats, MaxClusters, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, Variants, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
@@ -43,11 +44,12 @@ const RowsPerTree = Math.ceil(MaxClusters / AtlasColumns);
 /** Round the clusters (transparent): dark foliage, so edges blend to it. */
 const Background: [number, number, number] = [0.14, 0.24, 0.1];
 /**
- * The trees' cells are worked out ahead of need, out to this many metres
- * beyond where they're drawn, PrefetchPerFrame a frame (see place), so
- * moving on seldom has to work any out at once.
+ * The trees' cells are worked out ahead of need (in a worker, a block of
+ * cells at a time: PlaceTrees), out to this many metres beyond where
+ * they're drawn, so moving on, even fast, finds them ready; at most
+ * PlaceInFlight blocks asked for at once.
  */
-const Prefetch = 21, PrefetchPerFrame = 12;
+const Prefetch = 60, PlaceInFlight = 6;
 
 /** Grid spacing, metres: as the cards' fine grid (TreeCards FineSpacing). */
 const Spacing = TreeSpacing;
@@ -415,25 +417,6 @@ in vec3 v_color;
 out vec4 outColor;
 void main() { outColor = vec4(v_color, 1.0); }`;
 
-/** A tree placed near the player. */
-interface Placed {
-  /** Its foot (world position, doubles), and up there. */
-  base: vec3;
-  up: vec3;
-  species: number;
-  yaw: number;
-  size: number;
-  /** Its own number (as the cards'): where it switches between card and 3D. */
-  order: number;
-  /**
-   * World to the tree's own frame (metres before its size; y up, turned by
-   * its heading): its bounding box there is its species' Box, so a point is
-   * tested against that (oriented) box with one transform. In doubles, for
-   * world positions.
-   */
-  toTree: mat4;
-}
-
 /** A point in a tree's own frame (see Placed.toTree), reused. */
 const inTree = new Float64Array(3) as unknown as vec3;
 
@@ -444,28 +427,6 @@ function OutsideTree(tree: Placed, box: TreeMesh['Box'], point: ReadonlyVec3) {
   const dy = Math.max(box[1] - p[1], 0, p[1] - box[4]);
   const dz = Math.max(box[2] - p[2], 0, p[2] - box[5]);
   return Math.hypot(dx, dy, dz) * tree.size;
-}
-
-/** The matrix from the world to a tree's own frame (Placed.toTree): the inverse of how it's drawn (the shaders' treePoint). */
-function ToTree(base: ReadonlyVec3, up: ReadonlyVec3, chartX: ReadonlyVec3, yaw: number, size: number): mat4 {
-  const along = vec3.dot(chartX, up);
-  const x = vec3.normalize(vec3.create(), [chartX[0] - up[0] * along, chartX[1] - up[1] * along, chartX[2] - up[2] * along]);
-  const z = vec3.cross(vec3.create(), x, up);
-  const c = Math.cos(yaw), s = Math.sin(yaw);
-  // The tree's own axes in the world (each a row: they're at right angles).
-  const axes = [
-    [x[0] * c - z[0] * s, x[1] * c - z[1] * s, x[2] * c - z[2] * s],
-    [up[0], up[1], up[2]],
-    [x[0] * s + z[0] * c, x[1] * s + z[1] * c, x[2] * s + z[2] * c],
-  ];
-  const m = new Float64Array(16) as unknown as mat4;
-  axes.forEach((axis, row) => {
-    for (let k = 0; k < 3; k++)
-      m[k * 4 + row] = axis[k] / size;
-    m[12 + row] = -(axis[0] * base[0] + axis[1] * base[1] + axis[2] * base[2]) / size;
-  });
-  m[15] = 1;
-  return m;
 }
 
 export default class NearTrees {
@@ -480,12 +441,19 @@ export default class NearTrees {
   private atlas: WebGLTexture | null = null;
   private atlasCells: [number, number] = [1, 1];
   private placed: Placed[] = [];
-  /** Each grid cell's tree (or none), as place found it, for the chart's version `cacheFor` (so moving on only works out the cells newly in reach). */
-  private readonly cache = new Map<string, Placed | null>();
-  private cacheFor = NaN;
-  /** Whether cells ahead are still to be worked out (see Prefetch). */
-  private prefetching = false;
+  /**
+   * Each block of cells' trees (see PlaceTrees), as the worker found them,
+   * for the chart's version `blocksFor`; null while it's working them out.
+   */
+  private readonly blocks = new Map<string, Placed[] | null>();
+  private blocksFor = NaN;
+  /** Blocks asked for and not back yet. */
+  private placing = 0;
+  /** Whether a block came back since `placed` was gathered. */
+  private blocksArrived = false;
   private placedFor = '';
+  /** Works out where the trees stand (see PlaceTrees). */
+  private readonly placeWorker = new Worker(TreePlaceWorkerUrl);
   private readonly instanceData = new Float32Array(1024 * InstanceFloats);
   /** Trees drawn last frame. */
   TreesDrawn = 0;
@@ -537,6 +505,8 @@ export default class NearTrees {
   RequestDetailed: ((season: number, only?: number) => void) | null = null;
 
   constructor(gl: WebGL2RenderingContext) {
+    this.placeWorker.onmessage = (event: MessageEvent<PlaceReply>) => this.blockArrived(event.data);
+    this.placeWorker.onerror = (event) => console.warn('Trees: placing:', event.message);
     this.multisampled = !!gl.getContextAttributes()?.antialias;
     this.gl = gl;
     // (The trunk and limbs are solid: no discard, so the early depth test works.)
@@ -956,73 +926,56 @@ export default class NearTrees {
   }
 
   /**
-   * The trees near the player's spot on the chart, as the cards' placement
-   * shader places them (TreeCards placeVertexShader, its finest ring).
+   * The trees near the player's spot on the chart (pu, pv), from the blocks
+   * the worker has worked out (see PlaceTrees); asking it for those in
+   * reach (and Prefetch beyond) it hasn't, nearest first, and forgetting
+   * those well out of it.
    */
   private place(pu: number, pv: number, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }) {
-    const { Anchor: a, AxisX: ax, AxisZ: az } = chart;
-    const ci = Math.round(pu / Spacing), cj = Math.round(pv / Spacing);
-    const nearFadeEnd = NearFade()[1];
-    const reach = Math.ceil((nearFadeEnd + Prefetch) / Spacing) + 1;
-    const landAt = (u: number, v: number) => {
-      const d = [0, 1, 2].map((k) => a[k] * Radius + ax[k] * u + az[k] * v);
-      const length = Math.hypot(d[0], d[1], d[2]);
-      const up = d.map((x) => x / length) as [number, number, number];
-      return { up, land: TerrainHeight(up[0] * Radius, up[1] * Radius, up[2] * Radius) };
-    };
-    if (this.cacheFor !== chart.Version || this.cache.size > 6000) {
-      this.cache.clear();
-      this.cacheFor = chart.Version;
+    if (this.blocksFor !== chart.Version) {
+      this.blocks.clear();
+      this.blocksFor = chart.Version;
+    }
+    const drawn = NearFade()[1] + 6, reach = drawn + Prefetch, size = PlaceBlock * Spacing;
+    // (How far a block's nearest point is from the player.)
+    const fromBlock = (bi: number, bj: number) => Math.hypot(Math.max(bi * size - pu, 0, pu - (bi + 1) * size), Math.max(bj * size - pv, 0, pv - (bj + 1) * size));
+    const ci = Math.floor(pu / size), cj = Math.floor(pv / size), span = Math.ceil(reach / size);
+    const wanted: [number, number, number][] = [];
+    for (let bj = cj - span; bj <= cj + span; bj++)
+      for (let bi = ci - span; bi <= ci + span; bi++) {
+        const distance = fromBlock(bi, bj);
+        if (distance <= reach && !this.blocks.has(`${bi} ${bj}`))
+          wanted.push([distance, bi, bj]);
+      }
+    wanted.sort((a, b) => a[0] - b[0]);
+    for (const [, bi, bj] of wanted) {
+      if (this.placing >= PlaceInFlight)
+        break;
+      this.blocks.set(`${bi} ${bj}`, null);
+      this.placing++;
+      const request: PlaceRequest = { version: chart.Version, anchor: [chart.Anchor[0], chart.Anchor[1], chart.Anchor[2]], axisX: [chart.AxisX[0], chart.AxisX[1], chart.AxisX[2]], axisZ: [chart.AxisZ[0], chart.AxisZ[1], chart.AxisZ[2]], bi, bj };
+      this.placeWorker.postMessage(request);
+    }
+    for (const key of this.blocks.keys()) {
+      const [bi, bj] = key.split(' ').map(Number);
+      if (fromBlock(bi, bj) > reach + 2 * size && this.blocks.get(key))
+        this.blocks.delete(key);
     }
     this.placed = [];
-    let budget = PrefetchPerFrame, pending = false;
-    for (let j = cj - reach; j <= cj + reach; j++)
-      for (let i = ci - reach; i <= ci + reach; i++) {
-        const u = (i + 0.1 + 0.8 * cellHash(i, j, 1)) * Spacing, v = (j + 0.1 + 0.8 * cellHash(i, j, 2)) * Spacing;
-        const distance = Math.hypot(u - pu, v - pv);
-        if (distance > nearFadeEnd + 6 + Prefetch)
-          continue;
-        const key = `${i} ${j}`;
-        let tree = this.cache.get(key);
-        if (tree === undefined) {
-          // Those further out (ahead of where they're needed) a few at a time.
-          if (distance > nearFadeEnd + 6 && budget-- <= 0) {
-            pending = true;
-            continue;
-          }
-          tree = this.treeAt(i, j, u, v, landAt, ax);
-          this.cache.set(key, tree);
-        }
-        if (tree && distance <= nearFadeEnd + 6)
+    for (const trees of this.blocks.values())
+      for (const tree of trees ?? [])
+        if (Math.hypot(tree.u - pu, tree.v - pv) <= drawn)
           this.placed.push(tree);
-      }
-    return pending;
   }
 
-  /** The tree in grid cell (i, j), at (u, v) on the chart, as the cards' placement shader places it; or none. */
-  private treeAt(i: number, j: number, u: number, v: number, landAt: (u: number, v: number) => { up: [number, number, number], land: number }, ax: ReadonlyVec3): Placed | null {
-    const woods = wooded(u, v);
-    if (cellHash(i, j, 6) > woods)
-      return null;
-    const { up, land } = landAt(u, v);
-    const climate = Climate(up[0] * Radius, up[1] * Radius, up[2] * Radius);
-    if (cellHash(i, j, 6) > woods * woodsDensity(climate) || cellHash(i, j, 7) > forestLand(land))
-      return null;
-    const rise = Math.hypot(landAt(u + 6, v).land - land, landAt(u, v + 6).land - land) / 6;
-    if (rise > 0.6)
-      return null;
-    const species = treeSpecies(land, climate, cellHash(i, j, 8), cellHash(i, j, 5), cellHash(i, j, 11));
-    const r = Radius + land - 0.4;
-    const base = Position(Centre[0] + up[0] * r, Centre[1] + up[1] * r, Centre[2] + up[2] * r);
-    const yaw = cellHash(i, j, 9) * Math.PI * 2, size = 0.9 + 0.45 * cellHash(i, j, 4);
-    return {
-      base, up: vec3.fromValues(up[0], up[1], up[2]),
-      // The tree (species and variant) as the cards' placement shader picks it.
-      species: species * Variants + Math.min(Math.floor(cellHash(i, j, 10) * Variants), Variants - 1),
-      yaw, size,
-      order: cellHash(i, j, 3),
-      toTree: ToTree(base, up, ax, yaw, size),
-    };
+  /** A block of trees back from the worker (see place): kept, if it's for the chart as it is. */
+  private blockArrived(reply: PlaceReply) {
+    this.placing--;
+    const key = `${reply.bi} ${reply.bj}`;
+    if (reply.version !== this.blocksFor || !this.blocks.has(key))
+      return;
+    this.blocks.set(key, reply.trees);
+    this.blocksArrived = true;
   }
 
   /** Each species' trees in reach this frame (see Prepare). */
@@ -1060,8 +1013,9 @@ export default class NearTrees {
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
     const key = `${chart.Version} ${Math.round(pu / Spacing)} ${Math.round(pv / Spacing)} ${Settings.TreeDistance3D}`;
-    if (key !== this.placedFor || this.prefetching) {
-      this.prefetching = this.place(pu, pv, chart);
+    if (key !== this.placedFor || this.blocksArrived) {
+      this.blocksArrived = false;
+      this.place(pu, pv, chart);
       this.placedFor = key;
     }
 
