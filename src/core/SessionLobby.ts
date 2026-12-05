@@ -268,8 +268,8 @@ export default class SessionLobby {
     const session = this.Session;
     if (!session)
       return [];
-    // While a connection is having trouble (when there's a Diagnostics line).
-    const details = session.Diagnostics ? [{ label: 'Copy connection details', onPress: () => this.CopyConnectionDetails() }] : [];
+    // Hosting, or joining until connected: what this side found, and how any connecting went.
+    const details = session.IsHost || !session.IsConnected ? [{ label: 'Copy connection details', onPress: () => this.CopyConnectionDetails() }] : [];
     if (session.IsHost)
       return [
         { label: `Copy invite link${shortcutHint('I')}`, onPress: () => this.CopyInviteLink() },

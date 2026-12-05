@@ -621,7 +621,9 @@ export default class NetworkSession implements PacketSender {
    * of address only, never the addresses themselves.
    */
   async DiagnosticsReport(): Promise<string> {
-    const peer = this.IsHost ? this.lastJoin : this.peers.get(this.hostId);
+    // Hosting with no one connecting yet: the newest invite's connection, for what this side found.
+    const invite = [...this.pendingInvites.values()].at(-1);
+    const peer = this.IsHost ? this.lastJoin ?? invite : this.peers.get(this.hostId);
     const ua = navigator.userAgent;
     const browser = /(Edg|OPR|SamsungBrowser|Firefox|CriOS|FxiOS|Chrome|Version)\/(\d+)/.exec(ua);
     const system = /Android|iPhone|iPad|Windows|Mac OS X|Linux|CrOS/.exec(ua);
@@ -630,7 +632,7 @@ export default class NetworkSession implements PacketSender {
       // What Diagnostics adds to the connection's own (in its report).
       `${!this.IsHost && this.joinAttempt ? `attempt ${this.joinAttempt} of ${JoinAttempts}, ${this.joinPhase}; ` : ''}${this.IsConnected ? 'in the session' : 'not in the session yet'}; `
         + (this.relay ? `relays ${this.relay.ConnectedCount}/${RelayBrokerCount}` : 'no relays'),
-      peer ? `${this.IsHost ? 'last player connecting: ' : ''}${await peer.Report()}` : 'no connection',
+      peer ? `${!this.IsHost ? '' : peer === this.lastJoin ? 'last player connecting: ' : 'newest invite, no one connecting yet: '}${await peer.Report()}` : 'no invite made yet',
     ].join('\n');
   }
 
