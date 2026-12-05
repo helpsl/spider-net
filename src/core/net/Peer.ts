@@ -32,6 +32,8 @@ function DescribeCandidate(protocol: string, address: string, type: string) {
     kind = v6 ? 'public v6' : 'public';
   else if (type !== 'host')
     kind = type;
+  else if (address === '' || address === '0.0.0.0' || /^[:0]+$/.test(address))
+    kind = 'no address (placeholder)';
   else if (address.endsWith('.local'))
     kind = 'hidden local';
   else if (v6) {
@@ -116,9 +118,13 @@ export default class Peer {
   private gaveUpWhile: RTCIceConnectionState | null = null;
   /** Each route tried (this side's address to theirs) and how its checks went, as last read (see Report). */
   private routes: string[] = [];
+  /** Each address this side's browser holds, whether it went to the other side, and the network it's on (see Report). */
+  private addresses: string[] = [];
   /** What happened when, in seconds from this connection's start (see Report). */
   private readonly timeline: string[] = [];
   private readonly started = performance.now();
+  /** Addresses found after the details went and sent on (OnLateCandidate), as "address port". */
+  private readonly lateSent = new Set<string>();
   /** Kinds of address already in the timeline. */
   private readonly noted = new Set<string>();
 
@@ -227,6 +233,8 @@ export default class Peer {
         this.noted.add(`you ${kind}`);
         this.note(`found ${kind}${this.detailsTaken ? ' (late, sent on)' : ''}`);
       }
+      if (e.candidate && this.detailsTaken && this.OnLateCandidate)
+        this.lateSent.add(`${e.candidate.address} ${e.candidate.port}`);
       if (e.candidate && this.detailsTaken)
         this.OnLateCandidate?.(e.candidate.toJSON());
     });
@@ -294,9 +302,18 @@ export default class Peer {
     const stats = await this.pc.getStats();
     if (this.closed)
       return;
-    type Candidate = RTCStats & { address?: string, protocol?: string, candidateType?: string };
+    type Candidate = RTCStats & { address?: string, port?: number, protocol?: string, candidateType?: string, networkType?: string, url?: string };
     const candidates = new Map<string, string>();
+    // What this side sent: its connection details and any addresses sent on later.
+    const sentSdp = this.pc.localDescription?.sdp ?? '';
+    const addresses: string[] = [];
     stats.forEach((report: Candidate) => {
+      if (report.type === 'local-candidate') {
+        const sent = report.address && report.port && sentSdp.includes(` ${report.address} ${report.port} typ `);
+        addresses.push(`${DescribeCandidate(report.protocol ?? '', report.address ?? '', report.candidateType ?? '')}`
+          + ` (${report.candidateType ?? '?'}${report.networkType ? `, ${report.networkType}` : ''}${report.url ? `, from ${report.url.replace(/:\d+$/, '')}` : ''}): `
+          + (sent ? 'sent' : this.lateSent.has(`${report.address} ${report.port}`) ? 'sent late' : 'NOT sent'));
+      }
       if (report.type === 'local-candidate' || report.type === 'remote-candidate') {
         const kind = DescribeCandidate(report.protocol ?? '', report.address ?? '', report.candidateType ?? '');
         // An address the other side's checks came from, not one it offered.
@@ -320,6 +337,7 @@ export default class Peer {
     });
     this.checks = `; ${pairs} routes, checks sent ${sent}, answered ${answered}, theirs arrived ${arrived}${succeeded ? ', a route worked' : ''}`;
     this.routes = routes.sort((a, b) => b[0] - a[0]).slice(0, 20).map(([, route]) => route);
+    this.addresses = addresses.slice(0, 20);
   }
 
   /**
@@ -332,6 +350,8 @@ export default class Peer {
       await this.readStats().catch(() => undefined);
     return [
       this.Diagnostics,
+      `your addresses (${this.addresses.length}):`,
+      ...this.addresses.map((address) => `  ${address}`),
       `routes tried (${this.routes.length}):`,
       ...this.routes.map((route) => `  ${route}`),
       `timeline: ${this.timeline.join(', ')}`,
