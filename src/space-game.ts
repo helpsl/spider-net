@@ -454,10 +454,9 @@ export default class SpaceGame extends Game {
 
   /**
    * Off to `body`: the planet, back to the start; anywhere with ground,
-   * landed on it, on the side facing its planet (a moon) as far round
-   * towards the sun as keeps the planet in the sky, or (a planet) a little
-   * way round from where the sun's overhead, so its shadows show the
-   * ground's shape; a giant, flying high over its cloud tops on the day
+   * landed on it with the sun low (25° up), so its shading and shadows show
+   * the ground's shape, round towards its planet (a moon: keeping the
+   * planet in the sky) or its pole (a planet); a giant, flying high over its cloud tops on the day
    * side, heading for the night.
    */
   TravelTo(body: number) {
@@ -497,13 +496,19 @@ export default class SpaceGame extends Game {
       this.ship.FlyAt(spot, forward, 0);
       return;
     }
-    if (parent >= 0) {
-      vec3.scaleAndAdd(out, aside, toSun, 1.2);
-      // (At new moon the sun is behind it: just the side facing the sun.)
-      if (vec3.length(out) < 0.3)
-        vec3.copy(out, toSun);
-    } else
-      vec3.scaleAndAdd(out, toSun, aside, 0.5);
+    // 65° round from where the sun's overhead (it's 25° up: low enough for
+    // the ground's shape to show in its shading and shadows), towards the
+    // planet (a moon: keeping it in the sky) or the pole.
+    const across = vec3.scaleAndAdd(vec3.create(), aside, toSun, -vec3.dot(aside, toSun));
+    if (vec3.length(across) < 1e-3)
+      vec3.set(across, toSun[1], -toSun[0], 0);
+    vec3.normalize(across, across);
+    const round = 65 * Math.PI / 180;
+    vec3.scale(out, toSun, Math.cos(round));
+    vec3.scaleAndAdd(out, out, across, Math.sin(round));
+    // (The planet behind it, at full: as near it as keeps it in the sky.)
+    if (parent >= 0 && vec3.dot(out, aside) < 0.15)
+      vec3.scaleAndAdd(out, aside, toSun, 0.5);
     vec3.normalize(out, out);
     const above = radius + SurfaceBounds(body).highest + 1000;
     this.ship.LandAt(Position(centre[0] + out[0] * above, centre[1] + out[1] * above, centre[2] + out[2] * above));

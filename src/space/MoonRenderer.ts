@@ -9,7 +9,8 @@ import { LogDepthGLSL } from "./TerrainRenderer";
 import { DistanceTo, DrawScale, DrawnAsMesh, MeshPixels, OnScreenRadius } from "./BodySizes";
 import { DrawnAlbedo, SurfaceBounds } from "./MoonSurface";
 import { Bodies, EarthIndex, Ground, MoonIndex } from "./Bodies";
-import { BuildPatch, Cells, EdgeOrder, FaceDirection, FinestLevel, PatchSize, Side, type BuiltPatch } from "./MoonPatches";
+import { BuildPatch, Cells, EdgeOrder, FaceDirection, FinestLevel, PatchSize, Side, VertexFloats, type BuiltPatch } from "./MoonPatches";
+import { CreateGroundDetailTexture, GroundDetailGLSL } from "./GroundDetail";
 import MoonPatchWorkerUrl from "./MoonPatchWorker.ts?worker";
 
 /** Patches split into four as the camera comes within this many of their sizes. */
@@ -40,11 +41,14 @@ layout(location = 0) in vec3 a_position;   // relative to the patch's centre, in
 layout(location = 1) in vec3 a_normal;
 layout(location = 2) in float a_albedo;
 layout(location = 3) in float a_sunlit;  // how far the sun stands above the ground round about, as a slope (below it: shadow)
+layout(location = 4) in vec2 a_uv;       // metres across its cube face from the patch's corner (GroundDetail)
 uniform mat4 u_viewProjection;
 uniform mat3 u_rotation;    // world from the body's frame
 uniform vec3 u_offset;      // the patch's centre, relative to the camera (world)
 uniform float u_scale;      // drawn this much bigger than it is (the moon, from afar: see Draw)
+uniform vec2 u_uvOrigin;    // the patch's corner's texture coordinates (wrapped: GroundDetail.TileWrap)
 out vec3 v_fromCamera;
+out vec2 v_uv;
 out vec3 v_normal;
 out float v_albedo;
 out float v_sunlit;
@@ -57,6 +61,7 @@ void main() {
   v_normal = u_rotation * a_normal;
   v_albedo = a_albedo;
   v_sunlit = a_sunlit;
+  v_uv = u_uvOrigin + a_uv;
   // Seen from the planet, through its air (nothing, from out in space).
   float distance = length(v_fromCamera);
   v_inscatter = scattering(v_fromCamera / distance, distance, 4, v_transmittance);
@@ -71,6 +76,7 @@ in float v_albedo;
 in float v_sunlit;
 in vec3 v_inscatter;
 in vec3 v_transmittance;
+in vec2 v_uv;
 uniform vec3 u_toSun;
 uniform vec3 u_sunLight;     // the sunlight on the body (white: no air drawn there)
 uniform vec3 u_earthLight;   // the light of the planet it goes round, on it (earthshine, on the moon)
@@ -80,12 +86,17 @@ uniform vec3 u_tint;         // its colour (Bodies.ts), the albedo's hue
 uniform float u_dust;        // how much its ground scatters light back as dust does (0: a giant's clouds, Lambert)
 uniform float u_lightScale;  // DayNight.LightScale, limited from afar (see Draw)
 uniform float u_sunScale;    // the same for sunlit ground, limited at night (see Draw)
+uniform float u_pixelAngle;  // radians a pixel
+uniform float u_detailStrength;  // how rough its fine detail is (GroundDetail; 0: none, a giant's clouds)
 out vec4 outColor;
 ${ToneMapGLSL}
+${GroundDetailGLSL}
 ${NightGLSL}
 uniform float u_scotopic;
 void main() {
-  vec3 n = normalize(v_normal);
+  // The ground's fine detail, finer than the mesh: its bumps, their shadows, its shades.
+  Detail detail = groundDetail(normalize(v_normal), v_fromCamera, v_uv, length(v_fromCamera), u_pixelAngle, u_toSun, u_detailStrength);
+  vec3 n = detail.normal;
   vec3 toEye = normalize(-v_fromCamera);
   // Dust scatters light back the way it came, with no darkening towards
   // the edge of the disc (Lommel-Seeliger, as the real moon), turned
@@ -97,10 +108,10 @@ void main() {
   // softened by the sun's width (half of it a slope of 0.0047), or by the
   // mesh's coarseness if that's more, so it's smooth, not stepped.
   float shadowEdge = max(0.0094, 1.5 * fwidth(v_sunlit));
-  float sun = mix(mu0, dust, u_dust) * clamp(0.5 + v_sunlit / shadowEdge, 0.0, 1.0);
+  float sun = mix(mu0, dust, u_dust) * clamp(0.5 + v_sunlit / shadowEdge, 0.0, 1.0) * detail.lit;
   // Brighter looking straight down the sunlight (the opposition surge).
   sun *= 1.0 + 0.5 * u_dust * smoothstep(0.97, 1.0, dot(toEye, u_toSun));
-  vec3 albedo = v_albedo * u_tint;
+  vec3 albedo = v_albedo * detail.shade * u_tint;
   vec3 sunlit = albedo * u_sunLight * sun;
   vec3 dim = albedo * (u_earthLight * max(dot(n, u_toEarth), 0.0) + u_ambient);
   // Bright as it is, softly limited so the brightest shows detail.
@@ -194,6 +205,8 @@ interface Patch {
   centre: Float64Array;
   /** The sun's direction (body's frame) its shadows were worked out for. */
   sun: Float64Array;
+  /** Where its texture coordinates start (BuiltPatch). */
+  uvOrigin: [number, number];
   lastUsed: number;
 }
 
@@ -248,12 +261,15 @@ export default class MoonRenderer {
   private readonly ringProgram: WebGLProgram;
   private readonly ringU: Record<string, WebGLUniformLocation | null>;
   private readonly ringVao: WebGLVertexArrayObject;
+  /** The ground's fine detail (GroundDetail). */
+  private readonly detail: WebGLTexture;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.u = Object.fromEntries(['u_viewProjection', 'u_rotation', 'u_offset', 'u_scale', 'u_logDepthFar', 'u_centreFromCamera', 'u_toSun', 'u_haze',
-      'u_exposure', 'u_sunLight', 'u_earthLight', 'u_toEarth', 'u_ambient', 'u_tint', 'u_dust', 'u_lightScale', 'u_sunScale', 'u_scotopic']
+      'u_exposure', 'u_sunLight', 'u_earthLight', 'u_toEarth', 'u_ambient', 'u_tint', 'u_dust', 'u_lightScale', 'u_sunScale', 'u_scotopic',
+      'u_uvOrigin', 'u_pixelAngle', 'u_detailStrength', 'u_detail']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
     const indices = MoonRenderer.buildIndices();
     this.indexCount = indices.length;
@@ -267,6 +283,7 @@ export default class MoonRenderer {
       const { lowest, highest } = SurfaceBounds(i);
       return { patches: new Map(), building: new Set(), lowest, highest, finest: FinestLevel(i) };
     });
+    this.detail = CreateGroundDetailTexture(gl);
     this.worker.onmessage = (event: MessageEvent<PatchReply>) => this.arrived.push(event.data);
     this.worker.onerror = (event) => console.warn('Bodies: building patches:', event.message);
 
@@ -296,22 +313,24 @@ export default class MoonRenderer {
   }
 
   /** A patch's vertices onto the GPU. */
-  private upload({ data, centre }: BuiltPatch, sun: ArrayLike<number>): Patch {
+  private upload({ data, centre, uvOrigin }: BuiltPatch, sun: ArrayLike<number>): Patch {
     const { gl } = this;
     const vao = gl.createVertexArray()!;
     gl.bindVertexArray(vao);
     const buffer = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
-    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 32, 24);
-    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 32, 28);
-    for (let a = 0; a < 4; a++)
+    const stride = VertexFloats * 4;
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, stride, 24);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 28);
+    gl.vertexAttribPointer(4, 2, gl.FLOAT, false, stride, 32);
+    for (let a = 0; a < 5; a++)
       gl.enableVertexAttribArray(a);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
     gl.bindVertexArray(null);
-    return { vao, buffer, centre, sun: Float64Array.from(sun), lastUsed: this.frame };
+    return { vao, buffer, centre, sun: Float64Array.from(sun), uvOrigin, lastUsed: this.frame };
   }
 
   /** The patches back from the worker, in place of what stood in for them (or their older selves). */
@@ -395,6 +414,10 @@ export default class MoonRenderer {
     gl.uniform1f(u.u_haze, dayNight.Haze);
     gl.uniform1f(u.u_exposure, dayNight.Exposure);
     gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
+    gl.uniform1f(u.u_pixelAngle, pixelAngle);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.detail);
+    gl.uniform1i(u.u_detail, 0);
     const offset = Position();
     // (From afar, a body's shown no brighter than this: as bright as the sunlight where you are allows.)
     const farScale = Math.min(dayNight.LightScale, 10 / lightOn(near).sunlight);
@@ -414,6 +437,8 @@ export default class MoonRenderer {
       // Dust scatters light back (the moon's 0.6); ice less so; a giant's clouds, not at all.
       const ground = Bodies[body].ground;
       gl.uniform1f(u.u_dust, ground === Ground.Giant ? 0 : ground === Ground.Icy ? 0.3 : 0.6);
+      // Its fine detail: none on a giant's clouds, gentler on ice, rougher on lava.
+      gl.uniform1f(u.u_detailStrength, ground === Ground.Giant ? 0 : ground === Ground.Icy ? 0.5 : ground === Ground.Volcanic ? 1.2 : 1);
       // Light thrown back off the sunlit ground round about: only worth
       // counting where you are (DayNight's, on the body), as is the dark it leaves at night.
       const on = body === near;
@@ -434,6 +459,7 @@ export default class MoonRenderer {
       for (const patch of patches) {
         vec3.transformQuat(offset, patch.centre as unknown as vec3, rotation as unknown as quat);
         gl.uniform3f(u.u_offset, centre[0] + offset[0] * scale - eye[0], centre[1] + offset[1] * scale - eye[1], centre[2] + offset[2] * scale - eye[2]);
+        gl.uniform2f(u.u_uvOrigin, patch.uvOrigin[0], patch.uvOrigin[1]);
         gl.bindVertexArray(patch.vao);
         gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
       }

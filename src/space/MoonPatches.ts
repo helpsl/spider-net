@@ -1,6 +1,7 @@
 import { vec3, type ReadonlyVec3 } from "gl-matrix";
 import { Position } from "./Planet";
 import { Bodies, MoonIndex } from "./Bodies";
+import { TileWrap } from "./GroundDetail";
 import { SurfaceAlbedo, SurfaceBounds, SurfaceHeight } from "./MoonSurface";
 
 /**
@@ -28,8 +29,15 @@ const Faces: [ReadonlyVec3, ReadonlyVec3, ReadonlyVec3][] = [
   [[0, 0, -1], [0, 1, 0], [1, 0, 0]],
 ];
 
-/** A patch built: its vertices (BuildPatch) and its centre (moon frame, doubles). */
-export interface BuiltPatch { data: Float32Array, centre: Float64Array }
+/**
+ * A patch built: its vertices (BuildPatch), its centre (moon frame, doubles)
+ * and where its texture coordinates start (GroundDetail: metres across its
+ * cube face, wrapped at TileWrap so floats hold them finely).
+ */
+export interface BuiltPatch { data: Float32Array, centre: Float64Array, uvOrigin: [number, number] }
+
+/** Floats a vertex: position, normal, albedo, sunlit, texture coordinates (metres from the patch's corner). */
+export const VertexFloats = 10;
 
 /** The grid's edge vertices, in order round it. */
 export function EdgeOrder() {
@@ -88,7 +96,9 @@ export function BuildPatch(body: number, face: number, level: number, px: number
   const centre = new Float64Array([points[mid], points[mid + 1], points[mid + 2]]);
   // Position, normal and albedo per vertex; then the skirt's.
   const edge = EdgeOrder();
-  const data = new Float32Array((Side * Side + edge.length) * 8);
+  const data = new Float32Array((Side * Side + edge.length) * VertexFloats);
+  // Metres across a face per unit of u or v (its cells are about the same size all over).
+  const metres = bodyRadius * Math.PI / 4;
   const sunlit = shadows(body, points, wide, spacing, sun);
   const normal = vec3.create();
   const across = Position(), along = Position();
@@ -102,7 +112,7 @@ export function BuildPatch(body: number, face: number, level: number, px: number
       }
       vec3.cross(normal, across, along);
       vec3.normalize(normal, normal);
-      const o = (y * Side + x) * 8;
+      const o = (y * Side + x) * VertexFloats;
       const length = Math.hypot(points[k], points[k + 1], points[k + 2]);
       data[o] = points[k] - centre[0];
       data[o + 1] = points[k + 1] - centre[1];
@@ -110,20 +120,23 @@ export function BuildPatch(body: number, face: number, level: number, px: number
       data[o + 3] = normal[0]; data[o + 4] = normal[1]; data[o + 5] = normal[2];
       data[o + 6] = SurfaceAlbedo(body, points[k] / length, points[k + 1] / length, points[k + 2] / length);
       data[o + 7] = sunlit[y * Side + x];
+      data[o + 8] = x * step * metres;
+      data[o + 9] = y * step * metres;
     }
   // The skirt hangs straight down from the edge, far enough to cover any crack.
   const drop = spacing * 1.5 + 2;
   for (let i = 0; i < edge.length; i++) {
-    const s = edge[i] * 8, o = (Side * Side + i) * 8;
+    const s = edge[i] * VertexFloats, o = (Side * Side + i) * VertexFloats;
     const x = data[s] + centre[0], y = data[s + 1] + centre[1], z = data[s + 2] + centre[2];
     const l = Math.hypot(x, y, z), down = (l - drop) / l;
     data[o] = x * down - centre[0];
     data[o + 1] = y * down - centre[1];
     data[o + 2] = z * down - centre[2];
-    for (let c = 3; c < 8; c++)
+    for (let c = 3; c < VertexFloats; c++)
       data[o + c] = data[s + c];
   }
-  return { data, centre };
+  const wrap = (v: number) => ((v % TileWrap) + TileWrap) % TileWrap;
+  return { data, centre, uvOrigin: [wrap((u0 + 1) * metres), wrap((v0 + 1) * metres)] };
 }
 
 /**
