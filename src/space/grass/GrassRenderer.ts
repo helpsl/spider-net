@@ -72,9 +72,9 @@ interface Tier {
 // out to a couple of hundred metres. (More tiers of 3D tussocks work too,
 // each's inner band the previous one's outer band; the cards replaced them.)
 const Tiers: Tier[] = [
-  { spacing: 0.9, inner: 0, innerBand: 0, outer: 12, outerBand: 4, budget: 60, scale: [1.6, 2.4], density: 0.5, lod: 2, aspect: 0.035, arch: 0.45 },
+  { spacing: 0.9, inner: 0, innerBand: 0, outer: 12, outerBand: 4, budget: 60, scale: [0.9, 1.25], density: 0.5, lod: 2, aspect: 0.035, arch: 0.45 },
 ];
-/** Blade length, metres: meadow grass, so it reads from the chase camera. */
+/** Blade length, metres: meadow grass. Arched over, a tussock stands 0.8 of it tall, times its tier's scale: 0.4 to 0.55 m. */
 const BladeLength = 0.55;
 /** Each tussock shrinks into the ground over this many metres, at its own place in its tier's band. */
 const FadeWidth = 1.5;
@@ -307,7 +307,7 @@ export default class GrassRenderer {
     this.growing = true;
     // Grown by Verdant (in its worker: VerdantGenerator), a meadow grass: a
     // small crown, no seed heads, blades wider and more upright than its
-    // grass preset's, so tussocks read from the chase camera.
+    // grass preset's, BladeLength long.
     void (async () => {
       const { presets } = await Verdant.Describe();
       const tussocks = await Promise.all(Tiers.flatMap((tier, t) => Array.from({ length: VariantsPerTier }, (_, v) => Verdant.Generate({
