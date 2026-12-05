@@ -2,7 +2,8 @@ import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import { AtmosphereGLSL, ToneMapGLSL } from "../Atmosphere";
-import UploadCardAtlas, { CardMipsAsync, CreateCardAtlas, NextFrame, ReadPixelsAsync, UploadCardLevels } from "../CardAtlas";
+import { CreateCardAtlas, NextFrame } from "../CardAtlas";
+import { MipCardAtlas } from "../CardMipsGpu";
 import type DayNight from "../DayNight";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "../grass/Sectors";
 import { Centre, EarthHeightAboveGround as HeightAboveGround, Position, Radius } from "../Planet";
@@ -30,7 +31,7 @@ import type { ParamsPatch } from "../../verdant/package/Verdant";
  *   spread over the hemisphere above it (octahedral impostors: see Frames),
  *   three of which are blended on each card, so a tree keeps its shape
  *   from every side and from above.
- *   Its mipmaps keep each tree's coverage (UploadCardAtlas). A second atlas
+ *   Its mipmaps keep each tree's coverage (MipCardAtlas). A second atlas
  *   holds the crowns' normals, so the cards are lit by the real sun: the
  *   sunny side bright, the far side in shade.
  * - Where they grow is worked out on the GPU (placeVertexShader), as for
@@ -164,7 +165,7 @@ const Background: [number, number, number] = [0.14, 0.24, 0.1];
 const BakeTriangles = 1_500_000;
 /** The same, for the pictures rendered again as the season moves on (taking longer, with the old ones drawn meanwhile). */
 const SeasonBakeTriangles = 250_000;
-/** How far smaller (further) pictures close the gaps between leaves (see UploadCardAtlas). */
+/** How far smaller (further) pictures close the gaps between leaves (see MipCardAtlas). */
 const TreeFill = 0.85;
 /** Round the trees in the normals' picture: facing the camera. */
 const NormalBackground: [number, number, number] = [0.5, 0.5, 1];
@@ -893,30 +894,26 @@ export default class TreeCards {
     ReleaseTreeTemplates(gl, gpuTemplates);
     gl.deleteProgram(program);
 
-    const pixels = await ReadPixelsAsync(gl, framebuffer, 2, width, height);
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
-    targets.forEach((texture) => gl.deleteTexture(texture));
+    // The pictures and their mipmaps, made on the GPU into the atlases (see MipCardAtlas), at (x, y), of `columns` x `rows` views.
+    const mip = async (atlases: [WebGLTexture, WebGLTexture], x: number, y: number, columns: number, rows: number) => {
+      await MipCardAtlas(gl, targets[0], width, height, atlases[0], x, y, columns, rows, cellPixels, maxLevel, Background, TreeFill);
+      await MipCardAtlas(gl, targets[1], width, height, atlases[1], x, y, columns, rows, cellPixels, maxLevel, NormalBackground, TreeFill);
+      targets.forEach((texture) => gl.deleteTexture(texture));
+    };
     if (single) {
       // Into the atlases (made, empty, for the first), at its block; then shown.
-      const [colour, normal] = await Promise.all([
-        CardMipsAsync(pixels[0], width, height, Frames, Frames, cellPixels, maxLevel, Background, TreeFill),
-        CardMipsAsync(pixels[1], width, height, Frames, Frames, cellPixels, maxLevel, NormalBackground, TreeFill),
-      ]);
       const full = [cellPixels * AtlasColumns, cellPixels * AtlasRows] as const;
-      this.streaming ??= [CreateCardAtlas(gl, full[0], full[1], colour.length), CreateCardAtlas(gl, full[0], full[1], normal.length)];
-      const at = [(index % AtlasBlocks) * width, Math.floor(index / AtlasBlocks) * height] as const;
-      await UploadCardLevels(gl, this.streaming[0], colour, at[0], at[1], width, height);
-      await UploadCardLevels(gl, this.streaming[1], normal, at[0], at[1], width, height);
+      this.streaming ??= [CreateCardAtlas(gl, full[0], full[1], maxLevel + 1), CreateCardAtlas(gl, full[0], full[1], maxLevel + 1)];
+      await mip(this.streaming, (index % AtlasBlocks) * width, Math.floor(index / AtlasBlocks) * height, Frames, Frames);
       [this.atlas, this.normals] = this.streaming;
       this.cellPixels = cellPixels;
       this.trees.set(cardSizes.subarray(index * 3, index * 3 + 3), index * 3);
       return;
     }
-    const [atlas, normals] = await Promise.all([
-      UploadCardAtlas(gl, pixels[0], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, Background, TreeFill),
-      UploadCardAtlas(gl, pixels[1], width, height, AtlasColumns, AtlasRows, cellPixels, maxLevel, NormalBackground, TreeFill),
-    ]);
+    const [atlas, normals] = [CreateCardAtlas(gl, width, height, maxLevel + 1), CreateCardAtlas(gl, width, height, maxLevel + 1)];
+    await mip([atlas, normals], 0, 0, AtlasColumns, AtlasRows);
     // The same trees, for drawing close up; then both swapped in at once
     // (the pictures of one season with the near trees of the same one), and
     // the old ones let go.

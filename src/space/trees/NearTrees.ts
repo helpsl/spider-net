@@ -1,7 +1,8 @@
 import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
-import { CardMipsAsync, CreateCardAtlas, NextFrame, ReadPixelsAsync, UploadCardLevels } from "../CardAtlas";
+import { CreateCardAtlas, NextFrame } from "../CardAtlas";
+import { MipCardAtlas } from "../CardMipsGpu";
 import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
 import { NearFade, Settings } from "../Settings";
@@ -560,9 +561,9 @@ export default class NearTrees {
     const species: NearTrees['species'] = [];
     let atlas: WebGLTexture | null = null;
     for (let t = 0; t < trees.length; t++) {
-      const { entry, levels } = await this.bakeTree(trees[t], gpuTemplates, t);
-      atlas ??= CreateCardAtlas(gl, AtlasColumns * CellPixels, trees.length * RowsPerTree * CellPixels, levels.length);
-      await UploadCardLevels(gl, atlas, levels, 0, t * RowsPerTree * CellPixels, AtlasColumns * CellPixels, RowsPerTree * CellPixels);
+      const { entry, picture } = await this.bakeTree(trees[t], gpuTemplates, t);
+      atlas ??= CreateCardAtlas(gl, AtlasColumns * CellPixels, trees.length * RowsPerTree * CellPixels, MaxLevel + 1);
+      await this.mipInto(atlas, picture, t);
       species[t] = entry;
     }
     ReleaseTreeTemplates(gl, gpuTemplates);
@@ -585,13 +586,13 @@ export default class NearTrees {
   async BakeTree(index: number, count: number, tree: TreeMesh, templates: TreeTemplate[]) {
     const { gl } = this;
     const gpuTemplates = await UploadTreeTemplates(gl, templates);
-    const { entry, levels } = await this.bakeTree(tree, gpuTemplates, index);
+    const { entry, picture } = await this.bakeTree(tree, gpuTemplates, index);
     ReleaseTreeTemplates(gl, gpuTemplates);
     if (!this.atlas) {
-      this.atlas = CreateCardAtlas(gl, AtlasColumns * CellPixels, count * RowsPerTree * CellPixels, levels.length);
+      this.atlas = CreateCardAtlas(gl, AtlasColumns * CellPixels, count * RowsPerTree * CellPixels, MaxLevel + 1);
       this.atlasCells = [AtlasColumns, count * RowsPerTree];
     }
-    await UploadCardLevels(gl, this.atlas, levels, 0, index * RowsPerTree * CellPixels, AtlasColumns * CellPixels, RowsPerTree * CellPixels);
+    await this.mipInto(this.atlas, picture, index);
     const old = this.species[index];
     if (old)
       this.releaseSpecies(old);
@@ -610,10 +611,17 @@ export default class NearTrees {
     old.buffers.forEach((buffer) => gl.deleteBuffer(buffer));
   }
 
+  /** A tree's cluster pictures (see bakeTree) and their mipmaps into `atlas`, at its block (`slot`); the pictures let go of after. */
+  private async mipInto(atlas: WebGLTexture, picture: WebGLTexture, slot: number) {
+    await MipCardAtlas(this.gl, picture, AtlasColumns * CellPixels, RowsPerTree * CellPixels, atlas, 0, slot * RowsPerTree * CellPixels,
+      AtlasColumns, RowsPerTree, CellPixels, MaxLevel, Background, 0.6);
+    this.gl.deleteTexture(picture);
+  }
+
   /**
-   * A tree's cluster pictures, as its block of the atlas (`slot`: its
-   * RowsPerTree rows, from slot * RowsPerTree) and their mipmaps, ready to
-   * upload there; and the tree's trunk and limbs uploaded, with its
+   * A tree's cluster pictures, drawn for its block of the atlas (`slot`:
+   * its RowsPerTree rows, from slot * RowsPerTree), as a texture of their
+   * own (see mipInto); and the tree's trunk and limbs uploaded, with its
    * sprites pointing at that block.
    */
   private async bakeTree(tree: TreeMesh, gpuTemplates: TemplatesOnGPU, slot: number) {
@@ -715,13 +723,9 @@ export default class NearTrees {
       buffers: [woodVertexBuffer, woodIndexBuffer, instances, spriteVertices],
     };
 
-    // Read back and made into mipmaps without holding up a frame.
-    const [pixels] = await ReadPixelsAsync(gl, framebuffer, 1, width, height);
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
-    gl.deleteTexture(target);
-    const levels = await CardMipsAsync(pixels, width, height, AtlasColumns, RowsPerTree, CellPixels, MaxLevel, Background, 0.6);
-    return { entry, levels };
+    return { entry, picture: target };
   }
 
   /**

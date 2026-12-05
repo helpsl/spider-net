@@ -9,7 +9,8 @@ import { ClimateTintAt, GrassTop } from "../TerrainNoise";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
 import { BindTussockVertices, SeasonColourGLSL } from "./GrassTypes";
 import { DrawCutOut, UniformsOf } from "../CutOut";
-import UploadCardAtlas, { ReadPixelsAsync } from "../CardAtlas";
+import { CreateCardAtlas } from "../CardAtlas";
+import { MipCardAtlas } from "../CardMipsGpu";
 
 /**
  * The meadow further off, as cards: each a single quad (2 triangles) facing
@@ -19,7 +20,7 @@ import UploadCardAtlas, { ReadPixelsAsync } from "../CardAtlas";
  *
  * - The pictures (an atlas: Columns clumps, each seen from Rows heights,
  *   from the side to nearly overhead) are rendered once at load from the
- *   near tier's tussock meshes (Bake). Their mipmaps are made here (UploadCardAtlas), with
+ *   near tier's tussock meshes (Bake). Their mipmaps are made here (MipCardAtlas), with
  *   each level's alpha scaled so the clump covers as much as it did at full
  *   size (cut-out grass otherwise thins away with distance).
  * - Everything about where a card goes is worked out on the GPU, in its
@@ -474,16 +475,13 @@ export default class GrassCards {
     gl.deleteProgram(program);
     arrays.forEach((array) => gl.deleteVertexArray(array));
     gl.deleteBuffer(instances);
-    // Read back and made into mipmaps without holding up a frame.
-    const pixels = await ReadPixelsAsync(gl, framebuffer, 2, size, height);
+    // Their mipmaps, made on the GPU into the atlases (see MipCardAtlas).
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
+    const [atlas, normals] = [CreateCardAtlas(gl, size, height, MaxLevel + 1), CreateCardAtlas(gl, size, height, MaxLevel + 1)];
+    await MipCardAtlas(gl, targets[0], size, height, atlas, 0, 0, Columns, Rows, CellPixels, MaxLevel, Background);
+    await MipCardAtlas(gl, targets[1], size, height, normals, 0, 0, Columns, Rows, CellPixels, MaxLevel, NormalBackground);
     targets.forEach((texture) => gl.deleteTexture(texture));
-
-    const [atlas, normals] = await Promise.all([
-      UploadCardAtlas(gl, pixels[0], size, height, Columns, Rows, CellPixels, MaxLevel, Background),
-      UploadCardAtlas(gl, pixels[1], size, height, Columns, Rows, CellPixels, MaxLevel, NormalBackground),
-    ]);
     if (this.atlas)
       gl.deleteTexture(this.atlas);
     if (this.normals)
