@@ -704,7 +704,7 @@ export default class SpaceGame extends Game {
     const around = this.walker?.Position ?? this.ship.Position;
     this.updateCamera(eye);
     this.terrain.UpdateChart(eye);
-    this.grass.Prepare(this.terrain.Chart, around, this.dayNight.Season);
+    this.grass.Prepare(around, this.dayNight.Season);
     this.trees.Prepare(this.viewProjection, eye, this.terrain.Chart, around, this.dayNight);
     // The exposure for what the camera sees (after the trees: it needs the crowns over the camera).
     this.sunVisible = this.IsSunVisibleFrom(eye as vec3);
