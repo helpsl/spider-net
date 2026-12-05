@@ -483,6 +483,7 @@ export default class NetworkSession implements PacketSender {
         relays.Forget(invite.relay);
         this.peers.delete(invite.host);
         peer.Close();
+        this.joinPhase = 'no answer through the relays: the host needs your reply code';
         await this.acceptInvite(invite, invite.relay);
         return;
       }
