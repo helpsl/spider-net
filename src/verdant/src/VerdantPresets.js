@@ -1,17 +1,13 @@
-// Verdant's src/VerdantPresets.js, copied from Verdant e854ae1 (feature/cmake-native-build) by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
-// Verdant's example presets: parameter sets, nothing more (docs/PLAN.md §7.0), written as
-// struct paths (api/PlantParams.d.ts; fromPaths builds the structs) in the order and with
-// the notes they were tuned with. Colours are written '#rrggbb' (sRGB, as a colour picker
-// shows them): rgb() turns them into the structs' linear RGB. Each preset holds only what
-// differs from the defaults (DEFAULT_PARAMS); orders[k] values hold for order k and the
-// orders above it.
+// Verdant's src/VerdantPresets.js, copied from Verdant 01540b7 (main) by scripts/update-verdant.ts.
+// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-05.
+// Example presets as struct paths (api/PlantParams.d.ts), each holding only what differs from
+// DEFAULT_PARAMS; orders[k] values hold for order k and above. Colours are written as sRGB
+// '#rrggbb', as a colour picker shows them.
 'use strict';
 
-// a colour as written here ('#rrggbb', sRGB) in the structs' linear RGB
 const rgb = (hex) => globalThis.VerdantParams.hexToRgb(hex);
 
-// {'environment.gravityMps2': 0, 'orders[1].leaf.sizeM': 0.2, ...} as nested structs
+// {'environment.gravityMps2': 0, 'orders[1].leaf.sizeM': 0.2, ...} -> nested structs
 function fromPaths(paths) {
   const p = {};
   for (const [key, v] of Object.entries(paths)) {
@@ -32,7 +28,7 @@ function fromPaths(paths) {
 
 const PRESET_PARAMS = {
   oak: fromPaths({
-    'habit.clusterMaxSizeRatio': 0.1,   // twig clusters where they pay (swept 2026-12-01)
+    'habit.clusterMaxSizeRatio': 0.1,   // twig clusters where they pay
     'orders[0].leaf.outlineJitter01': 0.5,
     'wood.woodAreaPerLeafArea': 0.00012,   // a 100-year open-grown oak: 18 m, crown 24 m, trunk 83 cm
     'material.woodRoughness01': 0.9, 'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.35,   // leathery leaves
@@ -56,11 +52,11 @@ const PRESET_PARAMS = {
     'view.distanceM': 18.2, 'view.targetHeightM': 5.4,
   }),
   spruce: fromPaths({
-    'habit.clusterMaxSizeRatio': 0.06,   // twig clusters where they pay (swept 2026-12-01)
+    'habit.clusterMaxSizeRatio': 0.06,   // twig clusters where they pay
     'fruit.variantCount': 3, 'fruit.asymmetry01': 0.25,
     // a 25-year Norway spruce: 10.5 m, crown 5.6 m, trunk 19 cm
     'inflorescence.maxCount': 150,   // a cone crop in the top of the crown
-    'flower.petalLengthM': 0.038,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.038,
     'material.woodRoughness01': 0.9, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.1, 'material.leafTwoSided': false, 'material.reproductiveRoughness01': 0.85, 'material.reproductiveTranslucency01': 0,   // needles are closed solids; woody cones
     'fruit.densityKgPerM3': 450,   // ripe cones, dry and open
     'seed': 71302, 'growth.yearsToMaturity': 25, 'growth.foliageSeasons': 7, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Whorled', 'orders[0].apicalDominance01': 0.92, 'orderCount': 5, 'orders[0].acrotony01': 0,
@@ -110,7 +106,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 18.3, 'view.targetHeightM': 5.1,
   }),
   bush: fromPaths({
-    'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay (swept 2026-12-01)
+    'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay
     'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.35, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'inflorescence.maxCount': 600, 'fruit.setFraction01': 0.6,   // hundreds of flowers, most set berries
     'flower.petalLengthM': 0.009,   // flowers about 1.5 cm
@@ -204,7 +200,7 @@ const PRESET_PARAMS = {
   }),
   orbital: fromPaths({
     'flower.variantCount': 3, 'flower.petalJitter01': 0.3,
-    'flower.petalLengthM': 0.07425,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.07425,
     'wood.disusedPipesPerYear': 0.05,
     'seed': 90909, 'growth.yearsToMaturity': 3, 'growth.foliageSeasons': 2, 'environment.gravityMps2': 0.0, 'environment.lightAzimuthDeg': 25, 'environment.lightElevationDeg': 50, 'environment.windStrength01': 0.05,
     'environment.support.kind': 'Pillar', 'orders[0].climbing.mode': 'Twining', 'orders[0].climbing.thigmotropism': 1.35,
@@ -265,7 +261,7 @@ const PRESET_PARAMS = {
   }),
   banana: fromPaths({
     'flower.variantCount': 3, 'flower.petalJitter01': 0.2, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.35,
-    'flower.petalLengthM': 0.0528,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.0528,
     'material.woodRoughness01': 0.6, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.45, 'material.reproductiveTranslucency01': 0.1,
     'fruit.densityKgPerM3': 950,
     'seed': 33814, 'habit.meristemLayout': 'ApicalRosette', 'orders[0].branchingHabit': 'Monopodial', 'orders[0].apicalDominance01': 1.0, 'orderCount': 1, 'wood.pipeModel': 'Tips',
@@ -373,11 +369,10 @@ const PRESET_PARAMS = {
     'environment.season01': 0.28, 'orders[0].leaf.normalUpBias01': 0.22, 'orders[0].leaf.sizeM': 0.4, 'view.distanceM': 1.15, 'view.targetHeightM': 0.24,
   }),
   baobab: fromPaths({
-    'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay (swept 2026-12-01)
+    'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay
     'orders[0].leaf.outlineJitter01': 0.3,
     // a 60-year baobab (Adansonia digitata): 13 m, a 2.5 m barrel trunk forking at 6.5 m
-    // into a few thick limbs that spread near level, crown 16 m (retuned 2026-12-02: it
-    // read as a broadleaf on a swollen base: a tapering trunk, long thin limbs)
+    // into a few thick limbs that spread near level, crown 16 m
     'material.woodRoughness01': 0.6,   // smooth bark
     'seed': 48201, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 1, 'orders[0].shortShoots.share01': 0.2, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.18, 'orderCount': 5, 'maxAxes': 6000, 'orders[0].acrotony01': 0.88,
     // the barrel: wood for its leaves (woodAreaPerLeafArea, pipe exponent 2) with little
@@ -405,7 +400,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 21, 'view.targetHeightM': 6.2,
   }),
   banyan: fromPaths({
-    'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay (swept 2026-12-01)
+    'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay
     'orders[0].leaf.outlineJitter01': 0.25,
     // a 30-year banyan: 15 m, crown 23 m
     'material.leafCuticleGloss01': 0.35, 'material.woodRoughness01': 0.7, 'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.25,   // glossy fig leaves
@@ -426,11 +421,11 @@ const PRESET_PARAMS = {
     'view.distanceM': 23.5, 'view.targetHeightM': 6.0,
   }),
   bamboo: fromPaths({
-    'habit.clusterMaxSizeRatio': 0.06,   // twig clusters where they pay (swept 2026-12-01)
+    'habit.clusterMaxSizeRatio': 0.06,   // twig clusters where they pay
     'material.woodRoughness01': 0.35, 'material.leafTranslucency01': 0.45,   // glossy culms
     'seed': 11842, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Distichous', 'orders[0].apicalDominance01': 0.94, 'orderCount': 3, 'wood.pipeModel': 'Tips',
     'habit.basalStemCount': 9, 'habit.basalCrownRadiusM': 0.6, 'habit.basalSpreadAngleDeg': 14, 'orders[0].acrotony01': 0.52, 'wood.pipeModelExponent': 2.15,   // culms lean out from the clump
-    'orders[0].stemChlorophyll01': 0.75, 'wood.greenStemColor': rgb('#8c9e3a'), 'wood.barkColor': rgb('#b39a52'),   // yellow-green culms, golden with age nodalRingBulge: 0.30, internodeConstriction: 0.06,
+    'orders[0].stemChlorophyll01': 0.75, 'wood.greenStemColor': rgb('#8c9e3a'), 'wood.barkColor': rgb('#b39a52'),   // yellow-green culms, golden with age
     'orders[0].tropism.gravitropism': -0.78, 'orders[0].tropism.selfWeightSag': 0.30, 'orders[0].tropism.phototropism': 0.30, 'orders[0].leaf.laminaAspect': 0.15, 'orders[0].leaf.bladeArch': 0.45,
     'orders[0].leaf.leafDensity': 1.20, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.22, 'orders[0].lengthM': 5.6, 'orders[0].radiusScaleM': 0.056,
     'orders[0].insertionAngleDeg': 44, 'orders[0].bifurcationProb01': 0.05,
@@ -447,7 +442,7 @@ const PRESET_PARAMS = {
   }),
   lotus: fromPaths({
     'flower.variantCount': 3, 'flower.petalJitter01': 0.2,
-    'flower.petalLengthM': 0.1452,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.1452,
     'material.leafGlaucousness01': 0.5, 'material.leafRoughness01': 0.7, 'material.leafTranslucency01': 0.2, 'material.reproductiveRoughness01': 0.6, 'material.reproductiveTranslucency01': 0.4,   // water-repellent leaves look matte
     'fruit.densityKgPerM3': 250,   // a spongy seed head
     // Emergent (buoyancy 0): round peltate blades, shallow bowls held above the water
@@ -476,7 +471,6 @@ const PRESET_PARAMS = {
     'fruit.radiusM': 0.009, 'fruit.elongation': 3.5, 'view.distanceM': 1.5, 'view.targetHeightM': 0.36,   // capsules 6 x 1.8 cm
     'flower.petalLengthM': 0.055,   // flowers about 6 x 9 cm
   }),
-  // ---- Habits added 2026-11-26: one preset per growth habit not covered above ----
   monstera: fromPaths({
     'material.leafCuticleGloss01': 0.45, 'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.25,   // glossy leaves
     // Hemiepiphytic climber on a moss pole: one thick stem clinging by aerial roots,
@@ -494,7 +488,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 3.2, 'view.targetHeightM': 0.95,
   }),
   birch: fromPaths({
-    'habit.clusterMaxSizeRatio': 0.1,   // twig clusters where they pay (swept 2026-12-01)
+    'habit.clusterMaxSizeRatio': 0.1,   // twig clusters where they pay
     'orders[0].leaf.outlineJitter01': 0.35,
     'wood.woodAreaPerLeafArea': 0.00009, 'wood.pipeModelExponent': 2.4,   // a 40-year silver birch: 20 m, narrow crown 12 m, trunk 34 cm
     'material.woodRoughness01': 0.6, 'material.leafTranslucency01': 0.45,   // smooth papery bark
@@ -517,10 +511,10 @@ const PRESET_PARAMS = {
     'view.distanceM': 22.6, 'view.targetHeightM': 8.7,
   }),
   pine: fromPaths({
-    'habit.clusterMaxSizeRatio': 0.06,   // twig clusters where they pay (swept 2026-12-01)
+    'habit.clusterMaxSizeRatio': 0.06,   // twig clusters where they pay
     'fruit.variantCount': 3, 'fruit.asymmetry01': 0.25,
     'wood.woodAreaPerLeafArea': 0.00009,   // a 60-year Scots pine: 20 m, trunk 35 cm
-    'flower.petalLengthM': 0.0495,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.0495,
     'material.woodRoughness01': 0.9, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.1, 'material.leafTwoSided': false, 'material.reproductiveRoughness01': 0.85, 'material.reproductiveTranslucency01': 0,   // needles are closed solids; woody cones
     'fruit.densityKgPerM3': 800,   // green cones, two years ripening
     // Scots pine: an open, irregular, rounded crown high on a long bare trunk (lower
@@ -566,7 +560,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 8, 'view.targetHeightM': 2.4,
   }),
   rose: fromPaths({
-    'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay (swept 2026-12-01)
+    'habit.clusterMaxSizeRatio': 0.15,   // twig clusters where they pay
     'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'flower.petalJitter01': 0.25, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.3,
     'fruit.setFraction01': 0.7,   // most flowers set hips
     'material.leafRoughness01': 0.4, 'material.leafTranslucency01': 0.35, 'material.reproductiveTranslucency01': 0.35,
@@ -648,7 +642,7 @@ const PRESET_PARAMS = {
     'view.distanceM': 5, 'view.targetHeightM': 1.6,
   }),
   sunflower: fromPaths({
-    'flower.petalLengthM': 0.07425,   // (the length it had from the fruit's size)
+    'flower.petalLengthM': 0.07425,
     'material.leafPubescence01': 0.6, 'material.woodRoughness01': 0.8, 'material.leafRoughness01': 0.8, 'material.leafTranslucency01': 0.35, 'material.reproductiveRoughness01': 0.7,   // rough hairy leaves
     // Sunflower: one stout unbranched stem, big rough heart-shaped leaves, one large
     // head (a capitulum: a dark disc ringed with yellow rays) nodding at the top
@@ -721,7 +715,7 @@ const PRESET_PARAMS = {
     'seed': 70771, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.02, 'orders[0].tropism.gravitropism': 0.1, 'orders[0].tropism.selfWeightSag': 0.02,
     'rosette.innerLeafAngleDeg': 30, 'rosette.outerLeafAngleDeg': 86,   // a shallow dish: the outer leaves lie on the ground
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.laminaAspect': 0.45, 'orders[0].leaf.laminaPeakPos01': 0.7, 'orders[0].leaf.laminaApexRoundness01': 0.85, 'orders[0].leaf.petioleLengthRatio': 0.0,
-    'orders[0].leaf.laminaThicknessM': 0.01, 'orders[0].leaf.laminaCamber': 0.3, 'orders[0].leaf.bladeArch': 0.05, 'orders[0].leaf.leafDensity': 2, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.3,   // (thickness in m)
+    'orders[0].leaf.laminaThicknessM': 0.01, 'orders[0].leaf.laminaCamber': 0.3, 'orders[0].leaf.bladeArch': 0.05, 'orders[0].leaf.leafDensity': 2, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.3,
     'orders[0].leaf.sizeM': 0.07, 'rosette.heading01': 0, 'orders[0].leaf.normalUpBias01': 0.4,
     'orders[0].leaf.springColor': rgb('#6f9a92'), 'orders[0].leaf.summerColor': rgb('#628c88'), 'orders[0].leaf.abaxialColor': rgb('#7f9494'),
     'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.35, 'growth.floweringTimeYears': 0.08, 'growth.ripeTimeYears': 0.45, 'inflorescence.peduncleLengthM': 0.2, 'inflorescence.peduncleGravitropism': -0.5, 'flower.petalColor': rgb('#f28a4a'), 'inflorescence.tierCount': 4,
@@ -730,7 +724,7 @@ const PRESET_PARAMS = {
   }),
 };
 
-// The presets in the generator's flat form (the page's state; the tools)
+// flat form, for the page state and the tools
 const PRESETS = Object.fromEntries(Object.entries(PRESET_PARAMS).map(([name, p]) => [name, globalThis.VerdantParams.paramsToFlat(p)]));
 
 Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });

@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import type { InstanceSet, MeshStream, PlantOutput, Template } from "./api/Verdant";
+import type { BladeOrganSet, InstanceSet, MeshStream, PlantOutput, Template } from "./api/Verdant";
 
 /**
  * What this site takes of Verdant's output, in Verdant's worker (see
@@ -14,9 +14,12 @@ import type { InstanceSet, MeshStream, PlantOutput, Template } from "./api/Verda
  * - Colours as the game's lighting was tuned for: since API 15 Verdant's
  *   colours are linear RGB, where they were the sRGB values / 255, as the
  *   game's own (terrain, grass textures) still are. Turned back here, once.
- * - No tubes, organ sets or growth streams: the game draws the wood mesh,
- *   and its blades come in the leaves mesh (BladeLod sets organsAsMesh).
- *   Left out, so they aren't copied across to the page.
+ * - Blade organ sets (a plant asked for without organsAsMesh: see
+ *   OrgansAsMesh), the grass's: the game's shader builds the blades from
+ *   them (GrassRenderer). Other kinds left out (the game has no evaluator
+ *   for them: plants that have them are asked for as a mesh).
+ * - No tubes or growth streams: the game draws the wood mesh. Left out, so
+ *   they aren't copied across to the page.
  */
 interface Generator {
   generate: (...args: unknown[]) => { plant: PlantOutput, templates: Template[], transfer: Transferable[] };
@@ -42,7 +45,7 @@ function Kept({ plant, templates }: ReturnType<Generator['generate']>) {
   const kept: PlantOutput = {
     ...plant,
     instanceSets: plant.instanceSets.map(Living).filter((set) => set.count > 0),
-    organSets: [],
+    organSets: plant.organSets.filter((set): set is BladeOrganSet => set.kind === 'blade').map(OrgansToSrgb),
     tubes: {
       ...plant.tubes, tubeCount: 0, pointCount: 0, tubes: new Uint8Array(0), points: new Uint8Array(0),
       loadOffset: undefined, aoKeys: undefined,
@@ -85,10 +88,18 @@ function ToSrgb(mesh: MeshStream, done: Set<Float32Array>) {
       continue;
     done.add(colours);
     for (let i = 0; i < colours.length; i++) {
-      const c = colours[i];
-      colours[i] = c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
+      colours[i] = Srgb(colours[i]);
     }
   }
+}
+
+/** A blade set's organs' colour keys (floats 32 to 40 of each: three RGB keys) as ToSrgb's. */
+function OrgansToSrgb(set: BladeOrganSet): BladeOrganSet {
+  const stride = set.organs.length / set.organCount;
+  for (let o = 0; o < set.organCount; o++)
+    for (let k = 32; k < 41; k++)
+      set.organs[o * stride + k] = Srgb(set.organs[o * stride + k]);
+  return set;
 }
 
 /** Every typed array's buffer, to transfer. */
@@ -103,4 +114,9 @@ function Buffers(plant: PlantOutput, templates: Template[]) {
   add(plant);
   add(templates);
   return [...buffers];
+}
+
+/** A linear RGB value on the sRGB curve. */
+function Srgb(c: number) {
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
 }

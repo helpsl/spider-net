@@ -3,11 +3,11 @@ import VerdantWorkerUrl from "./VerdantWorker.ts?worker";
 
 /**
  * Parameters for a plant: only what differs from Verdant's defaults (its
- * structs: api/PlantParams.d.ts). Plus bladeLod, this site's patch to
- * Verdant's core (see BladeLod): every blade's level of detail (0 full, 2
- * about 14 triangles a blade, 3 six).
+ * structs: api/PlantParams.d.ts). Plus organsAsMesh (see OrgansAsMesh):
+ * false for the parametric organs as Verdant's organ sets (default: built
+ * into the leaves mesh).
  */
-export type GenerateParams = ParamsPatch & { bladeLod?: number };
+export type GenerateParams = ParamsPatch & { organsAsMesh?: boolean };
 
 /**
  * A plant from Verdant, with the templates its instance sets place (Verdant

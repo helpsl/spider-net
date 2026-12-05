@@ -1,10 +1,8 @@
-// Verdant's src/VerdantFlatParams.d.ts, copied from Verdant e854ae1 (feature/cmake-native-build) by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
-// The core's flat parameters (src/VerdantParams.js DEFAULTS), one typed key each: what
-// the core reads (cpp/tools/GenerateParams.mjs generates its Params struct and the packer
-// from this file). Internal: hosts use the structs of api/PlantParams.d.ts, which
-// src/VerdantParams.js maps onto these keys. Edited by hand; tools/ParamsCheck.js
-// checks DEFAULTS and the flat presets against it.
+// Verdant's src/VerdantFlatParams.d.ts, copied from Verdant 01540b7 (main) by scripts/update-verdant.ts.
+// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-05.
+// The core's flat parameters, one typed key each. Internal: hosts use api/PlantParams.d.ts.
+// cpp/tools/GenerateParams.mjs generates Params.hpp and the packer from this file (by regex:
+// keep one `  key: Type;` per line); tools/ParamsCheck.js checks DEFAULTS and presets against it.
 
 /** A colour, "#rrggbb" (sRGB). */
 export type HexColor = `#${string}`;
@@ -291,7 +289,7 @@ export interface FlatParams {
   bractColor: HexColor;
   /** Subterranean Organ. Default "none". */
   subterranean: Subterranean;
-  /** perOrder: [ {order 0}, {order 1}, … ] — each entry overrides any key for that order and the orders above it, e.g. [null, {"phyllo": "distichous", "gravTrop": 0}]. Default []. */
+  /** Entry k overrides any key for order k and above, e.g. [null, {"phyllo": "distichous", "gravTrop": 0}]. Default []. */
   perOrder: (OrderOverride | null)[];
   /** Max Axes (Safety Cap). Range 20 .. 1200. Default 240. */
   maxBranches: number;
@@ -641,8 +639,7 @@ export interface FlatParams {
   spikeletRipeColor: HexColor;
 }
 
-/** Values for one order and the orders above it (FlatParams.perOrder[k]); any key but
- * the plant's seed and its order list. */
+/** FlatParams.perOrder[k]: values for order k and above; any key but seed and orders. */
 export type OrderOverride = Partial<Omit<FlatParams, 'seed' | 'perOrder' | 'orders'>>;
 
 /** How the page frames a plant (presets carry it; not a parameter of the plant). */

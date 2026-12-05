@@ -10,17 +10,28 @@ import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
 import { ClimateTintAt, GrassTop, SeaLevel, TerrainHeight } from "../TerrainNoise";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import type TerrainHeights from "../TerrainHeights";
-import { BindTussockVertices, FloatsPerVertex, SeasonColourGLSL, type GrassTussock } from "./GrassTypes";
-import type { MeshStream } from "../../verdant/api/Verdant";
+import { FloatsPerVertex, SeasonColourGLSL, type GrassTussock } from "./GrassTypes";
+import type { BladeOrganSet, MeshStream } from "../../verdant/api/Verdant";
+import type { TussockMesh } from "./GrassCards";
 import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
 import { ColourAt, GrowSeason, MeanColours } from "../../verdant/Season";
 
 /**
  * Grass on the planet's grassy ground: tussocks grown by Verdant's
  * generator (in its worker: VerdantGenerator), drawn instanced round the
- * player (the ship, or the walker) out to 12 m in two tiers (detailed
- * blades, then simpler ones); then cards, pictures of clumps of the same
- * tussocks (GrassCards); then the terrain's own grass (GrassDetailGLSL).
+ * player (the ship, or the walker) out to 12 m; then cards, pictures of
+ * clumps of the same tussocks (GrassCards); then the terrain's own grass
+ * (GrassDetailGLSL).
+ *
+ * - Each blade is built on the GPU from Verdant's parametric organs
+ *   (api/Verdant.d.ts: BladeOrganSet; its docs/parametric-organs.md): a
+ *   few numbers a blade (its base, direction, length, arch...) in a float
+ *   texture, and the vertex shader walks along the blade to its vertex as
+ *   Verdant's own does (its page's VS_ORGAN), with as many rows and columns
+ *   as the blade's distance calls for (Levels): close, Verdant's full grid;
+ *   further, coarser ones, down to a bent strip of four triangles. One
+ *   instance a blade; each tussock's instance data steps once a tussock's
+ *   blades (its attributes' divisor).
  *
  * - Only what's on screen is drawn: each tier keeps its tussocks in 16
  *   wedges round the player, and draws the runs of wedges in view (as
@@ -61,22 +72,33 @@ interface Tier {
   scale: [number, number];
   /** Verdant settings for this tier's variants (see GrassVariant). */
   density: number;
-  lod: number;
   aspect: number;
   arch: number;
 }
 
 // Round the player (the ship, which the chase camera looks at, or the
 // walker): meadow tussocks a couple of hand-spans apart (a real sward hides
-// the ground), detailed blades for the first few metres and simpler ones
-// (level 3: six triangles a blade) past them, handing over across their outer
-// band to cards (GrassCards: pictures of clumps of these same tussocks)
-// out to a couple of hundred metres. (More tiers of 3D tussocks work too,
-// each's inner band the previous one's outer band; the cards replaced them.)
+// the ground), handing over across their outer band to cards (GrassCards:
+// pictures of clumps of these same tussocks) out to a couple of hundred
+// metres. (More tiers of 3D tussocks work too, each's inner band the
+// previous one's outer band; the cards replaced them.)
 const Tiers: Tier[] = [
-  { spacing: 0.45, inner: 0, innerBand: 0, outer: 5, outerBand: 2, budget: 120, scale: [0.9, 1.25], density: 0.5, lod: 2, aspect: 0.035, arch: 0.45 },
-  { spacing: 0.45, inner: 3, innerBand: 2, outer: 12, outerBand: 4, budget: 200, scale: [0.9, 1.25], density: 0.5, lod: 3, aspect: 0.035, arch: 0.45 },
+  { spacing: 0.45, inner: 0, innerBand: 0, outer: 12, outerBand: 4, budget: 300, scale: [0.9, 1.25], density: 0.5, aspect: 0.035, arch: 0.45 },
 ];
+/**
+ * The blades' detail by distance: a tussock's blades out to `until` metres
+ * from the player (each tussock at its own place within a metre of it, so
+ * there's no line where the detail changes) have `rows` rows along them
+ * (Verdant's own grid: 10, for this grass) and `cols` columns across (2: flat, without the fold
+ * at the midrib). Each cell is two triangles.
+ */
+const Levels = [
+  { until: 2.5, rows: 10, cols: 3 },
+  { until: 6, rows: 4, cols: 2 },
+  { until: Infinity, rows: 2, cols: 2 },
+];
+/** Floats a blade in Verdant's organ sets (VerdantConstants.ORGAN_STRIDE), and texels (4 floats) a blade in the organ texture. */
+const OrganStride = 44, OrganTexels = 11;
 /** Blade length, metres: meadow grass. Arched over, a tussock stands 0.8 of it tall, times its tier's scale: 0.4 to 0.55 m. */
 const BladeLength = 0.55;
 /** Each tussock shrinks into the ground over this many metres, at its own place in its tier's band. */
@@ -89,17 +111,20 @@ const FloatsPerInstance = 12;
 
 const vertexShader = `#version 300 es
 precision highp float;
-layout (location = 0) in vec3 a_position;
-layout (location = 1) in vec3 a_normal;
-layout (location = 2) in vec3 a_color;
-layout (location = 3) in vec3 a_wind;       // sway, flutter, phase
-layout (location = 4) in float a_ao;
-layout (location = 5) in vec3 a_offset;     // instance: from the anchor's surface point
+precision highp int;
+// Each tussock's (stepping once a tussock's blades):
+layout (location = 5) in vec3 a_offset;     // from the anchor's surface point
 layout (location = 6) in vec3 a_up;
 layout (location = 7) in vec3 a_yawScaleTint;
 layout (location = 8) in vec3 a_slope;      // the ground's rise per metre, along the ground (a vector across up)
-layout (location = 9) in vec3 a_summer;     // the blade's colour in summer (a_color: in spring)...
-layout (location = 10) in vec3 a_autumn;    // ... and in autumn
+
+// The tussock's blades (Verdant's BladeOrganSet): each blade's numbers, ${OrganTexels} texels
+// a blade, a row of the texture a blade; and the shape they share.
+uniform highp sampler2D u_organs;
+uniform int u_blades;               // blades a tussock
+uniform int u_rows, u_cols;         // the grid drawn (Levels)
+uniform float u_peakPow, u_vFold, u_normalBias, u_sag, u_apexShape, u_baseShape, u_lobes, u_lobeDepth, u_serration, u_teeth, u_bendDeg, u_variegation, u_gravity, u_floor;
+uniform vec3 u_variegationColor, u_gravityDir, u_plantUp;
 
 uniform mat4 u_viewProjection;      // camera-relative
 uniform vec3 u_anchorFromCamera;
@@ -121,7 +146,85 @@ out float v_hue;      // this tussock's own: greener (0) to yellower (1)
 ${LogDepthGLSL}
 ${SeasonColourGLSL}
 
+const float PI = 3.14159265358979;
+vec3 nrm(vec3 a) { float l = length(a); return l > 1e-7 ? a / l : vec3(0.0, 1.0, 0.0); }
+vec3 perp(vec3 v, vec3 t) { return v - t * dot(v, t); }
+
+// A blade's vertex at row s, column c of a rows x cols grid, in the plant's
+// frame: Verdant's bladeMesh, as its page's shader (BLADE_GLSL) walks it,
+// at the plant's age (the age fraction 1: grown).
+void bladeVertex(vec3 base, vec3 sDir, vec3 sHint, float len, float halfW, float arch, float camber, float ruffle, float pet,
+    float phase, float tint, vec3 k1, vec3 k2, vec3 k3, int rows, int cols, int s, int c,
+    out vec3 pt, out vec3 n, out vec3 c1, out vec3 c2, out vec3 c3, out float u) {
+  float du = 1.0 / float(rows), ds = len * du;
+  vec3 p = base, d = nrm(sDir);
+  vec3 side = -nrm(perp(sHint, d));
+  vec3 up = nrm(cross(side, d));
+  for (int k = 0; k < s; k++) {
+    float uk = float(k) * du;
+    if (u_bendDeg != 0.0 && pet > 0.01 && uk < pet && float(k + 1) * du >= pet) {
+      float ba = radians(u_bendDeg);
+      d = nrm(d * cos(ba) - up * sin(ba));
+      side = nrm(perp(side, d)); up = nrm(cross(side, d));
+    }
+    // (the young blade's curl, (1 - x) coil, is none at the age fraction 1)
+    float ib = arch * du, gb = u_gravity * u_sag * 0.42 * ds;
+    vec3 fB = -up * ib + perp(u_gravityDir, d) * gb;
+    float fm = length(fB);
+    if (fm > 1e-5) {
+      float ang = min(0.62, fm);
+      vec3 nd = nrm(d * cos(ang) + (fB / fm) * sin(ang));
+      side = nrm(perp(side, nd)); up = nrm(cross(side, nd)); d = nd;
+    }
+    p += d * ds;
+    float h = dot(p, u_plantUp);
+    if (h < u_floor) {
+      p += u_plantUp * (u_floor - h);
+      if (dot(d, u_plantUp) < 0.0) { d = nrm(d - u_plantUp * dot(d, u_plantUp)); side = nrm(perp(side, d)); up = nrm(cross(side, d)); }
+    }
+  }
+  u = float(s) * du;
+  float hw, lu = 0.0;
+  if (u < pet && pet > 0.01) hw = max(0.0015, halfW * 0.045);
+  else {
+    lu = clamp((u - pet) / max(0.05, 1.0 - pet), 0.0, 1.0);
+    float tw = pow(lu, u_peakPow);
+    // (the ends closed: sin(pi) is not 0 in floats)
+    float env = (tw <= 0.0 || tw >= 1.0) ? 0.0 : sin(tw * PI);
+    float sh = tw > 0.5 ? u_apexShape : u_baseShape;
+    if (sh > 0.001) env = env > 1e-9 ? pow(env, 1.0 - 0.85 * clamp(sh, 0.0, 1.0)) : 0.0;
+    hw = halfW * env;
+    if (u_lobes > 0.0) hw *= 1.0 - clamp(u_lobeDepth, 0.0, 0.95) * pow(1.0 - abs(sin(PI * u_lobes * lu)), 2.2);
+    if (u_serration > 0.01) hw *= 1.0 + u_serration * pow(abs(sin(lu * PI * u_teeth)), 2.6) * sin(lu * PI);
+  }
+  float halfC = float(cols - 1) * 0.5, x = (float(c) - halfC) / halfC, ax = abs(x);
+  float lift = sin(u_vFold) * hw * ax + camber * hw * 0.55 * x * x + ruffle * hw * 0.34 * x * x * pow(u, 0.7) * sin(u * 22.0 + phase + x * 1.6);
+  pt = p + side * (x * hw * cos(u_vFold)) + up * lift;
+  float h = dot(pt, u_plantUp);
+  if (h < u_floor) pt += u_plantUp * (u_floor - h);
+  n = nrm(mix(nrm(up - side * (x * (sin(u_vFold) + camber * 0.5))), vec3(0.0, 1.0, 0.0), u_normalBias));
+  float cm = tint * mix(0.88, 1.12, u), vm = u_variegation > 0.01 ? u_variegation * clamp((ax - 0.52) * 2.2, 0.0, 1.0) : 0.0;
+  c1 = clamp(mix(k1 * cm, u_variegationColor, vm), 0.0, 1.0); c2 = clamp(mix(k2 * cm, u_variegationColor, vm), 0.0, 1.0); c3 = clamp(mix(k3 * cm, u_variegationColor, vm), 0.0, 1.0);
+}
+
+vec4 organ(int blade, int j) { return texelFetch(u_organs, ivec2(j, blade), 0); }
+
 void main() {
+  // The blade (this tussock's gl_InstanceID % u_blades), and the vertex's row and column on its grid.
+  int blade = gl_InstanceID % u_blades;
+  vec4 r0 = organ(blade, 0), r1 = organ(blade, 1), r2 = organ(blade, 2), r3 = organ(blade, 3), r4 = organ(blade, 4), r5 = organ(blade, 5),
+    r6 = organ(blade, 6), r8 = organ(blade, 8), r9 = organ(blade, 9), r10 = organ(blade, 10);
+  // (each input a + b x, at x = 1)
+  vec3 bladeBase = r0.xyz + vec3(r0.w, r1.xy);
+  float len = r3.x + r3.y;
+  int s = gl_VertexID / u_cols, c = gl_VertexID - s * u_cols;
+  vec3 position, bladeNormal, spring, summer, autumn; float along;
+  bladeVertex(bladeBase, vec3(r1.zw, r2.x), r2.yzw, len, len * r3.z * 0.5, r3.w, r4.x, r4.y, r4.z, r6.x, r4.w,
+    r8.xyz, vec3(r8.w, r9.xy), vec3(r9.zw, r10.x), u_rows, u_cols, s, c, position, bladeNormal, spring, summer, autumn, along);
+  // Verdant's wind: the blade's sway and phase, and flutter rising along it.
+  vec3 wind = vec3(r5.x, clamp(r5.y + along * 0.5, 0.0, 1.0), r5.z);
+  float ao = clamp(r5.w, 0.22, 1.0);
+
   vec3 up = a_up;
   float yaw = a_yawScaleTint.x;
   float scale = a_yawScaleTint.y;
@@ -148,17 +251,17 @@ void main() {
   vec3 tz = cross(tx, up);
 
   // Verdant's wind: sway rises from the root, with each blade's phase.
-  vec3 p = a_position;
-  float sway = a_wind.x * u_wind, flutter = a_wind.y * u_wind;
-  p.x += sin(u_time * 1.7 + a_wind.z + p.y * 0.08) * sway * 0.22 + sin(u_time * 5.2 + a_wind.z * 2.0) * flutter * 0.03;
-  p.z += cos(u_time * 1.3 + a_wind.z * 1.4) * sway * 0.16;
+  vec3 p = position;
+  float sway = wind.x * u_wind, flutter = wind.y * u_wind;
+  p.x += sin(u_time * 1.7 + wind.z + p.y * 0.08) * sway * 0.22 + sin(u_time * 5.2 + wind.z * 2.0) * flutter * 0.03;
+  p.z += cos(u_time * 1.3 + wind.z * 1.4) * sway * 0.16;
 
   // Sheared to the slope: each point raised by the ground's rise beneath
   // it, so the whole tussock grows from the hillside (its roots on the
   // ground) and its blades still grow straight up.
-  vec3 across = (tx * a_position.x + tz * a_position.z) * scale;
+  vec3 across = (tx * position.x + tz * position.z) * scale;
   vec3 world = base + (tx * p.x + up * p.y + tz * p.z) * scale + up * dot(a_slope, across);
-  vec3 normal = tx * a_normal.x + up * a_normal.y + tz * a_normal.z;
+  vec3 normal = tx * bladeNormal.x + up * bladeNormal.y + tz * bladeNormal.z;
 
   // The ship's downdraft: flattened and pushed away right below it, when
   // it flies very low (a gentle wash: the grass round it stays standing).
@@ -168,14 +271,14 @@ void main() {
   float reach = 7.0;
   float push = clamp(1.0 - length(side) / reach, 0.0, 1.0) * clamp(1.0 - (below - 3.0) / 7.0, 0.0, 1.0) * step(0.0, below) * u_downdraft;
   float height = p.y * scale;
-  world += normalize(side + 1e-4) * push * height * 1.6 * (0.8 + 0.2 * sin(u_time * 9.0 + a_wind.z));
+  world += normalize(side + 1e-4) * push * height * 1.6 * (0.8 + 0.2 * sin(u_time * 9.0 + wind.z));
   world -= up * push * height * 0.6;
 
   v_normal = normal;
   // Each blade's own colour this season (yellowing at its own pace in autumn).
-  v_color = seasonColour(a_color, a_summer, a_autumn) * a_yawScaleTint.z;
-  v_ao = a_ao;
-  v_height = clamp(a_position.y / ${(BladeLength * 0.8).toFixed(3)}, 0.0, 1.0);
+  v_color = seasonColour(spring, summer, autumn) * a_yawScaleTint.z;
+  v_ao = ao;
+  v_height = clamp(position.y / ${(BladeLength * 0.8).toFixed(3)}, 0.0, 1.0);
   v_hue = fract(a_yawScaleTint.z * 37.0);
   v_fromCamera = world;
   gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
@@ -229,8 +332,20 @@ export default class GrassRenderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
   private readonly uniforms: Record<string, WebGLUniformLocation>;
-  /** Per tier, per variant: its mesh's vertex array and instance buffer, once the worker has grown it. */
-  private readonly meshes: { vao: WebGLVertexArrayObject, instances: WebGLBuffer, vertices: WebGLBuffer, indices: WebGLBuffer, indexCount: number, count: number }[][] = [];
+  /** Each variant's blades (its organ texture: a row a blade) and their shape, once the worker has grown them. */
+  private readonly variants: { organs: WebGLTexture, set: BladeOrganSet }[] = [];
+  /** Per level of detail: its grid's triangles (as Verdant's: each cell (a, a + 1, b), (a + 1, b + 1, b)). */
+  private readonly grids = Levels.map((level) => ({ indices: null as WebGLBuffer | null, indexCount: GridIndices(level.rows, level.cols).length }));
+  /**
+   * Per tier, per list (level × VariantsPerTier + variant): a vertex array
+   * of its instance buffer (each tussock's data) and its level's grid, and
+   * how many tussocks it holds.
+   */
+  private readonly draws = Tiers.map(() => Array.from({ length: Levels.length * VariantsPerTier }, () => ({ vao: null as WebGLVertexArrayObject | null, instances: null as WebGLBuffer | null, count: 0 })));
+  /** Whether the tussocks are grown and uploaded. */
+  private get ready() {
+    return this.variants.length === VariantsPerTier;
+  }
   /** Per tier: cell key → instance (null: no grass there), on the current chart. */
   private readonly cells = Tiers.map(() => new Map<number, Instance | null>());
   /** Per tier: the camera's cell when the instances were last gathered. */
@@ -241,14 +356,14 @@ export default class GrassRenderer {
    * and each one's wedge.
    */
   private readonly offsets = Tiers.map((tier) => SectorOffsets(tier.spacing, tier.inner, tier.outer));
-  /** Per tier, per variant: how many of its instances are in each wedge (they're gathered wedge by wedge). */
-  private readonly sectorCounts = Tiers.map(() => Array.from({ length: VariantsPerTier }, () => new Int32Array(Sectors)));
+  /** Per tier, per list (level and variant): how many of its instances are in each wedge (they're gathered wedge by wedge). */
+  private readonly sectorCounts = Tiers.map(() => Array.from({ length: Levels.length * VariantsPerTier }, () => new Int32Array(Sectors)));
   /** Scratch: which wedges are on screen, for the tier being drawn. */
   private readonly visibleSectors = new Uint8Array(Sectors);
-  /** Per tier, per variant: instance data being gathered, preallocated for every cell in reach. */
+  /** Per tier, per list (level and variant): instance data being gathered, preallocated for every cell in reach. */
   private readonly gathering = Tiers.map((tier) => {
     const reach = Math.ceil(tier.outer / tier.spacing);
-    return Array.from({ length: VariantsPerTier }, () => new Float32Array((2 * reach + 1) ** 2 * FloatsPerInstance));
+    return Array.from({ length: Levels.length * VariantsPerTier }, () => new Float32Array((2 * reach + 1) ** 2 * FloatsPerInstance));
   });
   private chartVersion = -1;
   /**
@@ -258,7 +373,7 @@ export default class GrassRenderer {
    * thin out and the terrain's own grass takes over.
    */
   get SoilReach(): [number, number] | null {
-    if (this.meshes.length < Tiers.length)
+    if (!this.ready)
       return null;
     const last = Tiers[Tiers.length - 1];
     return [last.outer - last.outerBand - 1, last.outer - 1];
@@ -275,6 +390,42 @@ export default class GrassRenderer {
     return this.cards.CardsDrawn;
   }
   private time = 0;
+  /** The blades and grid the shader was last set up for (see useBlades). */
+  private bladesInUse: { organs: WebGLTexture | null, rows: number, cols: number } = { organs: null, rows: 0, cols: 0 };
+
+  /** Sets up the shader for a variant's blades (its organ texture and shape), drawn with a level's grid. */
+  private useBlades(set: BladeOrganSet, organs: WebGLTexture, level: { rows: number, cols: number }) {
+    const { gl, uniforms: u } = this, used = this.bladesInUse;
+    if (used.organs !== organs) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, organs);
+      const b = set.blade;
+      gl.uniform1i(u.u_blades, set.organCount);
+      gl.uniform1f(u.u_peakPow, b.peakPow);
+      gl.uniform1f(u.u_vFold, b.vFoldRad);
+      gl.uniform1f(u.u_normalBias, b.normalBias);
+      gl.uniform1f(u.u_sag, b.sag);
+      gl.uniform1f(u.u_apexShape, b.apexShape);
+      gl.uniform1f(u.u_baseShape, b.baseShape);
+      gl.uniform1f(u.u_lobes, b.lobes);
+      gl.uniform1f(u.u_lobeDepth, b.lobeDepth);
+      gl.uniform1f(u.u_serration, b.serration);
+      gl.uniform1f(u.u_teeth, b.teeth);
+      gl.uniform1f(u.u_bendDeg, b.bendDeg);
+      gl.uniform1f(u.u_variegation, b.variegation);
+      gl.uniform1f(u.u_gravity, b.gravity);
+      gl.uniform1f(u.u_floor, b.floor);
+      gl.uniform3fv(u.u_variegationColor, b.variegationColor);
+      gl.uniform3fv(u.u_gravityDir, b.gravityDir);
+      gl.uniform3fv(u.u_plantUp, b.up);
+      used.organs = organs;
+    }
+    if (used.rows !== level.rows || used.cols !== level.cols) {
+      gl.uniform1i(u.u_rows, level.rows);
+      gl.uniform1i(u.u_cols, level.cols);
+      used.rows = level.rows; used.cols = level.cols;
+    }
+  }
   /** The tussocks' average colour in each season (MeanColours), and Verdant's season keys for them. */
   private meanColours: MeshStream | null = null;
   private seasonKeys: readonly number[] = [0, 0.45, 0.42, 0.78];
@@ -299,7 +450,9 @@ export default class GrassRenderer {
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.cards = new GrassCards(gl);
     this.uniforms = Object.fromEntries(['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
-      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint']
+      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint',
+      'u_organs', 'u_blades', 'u_rows', 'u_cols', 'u_peakPow', 'u_vFold', 'u_normalBias', 'u_sag', 'u_apexShape', 'u_baseShape', 'u_lobes', 'u_lobeDepth',
+      'u_serration', 'u_teeth', 'u_bendDeg', 'u_variegation', 'u_gravity', 'u_floor', 'u_variegationColor', 'u_gravityDir', 'u_plantUp']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
   }
 
@@ -313,29 +466,35 @@ export default class GrassRenderer {
     // grass preset's, BladeLength long.
     void (async () => {
       const { presets } = await Verdant.Describe();
-      const tussocks = await Promise.all(Tiers.flatMap((tier, t) => Array.from({ length: VariantsPerTier }, (_, v) => Verdant.Generate({
-        ...WithSettings(presets.grass, {
-          seed: 1000 + t * 100 + v * 17,
-          habit: { basalCrownRadiusM: 0.08 },
-          environment: { season01: GrowSeason },
-          inflorescence: { layout: 'None' },
-          orders: [{ leaf: { sizeM: BladeLength, leafDensity: tier.density, laminaAspect: tier.aspect, bladeArch: tier.arch } }],
-        }),
-        bladeLod: tier.lod,
-      }).then((plant) => {
-        this.seasonKeys = plant.seasonKeys;
-        return plant.meshes.leaves;
-      }))));
+      const tier = Tiers[0];
+      const settings = (v: number) => WithSettings(presets.grass, {
+        seed: 1000 + v * 17,
+        habit: { basalCrownRadiusM: 0.08 },
+        environment: { season01: GrowSeason },
+        inflorescence: { layout: 'None' },
+        orders: [{ leaf: { sizeM: BladeLength, leafDensity: tier.density, laminaAspect: tier.aspect, bladeArch: tier.arch } }],
+      });
+      // Each variant twice: its blades as Verdant's organs, for the shader
+      // to build; and as a mesh, the same blades, for the cards' pictures
+      // and the average colour.
+      const [organs, meshes] = await Promise.all([false, true].map((organsAsMesh) => Promise.all(Array.from({ length: VariantsPerTier }, (_, v) =>
+        Verdant.Generate({ ...settings(v), organsAsMesh })))));
+      this.seasonKeys = meshes[0].seasonKeys;
       // Drawn in the season they were grown for, tinted for the season it is
       // (UpdateSeason): by how their average colour moves from one to the other.
+      const tussocks = meshes.map((plant) => plant.meshes.leaves);
       this.meanColours = MeanColours(tussocks);
-      Tiers.forEach((_, t) => {
-        this.meshes[t] = tussocks.slice(t * VariantsPerTier, (t + 1) * VariantsPerTier).map((mesh) => this.upload(Interleave(mesh)));
+      this.uploadGrids();
+      organs.forEach((plant) => {
+        const set = plant.organSets.find((set): set is BladeOrganSet => set.kind === 'blade');
+        if (!set)
+          throw new Error('no blades');
+        this.variants.push({ organs: this.uploadOrgans(set), set });
       });
-      // The cards' pictures, of clumps of the near tier's tussocks (rendered
-      // in Prepare, for the season, and again as it changes).
+      // The cards' pictures, of clumps of these tussocks (rendered in
+      // Prepare, for the season, and again as it changes).
       const tint = vec3.create();
-      this.cards.SetTussocks(this.meshes[0], BladeLength * 0.8, Tiers[0].scale, this.seasonKeys, (season) => {
+      this.cards.SetTussocks(tussocks.map((mesh) => this.uploadMesh(Interleave(mesh))), BladeLength * 0.8, tier.scale, this.seasonKeys, (season) => {
         for (let c = 0; c < 3; c++)
           tint[c] = ColourAt(this.meanColours!, 0, c, season, this.seasonKeys) / Math.max(1e-4, ColourAt(this.meanColours!, 0, c, GrowSeason, this.seasonKeys));
         return tint;
@@ -344,27 +503,50 @@ export default class GrassRenderer {
     })().catch((e) => console.warn('Grass:', e));
   }
 
-  private upload(tussock: GrassTussock) {
+  /** Each level's grid of triangles, and each list's vertex array: its instance buffer (each tussock's data, a step a tussock's blades) and grid. */
+  private uploadGrids() {
     const { gl } = this;
-    const vao = CreateVertexArray(gl);
-    gl.bindVertexArray(vao);
+    this.grids.forEach((grid, level) => {
+      grid.indices = CreateBuffer(gl);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, grid.indices);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, GridIndices(Levels[level].rows, Levels[level].cols), gl.STATIC_DRAW);
+    });
+    this.draws.forEach((lists) => lists.forEach((list, l) => {
+      list.vao = CreateVertexArray(gl);
+      gl.bindVertexArray(list.vao);
+      list.instances = CreateBuffer(gl);
+      gl.bindBuffer(gl.ARRAY_BUFFER, list.instances);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.grids[Math.floor(l / VariantsPerTier)].indices);
+      gl.bindVertexArray(null);
+    }));
+  }
+
+  /** A variant's blades, a texture row each (OrganTexels texels of 4 floats: Verdant's OrganStride floats). */
+  private uploadOrgans(set: BladeOrganSet) {
+    const { gl } = this;
+    const texture = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    const texels = new Float32Array(set.organCount * OrganTexels * 4);
+    for (let o = 0; o < set.organCount; o++)
+      texels.set(set.organs.subarray(o * OrganStride, (o + 1) * OrganStride), o * OrganTexels * 4);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, OrganTexels, set.organCount, 0, gl.RGBA, gl.FLOAT, texels);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return texture;
+  }
+
+  /** A tussock's mesh, for the cards' pictures. */
+  private uploadMesh(tussock: GrassTussock): TussockMesh {
+    const { gl } = this;
     const vertices = CreateBuffer(gl);
     gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
     gl.bufferData(gl.ARRAY_BUFFER, tussock.Vertices, gl.STATIC_DRAW);
-    BindTussockVertices(gl, vertices);
-    const instances = CreateBuffer(gl);
-    gl.bindBuffer(gl.ARRAY_BUFFER, instances);
-    const instanceStride = FloatsPerInstance * 4;
-    [[5, 0], [6, 3], [7, 6], [8, 9]].forEach(([location, offset]) => {
-      gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, 3, gl.FLOAT, false, instanceStride, offset * 4);
-      gl.vertexAttribDivisor(location, 1);
-    });
     const indices = CreateBuffer(gl);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tussock.Indices, gl.STATIC_DRAW);
-    gl.bindVertexArray(null);
-    return { vao, instances, vertices, indices, indexCount: tussock.Indices.length, count: 0 };
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    return { vertices, indices, indexCount: tussock.Indices.length };
   }
 
   /**
@@ -417,7 +599,7 @@ export default class GrassRenderer {
     if (HeightAboveGround(around) > MaxHeight)
       return;
     this.startGrowing();
-    if (this.meshes.length < Tiers.length)
+    if (!this.ready)
       return;
     // The cards' pictures in this season (rendered again as it moves on).
     this.cards.FollowSeason(season);
@@ -451,7 +633,7 @@ export default class GrassRenderer {
       // Gather the instances in reach (working out new cells within the budget),
       // and forget cells well out of reach.
       const lists = this.gathering[t];
-      const lengths = new Array<number>(VariantsPerTier).fill(0);
+      const lengths = new Array<number>(Levels.length * VariantsPerTier).fill(0);
       let complete = true;
       // Wedge by wedge (so only those on screen need drawing: see Draw), and
       // nearest first in each: new cells near the player are worked out
@@ -475,14 +657,20 @@ export default class GrassRenderer {
         }
         if (instance) {
           const v = Math.floor(hash(i, j, t * 7 + 6) * VariantsPerTier);
-          const list = lists[v];
-          let n = lengths[v];
+          // Its blades' detail by its distance (Levels), each tussock at its own place within a metre of each step.
+          const near = distance + hash(i, j, t * 7 + 7) - 0.5;
+          let level = 0;
+          while (near > Levels[level].until)
+            level++;
+          const l = level * VariantsPerTier + v;
+          const list = lists[l];
+          let n = lengths[l];
           list[n++] = instance.offset[0]; list[n++] = instance.offset[1]; list[n++] = instance.offset[2];
           list[n++] = instance.up[0]; list[n++] = instance.up[1]; list[n++] = instance.up[2];
           list[n++] = instance.yaw; list[n++] = instance.scale; list[n++] = instance.tint;
           list[n++] = instance.slope[0]; list[n++] = instance.slope[1]; list[n++] = instance.slope[2];
-          lengths[v] = n;
-          sectorCounts[v][sectors[k >> 1]]++;
+          lengths[l] = n;
+          sectorCounts[l][sectors[k >> 1]]++;
         }
       }
       if (cells.size > (2 * reach + 3) ** 2 * 2)
@@ -491,10 +679,10 @@ export default class GrassRenderer {
           if (Math.abs(i - ci) > reach + 2 || Math.abs(j - cj) > reach + 2)
             cells.delete(cellKey);
         }
-      this.meshes[t].forEach((mesh, v) => {
-        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.instances);
-        gl.bufferData(gl.ARRAY_BUFFER, lists[v], gl.DYNAMIC_DRAW, 0, lengths[v]);
-        mesh.count = lengths[v] / FloatsPerInstance;
+      this.draws[t].forEach((list, l) => {
+        gl.bindBuffer(gl.ARRAY_BUFFER, list.instances);
+        gl.bufferData(gl.ARRAY_BUFFER, lists[l], gl.DYNAMIC_DRAW, 0, lengths[l]);
+        list.count = lengths[l] / FloatsPerInstance;
       });
       // Finished only once every cell in reach is known; otherwise gather again next frame.
       this.gatheredAt[t] = complete ? key : NaN;
@@ -509,7 +697,7 @@ export default class GrassRenderer {
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number, Heights?: TerrainHeights },
     around: ReadonlyVec3, shipPosition: ReadonlyVec3, downdraft: number, dayNight: DayNight, logDepthFar: number, deltaTime: number) {
-    if (HeightAboveGround(around) > MaxHeight || this.meshes.length < Tiers.length)
+    if (HeightAboveGround(around) > MaxHeight || !this.ready)
       return;
     const { gl, uniforms: u } = this;
     this.time += deltaTime;
@@ -538,18 +726,23 @@ export default class GrassRenderer {
     gl.uniform3fv(u.u_moonDirection, dayNight.MoonDirection);
     gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
     this.TrianglesDrawn = 0;
+    gl.uniform1i(u.u_organs, 0);
+    this.bladesInUse = { organs: null, rows: 0, cols: 0 };
     Tiers.forEach((tier, t) => {
       if (height > tier.outer)
         return;
       gl.uniform4f(u.u_fade, tier.inner, tier.innerBand, tier.outer, tier.outerBand);
       const visible = FindVisibleSectors(this.visibleSectors, viewProjection, tier.inner, tier.outer, around, eye, chart);
-      this.meshes[t].forEach((mesh, v) => {
-        if (!mesh.count)
+      this.draws[t].forEach((list, l) => {
+        if (!list.count)
           return;
-        gl.bindVertexArray(mesh.vao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.instances);
+        const level = Levels[Math.floor(l / VariantsPerTier)], { organs, set } = this.variants[l % VariantsPerTier];
+        const grid = this.grids[Math.floor(l / VariantsPerTier)];
+        this.useBlades(set, organs, level);
+        gl.bindVertexArray(list.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, list.instances);
         // Runs of wedges on screen, each drawn from its place in the instance buffer.
-        const counts = this.sectorCounts[t][v];
+        const counts = this.sectorCounts[t][l];
         let first = 0;
         for (let sector = 0; sector < Sectors;) {
           if (!visible[sector]) {
@@ -561,10 +754,13 @@ export default class GrassRenderer {
             count += counts[sector++];
           if (count) {
             const stride = FloatsPerInstance * 4;
-            [[5, 0], [6, 3], [7, 6], [8, 9]].forEach(([location, offset]) =>
-              gl.vertexAttribPointer(location, 3, gl.FLOAT, false, stride, (first * FloatsPerInstance + offset) * 4));
-            gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, count);
-            this.TrianglesDrawn += count * mesh.indexCount / 3;
+            [[5, 0], [6, 3], [7, 6], [8, 9]].forEach(([location, offset]) => {
+              gl.enableVertexAttribArray(location);
+              gl.vertexAttribPointer(location, 3, gl.FLOAT, false, stride, (first * FloatsPerInstance + offset) * 4);
+              gl.vertexAttribDivisor(location, set.organCount);
+            });
+            gl.drawElementsInstanced(gl.TRIANGLES, grid.indexCount, gl.UNSIGNED_SHORT, 0, count * set.organCount);
+            this.TrianglesDrawn += count * set.organCount * grid.indexCount / 3;
           }
           first += count;
         }
@@ -593,4 +789,15 @@ function Interleave(mesh: MeshStream): GrassTussock {
     [6, 13, 16].forEach((at, k) => vertices.set(keys ? keys[k].subarray(i * 3, i * 3 + 3) : [0.3, 0.3, 0.3], o + at));
   }
   return { Vertices: vertices, Indices: Uint16Array.from(mesh.index) };
+}
+
+/** A rows × cols grid's triangles ((rows + 1) × cols vertices, row by row): each cell (a, a + 1, b), (a + 1, b + 1, b), b the vertex a row on from a. */
+function GridIndices(rows: number, cols: number) {
+  const indices: number[] = [];
+  for (let s = 0; s < rows; s++)
+    for (let c = 0; c + 1 < cols; c++) {
+      const a = s * cols + c, b = a + cols;
+      indices.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  return Uint16Array.from(indices);
 }

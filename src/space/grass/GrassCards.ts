@@ -288,7 +288,8 @@ void main() {
 }`;
 
 /** A tussock mesh as GrassRenderer keeps them: its vertex array (instance attributes at 5-8, from `instances`), and its vertex and index buffers. */
-export interface TussockMesh { vao: WebGLVertexArrayObject, instances: WebGLBuffer, vertices: WebGLBuffer, indices: WebGLBuffer, indexCount: number }
+/** A tussock's mesh (GrassTypes' vertices), as the pictures are rendered from. */
+export interface TussockMesh { vertices: WebGLBuffer, indices: WebGLBuffer, indexCount: number }
 
 export default class GrassCards {
   private readonly gl: WebGL2RenderingContext;

@@ -1,10 +1,8 @@
-// Verdant's src/VerdantOutput.js, copied from Verdant e854ae1 (feature/cmake-native-build) by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
+// Verdant's src/VerdantOutput.js, copied from Verdant 01540b7 (main) by scripts/update-verdant.ts.
+// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-05.
 // @ts-check
-// Readers of api/Verdant.d.ts's PlantOutput and Templates (the core's module makes them:
-// cpp/src/Pack.cpp, read back by src/VerdantWasm.js): a template's content id and the
-// plant's key (the worker's), the reference decoders of quantised instances and tubes
-// (what a viewer's shaders do), the crop's weight at a season.
+// Helpers over PlantOutput and Templates: template content ids, the plant key, reference
+// decoders for quantised instances and tubes (what a viewer's shaders do), crop weight.
 /** @typedef {import('../api/Verdant').InstanceSet} InstanceSet */
 /** @typedef {import('../api/Verdant').TubeSet} TubeSet */
 /** @typedef {import('../api/Verdant').Template} Template */
@@ -12,7 +10,7 @@
 'use strict';
 
 (() => {
-  // ---- FNV-1a 64 (two 32-bit halves; prime 2^40 + 0x1b3) ----
+  // FNV-1a 64 as two 32-bit halves; prime 2^40 + 0x1b3
   /** @param {{ hi: number, lo: number }} h @param {Uint8Array} bytes */
   function fnvBytes(h, bytes) {
     let hi = h.hi, lo = h.lo;
@@ -35,10 +33,9 @@
 
   const STREAMS = /** @type {const} */ (['position', 'normal', 'uv', 'color', 'color2', 'color3', 'timeline', 'origin', 'loadOffset', 'wind', 'order', 'ao', 'index']);
 
-  /** The template's content id: its kind and level-of-detail settings (and a flower's
-   * or fruit's timeline kind and collider), then every level's streams, byte for byte.
-   * (What only some templates have enters only when present, so the others' ids stay.)
-   * (Not its bounds: they follow from the streams.) @param {Omit<Template, 'id' | 'bounds'>} t @returns {TemplateId} */
+  /** Content id: kind and LOD settings, then every level's streams byte for byte. Optional
+   * fields are hashed only when present so other templates' ids stay stable. Bounds are
+   * omitted: they follow from the streams. @param {Omit<Template, 'id' | 'bounds'>} t @returns {TemplateId} */
   function templateId(t) {
     const h = fnvStart();
     fnvString(h, JSON.stringify(/** @type {unknown[]} */ ([t.kind, t.lodKind, t.lodRows || null, t.needleWidth == null ? null : t.needleWidth, t.parts.length])
@@ -59,25 +56,23 @@
     return fnvHex(h);
   }
 
-  // ---- quantised instance sets (InstanceSet) ----
-
   const { TIME_ALWAYS, TIME_NEVER } = VerdantConstants;
 
-  /** Instance i's years [appear, gone) (InstanceSet.life; gone Infinity: there at the age)
+  /** Instance i's life in years [appear, gone); gone is Infinity if still alive
    * @param {InstanceSet} set @param {number} i @returns {[number, number]} */
   function lifeYears(set, i) {
     if (!set.life || !set.lifeMax) return [0, Infinity];
     const a = set.life[i * 2], g = set.life[i * 2 + 1];
     return [a / 65534 * set.lifeMax, g === 65535 ? Infinity : g / 65534 * set.lifeMax];
   }
-  /** A half's value @param {number} h */
+  /** IEEE half-float bits to a number @param {number} h */
   const fromHalf = (h) => {
     const e = (h >>> 10) & 0x1f, m = h & 0x3ff, sg = h & 0x8000 ? -1 : 1;
     return sg * (e === 0 ? m * 2 ** -24 : e === 31 ? (m ? NaN : Infinity) : (1 + m / 1024) * 2 ** (e - 15));
   };
   /**
-   * The reference decoder (what a viewer's shader does): instance i of a set as plain
-   * numbers: position, the template's X, Y, Z axes scaled, and the rest.
+   * Reference decoder (what a viewer's shader does): instance i as plain numbers; X, Y, Z are
+   * the template's axes, scaled.
    * @param {InstanceSet} set @param {number} i
    */
   function decodeInstance(set, i) {
@@ -114,8 +109,6 @@
     return out;
   }
 
-  // ---- tubes (TubeSet) ----
-
   const TUBE_POINT_BYTES = 28, TUBE_RADIUS_AT = [17, 18, 19, 20, 21, 27];   // each key's radius byte
   /** @param {number} a @param {number} b @returns {[number, number, number]} */
   function octDecode(a, b) {
@@ -127,7 +120,7 @@
   }
 
   /**
-   * The reference decoder: tube i of a TubeSet as plain numbers.
+   * Reference decoder: tube i as plain numbers.
    * @param {TubeSet} set @param {number} i
    */
   function decodeTube(set, i) {
@@ -138,7 +131,7 @@
     };
   }
   /**
-   * The reference decoder: point j (of tube `tube`, decodeTube's) as plain numbers.
+   * Reference decoder: point j of a tube from decodeTube, as plain numbers.
    * @param {TubeSet} set @param {{ death: number }} tube @param {number} j
    */
   function decodeTubePoint(set, tube, j) {
@@ -155,14 +148,14 @@
       phase: set.phaseRange[0] + pb[c + 26] / 255 * (set.phaseRange[1] - set.phaseRange[0])
     };
   }
-  /** A point's radius at time t from its keys (linear, held outside) @param {number[]} times @param {number[]} radii @param {number} t */
+  /** Radius at time t: linear between keys, clamped outside @param {number[]} times @param {number[]} radii @param {number} t */
   function tubeRadius(times, radii, t) {
     if (t <= times[0]) return radii[0];
     for (let k = 0; k + 1 < times.length; k++) if (t <= times[k + 1]) { const d = times[k + 1] - times[k]; return d > 1e-12 ? radii[k] + (radii[k + 1] - radii[k]) * (t - times[k]) / d : radii[k + 1]; }
     return radii[radii.length - 1];
   }
 
-  /** Values in a fixed order (object keys sorted), for hashing
+  /** JSON with sorted object keys, for hashing
    * @param {unknown} v @returns {string} */
   const canonical = (v) => {
     if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
@@ -172,13 +165,12 @@
     }
     return JSON.stringify(v === undefined ? null : v);
   };
-  /** The plant's key: FNV-1a 64 of everything its output depends on (the generator's
-   * flat parameters it reads, the options that change the output, the build version),
-   * so the same key is the same plant: a variant cache's or an impostor bake's key.
-   * The season is left out: it is only what's drawn (every timeline is in the output).
+  /** FNV-1a 64 of everything the output depends on (plant parameters and build version):
+   * equal keys mean the same plant, e.g. for a variant cache or impostor bake. Season is
+   * excluded: every timeline is in the output, so it only affects drawing.
    * @param {Record<string, unknown>} flat
-   * @param {string[]} viewOnly  the page's keys (VerdantParams.VIEW_ONLY): not the plant's
-   * @param {number} build  the module's build version (vd_build_version)
+   * @param {string[]} viewOnly  keys that don't affect the plant (VerdantParams.VIEW_ONLY)
+   * @param {number} build  VerdantBuildVersion()
    * @returns {string} */
   function plantKey(flat, viewOnly, build) {
     /** @type {Record<string, unknown>} */
@@ -190,8 +182,8 @@
     return fnvHex(h);
   }
 
-  /** The crop's weight at season s: PlantOutput.cropLoad (its steps over the year,
-   * wrapping) read between steps. 0 without one. @param {Float32Array | number[] | null | undefined} cropLoad @param {number} s */
+  /** Crop weight at season s, interpolating PlantOutput.cropLoad's steps (wrapping over the
+   * year). 0 without one. @param {Float32Array | number[] | null | undefined} cropLoad @param {number} s */
   function cropWeightAt(cropLoad, s) {
     const W = cropLoad;
     if (!W || !W.length) return 0;
@@ -199,11 +191,9 @@
     return W[i] + (W[(i + 1) % W.length] - W[i]) * f;
   }
 
-  // ---- parametric organs (OrganSet) ----
-
-  /** Floats an organ (OrganSet.organs; api/Verdant.d.ts has the layout). */
+  /** Floats per organ (OrganSet.organs; layout in api/Verdant.d.ts). */
   const { ORGAN_STRIDE } = VerdantConstants;
-  /** Floats a frond (FrondOrganSet.organs). */
+  /** Floats per frond (FrondOrganSet.organs). */
   const { FROND_STRIDE } = VerdantConstants;
 
   /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, templateId, plantKey, cropWeightAt, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };

@@ -1,13 +1,9 @@
-// Verdant's src/VerdantWasm.js, copied from Verdant e854ae1 (feature/cmake-native-build) by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
+// Verdant's src/VerdantWasm.js, copied from Verdant 01540b7 (main) by scripts/update-verdant.ts.
+// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-05.
 // @ts-check
-// The C++ core (cpp/, built as cpp/build/verdant-core.wasm) as the worker's generator:
-// the flat parameters packed for it (cpp/build/generated/js/ParamsPack.js packParams), the plant grown
-// and packed there (cpp/src/Pack.cpp, src/VerdantOutput.js's packPlant in C++), and its
-// output read back off the module's tape into the API's PlantOutput and Templates. What
-// this side adds: each template's content id and the plant's key (VerdantOutput's
-// templateId and plantKey: the same strings), the templates the receiver already holds
-// left out, and the build's time (stats.ms).
+// The worker's generator: the C++ core (cpp/build/verdant-core.wasm), its output read off the
+// module's tape into PlantOutput and Templates. Adds each template's content id and the plant
+// key (VerdantOutput.js), drops templates the receiver already holds, and times the build.
 //
 //   const gen = await VerdantWasm.load(bytesOrResponse);
 //   const { plant, templates, transfer } = gen.generate(flat, sent, { onPass, onClusterPool });
@@ -27,19 +23,18 @@
   }
 
   const hex8 = (/** @type {number} */ v) => (v >>> 0).toString(16).padStart(8, '0');
-  /** The module's imports: what it says while it grows, to the hooks of the build running
-   * (set by generate) @returns {{ env: Record<string, Function>, bind: (W: any) => void, hooks: { current: any } }} */
+  /** Forwards the module's progress calls to the running build's hooks @returns {{ env: Record<string, Function>, bind: (W: any) => void, hooks: { current: any } }} */
   function imports() {
     /** @type {any} */ let W = null;
     const hooks = { current: /** @type {any} */ (null) };
     const env = {
       /** @param {number} p @param {number} n @param {number} f */
-      vd_on_pass(p, n, f) {
+      VerdantOnPass(p, n, f) {
         const h = hooks.current;
         if (h && h.onPass) h.onPass(String.fromCharCode.apply(null, /** @type {any} */ (new Uint8Array(W.memory.buffer, p, n))), f);
       },
       /** @param {number} lo @param {number} hi @param {number} p @param {number} n */
-      vd_on_cluster_pool(lo, hi, p, n) {
+      VerdantOnClusterPool(lo, hi, p, n) {
         const h = hooks.current;
         if (h && h.onClusterPool) h.onClusterPool('wasm:' + hex8(hi) + hex8(lo), W.memory.buffer.slice(p, p + n));
       }
@@ -53,23 +48,23 @@
     im.bind(W);
     if (W._initialize) W._initialize();
     const u32 = () => new Uint32Array(W.memory.buffer);
-    const scratch = W.vd_alloc(12);
+    const scratch = W.VerdantAlloc(12);
 
-    /** The tape as values (the module's memory copied out) */
+    /** Copies the tape out of module memory and decodes it */
     function readTape() {
-      const opsPointer = W.vd_tape_ops(scratch);
+      const opsPointer = W.VerdantTapeOps(scratch);
       const ops = new Float64Array(W.memory.buffer, opsPointer, u32()[scratch >> 2]).slice();
-      const charsPointer = W.vd_tape_chars(scratch);
+      const charsPointer = W.VerdantTapeChars(scratch);
       const chars = new Uint8Array(W.memory.buffer, charsPointer, u32()[scratch >> 2]).slice();
       /** @type {ArrayBufferView[]} */
       const buffers = [];
-      for (let index = 0, bufferCount = W.vd_tape_bufs(); index < bufferCount; index++) {
-        const bytesPointer = W.vd_tape_buf(index, scratch, scratch + 4);
+      for (let index = 0, bufferCount = W.VerdantTapeBufferCount(); index < bufferCount; index++) {
+        const bytesPointer = W.VerdantTapeBuffer(index, scratch, scratch + 4);
         const words = u32(), type = /** @type {import('../cpp/build/generated/api/VerdantConstants').BufferType} */ (words[scratch >> 2]), count = words[(scratch >> 2) + 1];
         const TypedArray = TYPED_ARRAY_OF_BUFFER_TYPE[type];
         buffers.push(new TypedArray(W.memory.buffer.slice(bytesPointer, bytesPointer + count * TypedArray.BYTES_PER_ELEMENT)));
       }
-      W.vd_tape_free();
+      W.VerdantTapeFree();
 
       /** @type {Map<number, string>} */
       const stringsByPlace = new Map();
@@ -137,15 +132,14 @@
       const output = root.VerdantOutput, packParams = root.packParams;
       const t0 = Date.now();
       const packed = packParams(flat);
-      const p = W.vd_alloc(packed.byteLength);
+      const p = W.VerdantAlloc(packed.byteLength);
       new Float64Array(W.memory.buffer, p, packed.length).set(packed);
       im.hooks.current = hooks || null;
       let e;
-      try { e = W.vd_generate(p, packed.length); } finally { im.hooks.current = null; W.vd_free(p); }
+      try { e = W.VerdantGenerate(p, packed.length); } finally { im.hooks.current = null; W.VerdantFree(p); }
       if (e !== DecodeError.None) throw parametersNotReadError(e);
       const out = readTape();
       const ms = Date.now() - t0;
-      // each template's id (its content's), then the plant's sets by id
       const ids = out.templates.map((/** @type {any} */ t) => output.templateId(t));
       /** @type {import('../api/Verdant').Template[]} */
       const templates = [];
@@ -159,81 +153,76 @@
       for (const s of plant0.instanceSets) s.template = ids[s.template];
       plant0.stats.ms = ms;
       /** @type {import('../api/Verdant').PlantOutput} */
-      const plant = { key: output.plantKey(flat, root.VerdantParams.VIEW_ONLY, W.vd_build_version()), ...plant0 };
+      const plant = { key: output.plantKey(flat, root.VerdantParams.VIEW_ONLY, W.VerdantBuildVersion()), ...plant0 };
       const transfer = new Set();
       buffersOf(plant, transfer);
       buffersOf(templates, transfer);
       return { plant, templates, transfer: [...transfer] };
     }
-    /** A pool onClusterPool gave (this module's or another's), kept for the builds that
-     * need it. @param {string} key @param {ArrayBuffer | ArrayBufferView} pool @returns {boolean} taken */
+    /** Adopts a pool from onClusterPool (this module's or another's). @param {string} key @param {ArrayBuffer | ArrayBufferView} pool @returns {boolean} taken */
     function adoptPool(key, pool) {
       const m = /^wasm:([0-9a-f]{8})([0-9a-f]{8})$/.exec(key);
       if (!m) return false;
       const b = ArrayBuffer.isView(pool) ? new Uint8Array(pool.buffer, pool.byteOffset, pool.byteLength) : new Uint8Array(pool);
-      const p = W.vd_alloc(b.length);
+      const p = W.VerdantAlloc(b.length);
       new Uint8Array(W.memory.buffer, p, b.length).set(b);
-      const ok = W.vd_adopt_pool(parseInt(m[2], 16), parseInt(m[1], 16), p, b.length);
-      W.vd_free(p);
+      const ok = W.VerdantAdoptPool(parseInt(m[2], 16), parseInt(m[1], 16), p, b.length);
+      W.VerdantFree(p);
       return !!ok;
     }
-    /** bytes into the module's memory: their address (vd_free it) @param {Uint8Array | Float64Array} b */
+    /** Copies into module memory; the caller must VerdantFree the address. @param {Uint8Array | Float64Array} b */
     const put = (b) => {
-      const p = W.vd_alloc(b.byteLength);
+      const p = W.VerdantAlloc(b.byteLength);
       new Uint8Array(W.memory.buffer, p, b.byteLength).set(new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
       return p;
     };
     /**
-     * A RecordedOrganSet's form (its bytes) held by the module, to evaluate at any age
-     * fraction x: its mesh (evalOrganSet) and, for what the page's shaders draw, its leaves
-     * on axes or crown fronds as BladeOrganSets / FrondOrganSets with their rows at x. The
-     * rows a place gives are the module's memory: read them before the next call. Null if
-     * the bytes are another build's.
+     * Loads a RecordedOrganSet's bytes to evaluate at any age fraction x. The *Place rows are
+     * views of module memory: read them before the next call. Null if the bytes are another build's.
      * @param {Uint8Array} bytes
      */
     function form(bytes) {
       const p = put(bytes);
-      const h = W.vd_form_load(p, bytes.byteLength);
-      W.vd_free(p);
+      const h = W.VerdantFormLoad(p, bytes.byteLength);
+      W.VerdantFree(p);
       if (!h) return null;
       let freed = false;
       return {
-        /** its mesh at x, as a MeshStream @param {number} x */
-        evaluate: (x) => (W.vd_form_eval(h, x) ? readTape() : null),
-        /** its leaves as one BladeOrganSet, or null when the organ shader can't draw them */
-        axis: () => (W.vd_form_axis(h) ? readTape() : null),
-        /** the rows (ORGAN_STRIDE floats each) of the leaves living at x @param {number} x */
+        /** MeshStream at x @param {number} x */
+        evaluate: (x) => (W.VerdantFormEvaluate(h, x) ? readTape() : null),
+        /** one BladeOrganSet, or null when the organ shader can't draw them */
+        axis: () => (W.VerdantFormAxis(h) ? readTape() : null),
+        /** rows (ORGAN_STRIDE floats each) of the leaves alive at x @param {number} x */
         axisPlace: (x) => {
-          const p = W.vd_form_axis_place(h, x, scratch), n = u32()[scratch >> 2];
+          const p = W.VerdantFormAxisPlace(h, x, scratch), n = u32()[scratch >> 2];
           return new Float32Array(W.memory.buffer, p, n * VerdantConstants.ORGAN_STRIDE);
         },
-        /** its fronds as FrondOrganSets (one per layout), or null when the frond shader can't draw them */
-        crown: () => (W.vd_form_crown(h) ? readTape() : null),
-        /** group g's fronds' rows at x (CROWN_PLACE_STRIDE floats each) @param {number} g @param {number} x @param {number} count */
-        crownPlace: (g, x, count) => new Float32Array(W.memory.buffer, W.vd_form_crown_place(h, g, x), count * VerdantConstants.CROWN_PLACE_STRIDE),
-        free: () => { if (!freed) W.vd_form_free(h); freed = true; }
+        /** FrondOrganSets (one per layout), or null when the frond shader can't draw them */
+        crown: () => (W.VerdantFormCrown(h) ? readTape() : null),
+        /** group g's frond rows at x (CROWN_PLACE_STRIDE floats each) @param {number} g @param {number} x @param {number} count */
+        crownPlace: (g, x, count) => new Float32Array(W.memory.buffer, W.VerdantFormCrownPlace(h, g, x), count * VerdantConstants.CROWN_PLACE_STRIDE),
+        free: () => { if (!freed) W.VerdantFormFree(h); freed = true; }
       };
     }
     /** PlantOutput.materials of these flat parameters @param {Record<string, unknown>} flat */
     function materials(flat) {
       const packed = root.packParams(flat), p = put(packed);
-      const e = W.vd_materials(p, packed.length);
-      W.vd_free(p);
+      const e = W.VerdantMaterials(p, packed.length);
+      W.VerdantFree(p);
       if (e !== DecodeError.None) throw parametersNotReadError(e);
       return readTape();
     }
     return { generate, adoptPool, form, materials, exports: W };
   }
 
-  /** The module from its bytes (or a fetch Response of them).
-   * @param {BufferSource | Response | Promise<Response>} src */
+  /** @param {BufferSource | Response | Promise<Response>} src */
   async function load(src) {
     const s = await src;
     const mod = typeof Response !== 'undefined' && s instanceof Response ? await WebAssembly.compile(await s.arrayBuffer()) : await WebAssembly.compile(/** @type {BufferSource} */ (s));
     const im = imports();
     return wrap(await WebAssembly.instantiate(mod, { env: im.env }), im);
   }
-  /** The module, synchronously, from its bytes @param {BufferSource} bytes */
+  /** @param {BufferSource} bytes */
   const loadSync = (bytes) => { const im = imports(); return wrap(new WebAssembly.Instance(new WebAssembly.Module(bytes), { env: im.env }), im); };
 
   root.VerdantWasm = { load, loadSync };

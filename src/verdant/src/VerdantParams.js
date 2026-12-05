@@ -1,33 +1,23 @@
-// Verdant's src/VerdantParams.js, copied from Verdant e854ae1 (feature/cmake-native-build) by scripts/update-verdant.ts.
-// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-04.
-// Verdant's parameters as nested structs (api/PlantParams.d.ts; the C API's names,
-// docs/PLAN.md §4.5) and the core's flat parameters (DEFAULTS' keys, perOrder): one
-// table, both ways. The page, the worker, the presets and every host use the structs;
-// the core sees the flat form (cpp/build/generated/js/ParamsPack.js packs it for the module).
+// Verdant's src/VerdantParams.js, copied from Verdant 01540b7 (main) by scripts/update-verdant.ts.
+// Don't edit this file: change Verdant, then rerun the script. Copied 2026-12-05.
+// Converts between the nested parameter structs (api/PlantParams.d.ts), which hosts use, and
+// the core's flat parameters (DEFAULTS' keys plus perOrder), which ParamsPack.js packs.
 //
-// Orders: params.orders[k] holds order k's values and is inherited by the orders above
-// (a sparse array: an order may be null or set only some fields). orders[0] is the flat
-// form's own values; orders[k >= 1] is perOrder[k]. A lateral's gravitropism left unset
-// is derived from order 0's (as the generator does), so it is not copied up. Fields the
-// generator reads for the whole plant may be set on orders[0] only.
+// orders[k] is a sparse array inherited by the orders above; orders[0] is the flat form's own
+// values, orders[k >= 1] is perOrder[k]. An unset lateral gravitropism is derived from order
+// 0's, so it is not copied up. Plant-wide fields may only be set on orders[0].
 //
-// Values are the flat form's, except: enums are PascalCase names ('branching_axes' <->
-// 'BranchingAxes'), colours linear RGB [r, g, b] (0..1; the flat form's '#rrggbb' is
-// sRGB), and bearsLeaves is 'Auto' | 'No' | 'Yes' (null, false, true).
-// Also the flat form's defaults (DEFAULTS), the values each order grows with
-// (orderSettings) and the page's own keys a plant isn't built from (VIEW_ONLY): all as
-// globalThis.VerdantParams.
+// Struct values equal flat values except: enums are PascalCase ('branching_axes' <->
+// 'BranchingAxes'), colours are linear RGB 0..1 (flat '#rrggbb' is sRGB), and bearsLeaves is
+// 'Auto' | 'No' | 'Yes' (null, false, true).
 'use strict';
 
 (() => {
-// The flat parameters' defaults (each the C++ core's too: cpp/tools/GenerateParams.mjs reads
-// them from here into cpp/build/generated/src/Params.hpp)
+// Also the C++ core's defaults: cpp/tools/GenerateParams.mjs generates Params.hpp from these.
 const DEFAULTS = {
   seed: 40921, gravity: 9.81, gravSenseHalfG: 0, gravimorphism: 0, gravimorphFloorG: 0.25, lightAz: 45, lightEl: 62, wind: 0.25,
   juvenileFoliageFraction: 0.15, supportMode: 'none', supportHeight: 2.0, supportOffset: 0.12, supportSpan: 2.0, supportWireSpacing: 0.3, supportWireStart: 0.6,
-  // Surface values per mesh part for a renderer (and an engine's impostor bake): how rough
-  // (0 mirror .. 1 matte), how much light gets through (0..1), whether a part is a sheet
-  // seen from both sides, and the tint of light through a leaf
+  // Renderer surface values per mesh part: roughness 0 mirror .. 1 matte, translucency 0..1
   woodRoughness: 0.85, leafRoughness: 0.55, leafTranslucency: 0.4, leafTwoSided: true, leafSubsurfaceColor: '#a8c83c',
   reproRoughness: 0.5, reproTranslucency: 0.3, reproSubsurfaceColor: '#f0d8b8',
   leafPubescence: 0, leafGlaucousness: 0, leafCuticleGloss: 0, reproBloom: 0, reproCuticleGloss: 0,
@@ -49,8 +39,8 @@ const DEFAULTS = {
   rosetteHeading: 0.0, leafDensity: 1.0, abscission: 1.0, season: 0.32, normalBias: 0.55,
   trunkHeight: 5.5, trunkRadius: 0.36, flare: 1.4, insertionAngle: 46, forkProb: 0.42, leafSize: 0.45,
   inflorescenceType: 'none', inflPos: 'terminal', terminalOrgan: 'none',
-  // the plant's year (PLAN §5.7): full bloom, fruit ripe, fruit falls (null: a quarter
-  // year after ripe), leaves start turning and falling; season is only what's drawn
+  // Times as fractions of the year; fruitFallTime null = a quarter year after ripe.
+  // season only selects what's drawn.
   bloomTime: 0.25, floweringTime: 0.06, ripeTime: 0.55, fruitFallTime: null, leafOutTime: 0.1, leafAutumnTime: 0.42, leafFallTime: 0.65,
   petalCount: 5, petalLength: 0.074, corollaWhorls: 1, corollaFusion: 0.0, floralSymmetry: 'actinomorphic',
   spatheWrap: 0.0, petalColor: '#fae8ee',
@@ -61,12 +51,10 @@ const DEFAULTS = {
   fruitFlatness: 0.0, fruitLoment: 0.0, fruitGrav: 0.50, fruitCurve: 0.0,
   fruitImmatureColor: '#3d8229', fruitMatureColor: '#dc2626', bractColor: '#5c152e',
   subterranean: 'none', debugMode: 0, showCollider: false,
-  // Per-order structure: perOrder[k] overrides any key for order k and up.
-  // null = automatic (the order-dependent rule; AUTO in cpp/src/Grower.cpp).
+  // perOrder[k] overrides any key for order k and up. null = automatic (AUTO in cpp/src/Grower.cpp).
   perOrder: [], maxBranches: 240,
-  // Twig clusters (PLAN §5.6): subtrees whose axes total at most clusterSizeRatio of the
-  // main axis become instances of a pool of clusterTemplates shapes, baked from a
-  // reference tree at the age rounded to clusterAgeStep. 0 = off.
+  // Twig clusters: subtrees whose axes total at most clusterSizeRatio of the main axis become
+  // instances of clusterTemplates shapes, baked at the age rounded to clusterAgeStep. 0 = off.
   clusterSizeRatio: 0, clusterTemplates: 32, clusterAgeStep: 0.1,
   whorlCount: 4, pairTwist: 90, rankJitter: 0.2 * 180 / Math.PI, azimuthJitter: 0.15 * 180 / Math.PI,
   insertionJitter: 10, lateralLengthMin: 0.75, lateralLengthMax: 1.15, forkLengthMin: 0.58, forkLengthMax: 0.78, forkCount: null, forkContinuesAxis: false,
@@ -74,22 +62,18 @@ const DEFAULTS = {
   spawnStart: null, earlyShootStart: null, budBreakProb: null, lengthRatio: null, forkAngle: null,
   foliageStart: null, leafCluster: null, leafDroopDeg: 0, leafAngleJitterDeg: 0, bearsLeaves: null, internodeLength: null, nutationWavelength: null, minNodesPerAxis: 4,
   junctionCap: 0.88, tipTaper: 0.35, junctionBlend: 1.0, branchCollar: 0.0, jointConstriction: 0.42, radiusSmoothing: 1.0, stemModulusGPa: 8, windRefSpeed: 6, tipRadiusFraction: null, gravTropOnset: 0,
-  // Counts that were fixed in code
   pinnaLengthFrac: null, pinnaTerminal: false, pinnaAngleDeg: 59.8, pinnaApexSweepDeg: 0, pinnaDroopDeg: 0, circinateCoil: 0, rachisRadiusFrac: 0.008,
   rosetteYoungFraction: 0, rosetteDeadFraction: 0, crownDroopDeg: null, senescentColor: '#8a6b3d', stipeColor: '#6b5a3a',
   branchComplement: 1, complementSpreadDeg: 60, distichousPlane: 'random', lateralLengthTaper: 0.6,
   marginRuffleCycles: null, marginTeeth: null, laminaApexShape: 0, laminaBaseShape: 0, laminaTears: 0, cladodeWidth: 1.45, cladodeThickness: 0.42, cladodeProfile: 0, laminaHoles: 0, laminaHoleSize: 0.5, laminaHolePosition: 0.5, laminaTearDepth: 0.85, laminaTearDroop: 0.3, laminaTearGap: 0, laminaBendDeg: 0, inflHeightBias: null, skyLightFraction: 0, marginLobes: 0, marginLobeDepth: 0.5, padSinusDeg: null, corollaCup: 0, petalApexShape: 0, floatingLeafFraction: 0, rosetteInnerDeg: null, rosetteOuterDeg: null, unitArcDeg: 360, unitSplay: 0.86, unitAlong: 0.48, tendrilProb: 0, tendrilLength: 0.6, tendrilCoils: 4, nodeSheathLength: 0, nodeSheathExtent: 1, leafSheathLength: 0, sheathColor: '#b8a46a', midribRadius: 0, midribColor: null, furledLeaves: 0, deadLeafCollapse: 0, suckerCount: 0, suckerEmergence: 0.4, suckerInterval: 0.2, suckerSpacing: 2.2, suckerLeanDeg: 12, pitcherHood: 0, pitcherWing: 0, pitcherLip: 0, aerialRootSpread: null, labellumScale: null, labellumColor: null, corollaTubeWidth: 1, fruitBluntness: null, petalCurl: 0, pitcherMouthSlope: 0, leafSizeApical: 1, inflHeightMin: 0,
   lightExtinction: 0.5, headLeaves: 0, headElongation: 1, headWrapDeg: 160, headPeel: 0.3, headBlanch: 0.6, pipeModel: 'leaf_area', woodAreaPerLeafArea: 0.0002, disusedPipesPerYear: 0.13,
   needlesPerM: 600, needleAngleDeg: 55, fascicleSize: 1, needleSegmentLength: 0.05,
-  // Clumping index (Nilson's Omega, 0-1): how much of its foliage's area a shoot's shade
-  // counts. 1 = leaves spread at random; conifer shoots, their needles packed round the
-  // stem and shading one another, about 0.4-0.6.
+  // Nilson's clumping index Omega (0-1): 1 = leaves spread at random; conifer shoots ~0.4-0.6.
   clumpingIndex: 1,
   shortShootFraction: 0, shortShootLeaves: 5, shortShootLengthFrac: 0.2, shortShootAngleDeg: 50, shortShootLeafAngleDeg: 60,
   spineCount: 5, spineSpreadDeg: 49.46, centralSpineCount: 0, centralSpineSpreadDeg: 20, centralSpineLength: 1.6,
   spineLengthJitter: 0.0, spineWidth: 0.067, areoleSize: 0.0, phenologySpread: 0.0, subPinnaePairs: 5, subunitCount: 22, rayCount: 12, capitulumRadius: null, rayLengthRatio: 2.2,
   palmateSpreadDeg: 65.89, maxInflorescences: null, flowersPerApex: 1, apexFlowerAngleDeg: 55, apexFlowerTiltDeg: 0, apexFlowerProb: 0.48,
-  // Colours that were constants (presets can now set them)
   barkColor: '#573d2b', deadBarkColor: '#757066', stemGreenColor: '#387a38', velamenColor: '#9ead8f',
   leafSpringColor: '#479e38', leafSummerColor: '#29702b', leafAutumnColor: '#d1611c', variegationColor: '#dbe6a3',
   spineColor: '#d6cca8', centralSpineColor: '#6b5644', areoleColor: '#9a917f', calyxColor: '#387529', stalkColor: '#477a33',
@@ -98,18 +82,15 @@ const DEFAULTS = {
   camDist: 10.5, camTargetY: 3.1
 };
 
-// the page's keys (its view, its debug drawing): not the plant's (left out of its key)
+// page-only keys, excluded from the plant key
 const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
 
-// Keys whose flat value is Order 0's while higher orders derive their own from it,
-// unless perOrder sets them.
+// Keys whose flat value is order 0's; higher orders derive theirs unless perOrder sets them.
 const LATERAL = {
   gravTrop: (c) => (c.gravTrop < -0.5 ? c.gravTrop * 0.95 : c.gravTrop * 0.45),
 };
-// The values order k grows with, before the generator derives the ones left null (its
-// AUTO rules): the flat parameters, perOrder[0..k] on top (each entry holds for its order
-// and the orders above), and for a lateral the LATERAL rules where perOrder doesn't set
-// those keys.
+// Order k's values before the generator's AUTO rules fill nulls: the flat parameters,
+// perOrder[0..k] on top, then LATERAL rules for keys perOrder leaves unset.
 function orderSettings(cfg, k) {
   const c = { ...cfg }, set = new Set();
   for (let j = 0; j <= k; j++) {
@@ -117,7 +98,7 @@ function orderSettings(cfg, k) {
     if (o) for (const key of Object.keys(o)) { c[key] = o[key]; set.add(key); }
   }
   if (k > 0) for (const key of Object.keys(LATERAL)) if (!set.has(key)) c[key] = LATERAL[key](cfg);
-  // Old key names (rad/m noise amplitude) still load; a negative nutation means auto
+  // legacy keys (noiseAmp in rad/m) still load; a negative nutation means auto
   if (c.noiseAmp != null) c.nutationDegPerM = c.noiseAmp * 180 / Math.PI;
   if (c.noiseWavelength != null) c.nutationWavelength = c.noiseWavelength;
   if (c.nutationDegPerM != null && c.nutationDegPerM < 0) c.nutationDegPerM = null;
@@ -449,7 +430,6 @@ const PARAM_TABLE = [
   ['centralSpineColor', 'orders.spines.centralColor', 'c'],
   ['areoleColor', 'orders.spines.areoleColor', 'c'],];
 
-// enum members (api/PlantParams.d.ts)
 const ENUMS = {
   VerdantBranchingHabit: ['Monopodial', 'Sympodial', 'Dichotomous'],
   VerdantClimbingMode: ['None', 'Twining', 'AdventitiousCling', 'Tied'],
@@ -468,7 +448,7 @@ const ENUMS = {
   VerdantTerminalOrgan: ['None', 'BractBud', 'VegetativeCrown'],
 };
 
-// Page state, not parameters of the plant: presets carry the camera's framing as `view`
+// Page state, not plant parameters: presets carry the camera framing as `view`
 const VIEW_KEYS = { camDist: 'distanceM', camTargetY: 'targetHeightM' };
 const PAGE_KEYS = ['debugMode', 'showCollider'];
 
@@ -476,7 +456,6 @@ const paramRows = new Map(PARAM_TABLE.map(([flat, path, kindName, wide]) => [fla
   order: path.startsWith('orders.'), parts: (path.startsWith('orders.') ? path.slice(7) : path).split('.') }]));
 const rowByPath = new Map([...paramRows.values()].map((r) => [(r.order ? 'orders.' : '') + r.parts.join('.'), r]));
 
-// ---- values ----
 function srgbToLinear(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
 function linearToSrgb(c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
 function hexToRgb(hex) {
@@ -520,14 +499,13 @@ function toFlatValue(row, v, where) {
   }
 }
 
-// ---- struct paths ----
 function setPath(obj, parts, v) {
   let o = obj;
   for (let i = 0; i < parts.length - 1; i++) o = o[parts[i]] || (o[parts[i]] = {});
   o[parts[parts.length - 1]] = v;
 }
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-// every leaf of a struct (an order's, or the plant's without orders and view): [path, value]
+// [dotted path, value] for every leaf
 function leaves(obj, prefix, out) {
   for (const [k, v] of Object.entries(obj)) {
     if (v === undefined) continue;
@@ -537,8 +515,7 @@ function leaves(obj, prefix, out) {
   return out;
 }
 
-// ---- flat -> struct ----
-// The flat form (DEFAULTS' keys; a preset's subset) as the struct form (sparse likewise).
+// A sparse flat form gives a sparse struct.
 function flatToParams(flat) {
   const p = {};
   const orders = [];
@@ -561,10 +538,8 @@ function flatToParams(flat) {
       setPath(order(k), row.parts, toStructValue(row, v));
     }
   });
-  // perOrder[0] set a lateral rule's key for every order: order 1 holds it explicitly
-  // (left unset there, a lateral derives its own from order 0's)
-  // perOrder[0] set a lateral rule's key for every order: unless perOrder[1] sets it, order
-  // 1 holds it explicitly (left unset there, a lateral derives its own from order 0's)
+  // A LATERAL key in perOrder[0] applies to every order, so order 1 must hold it explicitly;
+  // left unset there, laterals would derive their own from order 0's.
   const o0 = po[0] || {}, o1 = po[1] || {};
   for (const key of Object.keys(LATERAL)) {
     if (key in o0 && !(key in o1)) { const row = paramRows.get(key); setPath(order(1), row.parts, toStructValue(row, o0[key])); }
@@ -576,15 +551,12 @@ function flatToParams(flat) {
   return p;
 }
 
-// ---- struct -> flat ----
-// The struct form (complete, or sparse: then the flat form is sparse too) as the flat form
-// the core reads. Throws on an unknown field, a value of the wrong kind, or a
-// plant-wide field set on an order above 0.
-// fields an older API had, with what replaced them (still refused: an old saved plant
-// names what to set instead)
+// Removed fields, still refused, with what replaced them so an old saved plant's error says what to set.
 const REMOVED_PATHS = {
   'growth.phenologyStage01': 'the plant is drawn at environment.season01, with its own dates: growth.bloomTimeYears, floweringTimeYears, ripeTimeYears, fruitFallTimeYears'
 };
+// A sparse struct gives a sparse flat form. Throws on an unknown field, a wrongly typed value,
+// or a plant-wide field set on an order above 0.
 function paramsToFlat(params) {
   if (!isPlainObject(params)) throw new Error('parameters: not an object');
   const flat = {};
@@ -618,9 +590,8 @@ function paramsToFlat(params) {
   return flat;
 }
 
-// ---- merging a request onto the defaults ----
 // Plain objects merge field by field; arrays (colours) and values replace; orders merge
-// index by index with orders[0] onto the defaults' orders[0] (the others are sparse).
+// index by index, orders[0] onto the base's orders[0].
 function mergeParams(base, over) {
   if (over === undefined) return base;
   if (!isPlainObject(base) || !isPlainObject(over)) return over;
@@ -637,7 +608,6 @@ function mergeParams(base, over) {
   return out;
 }
 
-// The defaults in struct form (the example presets: src/VerdantPresets.js)
 const DEFAULT_PARAMS = flatToParams(DEFAULTS);
 delete DEFAULT_PARAMS.view;
 
