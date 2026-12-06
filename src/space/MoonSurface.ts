@@ -1,5 +1,5 @@
 import type { ReadonlyVec3 } from "gl-matrix";
-import { Bodies, Ground, MoonIndex } from "./Bodies";
+import { Bodies, Ground, GroundColour, MoonIndex } from "./Bodies";
 
 /**
  * The moon's surface: its height and how dark it is at each point, for the
@@ -85,7 +85,7 @@ function styleFor(body: number): SurfaceStyle {
     return MoonStyle;
   // Hills no higher than a twentieth of a small body's radius.
   const relief = (metres: number) => Math.min(metres, b.radius * 0.05);
-  const albedo = DrawnAlbedo(b.colour);
+  const albedo = DrawnAlbedo(GroundColour(body));
   const base = { ...MoonStyle, radius: b.radius, seed: body * 7919, seasLean: 0 };
   switch (b.ground) {
     case Ground.Cratered:

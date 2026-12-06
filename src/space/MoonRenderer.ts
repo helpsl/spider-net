@@ -1,14 +1,14 @@
 import { mat3, quat, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import GetUniformLocation from "../utils/GetUniformLocation";
-import { AirSunlight, AirUniforms, AtmosphereGLSL, BodyAirGLSL, ToneMapGLSL } from "./Atmosphere";
+import { AirSunlight, AirUniforms, AtmosphereGLSL, OpticsOf, BodyAirGLSL, ToneMapGLSL } from "./Atmosphere";
 import type DayNight from "./DayNight";
 import { FullEarth, NightGLSL } from "./DayNight";
 import { BodyAt, BodyCentre, BodyCentres, BodyRotations, Centre, CrushDepth, HasGround, Position, SunCentre, ToBodyFrame } from "./Planet";
 import { LogDepthGLSL } from "./TerrainRenderer";
 import { DistanceTo, DrawScale, DrawnAsMesh, MeshPixels, OnScreenRadius } from "./BodySizes";
 import { DrawnAlbedo, SurfaceAlbedo, SurfaceBounds } from "./MoonSurface";
-import { Bodies, EarthIndex, Ground, MoonIndex } from "./Bodies";
+import { Bodies, EarthIndex, Ground, GroundColour, MoonIndex } from "./Bodies";
 import { BuildPatch, Cells, EdgeOrder, FaceDirection, FinestLevel, PatchSize, Side, VertexFloats, type BuiltPatch } from "./MoonPatches";
 import { CreateGroundDetailTexture, GroundDetailGLSL } from "./GroundDetail";
 import MoonPatchWorkerUrl from "./MoonPatchWorker.ts?worker";
@@ -93,7 +93,7 @@ uniform vec3 u_toSun;
 uniform vec3 u_sunLight;     // the sunlight on the body (white: no air drawn there)
 uniform vec3 u_earthLight;   // the light of the planet it goes round, on it (earthshine, on the moon)
 uniform vec3 u_toEarth;      // from the body towards that planet
-uniform vec3 u_ambient;      // light thrown back off the ground round about
+uniform vec3 u_ambient;      // the sky's light and the ground's round about (DayNight.Ambient)
 uniform vec3 u_tint;         // its colour (Bodies.ts), the albedo's hue
 uniform float u_dust;        // how much its ground scatters light back as dust does (0: a giant's clouds, Lambert)
 uniform float u_lightScale;  // DayNight.LightScale, limited from afar (see Draw)
@@ -463,7 +463,7 @@ export default class MoonRenderer {
       gl.uniform3f(u.u_earthLight, light.planetLight[0], light.planetLight[1], light.planetLight[2]);
       gl.uniform3fv(u.u_toEarth, light.toPlanet);
       // Its colour, as a hue on its albedo (softened for ground: the explorer's are vivid, for show).
-      const hue = Bodies[body].colour.map((c) => c / luminance(Bodies[body].colour));
+      const groundColour = GroundColour(body), hue = groundColour.map((c) => c / luminance(groundColour));
       const strength = body === MoonIndex ? 0 : HasGround(body) ? 0.85 : 1;
       gl.uniform3f(u.u_tint, 1 + (hue[0] - 1) * strength, 1 + (hue[1] - 1) * strength, 1 + (hue[2] - 1) * strength);
       // Dust scatters light back (the moon's 0.6); ice less so; a giant's clouds, not at all.
@@ -472,13 +472,12 @@ export default class MoonRenderer {
       // Its fine detail: none on a giant's clouds, gentler on ice, rougher on lava.
       gl.uniform1f(u.u_detailStrength, ground === Ground.Giant ? 0 : ground === Ground.Icy ? 0.5 : ground === Ground.Volcanic ? 1.2 : 1);
       gl.bindTexture(gl.TEXTURE_2D, ground === Ground.Volcanic ? this.volcanicDetail : this.detail);
-      // Light thrown back off the sunlit ground round about: only worth
-      // counting where you are (DayNight's, on the body), as is the dark it leaves at night.
+      // The sky's light and what the ground round about throws back
+      // (DayNight.Ambient: Mars's shadows butterscotch): only worth counting
+      // where you are (DayNight's, on the body), as is the dark it leaves at night.
       const on = body === near;
-      const bounce = on ? dayNight.SkyAmount * 0.75 : 0;
-      // (The colour of its sky, where it has air: Mars's shadows butterscotch.)
-      const tint = on && Bodies[body].air ? dayNight.SkyTint : [1, 1, 1];
-      gl.uniform3f(u.u_ambient, bounce * tint[0], bounce * tint[1], bounce * tint[2]);
+      const ambient = on ? dayNight.Ambient : [0, 0, 0];
+      gl.uniform3f(u.u_ambient, ambient[0], ambient[1], ambient[2]);
       // From afar, a body is a small bright thing in a dark sky: the eye
       // takes it in on its own, not opened up as wide as for the dark land.
       const lightScale = on ? dayNight.LightScale : farScale;
@@ -493,8 +492,8 @@ export default class MoonRenderer {
       const scale = DrawScale(body, distance);
       gl.uniform1f(u.u_scale, scale);
       // Its air (none drawn when it's drawn bigger than it is, from afar: too far to matter).
-      this.air.Set(scale === 1 ? Bodies[body].air ?? null : null, Bodies[body].radius,
-        [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]], AirSunlight(light.sunlight, sunScale, dayNight.Exposure));
+      this.air.Set(scale === 1 ? OpticsOf(body) : null, Bodies[body].radius,
+        [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]], AirSunlight(light.sunlight, lightScale, dayNight.Exposure));
       for (const patch of patches) {
         vec3.transformQuat(offset, patch.centre as unknown as vec3, rotation as unknown as quat);
         gl.uniform3f(u.u_offset, centre[0] + offset[0] * scale - eye[0], centre[1] + offset[1] * scale - eye[1], centre[2] + offset[2] * scale - eye[2]);
@@ -659,7 +658,7 @@ export default class MoonRenderer {
     const colour = Bodies[body].colour, albedo = SurfaceAlbedo(body, local[0] / distance, local[1] / distance, local[2] / distance) / luminance(colour);
     const sunScale = dayNight.SunlitScale(light.sunlight);
     const sun = 1.15 * light.sunlight * Math.max(0, vec3.dot(up, light.toSun)) * sunScale;
-    const dim = (dayNight.SkyAmount * 0.75 + Math.max(0, vec3.dot(up, light.toPlanet)) * luminance(light.planetLight)) * dayNight.LightScale;
+    const dim = (luminance(dayNight.Ambient) + Math.max(0, vec3.dot(up, light.toPlanet)) * luminance(light.planetLight)) * dayNight.LightScale;
     const deep = Math.exp(-3 * depth / CrushDepth);
     // (Softly limited as the shader does.)
     const shown = (k: number) => {

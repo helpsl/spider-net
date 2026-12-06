@@ -1,4 +1,5 @@
 import type { ReadonlyVec3 } from "gl-matrix";
+import type { Gas } from "./Gases";
 
 /**
  * The solar system's bodies the game has, as the solar system explorer has
@@ -30,26 +31,38 @@ export const enum Ground {
 }
 
 /**
- * A body's air, for Atmosphere's scattering (the planet's is Atmosphere's
- * EarthAir): its gas's (Rayleigh) and its haze, dust or cloud's (Mie)
- * scattering per metre at the ground, per colour, and how fast each thins
- * with height (scale heights, metres), and what the haze absorbs; and
- * how high it's drawn to. Picked
- * to look right under the game's single scattering, from the real
- * columns, scale heights and colours: Mars's dust makes its sky
- * butterscotch, Titan's haze orange, the ice giants' methane blue. Fine
- * dust and haze, scattering all round, stand as tinted Rayleigh (whose
- * light goes every way, where Mie's goes on forwards), so the whole sky
- * glows, not just round the sun.
+ * A body's aerosol (dust, haze or cloud) as measured: how much light it
+ * puts out, how much of that it scatters rather than absorbs, which way it
+ * scatters, and where it lies. One layer, the one that sets what's seen.
  */
-export interface Air {
-  readonly rayleigh: readonly [number, number, number];
-  readonly mie: readonly [number, number, number];
-  /** What the haze soaks up rather than scatters, per metre at the ground, per colour (with the Mie scale height): none if left out. */
-  readonly absorb?: readonly [number, number, number];
-  readonly rayleighHeight: number;
-  readonly mieHeight: number;
-  readonly top: number;
+export interface Aerosol {
+  /** Vertical optical depth at 550 nm, from the ground (a giant's 1 bar level) to space. */
+  readonly opticalDepth: number;
+  /** Ångström exponent α: the optical depth goes as wavelength^−α (0 for grey). */
+  readonly angstromExponent: number;
+  /** Single-scattering albedo ω₀ at 680, 550 and 440 nm: the share of what it puts out that it scatters. */
+  readonly singleScatteringAlbedo: readonly [number, number, number];
+  /** Asymmetry parameter g: the mean cosine of the angle it scatters through. */
+  readonly asymmetry: number;
+  /** Height of its densest above the ground, metres (0: at the ground, thinning upwards). */
+  readonly peakAltitude: number;
+  /** How fast it thins away from there (either way), metres. */
+  readonly scaleHeight: number;
+}
+
+/**
+ * A body's air as measured (Atmosphere.ts works out its light from this
+ * alone): its pressure and temperature at the ground (a giant's at its
+ * 1 bar level, which its radius is), the gases in it and its aerosol.
+ */
+export interface Atmosphere {
+  /** Pa. */
+  readonly surfacePressure: number;
+  /** K. */
+  readonly surfaceTemperature: number;
+  /** Mole fractions of its gases (Gases.ts). */
+  readonly composition: Partial<Record<Gas, number>>;
+  readonly aerosol?: Aerosol;
 }
 
 export interface BodyInfo {
@@ -64,49 +77,62 @@ export interface BodyInfo {
   readonly parent: number;
   /** Its surface's colour (albedo), as the explorer's `col`. */
   readonly colour: ReadonlyVec3;
+  /** Its ground's colour (albedo) under its air, where that's not how it looks from space (colour): Titan's, under its haze. */
+  readonly groundColour?: ReadonlyVec3;
   readonly ground: Ground;
   /** A moon's orbit about its parent's equator (circular): radius (metres), turns a day (negative: backwards), and phase (turns) at MoonEpoch. */
   readonly orbit?: { radius: number, turnsPerDay: number, phase: number };
   /** Its rings' inner and outer radii, in its radii; and colour and how much light they block (0..1). */
   readonly rings?: { inner: number, outer: number, colour: ReadonlyVec3, opacity: number };
-  /** Its air, if it has any to see (Air); a giant's above its cloud tops. */
-  readonly air?: Air;
+  /** Its air, if it has any (Atmosphere). */
+  readonly atmosphere?: Atmosphere;
 }
 
-/** Earth's Rayleigh scattering per metre (Atmosphere's), as a scale for the others'. */
-const Rayleigh = [5.8e-6, 13.5e-6, 33.1e-6] as const;
-const rayleigh = (k: number): [number, number, number] => [Rayleigh[0] * k, Rayleigh[1] * k, Rayleigh[2] * k];
-const mie = (k: number, r: number, g: number, b: number): [number, number, number] => [k * r, k * g, k * b];
-
-// Surface gravities (not in the explorer): NASA's planetary fact sheets.
+// Surface gravities (not in the explorer), and the air's pressures, temperatures and
+// compositions, are NASA's planetary fact sheets' (NSSDC) unless a body's says otherwise.
 export const Bodies: readonly BodyInfo[] = [
-  { name: 'Earth', explorer: 3, radius: 6_371_000, gravity: 9.8, parent: -1, colour: [0.04, 0.08, 0.06], ground: Ground.Earth },
+  { name: 'Earth', explorer: 3, radius: 6_371_000, gravity: 9.8, parent: -1, colour: [0.04, 0.08, 0.06], ground: Ground.Earth,
+    // Aerosol: the global mean at 550 nm (MACv2: Kinne 2019, Tellus B): optical depth 0.12, ω₀ 0.94, g 0.70.
+    // Not found, and taken as the common choices: its Ångström exponent (1.3, continental) and scale height (1.2 km).
+    atmosphere: { surfacePressure: 101_400, surfaceTemperature: 288, composition: { N2: 0.7808, O2: 0.2095, Ar: 0.00934, CO2: 0.00042 },
+      aerosol: { opticalDepth: 0.12, angstromExponent: 1.3, singleScatteringAlbedo: [0.94, 0.94, 0.94], asymmetry: 0.70, peakAltitude: 0, scaleHeight: 1200 } } },
   { name: 'Moon', explorer: 17, radius: 1_737_400, gravity: 1.62, parent: 0, colour: [0.115, 0.113, 0.106], ground: Ground.Cratered },
   { name: 'Mercury', explorer: 1, radius: 2_439_000, gravity: 3.7, parent: -1, colour: [0.068, 0.065, 0.06], ground: Ground.Cratered },
   // (The explorer's Venus colour is its cloud deck; this is its ground's, dark basalt, under its air.)
   { name: 'Venus', explorer: 2, radius: 6_051_000, gravity: 8.87, parent: -1, colour: [0.16, 0.12, 0.08], ground: Ground.Rocky,
-    // Thick: an orange gloom at the ground, the sun a dim smudge low down.
-    air: { rayleigh: [2.3e-5, 3.2e-5, 3.5e-5], mie: mie(4e-5, 1, 0.85, 0.55), absorb: [0.2e-5, 2e-5, 7e-5], rayleighHeight: 15_900, mieHeight: 12_000, top: 250_000 } },
+    // Cloud: optical depth 20–31 at 630 nm (Esposito 1983, in Titov 2018, SSRv 214:126; 29 and 38 at the Venera 11/12
+    // sites), near-grey; "almost conservative" scattering (ω₀ ≈ 0.999; the upper cloud's unknown blue absorber's ω₀ not
+    // found); g from Mie theory for its mode-2 droplets (1.0 µm, 75% H₂SO₄, n 1.44); densest at 50 km, a 6 km scale
+    // height fitting its base at 48 km, top at 70 km and haze above (0.2–1).
+    atmosphere: { surfacePressure: 9.2e6, surfaceTemperature: 737, composition: { CO2: 0.965, N2: 0.035 },
+      aerosol: { opticalDepth: 30, angstromExponent: 0, singleScatteringAlbedo: [0.999, 0.999, 0.999], asymmetry: 0.74, peakAltitude: 50_000, scaleHeight: 6000 } } },
   { name: 'Mars', explorer: 4, radius: 3_389_500, gravity: 3.71, parent: -1, colour: [0.15, 0.05, 0.02], ground: Ground.Rocky,
-    // Thin gas, but dust all through it: a butterscotch sky.
-    air: { rayleigh: [12e-6, 7.5e-6, 4.5e-6], mie: mie(3.5e-5, 1, 0.75, 0.55), absorb: [0.3e-5, 1e-5, 2e-5], rayleighHeight: 11_100, mieHeight: 11_100, top: 120_000 } },
+    // Dust outside the storm season: optical depth 0.5, near-grey (1.5 µm grains; Appelbaum & Flood 1990, NASA TM-103623);
+    // ω₀ 0.97 in the red and about 0.76 near 450 nm (after Wolff 2009, JGR 114, E00D04; 550 nm between), g 0.673 (MSL sky
+    // radiance); mixed through the gas (Conrath 1975): its scale height.
+    atmosphere: { surfacePressure: 636, surfaceTemperature: 214, composition: { CO2: 0.951, N2: 0.0259, Ar: 0.0194, O2: 0.0016 },
+      aerosol: { opticalDepth: 0.5, angstromExponent: 0, singleScatteringAlbedo: [0.97, 0.90, 0.76], asymmetry: 0.673, peakAltitude: 0, scaleHeight: 11_000 } } },
   { name: 'Jupiter', explorer: 5, radius: 69_000_000, gravity: 24.79, parent: -1, colour: [0.45, 0.38, 0.32], ground: Ground.Giant,
-    air: { rayleigh: rayleigh(0.5), mie: mie(4e-6, 1, 0.9, 0.75), rayleighHeight: 27_000, mieHeight: 27_000, top: 400_000 } },
+    // (The giants' hazes above their clouds are measured near 1 µm only: their gas and methane alone here; the cloud deck is the ground's albedo.)
+    atmosphere: { surfacePressure: 1e5, surfaceTemperature: 165, composition: { H2: 0.898, He: 0.102, CH4: 0.003 } } },
   { name: 'Saturn', explorer: 6, radius: 58_000_000, gravity: 10.44, parent: -1, colour: [0.55, 0.50, 0.35], ground: Ground.Giant,
-    air: { rayleigh: rayleigh(0.4), mie: mie(3e-6, 1, 0.92, 0.7), rayleighHeight: 59_500, mieHeight: 59_500, top: 800_000 },
+    atmosphere: { surfacePressure: 1e5, surfaceTemperature: 134, composition: { H2: 0.963, He: 0.0325, CH4: 0.0045 } },
     // The C ring's inner edge to the A ring's outer (common.glsl's RING_C0, RING_A1), and their colour.
     rings: { inner: 1.2872, outer: 2.3582, colour: [0.62, 0.58, 0.50], opacity: 0.7 } },
   { name: 'Uranus', explorer: 7, radius: 25_000_000, gravity: 8.69, parent: -1, colour: [0.3, 0.6, 0.7], ground: Ground.Giant,
-    // (Its methane takes the red out: blue-green.)
-    air: { rayleigh: [0.5e-6, 5e-6, 9e-6], mie: mie(2e-6, 0.8, 1, 1), rayleighHeight: 27_700, mieHeight: 27_700, top: 400_000 } },
+    // Methane below its cloud: 0.03 (Irwin 2022, arXiv:2201.04516).
+    atmosphere: { surfacePressure: 1e5, surfaceTemperature: 76, composition: { H2: 0.825, He: 0.152, CH4: 0.03 } } },
   { name: 'Neptune', explorer: 8, radius: 24_000_000, gravity: 11.15, parent: -1, colour: [0.1, 0.25, 0.7], ground: Ground.Giant,
-    air: { rayleigh: [0.5e-6, 4e-6, 14e-6], mie: mie(2e-6, 0.7, 0.9, 1), rayleighHeight: 19_700, mieHeight: 19_700, top: 300_000 } },
+    // Methane below its cloud: about 0.04 at the equator (Karkoschka & Tomasko 2011).
+    atmosphere: { surfacePressure: 1e5, surfaceTemperature: 72, composition: { H2: 0.80, He: 0.19, CH4: 0.04 } } },
   { name: 'Phobos', explorer: 18, radius: 11_080, gravity: 0.0057, parent: 4, colour: [0.075, 0.068, 0.060], ground: Ground.Cratered,
     orbit: { radius: 9.37600e6, turnsPerDay: 1 / 0.318910, phase: 0.41 } },
   { name: 'Deimos', explorer: 19, radius: 6_270, gravity: 0.003, parent: 4, colour: [0.078, 0.071, 0.063], ground: Ground.Cratered,
     orbit: { radius: 2.34632e7, turnsPerDay: 1 / 1.262441, phase: 0.86 } },
   { name: 'Io', explorer: 20, radius: 1_821_600, gravity: 1.796, parent: 5, colour: [0.62, 0.53, 0.30], ground: Ground.Volcanic,
-    orbit: { radius: 4.21700e8, turnsPerDay: 1 / 1.769138, phase: 0.28 } },
+    orbit: { radius: 4.21700e8, turnsPerDay: 1 / 1.769138, phase: 0.28 },
+    // Patchy sulphur dioxide, 0.4–4 mPa (Lellouch 2015, arXiv:1502.05620), gas at 170 K: far too thin to see.
+    atmosphere: { surfacePressure: 1e-3, surfaceTemperature: 170, composition: { SO2: 1 } } },
   { name: 'Europa', explorer: 21, radius: 1_560_800, gravity: 1.314, parent: 5, colour: [0.62, 0.60, 0.55], ground: Ground.Icy,
     orbit: { radius: 6.71034e8, turnsPerDay: 1 / 3.551181, phase: 0.49 } },
   { name: 'Ganymede', explorer: 22, radius: 2_634_100, gravity: 1.428, parent: 5, colour: [0.40, 0.36, 0.31], ground: Ground.Icy,
@@ -119,8 +145,15 @@ export const Bodies: readonly BodyInfo[] = [
     orbit: { radius: 5.27108e8, turnsPerDay: 1 / 4.518212, phase: 0.19 } },
   { name: 'Titan', explorer: 26, radius: 2_574_700, gravity: 1.352, parent: 6, colour: [0.45, 0.32, 0.16], ground: Ground.Rocky,
     orbit: { radius: 1.221870e9, turnsPerDay: 1 / 15.945000, phase: 0.63 },
-    // A deep orange haze (it soaks up the blue), the gas under it thick and cold.
-    air: { rayleigh: [6e-6, 3.5e-6, 1.5e-6], mie: mie(1.2e-5, 1, 0.7, 0.4), absorb: [0.15e-5, 0.8e-5, 2.5e-5], rayleighHeight: 21_000, mieHeight: 45_000, top: 600_000 } },
+    // Its ground at the Huygens site: dark, reddening, its albedo peaking at 0.18 near 830 nm (DISR: Tomasko 2005,
+    // Karkoschka 2012); read off that slope at 680, 550 and 440 nm.
+    groundColour: [0.15, 0.10, 0.06],
+    // Huygens: 1467 hPa, 93.65 K (Fulchignoni 2005, Nature 438); methane 0.0565 near the ground (Niemann 2010, JGR 115).
+    // Haze (Huygens DISR, Tomasko 2008, PSS 56, 669): optical depth 8.1 at 550 nm (5.6 at 680, 12.2 at 440: Ångström
+    // 1.79), ω₀ 0.99, 0.965, 0.93 (30–80 km); from the ground up, thinning to half its depth by 80 km (a 112 km scale
+    // height). Its asymmetry wasn't found: 0.65 is taken, as for fractal aggregates like its.
+    atmosphere: { surfacePressure: 146_700, surfaceTemperature: 93.65, composition: { N2: 0.9425, CH4: 0.0565, H2: 0.001 },
+      aerosol: { opticalDepth: 8.1, angstromExponent: 1.79, singleScatteringAlbedo: [0.99, 0.965, 0.93], asymmetry: 0.65, peakAltitude: 0, scaleHeight: 112_000 } } },
   { name: 'Iapetus', explorer: 27, radius: 734_500, gravity: 0.223, parent: 6, colour: [0.25, 0.23, 0.20], ground: Ground.Icy,
     orbit: { radius: 3.56082e9, turnsPerDay: 1 / 79.321500, phase: 0.94 } },
   { name: 'Miranda', explorer: 28, radius: 235_800, gravity: 0.079, parent: 7, colour: [0.33, 0.33, 0.32], ground: Ground.Icy,
@@ -130,7 +163,9 @@ export const Bodies: readonly BodyInfo[] = [
   { name: 'Oberon', explorer: 30, radius: 761_400, gravity: 0.346, parent: 7, colour: [0.32, 0.29, 0.26], ground: Ground.Icy,
     orbit: { radius: 5.83520e8, turnsPerDay: 1 / 13.463239, phase: 0.33 } },
   { name: 'Triton', explorer: 31, radius: 1_353_400, gravity: 0.779, parent: 8, colour: [0.78, 0.74, 0.70], ground: Ground.Icy,
-    orbit: { radius: 3.54759e8, turnsPerDay: -1 / 5.876854, phase: 0.58 } },
+    orbit: { radius: 3.54759e8, turnsPerDay: -1 / 5.876854, phase: 0.58 },
+    // Voyager's radio occultation: 1.4 Pa, 37.5 K, nearly all nitrogen (Zhang 2024, arXiv:2410.04595): too thin to see.
+    atmosphere: { surfacePressure: 1.4, surfaceTemperature: 37.5, composition: { N2: 0.9997, CH4: 0.0002 } } },
 ];
 
 /** The planet's and its moon's indices in Bodies. */
@@ -309,3 +344,8 @@ export const Reach: readonly number[] = Bodies.map((b, i) => {
   const distance = i === MoonIndex ? 384_400_000 : b.orbit!.radius;
   return Math.max(4 * b.radius, distance * Math.cbrt(gm(b) / (3 * gm(parent))));
 });
+
+/** A body's ground's colour (albedo): under its air (groundColour) where that's not how it looks from space. */
+export function GroundColour(body: number) {
+  return Bodies[body].groundColour ?? Bodies[body].colour;
+}

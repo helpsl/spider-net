@@ -1,7 +1,7 @@
 import { mat4, vec3, vec4, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import GetUniformLocation from "../utils/GetUniformLocation";
-import { AirSunlight, AirUniforms, BodyAirGLSL, EarthAir, ToneMapGLSL } from "./Atmosphere";
+import { AirSunlight, AirUniforms, BodyAirGLSL, OpticsOf, ToneMapGLSL } from "./Atmosphere";
 import { Bodies, EarthIndex } from "./Bodies";
 import { BodyCentre, SunlightOn } from "./Planet";
 import { NightGLSL, PlanetAxis, StarLight } from "./DayNight";
@@ -186,10 +186,10 @@ export default class SkyRenderer {
     gl.useProgram(this.sky);
     gl.uniformMatrix4fv(u.inverseViewProjection, false, this.inverseViewProjection);
     const planet = airBody === EarthIndex, centre = BodyCentre(airBody);
-    this.air.Set(planet ? EarthAir : Bodies[airBody].air ?? null, Bodies[airBody].radius,
+    this.air.Set(OpticsOf(airBody), Bodies[airBody].radius,
       [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]],
-      // (Another body's as bright against its sunlit ground as the planet's: AirSunlight.)
-      planet ? 1 : AirSunlight(SunlightOn(airBody), dayNight.SunlitScale(SunlightOn(airBody)), dayNight.Exposure), planet ? dayNight.Haze : 0);
+      // (Another body's as bright against its ground as the planet's: AirSunlight.)
+      planet ? 1 : AirSunlight(SunlightOn(airBody), dayNight.LightScale, dayNight.Exposure), planet ? dayNight.Haze : 0);
     gl.uniform3fv(u.axis, PlanetAxis);
     gl.uniform3fv(u.toSun, dayNight.ToSun);
     gl.uniform1f(u.exposure, dayNight.Exposure);
