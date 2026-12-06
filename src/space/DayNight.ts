@@ -1,7 +1,7 @@
 import { vec3, type ReadonlyVec3 } from "gl-matrix";
-import { AirTransmittance, SkyLight, SunTransmittance } from "./Atmosphere";
-import { Bodies, EarthIndex, type Air } from "./Bodies";
-import { BodyAt, BodyCentre, BodyCentres, BodyRadius, Centre, DistanceFrom, Position, SunCentre } from "./Planet";
+import { AirTransmittance, EarthOptics, HazeDensity, OpticsOf, SkyIrradiance, type Optics } from "./Atmosphere";
+import { Bodies, EarthIndex, GroundColour } from "./Bodies";
+import { BodyAt, BodyCentre, BodyCentres, BodyRadius, Centre, DistanceFrom, Position, Radius, SunCentre } from "./Planet";
 
 /**
  * Where the camera is when it's by any body but the planet (DayNight.Update):
@@ -12,6 +12,8 @@ import { BodyAt, BodyCentre, BodyCentres, BodyRadius, Centre, DistanceFrom, Posi
  * sunlight: FullEarth for the planet's on the moon), and colour.
  */
 export interface OffPlanet {
+  /** Which body (Bodies.ts). */
+  body: number;
   radius: number;
   height: number;
   toSun: ReadonlyVec3;
@@ -19,8 +21,8 @@ export interface OffPlanet {
   fromPlanet: ReadonlyVec3 | null;
   planetShine: number;
   planetColour: ReadonlyVec3;
-  /** Its air, if it has any. */
-  air: Air | null;
+  /** Its air, if it has any to see (OpticsOf). */
+  air: Optics | null;
 }
 
 /** Real seconds per day: a whole turn of the planet. */
@@ -124,10 +126,28 @@ export function SkyShare(height: number) {
 
 /** The night sky's own light (stars and airglow) with no moon, as a fraction of the daylight sky's: a thousandth of a lux. */
 export const StarLight = 1e-7;
-/** Its colour (times StarLight), and the daylight sky's light (DayNight.Ambient by day). */
+/** Its colour (times StarLight). */
 const StarColor = [0.8, 0.9, 1.2];
-export const DaySky = [0.32, 0.38, 0.5];
-const DaySkyLuminance = 0.2126 * DaySky[0] + 0.7152 * DaySky[1] + 0.0722 * DaySky[2];
+/**
+ * The sunlight above the air, across its beam, in the display's units
+ * (SunColor's): what the air's light (SkyLight) is scaled by too.
+ */
+const SunBrightness = 1.15;
+
+/**
+ * The light from a body's sky (`air`) on level ground, per colour, for a
+ * light as bright as the sun above the air at `height` (the sine of its
+ * height): the air's diffuse light (Atmosphere.SkyIrradiance) while it's
+ * up; below the horizon, fading as twilight really does (SkyShare's fall
+ * from its value on the horizon).
+ */
+function SkyLight(air: Optics, height: number) {
+  const light = SkyIrradiance(air, Math.max(height, 0));
+  const twilight = height >= 0 ? 1 : SkyShare(height) / SkyShare(0);
+  return light.map((value) => SunBrightness * value * twilight);
+}
+/** The clear daylight sky's light: Earth's, the sun overhead, as luminance (for SkyAmount). */
+const ClearSky = Luminance(SkyLight(EarthOptics, 1));
 
 /**
  * SkyShare and the night's light for shaders (as here), and what dim light
@@ -232,7 +252,7 @@ export default class DayNight {
   MoonStrength = 0;
   /** The moonlight reaching the camera, per colour, after the air (0 when the moon is down): as SunColor, so tiny. */
   readonly MoonColor = vec3.create();
-  /** How much of the daylight sky's light the sky gives where the camera is (SkyShare: the twilight, the moon's, the stars'): 1 by day. */
+  /** How much light the sky gives where the camera is, against Earth's clear sky with the sun overhead (the twilight's, the moon's, another air's; the ground's round about where there's none). */
   SkyAmount = 1;
   /**
    * How far eyes have opened up for the dark where the camera is: 1 by
@@ -253,8 +273,6 @@ export default class DayNight {
   readonly SunColor = vec3.create();
   /** Light from the whole sky, where the camera is. */
   readonly Ambient = vec3.create();
-  /** The sky's light's colour (luminance 1): the planet's blue, another body's air's, white off the ground round about where there's none. */
-  readonly SkyTint = vec3.fromValues(1, 1, 1);
   /**
    * Exposure for ToneMapGLSL (the sky, the air's light), and how much the
    * light on surfaces is scaled to match (1: as for open ground in daylight
@@ -292,8 +310,9 @@ export default class DayNight {
 
   /** The season where the camera is (SeasonAt), 0..1 in Verdant's terms (see verdant/Season): 0 the start of spring, 1 the end of winter. */
   Season = TropicalSeason;
-  /** The low haze at the sea, over the air's own Mie scattering there (AtmosphereGLSL's u_haze). */
-  Haze = 1.5;
+  /** The low haze's optical depth at 550 nm (mist, dust in the boundary layer, over Earth's aerosol), and how dense it is at the sea for the shaders (AtmosphereGLSL's u_haze: HazeDensity). */
+  HazeOpticalDepth = 0.01;
+  Haze = HazeDensity(0.01);
   private lastSunUp = 0;
   private sunRising = true;
   /** The sun's declination today (SunOnDate), radians north of the planet's equator. */
@@ -379,17 +398,21 @@ export default class DayNight {
       this.sunRising = sunUp > this.lastSunUp;
     this.lastSunUp = sunUp;
     const near = (height: number, width: number) => Math.exp(-(((sunUp - height) / width) ** 2));
-    this.Haze = onMoon ? 0 : 1.5 + (this.sunRising ? 7 * near(0.12, 0.12) : 1.5 * near(0.0, 0.08));
-    vec3.scale(this.SunColor, SunTransmittance(height, sunUp, this.Haze), 1.15);
-    vec3.scale(this.MoonColor, SunTransmittance(height, moonUp, this.Haze), 1.15 * this.MoonStrength);
-    let skyAmount = SkyShare(sunUp) + this.MoonStrength * SkyShare(moonUp);
+    this.HazeOpticalDepth = onMoon ? 0 : 0.01 + (this.sunRising ? 0.045 * near(0.12, 0.12) : 0.01 * near(0.0, 0.08));
+    this.Haze = HazeDensity(this.HazeOpticalDepth);
+    vec3.scale(this.SunColor, AirTransmittance(EarthOptics, Radius, height, sunUp, this.Haze), SunBrightness);
+    vec3.scale(this.MoonColor, AirTransmittance(EarthOptics, Radius, height, moonUp, this.Haze), SunBrightness * this.MoonStrength);
+    // The sky's light: the sun's and the moon's, through the air.
+    const sky = [0, 0, 0];
+    const addSky = (air: Optics, lightHeight: number, strength: number) =>
+      SkyLight(air, lightHeight).forEach((value, i) => { sky[i] += value * strength; });
     if (onMoon) {
       // No air: the sun shines white (as bright as it is this far out)
       // until the body's own horizon hides it.
       const r = onMoon.radius + Math.max(0, onMoon.height);
       const horizon = -Math.sqrt(Math.max(0, 1 - (onMoon.radius / r) ** 2));
       const visible = smoothstep(horizon - 0.01, horizon + 0.02, sunUp);
-      const sun = 1.15 * visible * onMoon.sunlight;
+      const sun = SunBrightness * visible * onMoon.sunlight;
       // (Through its air, if it has any: dimmer and redder, the lower the sun.)
       const through = onMoon.air ? AirTransmittance(onMoon.air, onMoon.radius, onMoon.height, sunUp) : [1, 1, 1];
       vec3.set(this.SunColor, sun * through[0], sun * through[1], sun * through[2]);
@@ -408,18 +431,23 @@ export default class DayNight {
         vec3.set(this.MoonDirection, fromPlanet[0], fromPlanet[1], fromPlanet[2]);
       } else
         vec3.zero(this.MoonColor);
-      // No sky: only the light thrown back off the sunlit ground round about.
-      // (Its shadows aren't black: the sunlit slopes round about light them, a tenth as bright.)
-      skyAmount = 0.1 * visible * onMoon.sunlight + shine * 0.1;
-      // Its sky's light, if it has air, the colour of its sky.
-      if (onMoon.air) {
-        const sky = SkyLight(onMoon.air);
-        skyAmount += SkyShare(sunUp) * onMoon.sunlight * sky.amount;
-        vec3.set(this.SkyTint, sky.colour[0], sky.colour[1], sky.colour[2]);
-      } else
-        vec3.set(this.SkyTint, 1, 1, 1);
-    } else
-      vec3.set(this.SkyTint, DaySky[0] / DaySkyLuminance, DaySky[1] / DaySkyLuminance, DaySky[2] / DaySkyLuminance);
+      // Its sky's light, if it has air.
+      if (onMoon.air)
+        addSky(onMoon.air, sunUp, onMoon.sunlight);
+      // The light thrown back off the ground round about (its shadows aren't
+      // black: the sunlit ground lights them): what lights the ground, sun
+      // and sky, times its albedo, from the half of the view that's ground.
+      const albedo = GroundColour(onMoon.body);
+      const onGround = SunBrightness * onMoon.sunlight * Math.max(sunUp, 0) * visible;
+      for (let i = 0; i < 3; i++)
+        sky[i] += 0.5 * albedo[i] * (onGround * through[i] + sky[i]) + 0.5 * albedo[i] * shine;
+    } else {
+      addSky(EarthOptics, sunUp, 1);
+      addSky(EarthOptics, moonUp, this.MoonStrength);
+      const albedo = GroundColour(EarthIndex);
+      for (let i = 0; i < 3; i++)
+        sky[i] += 0.5 * albedo[i] * (this.SunColor[i] * Math.max(sunUp, 0) + this.MoonColor[i] * Math.max(moonUp, 0) + sky[i]);
+    }
     const sunLuminance = Luminance(this.SunColor), moonLuminance = Luminance(this.MoonColor);
     if (sunLuminance >= moonLuminance)
       vec3.negate(this.LightDirection, this.ToSun);
@@ -427,10 +455,10 @@ export default class DayNight {
       vec3.copy(this.LightDirection, this.MoonDirection);
     vec3.add(this.LightColor, this.SunColor, this.MoonColor);
 
-    // The sky's light: the twilight's, the moon's, the stars'.
-    this.SkyAmount = skyAmount;
+    // The sky's light, and the stars'.
+    this.SkyAmount = Luminance(sky) / ClearSky;
     for (let i = 0; i < 3; i++)
-      this.Ambient[i] = DaySkyLuminance * this.SkyTint[i] * this.SkyAmount + StarColor[i] * StarLight;
+      this.Ambient[i] = sky[i] + StarColor[i] * StarLight;
 
     // Eyes adapting to it all.
     const total = Luminance(this.Ambient) + 0.78 * (sunLuminance + moonLuminance);
@@ -533,6 +561,6 @@ export function OffPlanetAt(eye: ReadonlyVec3): OffPlanet | null {
       vec3.scale(planetColour, colour, 1 / albedo);
     }
   }
-  return { radius: BodyRadius(body), height: DistanceFrom(body, eye) - BodyRadius(body), toSun, sunlight, fromPlanet, planetShine, planetColour,
-    air: Bodies[body].air ?? null };
+  return { body, radius: BodyRadius(body), height: DistanceFrom(body, eye) - BodyRadius(body), toSun, sunlight, fromPlanet, planetShine, planetColour,
+    air: OpticsOf(body) };
 }

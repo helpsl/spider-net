@@ -2,6 +2,7 @@ import { quat, vec3, type ReadonlyVec3 } from "gl-matrix";
 import { SeaLevel, TerrainHeight } from "./TerrainNoise";
 import { SurfaceHeight } from "./MoonSurface";
 import { Bodies, EarthIndex, Ground, MoonIndex, PlaceBodies, PoleEquatorial, Reach } from "./Bodies";
+import { OpticsOf } from "./Atmosphere";
 
 /**
  * The planet: an Earth-sized sphere whose surface is the terrain; its
@@ -111,10 +112,10 @@ export function SunlightOn(body: Body) {
  */
 export function SkyAirAt(eye: ReadonlyVec3): Body {
   const body = BodyAt(eye);
-  if (Bodies[body].air)
+  if (OpticsOf(body))
     return body;
   const parent = Bodies[body].parent;
-  return parent >= 0 && Bodies[parent].air ? parent : EarthIndex;
+  return parent >= 0 && OpticsOf(parent) ? parent : EarthIndex;
 }
 
 /**
