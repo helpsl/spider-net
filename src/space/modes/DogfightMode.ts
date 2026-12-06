@@ -224,7 +224,7 @@ export default class DogfightMode implements GameMode {
       Id: d.Id,
       Name: 'Drone',
       Position: d.Ship.Position,
-      Velocity: vec3.scale(vec3.create(), d.Ship.Forward, d.Ship.Speed),
+      Velocity: d.Ship.Velocity,
       Forward: d.Ship.Forward,
     }));
   }
@@ -256,7 +256,7 @@ export default class DogfightMode implements GameMode {
     this.gunCooldown -= dt;
     if (this.firing && this.gunCooldown <= 0) {
       this.gunCooldown += 1 / GunRate;
-      const velocity = vec3.scale(vec3.create(), ship.Forward, ship.Speed);
+      const velocity = ship.Velocity;
       this.addBullet(ship.Position, ship.Forward, velocity, ctx.MyId);
     }
     if (this.gunCooldown < 0)
@@ -274,7 +274,7 @@ export default class DogfightMode implements GameMode {
     const ship = ctx.Ship;
     this.missileList.push({
       Position: vec3.scaleAndAdd(Position(), ship.Position, ship.ShipUp, -1.5),
-      Velocity: vec3.scale(vec3.create(), ship.Forward, ship.Speed + 40),
+      Velocity: vec3.scaleAndAdd(vec3.create(), ship.Velocity, ship.Forward, 40),
       Life: MissileLife, Owner: ctx.MyId, TargetId: target.contact.Id, Visual: false,
     });
     const targetId = target.contact.Id;
@@ -480,7 +480,7 @@ export default class DogfightMode implements GameMode {
   /** Where the player was DroneReactionSeconds ago (the drones' view of it), from recent samples. */
   private playerAsSeenByDrones(player: Ship): PlayerSample {
     const now = this.droneClock;
-    this.playerHistory.push({ Time: now, Position: Position(player.Position[0], player.Position[1], player.Position[2]), Velocity: vec3.scale(vec3.create(), player.Forward, player.Speed) });
+    this.playerHistory.push({ Time: now, Position: Position(player.Position[0], player.Position[1], player.Position[2]), Velocity: player.Velocity });
     while (this.playerHistory.length > 2 && this.playerHistory[1].Time <= now - DroneReactionSeconds)
       this.playerHistory.shift();
     const seen = this.playerHistory[0];
@@ -548,7 +548,7 @@ export default class DogfightMode implements GameMode {
         drone.GunCooldown = DroneGunInterval;
         const spread = vec3.fromValues((Math.random() - 0.5) * 0.04, (Math.random() - 0.5) * 0.04, (Math.random() - 0.5) * 0.04);
         const forward = vec3.normalize(vec3.create(), vec3.add(vec3.create(), ship.Forward, spread));
-        this.addBullet(ship.Position, forward, vec3.scale(vec3.create(), ship.Forward, ship.Speed), drone.Id);
+        this.addBullet(ship.Position, forward, ship.Velocity, drone.Id);
       }
     }
   }

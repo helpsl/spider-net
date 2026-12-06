@@ -60,6 +60,19 @@ const StallSink = 15;
 const StallPitchRate = 0.9;
 /** Airbrakes fully out multiply drag by this much more. */
 const AirBrakeDrag = 3;
+/**
+ * Flying sideways or tail first through the air (the nose off the way the
+ * ship's going) multiplies drag by up to this much more (times the angle's
+ * sine squared): the hull's side and back, broad and blunt, against its
+ * streamlined nose.
+ */
+const BroadsideDrag = 6;
+/**
+ * The angle between the nose and the way the ship's going (radians, as its
+ * sine) at which the hull's lift turns its path as hard as it can: less
+ * off the nose, less lift; flying sideways or backwards, none either.
+ */
+const FullLiftAngle = 0.05;
 /** How quickly the ship rolls back upright when the stick is let go, radians per second. */
 const LevelRate = 1.2;
 /** Touching down at or below this speed (m/s) lands; faster is a bounce (or, landing for fuel, a crash). */
@@ -199,8 +212,13 @@ export interface ShipInput {
 }
 
 /**
- * An arcade flight model on the planet: the ship flies where it points. The
- * stick turns it about its own axes, so there are no angle limits: loops,
+ * A flight model on the planet: the ship has a velocity (Moving at Speed).
+ * The engines push along the nose, drag holds it back against the way it's
+ * going, and in the air the hull's lift turns its path towards the nose,
+ * as hard as the air over it allows (Ship.SwingRates' wingRate): so in
+ * thick air it flies where it points, and out of it, only the engines
+ * change where it goes (turned round, they slow it). The stick turns it
+ * about its own axes, so there are no angle limits: loops,
  * rolls over the top and straight up are all possible, and there's no
  * ceiling. "Up" is away from the planet's centre, and the ship's attitude is
  * carried round with it as it travels, so level flight follows the curve of
@@ -215,7 +233,10 @@ export default class Ship {
   readonly Attitude = Attitude();
   /** Visual lean into turns, about the ship's own forward axis. */
   Bank = 0;
+  /** How fast it's going, metres per second (along Moving). */
   Speed = 60;
+  /** Which way it's going (a unit vector): along the nose in the air (see Update), not always out of it. */
+  readonly Moving = vec3.fromValues(0, 0, -1);
   /**
    * On the ground: rolling to a stop after touching down (Speed falls to 0),
    * then staying put until the throttle opens to take off. Part of the
@@ -275,6 +296,7 @@ export default class Ship {
     SetHeightAboveGround(start, 70 + climb);
     vec3.copy(this.Position, start);
     LevelAttitude(this.Position, 0, this.Attitude);
+    this.goAlongNose();
     this.Bank = 0;
     this.Speed = 60;
     this.Landed = false;
@@ -299,6 +321,7 @@ export default class Ship {
     vec2.zero(this.SmoothedSteer);
     const { attitude, centre } = this.onSkids(heading);
     quat.copy(this.Attitude, attitude);
+    this.goAlongNose();
     vec3.copy(this.Position, centre);
     this.updateOrientation();
   }
@@ -320,6 +343,7 @@ export default class Ship {
     if (HeightAboveGround(this.Position) < 20)
       SetHeightAboveGround(this.Position, 20);
     LevelAttitude(this.Position, heading, this.Attitude);
+    this.goAlongNose();
     this.Bank = 0;
     this.Speed = speed;
     this.Landed = false;
@@ -348,6 +372,16 @@ export default class Ship {
 
   get Forward(): vec3 {
     return vec3.transformQuat(Position(), [0, 0, -1], this.Attitude);
+  }
+
+  /** Its velocity, metres per second. */
+  get Velocity(): vec3 {
+    return vec3.scale(vec3.create(), this.Moving, this.Speed);
+  }
+
+  /** Going the way the nose points (placed, or on the ground). */
+  private goAlongNose() {
+    vec3.transformQuat(this.Moving, [0, 0, -1], this.Attitude);
   }
 
   /** The ship's own up direction (not counting the visual lean). */
@@ -426,14 +460,12 @@ export default class Ship {
 
     // No floor on the speed: with the throttle closed and the airbrakes out
     // the ship slows until it stalls, then dives to gather speed again.
-    this.Speed = Ship.SpeedAfter(this.Position, this.Forward, this.Speed, input.Throttle, dt);
+    const turned = this.flyOn(input.Throttle, wingRate, dt);
     // Pulling g costs speed (the hull's induced drag grows with the lift's
-    // square, more so in thinner air); the thrusters' share doesn't.
-    if (this.Speed > 1) {
-      // (No air, no lift to pay for: wingRate is 0 then.)
-      const pull = Math.min(Math.hypot(turn, climb) * rate, wingRate) * this.Speed / Gravity;
-      if (pull > 0)
-        this.Speed = Math.max(0, this.Speed - InducedDrag * pull * pull / (AirDensity(this.Position) * this.Speed * this.Speed) * dt);
+    // square, more so in thinner air): as hard as the lift turned the path.
+    if (this.Speed > 1 && turned > 0) {
+      const pull = turned / dt * this.Speed / Gravity;
+      this.Speed = Math.max(0, this.Speed - InducedDrag * pull * pull / (AirDensity(this.Position) * this.Speed * this.Speed) * dt);
     }
     // Too slow to fly: the hull's lift (as speed squared) no longer holds the
     // nose up and it sinks below the horizon. Only just under the stall can
@@ -451,8 +483,8 @@ export default class Ship {
     const upBefore = UpFrom(body, this.Position);
     const heightBefore = DistanceFrom(body, this.Position);
     const follow = 1 - smoothstep(FollowCurveTo, FollowCurveTo * 5, DistanceFrom(body, this.Position) - BodyRadius(body));
-    const straight = vec3.scaleAndAdd(Position(), this.Position, this.Forward, this.Speed * dt);
-    MoveOverPlanet(this.Position, this.Forward, this.Speed * dt);
+    const straight = vec3.scaleAndAdd(Position(), this.Position, this.Moving, this.Speed * dt);
+    MoveOverPlanet(this.Position, this.Moving, this.Speed * dt);
     if (follow < 1)
       vec3.lerp(this.Position, straight, this.Position, follow);
     // Stalled, the hull doesn't hold the ship up: it sinks below where the
@@ -469,6 +501,7 @@ export default class Ship {
       quat.slerp(upTurn, Attitude(), upTurn, follow);
     quat.multiply(this.Attitude, upTurn, this.Attitude);
     quat.normalize(this.Attitude, this.Attitude);
+    vec3.normalize(this.Moving, vec3.transformQuat(this.Moving, this.Moving, upTurn));
     this.updateOrientation();
 
     // Stay above the ground: land if this is a gentle touchdown on level,
@@ -499,16 +532,59 @@ export default class Ship {
    * in level flight just reaches TopSpeedHere), less gravity on a climb.
    */
   static SpeedAfter(position: ReadonlyVec3, forward: ReadonlyVec3, speed: number, throttle: number, dt: number) {
+    const { thrust, drag } = Ship.Engines(position, throttle);
+    const push = thrust - GravityAt(position) * vec3.dot(forward, UpAt(position));
+    // Drag taken implicitly, so it's steady even when it's huge (dropping out of space into thick air).
+    return Math.max(0, (speed + push * dt) / (1 + drag * speed * dt));
+  }
+
+  /**
+   * At `position` with `throttle`: the engines' push (metres per second²)
+   * and drag's factor (times speed squared: so full throttle along the nose
+   * just reaches TopSpeedHere).
+   */
+  private static Engines(position: ReadonlyVec3, throttle: number) {
     const top = TopSpeedHere(position);
     // More push in thin air, but less than top speed grows: about 30 s to
     // full speed in space; and far out, enough to keep up as it grows.
-    const thrust = Acceleration * Math.sqrt(Math.min(top, SpaceSpeed) / MaxSpeed) + Math.max(0, top - SpaceSpeed) / CruiseAcceleration;
-    const power = Math.max(0, Math.min(1, throttle));
+    const full = Acceleration * Math.sqrt(Math.min(top, SpaceSpeed) / MaxSpeed) + Math.max(0, top - SpaceSpeed) / CruiseAcceleration;
     const brakes = Math.max(0, -throttle);
-    const drag = thrust * (1 + brakes * AirBrakeDrag) / (top * top);
-    const push = thrust * power - GravityAt(position) * vec3.dot(forward, UpAt(position));
+    return { thrust: full * Math.max(0, Math.min(1, throttle)), drag: full * (1 + brakes * AirBrakeDrag) / (top * top) };
+  }
+
+  /**
+   * The velocity after `dt` seconds (Moving and Speed): the engines push
+   * along the nose; drag holds it back (more flying sideways or tail first
+   * through the air: BroadsideDrag); gravity slows a climb; and the hull's
+   * lift turns the path towards the nose, by up to `wingRate` (radians per
+   * second: none out of the air). How far the lift turned it, radians.
+   */
+  private flyOn(throttle: number, wingRate: number, dt: number) {
+    const forward = this.Forward, moving = this.Moving;
+    const { thrust, drag } = Ship.Engines(this.Position, throttle);
+    const off = 1 - vec3.dot(forward, moving) ** 2;   // (the sine squared of the nose's angle off the path)
+    const broadside = 1 + BroadsideDrag * off * Math.min(1, AirDensity(this.Position) / ThrusterAir);
+    const climb = vec3.dot(moving, UpAt(this.Position));
+    const velocity = vec3.scale(vec3.create(), moving, this.Speed - GravityAt(this.Position) * climb * dt);
+    vec3.scaleAndAdd(velocity, velocity, forward, thrust * dt);
+    const speed = vec3.length(velocity);
+    if (speed < 1e-6) {
+      vec3.copy(moving, forward);
+      this.Speed = 0;
+      return 0;
+    }
+    vec3.scale(moving, velocity, 1 / speed);
     // Drag taken implicitly, so it's steady even when it's huge (dropping out of space into thick air).
-    return Math.max(0, (speed + push * dt) / (1 + drag * speed * dt));
+    this.Speed = speed / (1 + drag * broadside * speed * dt);
+    // The lift: most just off the nose, none flying sideways or tail first.
+    const axis = vec3.cross(vec3.create(), moving, forward), sine = vec3.length(axis);
+    const angle = Math.atan2(sine, vec3.dot(moving, forward));
+    const turned = Math.min(angle, wingRate * Math.min(1, sine / FullLiftAngle) * dt);
+    if (turned <= 0 || sine < 1e-9)
+      return 0;
+    vec3.transformQuat(moving, moving, quat.setAxisAngle(quat.create(), vec3.scale(axis, axis, 1 / sine), turned));
+    vec3.normalize(moving, moving);
+    return turned;
   }
 
   /**
@@ -563,10 +639,11 @@ export default class Ship {
   private touchDown() {
     // The skids take the landing: the hull sinks onto them and springs
     // back, more the faster it was coming down.
-    const sink = Math.max(0, -vec3.dot(this.Forward, UpAt(this.Position))) * this.Speed;
+    const sink = Math.max(0, -vec3.dot(this.Moving, UpAt(this.Position))) * this.Speed;
     this.compressionRate = Math.min(2, 0.5 + sink);
     this.Landed = true;
     quat.copy(this.Attitude, this.onSkids(this.Yaw).attitude);
+    this.goAlongNose();
     this.Bank = 0;
     vec2.zero(this.SmoothedSteer);
     this.updateOrientation();
@@ -643,6 +720,7 @@ export default class Ship {
     // As high above the ground as before the move, then settling onto the skids there.
     SetHeightAboveGround(this.Position, HeightAboveGround(before));
     quat.copy(this.Attitude, this.onSkids(heading).attitude);
+    this.goAlongNose();
     this.updateOrientation();
     this.settle(dt);
   }
@@ -749,13 +827,26 @@ export default class Ship {
     const angle = Math.asin(minClimb) - Math.asin(Math.max(-1, climb));
     quat.multiply(this.Attitude, quat.setAxisAngle(quat.create(), axis, angle), this.Attitude);
     quat.normalize(this.Attitude, this.Attitude);
+    // (And the path: not on into the ground.)
+    const going = vec3.dot(this.Moving, skyUp);
+    if (going < minClimb) {
+      const pathAxis = vec3.cross(vec3.create(), this.Moving, skyUp);
+      if (vec3.length(pathAxis) < 1e-6)
+        vec3.copy(pathAxis, this.ShipRight);
+      vec3.normalize(pathAxis, pathAxis);
+      vec3.transformQuat(this.Moving, this.Moving, quat.setAxisAngle(quat.create(), pathAxis, Math.asin(minClimb) - Math.asin(Math.max(-1, going))));
+      vec3.normalize(this.Moving, this.Moving);
+    }
     this.updateOrientation();
   }
 
   /** Carries the ship round with the sky, far out, or with the moon, near it (Planet.CarryWithSky). */
   CarryWithSky(before: SkyFrame, skyAngle: number) {
-    const from = vec3.copy(Position(), this.Position);
+    const from = vec3.copy(Position(), this.Position), was = quat.copy(Attitude(), this.Attitude);
     CarryWithSky(this.Position, this.Attitude, before, skyAngle);
+    // (The path turned with the attitude.)
+    const turn = quat.multiply(Attitude(), this.Attitude, quat.conjugate(was, was));
+    vec3.normalize(this.Moving, vec3.transformQuat(this.Moving, this.Moving, turn));
     this.updateOrientation();
     // The camera with it (it only follows in Update).
     const moved = vec3.sub(from, this.Position, from);
@@ -765,13 +856,17 @@ export default class Ship {
 
   /** Copies another ship's flight state (not its camera). */
   CopyFlightStateFrom(other: Ship) {
-    this.SetFlightState(other.Position, other.Attitude, other.Bank, other.Speed, other.SmoothedSteer, other.Landed);
+    this.SetFlightState(other.Position, other.Attitude, other.Bank, other.Speed, other.SmoothedSteer, other.Landed, other.Moving);
   }
 
-  /** Sets everything Update depends on, e.g. from a network packet. */
-  SetFlightState(position: ReadonlyVec3, attitude: ReadonlyQuat, bank: number, speed: number, smoothedSteer: ReadonlyVec2, landed = false) {
+  /** Sets everything Update depends on, e.g. from a network packet; `moving` (unit) the way it's going, if not along the nose. */
+  SetFlightState(position: ReadonlyVec3, attitude: ReadonlyQuat, bank: number, speed: number, smoothedSteer: ReadonlyVec2, landed = false, moving?: ReadonlyVec3) {
     vec3.copy(this.Position, position);
     quat.normalize(this.Attitude, attitude);
+    if (moving)
+      vec3.normalize(this.Moving, moving);
+    else
+      this.goAlongNose();
     this.Landed = landed;
     this.Bank = bank;
     this.Speed = speed;
@@ -783,6 +878,7 @@ export default class Ship {
   SetLevelFlight(position: ReadonlyVec3, heading: number, speed: number) {
     vec3.copy(this.Position, position);
     LevelAttitude(this.Position, heading, this.Attitude);
+    this.goAlongNose();
     this.Bank = 0;
     this.Speed = speed;
     this.Landed = false;
@@ -800,6 +896,7 @@ export default class Ship {
   /** Points the ship along `forward`, keeping it upright. */
   PointAlong(forward: ReadonlyVec3) {
     AttitudeFrom(forward, UpAt(this.Position), this.Attitude);
+    this.goAlongNose();
     this.updateOrientation();
   }
 

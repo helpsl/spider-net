@@ -49,7 +49,7 @@ export interface ShipSnapshot {
   Input: ShipInput;
 }
 
-/** Writes a snapshot: 8 + 1 + 24 + 40 + 1 bytes. */
+/** Writes a snapshot: 8 + 1 + 24 + 52 + 1 bytes. */
 export function WriteShipSnapshot(writer: PacketWriter, time: number, ship: Ship, input: ShipInput) {
   writer.WriteDouble(time);
   // Far out, in the sky's or the moon's frame (see Planet.SharedFrame).
@@ -61,8 +61,10 @@ export function WriteShipSnapshot(writer: PacketWriter, time: number, ship: Ship
   writer.WriteDouble(position[0]);
   writer.WriteDouble(position[1]);
   writer.WriteDouble(position[2]);
+  // The way it's going in the ship's own frame (so the same in every frame).
+  const moving = vec3.transformQuat(vec3.create(), ship.Moving, quat.conjugate(quat.create(), ship.Attitude));
   for (const value of [
-    attitude[0], attitude[1], attitude[2], attitude[3], ship.Bank, ship.Speed,
+    attitude[0], attitude[1], attitude[2], attitude[3], ship.Bank, ship.Speed, moving[0], moving[1], moving[2],
     ship.SmoothedSteer[0], ship.SmoothedSteer[1],
     input.Steer[0], input.Steer[1], input.Throttle,
   ])
@@ -79,11 +81,12 @@ export function ReadShipSnapshot(reader: PacketReader, into: Ship): ShipSnapshot
   quat.set(attitude, reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
   ToSharedFrame(frame, position, attitude, true);
   const bank = reader.ReadSingle(), speed = reader.ReadSingle();
+  const moving = vec3.transformQuat(vec3.create(), [reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()], quat.normalize(quat.create(), attitude));
   const smoothedSteer = vec2.fromValues(reader.ReadSingle(), reader.ReadSingle());
   const steer = vec2.fromValues(reader.ReadSingle(), reader.ReadSingle());
   const throttle = reader.ReadSingle();
   const landed = reader.ReadBoolean();
-  into.SetFlightState(position, attitude, bank, speed, smoothedSteer, landed);
+  into.SetFlightState(position, attitude, bank, speed, smoothedSteer, landed, moving);
   return { Time: time, Ship: into, Input: { Steer: steer, Throttle: throttle } };
 }
 
@@ -122,7 +125,7 @@ export class PredictedShip {
 
   /** Where the ship is predicted to be now, including the partial step. */
   get Position(): vec3 {
-    return vec3.scaleAndAdd(this.position, this.Ship.Position, this.Ship.Forward, this.Ship.Speed * this.partialStep);
+    return vec3.scaleAndAdd(this.position, this.Ship.Position, this.Ship.Moving, this.Ship.Speed * this.partialStep);
   }
 }
 
