@@ -73,6 +73,13 @@ export const Species: TreeSpecies[] = [
   { preset: 'willow', settings: { maxAxes: 1500, orders: [{ segmentsPerM: 2 }, null, { internodeLengthM: 0.08 }, { internodeLengthM: 0.08 }] }, leafScale: 2.6, tint: 1, trunkOrders: 1 },
   { preset: 'baobab', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 1.6, tint: 1, trunkOrders: 1 },
 ];
+/**
+ * Twig-cluster templates a tree's small branches are drawn from (Verdant's
+ * habit.clusterTemplateCount, 32 unless set): each is two draws a whole
+ * tree (its wood and its foliage) every frame, and a pine or spruce uses
+ * every one it has.
+ */
+const ClusterTemplates = 8;
 /** Every tree grown: species by species, its variants in turn (tree index = species × Variants + variant). */
 export const Trees: TreeSpecies[] = Species.flatMap((species) => Array.from({ length: Variants }, () => species));
 /** The point on the planet's surface (sea level) at (u, v) on the chart, in Planet's frame. */
@@ -760,7 +767,7 @@ export default class TreeCards {
       // (No roots: they'd be drawn through the hillside, which the tree's
       // flat base doesn't follow.)
       const growing = Trees.map((tree, t) => Verdant.Generate(AtDetail(WithSettings(presets[tree.preset],
-        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason }, roots: { lateralRootCount: 0 } }), factor),
+        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason }, roots: { lateralRootCount: 0 }, habit: { clusterTemplateCount: ClusterTemplates } }), factor),
         {}, 1));
       worker.postMessage({ plants: [], species } satisfies TreeRequest);
       // Each tree shown as soon as it's ready, one by one (each species'
