@@ -12,7 +12,8 @@ import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
 import { GrowSeason } from "../../verdant/Season";
 import { TreeInstanceGLSL, Variants, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies, type TreeTemplate } from "./TreeTypes";
-import { ReleaseTree, ReleaseTreeTemplates, TreePieces, UploadTree, UploadTreeTemplates } from "./TreeDraw";
+import { ReleaseTree, ReleaseTreeTemplates, TreePieces, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates } from "./TreeDraw";
+import { TubeVertexGLSL } from "./Tubes";
 import { TreeSpacing, WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
@@ -228,10 +229,15 @@ uniform vec3 u_crownRadii;
 out vec3 v_color;
 out vec3 v_normal;
 ${TreeInstanceGLSL}
+${TubeInputGLSL}
+${TubeVertexGLSL}
 void main() {
   vec3 position, colour;
   float ao;
-  treeVertex(a_position, a_color, a_ao, position, colour, ao);
+  if (u_tube == 1)
+    tubeVertex(a_ring, position, colour, ao);
+  else
+    treeVertex(a_position, a_color, a_ao, position, colour, ao);
   // Unlit (the cards are lit when drawn), with Verdant's ambient occlusion:
   // the inside of the crown darker.
   v_color = colour * (0.45 + 0.55 * ao);
@@ -750,8 +756,7 @@ export default class TreeCards {
       const species = Trees.map((tree) => ({ ...tree, leafScale: tree.leafScale / Math.pow(factor, 0.25) }));
       const growing = Trees.map((tree, t) => Verdant.Generate(AtDetail(WithSettings(presets[tree.preset],
         { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason } }), factor),
-        // (its leaves all as instances or its mesh; its wood as tubes too, for the finer branches of trees drawn whole)
-        { organs: 'mesh' }, 1));
+        {}, 1));
       worker.postMessage({ plants: [], species } satisfies TreeRequest);
       // Each tree shown as soon as it's ready, one by one (each species'
       // first variant first: the others stand in for it till then), the
@@ -828,6 +833,7 @@ export default class TreeCards {
     const viewProjectionLocation = location('u_viewProjection');
     const crownCentreLocation = location('u_crownCentre'), crownRadiiLocation = location('u_crownRadii');
     const instancedLocation = location('u_instanced');
+    const tubeUniforms = TubeUniformsOf(gl, program);
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
     const cardSizes = new Float32Array(this.trees.length);
     const gpuTemplates = await UploadTreeTemplates(gl, templates);
@@ -851,7 +857,7 @@ export default class TreeCards {
       // several views a frame.
       const batches: (() => void)[][] = [];
       let inBatch = Infinity, triangles = 0;
-      for (const piece of TreePieces(gl, onGPU, tree.Indices.length, budget, instancedLocation)) {
+      for (const piece of TreePieces(gl, onGPU, tree.Indices.length, budget, instancedLocation, tubeUniforms)) {
         if (inBatch + piece.triangles > budget) {
           batches.push([]);
           inBatch = 0;
@@ -870,6 +876,7 @@ export default class TreeCards {
         gl.disable(gl.BLEND);
         gl.useProgram(program);
         gl.uniform1i(instancedLocation, 0);
+        gl.uniform1i(tubeUniforms.u_tube, 0);
         // The crown: an ellipsoid round the upper part of the tree.
         gl.uniform3f(crownCentreLocation, 0, tree.Height * 0.6, 0);
         gl.uniform3f(crownRadiiLocation, Math.max(tree.Radius, tree.Height * 0.2), tree.Height * 0.45, Math.max(tree.Radius, tree.Height * 0.2));

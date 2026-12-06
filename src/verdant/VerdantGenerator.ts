@@ -1,4 +1,5 @@
 import type { Described, FromWorker, GenerateOptions, MeshStream, OrganSet, ParamsPatch, PlantOutput, Preset, Template, TemplateId, ToWorker } from "./package/Verdant";
+import type { PlantWithRecorded, RecordedMesh } from "./RecordedMeshes";
 import VerdantWorkerUrl from "./VerdantWorker.ts?worker";
 
 /**
@@ -8,6 +9,8 @@ import VerdantWorkerUrl from "./VerdantWorker.ts?worker";
  */
 export interface Plant extends PlantOutput {
   templates: Map<TemplateId, Template>;
+  /** Its recorded organ sets as they stand at its age (RecordedMeshes). */
+  recordedMeshes: RecordedMesh[];
 }
 
 /**
@@ -74,8 +77,8 @@ class VerdantGenerator {
   /**
    * A plant from parameters (only what differs from Verdant's defaults: its
    * structs, package/PlantParams.d.ts), as the plant stands at its age (no
-   * growth playback: GenerateOptions.playback), with `options` (Verdant's:
-   * its parametric organs as sets or a mesh, its tubes or not). Lower
+   * growth playback: GenerateOptions.playback), with `options` (Verdant's).
+   * Lower
    * `priority` goes first: cheap plants the player sees first (grass) needn't
    * wait behind slow ones (trees). Its colours on the sRGB curve (see
    * ToSrgb).
@@ -98,7 +101,7 @@ class VerdantGenerator {
           throw new Error(`Verdant: template ${set.template} was never sent`);
         templates.set(set.template, template);
       }
-      return { ...message.plant, templates };
+      return { ...message.plant, templates, recordedMeshes: (message.plant as PlantWithRecorded).recordedMeshes ?? [] };
     }, priority);
   }
 
@@ -202,7 +205,7 @@ export function PlantBuffers(plant: PlantOutput): ArrayBuffer[] {
       if (ArrayBuffer.isView(value))
         buffers.add(value.buffer as ArrayBuffer);
   };
-  Object.values(plant.meshes).forEach(add);
+  (plant as PlantWithRecorded).recordedMeshes?.forEach((recorded) => add(recorded.mesh));
   for (const array of [plant.tubes.tubes, plant.tubes.points, plant.tubes.loadOffset])
     if (array)
       buffers.add(array.buffer as ArrayBuffer);
@@ -219,7 +222,7 @@ export function PlantBuffers(plant: PlantOutput): ArrayBuffer[] {
  * Colours as the game's lighting was tuned for: Verdant's are linear RGB
  * (since its API 15), where they were the sRGB values / 255, as the game's
  * own (terrain, grass textures) still are. Turned once, as each plant and
- * template arrives: its meshes' colours, its blade organs' colour keys
+ * template arrives: its recorded organ sets' meshes' colours, its blade organs' colour keys
  * (floats 32 to 40 of each), its tubes' colour stops.
  */
 const ToSrgb = (c: number) => c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
@@ -232,7 +235,7 @@ function MeshToSrgb(mesh: MeshStream) {
 }
 
 function PlantToSrgb(plant: PlantOutput) {
-  Object.values(plant.meshes).forEach((mesh) => mesh && MeshToSrgb(mesh));
+  (plant as PlantWithRecorded).recordedMeshes?.forEach((recorded) => MeshToSrgb(recorded.mesh));
   plant.organSets.forEach((set: OrganSet) => {
     if (set.kind !== 'blade')
       return;

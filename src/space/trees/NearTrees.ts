@@ -8,12 +8,12 @@ import { Centre, Position, Radius } from "../Planet";
 import { NearFade, Settings } from "../Settings";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
-import { DrawTreeCopies, DrawTreeOwn, ReleaseTree, ReleaseTreeTemplates, UploadTree, UploadTreeTemplates, type TemplatesOnGPU } from "./TreeDraw";
-import { RoundTip, TubeRowRings, TubeTexels } from "./Tubes";
+import { DrawTreeCopies, DrawTreeOwn, DrawTreeTubes, ReleaseTree, ReleaseTreeTemplates, TubeGrids, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates, type TemplatesOnGPU } from "./TreeDraw";
+import { TubeGrid, TubeSides, TubeVertexGLSL, UploadRings } from "./Tubes";
 import { TreeSpacing } from "./Woods";
 import { PlaceBlock, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
 import TreePlaceWorkerUrl from "./TreePlaceWorker.ts?worker";
-import { ClusterFloats, MaxClusters, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, Variants, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
+import { ClusterFloats, MaxClusters, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, Variants, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
  * Trees close up (within Settings.TreeDistance3D), in 3D, as engines draw them between
@@ -90,17 +90,21 @@ const FineWoodNear = 6;
 /**
  * The tubes' detail (the finer branches of trees drawn whole: see
  * TreeWorker's Detailed), as Verdant's reference renderer picks it
- * (docs/tubes.md): the fewest sides of these whose polygon stays within
+ * (docs/tubes.md): the fewest sides (TubeSides) whose polygon stays within
  * half a pixel of the circle (one of S sides falls short by r (1 - cos(pi /
- * S))), at most 8 on the first branches and 6 on finer ones; and none at
+ * S))), at most 6 on branches finer than the trunk and limbs; and none at
  * all for branches under TubeMinPixels across (twigs: their leaves hide
  * them). Picked per order and part of the crown, by its thickest branch
- * and its nearest point.
+ * and its nearest point; the trunk and limbs (DetailedTree.TrunkOrders)
+ * each order the most any part of it needs (and enough for a profiled
+ * trunk's buttresses), all along it, so their rings meet.
  */
-const TubeSides = [3, 4, 6, 8];
 const TubeMinPixels = 0.6;
 /** Sets of instances of fewer vertices than this in all are drawn whole (splitting them would cost more in draws than it saves). */
 const MinSplitVertices = 30000;
+
+/** Rings a row of the trunks' pieces' textures (see woodVertexShader). */
+const PieceRow = 2048;
 
 /** Floats per tree drawn: its foot (relative to the camera, 3), up (3), heading, size, fade. */
 const InstanceFloats = 9;
@@ -222,20 +226,29 @@ void main() {
   outColor = vec4(0.0);
 }`;
 
+// The trees' trunks and limbs: Verdant's tubes (TreeTubes' first runs),
+// every tree of a kind in one draw, its segments (or tips) each an
+// instance for each tree (the trees' attributes step on after
+// u_pieceCount instances: a tree's), each its ring from u_pieces.
 const woodVertexShader = `#version 300 es
 precision highp float;
-layout (location = 0) in vec3 a_position;
-layout (location = 1) in vec3 a_color;
-layout (location = 2) in float a_ao;
+precision highp int;
+uniform highp usampler2D u_pieces;
+uniform int u_pieceCount;
 out vec3 v_color;
 out vec3 v_up;
 out vec3 v_fromCamera;
 out float v_fade;
 ${shared}
+${TubeVertexGLSL}
 void main() {
+  int piece = gl_InstanceID % u_pieceCount;
+  vec3 local, colour;
+  float ao;
+  tubeVertex(texelFetch(u_pieces, ivec2(piece % ${PieceRow}, piece / ${PieceRow}), 0).x, local, colour, ao);
   vec3 x, z;
-  vec3 world = treePoint(a_position, x, z);
-  v_color = a_color * (0.45 + 0.55 * a_ao);
+  vec3 world = treePoint(local, x, z);
+  v_color = colour * (0.45 + 0.55 * ao);
   v_up = a_up;
   v_fromCamera = world;
   v_fade = a_tree.z;
@@ -284,30 +297,19 @@ void main() {
   place(a_position, a_color, a_ao);
 }`;
 
-// A tube's segment (two rings: gl_VertexID's ring and side), or its tip
-// (a cone: a ring and its apex, a round end's 0.65 radii out), from the
-// rings worked out in the tree worker (Tubes.ts).
+// A tube's segment (two rings), or its tip (a dome, or a flat end): its
+// vertex from its ring and gl_VertexID (TubeVertexGLSL).
 const detailTubeVertexShader = `#version 300 es
 precision highp float;
 precision highp int;
-layout (location = 0) in uint a_ring;   // instance: the segment's first ring, or the tip's (RoundTip: a round end)
-uniform highp sampler2D u_rings;
-uniform int u_sides;
-uniform int u_tip;
+layout (location = 0) in uint a_ring;   // instance: the segment's first ring, or the tip's
 ${detailShared}
-vec4 ringTexel(int ring, int k) { return texelFetch(u_rings, ivec2((ring % ${TubeRowRings}) * ${TubeTexels} + k, ring / ${TubeRowRings}), 0); }
+${TubeVertexGLSL}
 void main() {
-  int along = gl_VertexID / u_sides, side = gl_VertexID - along * u_sides;
-  int ring = int(a_ring & 0x7fffffffu) + (u_tip == 1 ? 0 : along);
-  vec4 t0 = ringTexel(ring, 0), t1 = ringTexel(ring, 1), t2 = ringTexel(ring, 2);
-  vec3 tangent = t2.xyz, n = t1.xyz, b = cross(tangent, n);
-  float angle = 6.28318530718 * float(side) / float(u_sides);
-  vec3 local = u_tip == 1 && along == 1
-    ? t0.xyz + tangent * (t0.w * ((a_ring & ${RoundTip >>> 0}u) != 0u ? 0.65 : 0.0))
-    : t0.xyz + (n * cos(angle) + b * sin(angle)) * t0.w;
-  uint packed = uint(t2.w);
-  vec3 colour = vec3(float((packed >> 16) & 255u), float((packed >> 8) & 255u), float(packed & 255u)) / 255.0;
-  place(local, colour, t1.w);
+  vec3 local, colour;
+  float ao;
+  tubeVertex(a_ring, local, colour, ao);
+  place(local, colour, ao);
 }`;
 
 const detailTemplateVertexShader = `#version 300 es
@@ -406,10 +408,15 @@ layout (location = 2) in float a_ao;
 uniform mat4 u_viewProjection;
 out vec3 v_color;
 ${TreeInstanceGLSL}
+${TubeInputGLSL}
+${TubeVertexGLSL}
 void main() {
   vec3 position, colour;
   float ao;
-  treeVertex(a_position, a_color, a_ao, position, colour, ao);
+  if (u_tube == 1)
+    tubeVertex(a_ring, position, colour, ao);
+  else
+    treeVertex(a_position, a_color, a_ao, position, colour, ao);
   v_color = colour * (0.45 + 0.55 * ao);
   gl_Position = u_viewProjection * vec4(position, 1.0);
 }`;
@@ -438,8 +445,8 @@ export default class NearTrees {
   private readonly spritePrograms: Record<CutOutPass, { program: WebGLProgram, u: Record<string, WebGLUniformLocation | null> }>;
   private readonly woodProgram: WebGLProgram;
   private readonly woodUniforms: Record<string, WebGLUniformLocation>;
-  /** Per tree, once baked: sprite and wood (trunk and limbs) vertex arrays, counts, instances buffer, crown height, buffers. */
-  private species: ({ sprites: WebGLVertexArrayObject, spriteCount: number, wood: WebGLVertexArrayObject, woodCount: number,
+  /** Per tree, once baked: sprites' vertex array and count, trunk and limbs (WoodTubes), instances buffer, crown height, buffers. */
+  private species: ({ sprites: WebGLVertexArrayObject, spriteCount: number, wood: WoodTubes,
     instances: WebGLBuffer, crownHeight: number, height: number, radius: number, box: TreeMesh['Box'], buffers: WebGLBuffer[] } | undefined)[] = [];
   private atlas: WebGLTexture | null = null;
   private atlasCells: [number, number] = [1, 1];
@@ -521,22 +528,10 @@ export default class NearTrees {
     const detail = [...common.filter((name) => name !== 'u_coverage'), 'u_base', 'u_up', 'u_tree'];
     this.detailWoodUniforms = Object.fromEntries(detail.map((name) => [name, GetUniformLocation(gl, this.detailWoodProgram, name)]));
     this.detailTubeProgram = CreateShaderProgram(gl, detailTubeVertexShader, detailFragmentShader);
-    this.detailTubeUniforms = Object.fromEntries([...detail, 'u_rings', 'u_sides', 'u_tip'].map((name) => [name, GetUniformLocation(gl, this.detailTubeProgram, name)]));
-    this.tubeGrids = TubeSides.map((sides) => {
-      const segment: number[] = [], tip: number[] = [];
-      for (let i = 0; i < sides; i++) {
-        const next = (i + 1) % sides;
-        segment.push(i, next, sides + next, i, sides + next, sides + i);
-        tip.push(i, next, sides);
-      }
-      const buffer = (data: number[]) => {
-        const b = gl.createBuffer()!;
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Uint16Array.from(data), gl.STATIC_DRAW);
-        return b;
-      };
-      return { segment: buffer(segment), segmentCount: segment.length, tip: buffer(tip), tipCount: tip.length };
-    });
+    const tubeNames = ['u_rings', 'u_sides', 'u_tip', 'u_crossSection', 'u_pad'];
+    this.detailTubeUniforms = Object.fromEntries([...detail, ...tubeNames].map((name) => [name, GetUniformLocation(gl, this.detailTubeProgram, name)]));
+    gl.bindVertexArray(null);
+    this.tubeGrids = TubeSides.map((sides) => TubeGrids(gl, sides));
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin']
       .map((name) => [name, GetUniformLocation(gl, this.detailTemplateProgram, name)]));
@@ -546,7 +541,8 @@ export default class NearTrees {
       return { program, u: UniformsOf(gl, program, spriteNames) };
     };
     this.spritePrograms = { smooth: sprite(spriteFragmentShader), depth: sprite(spriteDepthFragmentShader), colour: sprite(spriteColourFragmentShader) };
-    this.woodUniforms = Object.fromEntries(common.filter((name) => name !== 'u_coverage').map((name) => [name, GetUniformLocation(gl, this.woodProgram, name)]));
+    this.woodUniforms = Object.fromEntries([...common.filter((name) => name !== 'u_coverage'), ...tubeNames, 'u_pieces', 'u_pieceCount']
+      .map((name) => [name, GetUniformLocation(gl, this.woodProgram, name)]));
   }
 
   /**
@@ -609,7 +605,11 @@ export default class NearTrees {
   private releaseSpecies(old: NonNullable<NearTrees['species'][number]>) {
     const { gl } = this;
     gl.deleteVertexArray(old.sprites);
-    gl.deleteVertexArray(old.wood);
+    gl.deleteTexture(old.wood.rings);
+    for (const part of old.wood.parts) {
+      gl.deleteVertexArray(part.array);
+      gl.deleteTexture(part.pieces);
+    }
     old.buffers.forEach((buffer) => gl.deleteBuffer(buffer));
   }
 
@@ -646,6 +646,7 @@ export default class NearTrees {
     const bake = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
     const viewProjectionLocation = GetUniformLocation(gl, bake, 'u_viewProjection');
     const instancedLocation = GetUniformLocation(gl, bake, 'u_instanced');
+    const tubeUniforms = TubeUniformsOf(gl, bake);
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
 
     // The whole tree: its own meshes (its trunk and limbs, and its clusters, by index ranges) and its copies of templates.
@@ -657,6 +658,7 @@ export default class NearTrees {
     gl.disable(gl.BLEND);
     gl.useProgram(bake);
     gl.uniform1i(instancedLocation, 0);
+    gl.uniform1i(tubeUniforms.u_tube, 0);
 
     // Each cluster seen from outside the crown, framed by its reach.
     const sprites: number[] = [];
@@ -672,6 +674,8 @@ export default class NearTrees {
       const cluster = k / ClusterFloats;
       for (const set of onGPU.sets)
         DrawTreeCopies(gl, set, set.runs[cluster * 2], set.runs[cluster * 2 + 1], instancedLocation);
+      // (Its fine branches: the tubes' runs after the trunk and limbs'.)
+      DrawTreeTubes(gl, onGPU.tubes, cluster + 1, tubeUniforms);
       for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]])
         sprites.push(cx, cy, cz, reach, x, y, column, slot * RowsPerTree + row);
     }
@@ -683,15 +687,8 @@ export default class NearTrees {
     ReleaseTree(gl, onGPU);
 
     // Only the trunk and limbs are drawn from here on (the rest is in the
-    // pictures): just their vertices (the first ones: the wood mesh comes
-    // first) and triangles are kept.
-    const woodIndices = tree.Indices.subarray(0, tree.WoodIndexCount);
-    const woodVertexCount = woodIndices.reduce((most, i) => Math.max(most, i + 1), 0);
-    const woodVertexBuffer = gl.createBuffer()!, woodIndexBuffer = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, woodVertexBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, tree.Vertices.subarray(0, woodVertexCount * TreeFloatsPerVertex), gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, woodIndexBuffer);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, woodIndices, gl.STATIC_DRAW);
+    // pictures): their tubes (see woodVertexShader).
+    const wood = this.woodTubes(tree);
 
     const instances = gl.createBuffer()!, spriteVertices = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, instances);
@@ -706,23 +703,19 @@ export default class NearTrees {
       gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
     });
     this.bindInstances(instances);
-    const wood = gl.createVertexArray()!;
-    gl.bindVertexArray(wood);
-    gl.bindBuffer(gl.ARRAY_BUFFER, woodVertexBuffer);
-    const woodStride = TreeFloatsPerVertex * 4;
-    [[0, 3, 0], [1, 3, 3], [2, 1, 6]].forEach(([location, size, offset]) => {
-      gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, size, gl.FLOAT, false, woodStride, offset * 4);
-    });
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, woodIndexBuffer);
-    this.bindInstances(instances);
+    for (const part of wood.parts) {
+      gl.bindVertexArray(part.array);
+      // (A tree's attributes for each of its pieces: see woodVertexShader.)
+      this.bindInstances(instances, Math.max(1, part.count));
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.grid);
+    }
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     const entry = {
       sprites: spriteArray, spriteCount: sprites.length / SpriteFloats,
-      wood, woodCount: tree.WoodIndexCount,
+      wood,
       instances, crownHeight: tree.Height * 0.6, height: tree.Height, radius: tree.Radius, box: tree.Box,
-      buffers: [woodVertexBuffer, woodIndexBuffer, instances, spriteVertices],
+      buffers: [instances, spriteVertices, ...wood.parts.map((part) => part.grid)],
     };
 
     gl.deleteFramebuffer(framebuffer);
@@ -833,16 +826,10 @@ export default class NearTrees {
       });
       sets.push({ arrays, pointedAt: arrays.map(() => 0), counts: template.parts.map((part) => part.count), instances: set.Count, buffer: instances, ranges: set.Ranges, fruit: template.fruit, decode: set.Decode });
     }
-    // Its finer branches as tubes: the rings as a texture, and the segments
+    // Its wood as tubes: the rings as a texture, and the segments
     // and tips as instances (each a vertex array, pointed at a run's first
     // as drawn: see pointTubes).
-    const rings = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, rings);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    const ringRows = Math.max(1, tree.TubeRings.length / (TubeRowRings * TubeTexels * 4));
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TubeRowRings * TubeTexels, ringRows, 0, gl.RGBA, gl.FLOAT, tree.TubeRings.length ? tree.TubeRings : new Float32Array(TubeRowRings * TubeTexels * 4));
-    gl.bindTexture(gl.TEXTURE_2D, null);
+    const rings = UploadRings(gl, tree.TubeRings);
     const instanceArray = (data: Uint32Array) => {
       const instances = buffer(gl.ARRAY_BUFFER, data.length ? data : new Uint32Array(1));
       buffers.push(instances);
@@ -857,6 +844,7 @@ export default class NearTrees {
     const tubes: TubeBuffers = {
       rings, segments: instanceArray(tree.TubeSegments), tips: instanceArray(tree.TubeTips),
       segmentRanges: tree.TubeRanges, tipRanges: tree.TipRanges, radii: tree.TubeRadii,
+      trunkOrders: tree.TrunkOrders, profileSides: tree.ProfileSides, rib: tree.Rib, pad: tree.Pad,
     };
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -920,15 +908,41 @@ export default class NearTrees {
   }
 
   /** Per-tree attributes (locations 4-6) from `instances`, one per instance. */
-  private bindInstances(instances: WebGLBuffer) {
+  private bindInstances(instances: WebGLBuffer, divisor = 1) {
     const { gl } = this;
     gl.bindBuffer(gl.ARRAY_BUFFER, instances);
     const stride = InstanceFloats * 4;
     [[4, 0], [5, 3], [6, 6]].forEach(([location, offset]) => {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location, 3, gl.FLOAT, false, stride, offset * 4);
-      gl.vertexAttribDivisor(location, 1);
+      gl.vertexAttribDivisor(location, divisor);
     });
+  }
+
+  /**
+   * A tree's trunk and limbs (TreeTubes' first runs) for drawing every tree
+   * of its kind at once (woodVertexShader): its rings, and its segments'
+   * and tips' rings each as a texture, with their vertex arrays (their
+   * grid's indices; the trees' instances bound in bakeTree).
+   */
+  private woodTubes(tree: TreeTubes): WoodTubes {
+    const { gl } = this;
+    gl.bindVertexArray(null);
+    const parts = ([[tree.TubeSegments, tree.SegmentRuns], [tree.TubeTips, tree.TipRuns]] as const).map(([rings, runs], tip) => {
+      const count = runs[1], data = new Uint32Array(Math.max(1, Math.ceil(count / PieceRow)) * PieceRow);
+      data.set(rings.subarray(runs[0], runs[0] + count));
+      const pieces = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, pieces);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32UI, PieceRow, data.length / PieceRow, 0, gl.RED_INTEGER, gl.UNSIGNED_INT, data);
+      const grid = TubeGrid(tree.WoodSides, tip === 1), buffer = gl.createBuffer()!;
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, grid, gl.STATIC_DRAW);
+      return { array: gl.createVertexArray()!, pieces, count, grid: buffer, gridCount: grid.length };
+    });
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return { rings: UploadRings(gl, tree.TubeRings), parts, sides: tree.WoodSides, rib: tree.Rib, pad: tree.Pad };
   }
 
   /**
@@ -1191,17 +1205,26 @@ export default class NearTrees {
     const pixel = 2 / (scaleY * this.gl.drawingBufferHeight);
     const nears = Array.from({ length: DetailedChunks }, (_, k) => distance(tree.woodChunks, k));
     const radii = tree.tubes.radii;
+    const { trunkOrders, profileSides } = tree.tubes;
     const sidesOf = (order: number, k: number) => {
       const near = nears[k], radius = radii[order * DetailedChunks + k] * size;
       if (near < 0 || !(radius > 0))
         return 0;
       const across = near * pixel;   // metres a pixel there
-      if (radius * 2 < across * TubeMinPixels)
+      if (order > trunkOrders && radius * 2 < across * TubeMinPixels)
         return 0;
-      const most = order <= 1 ? 8 : 6;
+      const most = order <= trunkOrders ? TubeSides[TubeSides.length - 1] : 6;
       return TubeSides.find((sides) => sides === most || radius * (1 - Math.cos(Math.PI / sides)) < across * 0.5) ?? most;
     };
     const sides = Array.from({ length: radii.length }, (_, slot) => sidesOf(Math.floor(slot / DetailedChunks), slot % DetailedChunks));
+    // (The trunk and limbs: each order the most any part on screen needs, all along it.)
+    for (let order = 0; order <= trunkOrders && order * DetailedChunks < radii.length; order++) {
+      const slots = sides.slice(order * DetailedChunks, (order + 1) * DetailedChunks);
+      const most = Math.max(...slots, slots.some((n) => n > 0) && order === 0 ? profileSides : 0);
+      for (let k = 0; k < DetailedChunks; k++)
+        if (slots[k] > 0 || radii[order * DetailedChunks + k] > 0 && nears[k] >= 0)
+          sides[order * DetailedChunks + k] = most;
+    }
     const tubeRuns: TubeRuns = {
       segments: TubeSides.map((count) => joined(tree.tubes.segmentRanges, (order, k) => sides[order * DetailedChunks + k] === count)),
       tips: TubeSides.map((count) => joined(tree.tubes.tipRanges, (order, k) => sides[order * DetailedChunks + k] === count)),
@@ -1259,6 +1282,8 @@ export default class NearTrees {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, buffers.tubes.rings);
       gl.uniform1i(tu.u_rings, 0);
+      gl.uniform4fv(tu.u_crossSection, buffers.tubes.rib);
+      gl.uniform3fv(tu.u_pad, buffers.tubes.pad);
       for (const tip of [0, 1]) {
         const { array, instances } = tip ? buffers.tubes.tips : buffers.tubes.segments;
         gl.uniform1i(tu.u_tip, tip);
@@ -1312,15 +1337,33 @@ export default class NearTrees {
 
     // The other trees: their trunks and limbs (solid), then their clusters'
     // pictures (cut-outs: see CutOut).
+    const wu = this.woodUniforms;
     gl.useProgram(this.woodProgram);
-    setCommon(this.woodUniforms);
+    setCommon(wu);
+    gl.uniform1i(wu.u_rings, 0);
+    gl.uniform1i(wu.u_pieces, 1);
     this.species.forEach((species, s) => {
       const count = this.drawCounts[s] ?? 0;
       if (!count || !species)
         return;
       this.TreesDrawn += count;
-      gl.bindVertexArray(species.wood);
-      gl.drawElementsInstanced(gl.TRIANGLES, species.woodCount, gl.UNSIGNED_INT, 0, count);
+      const wood = species.wood;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, wood.rings);
+      gl.uniform1i(wu.u_sides, wood.sides);
+      gl.uniform4fv(wu.u_crossSection, wood.rib);
+      gl.uniform3fv(wu.u_pad, wood.pad);
+      wood.parts.forEach((part, tip) => {
+        if (!part.count)
+          return;
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, part.pieces);
+        gl.uniform1i(wu.u_tip, tip);
+        gl.uniform1i(wu.u_pieceCount, part.count);
+        gl.bindVertexArray(part.array);
+        gl.drawElementsInstanced(gl.TRIANGLES, part.gridCount, gl.UNSIGNED_SHORT, 0, count * part.count);
+      });
+      gl.activeTexture(gl.TEXTURE0);
     });
     DrawCutOut(gl, smooth, (pass) => {
       const { program, u } = this.spritePrograms[pass];
@@ -1378,7 +1421,7 @@ function TreeKey(tree: { base: ArrayLike<number> }) {
   return `${Math.round(tree.base[0] * 10)} ${Math.round(tree.base[1] * 10)} ${Math.round(tree.base[2] * 10)}`;
 }
 
-/** A tree's tubes on the GPU (see uploadDetailed): its rings' texture, its segments' and tips' instances (each a vertex array), and the runs of each order and part (DetailedTree's). */
+/** A tree's tubes on the GPU (see uploadDetailed): its rings' texture, its segments' and tips' instances (each a vertex array), the runs of each order and part (DetailedTree's), and how its trunk and limbs are drawn. */
 interface TubeBuffers {
   rings: WebGLTexture;
   segments: { array: WebGLVertexArrayObject, instances: WebGLBuffer };
@@ -1386,10 +1429,23 @@ interface TubeBuffers {
   segmentRanges: Uint32Array;
   tipRanges: Uint32Array;
   radii: Float32Array;
+  trunkOrders: number;
+  profileSides: number;
+  rib: number[];
+  pad: number[];
 }
 
 /** Per side count (TubeSides), the runs (first, count, ...) of a tree's tube segments, and of its tips, drawn with it this frame. */
 interface TubeRuns {
   segments: number[][];
   tips: number[][];
+}
+
+/** A kind of tree's trunk and limbs for drawing near trees (see NearTrees.woodTubes): its rings, and its segments' and tips' pieces. */
+interface WoodTubes {
+  rings: WebGLTexture;
+  parts: { array: WebGLVertexArrayObject, pieces: WebGLTexture, count: number, grid: WebGLBuffer, gridCount: number }[];
+  sides: number;
+  rib: number[];
+  pad: number[];
 }

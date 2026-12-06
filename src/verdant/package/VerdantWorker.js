@@ -1,4 +1,4 @@
-// Verdant 0.2.0: src/VerdantWorker.js with the scripts it imports.
+// Verdant 0.3.0: src/VerdantWorker.js with the scripts it imports.
 self.VERDANT_WASM_URL ??= new URL('verdant-core.wasm', self.location.href).href;
 // ---- cpp/build/generated/js/VerdantConstants.js
 // GENERATED from cpp/include/VerdantConstants.hpp by cpp/tools/GenerateConstants.mjs.
@@ -58,7 +58,7 @@ self.VERDANT_WASM_URL ??= new URL('verdant-core.wasm', self.location.href).href;
 });
 
 // ---- src/VerdantParams.js
-// Converts between the nested parameter structs (package/PlantParams.d.ts), which hosts use, and
+// Converts between the nested parameter structs (api/PlantParams.d.ts), which hosts use, and
 // the core's flat parameters (DEFAULTS' keys plus perOrder), which ParamsPack.js packs.
 //
 // orders[k] is a sparse array inherited by the orders above; orders[0] is the flat form's own
@@ -76,17 +76,17 @@ const DEFAULTS = {
   seed: 40921, gravity: 9.81, gravSenseHalfG: 0, gravimorphism: 0, gravimorphFloorG: 0.25, lightAz: 45, lightEl: 62, wind: 0.25,
   juvenileFoliageFraction: 0.15, supportMode: 'none', supportHeight: 2.0, supportOffset: 0.12, supportSpan: 2.0, supportWireSpacing: 0.3, supportWireStart: 0.6,
   // Renderer surface values per mesh part: roughness 0 mirror .. 1 matte, translucency 0..1
-  woodRoughness: 0.85, leafRoughness: 0.55, leafTranslucency: 0.4, leafTwoSided: true, leafSubsurfaceColor: '#a8c83c',
+  woodRoughness: 0.85, leafRoughness: 0.55, leafTranslucency: 0.4, leafTwoSided: true, leafSubsurfaceColor: null,
   reproRoughness: 0.5, reproTranslucency: 0.3, reproSubsurfaceColor: '#f0d8b8',
   leafPubescence: 0, leafGlaucousness: 0, leafCuticleGloss: 0, reproBloom: 0, reproCuticleGloss: 0,
   supportRadius: 0.025, supportColor: '#8a7356', ontogenyAge: 1.0, yearsToMaturity: 1, foliageSeasons: 3,
   waterLevel: 0.0, buoyancy: 0.0, fluidCurrent: 0.0, substrateTilt: 0,
   meristemLayout: 'branching_axes', habit: 'sympodial', phyllo: 'spiral',
-  divAngle: 137.5, apical: 0.35, orders: 3, stemCount: 1, crownRadius: 0.16,
+  divAngle: 137.5, apical: 0.35, orders: 3, stemCount: 1, crownRadius: 0.16, stemRowLength: 0,
   basalSpread: 2, acrotony: 0.82, pipeExp: 2.25, shadeTol: 0.30, spaceComp: 0.75,
   crossSectionMode: 'circular', ribCount: 10, ribDepth: 0.0, stemChlorophyll: 0.0,
   caudexSwelling: 0.0, caudexPeak: 0.45, buttressCount: 0, buttressReach: 0.0,
-  internodeConstriction: 0.0, nodalRingBulge: 0.0, aerialRootDensity: 0.0,
+  internodeConstriction: 0.0, nodalRingBulge: 0.0, aerialRootDensity: 0.0, lateralRootCount: -1, lateralRootLength: -1, lateralRootDipDeg: -1,
   windFlagging: 0.0, dieback: 0.0,
   gravTrop: -0.30, sag: 0.25, photo: 0.45, auto: 0.30, torsion: 4,
   climbingMode: 'none', thigmoWeight: 0.0, climbContactGap: 0.06, circumnutationRadius: 0, selfSupportLength: 0, prostrate: 0.0,
@@ -102,13 +102,13 @@ const DEFAULTS = {
   bloomTime: 0.25, floweringTime: 0.06, ripeTime: 0.55, fruitFallTime: null, leafOutTime: 0.1, leafAutumnTime: 0.42, leafFallTime: 0.65,
   petalCount: 5, petalLength: 0.074, corollaWhorls: 1, corollaFusion: 0.0, floralSymmetry: 'actinomorphic',
   spatheWrap: 0.0, petalColor: '#fae8ee',
-  peduncleLen: 0.16, peduncleGrav: 0.45, whorlTiers: 4, unitsPerTier: 6,
+  peduncleLen: 0.16, peduncleGrav: 0.45, scapeHeightRatio: null, scapeRadius: 0.012, whorlTiers: 4, unitsPerTier: 6, panicleClusterSize: 1,
   fruitAggregation: 'simple', fruitScale: 0.045, fruitElongation: 1.1, fruitDensity: 1000, fruitSet: 1, fruitPeak: 0.50,
   leafVariants: 4, leafOutlineJitter: 0, flowerVariants: 1, petalJitter: 0, fruitVariants: 1, fruitAsymmetry: 0,
   fruitTaper: 0.10, fruitPolarIndent: 0.0, fruitRibCount: 0, fruitRibDepth: 0.0,
   fruitFlatness: 0.0, fruitLoment: 0.0, fruitGrav: 0.50, fruitCurve: 0.0,
   fruitImmatureColor: '#3d8229', fruitMatureColor: '#dc2626', bractColor: '#5c152e',
-  subterranean: 'none', debugMode: 0, showCollider: false,
+  subterranean: 'none', debugMode: 0, showCollider: false, showLightDirection: false,
   // perOrder[k] overrides any key for order k and up. null = automatic (AUTO in cpp/src/Grower.cpp).
   perOrder: [], maxBranches: 240,
   // Twig clusters: subtrees whose axes total at most clusterSizeRatio of the main axis become
@@ -119,18 +119,20 @@ const DEFAULTS = {
   segsPerM: null, flexCompliance: null, nutationDegPerM: -1, nodeDeflectionDeg: 0, bendLimit: null, windFlagWeight: null,
   spawnStart: null, earlyShootStart: null, budBreakProb: null, lengthRatio: null, forkAngle: null,
   foliageStart: null, leafCluster: null, leafDroopDeg: 0, leafAngleJitterDeg: 0, bearsLeaves: null, internodeLength: null, nutationWavelength: null, minNodesPerAxis: 4,
-  junctionCap: 0.88, tipTaper: 0.35, junctionBlend: 1.0, branchCollar: 0.0, jointConstriction: 0.42, radiusSmoothing: 1.0, stemModulusGPa: 8, windRefSpeed: 6, tipRadiusFraction: null, gravTropOnset: 0,
+  junctionCap: 0.88, tipTaper: 0.35, junctionBlend: 1.0, branchCollar: 0.0, knotSize: 0, burlDensity: 0, burlSize: 0.45, jointConstriction: 0.42, radiusSmoothing: 1.0, stemModulusGPa: 8, windRefSpeed: 6, tipRadiusFraction: null, gravTropOnset: 0,
   pinnaLengthFrac: null, pinnaTerminal: false, pinnaAngleDeg: 59.8, pinnaApexSweepDeg: 0, pinnaDroopDeg: 0, circinateCoil: 0, rachisRadiusFrac: 0.008,
   rosetteYoungFraction: 0, rosetteDeadFraction: 0, crownDroopDeg: null, senescentColor: '#8a6b3d', stipeColor: '#6b5a3a',
   branchComplement: 1, complementSpreadDeg: 60, distichousPlane: 'random', lateralLengthTaper: 0.6,
-  marginRuffleCycles: null, marginTeeth: null, laminaApexShape: 0, laminaBaseShape: 0, laminaTears: 0, cladodeWidth: 1.45, cladodeThickness: 0.42, cladodeProfile: 0, laminaHoles: 0, laminaHoleSize: 0.5, laminaHolePosition: 0.5, laminaTearDepth: 0.85, laminaTearDroop: 0.3, laminaTearGap: 0, laminaBendDeg: 0, inflHeightBias: null, skyLightFraction: 0, marginLobes: 0, marginLobeDepth: 0.5, padSinusDeg: null, corollaCup: 0, petalApexShape: 0, floatingLeafFraction: 0, rosetteInnerDeg: null, rosetteOuterDeg: null, unitArcDeg: 360, unitSplay: 0.86, unitAlong: 0.48, tendrilProb: 0, tendrilLength: 0.6, tendrilCoils: 4, nodeSheathLength: 0, nodeSheathExtent: 1, leafSheathLength: 0, sheathColor: '#b8a46a', midribRadius: 0, midribColor: null, furledLeaves: 0, deadLeafCollapse: 0, suckerCount: 0, suckerEmergence: 0.4, suckerInterval: 0.2, suckerSpacing: 2.2, suckerLeanDeg: 12, pitcherHood: 0, pitcherWing: 0, pitcherLip: 0, aerialRootSpread: null, labellumScale: null, labellumColor: null, corollaTubeWidth: 1, fruitBluntness: null, petalCurl: 0, pitcherMouthSlope: 0, leafSizeApical: 1, inflHeightMin: 0,
+  marginRuffleCycles: null, marginTeeth: null, laminaApexShape: 0, laminaBaseShape: 0, laminaTears: 0, cladodeWidth: 1.45, cladodeThickness: 0.42, cladodeProfile: 0, laminaHoles: 0, laminaHoleSize: 0.5, laminaHolePosition: 0.5, laminaTearDepth: 0.85, laminaTearDroop: 0.3, laminaTearGap: 0, laminaBendDeg: 0, inflHeightBias: null, skyLightFraction: 0, marginLobes: 0, marginLobeDepth: 0.5, padSinusDeg: null, corollaCup: 0, petalApexShape: 0, floatingLeafFraction: 0, rosetteInnerDeg: null, rosetteOuterDeg: null, unitArcDeg: 360, unitSplay: 0.86, unitAlong: 0.48, tendrilProb: 0, tendrilLength: 0.6, tendrilCoils: 4, nodeSheathLength: 0, nodeSheathExtent: 1, leafSheathLength: 0, sheathColor: '#b8a46a', midribRadius: 0, midribColor: null, furledLeaves: 0, deadLeafCollapse: 0, suckerCount: 0, suckerEmergence: 0.4, suckerInterval: 0.2, suckerSpacing: 2.2, suckerLeanDeg: 12, stolonCount: 0, stolonLength: 0.5, stolonEmergence: 0.3, stolonInterval: 0.1, stolonRadius: 0.002, stolonColor: '#9a5a44', pitcherHood: 0, pitcherWing: 0, pitcherLip: 0, aerialRootSpread: null, labellumScale: null, labellumColor: null, corollaTubeWidth: 1, fruitBluntness: null, petalCurl: 0, pitcherMouthSlope: 0, leafSizeApical: 1, inflHeightMin: 0,
   lightExtinction: 0.5, headLeaves: 0, headElongation: 1, headWrapDeg: 160, headPeel: 0.3, headBlanch: 0.6, pipeModel: 'leaf_area', woodAreaPerLeafArea: 0.0002, disusedPipesPerYear: 0.13,
   needlesPerM: 600, needleAngleDeg: 55, fascicleSize: 1, needleSegmentLength: 0.05,
   // Nilson's clumping index Omega (0-1): 1 = leaves spread at random; conifer shoots ~0.4-0.6.
   clumpingIndex: 1,
   shortShootFraction: 0, shortShootLeaves: 5, shortShootLengthFrac: 0.2, shortShootAngleDeg: 50, shortShootLeafAngleDeg: 60,
   spineCount: 5, spineSpreadDeg: 49.46, centralSpineCount: 0, centralSpineSpreadDeg: 20, centralSpineLength: 1.6,
-  spineLengthJitter: 0.0, spineWidth: 0.067, areoleSize: 0.0, phenologySpread: 0.0, subPinnaePairs: 5, subunitCount: 22, rayCount: 12, capitulumRadius: null, rayLengthRatio: 2.2,
+  spineLengthJitter: 0.0, spineWidth: 0.067, areoleSize: 0.0,
+  stipularSpineLength: 0, stipularSpineAngleDeg: 60, prickleDensity: 0, prickleLength: 0.006, prickleAngleDeg: 110, armatureColor: '#b8a98a',
+  phenologySpread: 0.0, subPinnaePairs: 5, subunitCount: 22, rayCount: 12, rayWhorls: 1, rayWidthRatio: 1, rayInnerCupDeg: 72, capitulumRadius: null, rayLengthRatio: 2.2,
   palmateSpreadDeg: 65.89, maxInflorescences: null, flowersPerApex: 1, apexFlowerAngleDeg: 55, apexFlowerTiltDeg: 0, apexFlowerProb: 0.48,
   barkColor: '#573d2b', deadBarkColor: '#757066', stemGreenColor: '#387a38', velamenColor: '#9ead8f',
   leafSpringColor: '#479e38', leafSummerColor: '#29702b', leafAutumnColor: '#d1611c', variegationColor: '#dbe6a3',
@@ -141,7 +143,7 @@ const DEFAULTS = {
 };
 
 // page-only keys, excluded from the plant key
-const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider'];
+const VIEW_ONLY = ['camDist', 'camTargetY', 'debugMode', 'showCollider', 'showLightDirection'];
 
 // Keys whose flat value is order 0's; higher orders derive theirs unless perOrder sets them.
 const LATERAL = {
@@ -207,6 +209,7 @@ const PARAM_TABLE = [
   ['meristemLayout', 'habit.meristemLayout', 'e:VerdantMeristemLayout'],
   ['stemCount', 'habit.basalStemCount', 'n'],
   ['crownRadius', 'habit.basalCrownRadiusM', 'n'],
+  ['stemRowLength', 'habit.stemRowLengthM', 'n'],
   ['basalSpread', 'habit.basalSpreadAngleDeg', 'n'],
   ['prostrate', 'habit.prostrate01', 'n'],
   ['subterranean', 'habit.subterraneanOrgan', 'e:VerdantSubterraneanOrgan'],
@@ -228,12 +231,18 @@ const PARAM_TABLE = [
   ['nodalRingBulge', 'wood.nodalRingBulgeRatio', 'n'],
   ['junctionBlend', 'wood.junctionWeld', 'n'],
   ['branchCollar', 'wood.branchCollar01', 'n'],
+  ['knotSize', 'wood.knotSizeRatio', 'n'],
+  ['burlDensity', 'wood.burlsPerM', 'n'],
+  ['burlSize', 'wood.burlSizeRatio', 'n'],
   ['jointConstriction', 'wood.jointConstriction01', 'n'],
   ['radiusSmoothing', 'wood.junctionRadiusSmoothing', 'n'],
   ['barkColor', 'wood.barkColor', 'c'],
   ['deadBarkColor', 'wood.deadBarkColor', 'c'],
   ['stemGreenColor', 'wood.greenStemColor', 'c'],
   ['aerialRootDensity', 'roots.aerialRootDensity', 'n'],
+  ['lateralRootCount', 'roots.lateralRootCount', 'n'],
+  ['lateralRootLength', 'roots.lateralRootLengthM', 'n'],
+  ['lateralRootDipDeg', 'roots.lateralRootDipDeg', 'n'],
   ['aerialRootSpread', 'roots.aerialRootSpread01', 'n'],
   ['velamenColor', 'roots.velamenColor', 'c'],
   ['rosetteHeading', 'rosette.heading01', 'n'],
@@ -248,6 +257,12 @@ const PARAM_TABLE = [
   ['suckerEmergence', 'rosette.suckerEmergence01', 'n'],
   ['suckerInterval', 'rosette.suckerInterval01', 'n'],
   ['suckerSpacing', 'rosette.suckerSpacingRatio', 'n'],
+  ['stolonCount', 'rosette.stolonCount', 'n'],
+  ['stolonLength', 'rosette.stolonLengthM', 'n'],
+  ['stolonEmergence', 'rosette.stolonEmergence01', 'n'],
+  ['stolonInterval', 'rosette.stolonInterval01', 'n'],
+  ['stolonRadius', 'rosette.stolonRadiusM', 'n'],
+  ['stolonColor', 'rosette.stolonColor', 'c'],
   ['suckerLeanDeg', 'rosette.suckerLeanDeg', 'n'],
   ['floatingLeafFraction', 'rosette.floatingLeaves01', 'n'],
   ['headLeaves', 'rosette.headLeaves01', 'n'],
@@ -264,9 +279,12 @@ const PARAM_TABLE = [
   ['inflHeightBias', 'inflorescence.heightBias', 'n'],
   ['inflHeightMin', 'inflorescence.minHeight01', 'n'],
   ['peduncleLen', 'inflorescence.peduncleLengthM', 'n'],
+  ['scapeHeightRatio', 'inflorescence.scapeHeightRatio', 'n'],
+  ['scapeRadius', 'inflorescence.scapeRadiusM', 'n'],
   ['peduncleGrav', 'inflorescence.peduncleGravitropism', 'n'],
   ['whorlTiers', 'inflorescence.tierCount', 'n'],
   ['unitsPerTier', 'inflorescence.unitsPerTier', 'n'],
+  ['panicleClusterSize', 'inflorescence.flowersPerCluster', 'n'],
   ['unitArcDeg', 'inflorescence.unitArcDeg', 'n'],
   ['unitSplay', 'inflorescence.unitSplay01', 'n'],
   ['unitAlong', 'inflorescence.unitAlong', 'n'],
@@ -292,6 +310,9 @@ const PARAM_TABLE = [
   ['petalApexShape', 'flower.petalApexRoundness01', 'n'],
   ['petalCurl', 'flower.petalCurl01', 'n'],
   ['rayCount', 'flower.rayFloretCount', 'n'],
+  ['rayWhorls', 'flower.rayWhorlCount', 'n'],
+  ['rayWidthRatio', 'flower.rayWidthRatio', 'n'],
+  ['rayInnerCupDeg', 'flower.rayInnerCupDeg', 'n'],
   ['capitulumRadius', 'flower.capitulumRadiusM', 'n'],
   ['rayLengthRatio', 'flower.rayLengthRatio', 'n'],
   ['petalColor', 'flower.petalColor', 'c'],
@@ -486,7 +507,13 @@ const PARAM_TABLE = [
   ['areoleSize', 'orders.spines.areoleRatio', 'n'],
   ['spineColor', 'orders.spines.radialColor', 'c'],
   ['centralSpineColor', 'orders.spines.centralColor', 'c'],
-  ['areoleColor', 'orders.spines.areoleColor', 'c'],];
+  ['areoleColor', 'orders.spines.areoleColor', 'c'],
+  ['stipularSpineLength', 'orders.armature.stipularSpineLengthM', 'n'],
+  ['stipularSpineAngleDeg', 'orders.armature.stipularSpineAngleDeg', 'n'],
+  ['prickleDensity', 'orders.armature.pricklesPerM', 'n'],
+  ['prickleLength', 'orders.armature.prickleLengthM', 'n'],
+  ['prickleAngleDeg', 'orders.armature.prickleAngleDeg', 'n'],
+  ['armatureColor', 'orders.armature.color', 'c'],];
 
 const ENUMS = {
   VerdantBranchingHabit: ['Monopodial', 'Sympodial', 'Dichotomous'],
@@ -508,7 +535,7 @@ const ENUMS = {
 
 // Page state, not plant parameters: presets carry the camera framing as `view`
 const VIEW_KEYS = { camDist: 'distanceM', camTargetY: 'targetHeightM' };
-const PAGE_KEYS = ['debugMode', 'showCollider'];
+const PAGE_KEYS = ['debugMode', 'showCollider', 'showLightDirection'];
 
 const paramRows = new Map(PARAM_TABLE.map(([flat, path, kindName, wide]) => [flat, { flat, path, kind: kindName.split(':')[0], members: ENUMS[kindName.split(':')[1]], wide: wide === 'plant',
   order: path.startsWith('orders.'), parts: (path.startsWith('orders.') ? path.slice(7) : path).split('.') }]));
@@ -673,7 +700,7 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
 })();
 
 // ---- src/VerdantPresets.js
-// Example presets as struct paths (package/PlantParams.d.ts), each holding only what differs from
+// Example presets as struct paths (api/PlantParams.d.ts), each holding only what differs from
 // DEFAULT_PARAMS; orders[k] values hold for order k and above. Colours are written as sRGB
 // '#rrggbb', as a colour picker shows them.
 'use strict';
@@ -898,8 +925,25 @@ const PRESET_PARAMS = {
     'orders[0].leaf.leafDensity': 1.65, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.15, 'orders[0].leaf.normalUpBias01': 0.45, 'orders[0].leaf.sizeM': 0.17,
     'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.4, 'growth.floweringTimeYears': 0.04, 'growth.ripeTimeYears': 0.5, 'view.distanceM': 0.75, 'view.targetHeightM': 0.1,
   }),
+  strawberry: fromPaths({
+    'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.35, 'flower.variantCount': 3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.25,
+    // Garden strawberry: a low crown of long-stalked trifoliate leaves of toothed leaflets; reddish
+    // runners creep out over the ground, each rooting a daughter plant at its tip
+    'seed': 61207, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.03, 'growth.yearsToMaturity': 1,
+    'orders[0].tropism.gravitropism': -0.2, 'orders[0].tropism.selfWeightSag': 0.1,
+    'orders[0].leaf.complexity': 'Pinnate', 'orders[0].leaf.pinnaPairCount': 1, 'orders[0].leaf.terminalLeaflet': true, 'orders[0].leaf.pinnaLengthRatio': 0.3,
+    'orders[0].leaf.sizeM': 0.2, 'orders[0].leaf.laminaAspect': 0.8, 'orders[0].leaf.marginSerration01': 0.15, 'orders[0].leaf.petioleLengthRatio': 0.6, 'orders[0].leaf.bladeArch': 0.3,
+    'orders[0].leaf.leafDensity': 0.6, 'orders[0].leaf.abscission01': 0.0, 'orders[0].leaf.summerColor': rgb('#3f7a2c'),
+    'rosette.innerLeafAngleDeg': 25, 'rosette.outerLeafAngleDeg': 62,
+    'rosette.stolonCount': 5, 'rosette.stolonLengthM': 0.35, 'rosette.stolonEmergence01': 0.35, 'rosette.stolonInterval01': 0.07, 'rosette.stolonRadiusM': 0.0018, 'rosette.stolonColor': rgb('#9a4a3c'),
+    'inflorescence.scapeHeightRatio': 0.55, 'inflorescence.scapeRadiusM': 0.0022, 'inflorescence.peduncleLengthM': 0.05, 'inflorescence.peduncleGravitropism': 0.8,   // fruit hangs among the leaves
+    'inflorescence.layout': 'Raceme', 'environment.season01': 0.55, 'growth.bloomTimeYears': 0.3, 'growth.floweringTimeYears': 0.06, 'growth.ripeTimeYears': 0.45,
+    'flower.petalCount': 5, 'flower.petalLengthM': 0.01, 'flower.petalColor': rgb('#f7f5ee'), 'flower.centerColor': rgb('#e8c740'),
+    'fruit.radiusM': 0.012, 'fruit.elongation': 1.25, 'fruit.immatureColor': rgb('#cfe0a0'), 'fruit.matureColor': rgb('#d4232a'),
+    'view.distanceM': 1.4, 'view.targetHeightM': 0.06,
+  }),
   cabbage: fromPaths({
-    'material.leafGlaucousness01': 0.75, 'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.25,   // smooth waxy leaves
+    'material.leafGlaucousness01': 0.25, 'material.leafRoughness01': 0.6, 'material.leafTranslucency01': 0.1,   // waxy leaves, thick
     // A closed head of overlapping leaves inside a ring of broad, waxy, blue-green
     // wrapper leaves cupped upward (Brassica oleracea var. capitata)
     'seed': 52719, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.03, 'orders[0].tropism.gravitropism': -0.2, 'orders[0].tropism.selfWeightSag': 0.05,
@@ -907,8 +951,8 @@ const PRESET_PARAMS = {
     'orders[0].leaf.bladeArch': 0.3, 'orders[0].leaf.bladeVFoldDeg': 4, 'orders[0].leaf.laminaCamber': 0.5, 'orders[0].leaf.marginRuffle01': 0.18, 'orders[0].leaf.marginRuffleWaves': 7, 'orders[0].leaf.laminaApexRoundness01': 0.85,
     'orders[0].leaf.springColor': rgb('#4f8268'), 'orders[0].leaf.summerColor': rgb('#47785f'), 'orders[0].leaf.abaxialColor': rgb('#8fb09c'),
     'orders[0].leaf.leafDensity': 1.3, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.3, 'orders[0].leaf.normalUpBias01': 0.5, 'orders[0].leaf.sizeM': 0.34,
-    'rosette.headLeaves01': 0.55, 'rosette.headElongation': 0.85, 'rosette.headWrapDeg': 160, 'rosette.headPeel': 0.4, 'rosette.headBlanch01': 0.35,
-    'rosette.innerLeafAngleDeg': 55, 'rosette.outerLeafAngleDeg': 82,   // wrappers cupped round a round head
+    'rosette.headLeaves01': 0.7, 'rosette.headElongation': 0.85, 'rosette.headWrapDeg': 160, 'rosette.headPeel': 0.4, 'rosette.headBlanch01': 0.5,
+    'rosette.innerLeafAngleDeg': 40, 'rosette.outerLeafAngleDeg': 74,   // wrappers cupped round a round head
     'inflorescence.layout': 'None', 'view.distanceM': 1.1, 'view.targetHeightM': 0.14,
   }),
   chilli: fromPaths({
@@ -971,9 +1015,9 @@ const PRESET_PARAMS = {
     // Simple leaves with shallow rounded lobes, a heart-shaped base, on long petioles
     // that hold the blade up facing the sky
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.marginLobeCount': 2, 'orders[0].leaf.marginLobeDepth01': 0.5, 'orders[0].leaf.laminaAspect': 1.0, 'orders[0].leaf.laminaPeakPos01': 0.4, 'orders[0].leaf.leavesPerCluster': 1,   // alternate
-    'orders[0].leaf.laminaBaseRoundness01': 0.8, 'orders[0].leaf.laminaApexRoundness01': 0.3, 'orders[0].leaf.petioleLengthRatio': 0.45, 'orders[0].leaf.normalUpBias01': 0.85,
+    'orders[0].leaf.laminaBaseRoundness01': 0.8, 'orders[0].leaf.laminaApexRoundness01': 0.3, 'orders[0].leaf.petioleLengthRatio': 0.6, 'orders[0].leaf.normalUpBias01': 0.85,
     'orders[0].leaf.bladeArch': 0.15, 'orders[0].leaf.leafDensity': 0.90, 'orders[0].leaf.abscission01': 0.1, 'environment.season01': 0.58, 'orders[0].leaf.droopDeg': 35,   // stalks lean out, blades open over the vines
-    'orders[0].lengthM': 2.9, 'orders[0].radiusScaleM': 0.032, 'orders[0].insertionAngleDeg': 52, 'orders[0].bifurcationProb01': 0.30, 'orders[0].leaf.sizeM': 0.45,
+    'orders[0].lengthM': 2.9, 'orders[0].radiusScaleM': 0.032, 'orders[0].insertionAngleDeg': 52, 'orders[0].bifurcationProb01': 0.30, 'orders[0].leaf.sizeM': 0.55,
     'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Axillary', 'growth.bloomTimeYears': 0.35, 'growth.floweringTimeYears': 0.04, 'growth.ripeTimeYears': 0.62, 'inflorescence.peduncleLengthM': 0.16,
     'inflorescence.peduncleGravitropism': 0.65, 'fruit.radiusM': 0.15, 'inflorescence.maxCount': 30, 'fruit.elongation': 1.0, 'fruit.distalTaper01': 0.0,   // a few large fruit
     'fruit.polarIndent01': 0.2, 'fruit.ribCount': 12, 'fruit.ribDepth01': 0.14, 'fruit.gravitropism': 0.85,
@@ -985,7 +1029,7 @@ const PRESET_PARAMS = {
     'flower.petalLengthM': 0.005,   // tiny flowers, under 1 cm
     'material.reproductiveBloom01': 0.7, 'material.leafRoughness01': 0.6, 'material.reproductiveRoughness01': 0.45, 'material.reproductiveTranslucency01': 0.35,   // grapes let light through
     'fruit.densityKgPerM3': 1080,   // grapes sink
-    'growth.leafOutTimeYears': 0.15,   // vines break bud late
+    'growth.leafOutTimeYears': 0.15, 'growth.leafAutumnTimeYears': 0.6,   // vines break bud late, still green at vintage
     'wood.disusedPipesPerYear': 0.1, 'wood.woodAreaPerLeafArea': 0.00005, 'orders[0].tipRadiusRatio': 0.02,   // a liana: little wood per leaf, about a 5 cm trunk
     'seed': 81409, 'growth.yearsToMaturity': 6, 'growth.foliageSeasons': 1, 'orders[0].shortShoots.share01': 0, 'orders[0].climbing.mode': 'Tied', 'orders[0].climbing.thigmotropism': 1.35,
     // trained on a wire trellis: two posts 3 m apart, wires from 0.8 m to 1.9 m
@@ -1023,14 +1067,34 @@ const PRESET_PARAMS = {
     'seed': 55213, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.05, 'orders[0].tropism.gravitropism': -0.7, 'orders[0].tropism.selfWeightSag': 0.08,   // leaves held up
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.laminaAspect': 0.24, 'orders[0].leaf.laminaPeakPos01': 0.22, 'orders[0].leaf.petioleLengthRatio': 0.0,
     'orders[0].leaf.laminaThicknessM': 0.06, 'orders[0].leaf.laminaCamber': 0.26, 'orders[0].leaf.marginSerration01': 0.1, 'orders[0].leaf.marginToothCount': 22, 'orders[0].leaf.bladeArch': 0.12, 'orders[0].leaf.variegation01': 0.25,   // fleshy, pale-flecked
-    'orders[0].leaf.bladeVFoldDeg': 14, 'orders[0].leaf.leafDensity': 0.95, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.88, 'orders[0].leaf.normalUpBias01': 0.35,
+    'orders[0].leaf.bladeVFoldDeg': 14, 'orders[0].leaf.leafDensity': 0.95, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.85, 'orders[0].leaf.normalUpBias01': 0.35,
     'orders[0].leaf.abaxialColor': rgb('#5f8c63'), 'orders[0].leaf.sizeM': 0.5,
-    'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.85, 'growth.floweringTimeYears': 0.1, 'growth.ripeTimeYears': 1, 'inflorescence.peduncleLengthM': 0.42, 'inflorescence.peduncleGravitropism': -0.92,
+    'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.85, 'growth.floweringTimeYears': 0.1, 'growth.ripeTimeYears': 1, 'inflorescence.peduncleLengthM': 0.3, 'inflorescence.scapeRadiusM': 0.007, 'inflorescence.peduncleGravitropism': -0.92,
     'flower.corollaFusion01': 1, 'flower.corollaTubeWidthRatio': 0.4, 'flower.corollaCup01': 1.5, 'flower.petalCount': 6, 'flower.petalColor': rgb('#f97316'),   // narrow tubes, lobes barely open
     'fruit.radiusM': 0.006, 'fruit.elongation': 2,   // capsules 2.4 x 1.2 cm
     'flower.petalLengthM': 0.025,   // tubular flowers about 2.5 cm
-    'inflorescence.tierCount': 9, 'fruit.gravitropism': 0.95,   // a dense raceme of hanging tubular flowers
+    'inflorescence.tierCount': 15, 'fruit.gravitropism': 0.95,   // a dense raceme of hanging tubular flowers
     'view.distanceM': 1.9, 'view.targetHeightM': 0.38,
+  }),
+  agave: fromPaths({
+    'flower.variantCount': 3, 'flower.petalJitter01': 0.2, 'fruit.variantCount': 3, 'fruit.setFraction01': 0.4, 'fruit.densityKgPerM3': 300,
+    'material.leafGlaucousness01': 0.8, 'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.08,   // thick, waxy blue-grey leaves
+    // Century plant (Agave americana): a huge rosette of stiff, toothed, spine-tipped leaves that after
+    // decades sends up a single mast many metres tall, branching at the top into flat clusters of
+    // yellow flowers
+    'seed': 37741, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.15, 'orders[0].tropism.gravitropism': -0.6, 'orders[0].tropism.selfWeightSag': 0.12,
+    'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.laminaAspect': 0.16, 'orders[0].leaf.laminaPeakPos01': 0.3, 'orders[0].leaf.petioleLengthRatio': 0.0,
+    'orders[0].leaf.laminaThicknessM': 0.07, 'orders[0].leaf.laminaCamber': 0.35, 'orders[0].leaf.marginSerration01': 0.12, 'orders[0].leaf.marginToothCount': 18, 'orders[0].leaf.bladeArch': 0.25,
+    'orders[0].leaf.bladeVFoldDeg': 18, 'orders[0].leaf.leafDensity': 1.2, 'orders[0].leaf.abscission01': 0.0, 'orders[0].leaf.sizeM': 1.5,
+    'orders[0].leaf.springColor': rgb('#7f9e98'), 'orders[0].leaf.summerColor': rgb('#7a9a95'), 'orders[0].leaf.abaxialColor': rgb('#8eaaa4'),
+    'rosette.innerLeafAngleDeg': 12, 'rosette.outerLeafAngleDeg': 70, 'rosette.deadLeaves01': 0.08,
+    'inflorescence.scapeHeightRatio': 4.5, 'inflorescence.scapeRadiusM': 0.07,   // the mast
+    'inflorescence.layout': 'Panicle', 'inflorescence.tierCount': 14, 'inflorescence.unitsPerTier': 7, 'inflorescence.flowersPerCluster': 18,   // candelabra of side branches, each tipped by a dense flower cluster
+    'inflorescence.peduncleLengthM': 2.2, 'inflorescence.peduncleGravitropism': -0.6, 'fruit.gravitropism': -0.3,
+    'growth.yearsToMaturity': 25, 'environment.season01': 0.4, 'growth.bloomTimeYears': 0.4, 'growth.floweringTimeYears': 0.15, 'growth.ripeTimeYears': 0.8,
+    'flower.petalCount': 6, 'flower.petalLengthM': 0.045, 'flower.corollaFusion01': 0.5, 'flower.petalColor': rgb('#e8c43a'), 'flower.centerColor': rgb('#c9a028'),
+    'fruit.radiusM': 0.015, 'fruit.elongation': 1.8,
+    'view.distanceM': 15, 'view.targetHeightM': 4,
   }),
   pitcher: fromPaths({
     'material.leafRoughness01': 0.35, 'material.leafTranslucency01': 0.3,
@@ -1170,11 +1234,11 @@ const PRESET_PARAMS = {
     'growth.leafOutTimeYears': 0.09,   // birch early
     'wood.disusedPipesPerYear': 0.01, 'growth.juvenileFoliage01': 0.4,
     'seed': 52811, 'growth.yearsToMaturity': 40, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].apicalDominance01': 0.7, 'orderCount': 5, 'maxAxes': 8000,
-    'orders[0].acrotony01': 0.5, 'orders[0].shadeTolerance01': 0.75, 'orders[0].tropism.gravitropism': -0.3, 'orders[0].tropism.selfWeightSag': 0.4, 'orders[0].tropism.phototropism': 0.35, 'orders[0].lengthM': 17.5, 'orders[0].radiusScaleM': 0.2, 'orders[0].insertionAngleDeg': 50,
+    'orders[0].acrotony01': 0.5, 'orders[0].shadeTolerance01': 0.4, 'orders[0].tropism.gravitropism': -0.3, 'orders[0].tropism.selfWeightSag': 0.4, 'orders[0].tropism.phototropism': 0.35, 'orders[0].lengthM': 17.5, 'orders[0].radiusScaleM': 0.2, 'orders[0].insertionAngleDeg': 50,
     'wood.barkColor': rgb('#ddd8cf'), 'orders[0].leaf.sizeM': 0.05, 'orders[0].leaf.laminaAspect': 0.75, 'orders[0].leaf.laminaPeakPos01': 0.3, 'orders[0].leaf.laminaApexRoundness01': 0, 'orders[0].leaf.marginSerration01': 0.25, 'orders[0].leaf.marginToothCount': 16,
     'orders[0].leaf.petioleLengthRatio': 0.25, 'orders[0].leaf.leafDensity': 1.3, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].shortShoots.share01': 0.4, 'orders[0].shortShoots.leafCount': 2,
     'orders[0].leaf.springColor': rgb('#7cae3c'), 'orders[0].leaf.summerColor': rgb('#4f8a2e'), 'inflorescence.layout': 'None',
-    'orders[0].branchingStart01': 0.22, 'orders[0].budBreakProb01': 0.75, 'orders[0].internodeLengthM': 0.3,
+    'orders[0].branchingStart01': 0.35, 'orders[0].budBreakProb01': 0.75, 'orders[0].internodeLengthM': 0.3,
     'orders[1].internodeLengthM': 0.13, 'orders[1].budBreakProb01': 0.45, 'orders[1].lengthRatio': 0.24, 'orders[1].insertionAngleDeg': 40, 'orders[1].tropism.gravitropism': -0.8, 'orders[1].tropism.selfWeightSag': 0.25,
     // limbs short and ascending: a narrow crown
     'orders[2].internodeLengthM': 0.07, 'orders[2].budBreakProb01': 0.35, 'orders[2].lengthRatio': 0.75,
@@ -1197,10 +1261,10 @@ const PRESET_PARAMS = {
     // (needles from a shoot's base: foliageSeasons already bares the older wood, and a
     // young pine's short shoots never reached a mature-length foliageStart)
     'seed': 64093, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 4, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Whorled', 'orders[0].apicalDominance01': 0.6, 'orderCount': 4,
-    'orders[0].acrotony01': 0.6, 'orders[0].shadeTolerance01': 0.35, 'orders[0].tropism.gravitropism': -0.35, 'orders[0].tropism.selfWeightSag': 0.3, 'orders[0].tropism.phototropism': 0.5, 'orders[0].lengthM': 16.5, 'orders[0].radiusScaleM': 0.3, 'orders[0].insertionAngleDeg': 70,
+    'orders[0].acrotony01': 0.8, 'orders[0].shadeTolerance01': 0.25, 'orders[0].tropism.gravitropism': -0.35, 'orders[0].tropism.selfWeightSag': 0.3, 'orders[0].tropism.phototropism': 0.5, 'orders[0].lengthM': 16.5, 'orders[0].radiusScaleM': 0.3, 'orders[0].insertionAngleDeg': 70,
     'wood.barkColor': rgb('#8a5a3a'), 'orders[0].leaf.complexity': 'Needle', 'orders[0].leaf.sizeM': 0.07, 'orders[0].leaf.laminaAspect': 0.04, 'orders[0].needles.perM': 3000, 'orders[0].needles.angleDeg': 40,
-    'orders[0].leaf.leafDensity': 1.6, 'orders[0].leaf.springColor': rgb('#4a7a4a'), 'orders[0].leaf.summerColor': rgb('#36603e'), 'orders[0].leaf.clumpingIndex01': 0.5, 'maxAxes': 8000, 'orders[0].branchingStart01': 0.55,
-    'orders[0].internodeLengthM': 0.8, 'orders[0].whorlCount': 4, 'orders[0].budBreakProb01': 0.8, 'orders[0].lengthRatio': 0.45,
+    'orders[0].leaf.leafDensity': 1.6, 'orders[0].leaf.springColor': rgb('#4a7a4a'), 'orders[0].leaf.summerColor': rgb('#36603e'), 'orders[0].leaf.clumpingIndex01': 0.5, 'maxAxes': 20000, 'orders[0].branchingStart01': 0.55,
+    'orders[0].internodeLengthM': 0.6, 'orders[0].whorlCount': 4, 'orders[0].budBreakProb01': 0.8, 'orders[0].lengthRatio': 0.32,
     // stiff, short shoots: the long thin ones looped round under gravitropism and sag
     'orders[1].internodeLengthM': 0.25, 'orders[1].budBreakProb01': 0.6, 'orders[1].nodeDeflectionDeg': 12, 'orders[1].lengthRatio': 0.5, 'orders[1].tropism.gravitropism': -0.15, 'orders[1].tropism.bendLimit': 0.18, 'orders[1].leaf.bearsLeaves': 'Yes', 'orders[1].leaf.foliageStart01': 0,
     'orders[2].internodeLengthM': 0.1, 'orders[2].budBreakProb01': 0.55, 'orders[2].lengthRatio': 0.3, 'orders[2].tropism.gravitropism': -0.25, 'orders[2].tropism.selfWeightSag': 0.05, 'orders[2].tropism.bendLimit': 0.15, 'orders[2].leaf.bearsLeaves': 'Yes', 'orders[2].leaf.foliageStart01': 0,
@@ -1218,9 +1282,10 @@ const PRESET_PARAMS = {
     // Apple: a short clear trunk under a rounded spreading crown (branching as the oak's,
     // sagging more), round red pomes at the ends of the outer shoots
     'growth.leafOutTimeYears': 0.1,   // apple: flowers as its leaves unfold
+    'growth.leafAutumnTimeYears': 0.6,   // still green at harvest
     'wood.disusedPipesPerYear': 0.1,
     'seed': 27719, 'growth.yearsToMaturity': 20, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.3, 'orderCount': 5, 'maxAxes': 6000,
-    'orders[0].acrotony01': 0.35, 'orders[0].shadeTolerance01': 0.6, 'orders[0].tropism.gravitropism': -0.15, 'orders[0].tropism.selfWeightSag': 0.6, 'orders[0].tropism.phototropism': 0.4, 'orders[0].lengthM': 2.6, 'orders[0].radiusScaleM': 0.15, 'orders[0].insertionAngleDeg': 60,
+    'orders[0].acrotony01': 0.35, 'orders[0].shadeTolerance01': 0.6, 'orders[0].tropism.gravitropism': -0.15, 'orders[0].tropism.selfWeightSag': 0.6, 'orders[0].tropism.phototropism': 0.4, 'orders[0].lengthM': 2.6, 'orders[0].radiusScaleM': 0.15, 'orders[0].insertionAngleDeg': 68,
     'wood.barkColor': rgb('#6a5848'), 'orders[0].leaf.sizeM': 0.08, 'orders[0].leaf.laminaAspect': 0.6, 'orders[0].leaf.laminaPeakPos01': 0.45, 'orders[0].leaf.marginSerration01': 0.12, 'orders[0].leaf.marginToothCount': 18,
     'orders[0].leaf.petioleLengthRatio': 0.25, 'orders[0].leaf.leafDensity': 1.3, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].shortShoots.share01': 0.6, 'orders[0].shortShoots.leafCount': 6, 'orders[0].leaf.clumpingIndex01': 0.7,
     'orders[0].branchingStart01': 0.3,
@@ -1252,6 +1317,7 @@ const PRESET_PARAMS = {
     'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Terminal', 'inflorescence.apexFlowerProb01': 0.8, 'inflorescence.maxCount': 320, 'environment.season01': 0.3, 'growth.bloomTimeYears': 0.27, 'growth.floweringTimeYears': 0.06, 'growth.ripeTimeYears': 0.6,
     'flower.petalCount': 5, 'flower.petalLengthM': 0.03, 'flower.corollaWhorlCount': 1, 'flower.corollaFusion01': 0.05, 'flower.petalColor': rgb('#f6a8c4'), 'flower.centerColor': rgb('#f2d04b'),
     'fruit.radiusM': 0.012, 'fruit.immatureColor': rgb('#4f8a2e'), 'fruit.matureColor': rgb('#d1301f'),
+    'orders[0].armature.pricklesPerM': 30, 'orders[0].armature.prickleLengthM': 0.007, 'orders[0].armature.prickleAngleDeg': 120, 'orders[0].armature.color': rgb('#a5523a'),   // hooked prickles on the canes
     'view.distanceM': 5, 'view.targetHeightM': 0.9,
   }),
   tomato: fromPaths({
@@ -1330,6 +1396,94 @@ const PRESET_PARAMS = {
     'flower.discColor': rgb('#4a2e14'), 'flower.rayColor': rgb('#f5c01f'),
     'view.distanceM': 3.6, 'view.targetHeightM': 1.3,
   }),
+  dahlia: fromPaths({
+    'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.3, 'material.reproductiveRoughness01': 0.55, 'material.reproductiveTranslucency01': 0.35,
+    // Dahlia 'Yellow Hammer': a dwarf bedding dahlia about 60 cm, from tubers, dark hollow stems
+    // branching in opposite pairs, bronze-black pinnate leaves, single flowers of eight broad
+    // flat bright yellow rays round a golden disc held just above the foliage
+    'wood.disusedPipesPerYear': 0, 'wood.woodAreaPerLeafArea': 0.0001, 'orders[0].tipRadiusRatio': 0.4, 'orders[0].stemChlorophyll01': 0.3, 'wood.barkColor': rgb('#3e2228'), 'wood.greenStemColor': rgb('#3b3226'), 'inflorescence.stalkColor': rgb('#3e2f26'),
+    'seed': 47120, 'growth.yearsToMaturity': 1, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Decussate', 'orders[0].apicalDominance01': 0.4,
+    'habit.basalStemCount': 3, 'habit.basalCrownRadiusM': 0.05, 'habit.basalSpreadAngleDeg': 16, 'orderCount': 3, 'maxAxes': 400,
+    'orders[0].tropism.gravitropism': -0.8, 'orders[0].tropism.selfWeightSag': 0.1, 'orders[0].tropism.phototropism': 0.25, 'orders[0].lengthM': 0.55, 'orders[0].radiusScaleM': 0.011, 'orders[0].internodeLengthM': 0.08,
+    'orders[0].branchingStart01': 0.25, 'orders[0].insertionAngleDeg': 38,
+    'orders[1].lengthRatio': 0.6, 'orders[1].internodeLengthM': 0.06, 'orders[1].tropism.gravitropism': -0.6, 'orders[1].budBreakProb01': 0.7,
+    'orders[2].lengthRatio': 0.5, 'orders[2].internodeLengthM': 0.05,
+    'orders[0].leaf.complexity': 'Pinnate', 'orders[0].leaf.pinnaPairCount': 2, 'orders[0].leaf.terminalLeaflet': true, 'orders[0].leaf.pinnaLengthRatio': 0.35, 'orders[0].leaf.sizeM': 0.14,
+    'orders[0].leaf.laminaAspect': 0.6, 'orders[0].leaf.marginSerration01': 0.2, 'orders[0].leaf.petioleLengthRatio': 0.15, 'orders[0].leaf.leafDensity': 1.0, 'orders[0].leaf.leavesPerCluster': 1,
+    'orders[0].leaf.springColor': rgb('#3a2a24'), 'orders[0].leaf.summerColor': rgb('#2a2220'), 'orders[0].leaf.autumnColor': rgb('#33241f'), 'orders[0].leaf.abaxialColor': rgb('#4a2f34'),   // bronze-black all season, frost-killed not coloured
+    'orders[0].leaf.sizeAtTipRatio': 0.5, 'orders[0].leaf.abscission01': 0.0,
+    'inflorescence.layout': 'Capitulum', 'inflorescence.position': 'Terminal', 'inflorescence.apexFlowerProb01': 1, 'inflorescence.apexFlowerTiltDeg': 20, 'inflorescence.peduncleLengthM': 0.14, 'inflorescence.peduncleGravitropism': -0.4,
+    'environment.season01': 0.55, 'growth.bloomTimeYears': 0.5, 'growth.floweringTimeYears': 0.3, 'growth.ripeTimeYears': 0.85,
+    'flower.capitulumRadiusM': 0.015, 'flower.rayFloretCount': 8, 'flower.rayWhorlCount': 1, 'flower.rayLengthRatio': 2.6,   // a single head about 7 cm across
+    'flower.rayWidthRatio': 1.5, 'flower.petalApexRoundness01': 0.8, 'flower.petalCurl01': 0.05, 'flower.rayInnerCupDeg': 0,
+    'flower.discColor': rgb('#c97a12'), 'flower.rayColor': rgb('#f5cf12'),
+    'view.distanceM': 1.8, 'view.targetHeightM': 0.35,
+  }),
+  elder: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.15, 'orders[0].leaf.outlineJitter01': 0.25, 'flower.variantCount': 3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.15,
+    'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.25, 'material.reproductiveTranslucency01': 0.4, 'fruit.densityKgPerM3': 1000,
+    // Black elder (Sambucus nigra 'Black Lace'): a deciduous shrub of many arching stems from the
+    // base, grey corky bark, finely cut purple-black pinnate leaves, broad flat cymes of tiny
+    // pale pink flowers in early summer, then drooping heads of black berries
+    'seed': 60917, 'growth.yearsToMaturity': 6, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].phyllotaxis': 'Decussate', 'orders[0].apicalDominance01': 0.25,
+    'habit.basalStemCount': 9, 'habit.basalCrownRadiusM': 0.25, 'habit.basalSpreadAngleDeg': 28,
+    'wood.disusedPipesPerYear': 0.06, 'wood.barkColor': rgb('#857a6a'), 'orders[0].tipRadiusRatio': 0.05, 'wood.woodAreaPerLeafArea': 0.0001,
+    'orders[0].acrotony01': 0.3, 'orders[0].shadeTolerance01': 0.5, 'orders[0].tropism.gravitropism': -0.2, 'orders[0].tropism.selfWeightSag': 0.6, 'orders[0].tropism.phototropism': 0.4,
+    'orders[0].lengthM': 2.1, 'orders[0].radiusScaleM': 0.04, 'orders[0].insertionAngleDeg': 40, 'orders[0].branchingStart01': 0.3, 'orders[0].stemChlorophyll01': 0.2, 'orderCount': 3, 'maxAxes': 1200,
+    'orders[1].internodeLengthM': 0.07, 'orders[1].budBreakProb01': 0.75, 'orders[1].lengthRatio': 0.45, 'orders[1].tropism.gravitropism': -0.1,
+    'orders[2].internodeLengthM': 0.05, 'orders[2].lengthRatio': 0.5,
+    'orders[0].leaf.complexity': 'Pinnate', 'orders[0].leaf.pinnaPairCount': 2, 'orders[0].leaf.terminalLeaflet': true, 'orders[0].leaf.pinnaLengthRatio': 0.4, 'orders[0].leaf.sizeM': 0.24,
+    'orders[0].leaf.laminaAspect': 0.45, 'orders[0].leaf.marginLobeCount': 7, 'orders[0].leaf.marginLobeDepth01': 0.65, 'orders[0].leaf.petioleLengthRatio': 0.15,   // leaflets cut almost to the midrib: lace
+    'orders[0].leaf.leafDensity': 1, 'orders[0].leaf.leavesPerCluster': 1,
+    'orders[0].leaf.springColor': rgb('#3b2230'), 'orders[0].leaf.summerColor': rgb('#241419'), 'orders[0].leaf.autumnColor': rgb('#4a1a26'), 'orders[0].leaf.abaxialColor': rgb('#3d2a31'),
+    'inflorescence.layout': 'Umbel', 'inflorescence.position': 'Terminal', 'inflorescence.unitsPerTier': 18, 'inflorescence.flowersPerCluster': 9, 'inflorescence.peduncleLengthM': 0.16, 'inflorescence.maxCount': 70, 'fruit.setFraction01': 0.8,   // flat cymes 15 cm across
+    'environment.season01': 0.36, 'growth.bloomTimeYears': 0.36, 'growth.floweringTimeYears': 0.08, 'growth.ripeTimeYears': 0.65,
+    'flower.petalCount': 5, 'flower.petalLengthM': 0.006, 'flower.petalColor': rgb('#f3c4d3'), 'flower.centerColor': rgb('#f1e3b0'), 'inflorescence.stalkColor': rgb('#8a6a6e'),
+    'fruit.radiusM': 0.003, 'fruit.immatureColor': rgb('#5a3a3a'), 'fruit.matureColor': rgb('#140a14'),
+    'view.distanceM': 6, 'view.targetHeightM': 1.2,
+  }),
+  hedgerow: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.15, 'orders[0].leaf.outlineJitter01': 0.3, 'flower.variantCount': 3, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.2,
+    'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.4, 'fruit.densityKgPerM3': 1000,
+    // A field hedgerow of hawthorn (Crataegus monogyna): a row of shrubs planted close, grown up
+    // into one another into a dense twiggy wall; small lobed leaves, white blossom, red haws
+    'seed': 73015, 'growth.yearsToMaturity': 15, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.2,
+    'habit.basalStemCount': 20, 'habit.stemRowLengthM': 8, 'habit.basalCrownRadiusM': 0.3, 'habit.basalSpreadAngleDeg': 10,
+    'wood.disusedPipesPerYear': 0.05, 'wood.barkColor': rgb('#5d5148'), 'orders[0].tipRadiusRatio': 0.015, 'wood.woodAreaPerLeafArea': 0.0001,
+    'orders[0].acrotony01': 0.2, 'orders[0].shadeTolerance01': 0.6, 'orders[0].tropism.gravitropism': -0.35, 'orders[0].tropism.selfWeightSag': 0.3, 'orders[0].tropism.phototropism': 0.5,
+    'orders[0].lengthM': 2.4, 'orders[0].radiusScaleM': 0.07, 'orders[0].insertionAngleDeg': 50, 'orders[0].branchingStart01': 0.1, 'orderCount': 4, 'maxAxes': 6000,
+    'orders[1].internodeLengthM': 0.06, 'orders[1].budBreakProb01': 0.45, 'orders[1].lengthRatio': 0.5,
+    'orders[2].internodeLengthM': 0.035, 'orders[2].lengthRatio': 0.5,
+    'orders[3].internodeLengthM': 0.025, 'orders[3].lengthRatio': 0.45,
+    'orders[0].leaf.sizeM': 0.045, 'orders[0].leaf.laminaAspect': 0.9, 'orders[0].leaf.marginLobeCount': 5, 'orders[0].leaf.marginLobeDepth01': 0.55, 'orders[0].leaf.petioleLengthRatio': 0.25,
+    'orders[0].leaf.leafDensity': 1.5, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].shortShoots.share01': 0.5, 'orders[0].shortShoots.leafCount': 5,
+    'inflorescence.layout': 'Umbel', 'inflorescence.unitsPerTier': 9, 'inflorescence.peduncleLengthM': 0.05, 'inflorescence.maxCount': 900, 'fruit.setFraction01': 0.7,   // flat corymbs of blossom
+    'environment.season01': 0.3, 'growth.bloomTimeYears': 0.3, 'growth.ripeTimeYears': 0.7,
+    'flower.petalCount': 5, 'flower.petalLengthM': 0.006, 'flower.petalColor': rgb('#f6f3ea'), 'flower.centerColor': rgb('#c9a0b0'),
+    'fruit.radiusM': 0.005, 'fruit.immatureColor': rgb('#7a9a3a'), 'fruit.matureColor': rgb('#b3201c'),
+    'view.distanceM': 11, 'view.targetHeightM': 1.2,
+  }),
+  bonsai: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.12, 'orders[0].leaf.outlineJitter01': 0.2,
+    'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.45,
+    // A large trident maple bonsai (Acer buergerianum), about a metre: an old dwarfed tree, root
+    // bound, its trunk short, thick at the flared base and quickly tapering with movement in it,
+    // a low broad crown of short-jointed twigs and small three-lobed leaves
+    'seed': 18823, 'growth.yearsToMaturity': 60, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].phyllotaxis': 'Decussate', 'orders[0].apicalDominance01': 0.5,
+    'wood.woodAreaPerLeafArea': 0.003, 'wood.disusedPipesPerYear': 0.03, 'wood.barkColor': rgb('#857565'), 'wood.rootFlareRatio': 1.4, 'wood.knotSizeRatio': 0.6, 'wood.burlsPerM': 0.8, 'wood.burlSizeRatio': 0.35, 'wood.branchCollar01': 0.8, 'material.woodRoughness01': 0.75,
+    'roots.lateralRootCount': 7, 'roots.lateralRootLengthM': 0.55, 'roots.lateralRootDipDeg': 6,   // nebari: root shoulders spreading over the soil
+    'orders[0].lengthM': 0.9, 'orders[0].radiusScaleM': 0.2, 'orders[0].tipRadiusRatio': 0.005, 'orders[0].nutationDegPerM': 110, 'orders[0].nutationWavelengthM': 0.45,
+    'orders[0].acrotony01': 0.3, 'orders[0].tropism.gravitropism': -0.3, 'orders[0].tropism.selfWeightSag': 0.2, 'orders[0].tropism.phototropism': 0.35,
+    'orders[0].branchingStart01': 0.2, 'orders[0].insertionAngleDeg': 80, 'orders[0].internodeLengthM': 0.07, 'orderCount': 5, 'maxAxes': 5000,
+    'orders[1].lengthRatio': 0.6, 'orders[1].insertionAngleDeg': 45, 'orders[1].tropism.gravitropism': -0.1, 'orders[1].tropism.phototropism': 0.1, 'orders[1].internodeLengthM': 0.04, 'orders[1].budBreakProb01': 0.6,
+    'orders[2].lengthRatio': 0.5, 'orders[2].tropism.gravitropism': -0.3, 'orders[2].insertionAngleDeg': 40, 'orders[2].internodeLengthM': 0.025, 'orders[2].budBreakProb01': 0.6,
+    'orders[3].lengthRatio': 0.5, 'orders[3].internodeLengthM': 0.018,
+    'orders[4].lengthRatio': 0.45, 'orders[4].internodeLengthM': 0.012,
+    'orders[0].leaf.sizeM': 0.03, 'orders[0].leaf.laminaAspect': 0.9, 'orders[0].leaf.marginLobeCount': 3, 'orders[0].leaf.marginLobeDepth01': 0.35, 'orders[0].leaf.petioleLengthRatio': 0.35,
+    'orders[0].leaf.leafDensity': 2.2, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].shortShoots.share01': 0.5, 'orders[0].shortShoots.leafCount': 4,   // dense, short-jointed twigs
+    'orders[0].leaf.summerColor': rgb('#4f7a30'), 'orders[0].leaf.autumnColor': rgb('#c8542a'), 'inflorescence.layout': 'None', 'environment.season01': 0.4,
+    'view.distanceM': 3, 'view.targetHeightM': 0.5,
+  }),
   tulip: fromPaths({
     'material.leafGlaucousness01': 0.45, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.25, 'material.reproductiveRoughness01': 0.45, 'material.reproductiveTranslucency01': 0.45,
     'fruit.densityKgPerM3': 350,   // dry capsules
@@ -1359,7 +1513,7 @@ const PRESET_PARAMS = {
     // pipeExp 3 and no disused pipes, so lower pads stay close to the upper ones)
     'orders[0].leaf.abscission01': 0.0,   // pads are kept
     'seed': 37465, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].bifurcationProb01': 0.85, 'orders[0].phyllotaxis': 'Distichous', 'orders[0].apicalDominance01': 0.3, 'orderCount': 4, 'maxAxes': 200,
-    'orders[0].crossSection': 'CladodeFlat', 'orders[0].leaf.cladodeWidthRatio': 3.3, 'orders[0].leaf.cladodeThicknessRatio': 0.6, 'orders[0].leaf.cladodeOvalProfile01': 1,
+    'orders[0].crossSection': 'CladodeFlat', 'orders[0].leaf.cladodeWidthRatio': 6, 'orders[0].leaf.cladodeThicknessRatio': 0.5, 'orders[0].leaf.cladodeOvalProfile01': 1,
     'wood.pipeModel': 'Tips', 'wood.pipeModelExponent': 3, 'wood.disusedPipesPerYear': 0, 'orders[0].tipRadiusRatio': 1, 'orders[0].lateralLengthTaper': 0, 'orders[0].acrotony01': 0,
     'wood.jointConstriction01': 0, 'wood.branchCollar01': 0, 'wood.junctionWeld': 0,
     'orders[0].stemChlorophyll01': 0.95, 'wood.greenStemColor': rgb('#5f8a44'), 'orders[0].tropism.gravitropism': -0.5, 'orders[0].tropism.selfWeightSag': 0.02, 'orders[0].tropism.phototropism': 0.3, 'orders[0].tropism.autotropism01': 0.3, 'orders[0].torsionDegPerM': 0,
@@ -1375,7 +1529,7 @@ const PRESET_PARAMS = {
     'inflorescence.layout': 'Solitary', 'inflorescence.position': 'Terminal', 'inflorescence.flowersPerApex': 3, 'inflorescence.apexFlowerProb01': 0.6, 'flower.petalCount': 12,
     'flower.corollaWhorlCount': 2, 'flower.corollaFusion01': 0.3, 'flower.petalColor': rgb('#f2cf3a'), 'flower.centerColor': rgb('#c8d24a'), 'fruit.radiusM': 0.03,
     'inflorescence.peduncleLengthM': 0, 'fruit.gravitropism': 0, 'environment.season01': 0.24, 'growth.bloomTimeYears': 0.22, 'growth.floweringTimeYears': 0.04, 'growth.ripeTimeYears': 0.5, 'fruit.elongation': 1.4, 'fruit.immatureColor': rgb('#6a9a3a'), 'fruit.matureColor': rgb('#b0203a'),
-    'view.distanceM': 2.2, 'view.targetHeightM': 0.5,
+    'view.distanceM': 3.2, 'view.targetHeightM': 0.75,
   }),
   echeveria: fromPaths({
     'flower.variantCount': 3, 'flower.petalJitter01': 0.25, 'fruit.variantCount': 3, 'fruit.asymmetry01': 0.2,
@@ -1384,16 +1538,128 @@ const PRESET_PARAMS = {
     'material.leafGlaucousness01': 0.6, 'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.15,   // succulent rosette
     'fruit.densityKgPerM3': 300,   // dry capsules
     // Echeveria: a tight ground rosette of thick spoon-shaped blue-grey leaves, the
-    // outer ones spreading flat (shown out of flower)
+    // outer ones spreading flat; a leaning scape of orange bells (shown in flower)
     'seed': 70771, 'habit.meristemLayout': 'BasalRosette', 'habit.basalCrownRadiusM': 0.02, 'orders[0].tropism.gravitropism': 0.1, 'orders[0].tropism.selfWeightSag': 0.02,
     'rosette.innerLeafAngleDeg': 30, 'rosette.outerLeafAngleDeg': 86,   // a shallow dish: the outer leaves lie on the ground
     'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.laminaAspect': 0.45, 'orders[0].leaf.laminaPeakPos01': 0.7, 'orders[0].leaf.laminaApexRoundness01': 0.85, 'orders[0].leaf.petioleLengthRatio': 0.0,
-    'orders[0].leaf.laminaThicknessM': 0.01, 'orders[0].leaf.laminaCamber': 0.3, 'orders[0].leaf.bladeArch': 0.05, 'orders[0].leaf.leafDensity': 2, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.3,
+    'orders[0].leaf.laminaThicknessM': 0.01, 'orders[0].leaf.laminaCamber': 0.3, 'orders[0].leaf.bladeArch': 0.05, 'orders[0].leaf.leafDensity': 2, 'orders[0].leaf.abscission01': 0.0, 'environment.season01': 0.35,
     'orders[0].leaf.sizeM': 0.07, 'rosette.heading01': 0, 'orders[0].leaf.normalUpBias01': 0.4,
     'orders[0].leaf.springColor': rgb('#6f9a92'), 'orders[0].leaf.summerColor': rgb('#628c88'), 'orders[0].leaf.abaxialColor': rgb('#7f9494'),
-    'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.35, 'growth.floweringTimeYears': 0.08, 'growth.ripeTimeYears': 0.45, 'inflorescence.peduncleLengthM': 0.2, 'inflorescence.peduncleGravitropism': -0.5, 'flower.petalColor': rgb('#f28a4a'), 'inflorescence.tierCount': 4,
+    'inflorescence.layout': 'Raceme', 'growth.bloomTimeYears': 0.35, 'growth.floweringTimeYears': 0.08, 'growth.ripeTimeYears': 0.45, 'inflorescence.position': 'Axillary', 'inflorescence.scapeHeightRatio': 2.4, 'inflorescence.scapeRadiusM': 0.0025, 'inflorescence.peduncleLengthM': 0.07, 'inflorescence.peduncleGravitropism': 0.4, 'flower.petalColor': rgb('#f28a4a'), 'inflorescence.tierCount': 4,   // a slender scape from a leaf axil, nodding at the tip
     'fruit.radiusM': 0.003, 'fruit.elongation': 1.5,
-    'view.distanceM': 0.45, 'view.targetHeightM': 0.05,
+    'view.distanceM': 0.6, 'view.targetHeightM': 0.1,
+  }),
+  dragon: fromPaths({
+    'material.leafGlaucousness01': 0.55, 'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.15, 'material.woodRoughness01': 0.7,   // stiff waxy leaves, smooth grey bark
+    // Dragon tree (Dracaena draco): a thick trunk forking again and again into a dense
+    // upturned umbrella, each fork ending in a tuft of stiff sword leaves and bare below it
+    'seed': 31447, 'growth.yearsToMaturity': 80, 'growth.foliageSeasons': 3, 'orders[0].branchingHabit': 'Dichotomous', 'orders[0].apicalDominance01': 0.2, 'orderCount': 6, 'maxAxes': 3000, 'orders[0].budBreakProb01': 0,   // forks only
+    'wood.woodAreaPerLeafArea': 0.0012, 'wood.pipeModelExponent': 2.0, 'wood.disusedPipesPerYear': 0.0, 'wood.rootFlareRatio': 1.4, 'wood.barkColor': rgb('#9a9286'),
+    'orders[0].lengthM': 3.2, 'orders[0].radiusScaleM': 0.45, 'orders[0].tropism.gravitropism': -0.5, 'orders[0].tropism.selfWeightSag': 0.05, 'orders[0].tropism.phototropism': 0.1,
+    'orders[0].bifurcationProb01': 1.0, 'orders[0].forkShootCount': 3, 'orders[0].forkAngleDeg': 34, 'orders[0].forkLengthRatioMin': 0.55, 'orders[0].forkLengthRatioMax': 0.7, 'orders[0].internodeLengthM': 0.06,
+    'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.sizeM': 0.6, 'orders[0].leaf.laminaAspect': 0.06, 'orders[0].leaf.laminaPeakPos01': 0.2, 'orders[0].leaf.laminaApexRoundness01': 0, 'orders[0].leaf.petioleLengthRatio': 0,
+    'orders[0].leaf.leafDensity': 7, 'orders[0].leaf.foliageStart01': 0.8, 'orders[0].leaf.bladeArch': 0.25, 'orders[0].leaf.bladeVFoldDeg': 20, 'orders[0].leaf.abscission01': 0.0,
+    'orders[0].leaf.springColor': rgb('#5e8a6a'), 'orders[0].leaf.summerColor': rgb('#4f7a5e'), 'inflorescence.layout': 'None', 'environment.season01': 0.5,
+    'view.distanceM': 16, 'view.targetHeightM': 4.5,
+  }),
+  poplar: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.1,
+    'material.leafRoughness01': 0.45, 'material.leafTranslucency01': 0.35,
+    // Lombardy poplar (Populus nigra 'Italica'): fastigiate, every limb held steeply up
+    // against the trunk in a column five times taller than wide
+    'seed': 18233, 'growth.yearsToMaturity': 35, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].apicalDominance01': 0.75, 'orderCount': 5, 'maxAxes': 4000,
+    'wood.woodAreaPerLeafArea': 0.0001, 'wood.disusedPipesPerYear': 0.03, 'wood.barkColor': rgb('#6e675e'),
+    'orders[0].lengthM': 24, 'orders[0].radiusScaleM': 0.3, 'orders[0].acrotony01': 0.3, 'orders[0].tropism.gravitropism': -1.2, 'orders[0].tropism.selfWeightSag': 0.1, 'orders[0].tropism.phototropism': 0.1,
+    'orders[0].branchingStart01': 0.06, 'orders[0].budBreakProb01': 0.95, 'orders[0].internodeLengthM': 0.2, 'orders[0].insertionAngleDeg': 25,
+    'orders[1].lengthRatio': 0.4, 'orders[1].insertionAngleDeg': 30, 'orders[1].tropism.gravitropism': -1.2, 'orders[1].internodeLengthM': 0.12, 'orders[1].budBreakProb01': 0.7,
+    'orders[2].lengthRatio': 0.6, 'orders[2].internodeLengthM': 0.06, 'orders[2].budBreakProb01': 0.45, 'orders[2].tropism.gravitropism': -1.0,
+    'orders[3].lengthRatio': 0.6, 'orders[3].internodeLengthM': 0.035,
+    'orders[4].lengthRatio': 0.5, 'orders[4].internodeLengthM': 0.025,
+    // triangular leaves on long flattened petioles
+    'orders[0].leaf.sizeM': 0.08, 'orders[0].leaf.laminaAspect': 0.9, 'orders[0].leaf.laminaPeakPos01': 0.2, 'orders[0].leaf.laminaApexRoundness01': 0, 'orders[0].leaf.laminaBaseRoundness01': 0.2,
+    'orders[0].leaf.petioleLengthRatio': 0.35, 'orders[0].leaf.leafDensity': 1.6, 'orders[0].shortShoots.share01': 0.5, 'orders[0].shortShoots.leafCount': 5,
+    'orders[0].leaf.summerColor': rgb('#3f7a34'), 'inflorescence.layout': 'None', 'environment.season01': 0.35,
+    'view.distanceM': 42, 'view.targetHeightM': 11,
+  }),
+  maple: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.1, 'orders[0].leaf.outlineJitter01': 0.2,
+    'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.5,
+    // Japanese maple (Acer palmatum): opposite (decussate) branching in layered, wider
+    // than tall tiers; small deeply cut palmate leaves, red
+    'seed': 60212, 'growth.yearsToMaturity': 30, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Decussate', 'orders[0].apicalDominance01': 0.35, 'orderCount': 5, 'maxAxes': 8000,
+    'wood.woodAreaPerLeafArea': 0.00008, 'wood.disusedPipesPerYear': 0.05, 'wood.barkColor': rgb('#6e5f58'), 'material.woodRoughness01': 0.5,
+    'orders[0].lengthM': 3.5, 'orders[0].radiusScaleM': 0.14, 'orders[0].acrotony01': 0.4, 'orders[0].tropism.gravitropism': -0.3, 'orders[0].tropism.selfWeightSag': 0.4, 'orders[0].tropism.phototropism': 0.3, 'orders[0].insertionAngleDeg': 55,
+    'orders[0].branchingStart01': 0.25, 'orders[0].internodeLengthM': 0.25,
+    'orders[1].lengthRatio': 0.8, 'orders[1].insertionAngleDeg': 50, 'orders[1].tropism.gravitropism': 0.1, 'orders[1].internodeLengthM': 0.1, 'orders[1].budBreakProb01': 0.5,
+    'orders[2].lengthRatio': 0.55, 'orders[2].internodeLengthM': 0.06, 'orders[2].budBreakProb01': 0.5,
+    'orders[3].lengthRatio': 0.5, 'orders[3].internodeLengthM': 0.035,
+    'orders[4].lengthRatio': 0.45, 'orders[4].internodeLengthM': 0.025,
+    'orders[0].leaf.sizeM': 0.07, 'orders[0].leaf.laminaAspect': 1.0, 'orders[0].leaf.marginLobeCount': 7, 'orders[0].leaf.marginLobeDepth01': 0.8, 'orders[0].leaf.laminaApexRoundness01': 0, 'orders[0].leaf.laminaBaseRoundness01': 0.7,
+    'orders[0].leaf.marginSerration01': 0.3, 'orders[0].leaf.marginToothCount': 30, 'orders[0].leaf.petioleLengthRatio': 0.5, 'orders[0].leaf.leafDensity': 1.4,
+    'orders[0].leaf.springColor': rgb('#b8343a'), 'orders[0].leaf.summerColor': rgb('#8a2232'), 'orders[0].leaf.autumnColor': rgb('#d83a1c'), 'inflorescence.layout': 'None', 'environment.season01': 0.35,
+    'view.distanceM': 9, 'view.targetHeightM': 2.2,
+  }),
+  araucaria: fromPaths({
+    'material.leafRoughness01': 0.4, 'material.leafTranslucency01': 0.05, 'material.leafTwoSided': false,
+    // Monkey puzzle (Araucaria araucana): a straight trunk with tiers of five limbs,
+    // level then turning up at the ends, every limb and the trunk clad in stiff
+    // overlapping triangular leaves; the lower tiers shed, leaving an umbrella crown
+    'seed': 44771, 'growth.yearsToMaturity': 50, 'growth.foliageSeasons': 30, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Whorled', 'orders[0].whorlCount': 5, 'orders[0].apicalDominance01': 0.95, 'orderCount': 3, 'maxAxes': 3000,
+    'wood.woodAreaPerLeafArea': 0.00012, 'wood.barkColor': rgb('#7a6a5e'),
+    'orders[0].lengthM': 13, 'orders[0].radiusScaleM': 0.3, 'orders[0].tropism.gravitropism': -1, 'orders[0].tropism.phototropism': 0.05, 'orders[0].internodeLengthM': 0.5, 'orders[0].branchingStart01': 0.3, 'orders[0].budBreakProb01': 1, 'orders[0].insertionAngleDeg': 85, 'orders[0].lengthRatio': 0.35, 'orders[0].shadeTolerance01': 0.95,
+    'orders[1].tropism.gravitropism': -0.5, 'orders[1].tropism.gravitropismOnset': 1.2, 'orders[1].tropism.selfWeightSag': 0.15, 'orders[1].tropism.phototropism': 0, 'orders[1].nodeDeflectionDeg': 0, 'orders[1].phyllotaxis': 'Distichous', 'orders[1].internodeLengthM': 0.3, 'orders[1].insertionAngleDeg': 60, 'orders[1].lengthRatio': 0.35, 'orders[1].budBreakProb01': 0.8,
+    'orders[2].tropism.gravitropism': -0.2, 'orders[2].tropism.selfWeightSag': 0.5,
+    'orders[0].leaf.complexity': 'Needle', 'orders[0].leaf.sizeM': 0.05, 'orders[0].leaf.laminaAspect': 0.4, 'orders[0].needles.perM': 400, 'orders[0].needles.angleDeg': 30, 'orders[0].leaf.leafDensity': 1.6,
+    'orders[0].leaf.foliageStart01': 0, 'orders[0].leaf.bearsLeaves': 'Yes', 'orders[1].leaf.bearsLeaves': 'Yes', 'orders[2].leaf.bearsLeaves': 'Yes', 'orders[0].leaf.abscission01': 0,
+    'orders[0].leaf.springColor': rgb('#3e6a3a'), 'orders[0].leaf.summerColor': rgb('#2f5a32'), 'inflorescence.layout': 'None', 'environment.season01': 0.5,
+    'view.distanceM': 18, 'view.targetHeightM': 5,
+  }),
+  maize: fromPaths({
+    'material.leafRoughness01': 0.5, 'material.leafTranslucency01': 0.45,
+    // Maize (Zea mays): one unbranched culm 2.4 m, two ranks of long arching strap
+    // leaves sheathing the stem, a tassel at the top and a husked ear in an axil
+    'seed': 52261, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].phyllotaxis': 'Distichous', 'orders[0].apicalDominance01': 1, 'orderCount': 1,
+    'wood.disusedPipesPerYear': 0, 'wood.woodAreaPerLeafArea': 0.00004, 'orders[0].stemChlorophyll01': 0.9, 'wood.internodeConstriction01': 0.15, 'wood.nodalRingBulgeRatio': 0.08,
+    'orders[0].lengthM': 2.4, 'orders[0].radiusScaleM': 0.02, 'orders[0].tipRadiusRatio': 0.3, 'orders[0].internodeLengthM': 0.17, 'orders[0].tropism.gravitropism': -1.5, 'orders[0].tropism.selfWeightSag': 0.05,
+    'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.sizeM': 0.85, 'orders[0].leaf.laminaAspect': 0.1, 'orders[0].leaf.laminaPeakPos01': 0.35, 'orders[0].leaf.laminaApexRoundness01': 0, 'orders[0].leaf.petioleLengthRatio': 0,
+    'orders[0].leaf.nodeSheathRatio': 0.15, 'orders[0].leaf.bladeArch': 0.9, 'orders[0].leaf.bladeVFoldDeg': 14, 'orders[0].leaf.marginRuffle01': 0.25, 'orders[0].leaf.marginRuffleWaves': 12, 'orders[0].leaf.leavesPerCluster': 1, 'orders[0].leaf.leafDensity': 1.0, 'orders[0].leaf.foliageStart01': 0.05, 'orders[0].leaf.abscission01': 0,
+    'orders[0].leaf.summerColor': rgb('#4a8a32'),
+    'inflorescence.layout': 'Panicle', 'inflorescence.position': 'Terminal', 'inflorescence.maxCount': 1, 'inflorescence.tierCount': 6, 'inflorescence.unitsPerTier': 4, 'inflorescence.peduncleLengthM': 0.25, 'inflorescence.peduncleGravitropism': -0.6,
+    'flower.petalLengthM': 0.004, 'flower.petalColor': rgb('#d8c88a'), 'fruit.setFraction01': 0, 'environment.season01': 0.55, 'growth.bloomTimeYears': 0.3, 'growth.floweringTimeYears': 0.1,
+    'view.distanceM': 4.5, 'view.targetHeightM': 1.3,
+  }),
+  kelp: fromPaths({
+    'material.leafRoughness01': 0.3, 'material.leafTranslucency01': 0.55, 'material.leafCuticleGloss01': 0.6,   // slick, thin fronds
+    // Bull kelp (Nereocystis): a holdfast on the seabed, a single slender stipe rising
+    // 6 m to a floating bulb at the surface, long ribbon blades trailing in the current
+    'seed': 70013, 'orders[0].branchingHabit': 'Monopodial', 'orders[0].apicalDominance01': 1, 'orderCount': 1,
+    'environment.waterSurfaceHeightM': 6, 'environment.fluidCurrent01': 0.45, 'orders[0].buoyancy': 1.0,
+    'wood.disusedPipesPerYear': 0, 'wood.woodAreaPerLeafArea': 0.00002, 'orders[0].stemChlorophyll01': 0.3, 'wood.greenStemColor': rgb('#6a5a2a'),
+    'orders[0].lengthM': 6.5, 'orders[0].radiusScaleM': 0.012, 'orders[0].tipRadiusRatio': 3, 'orders[0].tropism.gravitropism': -0.2, 'orders[0].tropism.selfWeightSag': 0.6,
+    'orders[0].leaf.complexity': 'Simple', 'orders[0].leaf.sizeM': 2.5, 'orders[0].leaf.laminaAspect': 0.06, 'orders[0].leaf.laminaPeakPos01': 0.3, 'orders[0].leaf.petioleLengthRatio': 0.02,
+    'orders[0].leaf.marginRuffle01': 0.7, 'orders[0].leaf.marginRuffleWaves': 30, 'orders[0].leaf.foliageStart01': 0.97, 'orders[0].leaf.leafDensity': 4, 'orders[0].leaf.droopDeg': 20, 'orders[0].leaf.abscission01': 0,
+    'orders[0].leaf.springColor': rgb('#8a7a2a'), 'orders[0].leaf.summerColor': rgb('#7a6224'), 'orders[0].leaf.abaxialColor': rgb('#8a7432'),
+    'inflorescence.layout': 'None', 'environment.season01': 0.5,
+    'view.distanceM': 9, 'view.targetHeightM': 3.2,
+  }),
+  acacia: fromPaths({
+    'habit.clusterMaxSizeRatio': 0.12,
+    'material.leafRoughness01': 0.55, 'material.leafTranslucency01': 0.3,
+    // Umbrella thorn (Vachellia tortilis): a short trunk, limbs from low on it that rise
+    // and spread into a broad flat-topped crown; tiny bipinnate leaves
+    'seed': 29903, 'growth.yearsToMaturity': 40, 'growth.foliageSeasons': 1, 'orders[0].branchingHabit': 'Sympodial', 'orders[0].apicalDominance01': 0.15, 'orderCount': 5, 'maxAxes': 6000,
+    'wood.woodAreaPerLeafArea': 0.00015, 'wood.disusedPipesPerYear': 0.06, 'wood.barkColor': rgb('#4e4238'), 'material.woodRoughness01': 0.9,
+    'orders[0].lengthM': 4, 'orders[0].radiusScaleM': 0.22, 'orders[0].tropism.gravitropism': -0.5, 'orders[0].tropism.phototropism': 0.2,
+    'orders[0].branchingStart01': 0.4, 'orders[0].insertionAngleDeg': 45,
+    'orders[1].bifurcationProb01': 0.5, 'orders[1].lengthRatio': 0.9, 'orders[1].insertionAngleDeg': 70, 'orders[1].tropism.gravitropism': 0.25, 'orders[1].tropism.phototropism': 0.6, 'orders[1].nodeDeflectionDeg': 18, 'orders[1].budBreakProb01': 0.55,
+    'orders[2].lengthRatio': 0.6, 'orders[2].internodeLengthM': 0.08, 'orders[2].insertionAngleDeg': 75, 'orders[2].tropism.gravitropism': 0.3, 'orders[2].nodeDeflectionDeg': 16, 'orders[2].budBreakProb01': 0.5,
+    'orders[3].lengthRatio': 0.5, 'orders[3].internodeLengthM': 0.04, 'orders[3].tropism.gravitropism': 0.2,
+    'orders[4].lengthRatio': 0.45, 'orders[4].internodeLengthM': 0.025,
+    'orders[0].leaf.complexity': 'Pinnate', 'orders[0].leaf.compoundOrder': 2, 'orders[0].leaf.pinnaPairCount': 3, 'orders[0].leaf.subPinnaPairCount': 6, 'orders[0].leaf.sizeM': 0.05, 'orders[0].leaf.laminaAspect': 0.3,
+    'orders[0].leaf.leafDensity': 1.3, 'orders[0].shortShoots.share01': 0.5, 'orders[0].shortShoots.leafCount': 5, 'orders[0].leaf.clumpingIndex01': 0.5,
+    'orders[0].leaf.summerColor': rgb('#5a7a3a'), 'inflorescence.layout': 'None', 'environment.season01': 0.35,
+    'orders[0].armature.stipularSpineLengthM': 0.03, 'orders[0].armature.stipularSpineAngleDeg': 55, 'orders[0].armature.color': rgb('#e8e2d4'),   // paired white stipular spines
+    'view.distanceM': 18, 'view.targetHeightM': 3.5,
   }),
 };
 
@@ -1586,15 +1852,14 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
     return fnvHex(h);
   }
 
-  /** @typedef {{ playback?: boolean, tubes?: boolean, organSets?: boolean }} OutputSelect */
+  /** @typedef {{ playback?: boolean }} OutputSelect */
   /** Streams of an instance set, one row per instance: [key, values a row]. */
   const INSTANCE_STREAMS = /** @type {const} */ ([['instances', 24], ['timeline', 4], ['bend', 4], ['loadOffset', 3]]);
   const GONE = 65535;
   /**
    * Leaves out of a plant (in place) what GenerateOptions turns off. playback false: the
    * instances gone at the plant's age (InstanceSet.life), then life and anchorTube, and
-   * sets left empty. tubes false: the tubes. organSets false: the organ sets (built into
-   * meshes.leaves instead, organsAsMesh). Returns the template indices the kept sets use.
+   * sets left empty. Returns the template indices the kept sets use.
    * @param {any} plant  as the tape holds it (instance sets' `template` an index)
    * @param {OutputSelect} select
    * @returns {Set<number>}
@@ -1622,13 +1887,6 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
       }
       plant.instanceSets = kept;
     }
-    if (select.tubes === false) {
-      const t = plant.tubes;
-      plant.tubes = { ...t, tubeCount: 0, pointCount: 0, tubes: new Uint8Array(0), points: new Uint8Array(0) };
-      for (const k of Object.keys(t)) if (ArrayBuffer.isView(t[k]) && k !== 'tubes' && k !== 'points') delete plant.tubes[k];
-      delete plant.tubes.loadOffsetMax;
-    }
-    if (select.organSets === false) plant.organSets = [];
     return new Set(plant.instanceSets.map((/** @type {any} */ s) => s.template));
   }
 
@@ -1641,7 +1899,7 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
     return W[i] + (W[(i + 1) % W.length] - W[i]) * f;
   }
 
-  /** Floats per organ (OrganSet.organs; layout in package/Verdant.d.ts). */
+  /** Floats per organ (OrganSet.organs; layout in api/Verdant.d.ts). */
   const { ORGAN_STRIDE } = VerdantConstants;
   /** Floats per frond (FrondOrganSet.organs). */
   const { FROND_STRIDE } = VerdantConstants;
@@ -1681,12 +1939,12 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
       /** @param {number} p @param {number} n @param {number} f */
       VerdantOnPass(p, n, f) {
         const h = hooks.current;
-        if (h && h.onPass) h.onPass(String.fromCharCode.apply(null, /** @type {any} */ (new Uint8Array(W.memory.buffer, p, n))), f);
+        if (h && h.onPass) h.onPass(String.fromCharCode.apply(null, /** @type {any} */ (new Uint8Array(W.memory.buffer, p >>> 0, n))), f);
       },
       /** @param {number} lo @param {number} hi @param {number} p @param {number} n */
       VerdantOnClusterPool(lo, hi, p, n) {
         const h = hooks.current;
-        if (h && h.onClusterPool) h.onClusterPool('wasm:' + hex8(hi) + hex8(lo), W.memory.buffer.slice(p, p + n));
+        if (h && h.onClusterPool) h.onClusterPool('wasm:' + hex8(hi) + hex8(lo), W.memory.buffer.slice(p >>> 0, (p >>> 0) + n));
       }
     };
     return { env, bind: (w) => { W = w; }, hooks };
@@ -1698,18 +1956,19 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
     im.bind(W);
     if (W._initialize) W._initialize();
     const u32 = () => new Uint32Array(W.memory.buffer);
-    const scratch = W.VerdantAlloc(12);
+    // wasm returns i32: a pointer past 2 GB arrives negative
+    const scratch = W.VerdantAlloc(12) >>> 0;
 
     /** Copies the tape out of module memory and decodes it */
     function readTape() {
-      const opsPointer = W.VerdantTapeOps(scratch);
+      const opsPointer = W.VerdantTapeOps(scratch) >>> 0;
       const ops = new Float64Array(W.memory.buffer, opsPointer, u32()[scratch >> 2]).slice();
-      const charsPointer = W.VerdantTapeChars(scratch);
+      const charsPointer = W.VerdantTapeChars(scratch) >>> 0;
       const chars = new Uint8Array(W.memory.buffer, charsPointer, u32()[scratch >> 2]).slice();
       /** @type {ArrayBufferView[]} */
       const buffers = [];
       for (let index = 0, bufferCount = W.VerdantTapeBufferCount(); index < bufferCount; index++) {
-        const bytesPointer = W.VerdantTapeBuffer(index, scratch, scratch + 4);
+        const bytesPointer = W.VerdantTapeBuffer(index, scratch, scratch + 4) >>> 0;
         const words = u32(), type = /** @type {import('../cpp/build/generated/api/VerdantConstants').BufferType} */ (words[scratch >> 2]), count = words[(scratch >> 2) + 1];
         const TypedArray = TYPED_ARRAY_OF_BUFFER_TYPE[type];
         buffers.push(new TypedArray(W.memory.buffer.slice(bytesPointer, bytesPointer + count * TypedArray.BYTES_PER_ELEMENT)));
@@ -1770,28 +2029,28 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
     };
 
     /**
-     * The plant from the flat parameters, as package/Verdant.d.ts describes it: the plant,
+     * The plant from the flat parameters, as api/Verdant.d.ts describes it: the plant,
      * the templates `sent` doesn't hold yet (added to it), the buffers to transfer.
      * `select` leaves parts out (VerdantOutput.selectOutput; GenerateOptions).
      * @param {Record<string, unknown>} flat
      * @param {Set<string>} sent
      * @param {{ onPass?: (pass: string, fraction: number) => void, onClusterPool?: (key: string, pool: ArrayBuffer) => void }} [hooks]
      *   each pass as it starts; each twig-cluster pool baked (adoptPool takes it back)
-     * @param {{ playback?: boolean, tubes?: boolean, organSets?: boolean }} [select]
+     * @param {{ playback?: boolean }} [select]
      * @returns {{ plant: import('../api/Verdant').PlantOutput, templates: import('../api/Verdant').Template[], transfer: ArrayBuffer[] }}
      */
     function generate(flat, sent, hooks, select) {
       const output = root.VerdantOutput, packParams = root.packParams;
       const t0 = Date.now();
       const packed = packParams(flat);
-      const p = W.VerdantAlloc(packed.byteLength);
+      const p = W.VerdantAlloc(packed.byteLength) >>> 0;
       new Float64Array(W.memory.buffer, p, packed.length).set(packed);
       im.hooks.current = hooks || null;
       let e;
       try { e = W.VerdantGenerate(p, packed.length); } finally { im.hooks.current = null; W.VerdantFree(p); }
       if (e !== DecodeError.None) throw parametersNotReadError(e);
       const out = readTape();
-      const selecting = select && (select.playback === false || select.tubes === false || select.organSets === false) ? select : undefined;
+      const selecting = select && select.playback === false ? select : undefined;
       const used = selecting ? output.selectOutput(out.plant, selecting) : null;
       const ms = Date.now() - t0;
       const ids = out.templates.map((/** @type {any} */ t) => output.templateId(t));
@@ -1807,7 +2066,7 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
       for (const s of plant0.instanceSets) s.template = ids[s.template];
       plant0.stats.ms = ms;
       /** @type {import('../api/Verdant').PlantOutput} */
-      const plant = { key: output.plantKey(flat, root.VerdantParams.VIEW_ONLY, W.VerdantBuildVersion(), selecting && { playback: selecting.playback !== false, tubes: selecting.tubes !== false, organSets: selecting.organSets !== false }), ...plant0 };
+      const plant = { key: output.plantKey(flat, root.VerdantParams.VIEW_ONLY, W.VerdantBuildVersion(), selecting && { playback: false }), ...plant0 };
       const transfer = new Set();
       buffersOf(plant, transfer);
       buffersOf(templates, transfer);
@@ -1818,7 +2077,7 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
       const m = /^wasm:([0-9a-f]{8})([0-9a-f]{8})$/.exec(key);
       if (!m) return false;
       const b = ArrayBuffer.isView(pool) ? new Uint8Array(pool.buffer, pool.byteOffset, pool.byteLength) : new Uint8Array(pool);
-      const p = W.VerdantAlloc(b.length);
+      const p = W.VerdantAlloc(b.length) >>> 0;
       new Uint8Array(W.memory.buffer, p, b.length).set(b);
       const ok = W.VerdantAdoptPool(parseInt(m[2], 16), parseInt(m[1], 16), p, b.length);
       W.VerdantFree(p);
@@ -1826,7 +2085,7 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
     }
     /** Copies into module memory; the caller must VerdantFree the address. @param {Uint8Array | Float64Array} b */
     const put = (b) => {
-      const p = W.VerdantAlloc(b.byteLength);
+      const p = W.VerdantAlloc(b.byteLength) >>> 0;
       new Uint8Array(W.memory.buffer, p, b.byteLength).set(new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
       return p;
     };
@@ -1848,13 +2107,13 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
         axis: () => (W.VerdantFormAxis(h) ? readTape() : null),
         /** rows (ORGAN_STRIDE floats each) of the leaves alive at x @param {number} x */
         axisPlace: (x) => {
-          const p = W.VerdantFormAxisPlace(h, x, scratch), n = u32()[scratch >> 2];
+          const p = W.VerdantFormAxisPlace(h, x, scratch) >>> 0, n = u32()[scratch >> 2];
           return new Float32Array(W.memory.buffer, p, n * VerdantConstants.ORGAN_STRIDE);
         },
         /** FrondOrganSets (one per layout), or null when the frond shader can't draw them */
         crown: () => (W.VerdantFormCrown(h) ? readTape() : null),
         /** group g's frond rows at x (CROWN_PLACE_STRIDE floats each) @param {number} g @param {number} x @param {number} count */
-        crownPlace: (g, x, count) => new Float32Array(W.memory.buffer, W.VerdantFormCrownPlace(h, g, x), count * VerdantConstants.CROWN_PLACE_STRIDE),
+        crownPlace: (g, x, count) => new Float32Array(W.memory.buffer, W.VerdantFormCrownPlace(h, g, x) >>> 0, count * VerdantConstants.CROWN_PLACE_STRIDE),
         free: () => { if (!freed) W.VerdantFormFree(h); freed = true; }
       };
     }
@@ -1889,11 +2148,11 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
 // Throws on a key the core doesn't take or a value of the wrong kind.
 (function (root) {
   'use strict';
-  const FIELD_HASH = 0x000b67ee;
-  const FIELDS = [["seed","num",0],["gravity","num",0],["gravSenseHalfG","num",0],["gravimorphism","num",0],["gravimorphFloorG","num",0],["lightAz","num",0],["lightEl","num",0],["wind","num",0],["juvenileFoliageFraction","num",0],["supportMode","enum",["none","stake","trellis","mesh","pergola","pillar","wall","pod"]],["supportHeight","num",0],["supportOffset","num",0],["supportSpan","num",0],["supportWireSpacing","num",0],["supportWireStart","num",0],["supportRadius","num",0],["supportColor","str",0],["ontogenyAge","num",0],["yearsToMaturity","num",0],["foliageSeasons","num",0],["waterLevel","num",0],["buoyancy","num",0],["fluidCurrent","num",0],["substrateTilt","num",0],["meristemLayout","enum",["branching_axes","basal_rosette","apical_rosette","caespitose_tussock"]],["habit","enum",["monopodial","sympodial","dichotomous"]],["phyllo","enum",["spiral","distichous","decussate","whorled"]],["divAngle","num",0],["apical","num",0],["orders","num",0],["stemCount","num",0],["crownRadius","num",0],["basalSpread","num",0],["acrotony","num",0],["pipeExp","num",0],["shadeTol","num",0],["spaceComp","num",0],["crossSectionMode","enum",["circular","ribbed","cladode_flat"]],["ribCount","num",0],["ribDepth","num",0],["stemChlorophyll","num",0],["caudexSwelling","num",0],["caudexPeak","num",0],["buttressCount","num",0],["buttressReach","num",0],["internodeConstriction","num",0],["nodalRingBulge","num",0],["aerialRootDensity","num",0],["windFlagging","num",0],["dieback","num",0],["gravTrop","num",0],["sag","num",0],["photo","num",0],["auto","num",0],["torsion","num",0],["climbingMode","enum",["none","twining","adventitious_cling","tied"]],["thigmoWeight","num",0],["climbContactGap","num",0],["circumnutationRadius","num",0],["selfSupportLength","num",0],["prostrate","num",0],["leafComplexity","enum",["simple","pinnate","palmate","needle","spine_cluster"]],["compoundOrder","num",0],["laminaAspect","num",0],["laminaPeak","num",0],["petioleRatio","num",0],["petioleThickness","num",0],["petioleInsertion","num",0],["laminaThickness","num",0],["laminaClosure","num",0],["marginSerration","num",0],["variegation","num",0],["abaxialColor","str",0],["pinnaePairs","num",0],["bladeArch","num",0],["bladeVFold","num",0],["laminaCamber","num",0],["marginRuffle","num",0],["rosetteHeading","num",0],["leafDensity","num",0],["abscission","num",0],["season","num",0],["normalBias","num",0],["trunkHeight","num",0],["trunkRadius","num",0],["flare","num",0],["insertionAngle","num",0],["forkProb","num",0],["leafSize","num",0],["inflorescenceType","enum",["none","solitary","raceme","tiered_whorl","panicle","umbel","capitulum","strobilus"]],["inflPos","enum",["terminal","axillary","cauliflorous"]],["terminalOrgan","enum",["none","bract_bud","vegetative_crown"]],["bloomTime","num",0],["floweringTime","num",0],["ripeTime","num",0],["fruitFallTime","numN",0],["leafOutTime","num",0],["leafAutumnTime","num",0],["leafFallTime","num",0],["petalCount","num",0],["petalLength","num",0],["flowerVariants","num",0],["petalJitter","num",0],["corollaWhorls","num",0],["corollaFusion","num",0],["floralSymmetry","enum",["actinomorphic","zygomorphic"]],["spatheWrap","num",0],["petalColor","str",0],["peduncleLen","num",0],["peduncleGrav","num",0],["whorlTiers","num",0],["unitsPerTier","num",0],["fruitAggregation","enum",["simple","packed_drupelets"]],["fruitScale","num",0],["fruitElongation","num",0],["fruitDensity","num",0],["fruitSet","num",0],["fruitVariants","num",0],["fruitAsymmetry","num",0],["woodRoughness","num",0],["leafRoughness","num",0],["leafTranslucency","num",0],["leafTwoSided","bool",0],["leafSubsurfaceColor","str",0],["reproRoughness","num",0],["reproTranslucency","num",0],["reproSubsurfaceColor","str",0],["leafPubescence","num",0],["leafGlaucousness","num",0],["leafCuticleGloss","num",0],["reproBloom","num",0],["reproCuticleGloss","num",0],["fruitPeak","num",0],["fruitTaper","num",0],["fruitPolarIndent","num",0],["fruitRibCount","num",0],["fruitRibDepth","num",0],["fruitFlatness","num",0],["fruitLoment","num",0],["fruitGrav","num",0],["fruitCurve","num",0],["fruitImmatureColor","str",0],["fruitMatureColor","str",0],["bractColor","str",0],["subterranean","enum",["none","taproot"]],["maxBranches","num",0],["clusterSizeRatio","num",0],["clusterTemplates","num",0],["clusterAgeStep","num",0],["whorlCount","num",0],["pairTwist","num",0],["rankJitter","num",0],["azimuthJitter","num",0],["insertionJitter","num",0],["lateralLengthMin","num",0],["lateralLengthMax","num",0],["forkLengthMin","num",0],["forkLengthMax","num",0],["forkCount","numN",0],["forkContinuesAxis","bool",0],["segsPerM","numN",0],["flexCompliance","numN",0],["nutationDegPerM","num",0],["nodeDeflectionDeg","num",0],["bendLimit","numN",0],["windFlagWeight","numN",0],["spawnStart","numN",0],["earlyShootStart","numN",0],["budBreakProb","numN",0],["lengthRatio","numN",0],["forkAngle","numN",0],["foliageStart","numN",0],["leafCluster","numN",0],["leafDroopDeg","num",0],["leafAngleJitterDeg","num",0],["bearsLeaves","boolN",0],["internodeLength","numN",0],["nutationWavelength","numN",0],["minNodesPerAxis","num",0],["junctionCap","num",0],["tipTaper","num",0],["junctionBlend","num",0],["branchCollar","num",0],["jointConstriction","num",0],["radiusSmoothing","num",0],["stemModulusGPa","num",0],["windRefSpeed","num",0],["tipRadiusFraction","numN",0],["gravTropOnset","num",0],["pinnaLengthFrac","numN",0],["pinnaTerminal","bool",0],["pinnaAngleDeg","num",0],["pinnaApexSweepDeg","num",0],["pinnaDroopDeg","num",0],["circinateCoil","num",0],["rachisRadiusFrac","num",0],["rosetteYoungFraction","num",0],["rosetteDeadFraction","num",0],["crownDroopDeg","numN",0],["furledLeaves","num",0],["deadLeafCollapse","num",0],["suckerCount","num",0],["suckerEmergence","num",0],["suckerInterval","num",0],["suckerSpacing","num",0],["suckerLeanDeg","num",0],["senescentColor","str",0],["stipeColor","str",0],["branchComplement","num",0],["complementSpreadDeg","num",0],["distichousPlane","enum",["random","horizontal"]],["lateralLengthTaper","num",0],["marginRuffleCycles","numN",0],["marginTeeth","numN",0],["laminaApexShape","num",0],["laminaBaseShape","num",0],["laminaTears","num",0],["cladodeWidth","num",0],["cladodeThickness","num",0],["cladodeProfile","num",0],["laminaHoles","num",0],["laminaHoleSize","num",0],["laminaHolePosition","num",0],["laminaTearDepth","num",0],["laminaTearDroop","num",0],["laminaTearGap","num",0],["laminaBendDeg","num",0],["inflHeightBias","numN",0],["skyLightFraction","num",0],["marginLobes","num",0],["marginLobeDepth","num",0],["leafVariants","num",0],["leafOutlineJitter","num",0],["padSinusDeg","numN",0],["corollaCup","num",0],["petalApexShape","num",0],["floatingLeafFraction","num",0],["rosetteInnerDeg","numN",0],["rosetteOuterDeg","numN",0],["unitArcDeg","num",0],["unitSplay","num",0],["unitAlong","num",0],["tendrilProb","num",0],["tendrilLength","num",0],["tendrilCoils","num",0],["nodeSheathLength","num",0],["nodeSheathExtent","num",0],["leafSheathLength","num",0],["sheathColor","str",0],["pitcherHood","num",0],["pitcherWing","num",0],["pitcherLip","num",0],["aerialRootSpread","numN",0],["labellumScale","numN",0],["labellumColor","str",0],["midribRadius","num",0],["midribColor","str",0],["corollaTubeWidth","num",0],["fruitBluntness","numN",0],["petalCurl","num",0],["pitcherMouthSlope","num",0],["leafSizeApical","num",0],["inflHeightMin","num",0],["lightExtinction","num",0],["headLeaves","num",0],["headElongation","num",0],["headWrapDeg","num",0],["headPeel","num",0],["headBlanch","num",0],["pipeModel","enum",["tips","leaf_area"]],["woodAreaPerLeafArea","num",0],["disusedPipesPerYear","num",0],["needlesPerM","num",0],["needleAngleDeg","num",0],["fascicleSize","num",0],["needleSegmentLength","num",0],["clumpingIndex","num",0],["shortShootFraction","num",0],["shortShootLeaves","num",0],["shortShootLengthFrac","num",0],["shortShootAngleDeg","num",0],["shortShootLeafAngleDeg","num",0],["spineCount","num",0],["spineSpreadDeg","num",0],["centralSpineCount","num",0],["centralSpineSpreadDeg","num",0],["centralSpineLength","num",0],["spineLengthJitter","num",0],["spineWidth","num",0],["areoleSize","num",0],["phenologySpread","num",0],["subPinnaePairs","num",0],["subunitCount","num",0],["rayCount","num",0],["capitulumRadius","numN",0],["rayLengthRatio","num",0],["palmateSpreadDeg","num",0],["maxInflorescences","numN",0],["flowersPerApex","num",0],["apexFlowerAngleDeg","num",0],["apexFlowerTiltDeg","num",0],["apexFlowerProb","num",0],["barkColor","str",0],["deadBarkColor","str",0],["stemGreenColor","str",0],["velamenColor","str",0],["leafSpringColor","str",0],["leafSummerColor","str",0],["leafAutumnColor","str",0],["variegationColor","str",0],["spineColor","str",0],["centralSpineColor","str",0],["areoleColor","str",0],["calyxColor","str",0],["stalkColor","str",0],["floralCenterColor","str",0],["discColor","str",0],["rayColor","str",0],["spikeletColor","str",0],["spikeletRipeColor","str",0],["organsAsMesh","bool",0],["bladeLod","numN",0]];
+  const FIELD_HASH = 0x4c4fa627;
+  const FIELDS = [["seed","num",0],["gravity","num",0],["gravSenseHalfG","num",0],["gravimorphism","num",0],["gravimorphFloorG","num",0],["lightAz","num",0],["lightEl","num",0],["wind","num",0],["juvenileFoliageFraction","num",0],["supportMode","enum",["none","stake","trellis","mesh","pergola","pillar","wall","pod"]],["supportHeight","num",0],["supportOffset","num",0],["supportSpan","num",0],["supportWireSpacing","num",0],["supportWireStart","num",0],["supportRadius","num",0],["supportColor","str",0],["ontogenyAge","num",0],["yearsToMaturity","num",0],["foliageSeasons","num",0],["waterLevel","num",0],["buoyancy","num",0],["fluidCurrent","num",0],["substrateTilt","num",0],["meristemLayout","enum",["branching_axes","basal_rosette","apical_rosette","caespitose_tussock"]],["habit","enum",["monopodial","sympodial","dichotomous"]],["phyllo","enum",["spiral","distichous","decussate","whorled"]],["divAngle","num",0],["apical","num",0],["orders","num",0],["stemCount","num",0],["crownRadius","num",0],["stemRowLength","num",0],["basalSpread","num",0],["acrotony","num",0],["pipeExp","num",0],["shadeTol","num",0],["spaceComp","num",0],["crossSectionMode","enum",["circular","ribbed","cladode_flat"]],["ribCount","num",0],["ribDepth","num",0],["stemChlorophyll","num",0],["caudexSwelling","num",0],["caudexPeak","num",0],["buttressCount","num",0],["buttressReach","num",0],["internodeConstriction","num",0],["nodalRingBulge","num",0],["aerialRootDensity","num",0],["lateralRootCount","num",0],["lateralRootLength","num",0],["lateralRootDipDeg","num",0],["windFlagging","num",0],["dieback","num",0],["gravTrop","num",0],["sag","num",0],["photo","num",0],["auto","num",0],["torsion","num",0],["climbingMode","enum",["none","twining","adventitious_cling","tied"]],["thigmoWeight","num",0],["climbContactGap","num",0],["circumnutationRadius","num",0],["selfSupportLength","num",0],["prostrate","num",0],["leafComplexity","enum",["simple","pinnate","palmate","needle","spine_cluster"]],["compoundOrder","num",0],["laminaAspect","num",0],["laminaPeak","num",0],["petioleRatio","num",0],["petioleThickness","num",0],["petioleInsertion","num",0],["laminaThickness","num",0],["laminaClosure","num",0],["marginSerration","num",0],["variegation","num",0],["abaxialColor","str",0],["pinnaePairs","num",0],["bladeArch","num",0],["bladeVFold","num",0],["laminaCamber","num",0],["marginRuffle","num",0],["rosetteHeading","num",0],["leafDensity","num",0],["abscission","num",0],["season","num",0],["normalBias","num",0],["trunkHeight","num",0],["trunkRadius","num",0],["flare","num",0],["insertionAngle","num",0],["forkProb","num",0],["leafSize","num",0],["inflorescenceType","enum",["none","solitary","raceme","tiered_whorl","panicle","umbel","capitulum","strobilus"]],["inflPos","enum",["terminal","axillary","cauliflorous"]],["terminalOrgan","enum",["none","bract_bud","vegetative_crown"]],["bloomTime","num",0],["floweringTime","num",0],["ripeTime","num",0],["fruitFallTime","numN",0],["leafOutTime","num",0],["leafAutumnTime","num",0],["leafFallTime","num",0],["petalCount","num",0],["petalLength","num",0],["flowerVariants","num",0],["petalJitter","num",0],["corollaWhorls","num",0],["corollaFusion","num",0],["floralSymmetry","enum",["actinomorphic","zygomorphic"]],["spatheWrap","num",0],["petalColor","str",0],["peduncleLen","num",0],["scapeHeightRatio","numN",0],["scapeRadius","num",0],["peduncleGrav","num",0],["whorlTiers","num",0],["unitsPerTier","num",0],["panicleClusterSize","num",0],["fruitAggregation","enum",["simple","packed_drupelets"]],["fruitScale","num",0],["fruitElongation","num",0],["fruitDensity","num",0],["fruitSet","num",0],["fruitVariants","num",0],["fruitAsymmetry","num",0],["woodRoughness","num",0],["leafRoughness","num",0],["leafTranslucency","num",0],["leafTwoSided","bool",0],["leafSubsurfaceColor","str",0],["reproRoughness","num",0],["reproTranslucency","num",0],["reproSubsurfaceColor","str",0],["leafPubescence","num",0],["leafGlaucousness","num",0],["leafCuticleGloss","num",0],["reproBloom","num",0],["reproCuticleGloss","num",0],["fruitPeak","num",0],["fruitTaper","num",0],["fruitPolarIndent","num",0],["fruitRibCount","num",0],["fruitRibDepth","num",0],["fruitFlatness","num",0],["fruitLoment","num",0],["fruitGrav","num",0],["fruitCurve","num",0],["fruitImmatureColor","str",0],["fruitMatureColor","str",0],["bractColor","str",0],["subterranean","enum",["none","taproot"]],["maxBranches","num",0],["clusterSizeRatio","num",0],["clusterTemplates","num",0],["clusterAgeStep","num",0],["whorlCount","num",0],["pairTwist","num",0],["rankJitter","num",0],["azimuthJitter","num",0],["insertionJitter","num",0],["lateralLengthMin","num",0],["lateralLengthMax","num",0],["forkLengthMin","num",0],["forkLengthMax","num",0],["forkCount","numN",0],["forkContinuesAxis","bool",0],["segsPerM","numN",0],["flexCompliance","numN",0],["nutationDegPerM","num",0],["nodeDeflectionDeg","num",0],["bendLimit","numN",0],["windFlagWeight","numN",0],["spawnStart","numN",0],["earlyShootStart","numN",0],["budBreakProb","numN",0],["lengthRatio","numN",0],["forkAngle","numN",0],["foliageStart","numN",0],["leafCluster","numN",0],["leafDroopDeg","num",0],["leafAngleJitterDeg","num",0],["bearsLeaves","boolN",0],["internodeLength","numN",0],["nutationWavelength","numN",0],["minNodesPerAxis","num",0],["junctionCap","num",0],["tipTaper","num",0],["junctionBlend","num",0],["branchCollar","num",0],["knotSize","num",0],["burlDensity","num",0],["burlSize","num",0],["jointConstriction","num",0],["radiusSmoothing","num",0],["stemModulusGPa","num",0],["windRefSpeed","num",0],["tipRadiusFraction","numN",0],["gravTropOnset","num",0],["pinnaLengthFrac","numN",0],["pinnaTerminal","bool",0],["pinnaAngleDeg","num",0],["pinnaApexSweepDeg","num",0],["pinnaDroopDeg","num",0],["circinateCoil","num",0],["rachisRadiusFrac","num",0],["rosetteYoungFraction","num",0],["rosetteDeadFraction","num",0],["crownDroopDeg","numN",0],["furledLeaves","num",0],["deadLeafCollapse","num",0],["suckerCount","num",0],["suckerEmergence","num",0],["suckerInterval","num",0],["suckerSpacing","num",0],["suckerLeanDeg","num",0],["stolonCount","num",0],["stolonLength","num",0],["stolonEmergence","num",0],["stolonInterval","num",0],["stolonRadius","num",0],["stolonColor","str",0],["senescentColor","str",0],["stipeColor","str",0],["branchComplement","num",0],["complementSpreadDeg","num",0],["distichousPlane","enum",["random","horizontal"]],["lateralLengthTaper","num",0],["marginRuffleCycles","numN",0],["marginTeeth","numN",0],["laminaApexShape","num",0],["laminaBaseShape","num",0],["laminaTears","num",0],["cladodeWidth","num",0],["cladodeThickness","num",0],["cladodeProfile","num",0],["laminaHoles","num",0],["laminaHoleSize","num",0],["laminaHolePosition","num",0],["laminaTearDepth","num",0],["laminaTearDroop","num",0],["laminaTearGap","num",0],["laminaBendDeg","num",0],["inflHeightBias","numN",0],["skyLightFraction","num",0],["marginLobes","num",0],["marginLobeDepth","num",0],["leafVariants","num",0],["leafOutlineJitter","num",0],["padSinusDeg","numN",0],["corollaCup","num",0],["petalApexShape","num",0],["floatingLeafFraction","num",0],["rosetteInnerDeg","numN",0],["rosetteOuterDeg","numN",0],["unitArcDeg","num",0],["unitSplay","num",0],["unitAlong","num",0],["tendrilProb","num",0],["tendrilLength","num",0],["tendrilCoils","num",0],["nodeSheathLength","num",0],["nodeSheathExtent","num",0],["leafSheathLength","num",0],["sheathColor","str",0],["pitcherHood","num",0],["pitcherWing","num",0],["pitcherLip","num",0],["aerialRootSpread","numN",0],["labellumScale","numN",0],["labellumColor","str",0],["midribRadius","num",0],["midribColor","str",0],["corollaTubeWidth","num",0],["fruitBluntness","numN",0],["petalCurl","num",0],["pitcherMouthSlope","num",0],["leafSizeApical","num",0],["inflHeightMin","num",0],["lightExtinction","num",0],["headLeaves","num",0],["headElongation","num",0],["headWrapDeg","num",0],["headPeel","num",0],["headBlanch","num",0],["pipeModel","enum",["tips","leaf_area"]],["woodAreaPerLeafArea","num",0],["disusedPipesPerYear","num",0],["needlesPerM","num",0],["needleAngleDeg","num",0],["fascicleSize","num",0],["needleSegmentLength","num",0],["clumpingIndex","num",0],["shortShootFraction","num",0],["shortShootLeaves","num",0],["shortShootLengthFrac","num",0],["shortShootAngleDeg","num",0],["shortShootLeafAngleDeg","num",0],["spineCount","num",0],["spineSpreadDeg","num",0],["centralSpineCount","num",0],["centralSpineSpreadDeg","num",0],["centralSpineLength","num",0],["spineLengthJitter","num",0],["spineWidth","num",0],["areoleSize","num",0],["stipularSpineLength","num",0],["stipularSpineAngleDeg","num",0],["prickleDensity","num",0],["prickleLength","num",0],["prickleAngleDeg","num",0],["phenologySpread","num",0],["subPinnaePairs","num",0],["subunitCount","num",0],["rayCount","num",0],["rayWhorls","num",0],["rayWidthRatio","num",0],["rayInnerCupDeg","num",0],["capitulumRadius","numN",0],["rayLengthRatio","num",0],["palmateSpreadDeg","num",0],["maxInflorescences","numN",0],["flowersPerApex","num",0],["apexFlowerAngleDeg","num",0],["apexFlowerTiltDeg","num",0],["apexFlowerProb","num",0],["barkColor","str",0],["deadBarkColor","str",0],["stemGreenColor","str",0],["velamenColor","str",0],["leafSpringColor","str",0],["leafSummerColor","str",0],["leafAutumnColor","str",0],["variegationColor","str",0],["spineColor","str",0],["centralSpineColor","str",0],["areoleColor","str",0],["armatureColor","str",0],["calyxColor","str",0],["stalkColor","str",0],["floralCenterColor","str",0],["discColor","str",0],["rayColor","str",0],["spikeletColor","str",0],["spikeletRipeColor","str",0],["organsAsMesh","bool",0],["bladeLod","numN",0]];
   const INDEX = new Map(FIELDS.map((f, i) => [f[0], i]));
   // keys a flat cfg may carry that the core never reads
-  const IGNORED = new Set(['perOrder', 'debugMode', 'showCollider', 'camDist', 'camTargetY']);
+  const IGNORED = new Set(['perOrder', 'debugMode', 'showCollider', 'showLightDirection', 'camDist', 'camTargetY']);
   function packParams(cfg) {
     const out = [FIELD_HASH, FIELDS.length], strs = [];
     const val = (f, v, key) => {
@@ -1935,7 +2194,7 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
 
 // ---- src/VerdantWorker.js
 // @ts-check
-// The generator worker: answers the messages in package/Verdant.d.ts. The module comes from
+// The generator worker: answers the messages in api/Verdant.d.ts. The module comes from
 // self.VERDANT_WASM_BASE64 (the standalone page, tools/BuildPage.js), else is fetched from
 // self.VERDANT_WASM_URL (default ../cpp/build/verdant-core.wasm). If it fails to load, every
 // build answers `error`. One build at a time; only the newest waiting request is kept.
@@ -1982,10 +2241,7 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
 
   const OPTION_CHECKS = {
     progress: (/** @type {unknown} */ v) => typeof v === 'boolean',
-    organs: (/** @type {unknown} */ v) => v === 'sets' || v === 'mesh',
-    bladeLod: (/** @type {unknown} */ v) => v === 0 || v === 1 || v === 2 || v === 3 || v === 4,
-    playback: (/** @type {unknown} */ v) => typeof v === 'boolean',
-    tubes: (/** @type {unknown} */ v) => typeof v === 'boolean'
+    playback: (/** @type {unknown} */ v) => typeof v === 'boolean'
   };
   /** @param {Record<string, unknown>} opts */
   function checkOptions(opts) {
@@ -2005,16 +2261,13 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
       checkOptions(/** @type {Record<string, unknown>} */ (opts));
       /** @type {Record<string, unknown>} */
       const params = { ...P.DEFAULTS, ...P.paramsToFlat(P.mergeParams(P.DEFAULT_PARAMS, req.params)) };
-      // set only when asked for, so a default request's key is unchanged
-      if (opts.organs === 'mesh') params.organsAsMesh = true;
-      if (opts.bladeLod) params.bladeLod = opts.bladeLod;
       if (!wasm) throw new Error('the generator module did not load: ' + failed);
       const hooks = {
         onPass: (/** @type {string} */ pass, /** @type {number} */ fraction) => { if (opts.progress !== false) send({ type: 'progress', id, pass, fraction }); },
         // the client keeps pools for a worker that replaces this one
         onClusterPool: (/** @type {string} */ key, /** @type {ArrayBuffer} */ pool) => send({ type: 'clusterPool', key, pool }, [pool])
       };
-      const { plant, templates, transfer } = wasm.generate(params, sent, hooks, { playback: opts.playback, tubes: opts.tubes, organSets: opts.organs !== 'mesh' });
+      const { plant, templates, transfer } = wasm.generate(params, sent, hooks, { playback: opts.playback });
       send({ type: 'result', id, plant, templates }, transfer);
     } catch (err) {
       send({ type: 'error', id, message: err instanceof Error ? err.message : String(err) });
@@ -2035,7 +2288,7 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
   /** @param {ToWorker} m */
   const receive = (m) => {
     if (m.type === 'describe') {
-      send({ type: 'described', id: m.id, apiVersion: 18, engine: ENGINE,
+      send({ type: 'described', id: m.id, apiVersion: 19, engine: ENGINE,
         defaults: JSON.parse(JSON.stringify(P.DEFAULT_PARAMS)), presets: JSON.parse(JSON.stringify(P.PRESET_PARAMS)) });
     } else if (m.type === 'generate') {
       if (waiting) send({ type: 'cancelled', id: waiting.id });
@@ -2049,5 +2302,5 @@ Object.assign(globalThis.VerdantParams, { PRESET_PARAMS, PRESETS });
       if (wasm) for (const p of m.pools) wasm.adoptPool(p.key, p.pool);
     }
   };
-  send({ type: 'ready', apiVersion: 18, engine: ENGINE });
+  send({ type: 'ready', apiVersion: 19, engine: ENGINE });
 })();

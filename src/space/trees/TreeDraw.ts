@@ -1,5 +1,7 @@
 import { UploadBufferAsync } from "../CardAtlas";
-import { BindTreeInstances, TreeFloatsPerVertex, TreeInstanceFloats, type TreeMesh, type TreeTemplate } from "./TreeTypes";
+import GetUniformLocation from "../../utils/GetUniformLocation";
+import { BindTreeInstances, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeMesh, type TreeTemplate, type TreeTubes } from "./TreeTypes";
+import { TubeGrid, UploadRings } from "./Tubes";
 
 /**
  * A tree (TreeMesh) on the GPU, for rendering pictures of it (TreeCards'
@@ -9,6 +11,7 @@ import { BindTreeInstances, TreeFloatsPerVertex, TreeInstanceFloats, type TreeMe
  */
 export interface TreeOnGPU {
   own: WebGLVertexArrayObject;
+  tubes: TubesOnGPU;
   sets: { array: WebGLVertexArrayObject, instances: WebGLBuffer, indexCount: number, count: number, runs: Uint32Array }[];
   buffers: WebGLBuffer[];
 }
@@ -69,10 +72,11 @@ export async function UploadTree(gl: WebGL2RenderingContext, tree: TreeMesh, tem
     sets.push({ array, instances, indexCount: template.indexCount, count: set.Instances.length / TreeInstanceFloats, runs: set.Runs });
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  return { own, sets, buffers };
+  return { own, sets, buffers, tubes: UploadTreeTubes(gl, tree) };
 }
 
 export function ReleaseTree(gl: WebGL2RenderingContext, tree: TreeOnGPU) {
+  ReleaseTreeTubes(gl, tree.tubes);
   gl.deleteVertexArray(tree.own);
   tree.sets.forEach((set) => gl.deleteVertexArray(set.array));
   tree.buffers.forEach((buffer) => gl.deleteBuffer(buffer));
@@ -108,8 +112,10 @@ export function DrawTreeOwn(gl: WebGL2RenderingContext, tree: TreeOnGPU, first: 
  * own meshes by ranges of indices, its sets by runs of copies), so it can
  * be drawn a few pieces a frame; each piece's draw, and its triangles.
  */
-export function TreePieces(gl: WebGL2RenderingContext, tree: TreeOnGPU, indexCount: number, budget: number, instanced: WebGLUniformLocation | null) {
+export function TreePieces(gl: WebGL2RenderingContext, tree: TreeOnGPU, indexCount: number, budget: number, instanced: WebGLUniformLocation | null, tubeUniforms: TubeUniforms) {
   const pieces: { draw: () => void, triangles: number }[] = [];
+  for (let group = 0; group < tree.tubes.segmentRuns.length / 2; group++)
+    pieces.push({ draw: () => DrawTreeTubes(gl, tree.tubes, group, tubeUniforms), triangles: TubeTriangles(tree.tubes, group) });
   const perOwn = Math.max(3, Math.floor(budget) * 3);
   for (let first = 0; first < indexCount; first += perOwn) {
     const count = Math.min(perOwn, indexCount - first);
@@ -124,4 +130,127 @@ export function TreePieces(gl: WebGL2RenderingContext, tree: TreeOnGPU, indexCou
     }
   }
   return pieces;
+}
+
+/** A tree's tubes on the GPU (TreeTubes), for its pictures: the rings' texture, the segments' and tips' instances, and each side count's grids. */
+export interface TubesOnGPU {
+  rings: WebGLTexture;
+  segments: { array: WebGLVertexArrayObject, buffer: WebGLBuffer };
+  tips: { array: WebGLVertexArrayObject, buffer: WebGLBuffer };
+  grids: Map<number, { segment: WebGLBuffer, segmentCount: number, tip: WebGLBuffer, tipCount: number }>;
+  segmentRuns: Uint32Array;
+  tipRuns: Uint32Array;
+  woodSides: number;
+  rib: number[];
+  pad: number[];
+}
+
+/** The uniforms a picture program's tubes take (TubeVertexGLSL's, and u_tube: whether the draw is tubes). */
+export interface TubeUniforms {
+  u_tube: WebGLUniformLocation | null;
+  u_rings: WebGLUniformLocation | null;
+  u_sides: WebGLUniformLocation | null;
+  u_tip: WebGLUniformLocation | null;
+  u_crossSection: WebGLUniformLocation | null;
+  u_pad: WebGLUniformLocation | null;
+}
+
+export function TubeUniformsOf(gl: WebGL2RenderingContext, program: WebGLProgram): TubeUniforms {
+  const at = (name: string) => GetUniformLocation(gl, program, name);
+  // (Location 8 unsigned while it's off too, for the program's other draws:
+  // a disabled input reads this value, whose type must match.)
+  gl.vertexAttribI4ui(8, 0, 0, 0, 0);
+  return { u_tube: at('u_tube'), u_rings: at('u_rings'), u_sides: at('u_sides'), u_tip: at('u_tip'), u_crossSection: at('u_crossSection'), u_pad: at('u_pad') };
+}
+
+/** A picture program's tube input (TubeVertexGLSL's ring: location 8), for TreeInstanceGLSL's programs, which draw tubes when u_tube is set. */
+export const TubeInputGLSL = `
+layout (location = 8) in uint a_ring;
+uniform int u_tube;
+`;
+
+/** Index buffers of TubeGrid (a segment's and a tip's) with `sides`. */
+export function TubeGrids(gl: WebGL2RenderingContext, sides: number) {
+  const buffer = (data: Uint16Array) => {
+    const b = gl.createBuffer()!;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    return b;
+  };
+  const segment = TubeGrid(sides, false), tip = TubeGrid(sides, true);
+  return { segment: buffer(segment), segmentCount: segment.length, tip: buffer(tip), tipCount: tip.length };
+}
+
+/** A vertex array of one ring a instance (location 8) from `data`. */
+function RingInstances(gl: WebGL2RenderingContext, data: Uint32Array) {
+  const buffer = gl.createBuffer()!;
+  gl.bindVertexArray(null);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, data.length ? data : new Uint32Array(1), gl.STATIC_DRAW);
+  const array = gl.createVertexArray()!;
+  gl.bindVertexArray(array);
+  gl.enableVertexAttribArray(8);
+  gl.vertexAttribIPointer(8, 1, gl.UNSIGNED_INT, 4, 0);
+  gl.vertexAttribDivisor(8, 1);
+  gl.bindVertexArray(null);
+  return { array, buffer };
+}
+
+export function UploadTreeTubes(gl: WebGL2RenderingContext, tree: TreeTubes): TubesOnGPU {
+  gl.bindVertexArray(null);
+  const grids = new Map([tree.WoodSides, TwigSides].map((sides) => [sides, TubeGrids(gl, sides)]));
+  return {
+    rings: UploadRings(gl, tree.TubeRings), segments: RingInstances(gl, tree.TubeSegments), tips: RingInstances(gl, tree.TubeTips), grids,
+    segmentRuns: tree.SegmentRuns, tipRuns: tree.TipRuns, woodSides: tree.WoodSides, rib: tree.Rib, pad: tree.Pad,
+  };
+}
+
+export function ReleaseTreeTubes(gl: WebGL2RenderingContext, tubes: TubesOnGPU) {
+  gl.deleteTexture(tubes.rings);
+  for (const { array, buffer } of [tubes.segments, tubes.tips]) {
+    gl.deleteVertexArray(array);
+    gl.deleteBuffer(buffer);
+  }
+  for (const grid of tubes.grids.values()) {
+    gl.deleteBuffer(grid.segment);
+    gl.deleteBuffer(grid.tip);
+  }
+}
+
+/** Triangles a group's (TreeTubes' runs: 0 the trunk and limbs, then each cluster's) segments and tips take. */
+export function TubeTriangles(tubes: TubesOnGPU, group: number) {
+  const grid = tubes.grids.get(group ? TwigSides : tubes.woodSides)!;
+  return (tubes.segmentRuns[group * 2 + 1] * grid.segmentCount + tubes.tipRuns[group * 2 + 1] * grid.tipCount) / 3;
+}
+
+/**
+ * Draws a group of a tree's tubes (TreeTubes' runs: 0 the trunk and limbs,
+ * with TreeTubes.WoodSides; then each cluster's, with TwigSides), with u_tube
+ * on (the rings' texture in unit 1); and back off after.
+ */
+export function DrawTreeTubes(gl: WebGL2RenderingContext, tubes: TubesOnGPU, group: number, u: TubeUniforms) {
+  const sides = group ? TwigSides : tubes.woodSides, grid = tubes.grids.get(sides)!;
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, tubes.rings);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1i(u.u_rings, 1);
+  gl.uniform1i(u.u_tube, 1);
+  gl.uniform1i(u.u_sides, sides);
+  gl.uniform4fv(u.u_crossSection, tubes.rib);
+  gl.uniform3fv(u.u_pad, tubes.pad);
+  for (const tip of [0, 1]) {
+    const runs = tip ? tubes.tipRuns : tubes.segmentRuns, { array, buffer } = tip ? tubes.tips : tubes.segments;
+    const first = runs[group * 2], count = runs[group * 2 + 1];
+    if (!count)
+      continue;
+    gl.uniform1i(u.u_tip, tip);
+    gl.bindVertexArray(array);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    // (No base instance in WebGL 2: the instances are pointed at from the run's first.)
+    gl.vertexAttribIPointer(8, 1, gl.UNSIGNED_INT, 4, first * 4);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tip ? grid.tip : grid.segment);
+    gl.drawElementsInstanced(gl.TRIANGLES, tip ? grid.tipCount : grid.segmentCount, gl.UNSIGNED_SHORT, 0, count);
+  }
+  gl.uniform1i(u.u_tube, 0);
+  gl.bindVertexArray(null);
 }

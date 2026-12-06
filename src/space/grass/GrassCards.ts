@@ -7,7 +7,8 @@ import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "..
 import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
 import { ClimateTintAt, GrassTop } from "../TerrainNoise";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
-import { BindTussockVertices, SeasonColourGLSL } from "./GrassTypes";
+import { BladeGLSL, BladeUniformNames, SetBladeShape, SeasonColourGLSL } from "./GrassTypes";
+import type { BladeShape } from "../../verdant/package/Verdant";
 import { DrawCutOut, UniformsOf } from "../CutOut";
 import { CreateCardAtlas } from "../CardAtlas";
 import { MipCardAtlas } from "../CardMipsGpu";
@@ -20,7 +21,7 @@ import { MipCardAtlas } from "../CardMipsGpu";
  *
  * - The pictures (an atlas: Columns clumps, each seen from Rows heights,
  *   from the side to nearly overhead) are rendered once at load from the
- *   near tier's tussock meshes (Bake). Their mipmaps are made here (MipCardAtlas), with
+ *   near tier's tussocks, their blades built as GrassRenderer builds them (BladeGLSL) (Bake). Their mipmaps are made here (MipCardAtlas), with
  *   each level's alpha scaled so the clump covers as much as it did at full
  *   size (cut-out grass otherwise thins away with distance).
  * - Everything about where a card goes is worked out on the GPU, in its
@@ -59,32 +60,45 @@ const NormalBackground: [number, number, number] = [0.5, 0.5, 1];
 /** The colour round the clumps (transparent), so their edges blend to green, not black. */
 const Background: [number, number, number] = [0.2, 0.32, 0.12];
 
+// The tussocks' blades, built as the 3D tussocks' are (GrassRenderer:
+// BladeGLSL, from Verdant's organs): a clump's tussocks (instances at 5 and
+// 7, each u_blades instances: a tussock's blades), a blade an instance.
 const bakeVertexShader = `#version 300 es
 precision highp float;
-layout (location = 0) in vec3 a_position;
-layout (location = 1) in vec3 a_normal;
-layout (location = 2) in vec3 a_color;     // spring
-layout (location = 4) in float a_ao;
+precision highp int;
 layout (location = 5) in vec3 a_offset;
 layout (location = 7) in vec3 a_yawScaleTint;
-layout (location = 9) in vec3 a_summer;
-layout (location = 10) in vec3 a_autumn;
 uniform mat4 u_viewProjection;
 uniform float u_bladeHeight;
+uniform int u_firstRow;   // the variant's first blade in u_organs
+uniform int u_blades;     // its blades
+uniform int u_rows, u_cols;
 out vec3 v_color;
 out vec3 v_normal;
 out float v_ao;
 out float v_height;
 out float v_hue;
 ${SeasonColourGLSL}
+${BladeGLSL}
 void main() {
-  float c = cos(a_yawScaleTint.x), s = sin(a_yawScaleTint.x);
-  vec3 p = a_position * a_yawScaleTint.y;
-  vec3 world = a_offset + vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
-  v_normal = vec3(a_normal.x * c - a_normal.z * s, a_normal.y, a_normal.x * s + a_normal.z * c);
-  v_color = seasonColour(a_color, a_summer, a_autumn) * a_yawScaleTint.z;
-  v_ao = a_ao;
-  v_height = clamp(a_position.y / u_bladeHeight, 0.0, 1.0);
+  int blade = gl_InstanceID % u_blades;
+  organRow = u_firstRow;
+  vec4 r0 = organ(blade, 0), r1 = organ(blade, 1), r2 = organ(blade, 2), r3 = organ(blade, 3), r4 = organ(blade, 4), r5 = organ(blade, 5),
+    r6 = organ(blade, 6), r8 = organ(blade, 8), r9 = organ(blade, 9), r10 = organ(blade, 10);
+  // (each input a + b x, at x = 1)
+  vec3 bladeBase = r0.xyz + vec3(r0.w, r1.xy);
+  float len = r3.x + r3.y;
+  int s = gl_VertexID / u_cols, c = gl_VertexID - s * u_cols;
+  vec3 position, normal, spring, summer, autumn; float along;
+  bladeVertex(bladeBase, vec3(r1.zw, r2.x), r2.yzw, len, len * r3.z * 0.5, r3.w, r4.x, r4.y, r4.z, r6.x, r4.w,
+    r8.xyz, vec3(r8.w, r9.xy), vec3(r9.zw, r10.x), u_rows, u_cols, s, c, position, normal, spring, summer, autumn, along);
+  float yc = cos(a_yawScaleTint.x), ys = sin(a_yawScaleTint.x);
+  vec3 p = position * a_yawScaleTint.y;
+  vec3 world = a_offset + vec3(p.x * yc - p.z * ys, p.y, p.x * ys + p.z * yc);
+  v_normal = vec3(normal.x * yc - normal.z * ys, normal.y, normal.x * ys + normal.z * yc);
+  v_color = seasonColour(spring, summer, autumn) * a_yawScaleTint.z;
+  v_ao = clamp(r5.w, 0.22, 1.0);
+  v_height = clamp(position.y / u_bladeHeight, 0.0, 1.0);
   v_hue = fract(a_yawScaleTint.z * 37.0);
   gl_Position = u_viewProjection * vec4(world, 1.0);
 }`;
@@ -288,9 +302,12 @@ void main() {
   outColor = vec4(0.0);
 }`;
 
-/** A tussock mesh as GrassRenderer keeps them: its vertex array (instance attributes at 5-8, from `instances`), and its vertex and index buffers. */
-/** A tussock's mesh (GrassTypes' vertices), as the pictures are rendered from. */
-export interface TussockMesh { vertices: WebGLBuffer, indices: WebGLBuffer, indexCount: number }
+/**
+ * The tussocks the pictures are rendered from (GrassRenderer's): Verdant's
+ * blades (BladeGLSL: u_organs, each variant's `counts` blades after the
+ * last's), their shape, and the grid each is drawn with.
+ */
+export interface Tussocks { organs: WebGLTexture, counts: number[], blade: BladeShape, rows: number, cols: number }
 
 export default class GrassCards {
   private readonly gl: WebGL2RenderingContext;
@@ -342,17 +359,17 @@ export default class GrassCards {
   }
 
   /**
-   * The tussocks to picture (one mesh per column: the near tier's), once
+   * The tussocks to picture (a variant per column: the near tier's), once
    * grown: then FollowSeason renders the pictures.
    * @param bladeHeight A tall blade's height before scaling, metres (for the tip colouring).
    * @param scale Tussock scale range, as the near tier's.
    * @param seasonKeys The grass's seasonKeys (Verdant's), for its colours through the year.
    * @param tipTint The tips' highlight in a season (GrassRenderer.SeasonTint then).
    */
-  SetTussocks(meshes: TussockMesh[], bladeHeight: number, scale: [number, number], seasonKeys: readonly number[], tipTint: (season: number) => ReadonlyVec3) {
-    this.tussocks = { meshes: meshes.slice(0, Columns), bladeHeight, scale, seasonKeys, tipTint };
+  SetTussocks(tussocks: Tussocks, bladeHeight: number, scale: [number, number], seasonKeys: readonly number[], tipTint: (season: number) => ReadonlyVec3) {
+    this.tussocks = { tussocks, bladeHeight, scale, seasonKeys, tipTint };
   }
-  private tussocks: { meshes: TussockMesh[], bladeHeight: number, scale: [number, number], seasonKeys: readonly number[], tipTint: (season: number) => ReadonlyVec3 } | null = null;
+  private tussocks: { tussocks: Tussocks, bladeHeight: number, scale: [number, number], seasonKeys: readonly number[], tipTint: (season: number) => ReadonlyVec3 } | null = null;
   private baking = false;
   /** The season the pictures show (the middle of a SeasonSteps step), once there are some. */
   private bakedSeason: number | null = null;
@@ -378,14 +395,14 @@ export default class GrassCards {
 
   /**
    * Renders the atlases (colours, and the blades' normals): clumps of the
-   * tussocks (one mesh per column), seen from each row's height, in
+   * tussocks (a variant per column), seen from each row's height, in
    * `season`; then makes their mipmaps, and swaps them in. Draws through
    * arrays of its own, so the tussocks being drawn are left alone. Leaves
    * the default framebuffer and viewport bound.
    */
   private async bake(season: number) {
     const { gl } = this;
-    const { meshes, bladeHeight, scale, seasonKeys, tipTint } = this.tussocks!;
+    const { tussocks, bladeHeight, scale, seasonKeys, tipTint } = this.tussocks!;
     const size = CellPixels * Columns, height = CellPixels * Rows;
     const targets = [0, 1].map(() => {
       const texture = gl.createTexture()!;
@@ -420,6 +437,20 @@ export default class GrassCards {
     gl.uniform4fv(location('u_seasonKeys'), seasonKeys);
     gl.uniform3fv(location('u_tipTint'), tipTint(season));
     const viewProjectionLocation = location('u_viewProjection'), viewLocation = location('u_view');
+    SetBladeShape(gl, Object.fromEntries(BladeUniformNames.map((name) => [name, location(name)])), tussocks.blade);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tussocks.organs);
+    gl.uniform1i(location('u_organs'), 0);
+    gl.uniform1i(location('u_rows'), tussocks.rows);
+    gl.uniform1i(location('u_cols'), tussocks.cols);
+    // A blade's grid: (rows + 1) x cols vertices, row by row.
+    const grid: number[] = [];
+    for (let s = 0; s < tussocks.rows; s++)
+      for (let c = 0; c + 1 < tussocks.cols; c++) {
+        const a = s * tussocks.cols + c, b = a + tussocks.cols;
+        grid.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    const indices = gl.createBuffer()!;
 
     // A clump per column: tussocks scattered over a couple of metres (as dense as the 3D ones), seeded
     // (the same each time, so a season's pictures line up with the last).
@@ -432,7 +463,7 @@ export default class GrassCards {
     const view = mat4.create(), viewProjection = mat4.create(), turn = mat3.create();
     const instances = gl.createBuffer()!;
     const arrays: WebGLVertexArrayObject[] = [];
-    meshes.forEach((mesh, column) => {
+    tussocks.counts.slice(0, Columns).forEach((blades, column) => {
       // (Laid out as GrassRenderer's instances: offset, up, yaw-scale-tint, slope: on flat ground.)
       const clump = new Float32Array(ClumpSize * 12);
       for (let t = 0; t < ClumpSize; t++) {
@@ -444,15 +475,18 @@ export default class GrassCards {
       const array = gl.createVertexArray()!;
       arrays.push(array);
       gl.bindVertexArray(array);
-      BindTussockVertices(gl, mesh.vertices);
       gl.bindBuffer(gl.ARRAY_BUFFER, instances);
       gl.bufferData(gl.ARRAY_BUFFER, clump, gl.STATIC_DRAW);
-      [[5, 0], [6, 3], [7, 6], [8, 9]].forEach(([at, offset]) => {
+      // (Each tussock's for each of its blades.)
+      [[5, 0], [7, 6]].forEach(([at, offset]) => {
         gl.enableVertexAttribArray(at);
         gl.vertexAttribPointer(at, 3, gl.FLOAT, false, 12 * 4, offset * 4);
-        gl.vertexAttribDivisor(at, 1);
+        gl.vertexAttribDivisor(at, blades);
       });
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Uint16Array.from(grid), gl.STATIC_DRAW);
+      gl.uniform1i(location('u_firstRow'), tussocks.counts.slice(0, column).reduce((a, b) => a + b, 0));
+      gl.uniform1i(location('u_blades'), blades);
       for (let row = 0; row < Rows; row++) {
         // Seen from `elevation` above the ground, as the cards face the camera (see cardVertexShader).
         const elevation = TopElevation * row / (Rows - 1);
@@ -464,7 +498,7 @@ export default class GrassCards {
         gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
         gl.uniformMatrix3fv(viewLocation, false, mat3.fromMat4(turn, view));
         gl.viewport(column * CellPixels, row * CellPixels, CellPixels, CellPixels);
-        gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0, ClumpSize);
+        gl.drawElementsInstanced(gl.TRIANGLES, grid.length, gl.UNSIGNED_SHORT, 0, ClumpSize * blades);
       }
       gl.bindVertexArray(null);
     });
@@ -475,6 +509,7 @@ export default class GrassCards {
     gl.deleteProgram(program);
     arrays.forEach((array) => gl.deleteVertexArray(array));
     gl.deleteBuffer(instances);
+    gl.deleteBuffer(indices);
     // Their mipmaps, made on the GPU into the atlases (see MipCardAtlas).
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);

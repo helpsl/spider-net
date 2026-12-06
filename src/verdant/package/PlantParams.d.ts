@@ -66,8 +66,8 @@ export interface VerdantMaterial {
   leafTranslucency01: number;
   /** Leaves Two-Sided. A sheet seen from both sides (false: closed solids such as needles). Default true. */
   leafTwoSided: boolean;
-  /** Leaf Subsurface Tint. The colour of light through a leaf (diffuseTransmissionColorFactor, linear in the output). Default yellow-green. */
-  leafSubsurfaceColor: VerdantRgb;
+  /** Leaf Subsurface Tint. The colour of light through a leaf (diffuseTransmissionColorFactor, linear in the output); null = the leaf's own colour at the season, brightened. Default null. */
+  leafSubsurfaceColor: VerdantRgb | null;
   /** Flower & Fruit Roughness. Range 0 .. 1. Glossy fruit about 0.25, petals 0.6, cones 0.85. Default 0.5. */
   reproductiveRoughness01: number;
   /** Flower & Fruit Translucency. Range 0 .. 1. Petals about 0.4, cones 0. Default 0.3. */
@@ -145,7 +145,7 @@ export interface VerdantSupport {
 export interface VerdantGrowth {
   /** Years To Maturity. Range 1 .. 200. Default 1. */
   yearsToMaturity: number;
-  /** Foliage Seasons. Range 0.5 .. 12. Years of growth that keep leaves. Default 3. */
+  /** Foliage Seasons (leaf longevity). Range 0.5 .. 40. Years of growth that keep leaves. Default 3. */
   foliageSeasons: number;
   /** How long, as at most this fraction of yearsToMaturity, a young plant's coarse axes carry stand-in leaves (0..1). Default 0.15. */
   juvenileFoliage01: number;
@@ -180,10 +180,12 @@ export interface VerdantGrowth {
 export interface VerdantHabit {
   /** Meristem Layout. BranchingAxes, BasalRosette, ApicalRosette, CaespitoseTussock. Default "BranchingAxes". */
   meristemLayout: VerdantMeristemLayout;
-  /** Basal Stems. Range 1 .. 12. Default 1. */
+  /** Basal Stems (a hedgerow's plants, when in a row). Range 1 .. 60. Default 1. */
   basalStemCount: number;
   /** Radius (m) of the ring the basal stems rise from. Default 0.16. */
   basalCrownRadiusM: number;
+  /** A planted row: the basal stems stand evenly along a row this long (m) instead of in the ring (a hedgerow's). 0 = the ring. Range 0 .. 30. Default 0. */
+  stemRowLengthM: number;
   /** Basal Spread. Range 0 .. 78. Default 2. */
   basalSpreadAngleDeg: number;
   /** Prostrate Conformance at 1 g. Range 0 .. 1. Default 0. */
@@ -233,8 +235,14 @@ export interface VerdantWood {
   nodalRingBulgeRatio: number;
   /** Junction Weld: shading blend at junctions. Range 0 .. 3. Default 1. */
   junctionWeld: number;
-  /** Branch Collar Swelling. Range 0 .. 1. Default 0. */
+  /** Branch Collar Swelling: a side branch thickened where it leaves its parent, out to 1.5 of its radii beyond the bark. Range 0 .. 1. Default 0. */
   branchCollar01: number;
+  /** Knots: where a branch was shed, a rounded stub of its wood left on the stem, grown over (occluded) as the stem thickens on; × the shed branch's base radius, 0 = none. Range 0 .. 1.5. Default 0. */
+  knotSizeRatio: number;
+  /** Burls: rounded, lumpy outgrowths of the wood on the trunk and main limbs, per metre of them. Range 0 .. 4. Default 0. */
+  burlsPerM: number;
+  /** Burl size, × the stem's radius where it grows. Range 0.1 .. 1.2. Default 0.45. */
+  burlSizeRatio: number;
   /** Joint Constriction (ribbed and cladode stems). Range 0 .. 0.8. Default 0.42. */
   jointConstriction01: number;
   /** Radius Smoothing at Junctions. Range 0 .. 4. Default 1. */
@@ -251,6 +259,12 @@ export interface VerdantWood {
 export interface VerdantRoots {
   /** Aerial Root Density. Range 0 .. 3.5. Default 0. */
   aerialRootDensity: number;
+  /** Lateral roots from each stem's base: a woody plant's thick structural roots, their shoulders flaring above the soil (a bonsai's nebari) before they run on under it; a herb's or grass's fibrous roots, thin and steeper. Each forks. 0 = none; -1 = auto by habit (6 woody, 8 herbaceous, 12 rosette). Range -1 .. 24. Default -1. */
+  lateralRootCount: number;
+  /** A lateral root's reach at maturity (m); -1 = auto from plant height. Range -1 .. 20. Default -1. */
+  lateralRootLengthM: number;
+  /** How steeply lateral roots dip below the soil surface (degrees); -1 = auto (12 woody, 45 fibrous). Range -1 .. 80. Default -1. */
+  lateralRootDipDeg: number;
   /** Aerial Roots Far Out on Limbs (null = First Found). Range 0 .. 1. Default null. */
   aerialRootSpread01: number | null;
   /** Colour: velamen. Default [0.3419, 0.4179, 0.2747]. */
@@ -285,6 +299,18 @@ export interface VerdantRosette {
   suckerSpacingRatio: number;
   /** A sucker's lean out from the stem (degrees from vertical) as it emerges. Range 0 .. 45. Default 12. */
   suckerLeanDeg: number;
+  /** Stolons (runners): a basal rosette's stems creeping out over the ground, each rooting a daughter rosette at its tip once fully run (a strawberry's). Range 0 .. 12. Default 0. */
+  stolonCount: number;
+  /** A stolon's run from the crown to its daughter rosette (m). Range 0.05 .. 2. Default 0.5. */
+  stolonLengthM: number;
+  /** The first stolon's emergence, as a fraction of the time to maturity; each runs out over the next quarter of it, then roots its daughter. Range 0 .. 0.95. Default 0.3. */
+  stolonEmergence01: number;
+  /** Time between successive stolons' emergence, as a fraction of the time to maturity. Range 0 .. 0.5. Default 0.1. */
+  stolonInterval01: number;
+  /** A stolon's radius (m). Range 0.0005 .. 0.01. Default 0.002. */
+  stolonRadiusM: number;
+  /** A stolon's colour. Default [0.3231, 0.1022, 0.0578]. */
+  stolonColor: VerdantRgb;
   /** Share (0..1) of leaves that float on the water surface. Default 0. */
   floatingLeaves01: number;
   /** Head Leaves: fraction closing into a head. Range 0 .. 0.9. Default 0. */
@@ -319,12 +345,18 @@ export interface VerdantInflorescence {
   minHeight01: number;
   /** Peduncle length (m). Default 0.16. */
   peduncleLengthM: number;
+  /** A ground rosette's scape (its leafless flowering stem) height, × leaf size. null = auto (about 1.1). Range 0.1 .. 3. Default null. */
+  scapeHeightRatio: number | null;
+  /** A ground rosette's scape radius at its base (m). Range 0.0005 .. 0.03. Default 0.012. */
+  scapeRadiusM: number;
   /** Peduncle Gravitropism at 1 g: -1 up .. 1 down. Range -1 .. 1. Default 0.45. */
   peduncleGravitropism: number;
   /** Whorl / Cluster Tiers. Range 1 .. 8. Default 4. */
   tierCount: number;
   /** Units Per Tier. Range 1 .. 12. Default 6. */
   unitsPerTier: number;
+  /** Panicle: flowers in the umbellate cluster at each side branch's tip (an agave's); umbel: at each spoke's tip, the spokes then of three lengths (an elder's cyme); 1 = one flower. Range 1 .. 40. Default 1. */
+  flowersPerCluster: number;
   /** Arc (degrees, 30..360) a tier's units spread over round the axis. Default 360. */
   unitArcDeg: number;
   /** How far a tier's units point outward (with unitAlong). Default 0.86. */
@@ -382,6 +414,12 @@ export interface VerdantFlower {
   petalCurl01: number;
   /** Capitulum Ray Florets. Range 3 .. 60. Default 12. */
   rayFloretCount: number;
+  /** Ray floret series: 1 a single ring; more, a double head whose inner series are shorter and cupped up over the disc (a decorative dahlia's). Range 1 .. 12. Default 1. */
+  rayWhorlCount: number;
+  /** Ray floret (ligule) width, × the width that fills the disc's rim; ray florets take the petal apex roundness and curl too (quilled rays: curl 1). Range 0.2 .. 3. Default 1. */
+  rayWidthRatio: number;
+  /** How far the innermost ray series cups up over the disc (degrees; a ball head's close over it). Range 0 .. 170. Default 72. */
+  rayInnerCupDeg: number;
   /** Capitulum Disc Radius (m, null = from Leaves). Range 0.005 .. 0.25. Default null. */
   capitulumRadiusM: number | null;
   /** Ray Length (× disc radius). Range 0.2 .. 4. Default 2.2. */
@@ -553,6 +591,7 @@ export interface VerdantOrderParams {
   needles: VerdantNeedles;
   shortShoots: VerdantShortShoots;
   spines: VerdantSpines;
+  armature: VerdantArmature;
 }
 
 /** Growth responses to gravity, light and load. */
@@ -793,6 +832,23 @@ export interface VerdantSpines {
   centralColor: VerdantRgb;
   /** Colour: areole. Default [0.3231, 0.2831, 0.2122]. */
   areoleColor: VerdantRgb;
+}
+
+/** The stem's armature: stipular spines in pairs at the nodes (acacias), prickles from the
+ * bark along it (roses, brambles). */
+export interface VerdantArmature {
+  /** Stipular spines: a pair at each node, either side of the leaf (0: none). Range 0 .. 0.12. Default 0. */
+  stipularSpineLengthM: number;
+  /** Stipular Spine Angle to the Stem. Range 10 .. 90. Default 60. */
+  stipularSpineAngleDeg: number;
+  /** Prickles per metre of stem (0: none). Range 0 .. 200. Default 0. */
+  pricklesPerM: number;
+  /** Prickle Length. Range 0.001 .. 0.03. Default 0.006. */
+  prickleLengthM: number;
+  /** Prickle Angle to the Stem's Tip (over 90: hooked back). Range 30 .. 160. Default 110. */
+  prickleAngleDeg: number;
+  /** Colour: spines and prickles on the stem. Default [0.4793, 0.3968, 0.2542]. */
+  color: VerdantRgb;
 }
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends VerdantRgb ? T[K] : T[K] extends object | null ? DeepPartial<T[K]> : T[K] };
