@@ -757,8 +757,10 @@ export default class TreeCards {
       // and leaves (each bigger or smaller, so the crown's as full).
       const factor = TreeDetailFactor[Settings.TreeDetail] ?? 1;
       const species = Trees.map((tree) => ({ ...tree, leafScale: tree.leafScale / Math.pow(factor, 0.25) }));
+      // (No roots: they'd be drawn through the hillside, which the tree's
+      // flat base doesn't follow.)
       const growing = Trees.map((tree, t) => Verdant.Generate(AtDetail(WithSettings(presets[tree.preset],
-        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason } }), factor),
+        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason }, roots: { lateralRootCount: 0 } }), factor),
         {}, 1));
       worker.postMessage({ plants: [], species } satisfies TreeRequest);
       // Each tree shown as soon as it's ready, one by one (each species'

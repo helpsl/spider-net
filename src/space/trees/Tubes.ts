@@ -26,8 +26,8 @@ const Profiled = 1, Trunk = 2;
 /** Side counts a tube may be drawn with (as Verdant's viewer's TUBE_SIDES). */
 export const TubeSides = [3, 4, 6, 8, 12, 16, 24, 32, 48];
 
-/** A segment or tip: its ring (a tip's with RoundTip for a round end), its tube's order, where it is (its middle) and its radius; whether its tube is a root. */
-export interface TubePiece { ring: number, order: number, at: number[], radius: number, root: boolean }
+/** A segment or tip: its ring (a tip's with RoundTip for a round end), its tube's order, where it is (its middle) and its radius. */
+export interface TubePiece { ring: number, order: number, at: number[], radius: number }
 
 /** The rings' texture data, and the segments and tips. */
 export interface TubeRings {
@@ -95,8 +95,8 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
   for (let i = 0; i < set.tubeCount; i++) {
     const b = i * 16, order = set.tubes[b + 14], flags = set.tubes[b + 15], capEnd = (flags >> 2) & 3;
     const first = tv.getUint32(b, true), last = first + tv.getUint16(b + 4, true) - 1, end = endOf(i);
-    if (order < fromOrder || order > toOrder || deathOf(i) <= t || formed(first) > t)
-      continue;   // other orders, not yet grown, or shed
+    if (order < fromOrder || order > toOrder || flags & 16 || deathOf(i) <= t || formed(first) > t)
+      continue;   // other orders, roots (not drawn), not yet grown, or shed
     // Its points formed by t, and the growing tip towards the next.
     let k = first;
     while (k < last && formed(k + 1) <= t)
@@ -115,9 +115,9 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
     if (along.length < 2)
       continue;
     // Where it leaves its parent's bark: the collar and the fillet into it
-    // (TubeSet.junctionSwell; a root's rootJunctionSwell), over its first
+    // (TubeSet.junctionSwell), over its first
     // points, if its base is at the parent's point (as Verdant's viewer).
-    const root = (flags & 16) !== 0, swell = root ? set.rootJunctionSwell : set.junctionSwell;
+    const swell = set.junctionSwell;
     const parent = tv.getUint32(b + 6, true);
     let junction: { at: number[], radius: number, base: number } | null = null;
     if (swell > 0 && parent !== 0xffffffff) {
@@ -149,12 +149,12 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
         profile, (g.j - first) / Math.max(1, last - first), 0, 0);
       if (kept > 0) {
         const o = (firstRing + kept - 1) * TubeTexels * 4, p = [rings[o], rings[o + 1], rings[o + 2]];
-        segments.push({ ring: firstRing + kept - 1, order, at: lerp(p, g.c, 0.5), radius: Math.max(r, rings[o + 3]), root });
+        segments.push({ ring: firstRing + kept - 1, order, at: lerp(p, g.c, 0.5), radius: Math.max(r, rings[o + 3]) });
       }
     });
     if (capEnd) {
       const tip = along[along.length - 1], last = rings.length / (TubeTexels * 4) - 1;
-      tips.push({ ring: last | (capEnd === 2 ? RoundTip : 0), order, at: tip.c, radius: rings[last * TubeTexels * 4 + 3], root });
+      tips.push({ ring: last | (capEnd === 2 ? RoundTip : 0), order, at: tip.c, radius: rings[last * TubeTexels * 4 + 3] });
     }
   }
   // (Rows filled out to the texture's width.)
