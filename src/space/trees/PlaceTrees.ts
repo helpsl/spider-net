@@ -14,6 +14,9 @@ import { Variants } from "./TreeTypes";
  * reach.
  */
 
+/** How far below the ground a tree's foot is set (metres), so none of it shows above a slope's lower side. */
+export const FootBelowGround = 0.4;
+
 /** Cells across a block worked out at once. */
 export const PlaceBlock = 8;
 
@@ -28,6 +31,11 @@ export interface Placed {
   species: number;
   yaw: number;
   size: number;
+  /**
+   * How the ground rises across it: metres a metre along its own x and z
+   * (as turned by its heading), for its roots to follow (see RootOnGroundGLSL).
+   */
+  slope: [number, number];
   /** Its own number (as the cards'): where it switches between card and 3D. */
   order: number;
   /**
@@ -55,7 +63,7 @@ export function TreesInBlock(anchor: ReadonlyVec3, axisX: ReadonlyVec3, axisZ: R
   const trees: Placed[] = [];
   for (let j = bj * PlaceBlock; j < (bj + 1) * PlaceBlock; j++)
     for (let i = bi * PlaceBlock; i < (bi + 1) * PlaceBlock; i++) {
-      const tree = treeAt(i, j, landAt, axisX);
+      const tree = treeAt(i, j, landAt, axisX, axisZ);
       if (tree)
         trees.push(tree);
     }
@@ -63,7 +71,7 @@ export function TreesInBlock(anchor: ReadonlyVec3, axisX: ReadonlyVec3, axisZ: R
 }
 
 /** The tree in grid cell (i, j), as the cards' placement shader places it; or none. */
-function treeAt(i: number, j: number, landAt: (u: number, v: number) => { up: [number, number, number], land: number }, ax: ReadonlyVec3): Placed | null {
+function treeAt(i: number, j: number, landAt: (u: number, v: number) => { up: [number, number, number], land: number }, ax: ReadonlyVec3, az: ReadonlyVec3): Placed | null {
   const u = (i + 0.1 + 0.8 * cellHash(i, j, 1)) * TreeSpacing, v = (j + 0.1 + 0.8 * cellHash(i, j, 2)) * TreeSpacing;
   const woods = wooded(u, v);
   if (cellHash(i, j, 6) > woods)
@@ -72,11 +80,11 @@ function treeAt(i: number, j: number, landAt: (u: number, v: number) => { up: [n
   const climate = Climate(up[0] * Radius, up[1] * Radius, up[2] * Radius);
   if (cellHash(i, j, 6) > woods * woodsDensity(climate) || cellHash(i, j, 7) > forestLand(land))
     return null;
-  const rise = Math.hypot(landAt(u + 6, v).land - land, landAt(u, v + 6).land - land) / 6;
-  if (rise > 0.6)
+  const east = landAt(u + 6, v).land, north = landAt(u, v + 6).land;
+  if (Math.hypot(east - land, north - land) / 6 > 0.6)
     return null;
   const species = treeSpecies(land, climate, cellHash(i, j, 8), cellHash(i, j, 5), cellHash(i, j, 11));
-  const r = Radius + land - 0.4;
+  const r = Radius + land - FootBelowGround;
   const base = Position(Centre[0] + up[0] * r, Centre[1] + up[1] * r, Centre[2] + up[2] * r);
   const yaw = cellHash(i, j, 9) * Math.PI * 2, size = 0.9 + 0.45 * cellHash(i, j, 4);
   return {
@@ -84,9 +92,25 @@ function treeAt(i: number, j: number, landAt: (u: number, v: number) => { up: [n
     // The tree (species and variant) as the cards' placement shader picks it.
     species: species * Variants + Math.min(Math.floor(cellHash(i, j, 10) * Variants), Variants - 1),
     yaw, size,
+    slope: Slope(up, ax, az, yaw, (east - landAt(u - 6, v).land) / 12, (north - landAt(u, v - 6).land) / 12),
     order: cellHash(i, j, 3),
     toTree: ToTree(base, up, ax, yaw, size),
   };
+}
+
+/**
+ * Placed.slope: the ground rising `du` and `dv` metres a metre along the
+ * chart's axes, along the tree's own x and z (its frame as the shaders'
+ * treePoint turns it).
+ */
+function Slope(up: ReadonlyVec3, chartX: ReadonlyVec3, chartZ: ReadonlyVec3, yaw: number, du: number, dv: number): [number, number] {
+  const flat = (axis: ReadonlyVec3) => vec3.scaleAndAdd(vec3.create(), axis, up, -vec3.dot(axis, up));
+  const x = vec3.normalize(vec3.create(), flat(chartX)), z = vec3.cross(vec3.create(), x, up);
+  const rise = vec3.scaleAndAdd(vec3.create(), vec3.scale(vec3.create(), x, du), vec3.normalize(vec3.create(), flat(chartZ)), dv);
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const alongX = vec3.scaleAndAdd(vec3.create(), vec3.scale(vec3.create(), x, c), z, -s);
+  const alongZ = vec3.scaleAndAdd(vec3.create(), vec3.scale(vec3.create(), x, s), z, c);
+  return [vec3.dot(rise, alongX), vec3.dot(rise, alongZ)];
 }
 
 /** The matrix from the world to a tree's own frame (Placed.toTree): the inverse of how it's drawn (the shaders' treePoint). */

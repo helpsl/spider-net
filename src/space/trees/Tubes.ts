@@ -15,7 +15,7 @@ import type { TubeSet } from "../../verdant/package/Verdant";
  * buttresses: drawn by the shader, round it).
  */
 
-/** Texels (RGBA32F) a ring: centre and radius; frame normal and AO; tangent and colour (packed: TubeColour); profile (flags: ProfileFlags) and how far along its tube. */
+/** Texels (RGBA32F) a ring: centre and radius; frame normal and AO; tangent and colour (packed: TubeColour); profile (flags: ProfileFlags) and how far along its tube, and 1 for a root's (else 0). */
 export const TubeTexels = 4;
 /** Rings a row of the texture (TubeTexels × this texels wide: 2048, as wide as every WebGL 2 device takes). */
 export const TubeRowRings = 512;
@@ -26,8 +26,8 @@ const Profiled = 1, Trunk = 2;
 /** Side counts a tube may be drawn with (as Verdant's viewer's TUBE_SIDES). */
 export const TubeSides = [3, 4, 6, 8, 12, 16, 24, 32, 48];
 
-/** A segment or tip: its ring (a tip's with RoundTip for a round end), its tube's order, where it is (its middle) and its radius. */
-export interface TubePiece { ring: number, order: number, at: number[], radius: number }
+/** A segment or tip: its ring (a tip's with RoundTip for a round end), its tube's order, where it is (its middle) and its radius; whether its tube is a root. */
+export interface TubePiece { ring: number, order: number, at: number[], radius: number, root: boolean }
 
 /** The rings' texture data, and the segments and tips. */
 export interface TubeRings {
@@ -95,8 +95,8 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
   for (let i = 0; i < set.tubeCount; i++) {
     const b = i * 16, order = set.tubes[b + 14], flags = set.tubes[b + 15], capEnd = (flags >> 2) & 3;
     const first = tv.getUint32(b, true), last = first + tv.getUint16(b + 4, true) - 1, end = endOf(i);
-    if (order < fromOrder || order > toOrder || flags & 16 || deathOf(i) <= t || formed(first) > t)
-      continue;   // other orders, roots (not drawn), not yet grown, or shed
+    if (order < fromOrder || order > toOrder || deathOf(i) <= t || formed(first) > t)
+      continue;   // other orders, not yet grown, or shed
     // Its points formed by t, and the growing tip towards the next.
     let k = first;
     while (k < last && formed(k + 1) <= t)
@@ -115,9 +115,9 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
     if (along.length < 2)
       continue;
     // Where it leaves its parent's bark: the collar and the fillet into it
-    // (TubeSet.junctionSwell), over its first
+    // (TubeSet.junctionSwell; a root's rootJunctionSwell), over its first
     // points, if its base is at the parent's point (as Verdant's viewer).
-    const swell = set.junctionSwell;
+    const root = (flags & 16) !== 0, swell = root ? set.rootJunctionSwell : set.junctionSwell;
     const parent = tv.getUint32(b + 6, true);
     let junction: { at: number[], radius: number, base: number } | null = null;
     if (swell > 0 && parent !== 0xffffffff) {
@@ -146,15 +146,15 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
       n = dot(n, n) > 1e-8 ? norm(n) : norm(cross(g.tan, Math.abs(g.tan[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
       const c = g.j * 28;
       rings.push(g.c[0], g.c[1], g.c[2], r, n[0], n[1], n[2], pb[c + 22] / 255, g.tan[0], g.tan[1], g.tan[2], TubeColour(colour(pb[c + 23] / 255)),
-        profile, (g.j - first) / Math.max(1, last - first), 0, 0);
+        profile, (g.j - first) / Math.max(1, last - first), root ? 1 : 0, 0);
       if (kept > 0) {
         const o = (firstRing + kept - 1) * TubeTexels * 4, p = [rings[o], rings[o + 1], rings[o + 2]];
-        segments.push({ ring: firstRing + kept - 1, order, at: lerp(p, g.c, 0.5), radius: Math.max(r, rings[o + 3]) });
+        segments.push({ ring: firstRing + kept - 1, order, at: lerp(p, g.c, 0.5), radius: Math.max(r, rings[o + 3]), root });
       }
     });
     if (capEnd) {
       const tip = along[along.length - 1], last = rings.length / (TubeTexels * 4) - 1;
-      tips.push({ ring: last | (capEnd === 2 ? RoundTip : 0), order, at: tip.c, radius: rings[last * TubeTexels * 4 + 3] });
+      tips.push({ ring: last | (capEnd === 2 ? RoundTip : 0), order, at: tip.c, radius: rings[last * TubeTexels * 4 + 3], root });
     }
   }
   // (Rows filled out to the texture's width.)
@@ -231,6 +231,8 @@ export function TubeGrid(sides: number, tipBands: number) {
  */
 export const TubeVertexGLSL = `
 uniform highp sampler2D u_rings;
+// A root's point (the tree's own frame) where it's drawn: each program that draws tubes says.
+vec3 rootOnGround(vec3 p);
 uniform int u_sides;
 uniform int u_tip;
 uniform vec4 u_crossSection;   // ribCount, ribDepth, buttressCount, buttressReach
@@ -267,11 +269,16 @@ void tubeVertex(uint word, out vec3 p, out vec3 colour, out float ao) {
   p = u_tip > 0
     ? t0.xyz + tangent * (sin(phi) * max(rx, ry) * ((word & ${RoundTip >>> 0}u) != 0u ? 0.65 : 0.0)) + rim * max(1e-4, cos(phi))
     : t0.xyz + rim;
+  if (t3.z > 0.5)
+    p = rootOnGround(p);
   uint packed = uint(t2.w);
   colour = vec3(float((packed >> 16) & 255u), float((packed >> 8) & 255u), float(packed & 255u)) / 255.0 * shade;
   ao = t1.w;
 }
 `;
+
+/** TubeVertexGLSL's rootOnGround for a tree on level ground, as it was grown. */
+export const RootsAsGrownGLSL = `vec3 rootOnGround(vec3 p) { return p; }`;
 
 /** The rings' texture (DecodeTubes' Rings: TubeVertexGLSL's u_rings). */
 export function UploadRings(gl: WebGL2RenderingContext, rings: Float32Array) {

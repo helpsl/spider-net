@@ -218,15 +218,17 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   for (const { mesh } of plant.recordedMeshes)
     addMesh(mesh);
   // The wood: Verdant's tubes (built on the GPU: see TreeTubes); the
-  // tree's size from them as they are without the crop (as the rest).
+  // tree's size from them as they are without the crop (as the rest), roots
+  // below the ground left out of it.
   const tubes = DecodeTubes(plant.tubes, crop, tint, MergedTolerance);
   const unloaded = crop && plant.tubes.loadOffset ? DecodeTubes(plant.tubes, 0, tint, MergedTolerance) : tubes;
   for (const segment of unloaded.Segments)
-    for (const ring of [segment.ring, segment.ring + 1]) {
-      const o = ring * TubeTexels * 4, R = unloaded.Rings, r = R[o + 3];
-      for (const [dx, dy, dz] of [[r, 0, 0], [-r, 0, 0], [0, r, 0], [0, -r, 0], [0, 0, r], [0, 0, -r]])
-        reachTo(R[o] + dx, R[o + 1] + dy, R[o + 2] + dz);
-    }
+    if (!segment.root)
+      for (const ring of [segment.ring, segment.ring + 1]) {
+        const o = ring * TubeTexels * 4, R = unloaded.Rings, r = R[o + 3];
+        for (const [dx, dy, dz] of [[r, 0, 0], [-r, 0, 0], [0, r, 0], [0, -r, 0], [0, 0, r], [0, 0, -r]])
+          reachTo(R[o] + dx, R[o + 1] + dy, R[o + 2] + dz);
+      }
   const twigIndices = tubes.Segments.flatMap((segment, k) => segment.order > trunkOrders ? [k] : []);
   const twigs = twigIndices.map((k) => tubes.Segments[k]);
   plant.instanceSets.forEach((set) => {

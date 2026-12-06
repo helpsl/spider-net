@@ -13,7 +13,7 @@ import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenera
 import { GrowSeason } from "../../verdant/Season";
 import { TreeInstanceGLSL, Variants, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies, type TreeTemplate } from "./TreeTypes";
 import { ReleaseTree, ReleaseTreeTemplates, TreePieces, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates } from "./TreeDraw";
-import { TubeVertexGLSL } from "./Tubes";
+import { RootsAsGrownGLSL, TubeVertexGLSL } from "./Tubes";
 import { TreeSpacing, WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
@@ -238,6 +238,7 @@ out vec3 v_normal;
 ${TreeInstanceGLSL}
 ${TubeInputGLSL}
 ${TubeVertexGLSL}
+${RootsAsGrownGLSL}
 void main() {
   vec3 position, colour;
   float ao;
@@ -764,10 +765,8 @@ export default class TreeCards {
       // and leaves (each bigger or smaller, so the crown's as full).
       const factor = TreeDetailFactor[Settings.TreeDetail] ?? 1;
       const species = Trees.map((tree) => ({ ...tree, leafScale: tree.leafScale / Math.pow(factor, 0.25) }));
-      // (No roots: they'd be drawn through the hillside, which the tree's
-      // flat base doesn't follow.)
       const growing = Trees.map((tree, t) => Verdant.Generate(AtDetail(WithSettings(presets[tree.preset],
-        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason }, roots: { lateralRootCount: 0 }, habit: { clusterTemplateCount: ClusterTemplates } }), factor),
+        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason }, habit: { clusterTemplateCount: ClusterTemplates } }), factor),
         {}, 1));
       worker.postMessage({ plants: [], species } satisfies TreeRequest);
       // Each tree shown as soon as it's ready, one by one (each species'

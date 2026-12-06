@@ -9,9 +9,9 @@ import { NearFade, Settings } from "../Settings";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { DrawTreeCopies, DrawTreeOwn, DrawTreeTubes, ReleaseTree, ReleaseTreeTemplates, TubeGrids, TubeInputGLSL, TubeTriangles, TubeUniformsOf, UploadTree, UploadTreeTemplates, type TemplatesOnGPU, type TubeUniforms } from "./TreeDraw";
-import { TubeGrid, TubeSides, TubeVertexGLSL, UploadRings } from "./Tubes";
+import { RootsAsGrownGLSL, TubeGrid, TubeSides, TubeVertexGLSL, UploadRings } from "./Tubes";
 import { TreeSpacing } from "./Woods";
-import { PlaceBlock, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
+import { FootBelowGround, PlaceBlock, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
 import TreePlaceWorkerUrl from "./TreePlaceWorker.ts?worker";
 import { ClusterFloats, MaxClusters, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, Variants, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
@@ -119,8 +119,19 @@ const MinSplitVertices = 30000;
 /** Rings a row of the trunks' pieces' textures (see woodVertexShader). */
 const PieceRow = 2048;
 
-/** Floats per tree drawn: its foot (relative to the camera, 3), up (3), heading, size, fade. */
-const InstanceFloats = 9;
+/** Floats per tree drawn: its foot (relative to the camera, 3), up (3), heading, size, fade, and the ground's slope (Placed.slope, 2). */
+const InstanceFloats = 11;
+
+/**
+ * A root's point on the ground the tree stands on (TubeVertexGLSL's
+ * rootOnGround: Verdant grows them along level ground): raised by how the
+ * ground rises under it (`slope`: Placed.slope), the stems staying
+ * upright, and up from the foot's depth (FootBelowGround) to the ground.
+ */
+const RootOnGroundGLSL = (slope: string, size: string) => `
+vec3 rootOnGround(vec3 p) {
+  return vec3(p.x, p.y + dot(${slope}, p.xz) + ${FootBelowGround.toFixed(3)} / ${size}, p.z);
+}`;
 
 const shared = `
 layout (location = 4) in vec3 a_base;   // instance: the tree's foot, relative to the camera
@@ -252,8 +263,10 @@ out vec3 v_color;
 out vec3 v_up;
 out vec3 v_fromCamera;
 out float v_fade;
+layout (location = 7) in vec2 a_slope;   // instance: Placed.slope
 ${shared}
 ${TubeVertexGLSL}
+${RootOnGroundGLSL('a_slope', 'a_tree.y')}
 void main() {
   int piece = gl_InstanceID % u_pieceCount;
   vec3 local, colour;
@@ -316,8 +329,10 @@ const detailTubeVertexShader = `#version 300 es
 precision highp float;
 precision highp int;
 layout (location = 0) in uint a_ring;   // instance: the segment's first ring, or the tip's
+uniform vec2 u_slope;                   // Placed.slope
 ${detailShared}
 ${TubeVertexGLSL}
+${RootOnGroundGLSL('u_slope', 'u_tree.y')}
 void main() {
   vec3 local, colour;
   float ao;
@@ -423,6 +438,7 @@ out vec3 v_color;
 ${TreeInstanceGLSL}
 ${TubeInputGLSL}
 ${TubeVertexGLSL}
+${RootsAsGrownGLSL}
 void main() {
   vec3 position, colour;
   float ao;
@@ -508,7 +524,7 @@ export default class NearTrees {
   private readonly tubeGrids: ReturnType<typeof TubeGrids>[];
   /** The trees drawn whole this frame, and how many of their own meshes' indices (OrderCounts: all, for the ones the camera or player is in). */
   /** Trees drawn whole this frame: where, and per set the runs of its instances drawn (first, count, ...: see Prepare). */
-  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, inside: boolean, runs: number[][], woodRuns: number[], tubeRuns: TubeRuns }[] = [];
+  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, slope: [number, number], inside: boolean, runs: number[][], woodRuns: number[], tubeRuns: TubeRuns }[] = [];
   /** Tube segments and tips drawn last frame (for checking the cost), and their triangles. */
   readonly TubesDrawn = [0, 0];
   /** Whether trees drawn whole leave out the parts of their crowns off screen, and thin out those further off (for measuring). */
@@ -542,7 +558,7 @@ export default class NearTrees {
     this.detailWoodUniforms = Object.fromEntries(detail.map((name) => [name, GetUniformLocation(gl, this.detailWoodProgram, name)]));
     this.detailTubeProgram = CreateShaderProgram(gl, detailTubeVertexShader, detailFragmentShader);
     const tubeNames = ['u_rings', 'u_sides', 'u_tip', 'u_crossSection', 'u_pad'];
-    this.detailTubeUniforms = Object.fromEntries([...detail, ...tubeNames].map((name) => [name, GetUniformLocation(gl, this.detailTubeProgram, name)]));
+    this.detailTubeUniforms = Object.fromEntries([...detail, ...tubeNames, 'u_slope'].map((name) => [name, GetUniformLocation(gl, this.detailTubeProgram, name)]));
     gl.bindVertexArray(null);
     this.tubeGrids = TubeSides.map((sides) => TubeGrids(gl, sides));
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
@@ -948,14 +964,14 @@ export default class NearTrees {
     set.pointedAt[part] = first;
   }
 
-  /** Per-tree attributes (locations 4-6) from `instances`, one per instance. */
+  /** Per-tree attributes (locations 4-7) from `instances`, one per instance. */
   private bindInstances(instances: WebGLBuffer, divisor = 1) {
     const { gl } = this;
     gl.bindBuffer(gl.ARRAY_BUFFER, instances);
     const stride = InstanceFloats * 4;
-    [[4, 0], [5, 3], [6, 6]].forEach(([location, offset]) => {
+    [[4, 0, 3], [5, 3, 3], [6, 6, 3], [7, 9, 2]].forEach(([location, offset, size]) => {
       gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, 3, gl.FLOAT, false, stride, offset * 4);
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
       gl.vertexAttribDivisor(location, divisor);
     });
   }
@@ -1156,7 +1172,7 @@ export default class NearTrees {
         const inside = ranks.get(tree)! < 0;
         const { runs, woodRuns, tubeRuns } = buffers ? this.detailedRuns(buffers, viewProjection, chart.AxisX, base, tree.up, tree.yaw, tree.size, inside)
           : { runs: [], woodRuns: [], tubeRuns: { segments: [], tips: [] } };
-        this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, inside, runs, woodRuns, tubeRuns });
+        this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, slope: tree.slope, inside, runs, woodRuns, tubeRuns });
       }
       // The nearest kind coming not uploaded yet, if there's room for it.
       if (!uploaded && this.detailedBuffers.size < DetailedKept) {
@@ -1177,7 +1193,7 @@ export default class NearTrees {
     for (const tree of placed) {
       if (whole.has(tree) || vec3.distance(tree.base, around) >= NearSwitch(tree.order, nearFade) || !bounds.get(tree)?.onScreen)
         continue;
-      lists[tree.species].push(tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2], tree.up[0], tree.up[1], tree.up[2], tree.yaw, tree.size, fade);
+      lists[tree.species].push(tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2], tree.up[0], tree.up[1], tree.up[2], tree.yaw, tree.size, fade, tree.slope[0], tree.slope[1]);
       counts[tree.species]++;
     }
     this.species.forEach((species, s) => {
@@ -1347,7 +1363,7 @@ export default class NearTrees {
     // of its templates once for all its instances. Solid (see detailFragmentShader).
     this.DetailedInstances[0] = this.DetailedInstances[1] = 0;
     this.TubesDrawn[0] = this.TubesDrawn[1] = 0;
-    for (const { tree, base, up, yaw, size, runs, woodRuns, tubeRuns } of this.detailedNow) {
+    for (const { tree, base, up, yaw, size, slope, runs, woodRuns, tubeRuns } of this.detailedNow) {
       const buffers = this.detailedBuffers.get(tree);
       if (!buffers)
         continue;
@@ -1372,6 +1388,7 @@ export default class NearTrees {
       gl.uniform1i(tu.u_rings, 0);
       gl.uniform4fv(tu.u_crossSection, buffers.tubes.rib);
       gl.uniform3fv(tu.u_pad, buffers.tubes.pad);
+      gl.uniform2fv(tu.u_slope, slope);
       for (const tip of [0, 1]) {
         const { array, instances } = tip ? buffers.tubes.tips : buffers.tubes.segments;
         gl.bindVertexArray(array);
