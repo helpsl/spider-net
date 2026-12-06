@@ -43,7 +43,7 @@ import {
 import MoonRenderer from "./space/MoonRenderer";
 import { Bodies, DaysSinceJ2000, EarthIndex, MoonIndex, MoonsOf } from "./space/Bodies";
 import { FarDistance } from "./space/BodySizes";
-import { DrawnAlbedo, LunarDistance, SurfaceBounds } from "./space/MoonSurface";
+import { LunarDistance, SurfaceBounds } from "./space/MoonSurface";
 import { SeaLevel } from "./space/TerrainNoise";
 import TerrainRenderer, { FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
 import { SpaceFactor } from "./space/SkyRenderer";
@@ -56,8 +56,6 @@ import type GameTime from "./types/GameTime";
 /** The first byte of every packet: what it carries. */
 /** Most walker packets sent a second while moving. */
 const WalkerSendRate = 10;
-/** How bright a giant's sunlit cloud haze is drawn, against the clouds' drawn albedo (tuned by eye). */
-const HazeBrightness = 0.8;
 /** How far the throttle keys move the lever each second (the whole way in two). */
 const ThrottleLeverRate = 0.5;
 
@@ -832,7 +830,7 @@ export default class SpaceGame extends Game {
     const eye = this.Eye;
     // Down in a giant's clouds, all round is their haze: the sky and
     // everything out in it are hidden.
-    const haze = this.CloudHaze(eye);
+    const haze = this.bodies.CloudHaze(eye, dayNight);
     gl.clearColor(haze?.[0] ?? 0, haze?.[1] ?? 0, haze?.[2] ?? 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.LightShips();
@@ -901,28 +899,6 @@ export default class SpaceGame extends Game {
     gl.disable(gl.DEPTH_TEST);
 
     this.DrawHud();
-  }
-
-  /**
-   * The colour of a giant's cloud haze all round `eye`, if it's down in
-   * them (else null): the clouds' own colour, as lit as the cloud tops above
-   * are (by day, dusk or night), darkening the deeper it goes, nearly black
-   * by CrushDepth.
-   */
-  private CloudHaze(eye: ReadonlyVec3): [number, number, number] | null {
-    const body = BodyAt(eye);
-    const depth = HasGround(body) ? 0 : -HeightAboveSea(eye);
-    if (depth <= 0)
-      return null;
-    const centre = BodyCentre(body);
-    const up = vec3.normalize(vec3.create(), [eye[0] - centre[0], eye[1] - centre[1], eye[2] - centre[2]]);
-    const toSun = vec3.normalize(vec3.create(), [SunCentre[0] - eye[0], SunCentre[1] - eye[1], SunCentre[2] - eye[2]]);
-    // (Light scattered round past the terminator a little.)
-    const day = Math.max(0, Math.min(1, (vec3.dot(up, toSun) + 0.15) / 0.55));
-    const light = (0.03 + 0.97 * day) * Math.exp(-3 * depth / CrushDepth) * HazeBrightness;
-    const colour = Bodies[body].colour;
-    const scale = light * DrawnAlbedo(colour) / Math.max(1e-3, 0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]);
-    return [Math.min(1, colour[0] * scale), Math.min(1, colour[1] * scale), Math.min(1, colour[2] * scale)];
   }
 
   /**

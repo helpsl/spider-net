@@ -4,10 +4,10 @@ import GetUniformLocation from "../utils/GetUniformLocation";
 import { AtmosphereGLSL, ToneMapGLSL } from "./Atmosphere";
 import type DayNight from "./DayNight";
 import { FullEarth, NightGLSL } from "./DayNight";
-import { BodyAt, BodyCentre, BodyCentres, BodyRotations, Centre, HasGround, Position, SunCentre } from "./Planet";
+import { BodyAt, BodyCentre, BodyCentres, BodyRotations, Centre, CrushDepth, HasGround, Position, SunCentre, ToBodyFrame } from "./Planet";
 import { LogDepthGLSL } from "./TerrainRenderer";
 import { DistanceTo, DrawScale, DrawnAsMesh, MeshPixels, OnScreenRadius } from "./BodySizes";
-import { DrawnAlbedo, SurfaceBounds } from "./MoonSurface";
+import { DrawnAlbedo, SurfaceAlbedo, SurfaceBounds } from "./MoonSurface";
 import { Bodies, EarthIndex, Ground, MoonIndex } from "./Bodies";
 import { BuildPatch, Cells, EdgeOrder, FaceDirection, FinestLevel, PatchSize, Side, VertexFloats, type BuiltPatch } from "./MoonPatches";
 import { CreateGroundDetailTexture, GroundDetailGLSL } from "./GroundDetail";
@@ -613,6 +613,39 @@ export default class MoonRenderer {
     gl.depthMask(true);
     gl.depthFunc(gl.LESS);
     gl.bindVertexArray(null);
+  }
+
+  /**
+   * The colour of a giant's cloud haze all round `eye`, if it's down in
+   * them (else null), as shown: lit as the cloud tops above it are (as Draw
+   * shades them, so there's no step going in), darkening the deeper it
+   * goes, nearly black by CrushDepth.
+   */
+  CloudHaze(eye: ReadonlyVec3, dayNight: DayNight): [number, number, number] | null {
+    const body = BodyAt(eye);
+    if (HasGround(body))
+      return null;
+    const c = BodyCentre(body);
+    const up = Position(eye[0] - c[0], eye[1] - c[1], eye[2] - c[2]);
+    const distance = vec3.length(up);
+    const depth = Bodies[body].radius - distance;
+    if (depth <= 0)
+      return null;
+    vec3.scale(up, up, 1 / distance);
+    const light = lightOn(body);
+    // (The clouds' albedo straight above: their bands, as drawn; its hue, the giant's colour.)
+    const local = ToBodyFrame(body, eye);
+    const colour = Bodies[body].colour, albedo = SurfaceAlbedo(body, local[0] / distance, local[1] / distance, local[2] / distance) / luminance(colour);
+    const sunScale = Math.min(dayNight.LightScale, SunlitScale / light.sunlight);
+    const sun = 1.15 * light.sunlight * Math.max(0, vec3.dot(up, light.toSun)) * sunScale;
+    const dim = (dayNight.SkyAmount * 0.75 + Math.max(0, vec3.dot(up, light.toPlanet)) * luminance(light.planetLight)) * dayNight.LightScale;
+    const deep = Math.exp(-3 * depth / CrushDepth);
+    // (Softly limited as the shader does.)
+    const shown = (k: number) => {
+      const x = colour[k] * albedo * (sun + dim);
+      return (x > 0.7 ? 0.7 + 0.3 * (1 - Math.exp(-(x - 0.7) / 0.3)) : x) * deep;
+    };
+    return [shown(0), shown(1), shown(2)];
   }
 
   /** The rings of the giants drawn in 3D this frame (Saturn's), blended over what's behind. Call after the opaque scene. */

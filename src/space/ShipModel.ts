@@ -131,14 +131,78 @@ function LoftBetweenRings(rings: ReadonlyVec3[][], capStart: ReadonlyVec3 | null
   return triangles;
 }
 
-/** A flat slab between two outlines (top and bottom), e.g. a wing or fin. */
+/**
+ * A flat slab between two outlines (top and bottom), e.g. a wing or fin:
+ * its faces cut into triangles no more than SlabEdge across (see SplitLongEdges).
+ */
 function SlabBetweenOutlines(top: ReadonlyVec3[], bottom: ReadonlyVec3[]): Triangle[] {
   const triangles = LoftBetweenRings([top, bottom], null, null);
   for (let i = 1; i + 1 < top.length; i++) {
     triangles.push([top[0], top[i], top[i + 1]]);
     triangles.push([bottom[0], bottom[i], bottom[i + 1]]);
   }
-  return triangles;
+  return SplitLongEdges(triangles, SlabEdge);
+}
+
+/** Longest a slab's triangles' edges may be, metres (SplitLongEdges). */
+const SlabEdge = 0.35;
+
+/**
+ * Cuts `triangles` until none has an edge longer than `longest`, halving
+ * the long edges (each the same whichever triangle has it, so there are
+ * no cracks). The depth drawn is the log of the distance (LogDepthGLSL),
+ * worked out at the corners and spread straight across: on a triangle
+ * metres long seen from close by, it's well off in the middle, enough for
+ * the hull to show through a fin's root, sunk only centimetres into it.
+ */
+function SplitLongEdges(triangles: Triangle[], longest: number): Triangle[] {
+  const middles = new Map<string, ReadonlyVec3>();
+  const key = (p: ReadonlyVec3) => `${p[0].toFixed(5)},${p[1].toFixed(5)},${p[2].toFixed(5)}`;
+  const middle = (a: ReadonlyVec3, b: ReadonlyVec3) => {
+    const ka = key(a), kb = key(b), k = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+    let m = middles.get(k);
+    if (!m)
+      middles.set(k, m = vec3.lerp(vec3.create(), a, b, 0.5));
+    return m;
+  };
+  let list = triangles;
+  for (let pass = 0; pass < 8; pass++) {
+    const next: Triangle[] = [];
+    let split = false;
+    for (const [a, b, c] of list) {
+      const ab = vec3.distance(a, b) > longest, bc = vec3.distance(b, c) > longest, ca = vec3.distance(c, a) > longest;
+      if (ab && bc && ca) {
+        const mab = middle(a, b), mbc = middle(b, c), mca = middle(c, a);
+        next.push([a, mab, mca], [mab, b, mbc], [mca, mbc, c], [mab, mbc, mca]);
+      } else if (ab && bc) {
+        const mab = middle(a, b), mbc = middle(b, c);
+        next.push([mab, b, mbc], [a, mab, mbc], [a, mbc, c]);
+      } else if (bc && ca) {
+        const mbc = middle(b, c), mca = middle(c, a);
+        next.push([mca, mbc, c], [a, b, mbc], [a, mbc, mca]);
+      } else if (ca && ab) {
+        const mca = middle(c, a), mab = middle(a, b);
+        next.push([a, mab, mca], [mab, b, c], [mab, c, mca]);
+      } else if (ab) {
+        const m = middle(a, b);
+        next.push([a, m, c], [m, b, c]);
+      } else if (bc) {
+        const m = middle(b, c);
+        next.push([a, b, m], [a, m, c]);
+      } else if (ca) {
+        const m = middle(c, a);
+        next.push([a, b, m], [m, b, c]);
+      } else {
+        next.push([a, b, c]);
+        continue;
+      }
+      split = true;
+    }
+    list = next;
+    if (!split)
+      break;
+  }
+  return list;
 }
 
 /**
