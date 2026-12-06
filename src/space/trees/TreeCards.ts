@@ -162,8 +162,8 @@ vec2 frameGrid(vec3 d, out vec2 base) {
 
 /** Round the trees (transparent): dark foliage, so edges blend to it. */
 const Background: [number, number, number] = [0.14, 0.24, 0.1];
-/** Most triangles of trees drawn into the atlas in a frame, while baking. */
-const BakeTriangles = 1_500_000;
+/** Most triangles of trees drawn into the atlas in a frame, while baking as the trees come in (more than SeasonBakeTriangles, with no pictures to draw meanwhile; not so many a phone's frame takes long). */
+const BakeTriangles = 500_000;
 /** The same, for the pictures rendered again as the season moves on (taking longer, with the old ones drawn meanwhile). */
 const SeasonBakeTriangles = 250_000;
 /** How far smaller (further) pictures close the gaps between leaves (see MipCardAtlas). */
@@ -639,6 +639,9 @@ export default class TreeCards {
   private streaming: [WebGLTexture, WebGLTexture] | null = null;
   private baking = false;
   private bakedSeason = NaN;
+  /** The pictures' program and its uniforms (see bake). */
+  private baker: { program: WebGLProgram, viewProjection: WebGLUniformLocation | null, crownCentre: WebGLUniformLocation | null, crownRadii: WebGLUniformLocation | null,
+    instanced: WebGLUniformLocation | null, tubeUniforms: ReturnType<typeof TubeUniformsOf> } | null = null;
   private time = 0;
   /** Cards drawn last frame (2 triangles each), for checking the cost. */
   CardsDrawn = 0;
@@ -828,12 +831,13 @@ export default class TreeCards {
     gl.clearBufferfv(gl.COLOR, 1, [...NormalBackground, 0]);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const program = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
-    const location = (name: string) => GetUniformLocation(gl, program, name);
-    const viewProjectionLocation = location('u_viewProjection');
-    const crownCentreLocation = location('u_crownCentre'), crownRadiiLocation = location('u_crownRadii');
-    const instancedLocation = location('u_instanced');
-    const tubeUniforms = TubeUniformsOf(gl, program);
+    // (Made once: made again each time, it held up a frame on a phone.)
+    this.baker ??= ((program) => {
+      const location = (name: string) => GetUniformLocation(gl, program, name);
+      return { program, viewProjection: location('u_viewProjection'), crownCentre: location('u_crownCentre'), crownRadii: location('u_crownRadii'),
+        instanced: location('u_instanced'), tubeUniforms: TubeUniformsOf(gl, program) };
+    })(CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader));
+    const { program, viewProjection: viewProjectionLocation, crownCentre: crownCentreLocation, crownRadii: crownRadiiLocation, instanced: instancedLocation, tubeUniforms } = this.baker;
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
     const cardSizes = new Float32Array(this.trees.length);
     const gpuTemplates = await UploadTreeTemplates(gl, templates);
@@ -875,6 +879,7 @@ export default class TreeCards {
         gl.disable(gl.CULL_FACE);
         gl.disable(gl.BLEND);
         gl.useProgram(program);
+        gl.vertexAttribI4ui(8, 0, 0, 0, 0);
         gl.uniform1i(instancedLocation, 0);
         gl.uniform1i(tubeUniforms.u_tube, 0);
         // The crown: an ellipsoid round the upper part of the tree.
@@ -901,7 +906,6 @@ export default class TreeCards {
       ReleaseTree(gl, onGPU);
     }
     ReleaseTreeTemplates(gl, gpuTemplates);
-    gl.deleteProgram(program);
 
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);

@@ -8,7 +8,7 @@ import { Centre, Position, Radius } from "../Planet";
 import { NearFade, Settings } from "../Settings";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
-import { DrawTreeCopies, DrawTreeOwn, DrawTreeTubes, ReleaseTree, ReleaseTreeTemplates, TubeGrids, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates, type TemplatesOnGPU } from "./TreeDraw";
+import { DrawTreeCopies, DrawTreeOwn, DrawTreeTubes, ReleaseTree, ReleaseTreeTemplates, TubeGrids, TubeInputGLSL, TubeTriangles, TubeUniformsOf, UploadTree, UploadTreeTemplates, type TemplatesOnGPU, type TubeUniforms } from "./TreeDraw";
 import { TubeGrid, TubeSides, TubeVertexGLSL, UploadRings } from "./Tubes";
 import { TreeSpacing } from "./Woods";
 import { PlaceBlock, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
@@ -66,6 +66,12 @@ const SpriteFloats = 8;
  * dozens of draws each, and phones slowed to a crawl with fifteen.)
  */
 const DetailRange = 1.5;
+/**
+ * Kinds of tree within this many metres (as DetailRange) are uploaded for
+ * drawing whole ahead of time, while there's room (DetailedKept), so
+ * coming within DetailRange doesn't upload one then (megabytes, a stutter).
+ */
+const DetailPrefetch = 25;
 /** A tree drawn whole stays so until this many metres past DetailRange (see Prepare). */
 const StickyMetres = 1;
 /** Whole trees the camera and the player aren't in leave out branches finer than this order (twigs: most of a broadleaf's wood, hardly seen from outside). */
@@ -94,12 +100,15 @@ const FineWoodNear = 6;
  * half a pixel of the circle (one of S sides falls short by r (1 - cos(pi /
  * S))), at most 6 on branches finer than the trunk and limbs; and none at
  * all for branches under TubeMinPixels across (twigs: their leaves hide
- * them). Picked per order and part of the crown, by its thickest branch
- * and its nearest point; the trunk and limbs (DetailedTree.TrunkOrders)
+ * them), each by its own radius. Sides picked per order and part of the
+ * crown, by its thickest branch and its nearest point; the trunk and limbs (DetailedTree.TrunkOrders)
  * each order the most any part of it needs (and enough for a profiled
  * trunk's buttresses), all along it, so their rings meet.
  */
 const TubeMinPixels = 0.6;
+
+/** Most triangles of a tree's clusters drawn into their pictures in a frame (see bakeTree): a whole tree at once held up a frame for long on a phone. */
+const BakeTriangles = 250_000;
 
 /** Bands up the tips of the other trees' trunks and limbs (TubeGrid): a cone, as small as they are on screen. */
 const NearTipBands = 1;
@@ -601,6 +610,18 @@ export default class NearTrees {
     this.species[index] = entry;
   }
 
+  private baking: { program: WebGLProgram, viewProjection: WebGLUniformLocation | null, instanced: WebGLUniformLocation | null, tubeUniforms: TubeUniforms } | null = null;
+
+  /** The clusters' pictures' program (see bakeTree): made once (made again each time, it held up a frame on a phone). */
+  private bakeProgram() {
+    const { gl } = this;
+    if (!this.baking) {
+      const program = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
+      this.baking = { program, viewProjection: GetUniformLocation(gl, program, 'u_viewProjection'), instanced: GetUniformLocation(gl, program, 'u_instanced'), tubeUniforms: TubeUniformsOf(gl, program) };
+    }
+    return this.baking;
+  }
+
   /** Whether tree `index` (TreeCards.Trees) is drawn close up yet (see BakeTree). */
   Ready(index: number) {
     return !!this.atlas && !!this.species[index];
@@ -647,27 +668,48 @@ export default class NearTrees {
     gl.clearColor(Background[0], Background[1], Background[2], 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const bake = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
-    const viewProjectionLocation = GetUniformLocation(gl, bake, 'u_viewProjection');
-    const instancedLocation = GetUniformLocation(gl, bake, 'u_instanced');
-    const tubeUniforms = TubeUniformsOf(gl, bake);
+    const { program: bake, viewProjection: viewProjectionLocation, instanced: instancedLocation, tubeUniforms } = this.bakeProgram();
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
 
     // The whole tree: its own meshes (its trunk and limbs, and its clusters, by index ranges) and its copies of templates.
     const onGPU = await UploadTree(gl, tree, gpuTemplates);
+    /** Ready to draw into the pictures (again, after waiting for the next frame). */
+    const begin = () => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.enable(gl.DEPTH_TEST);
+      gl.disable(gl.CULL_FACE);
+      gl.disable(gl.BLEND);
+      gl.useProgram(bake);
+      gl.vertexAttribI4ui(8, 0, 0, 0, 0);
+      gl.uniform1i(instancedLocation, 0);
+      gl.uniform1i(tubeUniforms.u_tube, 0);
+    };
+    /** Done drawing into them for this frame. */
+    const end = () => {
+      gl.bindVertexArray(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+      gl.enable(gl.CULL_FACE);
+    };
     await NextFrame();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.enable(gl.DEPTH_TEST);
-    gl.disable(gl.CULL_FACE);
-    gl.disable(gl.BLEND);
-    gl.useProgram(bake);
-    gl.uniform1i(instancedLocation, 0);
-    gl.uniform1i(tubeUniforms.u_tube, 0);
+    begin();
 
-    // Each cluster seen from outside the crown, framed by its reach.
+    // Each cluster seen from outside the crown, framed by its reach; a few
+    // a frame (BakeTriangles' worth).
     const sprites: number[] = [];
+    let drawn = 0;
     for (let k = 0, cell = 0; k < tree.Clusters.length && cell < AtlasColumns * RowsPerTree; k += ClusterFloats, cell++) {
       const [cx, cy, cz, reach, ox, oz, first, count] = tree.Clusters.subarray(k, k + ClusterFloats);
+      const cluster = k / ClusterFloats;
+      const triangles = count / 3 + TubeTriangles(onGPU.tubes, cluster + 1)
+        + onGPU.sets.reduce((sum, set) => sum + set.runs[cluster * 2 + 1] * set.indexCount / 3, 0);
+      if (drawn > 0 && drawn + triangles > BakeTriangles) {
+        end();
+        await NextFrame();
+        begin();
+        drawn = 0;
+      }
+      drawn += triangles;
       const column = cell % AtlasColumns, row = Math.floor(cell / AtlasColumns);
       mat4.ortho(projection, -reach, reach, -reach, reach, 0.05, reach * 8);
       mat4.lookAt(view, [cx + ox * reach * 4, cy, cz + oz * reach * 4], [cx, cy, cz], [0, 1, 0]);
@@ -675,7 +717,6 @@ export default class NearTrees {
       gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
       gl.viewport(column * CellPixels, row * CellPixels, CellPixels, CellPixels);
       DrawTreeOwn(gl, onGPU, first, count);
-      const cluster = k / ClusterFloats;
       for (const set of onGPU.sets)
         DrawTreeCopies(gl, set, set.runs[cluster * 2], set.runs[cluster * 2 + 1], instancedLocation);
       // (Its fine branches: the tubes' runs after the trunk and limbs'.)
@@ -683,11 +724,7 @@ export default class NearTrees {
       for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]])
         sprites.push(cx, cy, cz, reach, x, y, column, slot * RowsPerTree + row);
     }
-    gl.bindVertexArray(null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-    gl.enable(gl.CULL_FACE);
-    gl.deleteProgram(bake);
+    end();
     ReleaseTree(gl, onGPU);
 
     // Only the trunk and limbs are drawn from here on (the rest is in the
@@ -847,7 +884,7 @@ export default class NearTrees {
     };
     const tubes: TubeBuffers = {
       rings, segments: instanceArray(tree.TubeSegments), tips: instanceArray(tree.TubeTips),
-      segmentRanges: tree.TubeRanges, tipRanges: tree.TipRanges, radii: tree.TubeRadii,
+      segmentRanges: tree.TubeRanges, tipRanges: tree.TipRanges, radii: tree.TubeRadii, segmentRadii: tree.SegmentRadii, tipRadii: tree.TipRadii,
       trunkOrders: tree.TrunkOrders, profileSides: tree.ProfileSides, rib: tree.Rib, pad: tree.Pad,
     };
     gl.bindVertexArray(null);
@@ -1098,17 +1135,37 @@ export default class NearTrees {
         return fromCrown + toTrunk * 0.01 - (wasWhole.has(TreeKey(tree)) ? StickyMetres : 0);
       };
       const ranks = new Map(placed.map((tree) => [tree, bounds.has(tree) ? rank(tree) : Infinity]));
+      // At most one kind uploaded a frame (megabytes: more at once held up
+      // the frame); a tree of a kind not uploaded yet stays as the others.
+      let uploaded = false;
+      const ready = (species: number) => {
+        if (this.detailedBuffers.has(species) || !uploaded) {
+          uploaded ||= !this.detailedBuffers.has(species);
+          this.uploadDetailed(species);
+        }
+        return this.detailedBuffers.has(species);
+      };
       const candidates = placed.filter((tree) => trees[tree.species] && bounds.get(tree)?.onScreen && ranks.get(tree)! < DetailRange)
         .sort((a, b) => ranks.get(a)! - ranks.get(b)!);
       for (const tree of candidates) {
+        if (!ready(tree.species))
+          continue;
         whole.add(tree);
-        this.uploadDetailed(tree.species);
         const base = [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]];
         const buffers = this.detailedBuffers.get(tree.species);
         const inside = ranks.get(tree)! < 0;
         const { runs, woodRuns, tubeRuns } = buffers ? this.detailedRuns(buffers, viewProjection, chart.AxisX, base, tree.up, tree.yaw, tree.size, inside)
           : { runs: [], woodRuns: [], tubeRuns: { segments: [], tips: [] } };
         this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, inside, runs, woodRuns, tubeRuns });
+      }
+      // The nearest kind coming not uploaded yet, if there's room for it.
+      if (!uploaded && this.detailedBuffers.size < DetailedKept) {
+        let next: Placed | undefined;
+        for (const tree of placed)
+          if (trees[tree.species] && !this.detailedBuffers.has(tree.species) && ranks.get(tree)! < DetailPrefetch && (!next || ranks.get(tree)! < ranks.get(next)!))
+            next = tree;
+        if (next)
+          this.uploadDetailed(next.species);
       }
     }
     this.wholeLast = new Set([...whole].map(TreeKey));
@@ -1229,10 +1286,37 @@ export default class NearTrees {
         if (slots[k] > 0 || radii[order * DetailedChunks + k] > 0 && nears[k] >= 0)
           sides[order * DetailedChunks + k] = most;
     }
-    const tubeRuns: TubeRuns = {
-      segments: TubeSides.map((count) => joined(tree.tubes.segmentRanges, (order, k) => sides[order * DetailedChunks + k] === count)),
-      tips: TubeSides.map((count) => joined(tree.tubes.tipRanges, (order, k) => sides[order * DetailedChunks + k] === count)),
-    };
+    // Each order and part's segments (and tips) with the sides it has: as
+    // far as they're TubeMinPixels across (thickest first), finer than the
+    // trunk and limbs.
+    const tubeRuns: TubeRuns = { segments: TubeSides.map(() => []), tips: TubeSides.map(() => []) };
+    for (const [ranges, pieceRadii, into] of [[tree.tubes.segmentRanges, tree.tubes.segmentRadii, tubeRuns.segments], [tree.tubes.tipRanges, tree.tubes.tipRadii, tubeRuns.tips]] as const)
+      for (let slot = 0; slot + 1 < ranges.length; slot++) {
+        const count = sides[slot] ?? 0;
+        if (!count)
+          continue;
+        const first = ranges[slot], order = Math.floor(slot / DetailedChunks);
+        let end = ranges[slot + 1];
+        if (order > trunkOrders) {
+          // (The first thinner than that: thickest first, so by halving.)
+          const least = nears[slot % DetailedChunks] * pixel * TubeMinPixels / (2 * size);
+          let low = first;
+          while (low < end) {
+            const middle = (low + end) >> 1;
+            if (pieceRadii[middle] >= least)
+              low = middle + 1;
+            else
+              end = middle;
+          }
+        }
+        if (end <= first)
+          continue;
+        const runs = into[TubeSides.indexOf(count)];
+        if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] === first)
+          runs[runs.length - 1] += end - first;
+        else
+          runs.push(first, end - first);
+      }
     return { runs, woodRuns: joined(tree.woodRanges, (order, k) => order <= orders[k]), tubeRuns };
   }
 
@@ -1432,6 +1516,9 @@ interface TubeBuffers {
   tips: { array: WebGLVertexArrayObject, instances: WebGLBuffer };
   segmentRanges: Uint32Array;
   tipRanges: Uint32Array;
+  /** Each segment's and tip's radius (each order and part's thickest first: see DetailedTree.TubeSegments). */
+  segmentRadii: Float32Array;
+  tipRadii: Float32Array;
   radii: Float32Array;
   trunkOrders: number;
   profileSides: number;

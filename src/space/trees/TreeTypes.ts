@@ -237,8 +237,9 @@ export interface DetailedTree {
    * each, TubeRowRings a row). Segments: each one's first ring (the next
    * ring is its other end); tips: a tube's last ring (RoundTip set: a round
    * end). Each sorted by order, then by part of the crown (DetailedChunks,
-   * with where each starts: orders x DetailedChunks + 1), and each order
-   * and part's thickest radius.
+   * with where each starts: orders x DetailedChunks + 1), then thickest
+   * first; each order and part's thickest radius; and each segment's and
+   * tip's radius (in their order).
    */
   TubeRings: Float32Array;
   TubeSegments: Uint32Array;
@@ -246,6 +247,8 @@ export interface DetailedTree {
   TubeTips: Uint32Array;
   TipRanges: Uint32Array;
   TubeRadii: Float32Array;
+  SegmentRadii: Float32Array;
+  TipRadii: Float32Array;
   /** Orders up to this (TreeSpecies.trunkOrders: the trunk and limbs) are drawn with the same sides all along (no seams), at least ProfileSides. */
   TrunkOrders: number;
   ProfileSides: number;

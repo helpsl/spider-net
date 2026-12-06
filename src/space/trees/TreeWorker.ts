@@ -47,7 +47,7 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
     const trees = only !== undefined ? [detailed(only)] : plants.map((_, s) => detailed(s));
     const reply: DetailedReply = { detailedSeason: message.detailedSeason, only, trees, templates: [...templates.values()] };
     (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, [
-      ...trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, ...t.Sets.flatMap((set) => [set.Instances.buffer, set.Ranges.buffer]), t.Chunks.buffer, t.WoodChunks.buffer, t.WoodRanges.buffer, t.TubeRings.buffer, t.TubeSegments.buffer, t.TubeRanges.buffer, t.TubeTips.buffer, t.TipRanges.buffer, t.TubeRadii.buffer]),
+      ...trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, ...t.Sets.flatMap((set) => [set.Instances.buffer, set.Ranges.buffer]), t.Chunks.buffer, t.WoodChunks.buffer, t.WoodRanges.buffer, t.TubeRings.buffer, t.TubeSegments.buffer, t.TubeRanges.buffer, t.TubeTips.buffer, t.TipRanges.buffer, t.TubeRadii.buffer, t.SegmentRadii.buffer, t.TipRadii.buffer]),
       ...reply.templates.flatMap((t) => t.Parts.flatMap((part) => [part.Vertices.buffer, part.Indices.buffer])),
     ]);
     return;
@@ -562,18 +562,19 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   }
   // The tubes' segments and tips sorted by order and part of the crown (a
   // tip in its tube's last segment's part), as the mesh's triangles: each
-  // a run; with the thickest radius in each.
+  // a run, thickest first (so the thinnest can be left off its end); with
+  // the thickest radius in each.
   const tubeOrders = Math.max(0, ...tubes.Segments.map((segment) => segment.order + 1));
   const tubeSlot = (order: number, chunk: number) => order * DetailedChunks + chunk;
   const tipChunk = new Map<number, number>();
   tubes.Segments.forEach((segment) => tipChunk.set(segment.ring + 1, woodChunkOf.get(segment)!));
-  const sorted = <T extends { order: number }>(list: T[], slot: (item: T) => number, ring: (item: T) => number) => {
+  const sorted = <T extends { order: number, radius: number }>(list: T[], slot: (item: T) => number, ring: (item: T) => number) => {
     const ranges = new Uint32Array(tubeOrders * DetailedChunks + 1);
-    const order = list.slice().sort((a, b) => slot(a) - slot(b));
+    const order = list.slice().sort((a, b) => slot(a) - slot(b) || b.radius - a.radius);
     order.forEach((item) => ranges[slot(item) + 1]++);
     for (let r = 1; r < ranges.length; r++)
       ranges[r] += ranges[r - 1];
-    return { rings: Uint32Array.from(order, ring), ranges };
+    return { rings: Uint32Array.from(order, ring), ranges, radii: Float32Array.from(order, (item) => item.radius) };
   };
   const segmentsSorted = sorted(tubes.Segments, (segment) => tubeSlot(segment.order, woodChunkOf.get(segment)!), (segment) => segment.ring);
   const tips = tubes.Tips.filter((tip) => tipChunk.has(tip.ring & 0x7fffffff) && tip.order < tubeOrders);
@@ -598,6 +599,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   return {
     Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), OrderCounts: orderCounts, WoodChunks: woodChunks, WoodRanges: woodRanges, Sets: sets, Chunks: chunks, SeasonKeys: [...seasonKeys], Tint: tint,
     TubeRings: tubes.Rings, TubeSegments: segmentsSorted.rings, TubeRanges: segmentsSorted.ranges, TubeTips: tipsSorted.rings, TipRanges: tipsSorted.ranges, TubeRadii: tubeRadii,
+    SegmentRadii: segmentsSorted.radii, TipRadii: tipsSorted.radii,
     TrunkOrders: trunkOrders, ProfileSides: ProfileSides(plant.tubes), ...(({ rib, pad }) => ({ Rib: rib, Pad: pad }))(CrossSection(plant.tubes)),
   };
 }
