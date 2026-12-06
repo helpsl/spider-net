@@ -33,8 +33,14 @@
  * 19: no meshes: the wood is tubes, foliage and flowers instances and organ sets
  * (PlantOutput.meshes, GenerateOptions.organs, bladeLod and tubes gone); supports as
  * shapes (PlantOutput.supports); TubeSet.crossSection and profiled tubes; flower and
- * fruit stalks as recorded organ sets. */
-export type ApiVersion = 19;
+ * fruit stalks as recorded organ sets.
+ * 20: a twig cluster's wood part has levels (drawn at its foliage's level); a fruit has
+ * a hull as its second level (lodKind "hull"); a needle shoot's last two levels are flat
+ * blades; a palmate leaf's petiole coarsens with its blades; tubes in order of branch
+ * order and thickness; PlantOutput.seasonChanges.
+ * 21: environment.groundSlopeDeg and groundAspectDeg: sloping soil for the roots (level by
+ * default; every plant's key changes with the new parameters). */
+export type ApiVersion = 21;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -120,14 +126,25 @@ export interface Template {
   /** How a viewer picks a level. "rows": a blade, drawn at the coarsest level whose rows
    * (lodRows[level], 0 = all; the coarsest is a two-triangle kite) are a few pixels apart.
    * "needles": a needle shoot keeping every 1st, 2nd, 4th, 8th, 16th needle while one
-   * needle (needleWidth, m) stays a pixel wide. A cluster's foliage part uses its foliage's
-   * kind with lodSize. "none": one level (flowers, fruit). "distance": reserved. */
-  lodKind: 'rows' | 'needles' | 'none' | 'distance';
+   * needle (needleWidth, m) stays a pixel wide; each kept needle widened by its step, a
+   * four-sided spike at the first three levels and a flat blade at the last two (two
+   * triangles back to back, each a quarter turn from the last kept needle's). A cluster's
+   * foliage part uses its foliage's kind with lodSize, and its wood part is drawn at the
+   * level picked for the foliage
+   * (from the third level on its twigs keep only the rings their line needs to stay within
+   * half a pixel where that level is picked, with half the sides at the last two; the
+   * second is null). "hull": a fruit of two levels, lods[1] its hull, for one a few
+   * pixels long (lodSize: its length): four rings of six sides along +Z closed to a point
+   * at each end, each ring an ellipse fitted to the fruit's vertices in that quarter of its
+   * length and coloured as their mean (both colour keys). "none": one level (flowers, and
+   * a fruit no finer than a hull). "distance": reserved. */
+  lodKind: 'rows' | 'needles' | 'hull' | 'none' | 'distance';
   lodRows?: number[];
   needleWidth?: number;
   /** In template units, times the instance's scale to pick a level. A cluster: one leaf's
-   * length ("rows") or one needle's width ("needles"); its wood part has one level. A
-   * compound leaf: its longest leaflet's length (absent: the leaf's own length, 1). */
+   * length ("rows") or one needle's width ("needles"). A
+   * compound leaf: its longest leaflet's length (absent: the leaf's own length, 1). A
+   * fruit ("hull"): its length along Z. */
   lodSize?: number;
   /** How its sets' timelines read (see InstanceSet.timeline): "organ" (a flower, a
    * leaf, a needle shoot) or "fruit". A flower or fruit is built full size (open, or grown
@@ -266,6 +283,11 @@ export interface InstanceSet {
  * wood moves a child by its parent's move there). Engines tessellate tubes themselves
  * (on the GPU, or once to a mesh on the CPU); Verdant ships a reference for both beside
  * the API (docs/tubes.md).
+ *
+ * Tubes come by branch order (the trunk first), and within an order the thickest at its
+ * base first (its base point's largest radius; equal ones in the order they grew): a
+ * viewer that draws only the first so many of an order draws its thickest. A tube never
+ * comes before its parent.
  *
  * Tube records, 16 bytes each, little-endian:
  *
@@ -598,6 +620,16 @@ export interface PlantOutput {
    * timelines: s < [2] ? mix(color, color2, ramp([0], [1])) : mix(color2, color3,
    * ramp([2], [3])). */
   seasonKeys: [number, number, number, number];
+  /** The spans of the year in which the plant as drawn changes: [from, until] in season
+   * units within 0 .. 1, ascending, each more than 1/512 from the next (nearer ones are
+   * one span: each leaf falls at its own moment, and a crown's fall is the span of them;
+   * from = until: a single moment). Between spans the plant at its age looks the same at every season, so a
+   * viewer that keeps pictures of it (cards, impostors) need make them again only when
+   * the season has moved through a span. They hold every ramp a timeline gives (of the
+   * instances there at the age, of cluster foliage, of organ sets: organs growing and
+   * going, fruit growing, ripening and falling, and with the fruit the crop's weight) and
+   * the leaves' colour ramps (seasonKeys) where some leaf's colour keys differ. */
+  seasonChanges: [number, number][];
   /** The light direction the plant grew toward (unit, plant frame). */
   lightDir: [number, number, number];
   collider: Collider;

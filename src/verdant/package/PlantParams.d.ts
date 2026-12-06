@@ -118,6 +118,16 @@ export interface VerdantEnvironment {
   fluidCurrent01: number;
   /** Epiphyte Substrate Tilt. Range 0 .. 90. Epiphyte mount. Default 0. */
   substrateTiltDeg: number;
+  /**
+   * Ground Slope (deg). Range 0 .. 60. The soil's incline under the plant: lateral roots run
+   * along it and aerial roots anchor on it. The stems stay upright. 0 = level. Default 0.
+   */
+  groundSlopeDeg: number;
+  /**
+   * Ground Aspect (deg). Range 0 .. 360. The downhill bearing of the slope, about the up axis
+   * from +x towards +z (as lightAzimuthDeg). Default 0.
+   */
+  groundAspectDeg: number;
   support: VerdantSupport;
 }
 
