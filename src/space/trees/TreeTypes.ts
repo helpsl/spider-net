@@ -83,7 +83,7 @@ export interface TreeTubes {
   TubeTips: Uint32Array;
   SegmentRuns: Uint32Array;
   TipRuns: Uint32Array;
-  /** Sides the trunk and limbs are drawn with (enough for a profiled trunk's buttresses or ribs: see ProfileSides); finer branches have TwigSides. */
+  /** Sides the trunk and limbs are drawn with (seen from tens of metres: 8, or up to 16 for a profiled trunk's buttresses or ribs, see ProfileSides); finer branches have TwigSides. */
   WoodSides: number;
   /** The cross-section's uniforms (see CrossSection). */
   Rib: [number, number, number, number];

@@ -1,7 +1,7 @@
 import { UploadBufferAsync } from "../CardAtlas";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import { BindTreeInstances, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeMesh, type TreeTemplate, type TreeTubes } from "./TreeTypes";
-import { TubeGrid, UploadRings } from "./Tubes";
+import { TipBands, TubeGrid, UploadRings } from "./Tubes";
 
 /**
  * A tree (TreeMesh) on the GPU, for rendering pictures of it (TreeCards'
@@ -137,7 +137,7 @@ export interface TubesOnGPU {
   rings: WebGLTexture;
   segments: { array: WebGLVertexArrayObject, buffer: WebGLBuffer };
   tips: { array: WebGLVertexArrayObject, buffer: WebGLBuffer };
-  grids: Map<number, { segment: WebGLBuffer, segmentCount: number, tip: WebGLBuffer, tipCount: number }>;
+  grids: Map<number, ReturnType<typeof TubeGrids>>;
   segmentRuns: Uint32Array;
   tipRuns: Uint32Array;
   woodSides: number;
@@ -169,7 +169,7 @@ layout (location = 8) in uint a_ring;
 uniform int u_tube;
 `;
 
-/** Index buffers of TubeGrid (a segment's and a tip's) with `sides`. */
+/** Index buffers of TubeGrid (a segment's and a tip's, TipBands up it) with `sides`. */
 export function TubeGrids(gl: WebGL2RenderingContext, sides: number) {
   const buffer = (data: Uint16Array) => {
     const b = gl.createBuffer()!;
@@ -177,8 +177,8 @@ export function TubeGrids(gl: WebGL2RenderingContext, sides: number) {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data, gl.STATIC_DRAW);
     return b;
   };
-  const segment = TubeGrid(sides, false), tip = TubeGrid(sides, true);
-  return { segment: buffer(segment), segmentCount: segment.length, tip: buffer(tip), tipCount: tip.length };
+  const tipBands = TipBands(sides), segment = TubeGrid(sides, 0), tip = TubeGrid(sides, tipBands);
+  return { segment: buffer(segment), segmentCount: segment.length, tip: buffer(tip), tipCount: tip.length, tipBands };
 }
 
 /** A vertex array of one ring a instance (location 8) from `data`. */
@@ -243,7 +243,7 @@ export function DrawTreeTubes(gl: WebGL2RenderingContext, tubes: TubesOnGPU, gro
     const first = runs[group * 2], count = runs[group * 2 + 1];
     if (!count)
       continue;
-    gl.uniform1i(u.u_tip, tip);
+    gl.uniform1i(u.u_tip, tip ? grid.tipBands : 0);
     gl.bindVertexArray(array);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     // (No base instance in WebGL 2: the instances are pointed at from the run's first.)

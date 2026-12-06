@@ -100,6 +100,10 @@ const FineWoodNear = 6;
  * trunk's buttresses), all along it, so their rings meet.
  */
 const TubeMinPixels = 0.6;
+
+/** Bands up the tips of the other trees' trunks and limbs (TubeGrid): a cone, as small as they are on screen. */
+const NearTipBands = 1;
+
 /** Sets of instances of fewer vertices than this in all are drawn whole (splitting them would cost more in draws than it saves). */
 const MinSplitVertices = 30000;
 
@@ -492,7 +496,7 @@ export default class NearTrees {
     tubes: TubeBuffers,
   }>();
   /** Per side count (TubeSides): a segment's triangles (two rings), and a tip's (a ring and its apex). */
-  private readonly tubeGrids: { segment: WebGLBuffer, segmentCount: number, tip: WebGLBuffer, tipCount: number }[];
+  private readonly tubeGrids: ReturnType<typeof TubeGrids>[];
   /** The trees drawn whole this frame, and how many of their own meshes' indices (OrderCounts: all, for the ones the camera or player is in). */
   /** Trees drawn whole this frame: where, and per set the runs of its instances drawn (first, count, ...: see Prepare). */
   private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, inside: boolean, runs: number[][], woodRuns: number[], tubeRuns: TubeRuns }[] = [];
@@ -936,7 +940,7 @@ export default class NearTrees {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32UI, PieceRow, data.length / PieceRow, 0, gl.RED_INTEGER, gl.UNSIGNED_INT, data);
-      const grid = TubeGrid(tree.WoodSides, tip === 1), buffer = gl.createBuffer()!;
+      const grid = TubeGrid(tree.WoodSides, tip ? NearTipBands : 0), buffer = gl.createBuffer()!;
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, grid, gl.STATIC_DRAW);
       return { array: gl.createVertexArray()!, pieces, count, grid: buffer, gridCount: grid.length };
@@ -1286,7 +1290,6 @@ export default class NearTrees {
       gl.uniform3fv(tu.u_pad, buffers.tubes.pad);
       for (const tip of [0, 1]) {
         const { array, instances } = tip ? buffers.tubes.tips : buffers.tubes.segments;
-        gl.uniform1i(tu.u_tip, tip);
         gl.bindVertexArray(array);
         gl.bindBuffer(gl.ARRAY_BUFFER, instances);
         TubeSides.forEach((count, k) => {
@@ -1295,6 +1298,7 @@ export default class NearTrees {
             return;
           const grid = this.tubeGrids[k];
           gl.uniform1i(tu.u_sides, count);
+          gl.uniform1i(tu.u_tip, tip ? grid.tipBands : 0);
           gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tip ? grid.tip : grid.segment);
           for (let r = 0; r < runs.length; r += 2) {
             // (No base instance in WebGL 2: the instances are pointed at from the run's first.)
@@ -1358,7 +1362,7 @@ export default class NearTrees {
           return;
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, part.pieces);
-        gl.uniform1i(wu.u_tip, tip);
+        gl.uniform1i(wu.u_tip, tip ? NearTipBands : 0);
         gl.uniform1i(wu.u_pieceCount, part.count);
         gl.bindVertexArray(part.array);
         gl.drawElementsInstanced(gl.TRIANGLES, part.gridCount, gl.UNSIGNED_SHORT, 0, count * part.count);

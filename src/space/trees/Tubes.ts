@@ -42,9 +42,12 @@ const TubeColour = (c: number[]) => [0, 1, 2].reduce((v, k) => v * 256 + Math.ro
 /**
  * The tubes of branch order `fromOrder` to `toOrder`, at the plant's age,
  * with the crop's weight `crop` (0..1: each point moved by its loadOffset
- * times it) and colours times `tint`.
+ * times it) and colours times `tint`. A tube's rings that are within
+ * `tolerance` (metres) of where they'd be without them (centre and radius
+ * on the way between the rings either side) are left out: its straight,
+ * evenly tapering stretches drawn as one segment.
  */
-export function DecodeTubes(set: TubeSet, crop: number, tint: number, fromOrder = 0, toOrder = Infinity): TubeRings {
+export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance = 0, fromOrder = 0, toOrder = Infinity): TubeRings {
   const tv = new DataView(set.tubes.buffer, set.tubes.byteOffset, set.tubes.byteLength);
   const pv = new DataView(set.points.buffer, set.points.byteOffset, set.points.byteLength);
   const pb = set.points, t = set.age;
@@ -124,11 +127,7 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, fromOrder 
         junction = { at, radius: rp, base: radius(first, end) };
     }
     const profile = flags & 32 ? Profiled | (order === 0 ? Trunk : 0) : 0;
-    const firstRing = rings.length / (TubeTexels * 4);
-    along.forEach((g, q) => {
-      let n = frameNormal(g.j);
-      n = sub(n, g.tan.map((v) => v * dot(n, g.tan)));
-      n = dot(n, n) > 1e-8 ? norm(n) : norm(cross(g.tan, Math.abs(g.tan[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+    const radii = along.map((g) => {
       let r = radius(g.j, end);
       if (junction && g.j - first < 8) {
         const d = Math.hypot(...sub(g.c, junction.at)), x = Math.min(1, Math.max(0, (d - junction.radius) / Math.max(1e-6, 1.5 * junction.base)));
@@ -137,23 +136,63 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, fromOrder 
         if (d < junction.radius)
           r = Math.min(r, junction.radius - d);
       }
+      return r;
+    });
+    const firstRing = rings.length / (TubeTexels * 4);
+    KeptRings(along.map((g) => g.c), radii, tolerance).forEach((q, kept) => {
+      const g = along[q], r = radii[q];
+      let n = frameNormal(g.j);
+      n = sub(n, g.tan.map((v) => v * dot(n, g.tan)));
+      n = dot(n, n) > 1e-8 ? norm(n) : norm(cross(g.tan, Math.abs(g.tan[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
       const c = g.j * 28;
       rings.push(g.c[0], g.c[1], g.c[2], r, n[0], n[1], n[2], pb[c + 22] / 255, g.tan[0], g.tan[1], g.tan[2], TubeColour(colour(pb[c + 23] / 255)),
         profile, (g.j - first) / Math.max(1, last - first), 0, 0);
-      if (q > 0) {
-        const p = along[q - 1].c;
-        segments.push({ ring: firstRing + q - 1, order, at: lerp(p, g.c, 0.5), radius: Math.max(r, rings[(firstRing + q - 1) * TubeTexels * 4 + 3]), root });
+      if (kept > 0) {
+        const o = (firstRing + kept - 1) * TubeTexels * 4, p = [rings[o], rings[o + 1], rings[o + 2]];
+        segments.push({ ring: firstRing + kept - 1, order, at: lerp(p, g.c, 0.5), radius: Math.max(r, rings[o + 3]), root });
       }
     });
     if (capEnd) {
-      const tip = along[along.length - 1];
-      tips.push({ ring: (firstRing + along.length - 1) | (capEnd === 2 ? RoundTip : 0), order, at: tip.c, radius: rings[rings.length - TubeTexels * 4 + 3], root });
+      const tip = along[along.length - 1], last = rings.length / (TubeTexels * 4) - 1;
+      tips.push({ ring: last | (capEnd === 2 ? RoundTip : 0), order, at: tip.c, radius: rings[last * TubeTexels * 4 + 3], root });
     }
   }
   // (Rows filled out to the texture's width.)
   const count = rings.length / (TubeTexels * 4), padded = new Float32Array(Math.max(1, Math.ceil(count / TubeRowRings)) * TubeRowRings * TubeTexels * 4);
   padded.set(rings);
   return { Rings: padded, Segments: segments, Tips: tips };
+}
+
+/**
+ * Which of a tube's rings (centres and radii) to keep: the first and last,
+ * and between them as few as leave every ring left out within `tolerance`
+ * of the way between the kept ones either side (its centre and its radius,
+ * at its distance along); all of them if `tolerance` is 0.
+ */
+function KeptRings(centres: number[][], radii: number[], tolerance: number) {
+  const n = centres.length;
+  if (!(tolerance > 0) || n < 3)
+    return Array.from({ length: n }, (_, q) => q);
+  const along = [0];
+  for (let q = 1; q < n; q++)
+    along.push(along[q - 1] + Math.hypot(...sub(centres[q], centres[q - 1])));
+  const fits = (a: number, b: number) => {
+    for (let q = a + 1; q < b; q++) {
+      const u = along[b] > along[a] ? (along[q] - along[a]) / (along[b] - along[a]) : 0;
+      if (Math.hypot(...sub(centres[q], lerp(centres[a], centres[b], u))) > tolerance || Math.abs(radii[q] - (radii[a] + (radii[b] - radii[a]) * u)) > tolerance)
+        return false;
+    }
+    return true;
+  };
+  const kept = [0];
+  for (let a = 0; a < n - 1;) {
+    let b = a + 1;
+    while (b + 1 < n && fits(a, b + 1))
+      b++;
+    kept.push(b);
+    a = b;
+  }
+  return kept;
 }
 
 /** The fewest sides a profiled tube of `set` needs to show its ribs or buttresses (as Verdant's viewer), or 0. */
@@ -169,10 +208,13 @@ export function CrossSection(set: TubeSet): { rib: [number, number, number, numb
   return { rib: [cs.ribCount, cs.ribDepth, cs.buttressCount, cs.buttressReach], pad: [cs.padWidth, cs.padThickness, cs.padRadius] };
 }
 
-/** A segment's triangles (two rings of `sides`: vertex ring × sides + side), and a tip's (four rings up its dome). */
-export function TubeGrid(sides: number, tip: boolean) {
+/** Bands up a tip's dome (TubeGrid) drawn with `sides`: a cone where it has few (a few pixels across), else a rounder dome. */
+export const TipBands = (sides: number) => sides >= 8 ? 3 : 1;
+
+/** A segment's triangles (two rings of `sides`: vertex ring × sides + side; `tipBands` 0), or a tip's (`tipBands` bands up its dome: u_tip). */
+export function TubeGrid(sides: number, tipBands: number) {
   const indices: number[] = [];
-  for (let ring = 0; ring < (tip ? 3 : 1); ring++)
+  for (let ring = 0; ring < Math.max(1, tipBands); ring++)
     for (let i = 0; i < sides; i++) {
       const a = ring * sides, next = (i + 1) % sides;
       indices.push(a + i, a + next, a + sides + next, a + i, a + sides + next, a + sides + i);
@@ -183,7 +225,7 @@ export function TubeGrid(sides: number, tip: boolean) {
 /**
  * A tube's vertex in the tree's frame (tubeVertex), from its ring's texels
  * (u_rings: DecodeTubes' Rings) and gl_VertexID's ring and side (TubeGrid,
- * with u_sides; u_tip: a tip's dome): the cross-section round, or a
+ * with u_sides; u_tip: a tip's dome's bands, 0 for a segment): the cross-section round, or a
  * profiled tube's ribs, pad or buttresses, as Verdant's viewer draws them
  * (its VS_TUBE; TubeSet.crossSection).
  */
@@ -196,11 +238,11 @@ uniform vec3 u_pad;            // padWidth, padThickness, padRadius
 vec4 ringTexel(int ring, int k) { return texelFetch(u_rings, ivec2((ring % ${TubeRowRings}) * ${TubeTexels} + k, ring / ${TubeRowRings}), 0); }
 void tubeVertex(uint word, out vec3 p, out vec3 colour, out float ao) {
   int along = gl_VertexID / u_sides, side = gl_VertexID - along * u_sides;
-  int ring = int(word & 0x7fffffffu) + (u_tip == 1 ? 0 : along);
+  int ring = int(word & 0x7fffffffu) + (u_tip > 0 ? 0 : along);
   vec4 t0 = ringTexel(ring, 0), t1 = ringTexel(ring, 1), t2 = ringTexel(ring, 2), t3 = ringTexel(ring, 3);
   vec3 tangent = t2.xyz, nf = t1.xyz, bf = cross(tangent, nf);
   float th = 6.28318530718 * float(side) / float(u_sides), ct = cos(th), st = sin(th);
-  float phi = u_tip == 1 ? float(along) / 3.0 * 1.57079632679 : 0.0;   // (up a tip's dome)
+  float phi = u_tip > 0 ? float(along) / float(u_tip) * 1.57079632679 : 0.0;   // (up a tip's dome)
   float r = t0.w, rx = r, ry = r, shade = 1.0;
   int profile = int(t3.x);
   if ((profile & ${Profiled}) != 0) {
@@ -222,7 +264,7 @@ void tubeVertex(uint word, out vec3 p, out vec3 colour, out float ao) {
     }
   }
   vec3 rim = nf * (ct * rx) + bf * (st * ry);
-  p = u_tip == 1
+  p = u_tip > 0
     ? t0.xyz + tangent * (sin(phi) * max(rx, ry) * ((word & ${RoundTip >>> 0}u) != 0u ? 0.65 : 0.0)) + rim * max(1e-4, cos(phi))
     : t0.xyz + rim;
   uint packed = uint(t2.w);

@@ -66,6 +66,14 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
 
 
 /**
+ * How far (metres) a tube's rings may be from where they'd be without them
+ * (see DecodeTubes) to be left out: in the trees' pictures and the other
+ * trees' trunks and limbs (Merge), seen from tens of metres; and in a tree
+ * drawn whole (Detailed), seen close up.
+ */
+const MergedTolerance = 0.03, DetailedTolerance = 0.005;
+
+/**
  * A tree as it is in `season` (see TreeMesh): its own meshes, its wood as
  * tubes, and its instances of templates (leaves, needle shoots, twig
  * clusters) as they are, for drawing instanced; the templates added
@@ -212,8 +220,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   // The wood: Verdant's tubes (built on the GPU: see TreeTubes); the
   // tree's size from them as they are without the crop (as the rest), roots
   // below the ground left out of it.
-  const tubes = DecodeTubes(plant.tubes, crop, tint);
-  const unloaded = crop && plant.tubes.loadOffset ? DecodeTubes(plant.tubes, 0, tint) : tubes;
+  const tubes = DecodeTubes(plant.tubes, crop, tint, MergedTolerance);
+  const unloaded = crop && plant.tubes.loadOffset ? DecodeTubes(plant.tubes, 0, tint, MergedTolerance) : tubes;
   for (const segment of unloaded.Segments)
     if (!segment.root)
       for (const ring of [segment.ring, segment.ring + 1]) {
@@ -349,7 +357,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   const { rib, pad } = CrossSection(plant.tubes);
   const wood: TreeTubes = {
     TubeRings: tubes.Rings, TubeSegments: segmentRuns.rings, TubeTips: tipRuns.rings, SegmentRuns: segmentRuns.runs, TipRuns: tipRuns.runs,
-    WoodSides: Math.max(12, ProfileSides(plant.tubes)), Rib: rib, Pad: pad,
+    WoodSides: Math.max(8, Math.min(16, ProfileSides(plant.tubes))), Rib: rib, Pad: pad,
   };
   return {
     Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Height: height, Radius: radius,
@@ -385,7 +393,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   const crop = CropWeightAt(plant.cropLoad, season);
   // The wood as Verdant's tubes (the GPU builds them, with as many sides
   // as each needs: see NearTrees).
-  const tubes = DecodeTubes(plant.tubes, crop, tint);
+  const tubes = DecodeTubes(plant.tubes, crop, tint, DetailedTolerance);
   const vertices: number[] = [];
   /** Triangles by branch order (see DetailedTree.OrderCounts): the plant's own meshes (meshed leaves, stalks) all with the trunk's. */
   const byOrder: number[][] = [];
