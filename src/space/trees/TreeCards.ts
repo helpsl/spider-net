@@ -12,7 +12,8 @@ import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
 import { GrowSeason } from "../../verdant/Season";
 import { TreeInstanceGLSL, Variants, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies, type TreeTemplate } from "./TreeTypes";
-import { ReleaseTree, ReleaseTreeTemplates, TreePieces, UploadTree, UploadTreeTemplates } from "./TreeDraw";
+import { ReleaseTree, ReleaseTreeTemplates, TreePieces, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates } from "./TreeDraw";
+import { RootsAsGrownGLSL, TubeVertexGLSL } from "./Tubes";
 import { TreeSpacing, WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
@@ -72,6 +73,13 @@ export const Species: TreeSpecies[] = [
   { preset: 'willow', settings: { maxAxes: 1500, orders: [{ segmentsPerM: 2 }, null, { internodeLengthM: 0.08 }, { internodeLengthM: 0.08 }] }, leafScale: 2.6, tint: 1, trunkOrders: 1 },
   { preset: 'baobab', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 1.6, tint: 1, trunkOrders: 1 },
 ];
+/**
+ * Twig-cluster templates a tree's small branches are drawn from (Verdant's
+ * habit.clusterTemplateCount, 32 unless set): each is two draws a whole
+ * tree (its wood and its foliage) every frame, and a pine or spruce uses
+ * every one it has.
+ */
+const ClusterTemplates = 8;
 /** Every tree grown: species by species, its variants in turn (tree index = species × Variants + variant). */
 export const Trees: TreeSpecies[] = Species.flatMap((species) => Array.from({ length: Variants }, () => species));
 /** The point on the planet's surface (sea level) at (u, v) on the chart, in Planet's frame. */
@@ -161,8 +169,8 @@ vec2 frameGrid(vec3 d, out vec2 base) {
 
 /** Round the trees (transparent): dark foliage, so edges blend to it. */
 const Background: [number, number, number] = [0.14, 0.24, 0.1];
-/** Most triangles of trees drawn into the atlas in a frame, while baking. */
-const BakeTriangles = 1_500_000;
+/** Most triangles of trees drawn into the atlas in a frame, while baking as the trees come in (more than SeasonBakeTriangles, with no pictures to draw meanwhile; not so many a phone's frame takes long). */
+const BakeTriangles = 500_000;
 /** The same, for the pictures rendered again as the season moves on (taking longer, with the old ones drawn meanwhile). */
 const SeasonBakeTriangles = 250_000;
 /** How far smaller (further) pictures close the gaps between leaves (see MipCardAtlas). */
@@ -228,10 +236,16 @@ uniform vec3 u_crownRadii;
 out vec3 v_color;
 out vec3 v_normal;
 ${TreeInstanceGLSL}
+${TubeInputGLSL}
+${TubeVertexGLSL}
+${RootsAsGrownGLSL}
 void main() {
   vec3 position, colour;
   float ao;
-  treeVertex(a_position, a_color, a_ao, position, colour, ao);
+  if (u_tube == 1)
+    tubeVertex(a_ring, position, colour, ao);
+  else
+    treeVertex(a_position, a_color, a_ao, position, colour, ao);
   // Unlit (the cards are lit when drawn), with Verdant's ambient occlusion:
   // the inside of the crown darker.
   v_color = colour * (0.45 + 0.55 * ao);
@@ -633,6 +647,9 @@ export default class TreeCards {
   private streaming: [WebGLTexture, WebGLTexture] | null = null;
   private baking = false;
   private bakedSeason = NaN;
+  /** The pictures' program and its uniforms (see bake). */
+  private baker: { program: WebGLProgram, viewProjection: WebGLUniformLocation | null, crownCentre: WebGLUniformLocation | null, crownRadii: WebGLUniformLocation | null,
+    instanced: WebGLUniformLocation | null, tubeUniforms: ReturnType<typeof TubeUniformsOf> } | null = null;
   private time = 0;
   /** Cards drawn last frame (2 triangles each), for checking the cost. */
   CardsDrawn = 0;
@@ -749,9 +766,8 @@ export default class TreeCards {
       const factor = TreeDetailFactor[Settings.TreeDetail] ?? 1;
       const species = Trees.map((tree) => ({ ...tree, leafScale: tree.leafScale / Math.pow(factor, 0.25) }));
       const growing = Trees.map((tree, t) => Verdant.Generate(AtDetail(WithSettings(presets[tree.preset],
-        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason } }), factor),
-        // (its leaves all as instances or its mesh; its wood as tubes too, for the finer branches of trees drawn whole)
-        { organs: 'mesh' }, 1));
+        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason }, habit: { clusterTemplateCount: ClusterTemplates } }), factor),
+        {}, 1));
       worker.postMessage({ plants: [], species } satisfies TreeRequest);
       // Each tree shown as soon as it's ready, one by one (each species'
       // first variant first: the others stand in for it till then), the
@@ -823,11 +839,13 @@ export default class TreeCards {
     gl.clearBufferfv(gl.COLOR, 1, [...NormalBackground, 0]);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const program = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
-    const location = (name: string) => GetUniformLocation(gl, program, name);
-    const viewProjectionLocation = location('u_viewProjection');
-    const crownCentreLocation = location('u_crownCentre'), crownRadiiLocation = location('u_crownRadii');
-    const instancedLocation = location('u_instanced');
+    // (Made once: made again each time, it held up a frame on a phone.)
+    this.baker ??= ((program) => {
+      const location = (name: string) => GetUniformLocation(gl, program, name);
+      return { program, viewProjection: location('u_viewProjection'), crownCentre: location('u_crownCentre'), crownRadii: location('u_crownRadii'),
+        instanced: location('u_instanced'), tubeUniforms: TubeUniformsOf(gl, program) };
+    })(CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader));
+    const { program, viewProjection: viewProjectionLocation, crownCentre: crownCentreLocation, crownRadii: crownRadiiLocation, instanced: instancedLocation, tubeUniforms } = this.baker;
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
     const cardSizes = new Float32Array(this.trees.length);
     const gpuTemplates = await UploadTreeTemplates(gl, templates);
@@ -851,7 +869,7 @@ export default class TreeCards {
       // several views a frame.
       const batches: (() => void)[][] = [];
       let inBatch = Infinity, triangles = 0;
-      for (const piece of TreePieces(gl, onGPU, tree.Indices.length, budget, instancedLocation)) {
+      for (const piece of TreePieces(gl, onGPU, tree.Indices.length, budget, instancedLocation, tubeUniforms)) {
         if (inBatch + piece.triangles > budget) {
           batches.push([]);
           inBatch = 0;
@@ -869,7 +887,9 @@ export default class TreeCards {
         gl.disable(gl.CULL_FACE);
         gl.disable(gl.BLEND);
         gl.useProgram(program);
+        gl.vertexAttribI4ui(8, 0, 0, 0, 0);
         gl.uniform1i(instancedLocation, 0);
+        gl.uniform1i(tubeUniforms.u_tube, 0);
         // The crown: an ellipsoid round the upper part of the tree.
         gl.uniform3f(crownCentreLocation, 0, tree.Height * 0.6, 0);
         gl.uniform3f(crownRadiiLocation, Math.max(tree.Radius, tree.Height * 0.2), tree.Height * 0.45, Math.max(tree.Radius, tree.Height * 0.2));
@@ -894,7 +914,6 @@ export default class TreeCards {
       ReleaseTree(gl, onGPU);
     }
     ReleaseTreeTemplates(gl, gpuTemplates);
-    gl.deleteProgram(program);
 
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);

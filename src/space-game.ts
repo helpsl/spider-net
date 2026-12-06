@@ -360,7 +360,7 @@ export default class SpaceGame extends Game {
       this.targeting.CycleTarget();
     const { ship } = this;
     this.targeting.Update(
-      { Position: ship.Position, Forward: ship.Forward, Velocity: vec3.scale(vec3.create(), ship.Forward, ship.Speed) },
+      { Position: ship.Position, Forward: ship.Forward, Velocity: ship.Velocity },
       [...this.Contacts(), ...this.Mode.ExtraContacts?.(this.modeContext) ?? []],
       gameTime.deltaTime);
   }

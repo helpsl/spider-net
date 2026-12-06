@@ -7,3 +7,6 @@
 // copied by scripts/update-verdant.ts; imports run in this order.
 import './WasmUrl';
 import './package/VerdantWorker.js';
+import { RecordedMeshes } from './RecordedMeshes';
+
+RecordedMeshes(self as unknown as DedicatedWorkerGlobalScope);

@@ -134,7 +134,7 @@ export default class RemoteShip {
 
   /** Metres per second. */
   get Velocity(): vec3 {
-    return vec3.scale(vec3.create(), this.Forward, this.Speed);
+    return this.simulated.Ship.Velocity;
   }
 
   /** Reads a ship packet and catches the copy up to now. */

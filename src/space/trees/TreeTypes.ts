@@ -47,15 +47,16 @@ export type TreeRequest = TreePlants | { season: number, only?: number } | { det
   | { plant: Plant, index: number };
 
 /**
- * One tree as it is in a season: its own meshes (wood, meshed leaves,
- * cones...), interleaved (TreeFloatsPerVertex each), and its copies of
- * Verdant's templates (leaves, needle shoots, twig clusters: Sets), drawn
- * instanced (TreeInstanceGLSL), not copied into it; its size; and, for
- * drawing it close up (NearTrees), its own triangles sorted into the trunk
- * and limbs (the first WoodIndexCount indices) and then clusters of leaves
- * and fine twigs, and its copies sorted into the same clusters.
+ * One tree as it is in a season: its own meshes (meshed leaves, stalks,
+ * fruit copied in...), interleaved (TreeFloatsPerVertex each), and its
+ * copies of Verdant's templates (leaves, needle shoots, twig clusters:
+ * Sets), drawn instanced (TreeInstanceGLSL), not copied into it; its wood
+ * as Verdant's tubes (TreeTubes), built on the GPU; its size; and, for
+ * drawing it close up (NearTrees), its own triangles, copies and tube
+ * segments sorted into clusters of leaves and fine twigs, its trunk and
+ * limbs (the tubes' first run) apart.
  */
-export interface TreeMesh {
+export interface TreeMesh extends TreeTubes {
   Vertices: Float32Array;
   Indices: Uint32Array;
   /** Its copies of each template part there in the season. */
@@ -65,10 +66,32 @@ export interface TreeMesh {
   Radius: number;
   /** The box round all of it in its own frame (y up), at its fullest all year: min x, y, z, then max. */
   Box: [number, number, number, number, number, number];
-  WoodIndexCount: number;
   /** Per cluster, ClusterFloats: centre (3), radius, outward (x, z: from the trunk), first index, index count (of its own triangles). */
   Clusters: Float32Array;
 }
+
+/**
+ * A tree's wood as Verdant's tubes, for the GPU to build (Tubes.ts:
+ * TubeVertexGLSL): its rings (DecodeTubes), its segments' and tips'
+ * instances (each a ring: see TubeVertexGLSL), in runs (first, count, ...):
+ * the trunk and limbs (TreeSpecies.trunkOrders) first, then each cluster's
+ * finer branches (in Clusters' order).
+ */
+export interface TreeTubes {
+  TubeRings: Float32Array;
+  TubeSegments: Uint32Array;
+  TubeTips: Uint32Array;
+  SegmentRuns: Uint32Array;
+  TipRuns: Uint32Array;
+  /** Sides the trunk and limbs are drawn with (seen from tens of metres: 8, or up to 16 for a profiled trunk's buttresses or ribs, see ProfileSides); finer branches have TwigSides. */
+  WoodSides: number;
+  /** The cross-section's uniforms (see CrossSection). */
+  Rib: [number, number, number, number];
+  Pad: [number, number, number];
+}
+
+/** Sides the finer branches are drawn with in pictures (the cards' and the clusters': a few pixels across at most). */
+export const TwigSides = 4;
 
 /** A tree's copies of a template's part (TreeTemplate), TreeInstanceFloats each, sorted by cluster. */
 export interface TreeSet {
@@ -171,7 +194,7 @@ export const TreeFloatsPerVertex = 7;
  * into the tree: a pine's twig cluster is held once, not thousands of times.
  */
 export interface DetailedTree {
-  /** The tree's own meshes, TreeFloatsPerVertex a vertex, as they are in the season (only what's there). */
+  /** The tree's own meshes (meshed leaves and stalks: its wood is its tubes), TreeFloatsPerVertex a vertex, as they are in the season (only what's there). */
   Vertices: Float32Array;
   Indices: Uint32Array;
   /**
@@ -181,9 +204,9 @@ export interface DetailedTree {
    */
   OrderCounts: number[];
   /**
-   * The parts of its crown its own meshes' triangles are sorted into
-   * (DetailedChunks; within each order), as Chunks: so parts off screen,
-   * and twigs further off, can be left out.
+   * The parts of its crown its wood (tubes) and own meshes' triangles are
+   * sorted into (DetailedChunks; within each order), as Chunks: so parts
+   * off screen, and twigs further off, can be left out.
    */
   WoodChunks: Float32Array;
   /** Where each order's triangles in each part start (orders x DetailedChunks + 1), in indices. */
@@ -210,13 +233,13 @@ export interface DetailedTree {
   /** All its colours times this (TreeSpecies.tint: its own meshes' already are). */
   Tint: number;
   /**
-   * Its branches finer than TreeSpecies.trunkOrders, as Verdant's tubes
-   * (Tubes.ts: the rings, TubeTexels texels each, TubeRowRings a row; its
-   * mesh leaves them out). Segments: each one's first ring (the next ring
-   * is its other end); tips: a tube's last ring (RoundTip set: a round end).
-   * Each sorted by order, then by part of the crown (as WoodRanges, with
-   * where each starts: orders x DetailedChunks + 1), and each order and
-   * part's thickest radius.
+   * Its wood, as Verdant's tubes (Tubes.ts: the rings, TubeTexels texels
+   * each, TubeRowRings a row). Segments: each one's first ring (the next
+   * ring is its other end); tips: a tube's last ring (RoundTip set: a round
+   * end). Each sorted by order, then by part of the crown (DetailedChunks,
+   * with where each starts: orders x DetailedChunks + 1), then thickest
+   * first; each order and part's thickest radius; and each segment's and
+   * tip's radius (in their order).
    */
   TubeRings: Float32Array;
   TubeSegments: Uint32Array;
@@ -224,6 +247,14 @@ export interface DetailedTree {
   TubeTips: Uint32Array;
   TipRanges: Uint32Array;
   TubeRadii: Float32Array;
+  SegmentRadii: Float32Array;
+  TipRadii: Float32Array;
+  /** Orders up to this (TreeSpecies.trunkOrders: the trunk and limbs) are drawn with the same sides all along (no seams), at least ProfileSides. */
+  TrunkOrders: number;
+  ProfileSides: number;
+  /** The cross-section's uniforms (see CrossSection). */
+  Rib: [number, number, number, number];
+  Pad: [number, number, number];
 }
 
 /**
