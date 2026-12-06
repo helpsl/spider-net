@@ -73,6 +73,12 @@ float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
+// Value noise along a line: a random value at each whole number, eased between.
+float smoothNoise(float x) {
+  float i = floor(x), f = fract(x);
+  return mix(hash(vec2(i, 1.0)), hash(vec2(i + 1.0, 1.0)), f * f * (3.0 - 2.0 * f));
+}
+
 // How much of a line at each whole value of c covers the pixel (0..1),
 // 'width' wide (in c's units); faded out as the lines close up to a pixel
 // or two apart, where they'd only shimmer.
@@ -112,7 +118,11 @@ void main() {
     base *= 0.97 + 0.06 * panel;
     roughness += (panel - 0.5) * 0.1;
     base *= 1.0 - 0.45 * lines(c, 0.008);
-    float streaks = 0.6 + 0.4 * hash(vec2(floor(v_local.x * 9.0), 1.0));
+    // (Streaks run back with the flow: they vary across it, softly, at two
+    // widths. Hard-edged bands read as facets, up close.)
+    vec3 an = abs(ln);
+    float side = an.x > an.y && an.x >= an.z ? v_local.y : v_local.x;
+    float streaks = 0.55 + 0.25 * smoothNoise(side * 9.0) + 0.2 * smoothNoise(side * 23.0 + 7.0);
     base *= 1.0 - 0.45 * smoothstep(1.6, 3.25, v_local.z) * streaks;
   } else if (u_surface == 2) {
     // Heat-shield tiles, 0.2 m square, rows staggered; each tile's shade

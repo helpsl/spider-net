@@ -1,6 +1,6 @@
 import { mat4, quat, vec2, vec3, type ReadonlyQuat, type ReadonlyVec2, type ReadonlyVec3 } from "gl-matrix";
 import {
-  Attitude, AttitudeFrom, Body, BodyRadius, CarryWithSky, HasGround, type SkyFrame, BodyAt, DistanceFrom, EarthHeightAboveSea, GravityAt, HeadingAt, HeightAboveGround,
+  Attitude, AttitudeFrom, Body, BodyRadius, CarryWithSky, HasGround, type SkyFrame, BodyAt, DistanceFrom, EarthHeightAboveSea, GravityAt, HeadingAt, HeightAboveGround, HeightAboveSea,
   IsUnderWater, LandHeightBelow, LevelAttitude, LocalFrame, MoveOverPlanet, PointOnMap, Position, SetHeightAboveGround,
   TurnBetween, UpAt, UpFrom,
 } from "./Planet";
@@ -65,8 +65,12 @@ const LevelRate = 1.2;
 export const SafeLandingSpeed = 48;
 /** Steepest ground (1 - normal's up part) a ship can land on. */
 export const MaxLandingSlope = 0.12;
-/** Nose further below the horizon than this (sine) at touchdown is a dive, not a landing. */
-const MaxTouchdownDive = 0.3;
+/**
+ * Coming down faster than this (metres per second) at touchdown is a
+ * dive, not a landing: whichever way the nose points (with no air to hold
+ * it up, the ship comes down where it's pointed).
+ */
+const MaxTouchdownSink = 15;
 /** Rolling resistance on the ground, metres per second² (as well as the air's drag). */
 const RollingResistance = 0.5;
 /** With the throttle closed on the ground, the brakes come on this hard by themselves (released as soon as it opens), metres per second². */
@@ -125,7 +129,8 @@ export function TopSpeedHere(position: ReadonlyVec3) {
   const body = BodyAt(position);
   const earth = EarthHeightAboveSea(position);
   // (By the body it's near, from its ground: its hills and craters go kilometres either side of its radius.)
-  let nearest = body === Body.Earth ? earth : Math.min(earth, Math.max(0, HeightAboveGround(position)));
+  // (A giant's from its cloud tops: what's below them is only for crushing ships.)
+  let nearest = body === Body.Earth ? earth : Math.min(earth, Math.max(0, HasGround(body) ? HeightAboveGround(position) : HeightAboveSea(position)));
   for (let i = 1; i < Bodies.length; i++)
     if (i !== body)
       nearest = Math.min(nearest, DistanceFrom(i, position) - BodyRadius(i));
@@ -197,6 +202,10 @@ export default class Ship {
   CanLand = true;
   /** Whether the last Update had to hold the ship up off the ground (it touched down). */
   TouchedGround = false;
+  /** Whether it's gone down through a giant's clouds to CrushDepth: for the game to deal with (and clear). */
+  Crushed = false;
+  /** How fast it came down in the last Update, metres per second (up: negative). */
+  private sinkRate = 0;
   /** Seconds since the ship last lifted off the ground. */
   private sinceLiftOff = Infinity;
   /** The ship's height above the ground when it last lifted off (see flightFloor). */
@@ -413,15 +422,21 @@ export default class Ship {
     // ship flies straight, and holds its attitude, so it goes where it points.
     const body = BodyAt(this.Position);
     const upBefore = UpFrom(body, this.Position);
+    const heightBefore = DistanceFrom(body, this.Position);
     const follow = 1 - smoothstep(FollowCurveTo, FollowCurveTo * 5, DistanceFrom(body, this.Position) - BodyRadius(body));
     const straight = vec3.scaleAndAdd(Position(), this.Position, this.Forward, this.Speed * dt);
     MoveOverPlanet(this.Position, this.Forward, this.Speed * dt);
     if (follow < 1)
       vec3.lerp(this.Position, straight, this.Position, follow);
-    // Stalled, the hull doesn't hold the ship up: it sinks below where the nose points.
+    // Stalled, the hull doesn't hold the ship up: it sinks below where the
+    // nose points. With no air at all (by the other bodies), as slow, the
+    // thrusters let it settle under the body's gravity, as a lander does:
+    // gently, so it comes down by itself, more gently where that's weaker.
     const lift = Math.min(1, (this.Speed / StallSpeed) ** 2);
+    const settle = AirDensity(this.Position) > 0 ? stallAir : Math.sqrt(GravityAt(this.Position) / Gravity);
     if (lift < 1)
-      vec3.scaleAndAdd(this.Position, this.Position, upBefore, -(1 - lift) * StallSink * stallAir * dt);
+      vec3.scaleAndAdd(this.Position, this.Position, upBefore, -(1 - lift) * StallSink * settle * dt);
+    this.sinkRate = dt > 0 ? (heightBefore - DistanceFrom(body, this.Position)) / dt : 0;
     const upTurn = TurnBetween(upBefore, UpFrom(body, this.Position));
     if (follow < 1)
       quat.slerp(upTurn, Attitude(), upTurn, follow);
@@ -435,6 +450,9 @@ export default class Ship {
     this.sinceLiftOff += dt;
     const floor = this.flightFloor;
     if (HeightAboveGround(this.Position) < floor) {
+      // Down through a giant's clouds to its crushing depth: lost (the game sends it back up).
+      if (!HasGround(BodyAt(this.Position)))
+        this.Crushed = true;
       SetHeightAboveGround(this.Position, floor);
       const liftingOff = this.sinceLiftOff < LiftOffGrace;
       this.TouchedGround = !liftingOff;
@@ -502,7 +520,7 @@ export default class Ship {
    */
   CanLandHere() {
     return this.CanLand && this.Speed <= SafeLandingSpeed
-      && vec3.dot(this.Forward, UpAt(this.Position)) > -MaxTouchdownDive
+      && this.sinkRate <= MaxTouchdownSink
       && !IsUnderWater(this.Position, -0.5)
       && this.SkidSlope() <= MaxLandingSlope
       // (A giant's cloud tops hold the ship up, but aren't ground to land on.)

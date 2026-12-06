@@ -45,8 +45,11 @@ function tilingNoise(x: number, y: number, period: number, seed: number) {
 /**
  * The texture: RG the ground's slope across and along (0.5 + slope / 4),
  * B its height (0.5 + texels / 64), A its brightness (0.5 + change / 2).
+ * `volcanic`: ground made new by lava (Io's), not battered by impacts: no
+ * craters, but flows' lobes overlapping, each a shade of its own, their
+ * edges standing a little proud; fewer stones.
  */
-export function CreateGroundDetailTexture(gl: WebGL2RenderingContext) {
+export function CreateGroundDetailTexture(gl: WebGL2RenderingContext, volcanic = false) {
   const height = new Float32Array(Size * Size);
   const bright = new Float32Array(Size * Size);
   const wrap = (d: number) => d - Size * Math.round(d / Size);
@@ -65,11 +68,41 @@ export function CreateGroundDetailTexture(gl: WebGL2RenderingContext) {
       bright[y * Size + x] = (tilingNoise(x / 16, y / 16, 16, 91) - 0.5) * 0.12;
     }
 
-  const random = randoms(1234);
+  const random = randoms(volcanic ? 4321 : 1234);
+  // Lava flows: lobes, younger over older, each a flat sheet a few texels
+  // thick with a rounded edge; ragged outlines; a shade of their own (fresh
+  // dark, older coated in lighter sulphur).
+  if (volcanic)
+    for (let i = 0; i < 70; i++) {
+      const cx = random() * Size, cy = random() * Size;
+      const r = 8 + 40 * random() ** 2;
+      const thick = 0.8 + 2.2 * random(), shade = (random() - 0.5) * 0.3;
+      // (Flows run out long, mostly: a round one would read as a crater.)
+      const stretch = 0.25 + 0.75 * random(), angle = random() * Math.PI;
+      const ca = Math.cos(angle), sa = Math.sin(angle), seed = 200 + i;
+      const reach = Math.ceil(r * 1.5);
+      for (let dy = -reach; dy <= reach; dy++)
+        for (let dx = -reach; dx <= reach; dx++) {
+          const x = ((Math.floor(cx) + dx) % Size + Size) % Size, y = ((Math.floor(cy) + dy) % Size + Size) % Size;
+          const ox = wrap(x + 0.5 - cx), oy = wrap(y + 0.5 - cy);
+          const u = (ox * ca + oy * sa) / stretch, v = -ox * sa + oy * ca;
+          // (The outline ragged: the radius wanders with direction, at two sizes.)
+          const a = Math.atan2(v, u) / (2 * Math.PI) + 0.5;
+          const ragged = 1 + 0.6 * (tilingNoise(a * 6, 0.5, 6, seed) - 0.5) + 0.3 * (tilingNoise(a * 24, 0.5, 24, seed + 99) - 0.5);
+          const t = Math.hypot(u, v) / (r * ragged);
+          if (t >= 1)
+            continue;
+          const k = y * Size + x;
+          // Flat on top, its edge rounding down over the outer tenth or so.
+          const edge = Math.min(1, (1 - t) / 0.12);
+          height[k] = Math.max(height[k], (height[k] > 0 ? height[k] * 0.5 : 0) + thick * Math.sqrt(edge));
+          bright[k] = bright[k] * 0.4 + shade;
+        }
+    }
   // Craters: many small, few big, overlapping till the ground's saturated
   // with them, as the moon's is; the fresh ones deeper, ringed with brighter
   // ejecta.
-  for (const [radius, count] of [[40, 1], [24, 3], [14, 9], [8, 26], [5, 60], [3, 120]] as const)
+  for (const [radius, count] of volcanic ? [] : [[40, 1], [24, 3], [14, 9], [8, 26], [5, 60], [3, 120]] as const)
     for (let i = 0; i < count; i++) {
       const cx = random() * Size, cy = random() * Size;
       const r = radius * (0.7 + 0.6 * random());
@@ -97,7 +130,7 @@ export function CreateGroundDetailTexture(gl: WebGL2RenderingContext) {
   // Pebbles and stones: lumps standing up out of the dust, many tiny, few
   // big, each its own shape and shade: angular, a few flat faces cut into a
   // rounded lump, some sunk part way into the dust.
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0, stones = volcanic ? 140 : 420; i < stones; i++) {
     const cx = random() * Size, cy = random() * Size;
     const r = 0.6 + 6 * random() ** 4;
     const tall = r * (0.35 + 0.45 * random()), sunk = tall * 0.4 * random(), shade = (random() - 0.45) * 0.25;

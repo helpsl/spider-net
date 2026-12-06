@@ -95,6 +95,13 @@ export function HasGround(body: Body) {
 }
 
 /**
+ * How far below a giant's cloud tops a ship can go, metres, before the
+ * weight of the air above crushes it: the giants' "ground", for what
+ * flies (nothing stands on it). Above it the ship flies on in the haze.
+ */
+export const CrushDepth = 20_000;
+
+/**
  * Places the moon (MoonCentre, MoonRotation) from its direction from the
  * planet's centre (`toMoon`, unit, doubles: DayNight.MoonFromCentre), its
  * distance and the planet's axis (`axis`): it keeps the same face to the
@@ -232,7 +239,7 @@ export function SurfaceHeightBelow(body: Body, p: ReadonlyVec3) {
 /** Land height (may be below the sea) at the surface point straight below or above `p`, on whichever body it's near. */
 export function LandHeightBelow(p: ReadonlyVec3) {
   const body = BodyAt(p);
-  return body !== EarthIndex ? SurfaceHeightBelow(body, p) : EarthLandHeightBelow(p);
+  return body === EarthIndex ? EarthLandHeightBelow(p) : HasGround(body) ? SurfaceHeightBelow(body, p) : -CrushDepth;
 }
 
 /** Whether the ground below `p` is under water (the sea's at least `depth` deep): only on the planet. */
@@ -240,10 +247,10 @@ export function IsUnderWater(p: ReadonlyVec3, depth = 0) {
   return BodyAt(p) === Body.Earth && EarthLandHeightBelow(p) < SeaLevel - depth;
 }
 
-/** Height of the surface (land, or the sea above sunken land) below `p`, above the body's radius (sea level on the planet). */
+/** Height of the surface (land, or the sea above sunken land) below `p`, above the body's radius (sea level on the planet; a giant's cloud tops, its "ground" CrushDepth below them). */
 export function GroundHeightBelow(p: ReadonlyVec3) {
   const body = BodyAt(p);
-  return body !== EarthIndex ? SurfaceHeightBelow(body, p) : Math.max(EarthLandHeightBelow(p), SeaLevel);
+  return body === EarthIndex ? Math.max(EarthLandHeightBelow(p), SeaLevel) : HasGround(body) ? SurfaceHeightBelow(body, p) : -CrushDepth;
 }
 
 /** Height of `p` above sea level (above the radius, on the moon). */

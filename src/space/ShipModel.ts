@@ -392,9 +392,32 @@ export default function ShipModel(gl: WebGL2RenderingContext): ShipPart[] {
   const starboardFinNormal = vec3.fromValues(Math.cos(cant), -Math.sin(cant), 0);
   // The roots sit a little into the hull, so there's no gap between them however it curves.
   const finRoot = (x: number, z: number): ReadonlyVec3 => [x, HullTopAt(x, z) - 0.06, z];
-  const starboardFin = fin([finRoot(1.42, 0.4), finRoot(1.42, 3.2)], [[2.45, 1.62, 2.05], [2.45, 1.62, 3.25]], 0.09, starboardFinNormal);
-  const portFin = fin([finRoot(-1.42, 0.4), finRoot(-1.42, 3.2)], [[-2.45, 1.62, 2.05], [-2.45, 1.62, 3.25]], 0.09,
-    vec3.fromValues(-starboardFinNormal[0], starboardFinNormal[1], 0));
+  // A canted fin's roots: where its plane (through its tip, square to
+  // `normal`) meets the hull (a little into it) at `z`, so the fin's flat:
+  // roots just above the hull at the same x, where the top's at different
+  // heights, would twist it, its faces shaded in facets.
+  const cantedRoot = (tip: ReadonlyVec3, normal: ReadonlyVec3, z: number): ReadonlyVec3 => {
+    const side = Math.sign(tip[0]);
+    // The plane's height at x (it's square to the ship's length: no z in its normal).
+    const planeY = (x: number) => tip[1] - (x - tip[0]) * normal[0] / normal[1];
+    // Bisect along the plane from inside the hull's top out to the tip.
+    let inside = 0.3 * side, outside = tip[0];
+    for (let i = 0; i < 40; i++) {
+      const x = (inside + outside) / 2;
+      if (planeY(x) > HullTopAt(x, z) - 0.06)
+        outside = x;
+      else
+        inside = x;
+    }
+    const x = (inside + outside) / 2;
+    return [x, planeY(x), z];
+  };
+  const starboardTips: ReadonlyVec3[] = [[2.45, 1.62, 2.05], [2.45, 1.62, 3.25]];
+  const starboardFin = fin([cantedRoot(starboardTips[1], starboardFinNormal, 0.4), cantedRoot(starboardTips[1], starboardFinNormal, 3.2)],
+    starboardTips, 0.09, starboardFinNormal);
+  const portFinNormal = vec3.fromValues(-starboardFinNormal[0], starboardFinNormal[1], 0);
+  const portTips: ReadonlyVec3[] = starboardTips.map(([x, y, z]) => [-x, y, z]);
+  const portFin = fin([cantedRoot(portTips[1], portFinNormal, 0.4), cantedRoot(portTips[1], portFinNormal, 3.2)], portTips, 0.09, portFinNormal);
   const centreFin = fin([finRoot(0, 1.4), finRoot(0, 3.2)], [[0, 1.6, 2.6], [0, 1.6, 3.25]], 0.08, [1, 0, 0]);
   // Body flaps under the base, either side of the lower engines.
   const flap = (x0: number, x1: number) => SlabBetweenOutlines(

@@ -154,17 +154,25 @@ uniform vec3 u_centre;      // the giant's centre, relative to the camera
 uniform vec3 u_across, u_along;   // its equator's axes, times the rings' outer radius
 out vec3 v_fromCamera;
 out vec2 v_plane;
-${LogDepthGLSL}
+out float v_distance;
 void main() {
   v_plane = a_corner;
   v_fromCamera = u_centre + u_across * a_corner.x + u_along * a_corner.y;
-  gl_Position = logDepth(u_viewProjection * vec4(v_fromCamera, 1.0));
+  vec4 clip = u_viewProjection * vec4(v_fromCamera, 1.0);
+  // The square's far bigger than anything else drawn, its corners often
+  // behind the camera: its log depth can't be had at them and spread across
+  // it (it isn't linear), so each pixel works out its own (below). Clipped
+  // only where it passes behind the camera.
+  v_distance = clip.w;
+  gl_Position = vec4(clip.xy, 0.0, clip.w);
 }`;
 
 const ringFragmentShader = `#version 300 es
 precision highp float;
 in vec3 v_fromCamera;
 in vec2 v_plane;
+in float v_distance;
+uniform float u_logDepthFar;
 uniform vec3 u_centre;
 uniform float u_outer;       // the rings' outer radius, metres
 uniform float u_inner;       // their inner radius, as a fraction of the outer
@@ -175,8 +183,11 @@ uniform float u_opacity;
 out vec4 outColor;
 void main() {
   float r = length(v_plane);
-  if (r > 1.0 || r < u_inner)
+  if (r > 1.0 || r < u_inner || v_distance <= 0.0)
     discard;
+  // Log depth (as LogDepthGLSL's), here: the rings are only a few pixels of
+  // the screen, mostly, so the depth test's done after shading only for them.
+  gl_FragDepth = log2(1.0 + v_distance) / log2(1.0 + u_logDepthFar);
   // How dense they are across: faint inside (the C ring), dense (B), the
   // Cassini gap, then the A ring a little thinner (common.glsl's radii, as
   // fractions of the A ring's outer edge).
@@ -261,8 +272,9 @@ export default class MoonRenderer {
   private readonly ringProgram: WebGLProgram;
   private readonly ringU: Record<string, WebGLUniformLocation | null>;
   private readonly ringVao: WebGLVertexArrayObject;
-  /** The ground's fine detail (GroundDetail). */
+  /** The ground's fine detail (GroundDetail), and the volcanic ground's. */
   private readonly detail: WebGLTexture;
+  private readonly volcanicDetail: WebGLTexture;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -284,6 +296,7 @@ export default class MoonRenderer {
       return { patches: new Map(), building: new Set(), lowest, highest, finest: FinestLevel(i) };
     });
     this.detail = CreateGroundDetailTexture(gl);
+    this.volcanicDetail = CreateGroundDetailTexture(gl, true);
     this.worker.onmessage = (event: MessageEvent<PatchReply>) => this.arrived.push(event.data);
     this.worker.onerror = (event) => console.warn('Bodies: building patches:', event.message);
 
@@ -389,8 +402,12 @@ export default class MoonRenderer {
         this.drawn[i] = true;
       }
     }
-    // Ask the worker for what's wanted, coarsest and nearest first, a few at a time.
-    wanted.sort((a, b) => a.level - b.level || a.priority - b.priority);
+    // Ask the worker for what's wanted, a few at a time: missing patches
+    // first, nearest (for their size) first, so the ground underfoot comes
+    // before the far side; then shadows to work out again. (On a body that
+    // turns quickly to the sun, as Io and Phobos do, those come round every
+    // minute or so for everything in sight: first, they'd hold up the rest.)
+    wanted.sort((a, b) => Number(!!a.again) - Number(!!b.again) || a.priority - b.priority || a.level - b.level);
     let inFlight = this.bodies.reduce((n, b) => n + (b?.building.size ?? 0), 0);
     for (const want of wanted) {
       if (inFlight >= InFlight)
@@ -439,6 +456,7 @@ export default class MoonRenderer {
       gl.uniform1f(u.u_dust, ground === Ground.Giant ? 0 : ground === Ground.Icy ? 0.3 : 0.6);
       // Its fine detail: none on a giant's clouds, gentler on ice, rougher on lava.
       gl.uniform1f(u.u_detailStrength, ground === Ground.Giant ? 0 : ground === Ground.Icy ? 0.5 : ground === Ground.Volcanic ? 1.2 : 1);
+      gl.bindTexture(gl.TEXTURE_2D, ground === Ground.Volcanic ? this.volcanicDetail : this.detail);
       // Light thrown back off the sunlit ground round about: only worth
       // counting where you are (DayNight's, on the body), as is the dark it leaves at night.
       const on = body === near;

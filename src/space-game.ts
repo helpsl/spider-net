@@ -37,13 +37,13 @@ import AutoExposure from "./space/AutoExposure";
 import DayNight, { OffPlanetAt, PlanetAxis, Scotopic } from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
 import {
-  BodyAt, BodyCentre, BodyRotations, CarryWithSky, Centre, EarthHeightAboveSea, HasGround, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame,
+  BodyAt, BodyCentre, BodyRotations, CarryWithSky, Centre, CrushDepth, EarthHeightAboveSea, HasGround, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame,
   Position, Radius, SaveSkyFrame, SetBodyFrames, SetMoonFrame, SetSkyAngle, SkyFrame, SunCentre, UpAt,
 } from "./space/Planet";
 import MoonRenderer from "./space/MoonRenderer";
 import { Bodies, DaysSinceJ2000, EarthIndex, MoonIndex, MoonsOf } from "./space/Bodies";
 import { FarDistance } from "./space/BodySizes";
-import { LunarDistance, SurfaceBounds } from "./space/MoonSurface";
+import { DrawnAlbedo, LunarDistance, SurfaceBounds } from "./space/MoonSurface";
 import { SeaLevel } from "./space/TerrainNoise";
 import TerrainRenderer, { FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
 import { SpaceFactor } from "./space/SkyRenderer";
@@ -56,6 +56,8 @@ import type GameTime from "./types/GameTime";
 /** The first byte of every packet: what it carries. */
 /** Most walker packets sent a second while moving. */
 const WalkerSendRate = 10;
+/** How bright a giant's sunlit cloud haze is drawn, against the clouds' drawn albedo (tuned by eye). */
+const HazeBrightness = 0.8;
 /** How far the throttle keys move the lever each second (the whole way in two). */
 const ThrottleLeverRate = 0.5;
 
@@ -341,6 +343,13 @@ export default class SpaceGame extends Game {
     this.shipInput = this.walker ? { Steer: [0, 0], Throttle: 0 } : this.ReadShipInput(gameTime.deltaTime);
     this.shipInput = this.Mode.FilterInput?.(this.modeContext, this.shipInput) ?? this.shipInput;
     this.ship.Update(this.shipInput, gameTime.deltaTime);
+    if (this.ship.Crushed) {
+      // Too deep in a giant's clouds: lost; a new ship above them.
+      this.ship.Crushed = false;
+      const giant = BodyAt(this.ship.Position);
+      this.lobby.ShowStatusMessage(`Crushed ${Math.round(CrushDepth / 1000)} km down in ${Bodies[giant].name}'s clouds`);
+      this.TravelTo(giant);
+    }
     this.wasLanded = this.ship.Landed;
     // Anything that moves the ship (a reset, a respawn, joining a session) puts the pilot back aboard.
     if (this.walker && !this.ship.Landed)
@@ -817,14 +826,17 @@ export default class SpaceGame extends Game {
 
   protected override Draw() {
     const { gl, ship, dayNight } = this;
-    gl.clearColor(0, 0, 0, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    this.LightShips();
-
     // Everything is drawn relative to the camera, so the GPU only sees small
     // numbers (world positions are millions of metres: see Planet).
     const walker = this.walker;
     const eye = this.Eye;
+    // Down in a giant's clouds, all round is their haze: the sky and
+    // everything out in it are hidden.
+    const haze = this.CloudHaze(eye);
+    gl.clearColor(haze?.[0] ?? 0, haze?.[1] ?? 0, haze?.[2] ?? 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    this.LightShips();
+
     const up = UpAt(eye);
     const space = SpaceFactor(EarthHeightAboveSea(eye));
     const logDepthFar = FarDistance(eye, FieldOfView / gl.drawingBufferHeight);
@@ -874,19 +886,43 @@ export default class SpaceGame extends Game {
     this.Mode.Draw3D(this.modeContext);
     // The moon, the other planets and theirs, where they are (out in the sky, or all round on one).
     const pixelAngle = FieldOfView / gl.drawingBufferHeight;
-    this.bodies.Draw(this.viewProjection, eye, dayNight, logDepthFar, pixelAngle);
-    // The sky last, only where nothing else has been drawn.
-    this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);
-    // Those too small to make out, as points of light; Saturn's rings, over what's behind them.
-    this.bodies.DrawPoints(this.viewProjection, eye, dayNight, pixelAngle);
-    this.bodies.DrawRings(this.viewProjection, eye, dayNight, logDepthFar);
-    // The sun's glare, on the sky only (behind anything in front of it).
-    this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.sunVisible, this.lastDrawDelta);
+    if (!haze) {
+      this.bodies.Draw(this.viewProjection, eye, dayNight, logDepthFar, pixelAngle);
+      // The sky last, only where nothing else has been drawn.
+      this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);
+      // Those too small to make out, as points of light; Saturn's rings, over what's behind them.
+      this.bodies.DrawPoints(this.viewProjection, eye, dayNight, pixelAngle);
+      this.bodies.DrawRings(this.viewProjection, eye, dayNight, logDepthFar);
+      // The sun's glare, on the sky only (behind anything in front of it).
+      this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.sunVisible, this.lastDrawDelta);
+    }
     // The ships' lights, on top (behind anything nearer).
     this.shipRenderer.DrawGlows(this.viewProjection, logDepthFar, FieldOfView / gl.drawingBufferHeight);
     gl.disable(gl.DEPTH_TEST);
 
     this.DrawHud();
+  }
+
+  /**
+   * The colour of a giant's cloud haze all round `eye`, if it's down in
+   * them (else null): the clouds' own colour, as lit as the cloud tops above
+   * are (by day, dusk or night), darkening the deeper it goes, nearly black
+   * by CrushDepth.
+   */
+  private CloudHaze(eye: ReadonlyVec3): [number, number, number] | null {
+    const body = BodyAt(eye);
+    const depth = HasGround(body) ? 0 : -HeightAboveSea(eye);
+    if (depth <= 0)
+      return null;
+    const centre = BodyCentre(body);
+    const up = vec3.normalize(vec3.create(), [eye[0] - centre[0], eye[1] - centre[1], eye[2] - centre[2]]);
+    const toSun = vec3.normalize(vec3.create(), [SunCentre[0] - eye[0], SunCentre[1] - eye[1], SunCentre[2] - eye[2]]);
+    // (Light scattered round past the terminator a little.)
+    const day = Math.max(0, Math.min(1, (vec3.dot(up, toSun) + 0.15) / 0.55));
+    const light = (0.03 + 0.97 * day) * Math.exp(-3 * depth / CrushDepth) * HazeBrightness;
+    const colour = Bodies[body].colour;
+    const scale = light * DrawnAlbedo(colour) / Math.max(1e-3, 0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]);
+    return [Math.min(1, colour[0] * scale), Math.min(1, colour[1] * scale), Math.min(1, colour[2] * scale)];
   }
 
   /**
@@ -1022,7 +1058,9 @@ export default class SpaceGame extends Game {
     const power = ship.Throttle < 0 ? 'Airbrakes' : `Throttle ${Math.round(ship.Throttle * 100)}%`;
     // (Out in space, in kilometres: a second, and up.)
     const speed = ship.Speed < 3000 ? `${Math.round(ship.Speed * 3.6)} km/h` : `${Math.round(ship.Speed / 1000).toLocaleString()} km/s`;
-    const altitude = ship.Altitude < 10_000 ? `${Math.round(ship.Altitude)} m` : `${Math.round(ship.Altitude / 1000).toLocaleString()} km`;
+    // (Over a giant, from its cloud tops: below them, how deep in.)
+    const height = HasGround(BodyAt(ship.Position)) ? ship.Altitude : HeightAboveSea(ship.Position);
+    const altitude = Math.abs(height) < 10_000 ? `${Math.round(height)} m` : `${Math.round(height / 1000).toLocaleString()} km`;
     const readout = walker ? 'On foot' : `${speed}    ${altitude}    ${power}`;
     const below = this.controls.TopBottom;
     this.DrawShadowedString(readout, [24, below + 12], 0.9);
