@@ -163,6 +163,29 @@ function OpticsFrom(atmosphere: Atmosphere, gravity: number, radius: number, gro
   };
 }
 
+/**
+ * Each body's air for flying through (Ship.ts): its density at the surface
+ * (its radius; a giant's at 1 bar), kg/m³, an ideal gas, P M / (R T), and
+ * the scale height it thins over, RT / (M g), as OpticsFrom's gas.
+ */
+const AirMass = Bodies.map((body) => {
+  const atmosphere = body.atmosphere;
+  if (!atmosphere)
+    return null;
+  const { surfacePressure, surfaceTemperature, composition } = atmosphere;
+  const molarMass = (Object.entries(composition) as [Gas, number][]).reduce((sum, [gas, fraction]) => sum + fraction * Gases[gas].molarMass, 0);
+  return {
+    surfaceDensity: surfacePressure * molarMass / (MolarGasConstant * surfaceTemperature),
+    scaleHeight: MolarGasConstant * surfaceTemperature / (molarMass * body.gravity),
+  };
+});
+
+/** The density of a body's air `height` above its surface (its radius), kg/m³ (none for an airless body). */
+export function AirDensity(body: number, height: number) {
+  const air = AirMass[body];
+  return air ? air.surfaceDensity * Math.exp(-height / air.scaleHeight) : 0;
+}
+
 /** An air whose whole column puts out less than this much light (optical depth, every colour) can't be seen: not drawn (Io's, Triton's). */
 const Visible = 0.01;
 

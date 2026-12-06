@@ -5,9 +5,9 @@ import type { OnScreenButton } from "../../core/OnScreenControls";
 import type PacketReader from "../../core/PacketReader";
 import Buttons from "../../types/Buttons";
 import type Color from "../../types/Color";
-import Ship, { TopSpeedAt } from "../Ship";
+import Ship, { AirTopSpeed } from "../Ship";
 import type { Contact } from "../TargetingSystem";
-import { HeightAboveGround, HeightAboveSea, LocalFrame, Position, SetHeightAboveGround, UpAt } from "../Planet";
+import { HeightAboveGround, LocalFrame, Position, SetHeightAboveGround, UpAt } from "../Planet";
 import { ModeId, type GameMode, type ModeContext } from "./GameMode";
 
 const MaxHealth = 100;
@@ -539,7 +539,7 @@ export default class DogfightMode implements GameMode {
       const throttle = drone.Extending > 0 || distance > 600 ? 1 : Math.min(1, distance < 250 ? matching : matching * 1.5 + 0.05);
       ship.Update({ Steer: steer, Throttle: throttle }, dt, false);
       // Slower than the player can go, so it can be outrun.
-      ship.Speed = Math.min(ship.Speed, TopSpeedAt(HeightAboveSea(ship.Position)) * DroneSpeedFraction);
+      ship.Speed = Math.min(ship.Speed, AirTopSpeed(ship.Position) * DroneSpeedFraction);
 
       // Fire when the player (as it sees it) is near the nose and in range; a little wild.
       drone.GunCooldown -= dt;

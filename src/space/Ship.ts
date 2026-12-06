@@ -4,11 +4,12 @@ import {
   IsUnderWater, LandHeightBelow, LevelAttitude, LocalFrame, MoveOverPlanet, PointOnMap, Position, SetHeightAboveGround,
   TurnBetween, UpAt, UpFrom,
 } from "./Planet";
-import { Bodies } from "./Bodies";
+import { AirDensity as AirDensityOn } from "./Atmosphere";
+import { Bodies, EarthIndex } from "./Bodies";
 
 /** Speed below which steering on the ground starts to lose bite, metres per second. */
 export const MinSpeed = 15;
-/** Top speed near the ground; thinner air higher up allows more (see TopSpeedAt). */
+/** Top speed in air as dense as Earth's at the sea; thinner air allows more, thicker less (see AirTopSpeed). */
 export const MaxSpeed = 220;
 /** Closest the ship's centre may get to the ground in flight, in metres (room for a fin's tip, banked). */
 const Clearance = 3.5;
@@ -36,7 +37,7 @@ const ThrusterRate = 0.8;
  * any speed, in the air or out of it, as long as the engines are pushing.
  */
 const GimbalRate = 0.55;
-/** The air's density (against the ground's) below which the thrusters start to take over: about 10 km up, all theirs past about 30 km. */
+/** The air's density (against Earth's at the sea) below which the thrusters start to take over: on Earth, about 33 km up; on Mars, at its ground. */
 const ThrusterAir = 0.02;
 /** Steepest the ship banks into a turn, radians (it banks as a turn that tight needs: see Update). */
 const MaxBank = 1.4;
@@ -77,8 +78,8 @@ const RollingResistance = 0.5;
 const AutoBrake = 5;
 /** The wheel brakes, fully on (the airbrake pulled all the way back), metres per second². */
 const WheelBrake = 14;
-/** On the takeoff roll, the ship lifts off at this speed: comfortably above the stall. */
-const RotateSpeed = StallSpeed * 1.15;
+/** On the takeoff roll, the ship lifts off at this many times the stall speed there (StallSpeedAt): comfortably above it. */
+const RotateMargin = 1.15;
 /** For this long after lifting off, meeting the ground (rising ahead) pulls the ship up instead of landing it again, seconds. */
 const LiftOffGrace = 2;
 /** Below the stall, the stick's pitch and turn are this fraction of full at the least, with the engines idle (none of the hull's bite: the thrusters' little). */
@@ -111,21 +112,42 @@ const CruiseSpeed = 30_000_000_000;
  */
 const FollowCurveTo = 40_000;
 
+/** Earth's air at the sea, kg/m³: the air the ship's flying is set for (MaxSpeed, StallSpeed). */
+const SeaLevelAir = AirDensityOn(EarthIndex, 0);
+
 /**
- * Top speed in the planet's air at a height above the sea: thinner air, so
- * faster, the higher the ship flies, from MaxSpeed near the ground up to
- * SpaceSpeed (by about 55 km).
+ * The air's density where the ship is, against Earth's at the sea: the air
+ * of the body it's by (Bodies.ts's atmosphere: as thick as it is there,
+ * thinning with height as it does), none where there's none. What drag, the
+ * hull's lift and the heat coming in go by.
  */
-export function TopSpeedAt(height: number) {
-  return Math.min(SpaceSpeed, MaxSpeed * (1 + Math.max(0, height - 1500) / 1500));
+function AirDensity(position: ReadonlyVec3) {
+  const body = BodyAt(position);
+  const height = body === Body.Earth ? EarthHeightAboveSea(position) : HeightAboveSea(position);
+  return AirDensityOn(body, height) / SeaLevelAir;
 }
 
 /**
- * Top speed where the ship is: in the planet's air, TopSpeedAt; by other
- * bodies, which have none drawn, MaxSpeed near their ground; and far from
- * them all, faster the further from the nearest surface (CruiseTime).
+ * Top speed in the air where the ship is: drag goes as the air's density
+ * and speed squared, so MaxSpeed in air as dense as Earth's at the sea,
+ * faster as it thins, up to SpaceSpeed (on Earth, by about 55 km; with no
+ * air at all, anywhere).
+ */
+export function AirTopSpeed(position: ReadonlyVec3) {
+  const air = AirDensity(position);
+  return air * SpaceSpeed * SpaceSpeed > MaxSpeed * MaxSpeed ? MaxSpeed / Math.sqrt(air) : SpaceSpeed;
+}
+
+/**
+ * Top speed where the ship is: in a body's air, AirTopSpeed; out of it,
+ * SpaceSpeed, and far from every body, faster the further from the nearest
+ * surface (CruiseTime).
  */
 export function TopSpeedHere(position: ReadonlyVec3) {
+  // (In air, the air's: it holds the ship back however far the ground is. It's SpaceSpeed where the air ends, as far out the cruise takes over.)
+  const air = AirTopSpeed(position);
+  if (air < SpaceSpeed)
+    return air;
   const body = BodyAt(position);
   const earth = EarthHeightAboveSea(position);
   // (By the body it's near, from its ground: its hills and craters go kilometres either side of its radius.)
@@ -134,13 +156,20 @@ export function TopSpeedHere(position: ReadonlyVec3) {
   for (let i = 1; i < Bodies.length; i++)
     if (i !== body)
       nearest = Math.min(nearest, DistanceFrom(i, position) - BodyRadius(i));
-  const near = body === Body.Earth ? TopSpeedAt(earth) : MaxSpeed;
-  return Math.max(near, Math.min(CruiseSpeed, nearest / CruiseTime));
+  return Math.max(SpaceSpeed, Math.min(CruiseSpeed, nearest / CruiseTime));
 }
 
-/** The air's density where the ship is, against near the ground's (0..1): what drag and the wings' lift go by. Only the planet's air is here. */
-function AirDensity(position: ReadonlyVec3) {
-  return BodyAt(position) !== Body.Earth ? 0 : (MaxSpeed / TopSpeedAt(EarthHeightAboveSea(position))) ** 2;
+/**
+ * The speed below which the hull's lift can't hold the ship up where it
+ * is: lift goes as the air's density and speed squared, against the body's
+ * gravity, so StallSpeed in Earth's air at the sea, slower in thicker air
+ * or weaker gravity. Where the air's too thin for that to be any slower,
+ * StallSpeed still: the engines and thrusters hold the ship up the rest
+ * of the way (StallAir).
+ */
+function StallSpeedAt(position: ReadonlyVec3) {
+  const gravity = GravityAt(position) / Gravity;
+  return StallSpeed * Math.sqrt(gravity / Math.max(AirDensity(position), gravity));
 }
 
 /**
@@ -150,12 +179,10 @@ function AirDensity(position: ReadonlyVec3) {
  * ground at the speeds flown there; only fast in thin air, coming back in.
  */
 export function ReentryHeat(position: ReadonlyVec3, speed: number) {
-  // (AirDensity stops thinning where TopSpeedAt stops growing: the air's gone by the top of the sky's glow, 60 to 100 km.)
-  const thins = Math.min(1, Math.max(0, (EarthHeightAboveSea(position) - 60_000) / 40_000));
-  return Math.min(1.5, Math.sqrt(AirDensity(position)) * (speed / 2500) ** 3) * (1 - thins);
+  return Math.min(1.5, Math.sqrt(AirDensity(position)) * (speed / 2500) ** 3);
 }
 
-/** How much the air holds the ship up when it's too slow (0..1): fully in the planet's air; where there's too little for the hull to bite, the thrusters hold it. */
+/** How much the air holds the ship up when it's too slow (0..1): fully in thick air; where there's too little for the hull to bite, the thrusters hold it. */
 function StallAir(position: ReadonlyVec3) {
   return Math.min(1, AirDensity(position) / ThrusterAir);
 }
@@ -364,7 +391,7 @@ export default class Ship {
     if (this.Landed) {
       // On the ground: the throttle drives the takeoff roll; fast enough, the ship lifts off.
       this.rollOn(input, dt);
-      if (this.Speed >= RotateSpeed && input.Throttle > 0) {
+      if (this.Speed >= RotateMargin * StallSpeedAt(this.Position) && input.Throttle > 0) {
         this.Landed = false;
         this.sinceLiftOff = 0;
         quat.rotateX(this.Attitude, this.Attitude, 0.15);
@@ -411,9 +438,9 @@ export default class Ship {
     // Too slow to fly: the hull's lift (as speed squared) no longer holds the
     // nose up and it sinks below the horizon. Only just under the stall can
     // the stick (losing bite too) still hold it.
-    const stallAir = StallAir(this.Position);
-    if (this.Speed < StallSpeed && stallAir > 0)
-      this.sinkNose((1 - (this.Speed / StallSpeed) ** 2) * StallPitchRate * stallAir * dt);
+    const stallAir = StallAir(this.Position), stallSpeed = StallSpeedAt(this.Position);
+    if (this.Speed < stallSpeed && stallAir > 0)
+      this.sinkNose((1 - (this.Speed / stallSpeed) ** 2) * StallPitchRate * stallAir * dt);
 
     // Fly forward; then carry the attitude round by however much "up" has
     // turned on the way, so level flight stays level over the curve.
@@ -432,7 +459,7 @@ export default class Ship {
     // nose points. With no air at all (by the other bodies), as slow, the
     // thrusters let it settle under the body's gravity, as a lander does:
     // gently, so it comes down by itself, more gently where that's weaker.
-    const lift = Math.min(1, (this.Speed / StallSpeed) ** 2);
+    const lift = Math.min(1, (this.Speed / stallSpeed) ** 2);
     const settle = AirDensity(this.Position) > 0 ? stallAir : Math.sqrt(GravityAt(this.Position) / Gravity);
     if (lift < 1)
       vec3.scaleAndAdd(this.Position, this.Position, upBefore, -(1 - lift) * StallSink * settle * dt);
@@ -469,7 +496,7 @@ export default class Ship {
   /**
    * The speed along the nose after `dt` seconds: thrust, less drag (which
    * grows with the square of speed and thins with height, so full throttle
-   * in level flight just reaches TopSpeedAt), less gravity on a climb.
+   * in level flight just reaches TopSpeedHere), less gravity on a climb.
    */
   static SpeedAfter(position: ReadonlyVec3, forward: ReadonlyVec3, speed: number, throttle: number, dt: number) {
     const top = TopSpeedHere(position);
