@@ -29,6 +29,29 @@ export const enum Ground {
   Giant,
 }
 
+/**
+ * A body's air, for Atmosphere's scattering (the planet's is Atmosphere's
+ * EarthAir): its gas's (Rayleigh) and its haze, dust or cloud's (Mie)
+ * scattering per metre at the ground, per colour, and how fast each thins
+ * with height (scale heights, metres), and what the haze absorbs; and
+ * how high it's drawn to. Picked
+ * to look right under the game's single scattering, from the real
+ * columns, scale heights and colours: Mars's dust makes its sky
+ * butterscotch, Titan's haze orange, the ice giants' methane blue. Fine
+ * dust and haze, scattering all round, stand as tinted Rayleigh (whose
+ * light goes every way, where Mie's goes on forwards), so the whole sky
+ * glows, not just round the sun.
+ */
+export interface Air {
+  readonly rayleigh: readonly [number, number, number];
+  readonly mie: readonly [number, number, number];
+  /** What the haze soaks up rather than scatters, per metre at the ground, per colour (with the Mie scale height): none if left out. */
+  readonly absorb?: readonly [number, number, number];
+  readonly rayleighHeight: number;
+  readonly mieHeight: number;
+  readonly top: number;
+}
+
 export interface BodyInfo {
   readonly name: string;
   /** The explorer's index for it (common.glsl's bodyRad, bodyPole...). */
@@ -46,22 +69,38 @@ export interface BodyInfo {
   readonly orbit?: { radius: number, turnsPerDay: number, phase: number };
   /** Its rings' inner and outer radii, in its radii; and colour and how much light they block (0..1). */
   readonly rings?: { inner: number, outer: number, colour: ReadonlyVec3, opacity: number };
+  /** Its air, if it has any to see (Air); a giant's above its cloud tops. */
+  readonly air?: Air;
 }
+
+/** Earth's Rayleigh scattering per metre (Atmosphere's), as a scale for the others'. */
+const Rayleigh = [5.8e-6, 13.5e-6, 33.1e-6] as const;
+const rayleigh = (k: number): [number, number, number] => [Rayleigh[0] * k, Rayleigh[1] * k, Rayleigh[2] * k];
+const mie = (k: number, r: number, g: number, b: number): [number, number, number] => [k * r, k * g, k * b];
 
 // Surface gravities (not in the explorer): NASA's planetary fact sheets.
 export const Bodies: readonly BodyInfo[] = [
   { name: 'Earth', explorer: 3, radius: 6_371_000, gravity: 9.8, parent: -1, colour: [0.04, 0.08, 0.06], ground: Ground.Earth },
   { name: 'Moon', explorer: 17, radius: 1_737_400, gravity: 1.62, parent: 0, colour: [0.115, 0.113, 0.106], ground: Ground.Cratered },
   { name: 'Mercury', explorer: 1, radius: 2_439_000, gravity: 3.7, parent: -1, colour: [0.068, 0.065, 0.06], ground: Ground.Cratered },
-  // (The explorer's Venus colour is its cloud deck; the air isn't drawn here, so its ground's: dark basalt.)
-  { name: 'Venus', explorer: 2, radius: 6_051_000, gravity: 8.87, parent: -1, colour: [0.16, 0.12, 0.08], ground: Ground.Rocky },
-  { name: 'Mars', explorer: 4, radius: 3_389_500, gravity: 3.71, parent: -1, colour: [0.15, 0.05, 0.02], ground: Ground.Rocky },
-  { name: 'Jupiter', explorer: 5, radius: 69_000_000, gravity: 24.79, parent: -1, colour: [0.45, 0.38, 0.32], ground: Ground.Giant },
+  // (The explorer's Venus colour is its cloud deck; this is its ground's, dark basalt, under its air.)
+  { name: 'Venus', explorer: 2, radius: 6_051_000, gravity: 8.87, parent: -1, colour: [0.16, 0.12, 0.08], ground: Ground.Rocky,
+    // Thick: an orange gloom at the ground, the sun a dim smudge low down.
+    air: { rayleigh: [2.3e-5, 3.2e-5, 3.5e-5], mie: mie(4e-5, 1, 0.85, 0.55), absorb: [0.2e-5, 2e-5, 7e-5], rayleighHeight: 15_900, mieHeight: 12_000, top: 250_000 } },
+  { name: 'Mars', explorer: 4, radius: 3_389_500, gravity: 3.71, parent: -1, colour: [0.15, 0.05, 0.02], ground: Ground.Rocky,
+    // Thin gas, but dust all through it: a butterscotch sky.
+    air: { rayleigh: [12e-6, 7.5e-6, 4.5e-6], mie: mie(3.5e-5, 1, 0.75, 0.55), absorb: [0.3e-5, 1e-5, 2e-5], rayleighHeight: 11_100, mieHeight: 11_100, top: 120_000 } },
+  { name: 'Jupiter', explorer: 5, radius: 69_000_000, gravity: 24.79, parent: -1, colour: [0.45, 0.38, 0.32], ground: Ground.Giant,
+    air: { rayleigh: rayleigh(0.5), mie: mie(4e-6, 1, 0.9, 0.75), rayleighHeight: 27_000, mieHeight: 27_000, top: 400_000 } },
   { name: 'Saturn', explorer: 6, radius: 58_000_000, gravity: 10.44, parent: -1, colour: [0.55, 0.50, 0.35], ground: Ground.Giant,
+    air: { rayleigh: rayleigh(0.4), mie: mie(3e-6, 1, 0.92, 0.7), rayleighHeight: 59_500, mieHeight: 59_500, top: 800_000 },
     // The C ring's inner edge to the A ring's outer (common.glsl's RING_C0, RING_A1), and their colour.
     rings: { inner: 1.2872, outer: 2.3582, colour: [0.62, 0.58, 0.50], opacity: 0.7 } },
-  { name: 'Uranus', explorer: 7, radius: 25_000_000, gravity: 8.69, parent: -1, colour: [0.3, 0.6, 0.7], ground: Ground.Giant },
-  { name: 'Neptune', explorer: 8, radius: 24_000_000, gravity: 11.15, parent: -1, colour: [0.1, 0.25, 0.7], ground: Ground.Giant },
+  { name: 'Uranus', explorer: 7, radius: 25_000_000, gravity: 8.69, parent: -1, colour: [0.3, 0.6, 0.7], ground: Ground.Giant,
+    // (Its methane takes the red out: blue-green.)
+    air: { rayleigh: [0.5e-6, 5e-6, 9e-6], mie: mie(2e-6, 0.8, 1, 1), rayleighHeight: 27_700, mieHeight: 27_700, top: 400_000 } },
+  { name: 'Neptune', explorer: 8, radius: 24_000_000, gravity: 11.15, parent: -1, colour: [0.1, 0.25, 0.7], ground: Ground.Giant,
+    air: { rayleigh: [0.5e-6, 4e-6, 14e-6], mie: mie(2e-6, 0.7, 0.9, 1), rayleighHeight: 19_700, mieHeight: 19_700, top: 300_000 } },
   { name: 'Phobos', explorer: 18, radius: 11_080, gravity: 0.0057, parent: 4, colour: [0.075, 0.068, 0.060], ground: Ground.Cratered,
     orbit: { radius: 9.37600e6, turnsPerDay: 1 / 0.318910, phase: 0.41 } },
   { name: 'Deimos', explorer: 19, radius: 6_270, gravity: 0.003, parent: 4, colour: [0.078, 0.071, 0.063], ground: Ground.Cratered,
@@ -79,7 +118,9 @@ export const Bodies: readonly BodyInfo[] = [
   { name: 'Rhea', explorer: 25, radius: 763_800, gravity: 0.264, parent: 6, colour: [0.72, 0.71, 0.68], ground: Ground.Icy,
     orbit: { radius: 5.27108e8, turnsPerDay: 1 / 4.518212, phase: 0.19 } },
   { name: 'Titan', explorer: 26, radius: 2_574_700, gravity: 1.352, parent: 6, colour: [0.45, 0.32, 0.16], ground: Ground.Rocky,
-    orbit: { radius: 1.221870e9, turnsPerDay: 1 / 15.945000, phase: 0.63 } },
+    orbit: { radius: 1.221870e9, turnsPerDay: 1 / 15.945000, phase: 0.63 },
+    // A deep orange haze (it soaks up the blue), the gas under it thick and cold.
+    air: { rayleigh: [6e-6, 3.5e-6, 1.5e-6], mie: mie(1.2e-5, 1, 0.7, 0.4), absorb: [0.15e-5, 0.8e-5, 2.5e-5], rayleighHeight: 21_000, mieHeight: 45_000, top: 600_000 } },
   { name: 'Iapetus', explorer: 27, radius: 734_500, gravity: 0.223, parent: 6, colour: [0.25, 0.23, 0.20], ground: Ground.Icy,
     orbit: { radius: 3.56082e9, turnsPerDay: 1 / 79.321500, phase: 0.94 } },
   { name: 'Miranda', explorer: 28, radius: 235_800, gravity: 0.079, parent: 7, colour: [0.33, 0.33, 0.32], ground: Ground.Icy,

@@ -1,7 +1,9 @@
 import { mat4, vec3, vec4, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import GetUniformLocation from "../utils/GetUniformLocation";
-import { AtmosphereGLSL, ToneMapGLSL } from "./Atmosphere";
+import { AirSunlight, AirUniforms, BodyAirGLSL, EarthAir, ToneMapGLSL } from "./Atmosphere";
+import { Bodies, EarthIndex } from "./Bodies";
+import { BodyCentre, SunlightOn } from "./Planet";
 import { NightGLSL, PlanetAxis, StarLight } from "./DayNight";
 import type DayNight from "./DayNight";
 
@@ -38,7 +40,7 @@ uniform float u_moonSky;      // the moon's light, as a fraction of sunlight (Da
 uniform float u_scotopic;     // DayNight.Scotopic
 uniform vec3 u_nightGlow;     // the night sky's own light (stars, airglow), against u_exposure: as dim as the land under it looks
 out vec4 outColor;
-${AtmosphereGLSL}
+${BodyAirGLSL()}
 ${ToneMapGLSL}
 ${NightGLSL}
 
@@ -133,6 +135,7 @@ export default class SkyRenderer {
   private readonly sky;
   private readonly glare;
   private readonly skyUniforms;
+  private readonly air;
   private readonly glareUniforms;
   private readonly triangle;
   private readonly quad;
@@ -146,10 +149,11 @@ export default class SkyRenderer {
     this.glare = CreateShaderProgram(gl, glareVertexShader, glareFragmentShader);
     const s = (name: string) => GetUniformLocation(gl, this.sky, name);
     this.skyUniforms = {
-      inverseViewProjection: s('u_inverseViewProjection'), centreFromCamera: s('u_centreFromCamera'), axis: s('u_axis'),
-      stars: s('u_stars'), skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), haze: s('u_haze'), exposure: s('u_exposure'),
+      inverseViewProjection: s('u_inverseViewProjection'), axis: s('u_axis'),
+      stars: s('u_stars'), skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), exposure: s('u_exposure'),
       toMoon: s('u_toMoon'), moonSky: s('u_moonSky'), nightGlow: s('u_nightGlow'), scotopic: s('u_scotopic'),
     };
+    this.air = new AirUniforms(gl, this.sky);
     const g = (name: string) => GetUniformLocation(gl, this.glare, name);
     this.glareUniforms = { centre: g('u_centre'), size: g('u_size'), color: g('u_color') };
 
@@ -171,19 +175,23 @@ export default class SkyRenderer {
    * Draws the sky where the depth buffer is still clear. Call after the
    * opaque scene, with the depth test on.
    * @param viewProjection Camera-relative (the camera at the origin).
-   * @param centreFromCamera The planet's centre, relative to the camera.
+   * @param airBody Whose air (Planet.SkyAirAt): the planet's, or another body's.
+   * @param eye The camera (world, doubles).
    * @param space How far into space the camera is (SpaceFactor): the stars are out there, day or night.
    * @param fieldOfView Vertical field of view, radians.
    */
-  DrawSky(viewProjection: ReadonlyMat4, centreFromCamera: ReadonlyVec3, dayNight: DayNight, space: number, fieldOfView: number) {
+  DrawSky(viewProjection: ReadonlyMat4, airBody: number, eye: ReadonlyVec3, dayNight: DayNight, space: number, fieldOfView: number) {
     const { gl, skyUniforms: u } = this;
     mat4.invert(this.inverseViewProjection, viewProjection);
     gl.useProgram(this.sky);
     gl.uniformMatrix4fv(u.inverseViewProjection, false, this.inverseViewProjection);
-    gl.uniform3fv(u.centreFromCamera, centreFromCamera);
+    const planet = airBody === EarthIndex, centre = BodyCentre(airBody);
+    this.air.Set(planet ? EarthAir : Bodies[airBody].air ?? null, Bodies[airBody].radius,
+      [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]],
+      // (Another body's as bright against its sunlit ground as the planet's: AirSunlight.)
+      planet ? 1 : AirSunlight(SunlightOn(airBody), dayNight.SunlitScale(SunlightOn(airBody)), dayNight.Exposure), planet ? dayNight.Haze : 0);
     gl.uniform3fv(u.axis, PlanetAxis);
     gl.uniform3fv(u.toSun, dayNight.ToSun);
-    gl.uniform1f(u.haze, dayNight.Haze);
     gl.uniform1f(u.exposure, dayNight.Exposure);
     gl.uniform1f(u.stars, Math.max(dayNight.Stars, space));
     gl.uniform1f(u.skyAngle, dayNight.SkyAngle);
@@ -193,7 +201,8 @@ export default class SkyRenderer {
     // ground: Adaptation) see it, against the sunlit sky's exposure; only
     // once it would show (the sky's radiance is of order 1 by day).
     const moonSky = dayNight.MoonStrength * dayNight.LightScale * 1.6 / dayNight.Exposure;
-    gl.uniform1f(u.moonSky, moonSky * dayNight.Exposure > 2e-3 ? moonSky : 0);
+    // (The moon's light only in the planet's sky: by the other bodies, nothing of it to see.)
+    gl.uniform1f(u.moonSky, planet && moonSky * dayNight.Exposure > 2e-3 ? moonSky : 0);
     gl.uniform1f(u.scotopic, dayNight.Scotopic);
     // The sky's glow as bright, to the adapted eye, as the light on the land (StarLight against the day sky's).
     const glow = StarLight * 0.8 * dayNight.LightScale * 1.6 / dayNight.Exposure;

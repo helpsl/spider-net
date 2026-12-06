@@ -94,6 +94,29 @@ export function HasGround(body: Body) {
   return Bodies[body].ground !== Ground.Giant;
 }
 
+/** The sunlight on a body, against the planet's (as the square of the distance from the sun). */
+export function SunlightOn(body: Body) {
+  if (body === EarthIndex)
+    return 1;
+  const c = BodyCentre(body);
+  const earthSun = Math.hypot(SunCentre[0] - Centre[0], SunCentre[1] - Centre[1], SunCentre[2] - Centre[2]);
+  return (earthSun / Math.hypot(SunCentre[0] - c[0], SunCentre[1] - c[1], SunCentre[2] - c[2])) ** 2;
+}
+
+/**
+ * Whose air the sky's drawn with, for a camera at `eye` (only one's): the
+ * body it's by, if that has any; else its planet's (Mars's, over Phobos),
+ * if that has; else the planet's (its glow round the edge from the moon,
+ * and from out in space).
+ */
+export function SkyAirAt(eye: ReadonlyVec3): Body {
+  const body = BodyAt(eye);
+  if (Bodies[body].air)
+    return body;
+  const parent = Bodies[body].parent;
+  return parent >= 0 && Bodies[parent].air ? parent : EarthIndex;
+}
+
 /**
  * How far below a giant's cloud tops a ship can go, metres, before the
  * weight of the air above crushes it: the giants' "ground", for what

@@ -1,6 +1,6 @@
 import { vec3, type ReadonlyVec3 } from "gl-matrix";
-import { SunTransmittance } from "./Atmosphere";
-import { Bodies, EarthIndex } from "./Bodies";
+import { AirTransmittance, SkyLight, SunTransmittance } from "./Atmosphere";
+import { Bodies, EarthIndex, type Air } from "./Bodies";
 import { BodyAt, BodyCentre, BodyCentres, BodyRadius, Centre, DistanceFrom, Position, SunCentre } from "./Planet";
 
 /**
@@ -19,6 +19,8 @@ export interface OffPlanet {
   fromPlanet: ReadonlyVec3 | null;
   planetShine: number;
   planetColour: ReadonlyVec3;
+  /** Its air, if it has any. */
+  air: Air | null;
 }
 
 /** Real seconds per day: a whole turn of the planet. */
@@ -125,6 +127,7 @@ export const StarLight = 1e-7;
 /** Its colour (times StarLight), and the daylight sky's light (DayNight.Ambient by day). */
 const StarColor = [0.8, 0.9, 1.2];
 export const DaySky = [0.32, 0.38, 0.5];
+const DaySkyLuminance = 0.2126 * DaySky[0] + 0.7152 * DaySky[1] + 0.0722 * DaySky[2];
 
 /**
  * SkyShare and the night's light for shaders (as here), and what dim light
@@ -250,6 +253,8 @@ export default class DayNight {
   readonly SunColor = vec3.create();
   /** Light from the whole sky, where the camera is. */
   readonly Ambient = vec3.create();
+  /** The sky's light's colour (luminance 1): the planet's blue, another body's air's, white off the ground round about where there's none. */
+  readonly SkyTint = vec3.fromValues(1, 1, 1);
   /**
    * Exposure for ToneMapGLSL (the sky, the air's light), and how much the
    * light on surfaces is scaled to match (1: as for open ground in daylight
@@ -385,7 +390,9 @@ export default class DayNight {
       const horizon = -Math.sqrt(Math.max(0, 1 - (onMoon.radius / r) ** 2));
       const visible = smoothstep(horizon - 0.01, horizon + 0.02, sunUp);
       const sun = 1.15 * visible * onMoon.sunlight;
-      vec3.set(this.SunColor, sun, sun, sun);
+      // (Through its air, if it has any: dimmer and redder, the lower the sun.)
+      const through = onMoon.air ? AirTransmittance(onMoon.air, onMoon.radius, onMoon.height, sunUp) : [1, 1, 1];
+      vec3.set(this.SunColor, sun * through[0], sun * through[1], sun * through[2]);
       this.Daylight = visible;
       this.Stars = 1;
       // The light off the planet it goes round (earthshine, on the moon)
@@ -404,7 +411,15 @@ export default class DayNight {
       // No sky: only the light thrown back off the sunlit ground round about.
       // (Its shadows aren't black: the sunlit slopes round about light them, a tenth as bright.)
       skyAmount = 0.1 * visible * onMoon.sunlight + shine * 0.1;
-    }
+      // Its sky's light, if it has air, the colour of its sky.
+      if (onMoon.air) {
+        const sky = SkyLight(onMoon.air);
+        skyAmount += SkyShare(sunUp) * onMoon.sunlight * sky.amount;
+        vec3.set(this.SkyTint, sky.colour[0], sky.colour[1], sky.colour[2]);
+      } else
+        vec3.set(this.SkyTint, 1, 1, 1);
+    } else
+      vec3.set(this.SkyTint, DaySky[0] / DaySkyLuminance, DaySky[1] / DaySkyLuminance, DaySky[2] / DaySkyLuminance);
     const sunLuminance = Luminance(this.SunColor), moonLuminance = Luminance(this.MoonColor);
     if (sunLuminance >= moonLuminance)
       vec3.negate(this.LightDirection, this.ToSun);
@@ -415,7 +430,7 @@ export default class DayNight {
     // The sky's light: the twilight's, the moon's, the stars'.
     this.SkyAmount = skyAmount;
     for (let i = 0; i < 3; i++)
-      this.Ambient[i] = DaySky[i] * this.SkyAmount + StarColor[i] * StarLight;
+      this.Ambient[i] = DaySkyLuminance * this.SkyTint[i] * this.SkyAmount + StarColor[i] * StarLight;
 
     // Eyes adapting to it all.
     const total = Luminance(this.Ambient) + 0.78 * (sunLuminance + moonLuminance);
@@ -438,6 +453,15 @@ export default class DayNight {
     return this.LightScale / this.Adaptation * (1 + 1.5 * (1 - this.Daylight));
   }
 
+  /**
+   * How far sunlit ground on a body, lit `sunlight` (against the planet's),
+   * is opened up: as the rest (LightScale), but at most SunlitScale
+   * however dark it is round about (MoonRenderer's u_sunScale).
+   */
+  SunlitScale(sunlight: number) {
+    return Math.min(this.LightScale, SunlitScale / sunlight);
+  }
+
   /** Sets the exposure and the light on surfaces (see Exposure): AutoExposure's. */
   SetExposure(exposure: number, lightScale: number) {
     this.Exposure = exposure;
@@ -448,6 +472,9 @@ export default class DayNight {
     Scotopic(vec3.scale(this.LitMoon, this.MoonColor, lightScale), this.Scotopic);
   }
 }
+
+/** The most sunlit ground is opened up by when you're on a body in the dark (DayNight.LightScale is about 1.2 by day). */
+const SunlitScale = 3;
 
 function Luminance(color: ArrayLike<number>) {
   return 0.3 * color[0] + 0.55 * color[1] + 0.15 * color[2];
@@ -506,5 +533,6 @@ export function OffPlanetAt(eye: ReadonlyVec3): OffPlanet | null {
       vec3.scale(planetColour, colour, 1 / albedo);
     }
   }
-  return { radius: BodyRadius(body), height: DistanceFrom(body, eye) - BodyRadius(body), toSun, sunlight, fromPlanet, planetShine, planetColour };
+  return { radius: BodyRadius(body), height: DistanceFrom(body, eye) - BodyRadius(body), toSun, sunlight, fromPlanet, planetShine, planetColour,
+    air: Bodies[body].air ?? null };
 }

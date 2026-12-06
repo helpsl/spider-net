@@ -38,7 +38,7 @@ import DayNight, { OffPlanetAt, PlanetAxis, Scotopic } from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
 import {
   BodyAt, BodyCentre, BodyRotations, CarryWithSky, Centre, CrushDepth, EarthHeightAboveSea, HasGround, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame,
-  Position, Radius, SaveSkyFrame, SetBodyFrames, SetMoonFrame, SetSkyAngle, SkyFrame, SunCentre, UpAt,
+  Position, Radius, SaveSkyFrame, SetBodyFrames, SetMoonFrame, SetSkyAngle, SkyAirAt, SkyFrame, SunCentre, UpAt,
 } from "./space/Planet";
 import MoonRenderer from "./space/MoonRenderer";
 import { Bodies, DaysSinceJ2000, EarthIndex, MoonIndex, MoonsOf } from "./space/Bodies";
@@ -887,7 +887,7 @@ export default class SpaceGame extends Game {
     if (!haze) {
       this.bodies.Draw(this.viewProjection, eye, dayNight, logDepthFar, pixelAngle);
       // The sky last, only where nothing else has been drawn.
-      this.sky.DrawSky(this.viewProjection, [Centre[0] - eye[0], Centre[1] - eye[1], Centre[2] - eye[2]], dayNight, space, FieldOfView);
+      this.sky.DrawSky(this.viewProjection, SkyAirAt(eye), eye, dayNight, space, FieldOfView);
       // Those too small to make out, as points of light; Saturn's rings, over what's behind them.
       this.bodies.DrawPoints(this.viewProjection, eye, dayNight, pixelAngle);
       this.bodies.DrawRings(this.viewProjection, eye, dayNight, logDepthFar);
