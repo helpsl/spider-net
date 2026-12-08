@@ -39,8 +39,41 @@
  * blades; a palmate leaf's petiole coarsens with its blades; tubes in order of branch
  * order and thickness; PlantOutput.seasonChanges.
  * 21: environment.groundSlopeDeg and groundAspectDeg: sloping soil for the roots (level by
- * default; every plant's key changes with the new parameters). */
-export type ApiVersion = 21;
+ * default; every plant's key changes with the new parameters).
+ * 22: inflorescence.scapeCount (auto by default; every plant's key changes with it).
+ * GenerateOptions.playback false also leaves out the tubes dead by the plant's age.
+ * 23: flowers and small fruit have coarse levels: a flower's second level is a corolla
+ * cone (lodKind "hull", lodSize), a fruit has its hull whenever that saves triangles and
+ * an octahedron as its third level; a template's levels hold no vertex without a triangle.
+ * 24: flower.corollaCup01 is flower.corollaCup (its range is 0 .. 1.5);
+ * orders[k].bifurcationProb01 is the chance at a node itself (0.38 x the value it took
+ * before); orders[k].crossSection is read for the whole plant (orders[0] only);
+ * BladeShape.ruffleRad.
+ * 25: orders[k].whorlTwistDeg (null: successive whorls alternate; a whorl no longer turns
+ * by divergenceAngleDeg) and orders[k].leaf.laminaSag (null: the order's selfWeightSag);
+ * every plant's key changes with the new parameters. leaf.laminaAspect is width / length
+ * for a pinna or leaflet too (it was half that), as FrondShape.aspect is;
+ * wood.internodeConstriction01 is a waist midway between two nodes, independent of
+ * nodalRingBulgeRatio (it pinched the node, and only one of the two was drawn): a tube
+ * has a point for it; leaf.droopDeg and angleJitterDeg turn spur and stand-in leaves too;
+ * a peltate leaf's petiole takes petioleThicknessRatio, or 0.048 of the leaf's size.
+ * 26: habit.subterraneanOrgan 'StolonTubers' with tubers (count, stolonLengthM, depthM,
+ * lengthM, elongation, initiation01, skinColor): stolons are root tubes tinted
+ * roots.velamenColor, tubers instances of 'flower' templates; and
+ * orders[k].leaf.interjectedLeafletRatio (0: none). Every plant's key changes with the
+ * new parameters.
+ * 27: environment.rootMedium ('Soil', 'WaterCulture', 'Mist', 'None') and the plant's vigor
+ * in each (roots.vigorInSoil01, vigorInWaterCulture01, vigorInMist01, vigorBareRooted01):
+ * out of soil the roots hang from the collar; below vigor 1 the plant is stunted, dies back
+ * and at 0 is a dead seedling (docs/root-media.md). In soil at vigor 1 (the defaults) the
+ * plant is as before. wood.stemWaterStorage01 (0: none) says how a failing plant dies: from
+ * its tips, or with a succulent stem from a rotting foot or by shrivelling. Leaves fall over
+ * 0.12 of the year from growth.leafFallTimeYears (was 0.35), so a deciduous plant is bare
+ * in winter. growth.shootDieDownTimeYears (null: never) and PlantOutput.tubes.dieDown: a
+ * herbaceous plant's green stems stand dead from then till spring. A shoot that the wood of
+ * a much thicker axis has grown over dies, and such wood bears no leaves or short shoots.
+ * Every plant's key changes with the new parameters. */
+export type ApiVersion = 27;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -118,6 +151,8 @@ export type TemplateId = string;
  */
 export interface Template {
   id: TemplateId;
+  /** 'flower' is also every other reproductive or storage organ that is not a fruit to
+   * pick: a spathe, a capitulum's disc, a terminal bud, a tuber. */
   kind: 'leaf' | 'needles' | 'cluster' | 'flower' | 'fruit';
   /** One material per part: a blade or shoot has one ('leaves'); a cluster has 'wood'
    * and 'leaves'. Each part at levels of detail, finest first: lods[0] is the full
@@ -133,18 +168,26 @@ export interface Template {
    * level picked for the foliage
    * (from the third level on its twigs keep only the rings their line needs to stay within
    * half a pixel where that level is picked, with half the sides at the last two; the
-   * second is null). "hull": a fruit of two levels, lods[1] its hull, for one a few
-   * pixels long (lodSize: its length): four rings of six sides along +Z closed to a point
-   * at each end, each ring an ellipse fitted to the fruit's vertices in that quarter of its
-   * length and coloured as their mean (both colour keys). "none": one level (flowers, and
-   * a fruit no finer than a hull). "distance": reserved. */
+   * second is null). "hull": a flower or fruit, drawn at lods[1] where it is a few pixels
+   * across (lodSize; the reference viewer: under 12) and at lods[2], if there, where it
+   * is smaller still (under 4). A fruit's lods[1] is its hull: four rings of six sides
+   * along +Z closed to a point at each end, each ring an ellipse fitted to the fruit's
+   * vertices in that quarter of its length and coloured as their mean (both colour keys).
+   * Its lods[2] is an octahedron: the hull's two ends and the four ends of its widest
+   * ring's axes, grown about its middle to the hull's surface area, so it covers as many
+   * pixels on average. A flower's lods[1] is a six-sided cone from its base to the height
+   * of its outer whorl's petal tips, as wide as those petals reach (drawn in to the
+   * petals' area where they cover less), coloured as they are from base to tip. "none":
+   * one level (a flower or fruit of no more triangles than these; a ray, a spikelet, a
+   * disc, a terminal bud). "distance": reserved. */
   lodKind: 'rows' | 'needles' | 'hull' | 'none' | 'distance';
   lodRows?: number[];
   needleWidth?: number;
   /** In template units, times the instance's scale to pick a level. A cluster: one leaf's
    * length ("rows") or one needle's width ("needles"). A
    * compound leaf: its longest leaflet's length (absent: the leaf's own length, 1). A
-   * fruit ("hull"): its length along Z. */
+   * fruit ("hull"): its length along Z. A flower ("hull"): its corolla's width or its depth,
+   * the greater. */
   lodSize?: number;
   /** How its sets' timelines read (see InstanceSet.timeline): "organ" (a flower, a
    * leaf, a needle shoot) or "fruit". A flower or fruit is built full size (open, or grown
@@ -345,11 +388,16 @@ export interface TubeSet {
   /**
    * A tube whose base lies within its parent's radius of the parent's point (a branch, or a
    * lateral root from its stem's base) swells where it leaves the parent's bark, its collar
-   * and the fillet joining the two: its radius × (1 + junctionSwell × (1 - x)²), x =
-   * clamp((d - R) / (1.5 r), 0, 1), d the distance from the parent's point, R the
-   * parent's radius there and r the tube's base radius (all at the time drawn), but no
-   * wider than R where the tube is narrower than that (a fork does not bulge). A root
-   * (its record's bit 4) swells by rootJunctionSwell instead: a fillet, no collar.
+   * and the fillet joining the two: its radius × (1 + junctionSwell × (1 - c²) × (1 - x)²),
+   * x = clamp((d - R) / (1.5 r), 0, 1), d the distance from the parent's axis at that
+   * point (past the parent's tip, from the tip), R the parent's radius there, r the tube's
+   * base radius (all at the time drawn) and c the cosine between the tube's first segment
+   * and the parent's axis (a branch leaving along its parent has its collar in the
+   * parent's wood), but no wider than 0.9 R where the tube is narrower than that (a fork
+   * does not bulge). Within the parent (d < R) it is no wider than R × (0.7 + 0.2 d / R),
+   * less its ribs' depth where the parent is ribbed: under the bark, at its width where it
+   * comes out through it. A root (its record's bit 4) swells by rootJunctionSwell
+   * instead: a fillet, no collar.
    */
   junctionSwell: number;
   rootJunctionSwell: number;
@@ -363,13 +411,18 @@ export interface TubeSet {
    * - a trunk (order 0) with buttresses (buttressCount > 0) adds r × buttressReach × fade ×
    *   max(0, cos(buttressCount θ))⁵, fade = max(0, 1 - a / 0.45)^1.8, a the point's
    *   fraction along the tube.
-   * A tip's dome fades ribs and buttresses by cos of its angle up the dome. Node rings and
-   * constrictions are points of their own, the radius profile along a stem baked into its
-   * points' radii.
+   * A tip's dome fades ribs and buttresses by cos of its angle up the dome. A node's ring (the
+   * node's point swollen, a shoulder point 0.12 of an internode either side) and an
+   * internode's waist (a point midway between two nodes) are points of their own, the radius
+   * profile along a stem baked into its points' radii.
    */
   crossSection: { ribCount: number; ribDepth: number; padWidth: number; padThickness: number; padRadius: number; buttressCount: number; buttressReach: number };
   /** Linear RGB stops a point's tint runs along: dead bark, bark, green stem, velamen. */
   tintColors: [number, number, number][];
+  /** A herbaceous plant's shoots die down: over this span of the year [from, to] a point whose
+   * tint lies between bark and velamen (a green stem's) turns from its colour to tintColors[0],
+   * and stays so to the year's end. null: never. */
+  dieDown: [number, number] | null;
   /** pointCount × 3 snorm16 × loadOffsetMax: each point's move under the full crop (as
    * MeshStream.loadOffset, metres), added times the crop's weight at the season. Present
    * when some point moves. */
@@ -453,7 +506,7 @@ export interface BladeShape {
   vFoldRad: number;
   /** Normals bent toward +Y by this much (0..1). */
   normalBias: number;
-  /** The blade's sag under gravity. */
+  /** The blade's sag under gravity (leaf.laminaSag, or its order's selfWeightSag). */
   sag: number;
   /** 0 a pointed apex / base, 1 blunt. */
   apexShape: number; baseShape: number;
@@ -461,6 +514,8 @@ export interface BladeShape {
   lobes: number; lobeDepth: number;
   /** Teeth: how deep, and how many along the lamina. */
   serration: number; teeth: number;
+  /** The ruffle's phase from the blade's base to its tip (rad): 2 pi × leaf.marginRuffleWaves. */
+  ruffleRad: number;
   /** The blade bent down this much where the petiole ends (degrees). */
   bendDeg: number;
   /** Pale margins: how much, and their colour. */
@@ -662,7 +717,9 @@ export interface GenerateOptions {
   progress?: boolean;
   /** Growth playback. false: only what the plant shows at its age. Instances gone by
    * then are left out with their streams, InstanceSet.life and anchorTube are absent, a
-   * set left empty is dropped, and templates only it used aren't sent. Default true. */
+   * set left empty is dropped, and templates only it used aren't sent. Tubes dead by then
+   * (shed branches, self-pruned twigs) are left out with their points, the rest keeping
+   * their order. Default true. */
   playback?: boolean;
 }
 

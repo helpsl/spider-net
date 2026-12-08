@@ -5,7 +5,9 @@
 // 0..1 (Pos01 a position along, Prob01 a probability); Ratio a multiple of the length the
 // doc names; Count an integer. No suffix: a signed or unbounded weight.
 //
-// null means auto: derived from other values or the order. Colours are linear RGB, 0..1.
+// null means auto: derived from other values or the order. Four numbers take a negative
+// value as auto instead: roots.lateralRootCount, lateralRootLengthM and lateralRootDipDeg,
+// and orders[k].nutationDegPerM. Colours are linear RGB, 0..1.
 
 /** Linear RGB, 0..1 each (the page's colour pickers show sRGB "#rrggbb"). */
 export type VerdantRgb = [number, number, number];
@@ -22,7 +24,9 @@ export type VerdantMeristemLayout = 'BranchingAxes' | 'BasalRosette' | 'ApicalRo
 export type VerdantPericarpAggregation = 'Simple' | 'PackedDrupelets';
 export type VerdantPhyllotaxis = 'Spiral' | 'Distichous' | 'Decussate' | 'Whorled';
 export type VerdantPipeModel = 'Tips' | 'LeafArea';
-export type VerdantSubterraneanOrgan = 'None' | 'Taproot';
+export type VerdantSubterraneanOrgan = 'None' | 'Taproot' | 'StolonTubers';
+/** What the roots grow in: soil; aerated nutrient solution (hydroponics); misted air (aeroponics); or nothing, with no water supply. */
+export type VerdantRootMedium = 'Soil' | 'WaterCulture' | 'Mist' | 'None';
 export type VerdantSupportKind = 'None' | 'Stake' | 'Trellis' | 'Mesh' | 'Pergola' | 'Pillar' | 'Wall' | 'Pod';
 export type VerdantTerminalOrgan = 'None' | 'BractBud' | 'VegetativeCrown';
 export type VerdantTriState = 'Auto' | 'No' | 'Yes';
@@ -31,11 +35,11 @@ export type VerdantTriState = 'Auto' | 'No' | 'Yes';
 export interface VerdantPlantParams {
   /** Random seed: the same seed and values give the same plant. Default 40921. */
   seed: number;
-  /** Ontogeny Age. Range 0.08 .. 1. Of maturity (yearsToMaturity); 1 = mature. Default 1. */
+  /** Ontogenetic Age. Range 0.08 .. 1. Of maturity (yearsToMaturity); 1 = mature. Default 1. */
   age01: number;
   /** Axis orders grown (1 .. 8); orders[0 .. orderCount - 1] are read. Default 3. */
   orderCount: number;
-  /** Safety cap on axes grown. Range 20 .. 1200. Default 240. */
+  /** Safety cap on axes grown. Range 20 .. 40000. Rounded, at least 1; the core sets no upper limit. Herbs and shrubs take hundreds, trees with full crowns 2000 .. 30000. Default 240. */
   maxAxes: number;
   /** Axis orders: orders[0] complete; orders[k] (k >= 1) only what differs from the order
    * below (null: nothing), inherited by the orders above. A lateral (k >= 1) whose
@@ -46,6 +50,7 @@ export interface VerdantPlantParams {
   habit: VerdantHabit;
   wood: VerdantWood;
   roots: VerdantRoots;
+  tubers: VerdantTubers;
   rosette: VerdantRosette;
   inflorescence: VerdantInflorescence;
   flower: VerdantFlower;
@@ -88,11 +93,11 @@ export interface VerdantMaterial {
 
 /** Where the plant grows: gravity, light, wind, water. */
 export interface VerdantEnvironment {
-  /** Gravity (m/s²). Range 0 .. 15. Default 9.81. */
+  /** Gravity (m/s²). Range 0 .. 15. 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG). Below 1 g the main axis follows the light harder (up to 0.3 g), laterals stand out toward a right angle, nutation weakens, and roots run shallow, wander and turn from the light: docs/gravity.md. Default 9.81. */
   gravityMps2: number;
-  /** Gravity Sensing: Half Response At (0 = linear in g). Range 0 .. 1. Sensed responses saturate. Default 0. */
+  /** Gravity Sensing: Half Response At (g; 0 = linear in g). Range 0 .. 1. The sensed share of gravity is s(1 + h) / (s + h), s in Earth gravities and h this value: 0 at 0 g, 1 at 1 g, with 0.1 about 0.69 on the Moon and 0.87 on Mars. It scales the gravitropism of stems, peduncles, fruit and roots. 0.1 is our fit to responses that fade between 0.1 and 0.3 g. Default 0.1. */
   gravitySenseHalfG: number;
-  /** Gravimorphism: Build Adapts to Gravity. Range 0 .. 4. 0 off, 1 the typical measured response. Default 0. */
+  /** Gravimorphism: Build Adapts to Gravity. Range 0 .. 4. 0 off. 1 is about the microgravity response of etiolated seedlings and young Arabidopsis inflorescences (about +16% to +45% length, a weaker base): stems 18% longer, 4% slimmer and 24% less stiff at 0 g. Off by default: flight studies of lit plants disagree in sign. Default 0. */
   gravimorphism: number;
   /** Gravimorphism: Built as in 0 g Below. Range 0.01 .. 1. Default 0.25. */
   gravimorphismFloorG: number;
@@ -112,7 +117,7 @@ export interface VerdantEnvironment {
   windStrength01: number;
   /** Wind speed at windStrength01 = 1. Range 1 .. 20. Default 6. */
   windSpeedAtFullMps: number;
-  /** Water Surface Y (m). Range 0 .. 3.5. 0 = no water. Default 0. */
+  /** Water Surface Y (m). Range 0 .. 8. 0 = no water. Default 0. */
   waterSurfaceHeightM: number;
   /** Fluid Current. Range 0 .. 1. Default 0. */
   fluidCurrent01: number;
@@ -128,6 +133,14 @@ export interface VerdantEnvironment {
    * from +x towards +z (as lightAzimuthDeg). Default 0.
    */
   groundAspectDeg: number;
+  /**
+   * Root Medium. What the roots grow in. Out of soil the roots hang from the collar (pale,
+   * fine and dense in 'WaterCulture'; longer, sparser and wandering in 'Mist'; short dry stubs
+   * with 'None') and groundSlopeDeg does not apply. The plant grows by the vigor its roots have
+   * in the medium (roots.vigorInSoil01 and the three beside it): stunted below 1, dying back
+   * below about 0.6, dead as a seedling at 0 (docs/root-media.md). Default 'Soil'.
+   */
+  rootMedium: VerdantRootMedium;
   support: VerdantSupport;
 }
 
@@ -155,7 +168,7 @@ export interface VerdantSupport {
 export interface VerdantGrowth {
   /** Years To Maturity. Range 1 .. 200. Default 1. */
   yearsToMaturity: number;
-  /** Foliage Seasons (leaf longevity). Range 0.5 .. 40. Years of growth that keep leaves. Default 3. */
+  /** Leaf Longevity (Years on the Shoot). Range 0.5 .. 40. Years of growth that keep leaves. Default 3. */
   foliageSeasons: number;
   /** How long, as at most this fraction of yearsToMaturity, a young plant's coarse axes carry stand-in leaves (0..1). Default 0.15. */
   juvenileFoliage01: number;
@@ -173,7 +186,7 @@ export interface VerdantGrowth {
   /** Fruit ripe (after bloomTimeYears; may pass 1: fruit over winter, two-year cones).
    * Default 0.55. */
   ripeTimeYears: number;
-  /** Fruit falls; null: a quarter year after ripe. Default null. */
+  /** Fruit falls; null: a quarter year after ripe. At 0 g nothing falls: the fruit stays till the next sets. Default null. */
   fruitFallTimeYears: number | null;
   /** Leaves come out (bud burst): the leaves that fall (the share abscission01 says) are
    * bare until then and unfold to full size over the next 0.07 (later ones up to 0.03
@@ -182,13 +195,15 @@ export interface VerdantGrowth {
   /** Leaves start turning to their autumn colour (full 0.36 later, as far as abscission
    * turns them). Default 0.42. */
   leafAutumnTimeYears: number;
-  /** Leaves start falling (the share abscission says, over the next 0.35). Default 0.65. */
+  /** Leaves start falling (the share abscission says, over the next 0.12). At 0 g nothing falls: a shed leaf stays in place till the next takes it, so the plant is in leaf all year. Default 0.65. */
   leafFallTimeYears: number;
+  /** A herbaceous plant's shoots die down: from this time of year its green stems turn to wood.deadBarkColor over the next 0.08, standing dead till spring (PlantOutput.tubes.dieDown). null = never (a woody or evergreen plant). Range 0 .. 1. Default null. */
+  shootDieDownTimeYears: number | null;
 }
 
 /** Plant-level architecture. */
 export interface VerdantHabit {
-  /** Meristem Layout. BranchingAxes, BasalRosette, ApicalRosette, CaespitoseTussock. Default "BranchingAxes". */
+  /** Growth Form. BranchingAxes, BasalRosette, ApicalRosette, CaespitoseTussock. Default "BranchingAxes". */
   meristemLayout: VerdantMeristemLayout;
   /** Basal Stems (a hedgerow's plants, when in a row). Range 1 .. 60. Default 1. */
   basalStemCount: number;
@@ -198,9 +213,9 @@ export interface VerdantHabit {
   stemRowLengthM: number;
   /** Basal Spread. Range 0 .. 78. Default 2. */
   basalSpreadAngleDeg: number;
-  /** Prostrate Conformance at 1 g. Range 0 .. 1. Default 0. */
+  /** Prostrate (Procumbent) Habit at 1 g. Range 0 .. 1. Default 0. */
   prostrate01: number;
-  /** Subterranean Organ. None, Taproot. Default "None". */
+  /** Underground storage organ. None; Taproot: one swollen root straight down, in the fruit's mature colour; StolonTubers: stolons from the stem bases, each ending in a tuber (tubers, a plant of branching axes only). Default "None". */
   subterraneanOrgan: VerdantSubterraneanOrgan;
   /** Twig Clusters: Max Size. Subtrees (an axis of order 1 or more with everything on it)
    * whose axes total at most this fraction of the main axis's length become instances of
@@ -221,14 +236,16 @@ export interface VerdantWood {
   pipeModel: VerdantPipeModel;
   /** Pipe Model Exponent. Range 1.8 .. 3.0. Default 2.25. */
   pipeModelExponent: number;
-  /** Wood Area per Leaf Area. Range 0.00002 .. 0.002. m² per m². Default 0.0002. */
+  /** Wood Area per Leaf Area. Range 0.00002 .. 0.004. m² per m². Default 0.0002. */
   woodAreaPerLeafArea: number;
   /** Disused Pipes per Year of Wood Age. Range 0 .. 2. Default 0.13. */
   disusedPipesPerYear: number;
   /** Root flare: base radius multiplier over the lowest part of the trunk. Default 1.4. */
   rootFlareRatio: number;
-  /** Caudex Swelling (Bottle). Range 0 .. 1.4. The bulge's added fraction of radius (to 1.4). Default 0. */
+  /** Caudex Swelling (Pachycaul). Range 0 .. 1.4. The bulge's added fraction of radius (to 1.4). Default 0. */
   caudexSwelling: number;
+  /** Stem Water Storage (Succulence): 0 = none, 1 = a succulent stem. A plant failing in its rooting medium (environment.rootMedium) dies back from its shoot tips without it; with it the tips live on the store, the base rots in a wet medium and the stems shrivel in none. Range 0 .. 1. Default 0. */
+  stemWaterStorage01: number;
   /** Caudex Peak Height. Range 0.15 .. 0.85. Default 0.45. */
   caudexPeakHeight01: number;
   /** Plank Buttress Flanges. Range 0 .. 10. Default 0. */
@@ -239,9 +256,12 @@ export interface VerdantWood {
   ribCount: number;
   /** Rib Depth. Range 0 .. 0.4. × radius. Default 0. */
   ribDepthRatio: number;
-  /** Internode Constriction. Range 0 .. 0.85. Default 0. */
+  /** Internode Constriction: a waist midway between two nodes, the stem narrowed there by this
+   * fraction of its radius and full again at the nodes. Independent of the nodal ring: a stem
+   * may have both. Range 0 .. 0.85. Default 0. */
   internodeConstriction01: number;
-  /** Nodal Ring Bulge (Culm). Range 0 .. 0.5. × radius. Default 0. */
+  /** Nodal Ring Bulge (Culm): a ring at each node, the stem swollen there by this × radius
+   * between shoulders 0.12 of an internode either side. Range 0 .. 0.5. Default 0. */
   nodalRingBulgeRatio: number;
   /** Junction Weld: shading blend at junctions. Range 0 .. 3. Default 1. */
   junctionWeld: number;
@@ -269,16 +289,42 @@ export interface VerdantWood {
 export interface VerdantRoots {
   /** Aerial Root Density. Range 0 .. 3.5. Default 0. */
   aerialRootDensity: number;
-  /** Lateral roots from each stem's base: a woody plant's thick structural roots, their shoulders flaring above the soil (a bonsai's nebari) before they run on under it; a herb's or grass's fibrous roots, thin and steeper. Each forks. 0 = none; -1 = auto by habit (6 woody, 8 herbaceous, 12 rosette). Range -1 .. 24. Default -1. */
+  /** Lateral roots from each stem's base: a woody plant's thick structural roots, their shoulders flaring above the soil (a bonsai's nebari) before they run on under it; a herb's or grass's fibrous roots, thin and steeper. Each forks. 0 = none; a negative value = auto by habit (6 woody, 8 herbaceous, 12 rosette). Range -1 .. 24. Default -1. */
   lateralRootCount: number;
-  /** A lateral root's reach at maturity (m); -1 = auto from plant height. Range -1 .. 20. Default -1. */
+  /** A lateral root's reach at maturity (m), at least 0.02; a negative value = auto from plant height. Range -1 .. 20. Default -1. */
   lateralRootLengthM: number;
-  /** How steeply lateral roots dip below the soil surface (degrees); -1 = auto (12 woody, 45 fibrous). Range -1 .. 80. Default -1. */
+  /** How steeply lateral roots dip below the soil surface (degrees) at 1 g, down to a fifth of it at 0 g; a negative value = auto (12 woody, 45 fibrous). Range -1 .. 80. Default -1. */
   lateralRootDipDeg: number;
+  /** Vigor with the roots in soil (environment.rootMedium 'Soil'): 0 = cannot live in it, 1 = thrives. Below 1 the plant is stunted and bears less, below about 0.6 its shoots die back from their tips, at 0 it dies as a seedling. With 1 in soil the plant is exactly as without these tolerances. Range 0 .. 1. Default 1. */
+  vigorInSoil01: number;
+  /** Vigor with the roots in aerated nutrient solution ('WaterCulture'), as vigorInSoil01: low for a plant that rots in standing water. Range 0 .. 1. Default 0.8. */
+  vigorInWaterCulture01: number;
+  /** Vigor with the roots hanging in misted air ('Mist'), as vigorInSoil01: 1 for an epiphyte. Range 0 .. 1. Default 0.8. */
+  vigorInMist01: number;
+  /** Vigor bare-rooted, with no medium and no water supply ('None'), as vigorInSoil01: above 0 only for a plant that lives on stored water or on the air's. Range 0 .. 1. Default 0. */
+  vigorBareRooted01: number;
   /** Aerial Roots Far Out on Limbs (null = First Found). Range 0 .. 1. Default null. */
   aerialRootSpread01: number | null;
-  /** Colour: velamen. Default [0.3419, 0.4179, 0.2747]. */
+  /** Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Default [0.3419, 0.4179, 0.2747]. */
   velamenColor: VerdantRgb;
+}
+
+/** Stolons and their tubers (habit.subterraneanOrgan 'StolonTubers'): a potato's. */
+export interface VerdantTubers {
+  /** Stolons bearing a tuber, on the whole plant, shared round its stems. Range 1 .. 40. Default 8. */
+  count: number;
+  /** A stolon's run from its stem's base (m): it emerges a quarter of the time to maturity before initiation01 and is fully run by then. Range 0.02 .. 0.6. Default 0.12. */
+  stolonLengthM: number;
+  /** The depth a stolon levels off at (m) at 1 g: it is diageotropic, so with less gravity sensed it runs shallower and wanders, staying under the surface, and its end goes down far enough to keep its tuber buried. Range 0.02 .. 0.4. Default 0.08. */
+  depthM: number;
+  /** The largest tuber's length at maturity (m); the others are 0.45 to 1 of it. Range 0.01 .. 0.3. Default 0.08. */
+  lengthM: number;
+  /** A tuber's length / width. Range 0.6 .. 4. Default 1.3. */
+  elongation: number;
+  /** When a stolon's tip starts to swell, as a fraction of the time to maturity; the tuber is full size at maturity. Its size follows the plant's age, not the season. Range 0 .. 0.95. Default 0.4. */
+  initiation01: number;
+  /** Colour: the tuber's skin (periderm). The stolons take roots.velamenColor. Default [0.5776, 0.3916, 0.1384]. */
+  skinColor: VerdantRgb;
 }
 
 /** Rosettes and tussocks (habit.meristemLayout). */
@@ -297,7 +343,7 @@ export interface VerdantRosette {
   crownDroopDeg: number | null;
   /** Furled leaves: an apical rosette's youngest simple leaves still rolled up into a spike (convolute vernation: a banana's cigar leaf). Range 0 .. 3. Default 0. */
   furledLeaves: number;
-  /** Dead leaf collapse: an apical rosette's dead leaves (deadLeaves01) folded shut along the midrib, shrunk across and hanging straight down the stem. Range 0 .. 1. Default 0. */
+  /** Dead leaf collapse: an apical rosette's dead leaves (deadLeaves01) folded shut along the midrib, shrunk across and hanging straight down the stem; it scales with the leaf's weight (none at 0 g). Range 0 .. 1. Default 0. */
   deadLeafCollapse01: number;
   /** Suckers: an apical rosette's shoots from the corm round the stem, each a younger stem of the same plant with its own crown (a banana's followers). Range 0 .. 6. Default 0. */
   suckerCount: number;
@@ -341,9 +387,9 @@ export interface VerdantRosette {
 
 /** Where and how flowers are borne. */
 export interface VerdantInflorescence {
-  /** Inflorescence Scaffold. None, Solitary, Raceme, TieredWhorl, Panicle, Umbel, Capitulum, Strobilus. Default "None". */
+  /** Inflorescence Type. None, Solitary, Raceme, TieredWhorl, Panicle, Umbel, Capitulum, Strobilus. Default "None". */
   layout: VerdantInflorescenceLayout;
-  /** Attachment Position. Terminal, Axillary, Cauliflorous. Default "Terminal". */
+  /** Inflorescence Position. Terminal, Axillary, Cauliflorous. Default "Terminal". */
   position: VerdantInflorescencePosition;
   /** Terminal Organ. None, BractBud, VegetativeCrown. Default "None". */
   terminalOrgan: VerdantTerminalOrgan;
@@ -353,17 +399,28 @@ export interface VerdantInflorescence {
   heightBias: number | null;
   /** Borne only above this fraction of the crown. Range 0 .. 0.95. Default 0. */
   minHeight01: number;
-  /** Peduncle length (m). Default 0.16. */
+  /** Peduncle length (m); what it measures depends on the layout. Solitary: the flower's
+   * stalk, drawn 0.55 × this (none on a scape, or under a large fruit resting on the
+   * ground). Strobilus: not read (a fixed 0.05 m stalk). Capitulum: the head's neck, at
+   * least 0.08 × the head's scale, read only when flower.capitulumRadiusM is set. Umbel:
+   * the peduncle; its rays are 0.45 × this, at least 0.06 m. Raceme, Panicle and
+   * TieredWhorl: the whole rachis (a tussock's spikelet raceme sizes its own); a panicle's
+   * side branches are up to 0.24 × this. Default 0.16. */
   peduncleLengthM: number;
-  /** A ground rosette's scape (its leafless flowering stem) height, × leaf size. null = auto (about 1.1). Range 0.1 .. 3. Default null. */
+  /** A ground rosette's scape (its leafless flowering stem) height, × leaf size. null = auto (about 1.1). Range 0.1 .. 5. Default null. */
   scapeHeightRatio: number | null;
-  /** A ground rosette's scape radius at its base (m). Range 0.0005 .. 0.03. Default 0.012. */
+  /**
+   * Scapes: the flowering stems (a grass's culms) a ground rosette or tussock sends up.
+   * Range 1 .. 80. null = auto: 6 for a tussock, 3 for a floating rosette, else 1. Default null.
+   */
+  scapeCount: number | null;
+  /** A ground rosette's scape radius at its base (m). Range 0.0005 .. 0.08. Default 0.012. */
   scapeRadiusM: number;
   /** Peduncle Gravitropism at 1 g: -1 up .. 1 down. Range -1 .. 1. Default 0.45. */
   peduncleGravitropism: number;
-  /** Whorl / Cluster Tiers. Range 1 .. 8. Default 4. */
+  /** Tiers along the Rachis. Range 1 .. 16. A tiered whorl's and a panicle's tiers along the rachis; a raceme has 2 x this many florets, at least 4; the other layouts do not read it. Default 4. */
   tierCount: number;
-  /** Units Per Tier. Range 1 .. 12. Default 6. */
+  /** Flowers / Branches / Rays per Tier. Range 1 .. 20. A tiered whorl's units in each whorl; a panicle's side branches in a tier, fewer toward the tip (to a quarter), at least 2; an umbel's rays; a raceme does not read it. Default 6. */
   unitsPerTier: number;
   /** Panicle: flowers in the umbellate cluster at each side branch's tip (an agave's); umbel: at each spoke's tip, the spokes then of three lengths (an elder's cyme); 1 = one flower. Range 1 .. 40. Default 1. */
   flowersPerCluster: number;
@@ -381,7 +438,7 @@ export interface VerdantInflorescence {
   apexFlowerTiltDeg: number;
   /** Apex Flowering Chance. Range 0 .. 1. Default 0.48. */
   apexFlowerProb01: number;
-  /** Spathe Bract Wrap. Range 0 .. 1. Default 0. */
+  /** Spathe Wrap. Range 0 .. 1. Default 0. */
   spatheWrap01: number;
   /** Colour: bract. Default [0.107, 0.007499, 0.02732]. */
   bractColor: VerdantRgb;
@@ -398,7 +455,7 @@ export interface VerdantFlower {
   /** Petal / Tepal Count. Range 3 .. 40. Default 5. */
   petalCount: number;
   /** Petal Length (m): a petal's or tepal's length; a spathe is 1.94 times it (times
-   * spatheWrap01). Range 0.005 .. 0.35. Default 0.074. */
+   * spatheWrap01). Range 0.003 .. 0.35. Default 0.074. */
   petalLengthM: number;
   /** Flower Variants: how many flower templates the plant's flowers share; each flower
    * takes one by its own draw. Range 1 .. 16. Default 1. */
@@ -410,8 +467,8 @@ export interface VerdantFlower {
   corollaWhorlCount: number;
   /** Corolla Fusion: free petals .. tube. Range 0 .. 1. Default 0. */
   corollaFusion01: number;
-  /** Corolla cupping (0..1.5). Default 0. */
-  corollaCup01: number;
+  /** Corolla Cupping: 0 an open corolla, 1 a cup; above 1 the petals stand closed (a tulip's goblet). Range 0 .. 1.5. Default 0. */
+  corollaCup: number;
   /** Corolla Tube Width. Range 0.2 .. 2. Default 1. */
   corollaTubeWidthRatio: number;
   /** Floral Symmetry. Actinomorphic, Zygomorphic. Default "Actinomorphic". */
@@ -430,7 +487,7 @@ export interface VerdantFlower {
   rayWidthRatio: number;
   /** How far the innermost ray series cups up over the disc (degrees; a ball head's close over it). Range 0 .. 170. Default 72. */
   rayInnerCupDeg: number;
-  /** Capitulum Disc Radius (m, null = from Leaves). Range 0.005 .. 0.25. Default null. */
+  /** Capitulum Receptacle (Disc) Radius (m, null = from Leaves). Range 0.005 .. 0.25. Default null. */
   capitulumRadiusM: number | null;
   /** Ray Length (× disc radius). Range 0.2 .. 4. Default 2.2. */
   rayLengthRatio: number;
@@ -450,13 +507,13 @@ export interface VerdantFlower {
 
 /** The fruit. */
 export interface VerdantFruit {
-  /** Pericarp Aggregation. Simple, PackedDrupelets. Default "Simple". */
+  /** Fruit Structure. Simple, PackedDrupelets. Default "Simple". */
   aggregation: VerdantPericarpAggregation;
-  /** Drupelets / Subunits. Range 4 .. 200. Default 22. */
+  /** Drupelets (Fruitlets). Range 4 .. 200. Default 22. */
   subunitCount: number;
-  /** Fruit Radius (m). Range 0.015 .. 0.32. Default 0.045. */
+  /** Fruit Radius (m). Range 0.002 .. 0.32. Default 0.045. */
   radiusM: number;
-  /** Fruit Elongation (length / width). Range 0.45 .. 7. Default 1.1. */
+  /** Fruit Elongation (length / width). Range 0.45 .. 16. Default 1.1. */
   elongation: number;
   /** Fruit Density (kg/m³). Range 50 .. 1200. A fruit's mass at full size is this times
    * the volume its template encloses (Template.collider.massKg): about 800 for an
@@ -473,13 +530,13 @@ export interface VerdantFruit {
   /** Fruit Asymmetry: how unlike each other the fruit variants are: one side swollen and
    * the body leaning (volume, so mass, is kept). Range 0 .. 1. Default 0. */
   asymmetry01: number;
-  /** Fruit Peak Pos. Range 0.18 .. 0.82. Default 0.5. */
+  /** Widest Point (Ovoid ↔ Obovoid). Range 0.18 .. 0.82. Default 0.5. */
   peakPos01: number;
   /** Fruit Distal Taper. Range 0 .. 0.95. Default 0.1. */
   distalTaper01: number;
   /** Fruit End Bluntness. Range 0 .. 1. null = auto. Default null. */
   endBluntness01: number | null;
-  /** Fruit Polar Indent. Range 0 .. 0.45. Default 0. */
+  /** Polar Cavities (Stalk Cavity & Apical Basin). Range 0 .. 0.45. Default 0. */
   polarIndent01: number;
   /** Fruit Rib Count. Range 0 .. 16. Default 0. */
   ribCount: number;
@@ -487,9 +544,9 @@ export interface VerdantFruit {
   ribDepth01: number;
   /** Fruit Flatness. Range 0 .. 0.8. Default 0. */
   flatness01: number;
-  /** Seed Locule Bulge. Range 0 .. 0.35. Default 0. */
+  /** Torulose Bulges (Seed Locules, Loment). Range 0 .. 0.35. Default 0. */
   locularBulge01: number;
-  /** Fruit Gravitropism at 1 g: -1 up .. 1 down. Range -1 .. 1. Default 0.5. */
+  /** Fruit Carriage at 1 g (− Erect / + Pendent): -1 up .. 1 down. Range -1 .. 1. Default 0.5. */
   gravitropism: number;
   /** Fruit Curvature. Range 0 .. 1. Default 0. */
   curvature01: number;
@@ -507,15 +564,19 @@ export interface VerdantOrderParams {
   radiusScaleM: number;
   /** Tip radius as a fraction of orders[0].radiusScaleM. null = auto. Default null. */
   tipRadiusRatio: number | null;
-  /** Branching Habit. Monopodial, Sympodial, Dichotomous. Default "Sympodial". */
+  /** Branching Pattern. Monopodial, Sympodial, Dichotomous. Default "Sympodial". */
   branchingHabit: VerdantBranchingHabit;
   /** Apical Dominance. Range 0 .. 1. Default 0.35. */
   apicalDominance01: number;
-  /** Acrotony (Bush ↔ Tree). Range 0 .. 1. Default 0.82. */
+  /** Basitony ↔ Acrotony (Shrub ↔ Tree). Range 0 .. 1. Blends a lateral's length along its parent from
+   * lateralLengthTaper's linear taper to the tip (0) to a fixed profile longest at mid-axis
+   * (1: 0.45 at both ends, 1.1 at the middle). Also sets the auto values of order 0's
+   * branchingStart01 (0.08 at 0 .. 0.40 at 1) and of leaf.bearsLeaves (below 0.35 every
+   * order bears leaves, else the outer two). Default 0.82. */
   acrotony01: number;
-  /** Cross-Section. Circular, Ribbed, CladodeFlat. Default "Circular". */
+  /** Cross-Section. Circular, Ribbed, CladodeFlat. Read for the whole plant: set on orders[0] only. Default "Circular". */
   crossSection: VerdantCrossSection;
-  /** Stem Chlorophyll. Range 0 .. 1. Default 0. */
+  /** Photosynthetic (Green) Stem. Range 0 .. 1. Default 0. */
   stemChlorophyll01: number;
   /** Crown Dieback. Range 0 .. 1. Default 0. */
   dieback01: number;
@@ -535,13 +596,15 @@ export interface VerdantOrderParams {
   lateralLengthJitterMin: number;
   /** Lateral length jitter: upper factor on lengthRatio. Default 1.15. */
   lateralLengthJitterMax: number;
-  /** Lateral Length Taper to Tip (1 = conical). Range 0 .. 1.05. Default 0.6. */
+  /** Lateral Length Taper to Tip: a lateral at fraction f along its parent is 1.05 - f × this
+   * (at least 0.03) of its length. Blended out by acrotony01: in full at 0 (then 1 = a
+   * conical crown), about a fifth at the default 0.82, none at 1. Range 0 .. 1.05. Default 0.6. */
   lateralLengthTaper: number;
   /** Internode Length (0 = auto). Range 0 .. 0.6. null = auto. Default null. */
   internodeLengthM: number | null;
   /** Min Nodes per Axis (auto). Range 2 .. 12. Default 4. */
   minNodesPerAxis: number;
-  /** Where along the parent (0..1) laterals start. null = auto. Default null. */
+  /** Where along the parent (0..1) laterals start. null = auto (order 0: 0.08 .. 0.40 with acrotony01; laterals 0.16). Default null. */
   branchingStart01: number | null;
   /** Where along an axis (0..1) a young plant's early shoots start; shade and age shed them. null = auto. Default null. */
   earlyShootStart01: number | null;
@@ -551,25 +614,30 @@ export interface VerdantOrderParams {
   shootsPerBud: number;
   /** Complement Spread. Range 0 .. 180. Default 60. */
   shootsPerBudSpreadDeg: number;
-  /** Angle (degrees) of a lateral from its parent axis. Default 46. */
+  /** Angle (degrees) of a lateral from its parent axis at 1 g; below it the angle opens toward 90 (0.8 of the way at 0 g). Default 46. */
   insertionAngleDeg: number;
   /** Random spread (degrees) of the insertion angle. Default 10. */
   insertionAngleJitterDeg: number;
   /** Phyllotaxis. Spiral, Distichous, Decussate, Whorled. Default "Spiral". */
   phyllotaxis: VerdantPhyllotaxis;
-  /** Divergence Angle. Range 30 .. 180. Default 137.5. */
+  /** Divergence Angle: the turn between successive leaves or buds of a spiral, and the spread of a
+   * bud's leaves. Whorls turn by whorlTwistDeg, decussate pairs by pairTwistDeg. Range 30 .. 180.
+   * Default 137.5. */
   divergenceAngleDeg: number;
   /** Whorl Count (Whorled). Range 2 .. 8. Default 4. */
   whorlCount: number;
+  /** Whorl Twist (Whorled): the turn between successive whorls. null = 180 / whorlCount, so each
+   * member stands over a gap of the whorl below. Range 0 .. 180. Default null. */
+  whorlTwistDeg: number | null;
   /** Pair Twist (Decussate). Range 0 .. 180. Default 90. */
   pairTwistDeg: number;
-  /** Random spread (degrees) of each rank's azimuth (distichous, decussate). Default 11.459155902616464. */
+  /** Random spread (degrees) of each rank's azimuth: a distichous leaf's, a decussate pair's (its two buds stay opposite). Default 11.459155902616464. */
   rankJitterDeg: number;
   /** Random spread (degrees) of each bud's azimuth. Default 8.594366926962348. */
   azimuthJitterDeg: number;
   /** Distichous Ranks Plane. Random, Horizontal. Default "Random". */
   distichousPlane: VerdantDistichousPlane;
-  /** Probability (0..1) an apex forks (sympodial and dichotomous habits). Default 0.42. */
+  /** Probability an apex forks at a node, tried at each node past 0.55 of its axis (sympodial and dichotomous habits); 1 forks at the first. Range 0 .. 1. Default 0.1596. */
   bifurcationProb01: number;
   /** Angle (degrees) between fork shoots. null = auto. Default null. */
   forkAngleDeg: number | null;
@@ -581,11 +649,11 @@ export interface VerdantOrderParams {
   forkLengthRatioMin: number;
   /** Fork shoot length, upper fraction of the parent. Default 0.78. */
   forkLengthRatioMax: number;
-  /** Node Deflection (Zig-Zag). Range 0 .. 40. Default 0. */
+  /** Flexuous Axis (Zig-Zag at Nodes). Range 0 .. 40. Default 0. */
   nodeDeflectionDeg: number;
-  /** Axial Torsion (°/m). Range -40 .. 40. Default 4. */
+  /** Axis Torsion (Twist, °/m). Range -40 .. 40. Default 4. */
   torsionDegPerM: number;
-  /** Nutation Imprint (°/m). Range -1 .. 60; negative = auto. Default -1. */
+  /** Nutation Imprint (°/m). Range -1 .. 120. A negative value = auto (more on higher orders, less under apical dominance). Halved at 0 g. Default -1. */
   nutationDegPerM: number;
   /** Nutation Wavelength. Range 0.1 .. 3. null = auto. Default null. */
   nutationWavelengthM: number | null;
@@ -606,15 +674,21 @@ export interface VerdantOrderParams {
 
 /** Growth responses to gravity, light and load. */
 export interface VerdantTropism {
-  /** Gravitropism at 1 g: -1 up .. 1 down. Range -1 .. 1. Higher orders derive theirs from order 0 unless set. Default -0.3. */
+  /** Gravitropism at 1 g, a signed weight: negative bends up, positive down. Range -4 .. 10.
+   * -1 .. 1 is the ordinary span; beyond it gravity overrides the other tropisms (pendulous
+   * whips 2 .. 10, fastigiate or elbowed shoots -1.2 .. -4). Not clamped. An order above 0
+   * that leaves it unset takes order 0's value v as v × 0.95 if v < -0.5, else v × 0.45.
+   * Default -0.3. */
   gravitropism: number;
-  /** Gravitropism Onset (Elbow). Range 0 .. 2. Default 0. */
+  /** Gravitropism Onset (Elbow): the arc length (m) from the axis's base over which gravitropism eases in, the elbow of an upturned branch. 0 = in full from the base. Range 0 .. 2. Default 0. */
   gravitropismOnset: number;
-  /** Phototropism. Range -0.5 .. 1.5. Default 0.45. */
+  /** Phototropism. Range -0.5 .. 1.5. Order 0's is 1.65 times as strong at 0 g, fading to this value at 0.3 g. Default 0.45. */
   phototropism: number;
   /** Autotropism. Range 0 .. 1. Default 0.3. */
   autotropism01: number;
-  /** Self-Weight Sag at 1 g. Range 0 .. 2. Default 0.25. */
+  /** Self-Weight Sag at 1 g: an axis's bend under its own weight (× flexuralCompliance). The
+   * order's leaf blades and rachises sag by it too while leaf.laminaSag is null. Range 0 .. 2.
+   * Default 0.25. */
   selfWeightSag: number;
   /** How easily an axis bends under its own weight and the wind. null = auto. Default null. */
   flexuralCompliance: number | null;
@@ -628,11 +702,11 @@ export interface VerdantTropism {
 export interface VerdantClimbing {
   /** Climbing Mechanism. None, Twining, AdventitiousCling, Tied (thigmotropism: its own weight). Default "None". */
   mode: VerdantClimbingMode;
-  /** Thigmotropism Weight. Range 0 .. 2. Default 0. */
+  /** Thigmotropism Weight. Range 0 .. 4. Default 0. */
   thigmotropism: number;
   /** How close (m) a climber hugs its support. Default 0.06. */
   contactGapM: number;
-  /** Circumnutation Sweep Radius (m; 0 = reach 1.8 m). Range 0 .. 1. Default 0. */
+  /** Circumnutation Sweep Radius (m; 0 = reach 1.8 m) at 1 g; halved at 0 g. Range 0 .. 1. Default 0. */
   circumnutationRadiusM: number;
   /** Self-Support Length (m beyond a support; 0 = any). Range 0 .. 3. Default 0. */
   selfSupportLengthM: number;
@@ -652,51 +726,60 @@ export interface VerdantLeaf {
   foliageStart01: number | null;
   /** Leaves per bud. null = auto. Default null. */
   leavesPerCluster: number | null;
-  /** Foliar Density. Range 0 .. 2.4. Default 1. */
+  /** Leaf Density. Range 0 .. 8. Default 1. */
   leafDensity: number;
   /** Leaf length (m). Default 0.45. */
   sizeM: number;
   /** Leaf Size at Axis Tip (× base). Range 0.1 .. 2. Default 1. */
   sizeAtTipRatio: number;
-  /** Leaf Complexity. Simple, Pinnate, Palmate, Needle, SpineCluster (bipinnate: compoundOrder 2). Default "Simple". */
+  /** Leaf Type. Simple, Pinnate, Palmate, Needle, SpineCluster (bipinnate: compoundOrder 2). Default "Simple". */
   complexity: VerdantLeafComplexity;
   /** Compound Order: 1 pinnate, 2 bipinnate. Range 1 .. 2. Default 1. */
   compoundOrder: number;
-  /** Lamina Aspect (width / length). Range 0.05 .. 1.2. Default 0.62. */
+  /** Lamina Aspect (width / length) of a simple blade, and of each pinna or leaflet of a pinnate
+   * leaf; a palmate lobe is 0.84 as wide. Range 0.01 .. 1.6. A needle's is at least 0.02.
+   * Default 0.62. */
   laminaAspect: number;
-  /** Lamina Peak Pos. Range 0.15 .. 0.85. Default 0.45. */
+  /** Widest Point along Lamina (Ovate ↔ Obovate). Range 0.15 .. 0.85. Default 0.45. */
   laminaPeakPos01: number;
   /** Lamina Apex: 0 acute .. 1 blunt. Range 0 .. 1. Default 0. */
   laminaApexRoundness01: number;
   /** Lamina Base: 0 tapered .. 1 rounded. Range 0 .. 1. Default 0. */
   laminaBaseRoundness01: number;
-  /** Lamina Thickness (Succulence). Range 0 .. 0.06. Default 0. */
+  /** Lamina Thickness (Succulence). Range 0 .. 0.08. Default 0. */
   laminaThicknessM: number;
   /** Lamina Closure: sheet .. tube. Range 0 .. 1. Default 0. */
   laminaClosure01: number;
   /** Lamina Camber (U-Cup). Range -0.8 .. 1.2. Default 0. */
   laminaCamber: number;
-  /** Blade Bend at Petiole. Range 0 .. 120. Default 0. */
+  /** Lamina Bend at Petiole. Range 0 .. 120. Default 0. */
   laminaBendDeg: number;
-  /** Blade Arch. Range -2.2 .. 1.8. Read for the whole plant: set on orders[0] only. Default 0.22. */
+  /** Lamina Arch. Range -2.2 .. 1.8. Read for the whole plant: set on orders[0] only. Default 0.22. */
   bladeArch: number;
-  /** Blade V-Fold. Range 0 .. 65. Default 14. */
+  /** Lamina Fold (Conduplicate). Range 0 .. 65. Default 14. */
   bladeVFoldDeg: number;
-  /** Petiole Ratio. Range 0 .. 0.45. Of leaf length. Default 0.08. */
+  /** Petiole Ratio. Range 0 .. 0.8. Of leaf length. A peltate leaf's petiole is 1.4 × this of
+   * the leaf's size and at least 0.3 of it; a floating pad's runs to the water's surface, and
+   * an emergent one's (in water, buoyancy 0.2 or less) holds its pad 0.05 .. 0.55 of the leaf's
+   * size above the water at least. Default 0.08. */
   petioleLengthRatio: number;
-  /** Petiole Thickness. Range 0 .. 0.06. Of leaf size. Default 0. */
+  /** Petiole Thickness: the petiole a round stalk of this diameter. Range 0 .. 0.06. Of leaf
+   * size. 0 = a flat stalk; a peltate leaf's is then 0.048 of the leaf's size across, 22 mm at
+   * most. Default 0. */
   petioleThicknessRatio: number;
-  /** Petiole Insertion: base .. peltate. Range 0 .. 0.5. Default 0. */
+  /** Petiole Insertion: up to 0.32 the petiole meets the blade's base; above 0.32 a simple leaf
+   * is peltate, a round pad on the petiole's top at its centre (how far above changes nothing).
+   * Range 0 .. 0.5. Default 0. */
   petioleInsertion01: number;
-  /** Margin Serration (Teeth). Range 0 .. 0.5. Default 0. */
+  /** Serration Depth. Range 0 .. 0.5. Default 0. */
   marginSerration01: number;
   /** Margin Teeth Count (null = 10). Range 2 .. 60. Default null. */
   marginToothCount: number | null;
-  /** Margin Ruffle. Range 0 .. 1. Default 0. */
+  /** Margin Undulation. Range 0 .. 1. Default 0. */
   marginRuffle01: number;
-  /** Ruffle Waves Along Margin (null = Default). Range 1 .. 40. Default null. */
+  /** Ruffle Waves Along the Blade. Range 1 .. 40. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 96: past 12 waves the ruffle is drawn coarser. Default null. */
   marginRuffleWaves: number | null;
-  /** Margin Lobes per side. Range 0 .. 12. Default 0. */
+  /** Margin Lobes per side. N a side draw 2N - 1 lobes in all: the last pair is the end lobe. Range 0 .. 12. Default 0. */
   marginLobeCount: number;
   /** Lobe Sinus Depth (to the midrib). Range 0 .. 0.95. Default 0.5. */
   marginLobeDepth01: number;
@@ -708,7 +791,7 @@ export interface VerdantLeaf {
   outlineJitter01: number;
   /** Leaf Holes per side. Range 0 .. 8. Default 0. */
   holeCount: number;
-  /** Leaf Hole Size. Range 0.05 .. 0.95. Default 0.5. */
+  /** Fenestration Size. Range 0.05 .. 0.95. Default 0.5. */
   holeSize01: number;
   /** Leaf Hole Position: midrib .. margin. Range 0.1 .. 0.9. Default 0.5. */
   holePos01: number;
@@ -722,19 +805,27 @@ export interface VerdantLeaf {
   tearGap01: number;
   /** Midrib (costa) radius as a ridge along the blade, petiole to tip, tapering (x leaf length; 0: none). Range 0 .. 0.03. Default 0. */
   midribRadiusRatio: number;
-  /** Leaf Droop at 1 g. Range 0 .. 120. Default 0. */
+  /** Lamina Sag at 1 g: a blade's or rachis's bend toward gravity per metre of its length, not
+   * scaled by flexuralCompliance: lax leaves on a stiff stem, stiff leaves on a weeping one.
+   * null = the order's tropism.selfWeightSag. Range 0 .. 2. Default null. */
+  laminaSag: number | null;
+  /** Leaf Droop at 1 g: a leaf turned toward gravity by up to this angle (× gravity up to 1 g),
+   * not past plumb. For the leaves of an axis: at its nodes, on its short shoots and a young
+   * shoot's stand-ins; not on ribbed stems. A rosette's leaves take rosette.outerLeafAngleDeg
+   * and rosette.crownDroopDeg instead. Range 0 .. 120. Default 0. */
   droopDeg: number;
-  /** Leaf Angle Jitter. Range 0 .. 45. Default 0. */
+  /** Leaf Angle Jitter: each leaf of an axis pitched up or down at random by up to this angle.
+   * Not for a rosette's leaves. Range 0 .. 45. Default 0. */
   angleJitterDeg: number;
   /** Canopy Normal Up-Bias: canopy normals toward up. Range 0 .. 1. Default 0.55. */
   normalUpBias01: number;
-  /** Abscission. Range 0 .. 1. Deciduousness: how much falls in autumn. Default 1. */
+  /** Deciduousness (Share of Leaves Shed Each Year). Range 0 .. 1. How much falls in autumn. Default 1. */
   abscission01: number;
   /** Foliage Clumping Index (shade share). Range 0.05 .. 1. Default 1. */
   clumpingIndex01: number;
   /** Margin Variegation. Range 0 .. 1. Default 0. */
   variegation01: number;
-  /** Pinnae, or lobes (palmate). Range 3 .. 40. Default 8. */
+  /** Pinnate: pinna pairs (1 with terminalLeaflet = trifoliolate). Palmate: lobes, at least 3. Range 1 .. 60. Default 8. */
   pinnaPairCount: number;
   /** Sub-Pinnae (bipinnate). Range 1 .. 12. Default 5. */
   subPinnaPairCount: number;
@@ -748,6 +839,8 @@ export interface VerdantLeaf {
   pinnaApexSweepDeg: number;
   /** Pinna Droop below Frond. Range -40 .. 70. Default 0. */
   pinnaDroopDeg: number;
+  /** Interjected leaflets: one small pair between each two pinna pairs of a once-pinnate leaf on a branching axis (a potato's, a tomato's), each this share of the leaflet envelope's length there. 0 = none. Range 0 .. 0.6. Default 0. */
+  interjectedLeafletRatio: number;
   /** Palmate Fan Half-Spread. Range 15 .. 175. Default 65.89. */
   palmateHalfSpreadDeg: number;
   /** Crozier turns on young fronds. Range 0 .. 14. Default 0. */
@@ -758,7 +851,7 @@ export interface VerdantLeaf {
   cladodeWidthRatio: number;
   /** Cladode Thickness (× radius). Range 0.1 .. 1.5. Read for the whole plant: set on orders[0] only. Default 0.42. */
   cladodeThicknessRatio: number;
-  /** Cladode Pad Profile: 0 even .. 1 oval pads. Range 0 .. 1. Read for the whole plant: set on orders[0] only. Default 0. */
+  /** Cladode Pad Profile: 0 even .. 1 oval pads (obovate: a wedge from the joint, widest past the middle, a round end; a pad borne on one is seated out at its rim). Range 0 .. 1. Read for the whole plant: set on orders[0] only. Default 0. */
   cladodeOvalProfile01: number;
   /** Sinus angle (degrees) at a peltate pad's notch (0 = entire). null = auto. Default null. */
   padSinusDeg: number | null;
@@ -798,7 +891,7 @@ export interface VerdantNeedles {
   perM: number;
   /** Needle Angle to Shoot. Range 10 .. 90. Default 55. */
   angleDeg: number;
-  /** Needles per Fascicle. Range 1 .. 5. Default 1. */
+  /** Needles per Fascicle: a bundle from one point on the shoot (a pine's 2, 3 or 5). Range 1 .. 5. Default 1. */
   perFascicle: number;
   /** Needled Segment (one instance) Length. Range 0.01 .. 0.2. Default 0.05. */
   segmentLengthM: number;
@@ -820,7 +913,7 @@ export interface VerdantShortShoots {
 
 /** Spines and areoles. */
 export interface VerdantSpines {
-  /** Spines per Areole. Range 1 .. 24. Default 5. */
+  /** Radial Spines per Areole. Range 1 .. 24. Default 5. */
   radialCount: number;
   /** Radial Spine Spread. Range 0 .. 90. Default 49.46. */
   radialSpreadDeg: number;
