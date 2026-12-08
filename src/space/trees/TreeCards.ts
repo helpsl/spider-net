@@ -243,7 +243,7 @@ void main() {
   vec3 position, colour;
   float ao;
   if (u_tube == 1)
-    tubeVertex(a_ring, position, colour, ao);
+    tubeVertex(a_ring, gl_VertexID, position, colour, ao);
   else
     treeVertex(a_position, a_color, a_ao, position, colour, ao);
   // Unlit (the cards are lit when drawn), with Verdant's ambient occlusion:
