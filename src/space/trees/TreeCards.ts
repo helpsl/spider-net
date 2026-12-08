@@ -15,7 +15,7 @@ import { GrowSeason } from "../../verdant/Season";
 import { TreeInstanceGLSL, Variants, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies, type TreeTemplate } from "./TreeTypes";
 import { ReleaseTree, ReleaseTreeTemplates, TreePieces, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates } from "./TreeDraw";
 import { RootsAsGrownGLSL, TubeVertexGLSL } from "./Tubes";
-import { TreeSpacing, WoodsGLSL } from "./Woods";
+import { BedrockGLSL, TreeSpacing, WoodsGLSL } from "./Woods";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { NearFade, Settings, TreeDetailFactor } from "../Settings";
@@ -41,10 +41,10 @@ import type { ParamsPatch } from "../../verdant/package/Verdant";
  *   frame (written out with transform feedback, then read by the cards):
  *   a fixed grid of cells round the player, each cell's
  *   jittered spot on the terrain's chart, the land there (the terrain's own
- *   noise), and whether a tree stands there: on the forest-coloured land
- *   (from about 50 m above the sea up to the tree line, below the snow),
- *   not too steep, in woods with clearings (a slow noise), the species by
- *   the region's climate and the height (Woods.treeSpecies). No CPU work per tree.
+ *   noise), and whether a tree stands there: not too steep, in woods with
+ *   clearings (a slow noise), as thick as the site lets them be, the
+ *   species by the site and what each tolerates of it (Woods). No CPU
+ *   work per tree.
  * - Two rings on one grid: every tree nearby; further off, one tree in
  *   nine, grown to stand in for the rest (see Stride), out to 1.6 km. The
  *   same trees at the same places in both, so they hand over invisibly.
@@ -62,7 +62,7 @@ const SeasonSteps = 32;
 /** The step of the year (SeasonSteps) the trees' pictures are rendered for in `season` (DayNight.Season): its middle. */
 const SeasonStep = (season: number) => (Math.floor(season * SeasonSteps) + 0.5) / SeasonSteps;
 
-/** The species grown, in Woods' Tree order (which grows where: see Woods.treeSpecies). */
+/** The species grown, in Woods' Tree order (which grows where: see Woods). */
 export const Species: TreeSpecies[] = [
   { preset: 'oak', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 1.7, tint: 1, trunkOrders: 1 },
   { preset: 'birch', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 2.2, tint: 0.72, trunkOrders: 1 },
@@ -289,6 +289,7 @@ out vec3 t_up;
 out vec4 t_tree;    // size (0: no tree here), tree (see Trees; + Trees.length if it stands in for its neighbours further off), order (when it fades), yaw
 ${ChartGLSL}
 ${WoodsGLSL}
+${BedrockGLSL}
 
 void main() {
   gl_Position = vec4(0.0);
@@ -302,7 +303,7 @@ void main() {
   ivec2 inBlock = ((c % ${Stride}) + ${Stride}) % ${Stride};
   float standsIn = inBlock == ivec2(${Math.floor(Stride / 2)}) ? ${Trees.length.toFixed(1)} : 0.0;
   vec2 w = (cell + 0.1 + 0.8 * vec2(cellHash(c, 1), cellHash(c, 2))) * ${FineSpacing.toFixed(1)};
-  // Woods with clearings, on forest land (see WoodsGLSL: the terrain shades the floor under them).
+  // Woods with clearings (see WoodsGLSL: the terrain shades the floor under them).
   float woods = wooded(w);
   if (cellHash(c, 6) > woods)
     return;
@@ -311,25 +312,28 @@ void main() {
   float detail = clamp(length(w - u_detailCentre) * 0.04, 1.0, 32.0);
   vec3 offset, up, o, u;
   surfaceFromChart(w, offset, up);
-  // Thinner woods in dry regions, and which trees (TerrainNoise's Climate).
   float climate = fractalNoise(u_anchorBase, u_anchorFraction + offset, 65536.0, 3, 91, detail);
-  if (cellHash(c, 6) > woods * woodsDensity(climate))
-    return;
   TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
   float land = landAtWith(broad, w, detail, offset, up);
-  if (cellHash(c, 7) > forestLand(land))
-    return;
   float coarse = max(detail, 8.0);
   float rise = length(vec2(landAtWith(broad, w + vec2(6.0, 0.0), coarse, o, u) - land, landAtWith(broad, w + vec2(0.0, 6.0), coarse, o, u) - land)) / 6.0;
   if (rise > 0.6)
     return;
-  float species = float(treeSpecies(land, climate, cellHash(c, 8), cellHash(c, 5), cellHash(c, 11)));
+  // The site here, how thick the woods are on it, and which species stands in this cell (see Woods).
+  Site site = siteAt(up, land, climate, w, bedrockAt(u_anchorBase, u_anchorFraction + offset, detail));
+  if (cellHash(c, 6) > woods * treeCover(site, land))
+    return;
+  float grows;
+  int kind = treeSpecies(site, w, cellHash(c, 8), grows);
+  if (kind < 0)
+    return;
+  float species = float(kind);
   // Which of the species' trees (its variants: see Trees).
   float tree = species * ${Variants.toFixed(1)} + min(floor(cellHash(c, 10) * ${Variants.toFixed(1)}), ${(Variants - 1).toFixed(1)});
   // A little into the ground, so it never stands above it where the terrain's mesh is coarser.
   t_base = offset + up * (land - 0.4);
   t_up = up;
-  t_tree = vec4(0.9 + 0.45 * cellHash(c, 4), tree + standsIn, cellHash(c, 3), cellHash(c, 9) * 6.2831853);
+  t_tree = vec4((0.9 + 0.45 * cellHash(c, 4)) * sizeByVigor(grows), tree + standsIn, cellHash(c, 3), cellHash(c, 9) * 6.2831853);
 }`;
 
 const placeFragmentShader = `#version 300 es

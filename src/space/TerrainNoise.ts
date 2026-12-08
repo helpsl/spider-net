@@ -24,8 +24,6 @@
 export const SeaLevel = 0;
 /** The 3D grass grows up to this height (the high pastures); above, rock and alpine ground to the snow (about 1,100 m). */
 export const GrassTop = 600;
-/** Trees grow up to about this height (the tree line). */
-export const TreeLine = 500;
 
 /** Cell sizes of the noise layers' first octaves, in metres (powers of two; see above). */
 const PlanetScale = 2 ** 21;    // continents and oceans, ~2,000 km
@@ -146,6 +144,19 @@ export function Climate(x: number, y: number, z: number) {
   return fractalNoise(x, y, z, ClimateScale, 3, 91);
 }
 
+/** The bedrock varies over regions this wide (Bedrock). */
+export const BedrockScale = 2 ** 13;
+export const BedrockSeeds = [151, 157];
+
+/**
+ * The ground a surface point's soil comes from, two values about -0.5..0.5:
+ * poorer (-) or richer (+), and more acid (-) or more lime-rich (+). (As the
+ * shaders' fractalNoise with BedrockScale and BedrockSeeds: see Woods' SiteGLSL.)
+ */
+export function Bedrock(x: number, y: number, z: number): [number, number] {
+  return [fractalNoise(x, y, z, BedrockScale, 2, BedrockSeeds[0]), fractalNoise(x, y, z, BedrockScale, 2, BedrockSeeds[1])];
+}
+
 /** The grass's colour in a region of `climate` (Climate), over its own: straw in dry regions, deeper green in wet. As ClimateGLSL's climateTint. */
 export function ClimateTint(climate: number): [number, number, number] {
   const arid = Math.max(-1, Math.min(1, climate * 5));
@@ -186,7 +197,6 @@ function mountainRange(n: number) {
 export const TerrainNoiseGLSL = `
 const float SeaLevel = ${SeaLevel.toFixed(1)};
 const float GrassTop = ${GrassTop.toFixed(1)};
-const float TreeLine = ${TreeLine.toFixed(1)};
 
 uint hash32(uint x) {
   x ^= x >> 16u;

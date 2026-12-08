@@ -1,7 +1,7 @@
 import { vec3, type mat4, type ReadonlyVec3 } from "gl-matrix";
 import { Centre, Position, Radius } from "../Planet";
-import { Climate, TerrainHeight } from "../TerrainNoise";
-import { cellHash, forestLand, treeSpecies, TreeSpacing, wooded, woodsDensity } from "./Woods";
+import { Bedrock, Climate, TerrainHeight } from "../TerrainNoise";
+import { cellHash, SiteAt, SizeByVigor, TreeCover, TreeSpacing, TreeSpecies, wooded } from "./Woods";
 import { Variants } from "./TreeTypes";
 
 /**
@@ -77,16 +77,21 @@ function treeAt(i: number, j: number, landAt: (u: number, v: number) => { up: [n
   if (cellHash(i, j, 6) > woods)
     return null;
   const { up, land } = landAt(u, v);
-  const climate = Climate(up[0] * Radius, up[1] * Radius, up[2] * Radius);
-  if (cellHash(i, j, 6) > woods * woodsDensity(climate) || cellHash(i, j, 7) > forestLand(land))
+  const east = landAt(u + 6, v).land, north = landAt(u, v + 6).land, rise = Math.hypot(east - land, north - land) / 6;
+  if (rise > 0.6)
     return null;
-  const east = landAt(u + 6, v).land, north = landAt(u, v + 6).land;
-  if (Math.hypot(east - land, north - land) / 6 > 0.6)
+  // The site here, how thick the woods are on it, and which species stands in this cell (see Woods).
+  const x = up[0] * Radius, y = up[1] * Radius, z = up[2] * Radius;
+  const site = SiteAt(up, land, Climate(x, y, z), u, v, Bedrock(x, y, z));
+  if (cellHash(i, j, 6) > woods * TreeCover(site, land))
     return null;
-  const species = treeSpecies(land, climate, cellHash(i, j, 8), cellHash(i, j, 5), cellHash(i, j, 11));
+  const grows = TreeSpecies(site, u, v, cellHash(i, j, 8));
+  if (!grows)
+    return null;
+  const species = grows.species;
   const r = Radius + land - FootBelowGround;
   const base = Position(Centre[0] + up[0] * r, Centre[1] + up[1] * r, Centre[2] + up[2] * r);
-  const yaw = cellHash(i, j, 9) * Math.PI * 2, size = 0.9 + 0.45 * cellHash(i, j, 4);
+  const yaw = cellHash(i, j, 9) * Math.PI * 2, size = (0.9 + 0.45 * cellHash(i, j, 4)) * SizeByVigor(grows.vigor);
   return {
     base, up: vec3.fromValues(up[0], up[1], up[2]), u, v,
     // The tree (species and variant) as the cards' placement shader picks it.

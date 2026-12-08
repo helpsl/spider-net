@@ -374,6 +374,7 @@ out float v_land;
 out float v_relief;    // about how far above (+) or below (-) the land around: ridges and hollows (see terrainHeightWith)
 out float v_variety;   // broad patches of lusher and drier land, about -0.5..0.5
 out float v_climate;   // regions tens of kilometres across, drier (+) or wetter (-), about -0.5..0.5
+out float v_treeCover; // how thick the woods are on this site, 0 (none) .. 1 (Woods' treeCover)
 // The air between the camera and this point: light it scatters towards the
 // camera, and how much of the point's own light gets through; and the
 // sunlight reaching the point (reddened by the air it came through).
@@ -403,6 +404,8 @@ vec3 gridNormal(vec2 w, float spacing, float land, float landX, float landZ) {
   vec3 p = offset + up * land;
   return normalize(cross((offsetZ + upZ * landZ) - p, (offsetX + upX * landX) - p));
 }
+
+${WoodsGLSL}
 
 void main() {
   vec2 w = u_ringOrigin + a_index * u_ringSpacing;
@@ -470,6 +473,7 @@ void main() {
   v_relief = relief;
   v_variety = variety;
   v_climate = climate;
+  v_treeCover = treeCover(siteAt(up, land, climate, w, vec2(0.0)), land);
   v_up = up;
   v_normal = water ? up : normal;
   v_chart = w;
@@ -495,6 +499,7 @@ in float v_land;
 in float v_relief;
 in float v_variety;
 in float v_climate;
+in float v_treeCover;
 in vec3 v_inscatter;
 in vec3 v_transmittance;
 in vec3 v_sunLight;
@@ -580,7 +585,7 @@ void main() {
   float distantWoods = smoothstep(1100.0, 1700.0, length(v_fromCamera));
   if (distantWoods > 0.0)
     canopy = mix(canopy, smoothstep(0.08, 0.55, woodsNoise(v_chart, 160.0) + (woodsNoise(v_chart, 37.0) - 0.5) * 0.35) * 0.9, distantWoods);
-  float woods = forestLand(v_land) * woodsDensity(climate);
+  float woods = v_treeCover;
   // Near, each tree's own shadow and the shade round its foot (where the
   // trees stand: none beyond where they're drawn, nor in the open); further
   // off, the woods' shade as a whole.
