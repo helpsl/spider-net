@@ -72,8 +72,17 @@
  * in winter. growth.shootDieDownTimeYears (null: never) and PlantOutput.tubes.dieDown: a
  * herbaceous plant's green stems stand dead from then till spring. A shoot that the wood of
  * a much thicker axis has grown over dies, and such wood bears no leaves or short shoots.
- * Every plant's key changes with the new parameters. */
-export type ApiVersion = 27;
+ * Every plant's key changes with the new parameters.
+ * 28: the site (docs/site.md): environment.warmestMonthMeanC, coldestMonthMeanC,
+ * soilMoisture01, soilDepthM, soilFertility01 and soilPH (each null: not given), and what a
+ * species tolerates of them (`ecology`). PlantOutput.site, and `site` / `sited` (the client's
+ * site()) without growing the plant, give its vigor there and what sets it. No site value
+ * given: every plant is as before. Described.presets is gone: the example presets belong to
+ * the test page (presets/), not to the API. Every plant's key changes with the new parameters.
+ * InstanceSet.swells (tubers swell in growth playback); a lateral root's radius over time
+ * follows its stem's collar. A growing axis turns aside from wood already grown, so branches
+ * no longer pass through each other: branching plants' shapes change a little. */
+export type ApiVersion = 28;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -306,6 +315,13 @@ export interface InstanceSet {
   life?: Uint16Array;
   lifeMax?: number;
   /**
+   * Growth playback: its instances swell from the year each appears to the plant's maturity
+   * (tubers). Their size is the one at lifeMax; at growth time t scale each about its
+   * position by g(t) / g(lifeMax), g(x) = s² (3 - 2 s), s = clamp((x - appear) /
+   * (years - appear), 0, 1) (years: the tubes' `years`), and leave it out while g(t) < 0.05.
+   */
+  swells?: true;
+  /**
    * Growth playback: the tube (PlantOutput.tubes, its index) whose growing tip carries
    * each instance, 0xffffffff none: flowers and fruit at an axis's apex. The instance's
    * place is where it is at lifeMax; at growth time t it moves by tip(t) - tip(lifeMax),
@@ -390,13 +406,13 @@ export interface TubeSet {
    * lateral root from its stem's base) swells where it leaves the parent's bark, its collar
    * and the fillet joining the two: its radius × (1 + junctionSwell × (1 - c²) × (1 - x)²),
    * x = clamp((d - R) / (1.5 r), 0, 1), d the distance from the parent's axis at that
-   * point (past the parent's tip, from the tip), R the parent's radius there, r the tube's
+   * point (past the parent's tip, from the tip), R the parent's radius there (a ribbed
+   * parent's: × (1 - ribDepth), its ribs' valleys), r the tube's
    * base radius (all at the time drawn) and c the cosine between the tube's first segment
    * and the parent's axis (a branch leaving along its parent has its collar in the
    * parent's wood), but no wider than 0.9 R where the tube is narrower than that (a fork
-   * does not bulge). Within the parent (d < R) it is no wider than R × (0.7 + 0.2 d / R),
-   * less its ribs' depth where the parent is ribbed: under the bark, at its width where it
-   * comes out through it. A root (its record's bit 4) swells by rootJunctionSwell
+   * does not bulge). Within the parent (d < R) it is no wider than R × (0.7 + 0.2 d / R):
+   * under the bark, at its width where it comes out through it. A root (its record's bit 4) swells by rootJunctionSwell
    * instead: a fillet, no collar.
    */
   junctionSwell: number;
@@ -411,6 +427,11 @@ export interface TubeSet {
    * - a trunk (order 0) with buttresses (buttressCount > 0) adds r × buttressReach × fade ×
    *   max(0, cos(buttressCount θ))⁵, fade = max(0, 1 - a / 0.45)^1.8, a the point's
    *   fraction along the tube.
+   * Ribs fade at a junction, depth × f: on a ribbed tube leaving its parent, f = x² (3 - 2 x), x as
+   * for junctionSwell (a round base, the ribs rising over 1.5 r); on a ribbed tube round the base
+   * of a branch it bears (not a root; at a point within 2.5 r of the junction, the thickest such
+   * branch, once it has formed), f = smoothstep(1.1 r, 2.2 r, q), q the distance of the tube's
+   * surface there from the branch's first segment's ray and r the branch's base radius.
    * A tip's dome fades ribs and buttresses by cos of its angle up the dome. A node's ring (the
    * node's point swollen, a shoulder point 0.12 of an internode either side) and an
    * internode's waist (a point midway between two nodes) are points of their own, the radius
@@ -701,6 +722,8 @@ export interface PlantOutput {
   cropMassKg?: number;
   /** Each material's surface, by the names template parts and organ sets use. */
   materials: { wood: Material; leaves: Material; reproductive: Material; support: Material };
+  /** How the plant fares where it grows. */
+  site: SiteVigor;
   /** The box round the plant at its age (plant frame, m): its supports, tubes
    * (each point and its radius), every instance there at the age (its template's box
    * placed), its organs (loose round them: each within its reach of its base); each
@@ -731,10 +754,26 @@ export interface Supports {
   boxes: { center: [number, number, number]; halfAxes: [[number, number, number], [number, number, number], [number, number, number]]; color: [number, number, number] }[];
 }
 
+/**
+ * A plant's vigor on its site (environment.warmestMonthMeanC and the values beside it, against
+ * the species' `ecology`) and in its rooting medium (docs/site.md, docs/root-media.md). A world
+ * placing plants asks this of each candidate species at a spot, without growing any.
+ */
+export interface SiteVigor {
+  /** 0 (cannot live there) .. 1 (thrives): the least of its vigor in the medium and under each site factor. */
+  vigor: number;
+  /** What sets the vigor; null at vigor 1. */
+  limitedBy: 'RootMedium' | 'CoolSummer' | 'HotSummer' | 'Frost' | 'MildWinter' | 'Drought' | 'Waterlogging' | 'ThinSoil' | 'PoorSoil' | 'AcidSoil' | 'LimySoil' | null;
+  /** The plant generated is a dead seedling: nothing of this species stands here. */
+  dead: boolean;
+}
+
 /** Page → worker. `id`s are chosen by the sender and echoed in replies. */
 export type ToWorker =
-  /** Ask for the engine, its defaults and the example presets. */
+  /** Ask for the engine and its defaults. */
   | { type: 'describe'; id: number }
+  /** Ask for a plant's vigor on its site, without growing it (answered `sited`, or `error`). */
+  | { type: 'site'; id: number; params: ParamsPatch }
   /** Build a plant. One build at a time; only the newest request waits, and a replaced
    * one is answered `cancelled`. params need only differ from Described.defaults. */
   | { type: 'generate'; id: number; params: ParamsPatch; options?: GenerateOptions }
@@ -752,8 +791,6 @@ export interface Described {
   /** "VerdantWasm" (the C++ core as WebAssembly). */
   engine: string;
   defaults: PlantParams;
-  /** Example parameter sets by name: each holds only the values that differ from the defaults. */
-  presets: { [name: string]: Preset };
 }
 
 /** Worker → page. */
@@ -761,6 +798,7 @@ export type FromWorker =
   /** Sent once when the worker has loaded. */
   | { type: 'ready'; apiVersion: ApiVersion; engine: string }
   | ({ type: 'described'; id: number } & Described)
+  | { type: 'sited'; id: number; site: SiteVigor }
   /** Building: `pass` names the stage; fraction 0..1 of the expected work. */
   | { type: 'progress'; id: number; pass: string; fraction: number }
   /** The plant and the templates this worker hasn't sent before (a new worker resends

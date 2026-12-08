@@ -1,0 +1,73 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 6,
+  "warmestMonthMaxC": 35,
+  "coldestMonthMinC": -35,
+  "soilMoistureMin01": 0.15,
+  "soilMoistureMax01": 0.85,
+  "soilDepthNeededM": 0.15,
+  "soilFertilityNeeded01": 0.2,
+  "soilPHMin": 4.5,
+  "soilPHMax": 8
+ },
+ "fruit": {
+  "setFraction01": 0.8,
+  "densityKgPerM3": 600,
+  "radiusM": 0.003,
+  "elongation": 2.6,
+  "immatureColor": [
+   0.32314320911295075,
+   0.39157247774972326,
+   0.1301364766903643
+  ],
+  "matureColor": [
+   0.5840784178911641,
+   0.45641102318040466,
+   0.19461783044157582
+  ]
+ },
+ "flower": {
+  "petalLengthM": 0.005
+ },
+ "material": {
+  "leafRoughness01": 0.6,
+  "leafTranslucency01": 0.45
+ },
+ "seed": 31044,
+ "habit": {
+  "meristemLayout": "CaespitoseTussock",
+  "basalCrownRadiusM": 0.2
+ },
+ "orders": [
+  {
+   "tropism": {
+    "selfWeightSag": 0.55
+   },
+   "leaf": {
+    "complexity": "Simple",
+    "laminaAspect": 0.012,
+    "bladeArch": 0.78,
+    "bladeVFoldDeg": 42,
+    "leafDensity": 7,
+    "abscission01": 0.15,
+    "sizeM": 1.25
+   }
+  }
+ ],
+ "environment": {
+  "season01": 0.35
+ },
+ "inflorescence": {
+  "layout": "Panicle",
+  "peduncleGravitropism": -0.2
+ },
+ "growth": {
+  "bloomTimeYears": 0.27,
+  "floweringTimeYears": 0.05,
+  "ripeTimeYears": 0.4
+ },
+ "view": {
+  "distanceM": 3.2,
+  "targetHeightM": 0.65
+ }
+}

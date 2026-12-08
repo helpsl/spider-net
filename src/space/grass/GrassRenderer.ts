@@ -15,6 +15,7 @@ import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
 import { BladeGLSL, BladeUniformNames, MeanBladeColours, OrganTexels, SetBladeShape, SeasonColourGLSL, UploadBlades } from "./GrassTypes";
 import type { BladeOrganSet, MeshStream } from "../../verdant/package/Verdant";
 import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
+import { Plants } from "../../verdant/Plants";
 import { ColourAt, GrowSeason } from "../../verdant/Season";
 
 /**
@@ -417,9 +418,8 @@ export default class GrassRenderer {
     // small crown, no seed heads, blades wider and more upright than its
     // grass preset's, BladeLength long.
     void (async () => {
-      const { presets } = await Verdant.Describe();
       const tier = Tiers[0];
-      const settings = (v: number) => WithSettings(presets.grass, {
+      const settings = (v: number) => WithSettings(Plants.grass, {
         seed: 1000 + v * 17,
         habit: { basalCrownRadiusM: 0.08 },
         environment: { season01: GrowSeason },

@@ -13,6 +13,13 @@
  *   Verdant.d.ts, PlantParams.d.ts, VerdantConstants.d.ts   the API's types
  *   LICENSE, LICENSE.v8, README.md, package.json
  *
+ * Verdant's package carries no plants: its repository's presets/ are its
+ * test page's examples (one JSON file each, the parameters that differ
+ * from the defaults keyed by struct path, colours as sRGB '#rrggbb'). The
+ * ones the site grows (Plants, below) are copied from the same release to
+ * src/verdant/plants/ as the parameters' structs (ParamsPatch, colours
+ * linear), which src/verdant/Plants.ts imports.
+ *
  * Its own client (VerdantClient.js) is left out: the site's is
  * VerdantGenerator.ts. The site's worker entry (src/verdant/VerdantWorker.ts)
  * bundles the worker with where the site serves the module (WasmUrl.ts).
@@ -27,6 +34,35 @@ import { join } from 'node:path';
 
 const Output = new URL('../src/verdant/package/', import.meta.url);
 const Files = ['VerdantWorker.js', 'verdant-core.wasm', 'Verdant.d.ts', 'PlantParams.d.ts', 'VerdantConstants.d.ts', 'LICENSE', 'LICENSE.v8', 'README.md', 'package.json'];
+
+/** The presets of Verdant's the site grows (see src/verdant/Plants.ts). */
+const Plants = ['oak', 'birch', 'pine', 'spruce', 'willow', 'baobab', 'grass'];
+const PlantsOutput = new URL('../src/verdant/plants/', import.meta.url);
+
+/** Verdant's presets' form ({'orders[1].leaf.sizeM': 0.2, ...}) as its structs (its GeneratePresets.mjs's fromPaths). */
+function FromPaths(paths: Record<string, unknown>) {
+  const linear = (c: number) => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  type Struct = Record<string, unknown>;
+  const params: Struct = {};
+  for (const [key, given] of Object.entries(paths)) {
+    const colour = typeof given === 'string' ? /^#([0-9a-fA-F]{6})$/.exec(given) : null;
+    const value = colour ? [0, 2, 4].map((i) => linear(parseInt(colour[1].slice(i, i + 2), 16) / 255)) : given;
+    const parts = key.split('.');
+    let at = params;
+    for (const part of parts.slice(0, -1)) {
+      const indexed = /^(\w+)\[(\d+)\]$/.exec(part);
+      if (indexed) {
+        const list = (at[indexed[1]] ??= []) as (Struct | null)[], index = +indexed[2];
+        while (list.length < index)
+          list.push(null);
+        at = list[index] ??= {};
+      } else
+        at = (at[part] ??= {}) as Struct;
+    }
+    at[parts[parts.length - 1]] = value;
+  }
+  return params;
+}
 
 const tag = process.argv[2];
 if (!tag || !/^v\d+\.\d+\.\d+$/.test(tag))
@@ -49,6 +85,15 @@ try {
   for (const file of Files) {
     await cp(join(from, file), new URL(file, Output));
     console.log(`Wrote src/verdant/package/${file}`);
+  }
+  await rm(PlantsOutput, { recursive: true, force: true });
+  await mkdir(PlantsOutput, { recursive: true });
+  for (const plant of Plants) {
+    const file = join(work, `${plant}.json`);
+    execFileSync('curl', ['-fsSL', '-o', file, `https://raw.githubusercontent.com/helpsl/verdant/${tag}/presets/${plant}.json`], { stdio: 'inherit' });
+    const preset = JSON.parse(await readFile(file, 'utf8')) as { params: Record<string, unknown> };
+    await writeFile(new URL(`${plant}.json`, PlantsOutput), JSON.stringify(FromPaths(preset.params), null, 1) + '\n');
+    console.log(`Wrote src/verdant/plants/${plant}.json`);
   }
   const sha256 = createHash('sha256').update(await readFile(archive)).digest('hex');
   await writeFile(new URL('RELEASE.txt', Output),

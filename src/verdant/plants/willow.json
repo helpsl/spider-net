@@ -1,0 +1,94 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 9,
+  "coldestMonthMinC": -35,
+  "coldestMonthMaxC": 10,
+  "soilMoistureMin01": 0.45,
+  "soilMoistureMax01": 1,
+  "soilPHMax": 8
+ },
+ "orders": [
+  {
+   "leaf": {
+    "outlineJitter01": 0.25,
+    "laminaAspect": 0.16,
+    "bladeArch": 0.85,
+    "leafDensity": 1.55,
+    "sizeM": 0.11,
+    "leavesPerCluster": 1,
+    "springColor": [
+     0.33245153634617935,
+     0.5028864580325687,
+     0.06847816984440017
+    ],
+    "summerColor": [
+     0.20863687014525575,
+     0.3613067797835095,
+     0.048171824226889426
+    ]
+   },
+   "shortShoots": {
+    "share01": 0.22
+   },
+   "branchingHabit": "Sympodial",
+   "apicalDominance01": 0.26,
+   "acrotony01": 0.78,
+   "shadeTolerance01": 0.9,
+   "tropism": {
+    "gravitropism": -0.35,
+    "selfWeightSag": 0.8,
+    "phototropism": 0.22,
+    "autotropism01": 0.14
+   },
+   "lengthM": 8,
+   "radiusScaleM": 0.42,
+   "insertionAngleDeg": 48,
+   "bifurcationProb01": 0.1824
+  },
+  {
+   "internodeLengthM": 0.12,
+   "budBreakProb01": 0.4
+  },
+  {
+   "internodeLengthM": 0.035,
+   "budBreakProb01": 0.45,
+   "branchingStart01": 0.05
+  },
+  {
+   "internodeLengthM": 0.02,
+   "tropism": {
+    "gravitropism": 10,
+    "gravitropismOnset": 0.06,
+    "autotropism01": 0,
+    "phototropism": 0,
+    "bendLimit": 4
+   },
+   "spaceCompetition": 0,
+   "lengthRatio": 1.25,
+   "nutationDegPerM": 3,
+   "tipRadiusRatio": 0.004,
+   "leaf": {
+    "droopDeg": 35
+   },
+   "stemChlorophyll01": 0.7
+  }
+ ],
+ "material": {
+  "leafTranslucency01": 0.45
+ },
+ "growth": {
+  "leafOutTimeYears": 0.07,
+  "yearsToMaturity": 12,
+  "foliageSeasons": 1
+ },
+ "wood": {
+  "disusedPipesPerYear": 0.35
+ },
+ "seed": 19408,
+ "orderCount": 4,
+ "maxAxes": 8000,
+ "view": {
+  "distanceM": 18.3,
+  "targetHeightM": 5.1
+ }
+}

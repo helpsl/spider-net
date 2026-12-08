@@ -10,6 +10,7 @@ import { Centre, EarthHeightAboveGround as HeightAboveGround, Position, Radius }
 import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
 import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
+import { Plants } from "../../verdant/Plants";
 import { GrowSeason } from "../../verdant/Season";
 import { TreeInstanceGLSL, Variants, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies, type TreeTemplate } from "./TreeTypes";
 import { ReleaseTree, ReleaseTreeTemplates, TreePieces, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates } from "./TreeDraw";
@@ -760,13 +761,12 @@ export default class TreeCards {
         .finally(() => { this.bakedSeason = season; this.baking = false; });
     };
     void (async () => {
-      const { presets } = await Verdant.Describe();
       // At the detail chosen (Settings.TreeDetail): fewer or more branches,
       // and leaves (each bigger or smaller, so the crown's as full).
       const factor = TreeDetailFactor[Settings.TreeDetail] ?? 1;
       const species = Trees.map((tree) => ({ ...tree, leafScale: tree.leafScale / Math.pow(factor, 0.25) }));
-      const growing = Trees.map((tree, t) => Verdant.Generate(AtDetail(WithSettings(presets[tree.preset],
-        { ...tree.settings, seed: SeedFor(presets[tree.preset].seed, t % Variants), environment: { season01: GrowSeason }, habit: { clusterTemplateCount: ClusterTemplates } }), factor),
+      const growing = Trees.map((tree, t) => Verdant.Generate(AtDetail(WithSettings(Plants[tree.preset],
+        { ...tree.settings, seed: SeedFor(Plants[tree.preset].seed, t % Variants), environment: { season01: GrowSeason }, habit: { clusterTemplateCount: ClusterTemplates } }), factor),
         {}, 1));
       worker.postMessage({ plants: [], species } satisfies TreeRequest);
       // Each tree shown as soon as it's ready, one by one (each species'

@@ -50,6 +50,7 @@ export interface VerdantPlantParams {
   habit: VerdantHabit;
   wood: VerdantWood;
   roots: VerdantRoots;
+  ecology: VerdantEcology;
   tubers: VerdantTubers;
   rosette: VerdantRosette;
   inflorescence: VerdantInflorescence;
@@ -141,6 +142,28 @@ export interface VerdantEnvironment {
    * below about 0.6, dead as a seedling at 0 (docs/root-media.md). Default 'Soil'.
    */
   rootMedium: VerdantRootMedium;
+  /**
+   * The site's climate and soil (docs/site.md). Each is null when not given, and then does
+   * not act. The plant answers each by its tolerance (`ecology`): within it the plant is
+   * exactly as without the value; toward a limit it is dwarfed, thinned, yellowed or dying
+   * back, each factor in its own way; at or past a limit it is a dead seedling
+   * (PlantOutput.site.dead). The factor it tolerates least sets its size.
+   *
+   * Mean temperature of the warmest month (°C): the growing season's warmth. Toward its cool
+   * limit a plant is dwarfed and trained by the wind (krummholz), which is what makes a tree
+   * line. Default null.
+   */
+  warmestMonthMeanC: number | null;
+  /** Mean temperature of the coldest month (°C): toward its cold limit frost kills a plant's shoots back from their tips. Default null. */
+  coldestMonthMeanC: number | null;
+  /** Soil moisture through the growing season, 0 dry .. 0.5 moist .. 1 waterlogged. Dry: smaller and fewer leaves, shoots dying back (a succulent shrivels instead), deeper roots. Sodden: yellowing, a shallow root plate, shoots dying back (a succulent rots at the foot). Roots in soil only. Range 0 .. 1. Default null. */
+  soilMoisture01: number | null;
+  /** Depth of soil the roots can use (m). Less than the plant needs (ecology.soilDepthNeededM) dwarfs it and flattens its roots. Roots in soil only. Default null. */
+  soilDepthM: number | null;
+  /** Soil fertility, 0 barren .. 1 rich. Less than the plant needs (ecology.soilFertilityNeeded01) dwarfs and yellows it. Roots in soil only. Range 0 .. 1. Default null. */
+  soilFertility01: number | null;
+  /** Soil pH (acid below 7, lime-rich above). Outside the plant's range it yellows and is dwarfed. Roots in soil only. Range 3 .. 9. Default null. */
+  soilPH: number | null;
   support: VerdantSupport;
 }
 
@@ -307,6 +330,38 @@ export interface VerdantRoots {
   aerialRootSpread01: number | null;
   /** Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Default [0.3419, 0.4179, 0.2747]. */
   velamenColor: VerdantRgb;
+}
+
+/**
+ * What the species tolerates of a site (environment.warmestMonthMeanC and the values beside
+ * it; docs/site.md). A range's limits are where the plant cannot live; it is at full vigor a
+ * margin inside each (4 °C of summer warmth, 6 °C of winter cold, 0.15 of moisture, 0.75 of
+ * pH) and falls linearly to 0 at the limit. A null limit is no limit. The values are
+ * judgement set to put species in the order field botany knows, not measurements.
+ * PlantOutput.site, and the core's site() without growing a plant, give the vigor these
+ * make of a site: what a world uses to choose which species grow where.
+ */
+export interface VerdantEcology {
+  /** Coolest warmest month it lives in (°C): about 10 for trees, less for dwarf shrubs and tundra herbs. Default 10. */
+  warmestMonthMinC: number | null;
+  /** Hottest warmest month it lives in (°C). Default 30. */
+  warmestMonthMaxC: number | null;
+  /** Coldest coldest month it lives in (°C): its winter hardiness. Default -20. */
+  coldestMonthMinC: number | null;
+  /** Mildest coldest month it lives in (°C): a plant that needs a winter. null = any. Default null. */
+  coldestMonthMaxC: number | null;
+  /** Driest soil it lives in (environment.soilMoisture01). Range 0 .. 1. Default 0.25. */
+  soilMoistureMin01: number | null;
+  /** Wettest soil it lives in. Range 0 .. 1. Default 0.8. */
+  soilMoistureMax01: number | null;
+  /** The soil depth it needs for its full size (m); on less its vigor is the share it has. Default 0.5. */
+  soilDepthNeededM: number;
+  /** The soil fertility it needs for its full size; on barren soil its vigor falls to 0.4. Range 0 .. 1. Default 0.4. */
+  soilFertilityNeeded01: number;
+  /** Most acid soil it lives in (pH). Default 5. */
+  soilPHMin: number | null;
+  /** Most alkaline soil it lives in (pH). Default 7.5. */
+  soilPHMax: number | null;
 }
 
 /** Stolons and their tubers (habit.subterraneanOrgan 'StolonTubers'): a potato's. */

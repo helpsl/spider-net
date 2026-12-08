@@ -1,4 +1,4 @@
-import type { Described, FromWorker, GenerateOptions, MeshStream, OrganSet, ParamsPatch, PlantOutput, Preset, Template, TemplateId, ToWorker } from "./package/Verdant";
+import type { FromWorker, GenerateOptions, MeshStream, OrganSet, ParamsPatch, PlantOutput, Preset, Template, TemplateId, ToWorker } from "./package/Verdant";
 import type { PlantWithRecorded, RecordedMesh } from "./RecordedMeshes";
 import VerdantWorkerUrl from "./VerdantWorker.ts?worker";
 
@@ -56,7 +56,6 @@ class VerdantGenerator {
   private readonly waiting: { priority: number, order: number, send: () => void }[] = [];
   private sending = false;
   private order = 0;
-  private described: Promise<Described> | null = null;
   private idleTimer = 0;
   private busy = 0;
   /** Every template the worker has sent (a new worker sends them again). */
@@ -67,12 +66,6 @@ class VerdantGenerator {
    * next worker (this one stops when idle) so it needn't grow them again.
    */
   private readonly clusterPools = new Map<string, unknown>();
-
-  /** Verdant's defaults and example presets (fetched from the worker once). */
-  Describe(): Promise<Described> {
-    return this.described ??= this.request<Described>((id) => ({ type: 'describe', id }), (message) =>
-      message.type === 'described' ? message : null);
-  }
 
   /**
    * A plant from parameters (only what differs from Verdant's defaults: its

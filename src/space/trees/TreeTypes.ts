@@ -1,10 +1,11 @@
 /** Messages between the game and TreeWorker. */
 import type { ParamsPatch } from "../../verdant/package/Verdant";
 import type { Plant } from "../../verdant/VerdantGenerator";
+import type { PlantName } from "../../verdant/Plants";
 
 export interface TreeSpecies {
-  /** Verdant's preset to start from (its PRESETS), and settings on top (lighter: see TreeCards). */
-  preset: string;
+  /** The plant to start from (Plants), and settings on top (lighter: see TreeCards). */
+  preset: PlantName;
   settings: ParamsPatch;
   /**
    * Leaves (and needle clusters) scaled up by this about where they're
