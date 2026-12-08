@@ -630,11 +630,22 @@ function Partition(items: { at: number[] }[], from: number, to: number, first: n
   Partition(items, middle, to, first + count / 2, count / 2, into);
 }
 
-/** How far a template's coarsest parts reach from its origin (before its instance's scale). */
+/**
+ * The level a part of a tree drawn whole takes: its coarsest (a level is
+ * null where it wouldn't be coarser), but of a flower or fruit no coarser
+ * than its hull. Verdant's level after the hull is an octahedron, for one
+ * under four pixels across, and these trees are the ones beside the player.
+ */
+function WholeLevel(template: Template, part: Template['parts'][number]) {
+  const lods = template.lodKind === 'hull' ? part.lods.slice(0, 2) : part.lods;
+  return [...lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0);
+}
+
+/** How far a template's parts, as drawn whole, reach from its origin (before its instance's scale). */
 function TemplateReach(template: Template) {
   let reach = 0;
   for (const part of template.parts) {
-    const mesh = [...part.lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0);
+    const mesh = WholeLevel(template, part);
     if (mesh)
       for (let v = 0; v < mesh.position.length; v += 3)
         reach = Math.max(reach, Math.hypot(mesh.position[v], mesh.position[v + 1], mesh.position[v + 2]));
@@ -647,7 +658,7 @@ function DetailedTemplateOf(template: Template): DetailedTemplate {
   const fruit = template.timeline === 'fruit';
   const parts: DetailedTemplate['Parts'] = [];
   for (const part of template.parts) {
-    const mesh = [...part.lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0);
+    const mesh = WholeLevel(template, part);
     if (!mesh)
       continue;
     const vertices = new Float32Array(mesh.vertexCount * DetailedTemplateFloats);

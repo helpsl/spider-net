@@ -238,8 +238,8 @@ uniform int u_tip;
 uniform vec4 u_crossSection;   // ribCount, ribDepth, buttressCount, buttressReach
 uniform vec3 u_pad;            // padWidth, padThickness, padRadius
 vec4 ringTexel(int ring, int k) { return texelFetch(u_rings, ivec2((ring % ${TubeRowRings}) * ${TubeTexels} + k, ring / ${TubeRowRings}), 0); }
-void tubeVertex(uint word, out vec3 p, out vec3 colour, out float ao) {
-  int along = gl_VertexID / u_sides, side = gl_VertexID - along * u_sides;
+void tubeVertex(uint word, int vertex, out vec3 p, out vec3 colour, out float ao) {
+  int along = vertex / u_sides, side = vertex - along * u_sides;
   int ring = int(word & 0x7fffffffu) + (u_tip > 0 ? 0 : along);
   vec4 t0 = ringTexel(ring, 0), t1 = ringTexel(ring, 1), t2 = ringTexel(ring, 2), t3 = ringTexel(ring, 3);
   vec3 tangent = t2.xyz, nf = t1.xyz, bf = cross(tangent, nf);
