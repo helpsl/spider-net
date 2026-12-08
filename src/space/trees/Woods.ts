@@ -38,8 +38,11 @@ const ColdestAtEquator = 22, ColdestFall = 72;
 const Lapse = 0.03;
 /** Summers this much hotter (°C) in the driest regions than the wettest (Climate: about -0.5..0.5). */
 const DrySummer = 8;
-/** Soil moisture in a region neither dry nor wet, and how much less in the driest (Climate 0.5). */
-const Moist = 0.5, DryFall = 0.4;
+/**
+ * Soil moisture in a region neither dry nor wet, and how much less in the driest (Climate 0.5);
+ * and the most a wet region's rain alone gives the ground (wetter only by water: low ground, hollows).
+ */
+const Moist = 0.45, DryFall = 0.4, WetUplands = 0.5;
 /** Wetter ground low down, by the sea and the rivers: this much, up to these heights. */
 const LowWet = 0.2, LowWetHeights = [45, 110];
 /** Hollows and rises about this wide (metres) are wetter and drier, by this much either way. */
@@ -75,7 +78,7 @@ export function SiteAt(up: ArrayLike<number>, land: number, climate: number, u: 
   return {
     warmestMonthC: WarmestAtEquator - WarmestFall * s2 - Lapse * land + DrySummer * climate,
     coldestMonthC: ColdestAtEquator - ColdestFall * s2 - Lapse * land,
-    moisture: clamp01(Moist - 2 * DryFall * climate + LowWet * (1 - smoothstep(LowWetHeights[0], LowWetHeights[1], land)) + HollowWet * (1 - 2 * woodsNoise(u, v, HollowSize, 47))),
+    moisture: clamp01(Math.min(Moist - 2 * DryFall * climate, WetUplands) + LowWet * (1 - smoothstep(LowWetHeights[0], LowWetHeights[1], land)) + HollowWet * (1 - 2 * woodsNoise(u, v, HollowSize, 47))),
     depth: (DeepSoil + (ThinSoil - DeepSoil) * smoothstep(Rocky[0], Rocky[1], woodsNoise(u, v, RockySize, 48))) * (1 - (1 - HighSoil) * smoothstep(HighSoilHeights[0], HighSoilHeights[1], land)),
     fertility: clamp01(Fertility + FertilityRange * bedrock[0]),
     pH: SoilPH + SoilPHRange * bedrock[1],
@@ -158,7 +161,7 @@ Site siteAt(vec3 up, float land, float climate, vec2 w, vec2 bedrock) {
   return Site(
     ${glsl(WarmestAtEquator)} - ${glsl(WarmestFall)} * s2 - ${glsl(Lapse)} * land + ${glsl(DrySummer)} * climate,
     ${glsl(ColdestAtEquator)} - ${glsl(ColdestFall)} * s2 - ${glsl(Lapse)} * land,
-    clamp(${glsl(Moist)} - ${glsl(2 * DryFall)} * climate + ${glsl(LowWet)} * (1.0 - smoothstep(${glsl(LowWetHeights[0])}, ${glsl(LowWetHeights[1])}, land)) + ${glsl(HollowWet)} * (1.0 - 2.0 * woodsNoise(w, ${glsl(HollowSize)}, 47)), 0.0, 1.0),
+    clamp(min(${glsl(Moist)} - ${glsl(2 * DryFall)} * climate, ${glsl(WetUplands)}) + ${glsl(LowWet)} * (1.0 - smoothstep(${glsl(LowWetHeights[0])}, ${glsl(LowWetHeights[1])}, land)) + ${glsl(HollowWet)} * (1.0 - 2.0 * woodsNoise(w, ${glsl(HollowSize)}, 47)), 0.0, 1.0),
     mix(${glsl(DeepSoil)}, ${glsl(ThinSoil)}, smoothstep(${glsl(Rocky[0])}, ${glsl(Rocky[1])}, woodsNoise(w, ${glsl(RockySize)}, 48))) * (1.0 - ${glsl(1 - HighSoil)} * smoothstep(${glsl(HighSoilHeights[0])}, ${glsl(HighSoilHeights[1])}, land)),
     clamp(${glsl(Fertility)} + ${glsl(FertilityRange)} * bedrock.x, 0.0, 1.0),
     ${glsl(SoilPH)} + ${glsl(SoilPHRange)} * bedrock.y);
