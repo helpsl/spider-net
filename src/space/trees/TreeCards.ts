@@ -211,6 +211,8 @@ const PlaceCellsPerFrame = 4096;
 
 /** The species growing round the player are counted again each time the player's moved this far (metres): see takeCensus. */
 const CensusStep = 250;
+/** A species is grown only if it has this share of the trees round the player (a tree costs seconds to grow and megabytes to draw: not for a handful). */
+const WorthGrowing = 0.003;
 /** A species takes a slot from the one least wanted there, if that still grows round the player, only if it has this many times its share of the trees, and this much more. */
 const ReplaceShare = 1.5, ReplaceLeast = 0.004;
 
@@ -734,19 +736,34 @@ export default class TreeCards {
         return;
       }
       if (event.data.only !== undefined) {
-        this.waiting.get(event.data.only)?.(event.data);
+        this.waiting.get(event.data.only)?.resolve(event.data);
         this.waiting.delete(event.data.only);
         return;
       }
       const { season, trees, templates } = event.data;
+      this.seasonAsked = null;
       // (Not tried again for this step if it fails: it would likely fail again.)
       this.bake(trees, templates).catch((e) => console.warn('Trees:', e))
         .finally(() => { this.bakedSeason = season; this.baking = false; });
     };
+    // A tree it couldn't prepare: whoever's waiting for one is told (see grow), or the season's left as it is; so the next can be tried.
+    worker.onerror = (event) => {
+      console.warn('Trees: preparing:', event.message);
+      const waiting = [...this.waiting.values()];
+      this.waiting.clear();
+      waiting.forEach((wait) => wait.reject(new Error(event.message)));
+      if (!waiting.length && this.seasonAsked !== null) {
+        this.bakedSeason = this.seasonAsked;
+        this.baking = false;
+      }
+      this.seasonAsked = null;
+    };
     return worker;
   }
   /** A tree asked of the worker alone (by slot), for its reply. */
-  private readonly waiting = new Map<number, (reply: TreeReply) => void>();
+  private readonly waiting = new Map<number, { resolve: (reply: TreeReply) => void, reject: (reason: Error) => void }>();
+  /** The season every tree's been asked of the worker for, till they're back (see followSeason). */
+  private seasonAsked: number | null = null;
 
   /**
    * Which species grow round the player (chart point (pu, pv)), asked
@@ -780,7 +797,7 @@ export default class TreeCards {
   private growNext(season: number) {
     if (this.baking || !this.census)
       return;
-    const wanted = this.census.slice(0, Slots);
+    const wanted = this.census.slice(0, Slots).filter((entry) => entry.share >= WorthGrowing);
     const next = wanted.find((entry) => !this.kinds.includes(entry.species) && !this.failed.has(entry.species));
     if (!next)
       return;
@@ -822,8 +839,8 @@ export default class TreeCards {
       worker.postMessage({ plant, index: slot, species: { ...kind, leafScale: kind.leafScale / Math.pow(factor, 0.25) } } satisfies TreeRequest, PlantBuffers(plant));
       // As the others are (the season's step may have moved on since: followSeason then renders them all again).
       const step = Number.isNaN(this.bakedSeason) ? SeasonStep(season) : this.bakedSeason;
-      const reply = await new Promise<TreeReply>((resolve) => {
-        this.waiting.set(slot, resolve);
+      const reply = await new Promise<TreeReply>((resolve, reject) => {
+        this.waiting.set(slot, { resolve, reject });
         worker.postMessage({ season: step, only: slot } satisfies TreeRequest);
       });
       await this.near.BakeTree(slot, reply.trees[0], reply.templates);
@@ -869,6 +886,7 @@ export default class TreeCards {
     if (!this.grown || this.baking || step === this.bakedSeason)
       return;
     this.baking = true;
+    this.seasonAsked = step;
     this.worker!.postMessage({ season: step } satisfies TreeRequest);
   }
 
