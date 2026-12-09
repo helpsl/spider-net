@@ -30,6 +30,17 @@ export interface TreeSpecies {
 export const Slots = 12;
 
 /**
+ * The stand: which tree stands in each cell round the player, for the
+ * terrain to shade the ground under it (TerrainRenderer's treeShade; NearTrees keeps it), out
+ * to StandReach metres (how far it draws each tree's own shadow, and the
+ * longest of them): a texel a cell, StandCells across and wrapping (well
+ * past the blocks kept), the tree's slot + 1 (0: none) and its size over
+ * StandSizeMost.
+ */
+export const StandReach = 320, StandCells = 256, StandSizeMost = 1.5;
+
+
+/**
  * Messages to TreeWorker: a tree as it's grown by Verdant
  * (VerdantGenerator), for a slot (in place of the one that was there, if
  * any; the slots fill from the first, none left empty between), with how

@@ -1143,6 +1143,11 @@ export default class TreeCards {
     this.near.Prepare(viewProjection, eye, chart, around, this.bakedSeason, this.kinds, this.kindsVersion);
   }
 
+  /** The trees standing round the player, for the terrain to shade the ground under them (see NearTrees.Stand). */
+  get Stand() {
+    return this.near.Stand;
+  }
+
   /** A 1 x 1 framebuffer for placing (see Prepare). */
   private placeTarget() {
     const { gl } = this;

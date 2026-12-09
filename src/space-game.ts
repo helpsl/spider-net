@@ -876,7 +876,7 @@ export default class SpaceGame extends Game {
     // it shows as a bare patch round the ship.)
     const soilReach = walker && this.grass.SoilReach;
     this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar,
-      walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null, this.localLights);
+      walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null, this.localLights, this.trees.Stand);
     // Other players out on foot.
     for (const remote of this.VisibleRemoteShips())
       if (remote.ship.OnFoot)

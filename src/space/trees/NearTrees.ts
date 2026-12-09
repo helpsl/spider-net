@@ -13,7 +13,7 @@ import { RootsAsGrownGLSL, TubeGrid, TubeSides, TubeVertexGLSL, UploadRings } fr
 import { TreeSpacing } from "./Woods";
 import { FootBelowGround, PlaceBlock, type CensusReply, type CensusRequest, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
 import TreePlaceWorkerUrl from "./TreePlaceWorker.ts?worker";
-import { ClusterFloats, MaxClusters, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, Slots, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
+import { ClusterFloats, MaxClusters, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, Slots, StandReach, StandCells, StandSizeMost, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
  * Trees close up (within Settings.TreeDistance3D), in 3D, as engines draw them between
@@ -51,6 +51,8 @@ const Background: [number, number, number] = [0.14, 0.24, 0.1];
  * PlaceInFlight blocks asked for at once.
  */
 const Prefetch = 60, PlaceInFlight = 6;
+/** The ball a crown shades the ground as: its radius over the half-width of the tree's box (a crown doesn't fill its box's corners, nor is it solid out to its edge). */
+const CrownShare = 0.8;
 
 /** Grid spacing, metres: as the cards' fine grid (TreeCards FineSpacing). */
 const Spacing = TreeSpacing;
@@ -495,6 +497,11 @@ export default class NearTrees {
    * when a species comes in).
    */
   private readonly blockKinds = new Map<string, number>();
+  /** The stand's texture (see StandReach); the block each block of its texels is of (they wrap); and the blocks arrived and not in it yet. */
+  private readonly stand: WebGLTexture;
+  private readonly standOf = new Map<number, string>();
+  private readonly standNew = new Set<string>();
+  private readonly crowns = new Float32Array(Slots * 2);
   /** The censuses asked of the worker and not back yet (see TakeCensus). */
   private readonly censuses = new Map<number, (species: CensusReply['species']) => void>();
   private nextCensus = 1;
@@ -567,6 +574,12 @@ export default class NearTrees {
     this.placeWorker.onerror = (event) => console.warn('Trees: placing:', event.message);
     this.multisampled = !!gl.getContextAttributes()?.antialias;
     this.gl = gl;
+    this.stand = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.stand);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, StandCells, StandCells, 0, gl.RG, gl.UNSIGNED_BYTE, new Uint8Array(StandCells * StandCells * 2));
+    gl.bindTexture(gl.TEXTURE_2D, null);
     // (The trunk and limbs are solid: no discard, so the early depth test works.)
     this.woodProgram = CreateShaderProgram(gl, woodVertexShader, detailFragmentShader);
     this.detailWoodProgram = CreateShaderProgram(gl, detailWoodVertexShader, detailFragmentShader);
@@ -1056,12 +1069,36 @@ export default class NearTrees {
    * those well out of it.
    */
   private place(pu: number, pv: number, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, kinds: number[], kindsVersion: number) {
+    const { gl } = this;
+    gl.bindTexture(gl.TEXTURE_2D, this.stand);
     if (this.blocksFor !== chart.Version) {
       this.blocks.clear();
       this.blockKinds.clear();
       this.blocksFor = chart.Version;
+      this.standOf.clear();
+      this.standNew.clear();
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, StandCells, StandCells, gl.RG, gl.UNSIGNED_BYTE, new Uint8Array(StandCells * StandCells * 2));
     }
-    const drawn = NearFade()[1] + 6, reach = drawn + Prefetch, size = PlaceBlock * Spacing;
+    // (The trees drawn here, and all that shade the ground the terrain draws their shadows on.)
+    const drawn = NearFade()[1] + 6, reach = Math.max(drawn + Prefetch, StandReach), size = PlaceBlock * Spacing;
+    // A block's trees into the stand's texture (none: its texels cleared, if they're still its own).
+    const wrap = StandCells / PlaceBlock, standAt = (bi: number, bj: number) => ((bj % wrap + wrap) % wrap) * wrap + (bi % wrap + wrap) % wrap;
+    const toStand = (key: string, bi: number, bj: number, trees: Placed[] | null) => {
+      const at = standAt(bi, bj);
+      if (!trees && this.standOf.get(at) !== key)
+        return;
+      const texels = new Uint8Array(PlaceBlock * PlaceBlock * 2);
+      for (const tree of trees ?? []) {
+        const texel = (Math.floor(tree.v / Spacing) - bj * PlaceBlock) * PlaceBlock + Math.floor(tree.u / Spacing) - bi * PlaceBlock;
+        texels[texel * 2] = tree.species + 1;
+        texels[texel * 2 + 1] = Math.round(Math.min(1, tree.size / StandSizeMost) * 255);
+      }
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, (at % wrap) * PlaceBlock, Math.floor(at / wrap) * PlaceBlock, PlaceBlock, PlaceBlock, gl.RG, gl.UNSIGNED_BYTE, texels);
+      if (trees)
+        this.standOf.set(at, key);
+      else
+        this.standOf.delete(at);
+    };
     // (How far a block's nearest point is from the player.)
     const fromBlock = (bi: number, bj: number) => Math.hypot(Math.max(bi * size - pu, 0, pu - (bi + 1) * size), Math.max(bj * size - pv, 0, pv - (bj + 1) * size));
     const ci = Math.floor(pu / size), cj = Math.floor(pv / size), span = Math.ceil(reach / size);
@@ -1089,8 +1126,16 @@ export default class NearTrees {
       if (fromBlock(bi, bj) > reach + 2 * size && this.blocks.get(key)) {
         this.blocks.delete(key);
         this.blockKinds.delete(key);
+        toStand(key, bi, bj, null);
       }
     }
+    for (const key of this.standNew) {
+      const trees = this.blocks.get(key), [bi, bj] = key.split(' ').map(Number);
+      if (trees)
+        toStand(key, bi, bj, trees);
+    }
+    this.standNew.clear();
+    gl.bindTexture(gl.TEXTURE_2D, null);
     this.placed = [];
     for (const trees of this.blocks.values())
       for (const tree of trees ?? [])
@@ -1105,7 +1150,23 @@ export default class NearTrees {
     if (reply.version !== this.blocksFor || !this.blocks.has(key) || this.blockKinds.get(key) !== reply.kindsVersion)
       return;
     this.blocks.set(key, reply.trees);
+    this.standNew.add(key);
     this.blocksArrived = true;
+  }
+
+  /**
+   * The trees standing round the player, for the terrain to shade the
+   * ground under: the stand's texture (see StandReach), and per slot its
+   * tree's crown at size 1, as a ball: its middle's height and its radius
+   * (0: none drawn in that slot, so no shade from it either).
+   */
+  get Stand(): { Texture: WebGLTexture, Crowns: Float32Array } {
+    for (let slot = 0; slot < Slots; slot++) {
+      const kind = this.species[slot];
+      this.crowns[slot * 2] = kind ? kind.crownHeight : 0;
+      this.crowns[slot * 2 + 1] = kind ? CrownShare * (kind.box[3] - kind.box[0] + kind.box[5] - kind.box[2]) / 4 : 0;
+    }
+    return { Texture: this.stand, Crowns: this.crowns };
   }
 
   /** Each species' trees in reach this frame (see Prepare). */

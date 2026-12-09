@@ -13,6 +13,7 @@ import { ChartGLSL, SetChartUniforms } from "./Chart";
 import { ClimateGLSL, GrassTop, TerrainNoiseGLSL } from "./TerrainNoise";
 import TerrainHeights, { BlendFraction, RingCells, RingGrid, RingsFor } from "./TerrainHeights";
 import { CoverGLSL, CoverSize, CoverTable, SiteGLSL, TreeSpacing } from "./trees/Woods";
+import { Slots, StandCells, StandSizeMost } from "./trees/TreeTypes";
 import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "./LocalLights";
 import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
 import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileMetres, SoilTileMetres, TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
@@ -522,50 +523,66 @@ ${ToneMapGLSL}
 ${LocalLightsGLSL}
 uniform float u_lightScale;   // DayNight.LightScale
 
-// The near trees' shade on the ground at chart point w, where the woods are
-// 'woods' thick (wooded, as the trees are placed: see SiteGLSL): each tree
-// (or none) in its cell, as TreeCards and NearTrees place them, its crown
-// a ball about CrownHeight up casting a shadow along the sun (s: the sun's
-// direction in the chart's axes, up last), lighter than black as leaves
-// let some through; and the ground right round its foot a little darker
-// (less of the sky reaches it). The cells round the point only (two by
-// two): crowns are smaller than a cell. Returns the sun's share (x) and
-// the sky's (y).
-const float CrownHeight = 6.0, CrownRadius = 2.6;
-vec2 treeShade(vec2 w, float woods, vec3 s, float footReach) {
-  vec2 shade = vec2(1.0);
-  if (s.z > 0.08) {
-    // Where the sun's ray from here is at the crowns' height; the crowns round there.
-    vec2 along = s.xy / s.z;
-    vec2 q = w + along * CrownHeight;
-    vec2 g = q / ${TreeSpacing.toFixed(1)} - 0.5;
-    ivec2 c0 = ivec2(floor(g));
-    // (Its stretch along the sun held to what the cells round q cover, and
-    // fading out as the sun gets low, rather than cut off square.)
-    vec2 sh = s.xy * min(1.0, 0.78 / max(length(s.xy), 1e-3));
-    float strength = 0.72 * smoothstep(0.08, 0.3, s.z);
-    for (int k = 0; k < 4; k++) {
-      ivec2 c = c0 + ivec2(k & 1, k >> 1);
-      if (cellHash(c, 6) > woods)
-        continue;
-      vec2 at = (vec2(c) + 0.1 + 0.8 * vec2(cellHash(c, 1), cellHash(c, 2))) * ${TreeSpacing.toFixed(1)};
-      float size = 0.9 + 0.45 * cellHash(c, 4);
-      vec2 d = q - at;
-      // (Across the ray, the ball's shadow stretched out along the sun as it gets low.)
-      float across2 = dot(d, d) - dot(d, sh) * dot(d, sh);
-      float r = CrownRadius * size;
-      shade.x *= 1.0 - strength * (1.0 - smoothstep(0.55 * r * r, 1.1 * r * r, across2));
-    }
+// The near trees' shade on the ground at chart point w: each tree that
+// stands in the cells round it (u_stand: which, and its size, as the trees
+// are placed and drawn: see NearTrees.Stand), its crown a ball (u_crowns:
+// how high its middle and how wide, by its kind) casting a shadow along
+// the sun (s: the sun's direction in the chart's axes, up last), lighter
+// than black as leaves let some through; and the ground right round its
+// foot a little darker (less of the sky reaches it). Returns the sun's
+// share (x) and the sky's (y).
+uniform lowp sampler2D u_stand;
+uniform vec2 u_crowns[${Slots}];
+// The tree in cell c, if any: where it stands, and its crown's height and radius.
+bool standing(ivec2 c, out vec2 at, out vec2 crown) {
+  vec2 texel = texelFetch(u_stand, c & ${StandCells - 1}, 0).rg;
+  int slot = int(texel.r * 255.0 + 0.5) - 1;
+  if (slot < 0)
+    return false;
+  crown = u_crowns[slot] * texel.g * ${StandSizeMost.toFixed(1)};
+  at = (vec2(c) + 0.1 + 0.8 * vec2(cellHash(c, 1), cellHash(c, 2))) * ${TreeSpacing.toFixed(1)};
+  return crown.y > 0.0;
+}
+// The shade of the crowns whose middles are from 'low' to 'high' up, found
+// in the 'span' by 'span' cells round where the sun's ray from w is 'level'
+// up: far enough round for a crown 'widest' across at most (wider ones
+// shade as that). Where the sun is so low that a crown off 'level' would
+// fall outside those cells, its shadow is drawn nearer the level's (it
+// slides a little, rather than being cut off square).
+float crownShade(vec2 w, vec3 s, float low, float high, float level, int span, float widest) {
+  vec2 along = s.xy / s.z;
+  // (Its stretch along the sun held to what the cells cover, and fading
+  // out as the sun gets low.)
+  vec2 sh = s.xy * min(1.0, 0.78 / max(length(s.xy), 1e-3));
+  float strength = 0.72 * smoothstep(0.08, 0.3, s.z);
+  // (The cells' reach round the ray's point: a tree stands at least 0.1 of a cell in from its cell's edge.)
+  float reach = (span == 2 ? 0.6 : 1.1) * ${TreeSpacing.toFixed(1)};
+  float slide = max(0.0, reach - 1.05 * widest) / max(length(along), 1e-3);
+  ivec2 c0 = ivec2(floor((w + along * level) / ${TreeSpacing.toFixed(1)} - (span == 2 ? 0.5 : 1.0)));
+  float shade = 1.0;
+  for (int k = 0; k < span * span; k++) {
+    vec2 at, crown;
+    if (!standing(c0 + ivec2(k % span, k / span), at, crown) || crown.x < low || crown.x >= high)
+      continue;
+    vec2 d = w + along * (level + clamp(crown.x - level, -slide, slide)) - at;
+    // (Across the ray, the ball's shadow stretched out along the sun as it gets low.)
+    float across2 = dot(d, d) - dot(d, sh) * dot(d, sh);
+    float r = min(crown.y, widest);
+    shade *= 1.0 - strength * (1.0 - smoothstep(0.55 * r * r, 1.1 * r * r, across2));
   }
+  return shade;
+}
+vec2 treeShade(vec2 w, vec3 s, float footReach) {
+  vec2 shade = vec2(1.0);
+  // Shrubs, small trees and tall ones, each where the sun's ray is at their crowns' height.
+  if (s.z > 0.08)
+    shade.x = crownShade(w, s, 0.0, 2.6, 1.3, 2, 2.2) * crownShade(w, s, 2.6, 6.5, 4.5, 3, 4.5) * crownShade(w, s, 6.5, 1e9, 9.0, 3, 6.0);
   if (footReach > 0.0) {
-    vec2 g = w / ${TreeSpacing.toFixed(1)} - 0.5;
-    ivec2 c0 = ivec2(floor(g));
+    ivec2 c0 = ivec2(floor(w / ${TreeSpacing.toFixed(1)} - 0.5));
     for (int k = 0; k < 4; k++) {
-      ivec2 c = c0 + ivec2(k & 1, k >> 1);
-      if (cellHash(c, 6) > woods)
-        continue;
-      vec2 at = (vec2(c) + 0.1 + 0.8 * vec2(cellHash(c, 1), cellHash(c, 2))) * ${TreeSpacing.toFixed(1)};
-      shade.y *= 1.0 - 0.45 * footReach * exp(-dot(w - at, w - at) / 4.0);
+      vec2 at, crown;
+      if (standing(c0 + ivec2(k & 1, k >> 1), at, crown))
+        shade.y *= 1.0 - 0.45 * footReach * exp(-dot(w - at, w - at) / max(0.6 * crown.y * crown.y, 0.3));
     }
   }
   return shade;
@@ -594,7 +611,7 @@ void main() {
   float near = 1.0 - smoothstep(180.0, 260.0, distance);
   vec2 shade = vec2(1.0);
   if (near > 0.0 && canopy > 0.0) {
-    shade = mix(vec2(1.0), treeShade(v_chart, canopy * woods, transpose(u_chart) * u_toSun, 1.0 - smoothstep(50.0, 80.0, distance)), near);
+    shade = mix(vec2(1.0), treeShade(v_chart, transpose(u_chart) * u_toSun, 1.0 - smoothstep(50.0, 80.0, distance)), near);
   }
   canopy *= woods;
   // The player's ship's shadow, and its engines' light near the ground.
@@ -924,7 +941,7 @@ export default class TerrainRenderer {
       'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', 'u_lightScale', ...MoonUniformNames, ...LocalLightsUniforms,
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
       'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
-      'u_waterTime', 'u_ring', 'u_coarseOffset', 'u_cover',
+      'u_waterTime', 'u_ring', 'u_coarseOffset', 'u_cover', 'u_stand', 'u_crowns',
     ].map((name) => [name, uniformLocation(name)]));
     this.heights = new TerrainHeights(gl);
     for (const name of ['u_heights', 'u_heightsReady'])
@@ -1051,9 +1068,10 @@ export default class TerrainRenderer {
    * @param logDepthFar Farthest distance drawn, for logarithmic depth.
    * @param soil Where the ground shows soil instead of grass (under the 3D
    *   tussocks round the player: see GrassRenderer.SoilReach), if anywhere.
+   * @param stand The trees standing round the player, to shade the ground under (NearTrees.Stand).
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number,
-    soil: { Centre: ReadonlyVec3, Reach: readonly [number, number] } | null, local: LocalLights) {
+    soil: { Centre: ReadonlyVec3, Reach: readonly [number, number] } | null, local: LocalLights, stand: { Texture: WebGLTexture, Crowns: Float32Array }) {
     const { gl, uniforms: u } = this;
     // (The rings' heights brought up to date too, if they weren't this frame.)
     this.UpdateChart(eye);
@@ -1105,6 +1123,10 @@ export default class TerrainRenderer {
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_3D, this.coverTexture);
     gl.uniform1i(u.u_cover, 7);
+    gl.activeTexture(gl.TEXTURE8);
+    gl.bindTexture(gl.TEXTURE_2D, stand.Texture);
+    gl.uniform1i(u.u_stand, 8);
+    gl.uniform2fv(u.u_crowns, stand.Crowns);
     gl.activeTexture(gl.TEXTURE0);
     if (soil) {
       gl.uniform3f(u.u_soilCentre, soil.Centre[0] - eye[0], soil.Centre[1] - eye[1], soil.Centre[2] - eye[2]);
