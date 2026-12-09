@@ -24,7 +24,7 @@ interface GpuJob {
 }
 
 /**
- * Starts the viewer on its canvas: the programs, the canvas's size and render scale, the
+ * Starts the viewer on its canvas: the programs, the canvas at the screen's resolution, the
  * page's buttons (copy the preset, export, the performance report), the camera, the first
  * plant, and the frame loop that draws it. The page's controls are built before it, and
  * the core's module loaded (LoadPageCore).
@@ -51,51 +51,32 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const progFrond = scene.progFrond = MakeProg(VsFrond, FsMain);
     gl.enable(gl.DEPTH_TEST);
 
-    // Render scale (pixels per CSS pixel): the screen's (at most 2), lowered while frames
-    // are slow (adaptScale) and raised again when there is room, never below 1. On a
-    // high-DPI screen the pixels are most of a frame's cost (banana at 2x: 183 ms a
-    // frame headless, 73 at half the pixels); levels of detail don't change with it
-    // (they are picked by CSS pixels)
-    const maxScale = () => Math.min(window.devicePixelRatio || 1, 2);
-    let renderScale = maxScale();
-    // (the canvas's drawing size follows its own box in the page)
+    // The canvas draws at the screen's own resolution: one drawn pixel for each device
+    // pixel of its box in the page (devicePixelRatio of them to a CSS pixel), whatever
+    // frames cost. Levels of detail don't change with it (they are picked by CSS pixels)
     const resize = () => {
-      renderScale = Math.min(renderScale, maxScale());
-      canvas.width = Math.max(1, Math.floor(canvas.clientWidth * renderScale));
-      canvas.height = Math.max(1, Math.floor(canvas.clientHeight * renderScale));
+      const scale = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.round(canvas.clientWidth * scale));
+      canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
       gl.viewport(0, 0, canvas.width, canvas.height);
     };
-    // frame times over the last second: under 50 fps, a step down; over 58 for two
-    // seconds, a step up (steps of 1/8, so the canvas isn't resized every frame)
+    // frames a second, over the last second
     const fpsEl = el('st-fps');
-    let fT: number[] = [], fastFor = 0, fpsShown = '';
-    const adaptScale = (ms: number) => {
+    let fT: number[] = [], fpsShown = '';
+    const showFps = (ms: number) => {
       fT.push(ms);
       let sum = 0;
       for (const x of fT) sum += x;
       if (sum < 1000) return;
-      const avg = sum / fT.length, fps = 1000 / avg;
+      const txt = String(Math.round(1000 * fT.length / sum));
       fT = [];
-      const top = maxScale();
-      if (fps < 50 && renderScale > 1) {
-        renderScale = Math.max(1, renderScale - 0.125);
-        fastFor = 0;
-        resize();
-      } else if (fps > 58 && renderScale < top) {
-        if (++fastFor >= 2) {
-          renderScale = Math.min(top, renderScale + 0.125);
-          fastFor = 0;
-          resize();
-        }
-      } else fastFor = 0;
-      const txt = Math.round(fps) + (top > 1 ? ' @' + renderScale.toFixed(2).replace(/0$/, '') + 'x' : '');
       if (txt !== fpsShown) {
         fpsShown = txt;
         fpsEl.textContent = txt;
       }
     };
     window.addEventListener('resize', resize);
-    new ResizeObserver(() => resize()).observe(canvas);
+    new ResizeObserver(resize).observe(canvas);
     resize();
 
     // text to the clipboard; `old`: the way without the Clipboard API (a selection copied)
@@ -266,7 +247,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const loop = (now: number) => {
       const cpuFrom = performance.now();
       const dt = Math.min(0.05, (now - lastT) * 0.001);
-      if (now > lastT && now - lastT < 250) adaptScale(now - lastT);   // (not a hidden tab's gap)
+      if (now > lastT && now - lastT < 250) showFps(now - lastT);   // (not a hidden tab's gap)
       lastT = now;
       let drawnTris = 0;
       if (scene.ontogenyPlaying) {

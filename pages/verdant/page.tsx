@@ -101,7 +101,7 @@ export function Page() {
         <span>Leaves <strong id="st-lf">0</strong></span>
         <span>Vigor <strong id="st-vg">1</strong></span>
         <span>Built in <strong id="st-ms">0.0ms</strong></span>
-        <span title="Frames a second, and the render scale (pixels per CSS pixel): lowered while frames are slow, never below 1">FPS <strong id="st-fps">–</strong></span>
+        <span title="Frames a second">FPS <strong id="st-fps">–</strong></span>
         <span className="verdant-gpu" title="The graphics card's time to draw the leaves alone, the wood alone and a whole frame, measured once the plant is shown. Click to measure again">GPU <strong id="st-gpu">–</strong></span>
       </p>
     </div>
