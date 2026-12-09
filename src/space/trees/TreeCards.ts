@@ -211,7 +211,7 @@ const PlaceCellsPerFrame = 4096;
 
 /** The species growing round the player are counted again each time the player's moved this far (metres): see takeCensus. */
 const CensusStep = 250;
-/** A species takes a slot from the one least wanted there only if it has this many times its share of the trees, and this much more. */
+/** A species takes a slot from the one least wanted there, if that still grows round the player, only if it has this many times its share of the trees, and this much more. */
 const ReplaceShare = 1.5, ReplaceLeast = 0.004;
 
 /** Floats a tree's placement takes (see placeVertexShader): base, up, (size, slot, order, yaw). */
@@ -789,7 +789,8 @@ export default class TreeCards {
       const share = (species: number) => this.census!.find((entry) => entry.species === species)?.share ?? 0;
       const kept = new Set(wanted.map((entry) => entry.species));
       const least = this.kinds.map((species, k) => ({ k, share: share(species), kept: kept.has(species) })).filter((entry) => !entry.kept).sort((a, b) => a.share - b.share)[0];
-      if (!least || next.share < least.share * ReplaceShare + ReplaceLeast)
+      // (One that no longer grows round here at all goes for any that does.)
+      if (!least || (least.share > 0 && next.share < least.share * ReplaceShare + ReplaceLeast))
         return;
       slot = least.k;
     }
@@ -1061,8 +1062,9 @@ export default class TreeCards {
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
     // The species that grow round here, grown one by one as they're wanted.
     this.takeCensus(chart, pu, pv);
-    this.growNext(dayNight.Season);
+    // (The season first: a tree that comes in is rendered for the season the others are in.)
     this.followSeason(dayNight.Season);
+    this.growNext(dayNight.Season);
     if (!this.atlas)
       return;
     const { gl } = this;
