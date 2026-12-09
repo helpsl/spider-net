@@ -12,7 +12,8 @@ export interface GameSettings {
   /**
    * How finely the trees are grown (TreeDetailFactor): fewer branches and
    * leaves (each bigger, so the crowns stay as full) on Low, more on High.
-   * Taken when the trees are grown, as the game loads.
+   * Taken when the trees are grown, as the game loads. On Low the small
+   * plants among the grass are drawn coarser too (HerbRenderer).
    */
   TreeDetail: 'Low' | 'Normal' | 'High';
   /**

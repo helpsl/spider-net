@@ -17,6 +17,7 @@ import Verdant, { WithSettings, type Plant } from "../../verdant/VerdantGenerato
 import { DecodeInstances, InstanceFloats } from "../../verdant/Instances";
 import { BendGLSL } from "../trees/TreeTypes";
 import { cellHash } from "../trees/Woods";
+import { Settings } from "../Settings";
 import { Plants } from "../../verdant/Plants";
 import { HerbCellGLSL, HerbReach, Herbs, HerbSpacing, MaxHerbs } from "./Herbs";
 import HerbMap, { type Trees } from "./HerbMap";
@@ -309,7 +310,7 @@ const FrondTexels = 10;
  * `stride` of the rachis's segments; or, far off, the whole frond as one
  * blade of its outline.
  */
-const FrondLevels = [{ outline: false, rows: 3, cols: 3, sides: 5, stride: 1 }, { outline: false, rows: 2, cols: 2, sides: 3, stride: 3 }, { outline: true, rows: 4, cols: 3, sides: 0, stride: 1 }];
+const FrondLevels = [{ outline: false, rows: 3, cols: 3, sides: 5, stride: 1 }, { outline: false, rows: 2, cols: 2, sides: 3, stride: 3 }, { outline: true, rows: 3, cols: 2, sides: 0, stride: 1 }];
 
 // A fern's fronds: Verdant's FrondOrganSets, built here as its page's shader
 // (VS_FROND) builds them, at the plant's age: the rachis walked out from the
@@ -376,13 +377,13 @@ void main() {
   vec3 position, normal, spring, summer, autumn;
   int grid = (u_rows + 1) * u_cols, part = gl_VertexID / grid;
   if (u_outline) {
-    // Far off: one blade, the bare stipe its stalk, as wide as the longest pinnae.
+    // Far off: one blade, the bare stipe its stalk, narrower than the pinnae reach (they've gaps between them).
     if (size * pinnaShare < 0.006) {
       leaveOut();
       return;
     }
     float along;
-    bladeVertex(base, d, r2.yzw, size, size * pinnaShare * 0.9, arch * age, 0.0, 0.0, u_stipe, 0.0, frondTint, k1, k2, k3,
+    bladeVertex(base, d, r2.yzw, size, size * pinnaShare * 0.6, arch * age, 0.0, 0.0, u_stipe, 0.0, frondTint, k1, k2, k3,
       u_rows, u_cols, gl_VertexID / u_cols, gl_VertexID % u_cols, position, normal, spring, summer, autumn, along);
     wind.y = clamp(wind.y + along * 0.5, 0.0, 1.0);
   } else if (part < u_pairs * 2) {
@@ -879,6 +880,8 @@ export default class HerbRenderer {
         first += count;
       }
     };
+    // With the trees' detail set Low (a slower device), each distance is drawn as the next coarser.
+    const coarser = (l: number) => Math.min(Levels.length - 1, l + (Settings.TreeDetail === 'Low' ? 1 : 0));
     const standing = this.grown.map((grown, s) => grown && this.map.Counts[s] ? { grown, s } : null).filter((x): x is { grown: Grown, s: number } => !!x);
 
     // Their leaves.
@@ -905,12 +908,13 @@ export default class HerbRenderer {
         gl.uniform1i(u.u_plantBlades, set.organCount);
         gl.uniform1i(u.u_bladeRow, row);
         row += set.organCount;
-        this.levels.forEach((level, l) => {
+        this.levels.forEach((_, l) => {
+          const as = coarser(l);
           gl.uniform1i(u.u_level, l);
-          gl.uniform1i(u.u_rows, Levels[l].rows);
-          gl.uniform1i(u.u_cols, Levels[l].cols);
-          gl.bindVertexArray(level.vao);
-          drawLevel(s, variant, l, set.organCount, level.indexCount, gl.UNSIGNED_SHORT);
+          gl.uniform1i(u.u_rows, Levels[as].rows);
+          gl.uniform1i(u.u_cols, Levels[as].cols);
+          gl.bindVertexArray(this.levels[as].vao);
+          drawLevel(s, variant, l, set.organCount, this.levels[as].indexCount, gl.UNSIGNED_SHORT);
         });
       });
     }
@@ -949,8 +953,9 @@ export default class HerbRenderer {
         if (count) {
           gl.uniform1i(u.u_plantFronds, count);
           gl.uniform1i(u.u_frondRow, row);
-          fronds.levels.forEach((level, l) => {
-            const { outline, rows, cols, sides, stride } = FrondLevels[l];
+          fronds.levels.forEach((_, l) => {
+            const level = fronds.levels[coarser(l)];
+            const { outline, rows, cols, sides, stride } = FrondLevels[coarser(l)];
             gl.uniform1i(u.u_level, l);
             gl.uniform1i(u.u_outline, outline ? 1 : 0);
             gl.uniform1i(u.u_rows, rows);
@@ -986,7 +991,8 @@ export default class HerbRenderer {
         gl.uniform1i(u.u_ownTimes, part.ownTimes ? 1 : 0);
         gl.uniform1i(u.u_fruit, part.fruit ? 1 : 0);
         gl.uniform1f(u.u_normalUp, part.normalUp);
-        part.levels.forEach((level, l) => {
+        part.levels.forEach((_, l) => {
+          const level = part.levels[coarser(l)];
           gl.uniform1i(u.u_level, l);
           gl.bindVertexArray(level.vao);
           drawLevel(s, part.variant, l, part.copyCount, level.indexCount, gl.UNSIGNED_INT);

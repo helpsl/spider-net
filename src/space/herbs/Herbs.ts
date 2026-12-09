@@ -35,14 +35,23 @@ export interface HerbSpecies {
 
 export const Herbs: HerbSpecies[] = [
   { preset: 'tulip', settings: {}, light: 'open', cover: 0.55, drift: 22, clear: 0.2 },
-  // (Its flowering spike is as heavy to draw as the rest of it many times over: the rosette alone.)
   { preset: 'aloe', settings: {}, light: 'open', cover: 0.22, drift: 40, clear: 0.5 },
   { preset: 'echeveria', settings: {}, light: 'open', cover: 0.4, drift: 12, clear: 0.14 },
   // (A wood fern knee high, with fewer fronds and pinnae than the preset's: there are many of them under the trees.)
-  { preset: 'fern', settings: { orders: [{ leaf: { sizeM: 0.6, pinnaPairCount: 14, leafDensity: 0.7 } }] }, light: 'shade', cover: 0.45, drift: 18, clear: 0.3 },
+  { preset: 'fern', settings: { orders: [{ leaf: { sizeM: 0.6, pinnaPairCount: 14, leafDensity: 0.7 } }] }, light: 'shade', cover: 0.32, drift: 18, clear: 0.3 },
+  // Bracken, the fern of drier, more acid woods (an oak wood's floor): Verdant's fern again, taller, with bracken's wider
+  // tolerance of dry and acid soil and of heat in place of the preset's (a fern of damp ground). Its fronds stay once
+  // divided, as the preset's: bracken's own are divided twice or more.
+  {
+    preset: 'fern', light: 'shade', cover: 0.3, drift: 26, clear: 0.4,
+    settings: { ecology: { soilMoistureMin01: 0.25, soilPHMin: 3.5, warmestMonthMaxC: 32 }, orders: [{ leaf: { sizeM: 0.95, pinnaPairCount: 16, leafDensity: 0.6, bladeArch: 0.4 } }] },
+  },
 ];
 
-export const HerbTolerances: Tolerance[] = Herbs.map((herb) => ToleranceOf(Plants[herb.preset]));
+/** Each species' tolerance: its preset's, with what its settings change of it. */
+export const HerbTolerances: Tolerance[] = Herbs.map((herb) => ToleranceOf({
+  ...Plants[herb.preset], ecology: { ...(Plants[herb.preset].ecology as object), ...(herb.settings.ecology as object | undefined) },
+}));
 
 /** The grid's spacing, metres: three of the grass's cells (GrassRenderer's Tiers), so a tussock's cell is in one of these. */
 export const HerbSpacing = 1.35;
