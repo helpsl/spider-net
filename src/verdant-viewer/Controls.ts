@@ -197,10 +197,14 @@ export const PresetGroups: PresetGroup[] = [
     ['cabbage', 'Cabbage'], ['spinach', 'Spinach'], ['kale', 'Kale'], ['chard', 'Chard'], ['celery', 'Celery'],
     ['rhubarb', 'Rhubarb'], ['cauliflower', 'Cauliflower'], ['broccoli', 'Broccoli'], ['artichoke', 'Artichoke']
   ]],
-  ['Cereals and field crops', [
+  ['Grasses and cereals', [
+    ['grass', 'Grass'], ['savannagrass', 'Savanna grass'], ['feathergrass', 'Feather grass'], ['bamboo', 'Bamboo'], ['reed', 'Reed'],
     ['wheat', 'Wheat'], ['barley', 'Barley'], ['oats', 'Oats'], ['rye', 'Rye'], ['rice', 'Rice'],
-    ['maize', 'Maize'], ['sorghum', 'Sorghum'], ['millet', 'Pearl millet'], ['sugarcane', 'Sugarcane'], ['soybean', 'Soybean'],
-    ['peanut', 'Peanut'], ['rapeseed', 'Rapeseed'], ['sunflower', 'Sunflower'], ['tea', 'Tea'], ['hops', 'Hops']
+    ['maize', 'Maize'], ['sorghum', 'Sorghum'], ['millet', 'Pearl millet'], ['sugarcane', 'Sugarcane']
+  ]],
+  ['Field crops', [
+    ['soybean', 'Soybean'], ['peanut', 'Peanut'], ['rapeseed', 'Rapeseed'], ['sunflower', 'Sunflower'], ['tea', 'Tea'],
+    ['hops', 'Hops']
   ]],
   ['Shrubs', [
     ['bush', 'Shrub'], ['rose', 'Dog Rose'], ['hazel', 'Hazel'], ['holly', 'Holly'], ['hedgerow', 'Hawthorn Hedgerow'],
@@ -211,9 +215,8 @@ export const PresetGroups: PresetGroup[] = [
     ['palm', 'Palm'], ['datepalm', 'Date palm'], ['doumpalm', 'Doum palm'], ['dragon', 'Dragon Tree'], ['cactus', 'Cactus'],
     ['opuntia', 'Prickly Pear'], ['agave', 'Agave (Mast)'], ['aloe', 'Aloe'], ['echeveria', 'Echeveria']
   ]],
-  ['Grasses, reeds and water plants', [
-    ['grass', 'Grass'], ['savannagrass', 'Savanna grass'], ['feathergrass', 'Feather grass'], ['cottongrass', 'Cottongrass'], ['bamboo', 'Bamboo'],
-    ['reed', 'Reed'], ['bulrush', 'Bulrush'], ['lotus', 'Lotus'], ['kelp', 'Bull Kelp']
+  ['Wetland and water plants', [
+    ['cottongrass', 'Cottongrass'], ['bulrush', 'Bulrush'], ['lotus', 'Lotus'], ['kelp', 'Bull Kelp']
   ]],
   ['Ferns, climbers and flowers', [
     ['fern', 'Fern'], ['treefern', 'Tree fern'], ['ivy', 'Ivy (Wall)'], ['liana', 'Liana'], ['monstera', 'Monstera (Moss Pole)'],
