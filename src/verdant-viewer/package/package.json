@@ -1,0 +1,55 @@
+{
+  "name": "@helpsl/verdant",
+  "version": "0.0.0-local.7b21e34",
+  "description": "Procedural plants grown by a botanical model, as tubes, organ sets and instances, in a Web Worker.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/helpsl/Verdant.git"
+  },
+  "types": "Verdant.d.ts",
+  "exports": {
+    ".": {
+      "types": "./Verdant.d.ts",
+      "default": "./VerdantClient.js"
+    },
+    "./worker": "./VerdantWorker.js",
+    "./verdant-core.wasm": "./verdant-core.wasm",
+    "./constants": {
+      "types": "./VerdantConstants.d.ts"
+    },
+    "./params": {
+      "types": "./params.d.ts",
+      "default": "./params.mjs"
+    },
+    "./output": {
+      "types": "./output.d.ts",
+      "default": "./output.mjs"
+    },
+    "./mesh": {
+      "types": "./mesh.d.ts",
+      "default": "./mesh.mjs"
+    },
+    "./client": {
+      "types": "./client.d.ts",
+      "default": "./client.mjs"
+    },
+    "./core": {
+      "types": "./core.d.ts",
+      "default": "./core.mjs"
+    },
+    "./presets.json": "./presets.json"
+  },
+  "files": [
+    "*.js",
+    "*.mjs",
+    "*.d.ts",
+    "*.wasm",
+    "*.json",
+    "LICENSE*",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

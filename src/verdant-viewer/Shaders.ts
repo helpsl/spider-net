@@ -1,0 +1,882 @@
+/**
+ * The Verdant viewer's shaders (GLSL ES 3.00) and the constants they share with the code that feeds them.
+ */
+
+/** Every nth needle a needle template's levels keep; must match cpp/src/GrowerFoliagePass.cpp */
+export const NeedleLodSteps = [1, 2, 4, 8, 16];
+/** A leaf is drawn at the coarsest level whose rows are no more than this many pixels apart */
+export const BladeLodPx = 4;
+/**
+ * A flower or fruit smaller than this on screen (Template.lodSize) is drawn at its second
+ * level (a hull, a corolla cone); a fruit smaller than the second, as its octahedron
+ */
+export const HullLodPx = 12;
+export const OctahedronLodPx = 4;
+
+/** Leaves' colour over the year (PlantOutput.seasonKeys): spring, summer, autumn keys */
+export const SeasonGlsl = `
+  uniform float uSeason, uKeys;        // the season drawn; this mesh's colour keys (1..3)
+  uniform float uVTime;                // 1: the mesh has per-vertex timelines (aTL)
+  uniform vec4 uSeasonKeys;
+  float ramp(float a, float b, float x) { return b > a ? clamp((x - a) / (b - a), 0.0, 1.0) : (x >= a ? 1.0 : 0.0); }
+  // an organ's size at x from its timeline (InstanceSet.timeline): grows .x..y, goes .z..w
+  float organSize(vec4 t, float x) { return x < t.z ? ramp(t.x, t.y, x) : 1.0 - ramp(t.z, t.w, x); }
+  vec3 keyedColour(vec3 c1, vec3 c2, vec3 c3) {
+    if (uKeys < 2.5) return c1;
+    return uSeason < uSeasonKeys.z ? mix(c1, c2, ramp(uSeasonKeys.x, uSeasonKeys.y, uSeason)) : mix(c2, c3, ramp(uSeasonKeys.z, uSeasonKeys.w, uSeason));
+  }`;
+export const VsMain = `#version 300 es
+  layout(location=0) in vec3 aPos;
+  layout(location=1) in vec3 aNorm;
+  layout(location=2) in vec4 aUVOA;    // uv, order, AO
+  layout(location=3) in vec3 aCol;
+  layout(location=4) in vec3 aWind;
+  layout(location=5) in vec4 aTL;      // per-vertex timeline (leaves: when they fall; stalks)
+  layout(location=6) in vec3 aCol2;
+  layout(location=15) in vec3 aCol3;
+  layout(location=7) in vec3 aOrigin;  // growth origin (a stalk's site)
+  layout(location=8) in vec3 aLoad;    // its move under the full crop (MeshStream.loadOffset; 0 when absent)
+  layout(location=9) in vec3 aRate;    // a linear organ set's rate (LinearOrganSet; 0 when absent)
+  uniform float uOrigin, uCrop;        // uCrop: the crop's weight now (PlantOutput.cropLoad)
+  uniform float uRateX;                // a linear organ set's x - 1 (0 for other meshes)
+  uniform mat4 uVP;
+  uniform float uTime, uWind;
+  ${SeasonGlsl}
+  out vec3 vN, vC, vW, vP;
+  out float vOrd, vAO;
+  void main() {
+    float size = uVTime > 0.5 ? organSize(aTL, uSeason) : 1.0;
+    if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
+    vec3 p0 = aPos + aRate * uRateX;
+    vec3 p = (uOrigin > 0.5 ? aOrigin + (p0 - aOrigin) * size : p0) + aLoad * uCrop;
+    float sway = aWind.x * uWind;
+    float flut = aWind.y * uWind;
+    p.x += sin(uTime * 1.7 + aWind.z + p.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + aWind.z * 2.0) * flut * 0.03;
+    p.z += cos(uTime * 1.3 + aWind.z * 1.4) * sway * 0.16;
+    gl_Position = uVP * vec4(p, 1.0);
+    vP = p;
+    vN = normalize(aNorm); vC = keyedColour(aCol, aCol2, aCol3); vW = aWind; vOrd = aUVOA.z; vAO = aUVOA.w;
+  }`;
+
+/**
+ * Instances (InstanceSet, quantised): decoded with the set's ranges, the template
+ * vertex bent (a flower's or fruit's droop) and placed by the instance's turn and
+ * scale; the rest matches VsMain
+ */
+export const VsInst = `#version 300 es
+  layout(location=0) in vec3 aPos;
+  layout(location=1) in vec3 aNorm;
+  layout(location=2) in vec4 aUVOA;    // uv, order, AO
+  layout(location=3) in vec3 aCol;
+  layout(location=4) in vec3 aWind;
+  layout(location=5) in vec4 aTL;      // per-vertex timeline (a cluster's leaves)
+  layout(location=6) in vec3 aCol2;    // a keyed colour's second key (summer; a fruit's ripe)
+  layout(location=15) in vec3 aCol3;   // its third (autumn)
+  layout(location=7) in vec3 iPos;     // unorm16 x 3 over uPosMin + uPosRange
+  layout(location=8) in float iScale;  // float16
+  layout(location=9) in vec4 iQuat;    // snorm16 x 4
+  layout(location=10) in vec4 iMisc;   // unorm8: AO, colour, sway, flutter
+  layout(location=11) in vec4 iPhOrd;  // bytes: phase (unorm16, low byte first), order x 20, 0
+  layout(location=12) in vec4 iBend;   // bytes: direction (int8 x 2), curvature (unorm16)
+  layout(location=13) in vec3 iLoad;   // snorm16 x 3 (x uLoadMax); 0 when absent
+  layout(location=14) in vec4 iTime;   // unorm8 x 4 over uTMin + uTRange; 0 when absent
+  uniform mat4 uVP;
+  uniform float uTime, uWind, uCrop;
+  uniform float uKind;                 // the instances' timelines: 0 none, 1 organ, 2 fruit (by season)
+  uniform vec3 uPosMin, uPosRange;     // the set's ranges (InstanceSet)
+  uniform vec2 uColRange, uPhRange;
+  uniform float uSwayMax, uNormalUp, uBendMax, uLoadMax;
+  uniform vec4 uTMin, uTRange;
+  uniform float uTStream;              // 1: per-instance times (iTime), 0: the set's (uTMin)
+  // growth playback (InstanceSet.life): at growth time uGrow (years) an instance shows from
+  // it appears until it is gone. uLifeMode 1: both in iBend's slot (a set with no bend:
+  // unorm16 x 2 over uLifeMax, 65535 never gone); 2: appear only, in the record's spare
+  // byte 23 (iPhOrd.w, x uLifeMax / 255: flowers and fruit that bend). uLeafScale: the
+  // leaves' size for the age; uGrowIn (years): a twig cluster grows in over this;
+  // uSwellUntil (years, 0: off): InstanceSet.swells
+  uniform float uGrow, uLifeMode, uLifeMax, uLeafScale, uGrowIn, uSwellUntil;
+  float swelling(float at, float appear) { float s = clamp((at - appear) / max(1e-6, uSwellUntil - appear), 0.0, 1.0); return s * s * (3.0 - 2.0 * s); }
+  vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+  ${SeasonGlsl}
+  out vec3 vN, vC, vW, vP;
+  out float vOrd, vAO;
+  void main() {
+    // a flower's or fruit's size and ripeness now (InstanceSet.timeline)
+    // times: codes 0 always (-2), 255 never (3), 1..254 over the set's ranges
+    vec4 tc = floor(iTime * 255.0 + 0.5);
+    vec4 tl = uTStream > 0.5 ? mix(mix(uTMin + (tc - 1.0) / 253.0 * uTRange, vec4(-2.0), step(tc, vec4(0.5))), vec4(3.0), step(vec4(254.5), tc)) : uTMin;
+    float size = 1.0, ripe = 0.0, appear = 0.0, gone = 1e9;
+    if (uLifeMode > 1.5) appear = iPhOrd.w / 255.0 * uLifeMax;
+    else if (uLifeMode > 0.5) { appear = iBend.x / 65534.0 * uLifeMax; gone = iBend.y > 65534.5 ? 1e9 : iBend.y / 65534.0 * uLifeMax; }
+    if (uLifeMode > 0.5 && (appear > uGrow || gone <= uGrow)) size = 0.0;
+    else if (uKind > 1.5) { size = uSeason >= tl.w ? 0.0 : ramp(tl.x, tl.y, uSeason); ripe = ramp(tl.x, tl.z, uSeason); }
+    else if (uKind > 0.5) size = organSize(tl, uSeason);
+    if (uVTime > 0.5) size *= organSize(aTL, uSeason) > 0.0 ? 1.0 : 0.0;
+    size *= uLeafScale;
+    if (uGrowIn > 0.0) size *= clamp((uGrow - appear) / uGrowIn, 0.15, 1.0);
+    if (uSwellUntil > 0.0) { float now = swelling(uGrow, appear); size *= now < 0.05 ? 0.0 : now / max(1e-6, swelling(uLifeMax, appear)); }
+    if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
+    vec3 q = aPos, n = aNorm;
+    float th = uLifeMode > 0.5 && uLifeMode < 1.5 ? 0.0 : (iBend.z + iBend.w * 256.0) / 65535.0 * uBendMax;
+    if (th > 1e-6) {
+      vec2 b = vec2(iBend.x > 127.5 ? iBend.x - 256.0 : iBend.x, iBend.y > 127.5 ? iBend.y - 256.0 : iBend.y) / 127.0;
+      float ph = th * aPos.z, c = cos(ph), s = sin(ph);
+      float h = dot(aPos.xy, b), nh = dot(aNorm.xy, b);
+      vec2 r = aPos.xy - h * b, nr = aNorm.xy - nh * b;
+      q = vec3(r + ((1.0 - c) / th + h * c) * b, s / th - h * s);
+      n = vec3(nr + (aNorm.z * s + nh * c) * b, aNorm.z * c - nh * s);
+    }
+    vec4 qt = normalize(iQuat);
+    vec3 p = uPosMin + iPos * uPosRange + iLoad * (uLoadMax * uCrop) + qrot(qt, q) * (iScale * size);
+    vec3 wn = normalize(qrot(qt, n));
+    float phase = uPhRange.x + (iPhOrd.x + iPhOrd.y * 256.0) / 65535.0 * (uPhRange.y - uPhRange.x);
+    vec3 w = vec3(iMisc.z * uSwayMax, min(iMisc.w + aWind.y, 1.0), phase);
+    float sway = w.x * uWind;
+    float flut = w.y * uWind;
+    p.x += sin(uTime * 1.7 + w.z + p.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + w.z * 2.0) * flut * 0.03;
+    p.z += cos(uTime * 1.3 + w.z * 1.4) * sway * 0.16;
+    gl_Position = uVP * vec4(p, 1.0);
+    vP = p;
+    vec3 col = uKind > 1.5 ? mix(aCol, aCol2, ripe) : keyedColour(aCol, aCol2, aCol3);
+    vN = wn; vC = clamp(col * mix(uColRange.x, uColRange.y, iMisc.y), 0.0, 1.0); vW = w; vOrd = iPhOrd.z / 20.0; vAO = iMisc.x * aUVOA.w;
+  }`;
+
+export const RibFadeReach = 2.5;   // (base radii of a branch, along its parent)
+export const BarkPatterns = ['Smooth', 'Furrowed', 'Plated', 'Scaly', 'PeelingPapery', 'ExfoliatingPatches', 'Fibrous', 'Lenticellate', 'RingScarred', 'LeafBases'];   // wood.barkPattern, BarkGlsl's kinds
+export const TubeTexW = 2048;   // texels a row in the tube textures (VsTube, UploadTubes)
+/**
+ * Tubes (PlantOutput.tubes, TubeSet): the wood drawn from its
+ * points at the growth time uGrow (years) with no mesh. Points and tubes are integer
+ * textures (the 24- and 16-byte records as they come); a segment (two points of a
+ * tube) is one instance, its vertex id a ring (0, 1) and a side; a tube's tip is one
+ * instance of a dome (rings 0..3). A point formed after uGrow is hidden; the growing
+ * tip runs toward the next point. Wind and the crop's move as VsMain.
+ * The helpers that read a point (VsTube, and the bake: FsTubeBake)
+ */
+export const TubeFuncs = `
+  uniform usampler2D uPts0, uPts1;         // point bytes 0..15, 16..27
+  uniform isampler2D uLoad;                // the points' moves under the full crop
+  uniform usampler2D uAoK;                 // the points' AO at 1, 2, 4, 6 eighths of the age (TubeSet.aoKeys)
+  uniform int uHasLoad, uHasAoK;
+  uniform vec3 uPosMin, uPosRange;
+  uniform float uTimeMax, uAge, uRadiusMax, uLoadMax, uCrop;
+  const int TW = ${TubeTexW};
+  ivec2 at(uint i) { return ivec2(int(i % uint(TW)), int(i / uint(TW))); }
+  uvec4 P0(uint i) { return texelFetch(uPts0, at(i), 0); }
+  uvec4 P1(uint i) { return texelFetch(uPts1, at(i), 0); }
+  float s8(uint b) { return max(-1.0, float(int(b) - (b > 127u ? 256 : 0)) / 127.0); }
+  vec3 pos(uint i) {
+    uvec4 a = P0(i);
+    vec3 p = uPosMin + vec3(float(a.x & 0xffffu), float(a.x >> 16), float(a.y & 0xffffu)) / 65535.0 * uPosRange;
+    if (uHasLoad == 1) p += vec3(texelFetch(uLoad, at(i), 0).xyz) / 32767.0 * uLoadMax * uCrop;
+    return p;
+  }
+  float formed(uint i) { return float(P0(i).z & 0xffffu) / 65535.0 * uTimeMax; }
+  vec3 frameNormal(uint i) {   // octahedral
+    uvec4 a = P0(i);
+    float u = s8((a.y >> 16) & 0xffu), v = s8(a.y >> 24), z = 1.0 - abs(u) - abs(v);
+    vec3 n = z < 0.0 ? vec3((1.0 - abs(v)) * (u < 0.0 ? -1.0 : 1.0), (1.0 - abs(u)) * (v < 0.0 ? -1.0 : 1.0), z) : vec3(u, v, z);
+    return normalize(n);
+  }
+  // the radius at t from the point's six keys (linear, held outside)
+  float radius(uint i, float end, float t) {
+    uvec4 a = P0(i), b = P1(i);
+    float f = float(a.z & 0xffffu) / 65535.0 * uTimeMax, span = max(0.0, end - f);
+    float rl = float(a.z >> 16) / 65535.0 * uRadiusMax;   // the largest key's
+    uint tb[5] = uint[5](a.w & 0xffu, (a.w >> 8) & 0xffu, (a.w >> 16) & 0xffu, a.w >> 24, b.x & 0xffu);
+    uint qb[6] = uint[6]((b.x >> 8) & 0xffu, (b.x >> 16) & 0xffu, b.x >> 24, b.y & 0xffu, (b.y >> 8) & 0xffu, b.z >> 24);
+    float q = float(qb[0]) / 255.0, t0 = f, r0 = rl * q * q;
+    if (t <= t0) return r0;
+    for (int k = 0; k < 5; k++) {
+      float t1 = f + float(tb[k]) / 255.0 * span;
+      q = float(qb[k + 1]) / 255.0;
+      float r1 = rl * q * q;
+      if (t <= t1) return t1 > t0 ? mix(r0, r1, (t - t0) / (t1 - t0)) : r1;
+      t0 = t1; r0 = r1;
+    }
+    return r0;
+  }
+  // the AO at t: the keys' (linear between, held before the first), the record's at the age
+  float aoAt(uint i, float rec, float t) {
+    if (uHasAoK == 0) return rec;
+    uint w = texelFetch(uAoK, at(i), 0).x;
+    float a[5] = float[5](float(w & 0xffu) / 255.0, float((w >> 8) & 0xffu) / 255.0, float((w >> 16) & 0xffu) / 255.0, float(w >> 24) / 255.0, rec);
+    float tk[5] = float[5](0.125, 0.25, 0.5, 0.75, 1.0);
+    float x = t / max(uAge, 1e-6);
+    if (x <= tk[0]) return a[0];
+    for (int q = 1; q < 5; q++) if (x <= tk[q]) return mix(a[q - 1], a[q], (x - tk[q - 1]) / (tk[q] - tk[q - 1]));
+    return rec;
+  }
+`;
+export const VsTube = `#version 300 es
+  precision highp float; precision highp int;
+  precision highp usampler2D; precision highp isampler2D; precision highp sampler2D;
+  layout(location=0) in uvec2 iSeg;        // a segment: its first point, its tube; a tip: its tube
+  uniform usampler2D uTubes;               // tube records
+  uniform sampler2D uBakeA, uBakeB;        // baked at uGrow: position and radius; formed time and AO
+  uniform sampler2D uLen;                  // each point's length along its tube from the tube's base (m)
+  uniform int uSides, uTip, uStep, uBaked, uCone, uRings;
+  uniform int uGrown;                      // 1: every point has formed by uGrow (not looked up)
+  uniform float uJunction, uRootJunction;  // TubeSet.junctionSwell, rootJunctionSwell
+  uniform vec4 uRib;                       // TubeSet.crossSection: ribCount, ribDepth, buttressCount, buttressReach
+  uniform vec3 uPad;                       // and padWidth, padThickness, padRadius
+  uniform vec3 uTint[4];
+  uniform float uSeason; uniform vec2 uDieDown;   // tubes.dieDown, or a span past the year's end
+  uniform vec2 uPhRange;
+  uniform float uSwayMax, uGrow;
+  uniform mat4 uVP;
+  uniform float uTime, uWind;
+  uniform vec3 uEye; uniform float uThin;  // the thinnest a tube is drawn, in radians at the eye (TUBE_THIN_PX)
+  out vec3 vN, vC, vW, vP;
+  out float vOrd, vAO;
+  out vec4 vBark;                          // for the bark's pattern (BARK_GLSL)
+  ${TubeFuncs}
+  float bLen(uint i) { return texelFetch(uLen, at(i), 0).x; }
+  // a point's values at uGrow: baked (once a growth time, not at every vertex) or worked out
+  vec3 bPos(uint i) { return uBaked == 1 ? texelFetch(uBakeA, at(i), 0).xyz : pos(i); }
+  float bFormed(uint i) { return uBaked == 1 ? texelFetch(uBakeB, at(i), 0).x : formed(i); }
+  float bRadius(uint i, float end) { return uBaked == 1 ? texelFetch(uBakeA, at(i), 0).w : radius(i, end, uGrow); }
+  float bAO(uint i, float rec) { return uBaked == 1 ? texelFetch(uBakeB, at(i), 0).y : aoAt(i, rec, uGrow); }
+  vec3 tintColour(float x) { float s = clamp(x, 0.0, 1.0) * 3.0; int k = min(int(s), 2); return mix(uTint[k], uTint[k + 1], s - float(k)); }
+  void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; vBark = vec4(0.0); }
+  void main() {
+    uint tube = uTip == 1 ? iSeg.x : iSeg.y;
+    uvec4 T = texelFetch(uTubes, at(tube), 0);
+    uint first = T.x, last = T.x + (T.y & 0xffffu) - 1u, dc = T.w & 0xffffu;
+    float death = dc == 0xffffu ? 1e9 : float(dc) / 65534.0 * uAge, end = min(uAge, death), t = uGrow;
+    bool grown = uGrown == 1;
+    if (death <= t || (!grown && bFormed(first) > t)) { hide(); return; }
+    int around = uSides == 2 ? 2 : uSides + 1;   // (a ribbon: its two edges)
+    int ring = gl_VertexID / around, side = gl_VertexID - ring * around;
+    if (uCone == 1 && ring == 1) ring = 3;   // (a small tube's tip: a cone, its rings 0 and 3)
+    // the ring's point k (and, growing, how far toward the next): a segment's ring 0 or
+    // its last, or the tip (the last point formed by t); between, a segment's rings at s
+    // along a Catmull-Rom curve through its points k0 and k
+    uint k, k0 = iSeg.x; float grow = 1.0, s = 0.0;
+    if (uTip == 1) {
+      uint lo = grown ? last : first, hi = last;   // (formed times rise along a tube)
+      while (lo < hi) { uint mid = (lo + hi + 1u) / 2u; if (bFormed(mid) <= t) lo = mid; else hi = mid - 1u; }
+      k = lo;
+      if (k < last) { float f0 = bFormed(k), f1 = bFormed(k + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 1.0; k = k + 1u; }
+      k0 = k;
+    } else {
+      // (a segment spans uStep points: a small tube far off is drawn over fewer)
+      s = float(ring) / float(uRings - 1);
+      k = min(k0 + uint(uStep), last);
+      if (!grown && bFormed(k0) > t) { hide(); return; }
+      if (!grown && bFormed(k) > t) {
+        uint q = k0;   // (the last point formed by t, and toward the next)
+        while (q + 1u < k && bFormed(q + 1u) <= t) q++;
+        float f0 = bFormed(q), f1 = bFormed(q + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 0.0; k = q + 1u;
+        grow *= s; s = 0.0;   // (growing: its rings straight on to the growing end)
+        if (ring == 0) { k = k0; grow = 1.0; }
+      } else if (ring == 0) k = k0;
+    }
+    vec3 pk, c, tan; float r;
+    if (uBaked == 1) { vec4 baked = texelFetch(uBakeA, at(k), 0); pk = baked.xyz; r = baked.w; } else { pk = pos(k); r = radius(k, end, uGrow); }
+    c = pk;
+    uint kp = k;   // (the point whose wind, tint and AO the ring takes; between, both mixed)
+    if (s > 0.0 && s < 1.0) {
+      vec3 a = bPos(k0), m0 = (pk - bPos(k0 > first ? k0 - 1u : k0)) * 0.5, m1 = (bPos(min(k + 1u, last)) - a) * 0.5;
+      float s2 = s * s, s3 = s2 * s;
+      c = (2.0 * s3 - 3.0 * s2 + 1.0) * a + (s3 - 2.0 * s2 + s) * m0 + (-2.0 * s3 + 3.0 * s2) * pk + (s3 - s2) * m1;
+      tan = normalize((6.0 * s2 - 6.0 * s) * a + (3.0 * s2 - 4.0 * s + 1.0) * m0 + (-6.0 * s2 + 6.0 * s) * pk + (3.0 * s2 - 2.0 * s) * m1 + vec3(0.0, 1e-9, 0.0));
+      // (the radius on a curve as well, held between its ends: no kink at a point)
+      float r0 = bRadius(k0, end), rm = k0 > first ? bRadius(k0 - 1u, end) : r0, rn = k < last ? bRadius(k + 1u, end) : r;
+      r = clamp((2.0 * s3 - 3.0 * s2 + 1.0) * r0 + (s3 - 2.0 * s2 + s) * (r - rm) * 0.5 + (-2.0 * s3 + 3.0 * s2) * r + (s3 - s2) * (rn - r0) * 0.5, min(r0, r), max(r0, r));
+      kp = k0;
+    } else {
+      tan = normalize(bPos(min(k + 1u, last)) - bPos(k > first ? k - 1u : k) + vec3(0.0, 1e-9, 0.0));
+      if (grow < 1.0) { vec3 pb = bPos(k - 1u); c = mix(pb, pk, grow); tan = normalize(pk - pb + vec3(0.0, 1e-9, 0.0)); }
+    }
+    // where it leaves its parent's bark: the collar and the fillet into it (TubeSet.junctionSwell)
+    uint parent = (T.y >> 16) | ((T.z & 0xffffu) << 16);
+    float swell = ((T.w >> 24) & 16u) != 0u ? uRootJunction : uJunction;
+    float ribsIn = 1.0;   // (a profiled tube's ribs rise out of a round base as it leaves its parent)
+    vec3 seat = vec3(0.0), seatAxis = vec3(0.0); float seatBark = 0.0, seatRadius = 0.0; bool seatAtTip = false;   // (the parent's axis there, for the surface's turn into its bark)
+    if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 12u && uStep == 1 && uSides != 2) {   // (not a ribbon's: under a pixel)
+      uvec4 PT = texelFetch(uTubes, at(parent), 0);
+      uint pc = PT.w & 0xffffu, pk0 = PT.x + (T.z >> 16);
+      float pend = min(uAge, pc == 0xffffu ? 1e9 : float(pc) / 65534.0 * uAge);
+      vec3 pp = bPos(pk0);
+      float rp = bRadius(pk0, pend), rb = bRadius(first, end);
+      if (distance(bPos(first), pp) < rp * 0.75 + 1e-4) {
+        // (d: from the parent's axis, or past its tip from the tip)
+        uint pfirst = PT.x, plast = PT.x + (PT.y & 0xffffu) - 1u;
+        vec3 pt = normalize(bPos(min(pk0 + 1u, plast)) - bPos(pk0 > pfirst ? pk0 - 1u : pk0) + vec3(0.0, 1e-9, 0.0));
+        float along = dot(c - pp, pt);
+        if (pk0 == plast) along = min(along, 0.0);
+        // (the bark of a ribbed parent: its ribs' valleys, so the collar starts where the tube first shows)
+        float bark = rp * (((PT.w >> 24) & 32u) != 0u ? 1.0 - uRib.y : 1.0);
+        float d = length(c - pp - pt * along), x = clamp((d - bark) / max(1e-6, 1.5 * rb), 0.0, 1.0);
+        // (a branch leaving along its parent swells less: its collar lies in the parent's wood)
+        float lean = dot(normalize(bPos(min(first + 1u, last)) - bPos(first) + vec3(0.0, 1e-9, 0.0)), pt);
+        r = min(r * (1.0 + swell * (1.0 - lean * lean) * (1.0 - x) * (1.0 - x)), max(r, 0.9 * bark)); // a fork swells no wider than its parent
+        if (d < bark) r = min(r, bark * (0.7 + 0.2 * d / bark));   // (within the parent: under its bark)
+        ribsIn = x * x * (3.0 - 2.0 * x);
+        seat = pp; seatAxis = pt; seatBark = bark; seatRadius = max(rb, 1e-5); seatAtTip = pk0 == plast;
+      }
+    }
+    r = max(r, uThin * distance(c, uEye));
+    vec3 nf = vec3(0.0, 1.0, 0.0);   // (a round ribbon has no use for its frame)
+    if (uSides != 2 || ((T.w >> 24) & 32u) != 0u) nf = s > 0.0 && s < 1.0 ? mix(frameNormal(k0), frameNormal(k), s) : frameNormal(k);
+    nf = nf - tan * dot(nf, tan);
+    nf = dot(nf, nf) > 1e-8 ? normalize(nf) : normalize(cross(tan, abs(tan.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 bf = cross(tan, nf);
+    float th = float(side) / float(uSides) * 6.28318530718;
+    float ct = cos(th), st = sin(th), phi = uTip == 1 ? float(ring) / 3.0 * 1.57079632679 : 0.0;   // (phi: up a dome over the tip)
+    // the cross-section: round, or a profiled tube's ribs, flattened pad or buttresses
+    float rx = r, ry = r, slope = 0.0, shade = 1.0;
+    if (((T.w >> 24) & 32u) != 0u) {
+      float fade = cos(phi);
+      if (uRib.x > 0.0) {
+        // a ribbed tube's ribs fade round the base of a branch it bears
+        uint borne = texelFetch(uPts1, at(kp), 0).w;
+        if (borne != 0u) {
+          uvec4 BT = texelFetch(uTubes, at(borne - 1u), 0);
+          uint bfirst = BT.x, blast = BT.x + (BT.y & 0xffffu) - 1u, bdc = BT.w & 0xffffu;
+          if (bFormed(bfirst) <= t) {
+            vec3 pj = bPos(bfirst), out_ = normalize(bPos(min(bfirst + 1u, blast)) - pj + vec3(0.0, 1e-9, 0.0)), rel = c + (nf * ct + bf * st) * r - pj;
+            float rb2 = bRadius(bfirst, min(uAge, bdc == 0xffffu ? 1e9 : float(bdc) / 65534.0 * uAge));
+            ribsIn *= smoothstep(1.1 * rb2, 2.2 * rb2, length(rel - out_ * max(0.0, dot(rel, out_))));
+          }
+        }
+        float depth = uRib.y * fade * ribsIn * clamp((float(uSides) - 2.0 * uRib.x) / (2.0 * uRib.x), 0.0, 1.0);   // (no ribs where too few sides to show them)
+        rx = ry = r * (1.0 + depth * cos(th * uRib.x));
+        slope = -r * depth * uRib.x * sin(th * uRib.x);
+        shade = 0.86 + 0.14 * cos(th * uRib.x) * fade;
+      } else if (uPad.z > 0.0) {
+        float padded = min(r, uPad.z), excess = max(0.0, r - uPad.z);
+        rx = padded * uPad.x + excess; ry = padded * uPad.y + excess;
+      }
+      uint order = (T.w >> 16) & 0xffu;
+      float along = float(k - first) / float(max(1u, last - first));
+      float bf2 = order == 0u && uRib.z > 0.0 ? pow(max(0.0, 1.0 - along / 0.45), 1.8) * fade : 0.0, bc = cos(th * uRib.z);
+      if (bf2 > 0.002 && bc > 0.0) {
+        float add = r * uRib.w * bf2 * pow(bc, 5.0);
+        rx += add; ry += add;
+        slope += -r * uRib.w * bf2 * 5.0 * pow(bc, 4.0) * uRib.z * sin(th * uRib.z);
+      }
+    }
+    vec3 radial = nf * ct + bf * st, n = radial, p;
+    if (rx != ry || slope != 0.0) {
+      vec3 around = nf * (-st * rx + ct * slope) + bf * (ct * rx + st * slope);
+      n = abs(slope) > 1e-7 ? normalize(cross(around, tan)) : normalize(nf * (ct / max(1e-5, rx)) + bf * (st / max(1e-5, ry)));
+    }
+    vec3 rim = nf * (ct * rx) + bf * (st * ry);
+    if (uSides == 2) {
+      // a ribbon facing the eye, as wide as the tube is seen from there, its normals a round stem's
+      vec3 toEye = normalize(uEye - c), across = normalize(cross(tan, toEye) + vec3(1e-9, 0.0, 0.0));
+      float edge = side == 0 ? -1.0 : 1.0;
+      rim = across * (edge * length(vec2(rx * dot(across, nf), ry * dot(across, bf))));
+      n = normalize(across * (edge * 0.8) + toEye * 0.6);
+    }
+    if (uTip == 1) {   // a dome over the tip, as the mesh's three cap rings
+      p = c + tan * (sin(phi) * max(rx, ry) * 0.65) + rim * max(1e-4, cos(phi));
+      n = normalize(n * cos(phi) + tan * sin(phi));
+    } else {
+      p = c + rim;
+    }
+    // where it comes out of its parent its surface turns into the parent's bark (TubeSet.junctionSwell)
+    if (seatRadius > 0.0 && uTip != 1) {
+      vec3 q = p - seat;
+      float past = dot(q, seatAxis);
+      vec3 fromAxis = q - seatAxis * (seatAtTip ? min(past, 0.0) : past);
+      float away = length(fromAxis);
+      n = normalize(mix(n, fromAxis / max(away, 1e-6), 0.85 * (1.0 - smoothstep(seatBark, seatBark + 1.2 * seatRadius, away))));
+    }
+    uvec4 b = P1(kp), b1 = b;
+    if (kp != k) b1 = P1(k);
+    float w = kp == k ? 0.0 : s;
+    float sway = mix(float(b.z & 0xffu), float(b1.z & 0xffu), w) / 255.0 * uSwayMax, flut = mix(float((b.z >> 8) & 0xffu), float((b1.z >> 8) & 0xffu), w) / 255.0;
+    float ph = uPhRange.x + mix(float((b.z >> 16) & 0xffu), float((b1.z >> 16) & 0xffu), w) / 255.0 * (uPhRange.y - uPhRange.x);
+    p.x += sin(uTime * 1.7 + ph + p.y * 0.08) * sway * uWind * 0.22 + sin(uTime * 5.2 + ph * 2.0) * flut * uWind * 0.03;
+    p.z += cos(uTime * 1.3 + ph * 1.4) * sway * uWind * 0.16;
+    gl_Position = uVP * vec4(p, 1.0);
+    vP = p; vN = n;
+    float tint = mix(float(b.y >> 24), float(b1.y >> 24), w) / 255.0;
+    vec3 stem = tintColour(tint);
+    if (tint > 0.34 && tint < 0.995) stem = mix(stem, uTint[0], smoothstep(uDieDown.x, uDieDown.y, uSeason));
+    vC = stem * shade;
+    // (each tube's pattern starts at its own place; bark and dead bark, not green stems)
+    float along = 0.0;   // (three sides or fewer: no pattern to place, progTubeFar)
+    if (uSides > 3) { along = bLen(kp); if (kp != k) along = mix(along, bLen(k), w); }
+    vBark = vec4(ct * rx, st * ry, along + float(tube % 89u) * 0.731, 1.0 - smoothstep(0.38, 0.6, tint));
+    vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu);
+    vAO = bAO(kp, float((b.y >> 16) & 0xffu) / 255.0);
+    if (kp != k) vAO = mix(vAO, bAO(k, float((b1.y >> 16) & 0xffu) / 255.0), w);
+  }`;
+
+/**
+ * The bake (BakeTubes): each point's values at the growth time, once, into float
+ * textures the tube vertices read (a point is read by some 20 to 50 of them): its
+ * position with the crop's move, its radius from its keys, its formed time and AO. A
+ * full-screen triangle over a TubeTexW-wide target, a pixel a point
+ */
+export const VsTubeBake = `#version 300 es
+  void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }`;
+export const FsTubeBake = `#version 300 es
+  precision highp float; precision highp int;
+  precision highp usampler2D; precision highp isampler2D; precision highp sampler2D;
+  uniform sampler2D uEnd;   // each point's tube's end: the age, or its death if before
+  uniform float uGrow;
+  layout(location=0) out vec4 oA;
+  layout(location=1) out vec4 oB;
+  ${TubeFuncs}
+  void main() {
+    ivec2 c = ivec2(gl_FragCoord.xy);
+    uint i = uint(c.y * TW + c.x);
+    oA = vec4(pos(i), radius(i, texelFetch(uEnd, c, 0).x, uGrow));
+    oB = vec4(formed(i), aoAt(i, float((P1(i).y >> 16) & 0xffu) / 255.0, uGrow), 0.0, 1.0);
+  }`;
+
+// Parametric organs (OrganSet, docs/parametric-organs.md), at the age fraction uX, as the
+// generator makes them: one instance an organ, its inputs a texture row, the vertex from
+// gl_VertexID. BladeGlsl is bladeMesh (the walk along a blade's frames from its base to
+// the vertex's row); VsOrgan draws blade sets, VsFrond fronds (frondMesh: the rachis
+// walk to a pinna, then its blade; the stipe and rachis tubes). The rest as VsMain.
+/** Texels an organ. */
+export const OrganTexels = 11;
+/** Organs a texture row. */
+export const OrganTexRow = 64;
+export const FrondTexels = 10;                       // texels a frond's inputs (its draws after them)
+export const BladeGlsl = `
+  uniform float uX;
+  uniform float uPeakPow, uVFold, uNBias, uSag, uApex, uBase, uLobes, uLobeDepth, uSerr, uTeeth, uRuffleRad, uBendDeg, uVarieg, uCoil, uGrav, uFloor, uThick;
+  uniform vec3 uVarCol, uGravDir, uUp, uAbax;
+  uniform mat4 uVP;
+  uniform float uTime, uWind;
+  ${SeasonGlsl}
+  out vec3 vN, vC, vW, vP;
+  out float vOrd, vAO;
+  const float PI = 3.14159265358979;
+  vec3 nrm(vec3 a) { float l = length(a); return l > 1e-7 ? a / l : vec3(0.0, 1.0, 0.0); }
+  vec3 perp(vec3 v, vec3 t) { return v - t * dot(v, t); }
+  void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; }
+  // a blade's vertex (row s, column c; under: its underside), bladeMesh's walk step for step
+  void bladeVertex(vec3 base, vec3 sDir, vec3 sHint, float len, float halfW, float arch, float camber, float ruffle, float pet,
+      float phase, float tint, vec3 k1, vec3 k2, vec3 k3, int rows, int cols, int s, int c, int under,
+      out vec3 pt, out vec3 n, out vec3 c1, out vec3 c2, out vec3 c3, out float aoMul, out float u) {
+    float du = 1.0 / float(rows), ds = len * du, coil = (1.0 - uX) * uCoil;
+    vec3 p = base, d = nrm(sDir);
+    vec3 side = -nrm(perp(sHint, d));
+    vec3 up = nrm(cross(side, d));
+    for (int k = 0; k < s; k++) {
+      float uk = float(k) * du;
+      if (uBendDeg != 0.0 && pet > 0.01 && uk < pet && float(k + 1) * du >= pet) {
+        float ba = radians(uBendDeg);
+        d = nrm(d * cos(ba) - up * sin(ba));
+        side = nrm(perp(side, d)); up = nrm(cross(side, d));
+      }
+      float ib = (arch + coil * pow(uk, 1.5)) * du, gb = uGrav * uSag * 0.42 * ds;
+      vec3 fB = -up * ib + perp(uGravDir, d) * gb;
+      float fm = length(fB);
+      if (fm > 1e-5) {
+        float ang = min(0.62, fm);
+        vec3 nd = nrm(d * cos(ang) + (fB / fm) * sin(ang));
+        side = nrm(perp(side, nd)); up = nrm(cross(side, nd)); d = nd;
+      }
+      p += d * ds;
+      float h = dot(p, uUp);
+      if (h < uFloor) {
+        p += uUp * (uFloor - h);
+        if (dot(d, uUp) < 0.0) { d = nrm(d - uUp * dot(d, uUp)); side = nrm(perp(side, d)); up = nrm(cross(side, d)); }
+      }
+    }
+    u = float(s) * du;
+    float hw, lu = 0.0;
+    if (u < pet && pet > 0.01) hw = max(0.0015, halfW * 0.045);
+    else {
+      lu = clamp((u - pet) / max(0.05, 1.0 - pet), 0.0, 1.0);
+      float tw = pow(lu, uPeakPow);
+      // (the ends closed: sin(pi) is not 0 in floats)
+      float env = (tw <= 0.0 || tw >= 1.0) ? 0.0 : sin(tw * PI);
+      float sh = tw > 0.5 ? uApex : uBase;
+      if (sh > 0.001) env = env > 1e-9 ? pow(env, 1.0 - 0.85 * clamp(sh, 0.0, 1.0)) : 0.0;
+      hw = halfW * env;
+      if (uLobes > 0.0) hw *= 1.0 - clamp(uLobeDepth, 0.0, 0.95) * pow(1.0 - abs(sin(PI * uLobes * lu)), 2.2);
+      if (uSerr > 0.01) hw *= 1.0 + uSerr * pow(abs(sin(lu * PI * uTeeth)), 2.6) * sin(lu * PI);
+    }
+    float halfC = float(cols - 1) * 0.5, x = (float(c) - halfC) / halfC, ax = abs(x);
+    float lift = sin(uVFold) * hw * ax + camber * hw * 0.55 * x * x + ruffle * hw * 0.34 * x * x * pow(u, 0.7) * sin(u * uRuffleRad + phase + x * 1.6);
+    pt = p + side * (x * hw * cos(uVFold)) + up * lift;
+    float h = dot(pt, uUp);
+    if (h < uFloor) pt += uUp * (uFloor - h);
+    n = nrm(mix(nrm(up - side * (x * (sin(uVFold) + camber * 0.5))), vec3(0.0, 1.0, 0.0), uNBias));
+    float cm = tint * mix(0.88, 1.12, u), vm = uVarieg > 0.01 ? uVarieg * clamp((ax - 0.52) * 2.2, 0.0, 1.0) : 0.0;
+    c1 = clamp(mix(k1 * cm, uVarCol, vm), 0.0, 1.0); c2 = clamp(mix(k2 * cm, uVarCol, vm), 0.0, 1.0); c3 = clamp(mix(k3 * cm, uVarCol, vm), 0.0, 1.0);
+    aoMul = 1.0;
+    if (under == 1) {
+      pt -= up * (uThick * sin(pow(lu, 0.55) * PI) * (1.0 - x * x));
+      float hb = dot(pt, uUp);
+      if (hb < uFloor) pt += uUp * (uFloor - hb);
+      n = nrm(-up + side * (x * 0.75));
+      c1 = clamp(uAbax * tint, 0.0, 1.0); c2 = c1; c3 = c1; aoMul = 0.85;
+    }
+  }
+  // the vertex out: grown from base by its timeline, swayed, as VS_MAIN
+  void emitVertex(vec3 pt, vec3 n, vec3 c1, vec3 c2, vec3 c3, vec3 base, float timed, vec4 tl, vec3 w, float ord, float ao) {
+    float size = timed > 0.5 ? organSize(tl, uSeason) : 1.0;
+    if (size <= 0.0) { hide(); return; }
+    pt = base + (pt - base) * size;
+    float sway = w.x * uWind, flut = w.y * uWind;
+    pt.x += sin(uTime * 1.7 + w.z + pt.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + w.z * 2.0) * flut * 0.03;
+    pt.z += cos(uTime * 1.3 + w.z * 1.4) * sway * 0.16;
+    gl_Position = uVP * vec4(pt, 1.0);
+    vP = pt; vN = n; vC = keyedColour(c1, c2, c3); vW = w; vOrd = ord; vAO = ao;
+  }`;
+export const VsOrgan = `#version 300 es
+  precision highp float; precision highp int;
+  uniform highp sampler2D uOrg;
+  uniform int uRows, uCols;
+  ${BladeGlsl}
+  vec4 R(int j) { int i = gl_InstanceID; return texelFetch(uOrg, ivec2((i % ${OrganTexRow}) * ${OrganTexels} + j, i / ${OrganTexRow}), 0); }
+  void main() {
+    vec4 r0 = R(0), r1 = R(1), r2 = R(2), r3 = R(3), r4 = R(4), r5 = R(5), r6 = R(6), r7 = R(7), r8 = R(8), r9 = R(9), r10 = R(10);
+    vec3 base = vec3(r0.xyz) + vec3(r0.w, r1.xy) * uX;
+    float len = r3.x + r3.y * uX;
+    // (a thick blade: the underside shell, a second layer of the grid)
+    int grid = (uRows + 1) * uCols, vid = gl_VertexID, under = vid >= grid ? 1 : 0;
+    if (under == 1) vid -= grid;
+    int s = vid / uCols, c = vid - s * uCols;
+    vec3 pt, n, c1, c2, c3; float aoMul, u;
+    bladeVertex(base, vec3(r1.zw, r2.x), r2.yzw, len, len * r3.z * 0.5, r3.w, r4.x, r4.y, r4.z, r6.x, r4.w,
+      r8.xyz, vec3(r8.w, r9.xy), vec3(r9.zw, r10.x), uRows, uCols, s, c, under, pt, n, c1, c2, c3, aoMul, u);
+    emitVertex(pt, n, c1, c2, c3, base, r6.z, r7, vec3(r5.x, clamp(r5.y + u * 0.5, 0.0, 1.0), r5.z), r6.y, clamp(r5.w, 0.22, 1.0) * aoMul);
+  }`;
+export const VsFrond = `#version 300 es
+  precision highp float; precision highp int;
+  uniform highp sampler2D uOrg, uLay;
+  uniform int uPairs, uBip, uSubPairs, uSegs, uStipeEnd, uEntries;
+  uniform float uPinLen, uPinAng, uSweep, uDroop, uCirc, uRachR, uAspect, uStipe;
+  uniform vec3 uStipeCol;
+  ${BladeGlsl}
+  vec4 R(int j) { return texelFetch(uOrg, ivec2(j, gl_InstanceID), 0); }
+  float draw(int i) { vec4 t = R(${FrondTexels} + i / 4); int m = i - (i / 4) * 4; return m == 0 ? t.x : m == 1 ? t.y : m == 2 ? t.z : t.w; }
+  // one rachis segment (frondMesh's): bend, step, kept above the floor
+  void rstep(int si, inout vec3 p, inout vec3 d, inout vec3 side, inout vec3 up, float arch, float ageF, float coil, float du, float ds) {
+    float u = (float(si) + 0.5) * du;
+    float bend = arch * ageF * du - coil * pow(u, 2.2) * du * 3.0 + uGrav * uSag * 0.35 * ds * ageF;
+    vec3 nd = nrm(d + up * (-bend));
+    side = nrm(perp(side, nd)); up = nrm(cross(side, nd)); d = nd;
+    p += d * ds;
+    float h = dot(p, uUp);
+    if (h < uFloor) p += uUp * (uFloor - h);
+  }
+  vec3 initNormal(vec3 d) { return nrm(cross(abs(d.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), d)); }
+  vec3 transport(vec3 d0, vec3 n0, vec3 d1) {
+    vec3 ax = cross(d0, d1); float s = length(ax);
+    if (s < 1e-6) return n0;
+    float ang = atan(s, clamp(dot(d0, d1), -1.0, 1.0)), c = cos(ang), sn = sin(ang);
+    vec3 a = ax / s;
+    return nrm(perp(n0 * c + cross(a, n0) * sn + a * dot(a, n0) * (1.0 - c), d1));
+  }
+  void main() {
+    // its blade grid or tube: the last entry starting at or before this vertex
+    int vid = gl_VertexID, e = 0;
+    for (int i = 1; i < uEntries; i++) if (int(texelFetch(uLay, ivec2(1, i), 0).w) <= vid) e = i;
+    vec4 L0 = texelFetch(uLay, ivec2(0, e), 0), L1 = texelFetch(uLay, ivec2(1, e), 0);
+    int type = int(L0.x), local = vid - int(L1.w);
+    vec4 r0 = R(0), r1 = R(1), r2 = R(2), r3 = R(3), r4 = R(4), r5 = R(5), r6 = R(6), r7 = R(7), r8 = R(8), r9 = R(9);
+    vec3 base = vec3(r0.xyz) + vec3(r0.w, r1.xy) * uX;
+    float sz = r3.x + r3.y * uX, arch = r3.z, ftint = r3.w, light = r4.w, ageF = r5.x, timed = r5.y;
+    vec3 wind = r4.xyz, k1 = r7.xyz, k2 = vec3(r7.w, r8.xy), k3 = vec3(r8.zw, r9.x);
+    float coil = (1.0 - ageF) * uCirc + (1.0 - uX) * uCoil, pinFrac = uPinLen * pow(ageF, 1.5);
+    float du = 1.0 / float(uSegs), ds = sz * du, span = max(0.05, 1.0 - uStipe), ao = clamp(light, 0.22, 1.0);
+    vec3 p = base, d = nrm(vec3(r1.zw, r2.x));
+    vec3 side = -nrm(perp(r2.yzw, d));
+    vec3 up = nrm(cross(side, d));
+    if (type <= 1) {
+      // a pinna's blade (type 1: the end leaflet)
+      int k = int(L0.y), nb = uBip == 1 ? 4 * uSubPairs : 2, si = 0;
+      float sg = L0.z, sk = L0.w, ss = L1.x;
+      int rows = int(L1.y), cols = int(L1.z), grid = (rows + 1) * cols, under = local >= grid ? 1 : 0;
+      if (under == 1) local -= grid;
+      int s = local / cols, c = local - s * cols;
+      vec3 bb, bd, bh; float bl, bw, ba, phase, tint;
+      if (type == 1) {
+        for (int i = 0; i < uSegs; i++) rstep(i, p, d, side, up, arch, ageF, coil, du, ds);
+        bl = sz * pinFrac * 1.15;
+        if (bl <= 0.006) { hide(); return; }
+        bb = p; bd = d; bh = nrm(cross(up, d)); bw = bl * uAspect * 0.5; ba = arch * 0.35;
+        phase = draw(uPairs * (1 + nb)) * 2.0 * PI; tint = ftint;
+      } else {
+        float pu = (float(k) + 0.5) / float(uPairs);
+        // (the segment it leaves from: the first whose end passes it)
+        while (si < uSegs && !(pu < ((float(si + 1) * du - uStipe) / span))) { rstep(si, p, d, side, up, arch, ageF, coil, du, ds); si++; }
+        float pLen = sz * pinFrac * sin(pow(pu, 0.65) * PI);
+        if (pLen < 0.006) { hide(); return; }
+        float angB = radians(uPinAng) - radians(uSweep) * clamp((pu - 0.55) / 0.45, 0.0, 1.0), droop = radians(uDroop);
+        int d0 = k * (1 + nb);
+        tint = ftint * (1.0 + 0.06 * (draw(d0) * 2.0 - 1.0));
+        vec3 pDir = nrm(side * (sg * sin(angB)) + d * cos(angB));
+        pDir = nrm(pDir * cos(droop) - up * sin(droop));
+        vec3 pSide = nrm(cross(up, pDir));
+        int j = sg < 0.0 ? 0 : 1;
+        if (uBip == 1) {
+          float su = (sk + 0.5) / float(uSubPairs);
+          bl = pLen * 0.32 * sin(su * PI);
+          bb = p + pDir * (su * pLen); bd = nrm(pSide * (ss * 0.85) + pDir * 0.52); bh = nrm(cross(up, bd));
+          ba = arch * 0.2; j = j * 2 * uSubPairs + int(sk) * 2 + (ss < 0.0 ? 0 : 1);
+        } else { bl = pLen; bb = p; bd = pDir; bh = pSide; ba = arch * 0.35; }
+        bw = bl * uAspect * 0.5;
+        phase = draw(d0 + 1 + j) * 2.0 * PI;
+      }
+      vec3 pt, n, c1, c2, c3; float aoMul, u;
+      bladeVertex(bb, bd, bh, bl, bw, ba, 0.0, 0.0, 0.0, phase, tint, k1, k2, k3, rows, cols, s, c, under, pt, n, c1, c2, c3, aoMul, u);
+      emitVertex(pt, n, c1, c2, c3, base, timed, r6, vec3(wind.x, clamp(wind.y + u * 0.5, 0.0, 1.0), wind.z), 1.0, ao * aoMul);
+      return;
+    }
+    // the stipe (type 2: rachis points 0..stipeEnd) or the rachis (3: stipeEnd..segments)
+    // tube, its frames carried by parallel transport from its start (polyTube's)
+    int g0 = type == 2 ? 0 : uStipeEnd, last = (type == 2 ? uStipeEnd : uSegs) - g0;
+    int ring = local / 6, j = local - ring * 6;
+    for (int i = 0; i < g0; i++) rstep(i, p, d, side, up, arch, ageF, coil, du, ds);
+    vec3 q0 = p;
+    rstep(g0, p, d, side, up, arch, ageF, coil, du, ds);
+    int stepped = g0 + 1;
+    vec3 prevD = nrm(p - q0), nn = initNormal(prevD), a = q0, b = q0, cp = p, tan = prevD;
+    for (int m = 0; m <= ring; m++) {
+      tan = nrm(cp - a);
+      nn = transport(prevD, nn, tan); prevD = tan;
+      if (m == ring) break;
+      a = b; b = cp;
+      if (m + 2 <= last) { rstep(stepped, p, d, side, up, arch, ageF, coil, du, ds); stepped++; cp = p; }
+    }
+    float t = float(ring) / float(last), R0 = max(0.0015, sz * uRachR);
+    float r = type == 2 ? mix(R0 * 1.15, R0, t) : mix(R0, R0 * 0.35, t);
+    float th = float(j) / 5.0 * 2.0 * PI;
+    vec3 nr = nn * cos(th) + cross(tan, nn) * sin(th);
+    vec3 g1 = k1 * 0.8, g2 = k2 * 0.8, g3 = k3 * 0.8;
+    if (type == 2) { g1 = mix(g1, uStipeCol, 0.6); g2 = mix(g2, uStipeCol, 0.6); g3 = mix(g3, uStipeCol, 0.6); }
+    emitVertex(b + nr * r, nr, clamp(g1, 0.0, 1.0), clamp(g2, 0.0, 1.0), clamp(g3, 0.0, 1.0), base, timed, r6, vec3(wind.x, wind.y * t, wind.z), 1.0, ao);
+  }`;
+
+/**
+ * The bark's pattern (the wood material's extras.bark, wood.barkPattern) on a tube's
+ * surface: FsMain's for tubes. A height (1 the outer bark, 0 a furrow's floor) and how
+ * much of the second colour shows, from solid noise at the surface point in the tube's own
+ * space (across its section and along its length, in pattern sizes), so it has no seam
+ * round the tube and none where the tube tapers.
+ */
+export const BarkGlsl = `
+  in vec4 vBark;                       // on the cross-section (m, xy), along the tube (m), how much its tint is bark's
+  uniform vec3 uBark;                  // pattern (0 none), size (m), relief
+  uniform vec3 uBark2;                 // the second colour (linear)
+  const float BARK_DEPTH = 0.35;       // the deepest furrow at full relief, in pattern sizes
+  float bHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+  vec3 bHash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+  float bNoise(vec3 p) {
+    vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(bHash(i), bHash(i + vec3(1, 0, 0)), f.x), mix(bHash(i + vec3(0, 1, 0)), bHash(i + vec3(1, 1, 0)), f.x), f.y),
+               mix(mix(bHash(i + vec3(0, 0, 1)), bHash(i + vec3(1, 0, 1)), f.x), mix(bHash(i + vec3(0, 1, 1)), bHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+  }
+  float bFbm(vec3 p) { return 0.5 * bNoise(p) + 0.3 * bNoise(p * 2.07 + 11.3) + 0.2 * bNoise(p * 4.3 + 27.1); }
+  // cells: the distance to the nearest cell's point, how far inside its border, its hash;
+  // toPoint: from here to that point
+  vec3 bCells(vec3 p, out vec3 toPoint) {
+    // (the eight cells round the nearest corner: their points keep off their cells' edges, so the nearest two are among them)
+    vec3 i = floor(p - 0.5), f = p - i; float d1 = 9.0, d2 = 9.0, id = 0.0;
+    toPoint = vec3(0.0);
+    for (int z = 0; z <= 1; z++) for (int y = 0; y <= 1; y++) for (int x = 0; x <= 1; x++) {
+      vec3 g = vec3(float(x), float(y), float(z)), o = bHash3(i + g), r = g + 0.2 + 0.6 * o - f;
+      float d = dot(r, r);
+      if (d < d1) { d2 = d1; d1 = d; id = o.x; toPoint = r; } else if (d < d2) d2 = d;
+    }
+    d1 = sqrt(d1); d2 = sqrt(d2);
+    return vec3(d1, d2 - d1, id);
+  }
+  // (x: the height, 1 the outer bark; y: the second colour's share; z: the first colour's brightness)
+  vec3 barkAt(vec3 q, int kind) {
+    float h = 1.0, m = 0.0, tone = 1.0, rough = 1.0;
+    vec3 to;
+    if (kind == 1) {          // furrowed: long ridges that part and join over V-shaped furrows, their tops cracked across
+      vec3 c = bCells(q * vec3(1.15, 1.15, 0.1) + 0.35 * bNoise(q * vec3(0.8, 0.8, 0.45)), to);
+      float ridge = smoothstep(0.0, 0.32, c.y);
+      vec3 k = bCells(q * vec3(2.4, 2.4, 0.75) + c.z * 9.0, to);
+      float crack = (1.0 - smoothstep(0.0, 0.1, k.y)) * ridge, strand = bNoise(q * vec3(10.0, 10.0, 0.45));
+      // (fine fissures along the ridges' tops)
+      float fissure = (1.0 - smoothstep(0.0, 0.16, abs(bNoise(q * vec3(6.0, 6.0, 0.3) + 2.0) - 0.5) * 2.0)) * ridge;
+      h = sqrt(ridge) * (0.75 + 0.25 * c.z) - 0.22 * crack - 0.2 * fissure - 0.1 * strand * ridge;
+      m = 1.0 - smoothstep(0.0, 0.55, ridge) + 0.35 * crack + 0.3 * fissure;
+      tone = 0.92 + 0.3 * c.z + 0.2 * (strand - 0.5);
+    } else if (kind == 2) {   // plated: plates longer than wide between fissures, each flaking in layers
+      vec3 c = bCells(q * vec3(0.85, 0.85, 0.34) + 0.3 * bNoise(q * 1.2), to);
+      float layer = bNoise(q * vec3(2.2, 2.2, 0.9) + c.z * 13.0) * 3.0;
+      float steps = (floor(layer) + smoothstep(0.42, 0.58, fract(layer))) / 3.0;
+      h = smoothstep(0.0, 0.13, c.y) * (0.5 + 0.25 * c.z + 0.25 * steps);
+      m = 1.0 - smoothstep(0.02, 0.16, c.y);
+      tone = 0.85 + 0.3 * c.z + 0.25 * steps;
+    } else if (kind == 3) {   // scaly: small flakes, each lifting at its lower edge
+      vec3 c = bCells(q * vec3(1.35, 1.35, 0.8), to);
+      h = smoothstep(0.0, 0.1, c.y) * clamp(0.55 + 0.3 * c.z + 0.9 * to.z, 0.15, 1.0);
+      m = (1.0 - smoothstep(0.0, 0.1, c.y)) * 0.85;
+      tone = 0.82 + 0.45 * c.z;
+    } else if (kind == 4 || kind == 7) {   // papery, lenticellate: lenticels, short lines across the stem, of two sizes
+      bool papery = kind == 4;
+      vec3 c = bCells(q * vec3(0.5, 0.5, papery ? 6.0 : 3.4), to);
+      vec3 c2 = bCells(q * vec3(1.3, 1.3, papery ? 14.0 : 8.0) + 5.0, to);
+      float dash = max((1.0 - smoothstep(0.08, 0.26, c.x)) * step(0.5, c.z), (1.0 - smoothstep(0.1, 0.3, c2.x)) * step(0.6, c2.z) * 0.7);
+      rough = 0.25;
+      if (papery) {
+        // sheets one over another, dark along their curling edges; scars wider than tall
+        float sheet = bNoise(q * vec3(0.3, 0.3, 1.2) + 5.0) * 2.0, over = step(0.5, fract(sheet));
+        float edge = 1.0 - smoothstep(0.0, 0.025, abs(fract(sheet) - 0.5));
+        float scar = smoothstep(0.8, 0.86, bNoise(q * vec3(0.3, 0.3, 1.6) + 3.0));
+        m = max(dash * 0.85, max(scar, edge * 0.4));
+        h = 1.0 - 0.3 * dash - 0.6 * scar - 0.4 * edge - 0.1 * over;
+        tone = 0.93 + 0.12 * over;
+      } else {
+        m = dash; h = 0.7 + 0.3 * dash;
+        tone = 0.82 + 0.36 * bNoise(q * vec3(0.3, 0.3, 4.0));   // (bands round the stem)
+      }
+    } else if (kind == 5) {   // exfoliating: two ages of fresh bark under the old
+      float n = 0.6 * bNoise(q * vec3(0.9, 0.9, 0.55)) + 0.4 * bNoise(q * vec3(2.1, 2.1, 1.3) + 4.0);
+      float fresh = smoothstep(0.52, 0.535, n), recent = smoothstep(0.40, 0.415, n);
+      m = max(fresh, recent * 0.4);
+      h = 1.0 - 0.4 * recent - 0.4 * fresh;
+      tone = 0.9 + 0.2 * bNoise(q * vec3(1.5, 1.5, 0.6) + 8.0);
+      rough = 0.3;
+    } else if (kind == 6) {   // fibrous: strips along the stem, of fine strands
+      float strip = bNoise(q * vec3(2.4, 2.4, 0.06) + 0.8 * bNoise(q * vec3(0.9, 0.9, 0.35)));
+      float fine = bNoise(q * vec3(9.0, 9.0, 0.16)), ridge = abs(strip - 0.5) * 2.0;
+      h = 0.25 + 0.5 * smoothstep(0.0, 0.5, ridge) + 0.25 * fine;
+      m = 1.0 - smoothstep(0.0, 0.3, ridge);
+      tone = 0.8 + 0.35 * fine;
+      rough = 0.5;
+    } else if (kind == 8) {   // ring scars: a line round the stem every pattern size
+      float f = fract(q.z + 0.05 * bNoise(q * vec3(1.5, 1.5, 0.0))), d = min(f, 1.0 - f);
+      float line = 1.0 - smoothstep(0.03, 0.09, d);
+      h = 1.0 - line; m = line * 0.9; tone = 0.9 + 0.2 * f;
+      rough = 0.5;
+    } else if (kind == 9) {   // leaf bases: two crossing spirals of them
+      float around = max(3.0, floor(6.2832 * length(q.xy) + 0.5));
+      float a = atan(q.y, q.x) / 6.2832 * around, fu = fract(a + q.z * 0.7), fw = fract(a - q.z * 0.7);
+      float inside = min(1.0 - abs(2.0 * fu - 1.0), 1.0 - abs(2.0 * fw - 1.0));
+      h = smoothstep(0.0, 0.4, inside) * mix(1.0, 0.45, clamp(0.5 + 0.5 * (fu - fw), 0.0, 1.0));
+      m = 1.0 - smoothstep(0.0, 0.22, inside);
+      tone = 0.85 + 0.3 * bHash(vec3(floor(a + q.z * 0.7), floor(a - q.z * 0.7), 1.0));
+    }
+    // every bark: its grain, and slow patches of weathering
+    float grain = bFbm(q * vec3(7.0, 7.0, 2.2)), weather = bNoise(q * vec3(0.4, 0.4, 0.17) + 17.0);
+    float pits = bNoise(q * vec3(19.0, 19.0, 7.0) + 31.0);
+    tone *= (1.0 - 0.2 * rough + 0.3 * rough * grain + 0.1 * rough * pits) * (0.86 + 0.28 * weather) * mix(1.0, 0.82 + 0.3 * h, rough);
+    h = clamp(h - rough * (0.26 * grain + 0.1 * pits), 0.0, 1.0);
+    return vec3(h, clamp(m, 0.0, 1.0), tone);
+  }
+`;
+
+export const FsMainOf = (bark: boolean | 'far') => `#version 300 es
+  precision highp float;
+  in vec3 vN, vC, vW, vP;
+  in float vOrd, vAO;
+  uniform vec3 uLightDir, uEye;
+  uniform int uDebug;
+  uniform vec4 uMat;                   // the part's glTF material (PlantOutput.materials): roughness, diffuse transmission, double-sided
+  uniform vec3 uSSS;                   // diffuseTransmissionColorFactor (linear)
+  uniform vec4 uSheen;                 // KHR_materials_sheen: colour (linear), roughness
+  uniform vec2 uCoat;                  // KHR_materials_clearcoat: factor, roughness
+  uniform float uNormalUp;             // instances: their normals' tilt to the sky for diffuse light (InstanceSet.normalUp)
+  out vec4 oCol;
+  ${bark === 'far' ? 'in vec4 vBark; uniform vec3 uBark, uBark2;' : bark ? BarkGlsl : ''}
+  vec3 V0() { return normalize(uEye - vP); }
+  void main() {
+    // a sheet is lit on the side facing the viewer; a closed solid by its own normals
+    // diffuse light by the canopy's softened normal; gloss by the surface's own, or a glossy
+    // leaf seen side on would mirror the sky all over
+    bool backFace = uMat.z > 0.5 && !gl_FrontFacing;
+    vec3 n0 = normalize(vN), nb = normalize(mix(n0, vec3(0.0, 1.0, 0.0), uNormalUp));
+    vec3 n = backFace ? -nb : nb, ns = backFace ? -n0 : n0;
+    vec3 albedo = vC; float cavity = 1.0;
+    ${bark === 'far' ? `
+    // (bark too small on screen for its pattern: its colours' mean, as fsMain(true) far off)
+    albedo = mix(vC, uBark2, uBark.x > 0.5 ? 0.1 * vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0);` : bark ? `
+    // bark: full on stems wider than four fifths of the pattern's size, none under a fifth,
+    // and fading where a pattern cell is smaller than a pixel
+    float barkShare = uBark.x > 0.5 ? vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0;
+    if (barkShare > 0.01) {
+      // the height at this point and a step round the stem and along it, for its slope
+      vec3 q = vBark.xyz, dqx = dFdx(q), dqy = dFdy(q), dpx = dFdx(vP), dpy = dFdy(vP);
+      vec3 round_ = normalize(vec3(-q.y, q.x, 1e-9)), up = vec3(0.0, 0.0, 1.0);
+      float pixel = max(length(dqx), length(dqy)), reach = max(pixel, 0.012 * uBark.y);
+      float sharp = 1.0 - smoothstep(0.2, 0.6, pixel / uBark.y);
+      int kind = int(uBark.x + 0.5);
+      // (too far off to show: the bark's colour with a little of its second, and no more work)
+      vec3 b = sharp > 0.0 ? barkAt(q / uBark.y, kind) : vec3(1.0, 0.0, 1.0);
+      float share = barkShare * sharp;
+      vec3 outer = vC * mix(1.0, b.z, share);
+      outer = mix(outer, vec3(dot(outer, vec3(0.3, 0.6, 0.1))) * 1.08, 0.2 * share);   // (weathered: greyer)
+      albedo = mix(outer, uBark2, mix(0.1 * barkShare, b.y * barkShare, sharp));
+      cavity = 1.0 - 0.6 * (1.0 - b.x) * share * uBark.z;
+      // (the surface's directions round and along, from how the pattern's place and the point change between pixels)
+      float ux = dot(dqx, round_), uy = dot(dqy, round_), vx = dot(dqx, up), vy = dot(dqy, up), det = ux * vy - uy * vx;
+      if (share > 0.02 && abs(det) > 1e-20) {
+        vec3 alongRound = (vy * dpx - vx * dpy) / det, alongUp = (ux * dpy - uy * dpx) / det;
+        float hRound = barkAt((q + round_ * reach) / uBark.y, kind).x, hUp = barkAt((q + up * reach) / uBark.y, kind).x;
+        vec3 slope = (normalize(alongRound) * (hRound - b.x) + normalize(alongUp) * (hUp - b.x)) * (share * uBark.z * uBark.y * BARK_DEPTH / reach);
+        ns = normalize(ns - slope); n = ns;
+      }
+    }` : ''}
+    if (uDebug == 1) { oCol = vec4(n * 0.5 + 0.5, 1.0); return; }
+    if (uDebug == 2) { oCol = vec4(vW.x, vW.y, 0.2, 1.0); return; }
+    if (uDebug == 3) {
+      vec3 lo = vec3(0.08, 0.16, 0.45), hi = vec3(0.98, 0.88, 0.28);
+      oCol = vec4(mix(lo, hi, clamp(vAO, 0.0, 1.0)), 1.0); return;
+    }
+    if (uDebug == 4) {
+      vec3 c0 = vec3(0.95, 0.35, 0.25), c1 = vec3(0.95, 0.78, 0.2), c2 = vec3(0.25, 0.85, 0.45), c3 = vec3(0.3, 0.65, 0.98);
+      vec3 c = vOrd < 0.5 ? c0 : (vOrd < 1.5 ? c1 : (vOrd < 2.5 ? c2 : c3));
+      oCol = vec4(c * (0.55 + 0.45 * max(dot(n, uLightDir), 0.0)), 1.0); return;
+    }
+    float ndl = max(dot(n, uLightDir), 0.0);
+    float wrap = clamp((dot(n, uLightDir) + 0.35) / 1.35, 0.0, 1.0);
+    vec3 hemi = mix(vec3(0.18, 0.20, 0.26), vec3(0.42, 0.50, 0.62), n.y * 0.5 + 0.5);
+    vec3 sun = vec3(1.05, 0.99, 0.90) * (0.35 + 0.65 * vAO);
+    // diffuse: the vertex colour (COLOR_0, linear) reflected; KHR_materials_diffuse_transmission
+    // mixes in, by its factor, the light through the sheet from behind, of its own colour
+    vec3 lit = albedo * cavity * (hemi * (0.45 + 0.55 * vAO) + sun * (ndl * 0.72 + wrap * 0.22));
+    float back = max(-dot(n, uLightDir), 0.0), into = pow(max(dot(-V0(), uLightDir), 0.0), 4.0);
+    vec3 hemiB = mix(vec3(0.18, 0.20, 0.26), vec3(0.42, 0.50, 0.62), -n.y * 0.5 + 0.5);
+    vec3 thru = uSSS * (hemiB * (0.45 + 0.55 * vAO) * 0.5 + sun * (back * 0.75 + into * 0.25));
+    lit = mix(lit, thru, uMat.y);
+    // specular: a normalised Blinn-Phong lobe matched to the roughness, Fresnel
+    // (Schlick) from the 4% of a dielectric
+    vec3 V = normalize(uEye - vP), H = normalize(uLightDir + V);
+    float r2 = max(uMat.x * uMat.x, 0.03), shin = clamp(2.0 / (r2 * r2) - 2.0, 1.0, 2048.0);
+    float F = 0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+    float ndlS = max(dot(ns, uLightDir), 0.0);
+    lit += sun * F * (shin + 8.0) / 8.0 * pow(max(dot(ns, H), 0.0), shin) * ndlS * 0.6;
+    float NoV = max(dot(ns, V), 1e-3), NoH = max(dot(ns, H), 0.0);
+    // sheen (hairs, a wax bloom): the Charlie lobe and Neubelt's visibility, as glTF's
+    // sheen; the layer under it loses what the sheen takes
+    float sMax = max(uSheen.r, max(uSheen.g, uSheen.b));
+    if (sMax > 0.0) {
+      float a = max(uSheen.a * uSheen.a, 0.07), sinH = sqrt(max(1.0 - NoH * NoH, 0.0));
+      float D = (2.0 + 1.0 / a) * pow(sinH, 1.0 / a) / 6.2832;
+      float Vis = 1.0 / (4.0 * (ndlS + NoV - ndlS * NoV) + 1e-3);
+      float rim = pow(1.0 - NoV, 3.0);
+      lit = lit * (1.0 - 0.25 * sMax) + uSheen.rgb * (sun * D * Vis * ndlS * 3.1416 + hemi * (0.45 + 0.55 * vAO) * rim * 0.6);
+    }
+    // clear coat (a smooth cuticle): a second, glossier specular lobe on top; the colour
+    // under it dims by the coat's Fresnel
+    if (uCoat.x > 0.0) {
+      float Fv = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
+      float c2 = max(uCoat.y * uCoat.y, 0.003), cs = clamp(2.0 / (c2 * c2) - 2.0, 1.0, 4096.0);
+      float Fc = 0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+      lit = lit * (1.0 - uCoat.x * Fv) + uCoat.x * (sun * Fc * (cs + 8.0) / 8.0 * pow(NoH, cs) * ndlS * 0.6 + hemi * Fv * 0.5);
+    }
+    oCol = vec4(pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+  }`;
+export const FsMain = FsMainOf(false);
+
+export const VsLine = `#version 300 es
+  layout(location=0) in vec3 aPos;
+  layout(location=1) in vec3 aCol;
+  uniform mat4 uVP;
+  out vec3 vC;
+  void main() { gl_Position = uVP * vec4(aPos, 1.0); vC = aCol; }`;
+
+export const FsLine = `#version 300 es
+  precision mediump float;
+  in vec3 vC; out vec4 oCol;
+  void main() { oCol = vec4(vC, 1.0); }`;

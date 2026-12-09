@@ -1,0 +1,606 @@
+import type { TubeSet } from './package/Verdant';
+import { plantGlb } from './package/mesh';
+import { cropWeightAt } from './package/output';
+import { InitCamera } from './Camera';
+import { MakeProg } from './Gl';
+import { BindInstanceStreams, BucketLods, DrawRanges, MoveAnchored, SortMs } from './Instances';
+import { Clamp, M4 } from './Math';
+import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, PlaceCrownFronds, RecX, type AxisBladesGl, type CrownFrondGl } from './Organs';
+import { ClientBusy, FlatOf, Regenerate, RegenerateLive } from './Plant';
+import { ActivePresetName, PresetParams } from './Preset';
+import { cam, scene, state } from './Scene';
+import { BarkPatterns, FsLine, FsMain, FsMainOf, FsTubeBake, VsFrond, VsInst, VsLine, VsMain, VsOrgan, VsTube, VsTubeBake } from './Shaders';
+import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
+import { BakeTubes, LodPxPerRad, TubeFarSides, TubeLod, TubeThinPx, ViewFov, ViewMoved, ViewOf, type TubeGl } from './Tubes';
+import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
+
+/** A measurement of the GPU's time under way (gpuTime): a part of the frame drawn alone, a few times. */
+interface GpuJob {
+  only: WebGLProgram | null | undefined;
+  scale: number;
+  noBark: boolean;
+  times: number[];
+  done: (ms: number) => void;
+}
+
+/**
+ * Starts the viewer on its canvas: the programs, the canvas's size and render scale, the
+ * page's buttons (copy the preset, export, the performance report), the camera, the first
+ * plant, and the frame loop that draws it. The page's controls are built before it, and
+ * the core's module loaded (LoadPageCore).
+ */
+export function StartViewer(canvas: HTMLCanvasElement): void {
+  try {
+    // (an element of the page's own HTML)
+    const el = (id: string) => {
+      const e = document.getElementById(id);
+      if (!e) throw new Error('the page has no #' + id);
+      return e;
+    };
+    const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
+    if (!context) throw new Error('WebGL2 is not supported in this browser.');
+    const gl = scene.gl = context;
+
+    const progMain = scene.progMain = MakeProg(VsMain, FsMain);
+    const progInst = scene.progInst = MakeProg(VsInst, FsMain);
+    const progLine = scene.progLine = MakeProg(VsLine, FsLine);
+    const progTube = scene.progTube = MakeProg(VsTube, FsMainOf(true));
+    const progTubeFar = scene.progTubeFar = MakeProg(VsTube, FsMainOf('far'));   // (tubes of TubeFarSides or fewer)
+    scene.progTubeBake = MakeProg(VsTubeBake, FsTubeBake);
+    const progOrgan = scene.progOrgan = MakeProg(VsOrgan, FsMain);
+    const progFrond = scene.progFrond = MakeProg(VsFrond, FsMain);
+    gl.enable(gl.DEPTH_TEST);
+
+    // Render scale (pixels per CSS pixel): the screen's (at most 2), lowered while frames
+    // are slow (adaptScale) and raised again when there is room, never below 1. On a
+    // high-DPI screen the pixels are most of a frame's cost (banana at 2x: 183 ms a
+    // frame headless, 73 at half the pixels); levels of detail don't change with it
+    // (they are picked by CSS pixels)
+    const maxScale = () => Math.min(window.devicePixelRatio || 1, 2);
+    let renderScale = maxScale();
+    // (the canvas's drawing size follows its own box in the page)
+    const resize = () => {
+      renderScale = Math.min(renderScale, maxScale());
+      canvas.width = Math.max(1, Math.floor(canvas.clientWidth * renderScale));
+      canvas.height = Math.max(1, Math.floor(canvas.clientHeight * renderScale));
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    };
+    // frame times over the last second: under 50 fps, a step down; over 58 for two
+    // seconds, a step up (steps of 1/8, so the canvas isn't resized every frame)
+    const fpsEl = el('st-fps');
+    let fT: number[] = [], fastFor = 0, fpsShown = '';
+    const adaptScale = (ms: number) => {
+      fT.push(ms);
+      let sum = 0;
+      for (const x of fT) sum += x;
+      if (sum < 1000) return;
+      const avg = sum / fT.length, fps = 1000 / avg;
+      fT = [];
+      const top = maxScale();
+      if (fps < 50 && renderScale > 1) {
+        renderScale = Math.max(1, renderScale - 0.125);
+        fastFor = 0;
+        resize();
+      } else if (fps > 58 && renderScale < top) {
+        if (++fastFor >= 2) {
+          renderScale = Math.min(top, renderScale + 0.125);
+          fastFor = 0;
+          resize();
+        }
+      } else fastFor = 0;
+      const txt = Math.round(fps) + (top > 1 ? ' @' + renderScale.toFixed(2).replace(/0$/, '') + 'x' : '');
+      if (txt !== fpsShown) {
+        fpsShown = txt;
+        fpsEl.textContent = txt;
+      }
+    };
+    window.addEventListener('resize', resize);
+    new ResizeObserver(() => resize()).observe(canvas);
+    resize();
+
+    // text to the clipboard; `old`: the way without the Clipboard API (a selection copied)
+    const copyText = (text: string, old: () => void) => {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(old);
+      else old();
+    };
+    el('copy-json').addEventListener('click', () => {
+      const text = JSON.stringify(PresetParams(), null, 2);
+      copyText(text, () => {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      });
+      ShowToast('Copied generalized preset JSON');
+    });
+    // the plant as shown, built again with its organs as one mesh, as a glTF binary
+    el('export-glb').addEventListener('click', () => {
+      try {
+        if (!scene.pageCore) throw new Error('the core\'s module did not load');
+        const { plant, templates } = scene.pageCore.generate({ ...FlatOf(PresetParams()), organsAsMesh: true }, new Set());
+        const glb = plantGlb(plant, new Map(templates.map((t) => [t.id, t])), scene.activePreset);
+        const name = ActivePresetName() + '.glb';
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 0);
+      } catch (err) {
+        ShowError('Export Error: ' + (err as Error).message);
+      }
+    });
+
+    TimeFromState();
+    SyncUi();
+    InitCamera(canvas);
+    Regenerate();
+
+    let lastT = performance.now(), ageAcc = 0;
+    let drawnShown = -1;
+    // The GPU's time for a part of a frame: drawn alone a few times and waited for (a
+    // pixel read back), then the frame drawn as ever over it. `only`: a pass's program,
+    // null for none of them, undefined for all; `scale`: the picture's side as a share of
+    // the canvas's (the same triangles over fewer pixels); `noBark`: without bark's pattern
+    const GPU_SAMPLES = 5, GPU_SETTLE_FRAMES = 90;
+    const gpuEl = document.getElementById('st-gpu'), pixel = new Uint8Array(4);
+    const gpuJobs: GpuJob[] = [];
+    const gpuTime = (only: WebGLProgram | null | undefined, scale = 1, noBark = false) => new Promise<number>((done) => { gpuJobs.push({ only, scale, noBark, times: [], done }); });
+    const median = (a: number[]) => a.slice().sort((x, y) => x - y)[a.length >> 1];
+    // (in the stats bar: once for each plant shown, and again on a click)
+    let gpuFor: TubeGl | null = null, gpuWait = 0, reporting = false;
+    const showGpu = async () => {
+      const none = await gpuTime(null), leaves = await gpuTime(progInst), wood = await gpuTime(progTube), all = await gpuTime(undefined);
+      if (gpuEl) gpuEl.textContent = 'leaves ' + Math.max(0, leaves - none).toFixed(1) + ', wood ' + Math.max(0, wood - none).toFixed(1) + ', frame ' + all.toFixed(1) + ' ms';
+    };
+    if (gpuEl && gpuEl.parentElement) gpuEl.parentElement.addEventListener('click', () => { gpuFor = null; });
+    let cpuTimes: number[] = [];   // the frame callback's own time, the last frames'
+
+    // The performance report: the machine, the plant, and at three views the frame rate,
+    // what is drawn and each part's time on the GPU
+    const framesPass = (n: number) => new Promise<void>((done) => {
+      const f = () => {
+        if (--n <= 0) done(undefined);
+        else requestAnimationFrame(f);
+      };
+      requestAnimationFrame(f);
+    });
+    const settled = async () => {
+      for (let i = 0; i < 600; i++) {
+        await framesPass(1);
+        if (i > 30 && !scene.instMeshes.some(m => m && m.lod && m.job)) break;
+      }
+      await framesPass(10);
+    };
+    const fpsOver = (ms: number) => new Promise<number>((done) => {
+      let n = 0;
+      const t0 = performance.now();
+      const f = () => {
+        n++;
+        const t = performance.now() - t0;
+        if (t >= ms) done(n * 1000 / t);
+        else requestAnimationFrame(f);
+      };
+      requestAnimationFrame(f);
+    });
+    const perfReport = async (say: (msg: string) => void) => {
+      const L: string[] = [], f1 = (x: number) => x.toFixed(1), text = (id: string) => el(id).textContent;
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      L.push('Verdant performance report');
+      L.push('browser: ' + navigator.userAgent);
+      L.push('gpu: ' + gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER) + '; cores ' + (navigator.hardwareConcurrency || '?'));
+      L.push('canvas ' + canvas.clientWidth + ' x ' + canvas.clientHeight + ' css px, device pixel ratio ' + (window.devicePixelRatio || 1) + ', canvas ' + canvas.width + ' x ' + canvas.height + ', samples ' + gl.getParameter(gl.SAMPLES));
+      L.push('plant: ' + scene.activePreset + '; tris ' + text('st-tris') + ', branches ' + text('st-br') + ', leaves ' + text('st-lf') + ', generated in ' + text('st-ms') + '; season ' + state.season + ', wind ' + state.wind);
+      if (scene.tubeGL) L.push('tubes ' + scene.tubeGL.tS.length + ', points ' + scene.tubeGL.pts.length / 3 + '; instance sets ' + scene.instMeshes.filter(Boolean).length);
+      const keep = { ...cam };
+      const views: [string, Partial<typeof cam>][] = [['as shown', {}], ['half the distance', { dist: keep.dist * 0.5 }], ['trunk close-up', { dist: 1.6, targetY: 1.0, pitch: 0.05 }]];
+      for (const [label, change] of views) {
+        say('Measuring: ' + label + ' …');
+        Object.assign(cam, keep, change);
+        await settled();
+        cpuTimes = [];
+        const fps = await fpsOver(2500), cpu = cpuTimes.slice();
+        L.push('', '== ' + label + ' (distance ' + f1(cam.dist) + ' m) ==');
+        L.push('fps ' + f1(fps) + ' (shown: ' + text('st-fps') + '), canvas ' + canvas.width + ' x ' + canvas.height + '; frame callback cpu median ' + (cpu.length ? median(cpu).toFixed(2) : '?') + ' ms, max ' + (cpu.length ? Math.max(...cpu).toFixed(2) : '?') + ' ms');
+        L.push('drawn triangles ' + text('st-drawn'));
+        const tubeGL = scene.tubeGL;
+        if (tubeGL) {
+          L.push('wood pieces (sides/tip/step: count): ' + tubeGL.draws.filter(d => d.instances).map(d => d.sides + '/' + d.tip + '/' + d.step + ': ' + d.instances).join(', '));
+          const t0 = performance.now();
+          TubeLod(tubeGL, tubeGL.view, tubeGL.pxAt);
+          L.push('picking the wood\'s detail (when the view moves): ' + f1(performance.now() - t0) + ' ms');
+        }
+        const byTris = new Map<number, number>();
+        for (const im of scene.instMeshes) {
+          for (const m of im ? (im.lod ? im.lods : [im]) : []) {
+            if (m && m.instances) byTris.set(m.count / 3, (byTris.get(m.count / 3) || 0) + m.instances);
+          }
+        }
+        L.push('instances in their levels (triangles each: count, before any not yet grown are left out): ' + [...byTris].sort((a, b) => a[0] - b[0]).map(([t, n]) => t + ': ' + n).join(', '));
+        const none = await gpuTime(null);
+        const row = async (name: string, only: WebGLProgram | undefined, scale: number, noBark: boolean) => {
+          const ms = await gpuTime(only, scale, noBark);
+          L.push('gpu ' + name + ': ' + f1(ms) + ' ms' + (only === undefined ? '' : ' (less the empty frame: ' + f1(Math.max(0, ms - none)) + ')'));
+        };
+        L.push('gpu empty frame (clear, read back): ' + f1(none) + ' ms');
+        await row('whole frame', undefined, 1, false);
+        await row('whole frame over a quarter of the pixels', undefined, 0.5, false);
+        await row('whole frame without bark pattern', undefined, 1, true);
+        await row('leaves and other instances', progInst, 1, false);
+        await row('leaves over a quarter of the pixels', progInst, 0.5, false);
+        await row('wood', progTube, 1, false);
+        await row('wood over a quarter of the pixels', progTube, 0.5, false);
+        await row('wood without bark pattern', progTube, 1, true);
+        await row('meshes', progMain, 1, false);
+        await row('organs', progOrgan, 1, false);
+        await row('fronds', progFrond, 1, false);
+      }
+      Object.assign(cam, keep);
+      return L.join('\n');
+    };
+    const reportBtn = el('perf-report'), reportPanel = el('perf-panel');
+    const reportText = el('perf-text') as HTMLTextAreaElement;
+    reportBtn.addEventListener('click', async () => {
+      if (reporting) return;
+      reporting = true;
+      const label = reportBtn.textContent;
+      try {
+        reportText.value = await perfReport((msg) => { reportBtn.textContent = msg; });
+        reportPanel.classList.add('show');
+        reportText.select();
+      } finally {
+        reporting = false;
+        reportBtn.textContent = label;
+      }
+    });
+    el('perf-copy').addEventListener('click', () => {
+      reportText.select();
+      copyText(reportText.value, () => {
+        reportText.select();
+        document.execCommand('copy');
+      });
+      ShowToast('Copied the report');
+    });
+    el('perf-close').addEventListener('click', () => reportPanel.classList.remove('show'));
+    const loop = (now: number) => {
+      const cpuFrom = performance.now();
+      const dt = Math.min(0.05, (now - lastT) * 0.001);
+      if (now > lastT && now - lastT < 250) adaptScale(now - lastT);   // (not a hidden tab's gap)
+      lastT = now;
+      let drawnTris = 0;
+      if (scene.ontogenyPlaying) {
+        // a one-year plant in about 8 s, a long-lived one in about 30
+        SetTime(scene.timeYears + dt * Math.max(0.125, TimeMax() / 30));
+        if (scene.timeYears >= TimeMax()) {
+          scene.ontogenyPlaying = false;
+          SetPlaying(false);
+        }
+        ageAcc += dt;
+        const idle = !ClientBusy();   // the next age once the last is built
+        if ((idle && ageAcc > 0.045) || !scene.ontogenyPlaying) {
+          ageAcc = 0;
+          (scene.ontogenyPlaying ? SyncTimeUi : SyncUi)();   // (stopped: every control once)
+          RegenerateLive();
+        }
+      }
+
+      // (the plant as it is on the GPU from here to the frame's end: nothing below builds one)
+      const { tubeGL, organGL, frondGL, linearGL, recGL, supportGL, instMeshes, lineVAO, lineCount } = scene;
+      const { curLightDir, curSeasonKeys, curMaterials, curCropLoad, curPlayback, curTop, curYears } = scene;
+      if (tubeGL) BakeTubes(tubeGL, GrowNow(), curCropLoad ? cropWeightAt(curCropLoad, state.season) : 0);
+      gl.clearColor(0.055, 0.075, 0.115, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      const target = CamTarget();
+      const eye = [
+        target[0] + Math.cos(cam.pitch) * Math.sin(cam.yaw) * cam.dist,
+        target[1] + Math.sin(cam.pitch) * cam.dist,
+        target[2] + Math.cos(cam.pitch) * Math.cos(cam.yaw) * cam.dist,
+      ];
+      const vp = M4.mul(M4.persp(ViewFov, canvas.width / canvas.height, 0.05, 80), M4.lookAt(eye, target, [0, 1, 0]));
+      const view = ViewOf(eye, target, canvas.width / canvas.height, cam.dist);
+      // the tubes' sides by size on screen, and what's in view: again once the view has
+      // moved a tenth of the eye's distance (before any drawing: that frame sorts no
+      // instances, so the two never share one)
+      let tubesPicked = false;
+      if (tubeGL) {
+        const pxPerRad = LodPxPerRad(canvas);
+        if (!tubeGL.view || ViewMoved(view, tubeGL.view) > 0.1 || Math.abs(pxPerRad - tubeGL.pxAt) > 0.1 * pxPerRad) {
+          TubeLod(tubeGL, view, pxPerRad);
+          tubesPicked = true;
+        }
+      }
+
+      // (only: one pass alone, or none of them; else all)
+      const drawPasses = (only?: WebGLProgram | null) => {
+        if (only === undefined && lineVAO && lineCount > 0) {
+          gl.useProgram(progLine);
+          gl.uniformMatrix4fv(gl.getUniformLocation(progLine, 'uVP'), false, vp);
+          gl.bindVertexArray(lineVAO);
+          gl.drawArrays(gl.LINES, 0, lineCount);
+        }
+        for (const prog of [progMain, progInst, progTube, progTubeFar, progOrgan, progFrond]) {
+          const tubePass = prog === progTube || prog === progTubeFar;
+          if (only !== undefined && (tubePass ? progTube : prog) !== only) continue;
+          if (tubePass && !tubeGL) continue;
+          if (prog === progOrgan && !organGL.length && !recGL.some(e => e.blades)) continue;
+          if (prog === progFrond && !frondGL.length && !recGL.some(e => e.gpu)) continue;
+          gl.useProgram(prog);
+          gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, vp);
+          gl.uniform1f(gl.getUniformLocation(prog, 'uTime'), now * 0.001);
+          gl.uniform1f(gl.getUniformLocation(prog, 'uWind'), state.wind);
+          gl.uniform3fv(gl.getUniformLocation(prog, 'uLightDir'), curLightDir);
+          gl.uniform1i(gl.getUniformLocation(prog, 'uDebug'), state.debugMode);
+          gl.uniform1f(gl.getUniformLocation(prog, 'uSeason'), state.season);
+          const cropW = curCropLoad ? cropWeightAt(curCropLoad, state.season) : 0;
+          gl.uniform1f(gl.getUniformLocation(prog, 'uCrop'), cropW);
+          gl.uniform4fv(gl.getUniformLocation(prog, 'uSeasonKeys'), curSeasonKeys);
+          const uKeysLoc = gl.getUniformLocation(prog, 'uKeys'), uVTimeLoc = gl.getUniformLocation(prog, 'uVTime');
+          gl.uniform3fv(gl.getUniformLocation(prog, 'uEye'), eye);
+          const uMatLoc = gl.getUniformLocation(prog, 'uMat'), uSSSLoc = gl.getUniformLocation(prog, 'uSSS');
+          const uSheenLoc = gl.getUniformLocation(prog, 'uSheen'), uCoatLoc = gl.getUniformLocation(prog, 'uCoat');
+          const setMat = (name: string | undefined) => {
+            // (a mesh without a material's name: drawn as without materials)
+            const q = curMaterials && curMaterials[name as keyof typeof curMaterials];
+            const dt = q && q.extensions && q.extensions.KHR_materials_diffuse_transmission;
+            gl.uniform4f(uMatLoc, q ? q.pbrMetallicRoughness.roughnessFactor : 0.7, dt ? dt.diffuseTransmissionFactor || 0 : 0, !q || q.doubleSided ? 1 : 0, 0);
+            gl.uniform3fv(uSSSLoc, dt && dt.diffuseTransmissionColorFactor ? dt.diffuseTransmissionColorFactor : [1, 1, 1]);
+            const sh = q && q.extensions && q.extensions.KHR_materials_sheen, cc = q && q.extensions && q.extensions.KHR_materials_clearcoat;
+            const sheen: readonly [number, number, number] = sh ? sh.sheenColorFactor : [0, 0, 0];
+            gl.uniform4f(uSheenLoc, ...sheen, sh ? sh.sheenRoughnessFactor : 0);
+            gl.uniform2f(uCoatLoc, cc ? cc.clearcoatFactor : 0, cc ? cc.clearcoatRoughnessFactor : 0);
+          };
+          if (tubePass && tubeGL) {
+            const ts = tubeGL.set, u = (k: string) => gl.getUniformLocation(prog, k);
+            setMat('wood');
+            const bk = tubeGL.bake;
+            [tubeGL.texs[0], tubeGL.texs[1], tubeGL.texs[2], tubeGL.loadTex, tubeGL.aoTex, bk && bk.a, bk && bk.b, tubeGL.lenTex].forEach((t, i) => {
+              gl.activeTexture(gl.TEXTURE0 + i);
+              gl.bindTexture(gl.TEXTURE_2D, t);
+            });
+            const bark = curMaterials && curMaterials.wood && curMaterials.wood.extras && curMaterials.wood.extras.bark;
+            gl.uniform1i(u('uLen'), 7);
+            gl.uniform1f(u('uThin'), TubeThinPx / LodPxPerRad(canvas));
+            gl.uniform1i(u('uGrown'), GrowNow() >= ts.timeMax ? 1 : 0);
+            gl.uniform3f(u('uBark'), bark && !scene.perfNoBark ? BarkPatterns.indexOf(bark.pattern) : 0, bark ? bark.scaleM : 1, bark ? bark.relief01 : 0);
+            gl.uniform3fv(u('uBark2'), bark ? bark.secondaryColor : [0, 0, 0]);
+            gl.uniform1i(u('uBakeA'), 5);
+            gl.uniform1i(u('uBakeB'), 6);
+            gl.uniform1i(u('uBaked'), bk && scene.bakeOn ? 1 : 0);
+            gl.uniform1i(u('uPts0'), 0);
+            gl.uniform1i(u('uPts1'), 1);
+            gl.uniform1i(u('uTubes'), 2);
+            gl.uniform1i(u('uLoad'), 3);
+            gl.uniform1i(u('uAoK'), 4);
+            gl.uniform1i(u('uHasLoad'), tubeGL.hasLoad ? 1 : 0);
+            gl.uniform1i(u('uHasAoK'), tubeGL.aoTex ? 1 : 0);
+            gl.uniform3fv(u('uPosMin'), ts.positionMin);
+            gl.uniform3fv(u('uPosRange'), ts.positionRange);
+            gl.uniform3fv(u('uTint'), ts.tintColors.flat());
+            gl.uniform2fv(u('uDieDown'), ts.dieDown || [2, 3]);
+            gl.uniform1f(u('uSeason'), state.season);
+            gl.uniform2fv(u('uPhRange'), ts.phaseRange);
+            gl.uniform1f(u('uTimeMax'), ts.timeMax);
+            gl.uniform1f(u('uAge'), ts.age);
+            gl.uniform1f(u('uRadiusMax'), ts.radiusMax);
+            gl.uniform1f(u('uSwayMax'), ts.swayMax);
+            gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);
+            gl.uniform1f(u('uJunction'), ts.junctionSwell || 0);
+            gl.uniform1f(u('uRootJunction'), ts.rootJunctionSwell || 0);
+            // (an older build's set may have none)
+            const cs: Partial<TubeSet['crossSection']> = ts.crossSection || {};
+            gl.uniform4f(u('uRib'), cs.ribCount || 0, cs.ribDepth || 0, cs.buttressCount || 0, cs.buttressReach || 0);
+            gl.uniform3f(u('uPad'), cs.padWidth || 1, cs.padThickness || 1, cs.padRadius || 0);
+            gl.uniform1f(u('uGrow'), GrowNow());
+            const gT = GrowNow();
+            for (const d of tubeGL.draws) {
+              // (the pieces formed by the growth time: a prefix of the list, binary search)
+              let lo = 0, hi = d.instances;
+              while (lo < hi) {
+                const mid = (lo + hi) >> 1;
+                if (d.formed[mid] <= gT) lo = mid + 1;
+                else hi = mid;
+              }
+              if (!lo || (d.sides <= TubeFarSides) !== (prog === progTubeFar)) continue;
+              gl.uniform1i(u('uSides'), d.sides);
+              gl.uniform1i(u('uTip'), d.tip);
+              gl.uniform1i(u('uStep'), d.step);
+              gl.uniform1i(u('uCone'), d.cone ? 1 : 0);
+              gl.uniform1i(u('uRings'), d.rings);
+              gl.bindVertexArray(d.vao);
+              gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, lo);
+              drawnTris += d.count / 3 * lo;
+            }
+            gl.activeTexture(gl.TEXTURE0);
+          } else if (prog === progOrgan) {
+            const u = (k: string) => gl.getUniformLocation(prog, k);
+            setMat('leaves');
+            gl.uniform1f(uKeysLoc, 3);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.uniform1i(u('uOrg'), 0);
+            for (const e of recGL) if (e.blades) PlaceAxisBlades(e.blades, RecX(e.os));
+            for (const o of [...organGL, ...recGL.filter(e => e.blades && e.blades.n).map(e => e.blades as AxisBladesGl)]) {
+              const os = o.set, B = os.blade;
+              gl.bindTexture(gl.TEXTURE_2D, o.tex);
+              gl.uniform1i(u('uRows'), os.rows);
+              gl.uniform1i(u('uCols'), os.cols);
+              gl.uniform1f(u('uX'), Clamp(OrganNow() / Math.max(0.05, os.years), 0.08, 1));
+              BladeUniforms(prog, B);
+              gl.bindVertexArray(o.vao);
+              gl.drawElementsInstanced(gl.TRIANGLES, o.count, gl.UNSIGNED_SHORT, 0, o.n);
+              drawnTris += o.count / 3 * o.n;
+            }
+            gl.bindTexture(gl.TEXTURE_2D, null);
+          } else if (prog === progFrond) {
+            const u = (k: string) => gl.getUniformLocation(prog, k);
+            setMat('leaves');
+            gl.uniform1f(uKeysLoc, 3);
+            gl.uniform1i(u('uOrg'), 0);
+            gl.uniform1i(u('uLay'), 1);
+            // (with the crowns' fronds the CPU mesh isn't drawn for: their time moved since)
+            const crownNow = recGL.filter(e => e.gpu && Math.abs(RecX(e.os) - e.x) > 1e-7);
+            const crowns = (e: typeof recGL[number]) => e.gpu as CrownFrondGl[];   // (crownNow's: each has them)
+            for (const e of crownNow) for (const c of crowns(e)) PlaceCrownFronds(c, RecX(e.os));
+            for (const o of [...frondGL, ...crownNow.flatMap(crowns)]) {
+              const os = o.set;
+              gl.activeTexture(gl.TEXTURE0);
+              gl.bindTexture(gl.TEXTURE_2D, o.tex);
+              gl.activeTexture(gl.TEXTURE1);
+              gl.bindTexture(gl.TEXTURE_2D, o.lay);
+              gl.uniform1f(u('uX'), Clamp(OrganNow() / Math.max(0.05, os.years), 0.08, 1));
+              BladeUniforms(prog, os.blade);
+              FrondUniforms(prog, os.frond);
+              gl.uniform1i(u('uEntries'), o.entries);
+              gl.bindVertexArray(o.vao);
+              gl.drawElementsInstanced(gl.TRIANGLES, o.count, gl.UNSIGNED_INT, 0, o.n);
+              drawnTris += o.count / 3 * o.n;
+            }
+            gl.activeTexture(gl.TEXTURE1);
+            gl.bindTexture(gl.TEXTURE_2D, null);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, null);
+          } else if (prog === progMain) {
+            if (supportGL) {
+              const m = supportGL;
+              setMat(m.mat);
+              gl.uniform1f(uKeysLoc, m.keys);
+              gl.uniform1f(uVTimeLoc, m.vtime);
+              gl.uniform1f(gl.getUniformLocation(prog, 'uOrigin'), m.origin);
+              gl.bindVertexArray(m.vao);
+              gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+              drawnTris += m.count / 3;
+            }
+            // linear organ sets: at the organs' growth time
+            const uRateXLoc = gl.getUniformLocation(prog, 'uRateX');
+            for (const m of linearGL) {
+              setMat(m.mat);
+              gl.uniform1f(uKeysLoc, m.keys);
+              gl.uniform1f(uVTimeLoc, m.vtime);
+              gl.uniform1f(gl.getUniformLocation(prog, 'uOrigin'), m.origin);
+              gl.uniform1f(uRateXLoc, Clamp(OrganNow() / Math.max(0.05, m.years), 0.08, 1) - 1);
+              gl.bindVertexArray(m.vao);
+              gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+              drawnTris += m.count / 3;
+            }
+            gl.uniform1f(uRateXLoc, 0);
+            // recorded organ sets: re-evaluated at the organs' time where cheap
+            for (const e of recGL) {
+              if (e.blades) continue;   // (drawn by VsOrgan)
+              const x = RecX(e.os);
+              if (Math.abs(x - e.x) > 1e-7 && !e.gpu && (e.ms < 25 || now - e.at > 4 * e.ms)) EvalRecorded(e, x);
+              const m = e.m;
+              if (!m || (e.gpu && Math.abs(x - e.x) > 1e-7)) continue;
+              setMat(m.mat);
+              gl.uniform1f(uKeysLoc, m.keys);
+              gl.uniform1f(uVTimeLoc, m.vtime);
+              gl.uniform1f(gl.getUniformLocation(prog, 'uOrigin'), m.origin);
+              gl.bindVertexArray(m.vao);
+              gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+              drawnTris += m.count / 3;
+            }
+          } else {
+            const pxPerRad = LodPxPerRad(canvas);
+            const uKindLoc = gl.getUniformLocation(prog, 'uKind');
+            const U: Record<string, WebGLUniformLocation | null> = {};
+            for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn', 'uSwellUntil']) U[k] = gl.getUniformLocation(prog, k);
+            const g = GrowNow();
+            const leafK = LeafMul(g) / LeafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
+            gl.uniform1f(gl.getUniformLocation(prog, 'uGrow'), g);
+            scene.jobUntil = tubesPicked ? 0 : performance.now() + SortMs;
+            for (const im of instMeshes) {
+              if (!im) continue;
+              if (im.lod) BucketLods(im, view, pxPerRad, 0.12);
+              setMat(im.mat);
+              const u = im.u;
+              if (!u) continue;
+              gl.uniform3fv(U.uPosMin, u.posMin);
+              gl.uniform3fv(U.uPosRange, u.posRange);
+              gl.uniform2fv(U.uColRange, u.colRange);
+              gl.uniform2fv(U.uPhRange, u.phRange);
+              gl.uniform1f(U.uSwayMax, u.swayMax);
+              gl.uniform1f(U.uNormalUp, u.normalUp);
+              gl.uniform1f(U.uBendMax, u.bendMax);
+              gl.uniform1f(U.uLoadMax, u.loadMax);
+              gl.uniform4fv(U.uTMin, u.tMin);
+              gl.uniform4fv(U.uTRange, u.tRange);
+              gl.uniform1f(U.uTStream, u.tStream);
+              gl.uniform1f(U.uLifeMode, u.lifeMode);
+              gl.uniform1f(U.uLifeMax, u.lifeMax);
+              gl.uniform1f(U.uLeafScale, u.foliage && curPlayback ? leafK : 1);
+              gl.uniform1f(U.uGrowIn, u.cluster && curPlayback ? growIn : 0);
+              gl.uniform1f(U.uSwellUntil, u.swells && curPlayback ? curYears : 0);
+              for (const m of im.lod ? im.lods : [im]) {
+                if (!m || !m.instances) continue;
+                gl.uniform1f(U.uLeafScale, (u.foliage && curPlayback ? leafK : 1) * (m.prune || 1));
+                let nI = m.instances;
+                const first = 0;
+                if (m.anch) MoveAnchored(m, curPlayback ? g : m.anch.ts.age);
+                if (m.appear) {
+                  let lo = 0, hi = nI;
+                  while (lo < hi) {
+                    const mid = (lo + hi) >> 1;
+                    if (m.appear[mid] <= g) lo = mid + 1;
+                    else hi = mid;
+                  }
+                  nI = lo;
+                  if (!nI) continue;
+                }
+                const ranges: [number, number][] = m.parts ? DrawRanges(m, g) : [[first, nI]];
+                if (!ranges.length) continue;
+                gl.uniform1f(uKindLoc, m.kind || 0);
+                gl.uniform1f(uKeysLoc, m.keys);
+                gl.uniform1f(uVTimeLoc, m.vtime);
+                gl.bindVertexArray(m.vao);
+                for (const [r0, r1] of ranges) {
+                  if (m.parts && m.first !== r0) {
+                    BindInstanceStreams(m.ib, r0);
+                    m.first = r0;
+                  }
+                  gl.drawElementsInstanced(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0, r1 - r0);
+                  drawnTris += (m.count / 3) * (r1 - r0);
+                }
+              }
+            }
+          }
+        }
+      };
+      // a plant new on screen, once it stands still: measured over the next frames
+      if (tubeGL !== gpuFor) {
+        gpuFor = tubeGL;
+        gpuWait = GPU_SETTLE_FRAMES;
+      }
+      if (gpuWait > 0 && tubeGL && !reporting && !scene.ontogenyPlaying && !ClientBusy() && --gpuWait === 0) showGpu();
+      const job = gpuJobs[0];
+      if (job) {
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);   // (what was under way: done)
+        const t0 = performance.now();
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.viewport(0, 0, Math.max(1, Math.floor(canvas.width * job.scale)), Math.max(1, Math.floor(canvas.height * job.scale)));
+        scene.perfNoBark = job.noBark;
+        drawPasses(job.only);
+        scene.perfNoBark = false;
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        job.times.push(performance.now() - t0);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        drawnTris = 0;
+        if (job.times.length === GPU_SAMPLES) {
+          gpuJobs.shift();
+          job.done(median(job.times));
+        }
+      }
+      drawPasses();
+      gl.bindVertexArray(null);
+      if (!gpuJobs.length && cpuTimes.push(performance.now() - cpuFrom) > 600) cpuTimes = [];
+      if (drawnTris !== drawnShown) {
+        drawnShown = drawnTris;
+        SetStat('drawn', Math.round(drawnTris).toLocaleString());
+      }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  } catch (err) {
+    ShowError('Initialization Error: ' + (err as Error).message);
+  }
+}

@@ -90,6 +90,8 @@ const sharedOptions: esbuild.BuildOptions = {
   loader: { '.jpg': 'file', '.png': 'file', '.webp': 'file', '.mp4': 'file' },
   assetNames: 'assets/static/[name].[hash]',
   publicPath: basePath,
+  // (.mjs: Verdant's package ships its modules so, each beside its .d.ts)
+  resolveExtensions: ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.css', '.json'],
 };
 
 /** `import text from './x.glsl?raw'`: the file's text. */
