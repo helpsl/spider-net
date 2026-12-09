@@ -37,13 +37,14 @@ export const Herbs: HerbSpecies[] = [
   { preset: 'tulip', settings: {}, light: 'open', cover: 0.55, drift: 22, clear: 0.2 },
   { preset: 'aloe', settings: {}, light: 'open', cover: 0.22, drift: 40, clear: 0.5 },
   { preset: 'echeveria', settings: {}, light: 'open', cover: 0.4, drift: 12, clear: 0.14 },
+  // (The ferns stand thinly: a frond is many small leaves, and on a phone a wood floor full of them cost a third of the frame.)
   // (A wood fern knee high, with fewer fronds and pinnae than the preset's: there are many of them under the trees.)
-  { preset: 'fern', settings: { orders: [{ leaf: { sizeM: 0.6, pinnaPairCount: 14, leafDensity: 0.7 } }] }, light: 'shade', cover: 0.32, drift: 18, clear: 0.3 },
+  { preset: 'fern', settings: { orders: [{ leaf: { sizeM: 0.6, pinnaPairCount: 14, leafDensity: 0.7 } }] }, light: 'shade', cover: 0.18, drift: 18, clear: 0.3 },
   // Bracken, the fern of drier, more acid woods (an oak wood's floor): Verdant's fern again, taller, with bracken's wider
   // tolerance of dry and acid soil and of heat in place of the preset's (a fern of damp ground). Its fronds stay once
   // divided, as the preset's: bracken's own are divided twice or more.
   {
-    preset: 'fern', light: 'shade', cover: 0.3, drift: 26, clear: 0.4,
+    preset: 'fern', light: 'shade', cover: 0.16, drift: 26, clear: 0.4,
     settings: { ecology: { soilMoistureMin01: 0.25, soilPHMin: 3.5, warmestMonthMaxC: 32 }, orders: [{ leaf: { sizeM: 0.95, pinnaPairCount: 16, leafDensity: 0.6, bladeArch: 0.4 } }] },
   },
 ];

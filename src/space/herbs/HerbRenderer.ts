@@ -306,11 +306,12 @@ void main() {
 const FrondTexels = 10;
 /**
  * A frond per level of detail (Levels): each pinna a grid of `rows` x `cols`
- * with the stipe and rachis tubes of `sides` sides (0: none), a ring every
- * `stride` of the rachis's segments; or, far off, the whole frond as one
+ * with the stipe and rachis tubes of `sides` sides (0: none: a few
+ * millimetres thick, they're under a pixel beyond a few metres), a ring
+ * every `stride` of the rachis's segments; or, far off, the whole frond as one
  * blade of its outline.
  */
-const FrondLevels = [{ outline: false, rows: 3, cols: 3, sides: 5, stride: 1 }, { outline: false, rows: 2, cols: 2, sides: 3, stride: 3 }, { outline: true, rows: 3, cols: 2, sides: 0, stride: 1 }];
+const FrondLevels = [{ outline: false, rows: 3, cols: 3, sides: 3, stride: 2 }, { outline: false, rows: 2, cols: 2, sides: 0, stride: 1 }, { outline: true, rows: 3, cols: 2, sides: 0, stride: 1 }];
 
 // A fern's fronds: Verdant's FrondOrganSets, built here as its page's shader
 // (VS_FROND) builds them, at the plant's age: the rachis walked out from the
