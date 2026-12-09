@@ -82,6 +82,13 @@ const StandSalt = 1000, LotSalt = 2000;
 const RangeSize = 2 ** 15, RangeSeed = 1701, RangeNoise = [0.02, 0.2], OutOfRange = 0.04;
 /** A species doesn't grow where its vigor is below the first; it stands at its thickest from the second. */
 const CoverVigor = [0.2, 0.55];
+/**
+ * No tree where the ground rises more than SteepRise metres a metre, over
+ * SlopeSpan metres of the ground without its detail finer than
+ * SlopeDetail metres (TerrainHeight's spacing): the same wherever the
+ * player is, so the cards' shader and PlaceTrees agree on each cell.
+ */
+export const SteepRise = 0.6, SlopeSpan = 6, SlopeDetail = 8;
 /** Trees stand no nearer the sea than this (metres up): the shore's sand and salt. */
 const ShoreHeights = [45, 70];
 /** A tree's size at no vigor, over its size where it thrives: a stand-in for how Verdant grows a stressed plant (smaller), until the trees are grown for their sites. */

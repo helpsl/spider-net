@@ -78,41 +78,49 @@ function valueNoise(x: number, y: number, z: number, seed: number) {
 /** Each octave's lattice is shifted by this many cells times its index, so octaves don't line up. */
 const OctaveShift = [0.37, 0.61, 0.13];
 
-/** Fractal sum of value noise at surface point (x, y, z), roughly in [-1, 1]. */
-function fractalNoise(x: number, y: number, z: number, scale: number, octaves: number, seed: number) {
-  let sum = 0, amplitude = 0.5, total = 0, f = 1 / scale;
-  for (let i = 0; i < octaves; i++) {
-    sum += (valueNoise(x * f + OctaveShift[0] * i, y * f + OctaveShift[1] * i, z * f + OctaveShift[2] * i, seed + i) * 2 - 1) * amplitude;
-    total += amplitude;
+/** How much of an octave whose cells are `cell` metres shows when sampled every `spacing` metres (0: all of every octave). As the shaders' octaveFade. */
+const octaveFade = (cell: number, spacing: number) => {
+  const t = Math.min(Math.max((spacing / cell - 0.25) / 0.25, 0), 1);
+  return 1 - t * t * (3 - 2 * t);
+};
+
+/** Fractal sum of value noise at surface point (x, y, z), roughly in [-1, 1]; without detail finer than `spacing` metres can show (as the shaders'). */
+function fractalNoise(x: number, y: number, z: number, scale: number, octaves: number, seed: number, spacing = 0) {
+  let sum = 0, amplitude = 0.5, f = 1 / scale, cell = scale;
+  for (let i = 0; i < octaves && spacing < cell * 0.5; i++) {
+    sum += (valueNoise(x * f + OctaveShift[0] * i, y * f + OctaveShift[1] * i, z * f + OctaveShift[2] * i, seed + i) * 2 - 1) * amplitude * octaveFade(cell, spacing);
     amplitude *= 0.5;
     f *= 2;
+    cell *= 0.5;
   }
-  return sum / total;
+  return sum / (1 - 2 ** -octaves);
 }
 
 /** Ridged noise in [0, 1]: sharp crests where the noise crosses zero. */
-function ridgedNoise(x: number, y: number, z: number, scale: number, octaves: number, seed: number) {
-  let sum = 0, amplitude = 0.5, total = 0, weight = 1, f = 1 / scale;
-  for (let i = 0; i < octaves; i++) {
+function ridgedNoise(x: number, y: number, z: number, scale: number, octaves: number, seed: number, spacing = 0) {
+  let sum = 0, amplitude = 0.5, weight = 1, f = 1 / scale, cell = scale;
+  for (let i = 0; i < octaves && spacing < cell * 0.5; i++) {
     let n = 1 - Math.abs(valueNoise(x * f + OctaveShift[0] * i, y * f + OctaveShift[1] * i, z * f + OctaveShift[2] * i, seed + i) * 2 - 1);
     n *= n * weight;
     weight = Math.min(Math.max(n * 1.5, 0), 1);
-    sum += n * amplitude;
-    total += amplitude;
+    sum += n * amplitude * octaveFade(cell, spacing);
     amplitude *= 0.5;
     f *= 2;
+    cell *= 0.5;
   }
-  return sum / total;
+  return sum / (1 - 2 ** -octaves);
 }
 
 /**
  * Height of the land (before sea level), in metres, at a point on the
- * planet's surface given in metres from the planet's centre.
+ * planet's surface given in metres from the planet's centre; with
+ * `spacing`, without the detail finer than that many metres can show (as
+ * the shaders' terrainHeight).
  */
-export function TerrainHeight(x: number, y: number, z: number): number {
+export function TerrainHeight(x: number, y: number, z: number, spacing = 0): number {
   const planet = fractalNoise(x, y, z, PlanetScale, 6, PlanetSeed);
-  const region = fractalNoise(x, y, z, RegionScale, 3, 11);
-  const hills = fractalNoise(x, y, z, HillScale, 6, 23);
+  const region = fractalNoise(x, y, z, RegionScale, 3, 11, spacing);
+  const hills = fractalNoise(x, y, z, HillScale, 6, 23, spacing);
   const land = planet * 2.2 + region * 0.5;
   const mountainMask = Math.min(Math.max((land - 0.05) * 3, 0), 1);
   const range = mountainRange(fractalNoise(x, y, z, RangeScale, 1, 71));
@@ -122,9 +130,9 @@ export function TerrainHeight(x: number, y: number, z: number): number {
     const wx = fractalNoise(x, y, z, WarpScale, 1, 61) * WarpMetres;
     const wy = fractalNoise(x, y, z, WarpScale, 1, 64) * WarpMetres;
     const wz = fractalNoise(x, y, z, WarpScale, 1, 67) * WarpMetres;
-    mountains = ridgedNoise(x + wx, y + wy, z + wz, RidgeScale, 6, 41);
+    mountains = ridgedNoise(x + wx, y + wy, z + wz, RidgeScale, 6, 41, spacing);
     if (belt > 0)
-      massif = ridgedNoise(x + wx * 2, y + wy * 2, z + wz * 2, MassifScale, 7, 141);
+      massif = ridgedNoise(x + wx * 2, y + wy * 2, z + wz * 2, MassifScale, 7, 141, spacing);
   }
   const mask = mountainMask * mountainMask;
   return land * 120 + hills * 28 * (0.6 + 0.4 * range) + mask * mountains * 340 * range + mask * belt * massif * MassifMetres - 12;
@@ -300,18 +308,39 @@ struct TerrainBroad {
   vec3 warp;
 };
 
-TerrainBroad terrainBroad(vec3 base, vec3 offset, float spacing) {
-  TerrainBroad broad;
-  broad.planet = fractalNoise(base, offset, ${PlanetScale.toFixed(1)}, 6, ${PlanetSeed}, spacing);
+// How the mountains' ridges are bent at a point (TerrainBroad.warp).
+vec3 terrainWarp(vec3 base, vec3 offset, float spacing) {
+  return vec3(
+    fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 1, 61, spacing),
+    fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 1, 64, spacing),
+    fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 1, 67, spacing)) * ${WarpMetres.toFixed(1)};
+}
+
+// A point's broad parts other than the continents (broad.planet, set already): how high its mountains are, their belts and their ridges' bend.
+void terrainRanges(inout TerrainBroad broad, vec3 base, vec3 offset, float spacing) {
   broad.range = clamp(1.05 + fractalNoise(base, offset, ${RangeScale.toFixed(1)}, 1, 71, spacing) * 1.6, 0.35, 1.8);
   broad.belt = smoothstep(0.05, 0.3, fractalNoise(base, offset, ${BeltScale.toFixed(1)}, 2, ${BeltSeed}, spacing));
   broad.warp = vec3(0.0);
   // Only where there can be mountains (whatever the region adds).
   if (broad.planet * 2.2 + 0.5 > 0.05)
-    broad.warp = vec3(
-      fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 1, 61, spacing),
-      fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 1, 64, spacing),
-      fractalNoise(base, offset, ${WarpScale.toFixed(1)}, 1, 67, spacing)) * ${WarpMetres.toFixed(1)};
+    broad.warp = terrainWarp(base, offset, spacing);
+}
+
+TerrainBroad terrainBroad(vec3 base, vec3 offset, float spacing) {
+  TerrainBroad broad;
+  broad.planet = fractalNoise(base, offset, ${PlanetScale.toFixed(1)}, 6, ${PlanetSeed}, spacing);
+  terrainRanges(broad, base, offset, spacing);
+  return broad;
+}
+
+// The broad parts at a point a few metres from where \`broad\` was worked
+// out, for a height there that has to be the land's own (a slope to be
+// judged, not only shaded): all but the continents worked out there (the
+// ridges' bend changes by metres within metres, enough to move a ridge;
+// the ranges' height and belts by enough to tell on a slope), as
+// TerrainHeight in TypeScript.
+TerrainBroad terrainBroadBeside(TerrainBroad broad, vec3 base, vec3 offset, float spacing) {
+  terrainRanges(broad, base, offset, spacing);
   return broad;
 }
 

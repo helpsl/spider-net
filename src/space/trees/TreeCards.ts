@@ -15,7 +15,7 @@ import { GrowSeason } from "../../verdant/Season";
 import { Slots, TreeInstanceGLSL, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeTemplate } from "./TreeTypes";
 import { ReleaseTree, ReleaseTreeTemplates, TreePieces, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates } from "./TreeDraw";
 import { RootsAsGrownGLSL, TubeVertexGLSL } from "./Tubes";
-import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SiteGLSL, TreeSpacing } from "./Woods";
+import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SiteGLSL, SlopeDetail, SlopeSpan, SteepRise, TreeSpacing } from "./Woods";
 import { Flora } from "./Flora";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
@@ -286,6 +286,15 @@ ${SiteGLSL}
 ${BedrockGLSL}
 ${KindsGLSL}
 
+// The land's height at chart point w, a few metres from where 'broad' was
+// worked out, without its detail finer than Woods' SlopeDetail: for the
+// slope there (as PlaceTrees', which works out every height on its own).
+float slopeLand(TerrainBroad broad, vec2 w) {
+  vec3 offset, up;
+  surfaceFromChart(w, offset, up);
+  return terrainHeightWith(terrainBroadBeside(broad, u_anchorBase, u_anchorFraction + offset, ${SlopeDetail.toFixed(1)}), u_anchorBase, u_anchorFraction + offset, ${SlopeDetail.toFixed(1)});
+}
+
 void main() {
   gl_Position = vec4(0.0);
   t_base = vec3(0.0);
@@ -310,9 +319,10 @@ void main() {
   float climate = fractalNoise(u_anchorBase, u_anchorFraction + offset, 65536.0, 3, 91, detail);
   TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
   float land = landAtWith(broad, w, detail, offset, up);
-  float coarse = max(detail, 8.0);
-  float rise = length(vec2(landAtWith(broad, w + vec2(6.0, 0.0), coarse, o, u) - land, landAtWith(broad, w + vec2(0.0, 6.0), coarse, o, u) - land)) / 6.0;
-  if (rise > 0.6)
+  // Too steep for a tree (Woods' SteepRise: the same ground whatever the detail here, as PlaceTrees)?
+  float level = landAtWith(broad, w, ${SlopeDetail.toFixed(1)}, o, u);
+  float rise = length(vec2(slopeLand(broad, w + vec2(${SlopeSpan.toFixed(1)}, 0.0)), slopeLand(broad, w + vec2(0.0, ${SlopeSpan.toFixed(1)}))) - level) / ${SlopeSpan.toFixed(1)};
+  if (rise > ${SteepRise})
     return;
   // The site here, which species stands in this cell (of those grown: its slot) and how thick it stands there (see Woods).
   Site site = siteAt(up, land, climate, w, bedrockAt(u_anchorBase, u_anchorFraction + offset, detail));

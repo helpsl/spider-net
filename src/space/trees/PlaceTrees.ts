@@ -1,7 +1,7 @@
 import { vec3, type mat4, type ReadonlyVec3 } from "gl-matrix";
 import { Centre, Position, Radius } from "../Planet";
 import { Bedrock, Climate, TerrainHeight } from "../TerrainNoise";
-import { cellHash, Census, KindAt, SiteAt, SizeByVigor, TreeSpacing, wooded } from "./Woods";
+import { cellHash, Census, KindAt, SiteAt, SizeByVigor, SlopeDetail, SlopeSpan, SteepRise, TreeSpacing, wooded } from "./Woods";
 
 /**
  * Where the trees near the player stand, as the cards' placement shader
@@ -64,11 +64,11 @@ export interface CensusReply { census: number, species: { species: number, share
 /** Cells the census looks at. */
 const CensusSamples = 1500;
 
-const landOn = ({ anchor, axisX, axisZ }: Chart) => (u: number, v: number) => {
+const landOn = ({ anchor, axisX, axisZ }: Chart) => (u: number, v: number, spacing = 0) => {
   const d = [0, 1, 2].map((k) => anchor[k] * Radius + axisX[k] * u + axisZ[k] * v);
   const length = Math.hypot(d[0], d[1], d[2]);
   const up = d.map((x) => x / length) as [number, number, number];
-  return { up, land: TerrainHeight(up[0] * Radius, up[1] * Radius, up[2] * Radius) };
+  return { up, land: TerrainHeight(up[0] * Radius, up[1] * Radius, up[2] * Radius, spacing) };
 };
 const siteOn = (up: [number, number, number], land: number, u: number, v: number) => {
   const x = up[0] * Radius, y = up[1] * Radius, z = up[2] * Radius;
@@ -94,19 +94,21 @@ export function TreesInBlock(chart: Chart, kinds: number[], bi: number, bj: numb
 }
 
 /** The tree in grid cell (i, j), as the cards' placement shader places it; or none. */
-function treeAt(i: number, j: number, landAt: (u: number, v: number) => { up: [number, number, number], land: number }, ax: ReadonlyVec3, az: ReadonlyVec3, kinds: number[]): Placed | null {
+function treeAt(i: number, j: number, landAt: (u: number, v: number, spacing?: number) => { up: [number, number, number], land: number }, ax: ReadonlyVec3, az: ReadonlyVec3, kinds: number[]): Placed | null {
   const u = (i + 0.1 + 0.8 * cellHash(i, j, 1)) * TreeSpacing, v = (j + 0.1 + 0.8 * cellHash(i, j, 2)) * TreeSpacing;
   const woods = wooded(u, v);
   if (cellHash(i, j, 6) > woods)
     return null;
   const { up, land } = landAt(u, v);
-  const east = landAt(u + 6, v).land, north = landAt(u, v + 6).land, rise = Math.hypot(east - land, north - land) / 6;
-  if (rise > 0.6)
+  // Too steep for a tree (see SteepRise)?
+  const level = landAt(u, v, SlopeDetail).land;
+  if (Math.hypot(landAt(u + SlopeSpan, v, SlopeDetail).land - level, landAt(u, v + SlopeSpan, SlopeDetail).land - level) / SlopeSpan > SteepRise)
     return null;
   // The site here, which species stands in this cell and how thick it stands there (see Woods).
   const kind = KindAt(siteOn(up, land, u, v), land, up[0] * Radius, up[1] * Radius, up[2] * Radius, u, v, i, j, kinds);
   if (!kind || cellHash(i, j, 6) > woods * kind.cover)
     return null;
+  const east = landAt(u + 6, v).land, north = landAt(u, v + 6).land;
   const r = Radius + land - FootBelowGround;
   const base = Position(Centre[0] + up[0] * r, Centre[1] + up[1] * r, Centre[2] + up[2] * r);
   const yaw = cellHash(i, j, 9) * Math.PI * 2, size = (0.9 + 0.45 * cellHash(i, j, 4)) * SizeByVigor(kind.vigor);
