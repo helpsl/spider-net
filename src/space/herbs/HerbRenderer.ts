@@ -12,8 +12,11 @@ import { LogDepthGLSL } from "../TerrainRenderer";
 import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "../LocalLights";
 import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
 import { BladeGLSL, BladeUniformNames, OrganTexels, SeasonColourGLSL, SetBladeShape, UploadBlades } from "../grass/GrassTypes";
-import type { BladeOrganSet } from "../../verdant/package/Verdant";
-import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
+import type { BladeOrganSet, MeshStream } from "../../verdant/package/Verdant";
+import Verdant, { WithSettings, type Plant } from "../../verdant/VerdantGenerator";
+import { DecodeInstances, InstanceFloats } from "../../verdant/Instances";
+import { BendGLSL } from "../trees/TreeTypes";
+import { cellHash } from "../trees/Woods";
 import { Plants } from "../../verdant/Plants";
 import { HerbCellGLSL, HerbReach, Herbs, HerbSpacing, MaxHerbs } from "./Herbs";
 import HerbMap, { type Trees } from "./HerbMap";
@@ -31,9 +34,19 @@ import HerbMap, { type Trees } from "./HerbMap";
  * - Their leaves are Verdant's parametric blades (its BladeOrganSets),
  *   built on the GPU as the grass's are (BladeGLSL), coloured for the
  *   season by each blade's own keys.
+ * - Their flowers, fruit and stalks are Verdant's too: each flower or
+ *   fruit a copy of a template's mesh, placed by its copy's numbers (a row
+ *   of a texture: where on the plant, its axes, bend and sway), and each
+ *   stalk a mesh of the plant's own; drawn at Verdant's coarser levels
+ *   further off. They come and go with the season by Verdant's timelines
+ *   (each flower's own: when it opens and when it's over; a fruit's when
+ *   it sets, ripens and falls), worked out in the vertex shader, so they
+ *   follow the season as it moves with nothing built again.
  *
- * A cell is drawn once for each species that stands anywhere in reach
- * (HerbMap.Counts), each leaving out the cells that aren't its own.
+ * Each plant (a species' variant) is drawn for its own cells only: the
+ * cells in reach are sorted by the plant the map has in them (a short
+ * list a level of detail, made again as the player crosses a cell or the
+ * map changes), so nothing is drawn for a cell and then left out.
  */
 
 /** Plants grown of each species (different seeds), a cell taking one by its own number. */
@@ -158,9 +171,8 @@ precision highp float;
 precision highp int;
 // The variants' blades (Verdant's BladeOrganSets): each blade's numbers, ${OrganTexels} texels
 // a blade, a row of the texture a blade, each variant's rows after the last's; and the shape they share.
-uniform int u_plantBlades;          // instances a plant: the most blades of any variant
-uniform ivec2 u_variantBlades;      // each variant's blades
-uniform ivec2 u_variantRow;         // each variant's first row
+uniform int u_plantBlades;          // instances a plant: the variant's blades
+uniform int u_bladeRow;             // the variant's first row
 uniform int u_rows, u_cols;         // the grid drawn (Levels)
 uniform float u_tall;               // the species' height, metres
 
@@ -180,14 +192,9 @@ void main() {
     leaveOut();
     return;
   }
-  int variant = min(int(cellHash(plant.id, 6) * ${Variants.toFixed(1)}), ${Variants - 1});
   // The blade (this plant's gl_InstanceID % u_plantBlades), and the vertex's row and column on its grid.
   int blade = gl_InstanceID % u_plantBlades;
-  if (blade >= u_variantBlades[variant]) {
-    leaveOut();
-    return;
-  }
-  organRow = u_variantRow[variant];
+  organRow = u_bladeRow;
   vec4 r0 = organ(blade, 0), r1 = organ(blade, 1), r2 = organ(blade, 2), r3 = organ(blade, 3), r4 = organ(blade, 4), r5 = organ(blade, 5),
     r6 = organ(blade, 6), r8 = organ(blade, 8), r9 = organ(blade, 9), r10 = organ(blade, 10);
   // (each input a + b x, at x = 1)
@@ -205,6 +212,87 @@ void main() {
   v_color = seasonColour(spring, summer, autumn) * (0.9 + 0.2 * cellHash(plant.id, 5));
   v_ao = clamp(r5.w, 0.22, 1.0);
   v_height = clamp(position.y / u_tall, 0.0, 1.0);
+  v_fromCamera = world;
+  gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
+}`;
+
+/** Which of its species' variants a cell's plant is: cellHash with this salt. */
+const VariantSalt = 9;
+
+/** Floats a vertex of a part's mesh: position 3, normal 3, three colour keys 9, ambient occlusion 1, wind 3, timeline 4, growth origin 3. */
+const PartFloats = 26;
+/** Texels (4 floats each) a copy of a part: where on the plant and its colour scale; its X axis and ambient occlusion; Y and sway; Z and flutter; bend and phase; timeline. */
+const CopyTexels = 6;
+
+// A plant's flowers, fruit and stalks: a mesh (a template's level, or the
+// plant's own), drawn once for each of its copies on each plant.
+const partVertexShader = `#version 300 es
+precision highp float;
+precision highp int;
+layout (location = 0) in vec3 a_position;
+layout (location = 1) in vec3 a_normal;
+layout (location = 2) in vec3 a_color;
+layout (location = 3) in vec3 a_color2;
+layout (location = 4) in vec3 a_color3;
+layout (location = 6) in vec4 a_more;       // ambient occlusion; wind (sway, flutter, phase)
+layout (location = 7) in vec4 a_timeline;   // the vertex's own times (a mesh of the plant's own)
+layout (location = 8) in vec3 a_origin;     // ... and where it grows from
+uniform highp sampler2D u_copies;   // each copy's numbers, ${CopyTexels} texels a copy, a row a copy
+uniform int u_copyRow;              // this part's first copy's row
+uniform int u_copyCount;            // instances a plant: its copies
+uniform int u_keys;                 // its colours: 0 one; 1 unripe to ripe (a fruit); 2 spring, summer and autumn (a leaf)
+uniform bool u_ownTimes;            // a mesh of the plant's own: each vertex's times and origin; else each copy's
+uniform bool u_fruit;               // its times are a fruit's (set, full size, ripe, falls); else an organ's (appears, full, goes, gone)
+uniform float u_normalUp;           // how far its normals lean to the plant's up (Verdant's InstanceSet.normalUp)
+uniform float u_tall;               // the species' height, metres
+
+out vec3 v_normal;
+out vec3 v_color;
+out float v_ao;
+out vec3 v_fromCamera;
+out float v_height;
+
+${placeGLSL}
+${SeasonColourGLSL}
+${BendGLSL}
+
+void main() {
+  Plant plant;
+  if (!plantHere(plant)) {
+    leaveOut();
+    return;
+  }
+  int row = u_copyRow + gl_InstanceID % u_copyCount;
+  vec4 c0 = texelFetch(u_copies, ivec2(0, row), 0), c1 = texelFetch(u_copies, ivec2(1, row), 0), c2 = texelFetch(u_copies, ivec2(2, row), 0),
+    c3 = texelFetch(u_copies, ivec2(3, row), 0), c4 = texelFetch(u_copies, ivec2(4, row), 0);
+  // Its size and ripeness in the season (Verdant's timelines: see InstanceSet.timeline).
+  vec4 t = u_ownTimes ? a_timeline : texelFetch(u_copies, ivec2(5, row), 0);
+  float size = u_fruit ? (u_season >= t.w ? 0.0 : seasonRamp(t.x, t.y)) : (u_season < t.z ? seasonRamp(t.x, t.y) : 1.0 - seasonRamp(t.z, t.w));
+  if (size <= 0.0) {
+    leaveOut();
+    return;
+  }
+  vec3 p, n, wind;
+  float ao = a_more.x, scale = 1.0;
+  if (u_ownTimes) {
+    p = a_origin + (a_position - a_origin) * size;
+    n = a_normal;
+    wind = a_more.yzw;
+  } else {
+    // (Bent, then placed: Verdant's InstanceSet.)
+    vec3 q = bend(a_position, c4.xyz) * size;
+    p = c0.xyz + c1.xyz * q.x + c2.xyz * q.y + c3.xyz * q.z;
+    n = normalize(c1.xyz * a_normal.x + c2.xyz * a_normal.y + c3.xyz * a_normal.z);
+    wind = vec3(c2.w, min(1.0, a_more.z + c3.w), c4.w);
+    ao *= c1.w;
+    scale = c0.w;
+  }
+  n = normalize(mix(n, vec3(0.0, 1.0, 0.0), u_normalUp));
+  vec3 world = plantPoint(plant, p, swayed(p, wind), wind.z);
+  v_normal = plant.tx * n.x + plant.up * n.y + plant.tz * n.z;
+  v_color = min((u_keys == 2 ? seasonColour(a_color, a_color2, a_color3) : u_keys == 1 ? mix(a_color, a_color2, seasonRamp(t.x, t.z)) : a_color) * scale, vec3(1.0));
+  v_ao = clamp(ao, 0.22, 1.0);
+  v_height = clamp(p.y / u_tall, 0.0, 1.0);
   v_fromCamera = world;
   gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
 }`;
@@ -241,13 +329,29 @@ void main() {
 }`;
 const lightUniformNames = ['u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_through', ...LocalLightsUniforms];
 
-/** A species as grown: its variants' blades. */
+/** A species as grown: its variants' blades, and their flowers, fruit and stalks. */
 interface Grown {
   organs: WebGLTexture;
   sets: BladeOrganSet[];
   plantBlades: number;
   seasonKeys: readonly number[];
   tall: number;
+  /** Every part's copies' numbers (CopyTexels a row), or null with no parts. */
+  copies: WebGLTexture | null;
+  parts: Part[];
+}
+
+/** A part of a plant drawn as a mesh: a template's (a flower, a fruit) with its copies on the plant, or a mesh of the plant's own (a stalk). */
+interface Part {
+  variant: number;
+  /** Per level of detail (Levels): its mesh there, with the level's cells. */
+  levels: { vao: WebGLVertexArrayObject, indexCount: number }[];
+  copyRow: number;
+  copyCount: number;
+  keys: 0 | 1 | 2;
+  ownTimes: boolean;
+  fruit: boolean;
+  normalUp: number;
 }
 
 interface Chart { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number, Heights?: TerrainHeights }
@@ -256,6 +360,8 @@ export default class HerbRenderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly bladeProgram: WebGLProgram;
   private readonly bladeUniforms: Record<string, WebGLUniformLocation | null>;
+  private readonly partProgram: WebGLProgram;
+  private readonly partUniforms: Record<string, WebGLUniformLocation | null>;
   private readonly map: HerbMap;
   /** Each species, once Verdant has grown it (null till then; asked for when the map first has one in reach). */
   private readonly grown: (Grown | null)[] = Herbs.map(() => null);
@@ -268,10 +374,20 @@ export default class HerbRenderer {
    */
   private readonly levels = Levels.map((level, l) => ({
     offsets: SectorOffsets(HerbSpacing, l ? Math.max(0, Levels[l - 1].until - LevelMargin) : 0, Math.min(HerbReach, level.until + LevelMargin)),
-    vao: null as WebGLVertexArrayObject | null, cells: null as WebGLBuffer | null,
+    vao: null as WebGLVertexArrayObject | null,
     indexCount: GridIndices(level.rows, level.cols).length,
   }));
   private readonly visibleSectors = new Uint8Array(Sectors);
+  /**
+   * The cells each species' each variant stands in, per level of detail: of
+   * the level's cells (and in their order: wedge by wedge), those the map
+   * has that plant in, with how many in each wedge. So a plant's leaves and
+   * flowers are drawn for its own cells only. Made again (standIn) when
+   * the player's cell or the map changes.
+   */
+  private readonly stands = Herbs.map(() => [...Array(Variants)].map(() => this.levels.map((level) => (
+    { cells: new Int16Array(level.offsets.cells.length), counts: new Int32Array(Sectors), total: 0, buffer: null as WebGLBuffer | null }))));
+  private standsFor = '';
   private time = 0;
   /** Triangles drawn last frame (for checking the cost). */
   TrianglesDrawn = 0;
@@ -286,15 +402,15 @@ export default class HerbRenderer {
     this.gl = gl;
     this.map = new HerbMap(gl);
     this.bladeProgram = CreateShaderProgram(gl, bladeVertexShader, fragmentShader);
-    this.bladeUniforms = UniformsOf(gl, this.bladeProgram, [...placeUniformNames, ...lightUniformNames, 'u_plantBlades', 'u_variantBlades', 'u_variantRow', 'u_rows', 'u_cols', 'u_tall',
+    this.bladeUniforms = UniformsOf(gl, this.bladeProgram, [...placeUniformNames, ...lightUniformNames, 'u_plantBlades', 'u_bladeRow', 'u_rows', 'u_cols', 'u_tall',
       'u_season', 'u_seasonKeys', ...BladeUniformNames]);
+    this.partProgram = CreateShaderProgram(gl, partVertexShader, fragmentShader);
+    this.partUniforms = UniformsOf(gl, this.partProgram, [...placeUniformNames, ...lightUniformNames, 'u_copies', 'u_copyRow', 'u_copyCount', 'u_keys', 'u_ownTimes', 'u_fruit',
+      'u_normalUp', 'u_tall', 'u_season', 'u_seasonKeys']);
     Herbs.forEach((herb, s) => { this.Clear[s] = herb.clear; });
     this.levels.forEach((level, l) => {
       level.vao = CreateVertexArray(gl);
       gl.bindVertexArray(level.vao);
-      level.cells = CreateBuffer(gl);
-      gl.bindBuffer(gl.ARRAY_BUFFER, level.cells);
-      gl.bufferData(gl.ARRAY_BUFFER, level.offsets.cells, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(5);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, CreateBuffer(gl));
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, GridIndices(Levels[l].rows, Levels[l].cols), gl.STATIC_DRAW);
@@ -321,8 +437,142 @@ export default class HerbRenderer {
       this.grown[s] = {
         organs: UploadBlades(this.gl, sets), sets, plantBlades: Math.max(...sets.map((set) => set.organCount)),
         seasonKeys: plants[0].seasonKeys, tall: Math.max(0.05, ...plants.map((plant) => plant.bounds.max[1])),
+        ...this.uploadParts(plants),
       };
     })().catch((e) => console.warn('Herbs:', e));
+  }
+
+  /**
+   * The plants' (a species' variants') flowers, fruit and stalks as Parts:
+   * each template's meshes (one a part of it, at each level of detail) with
+   * its copies on the plant, and each of the plant's own meshes (Verdant's
+   * recorded organ sets, as they stand: RecordedMeshes) as one copy.
+   */
+  private uploadParts(plants: Plant[]): { copies: WebGLTexture | null, parts: Part[] } {
+    const { gl } = this;
+    const rows: number[] = [], parts: Part[] = [];
+    // A mesh's vertices (PartFloats each) and triangles into a vertex array with each level's cells.
+    const meshes = new Map<MeshStream, { vertices: WebGLBuffer, indices: WebGLBuffer, indexCount: number }>();
+    const upload = (mesh: MeshStream) => {
+      let held = meshes.get(mesh);
+      if (!held) {
+        const data = new Float32Array(mesh.vertexCount * PartFloats);
+        for (let v = 0; v < mesh.vertexCount; v++) {
+          const o = v * PartFloats;
+          data.set(mesh.position.subarray(v * 3, v * 3 + 3), o);
+          data.set(mesh.normal.subarray(v * 3, v * 3 + 3), o + 3);
+          const colour = mesh.color?.subarray(v * 3, v * 3 + 3) ?? [0.3, 0.3, 0.3];
+          data.set(colour, o + 6);
+          data.set(mesh.color2?.subarray(v * 3, v * 3 + 3) ?? colour, o + 9);
+          data.set(mesh.color3?.subarray(v * 3, v * 3 + 3) ?? colour, o + 12);
+          data[o + 15] = mesh.ao ? mesh.ao[v] : 1;
+          if (mesh.wind)
+            data.set(mesh.wind.subarray(v * 3, v * 3 + 3), o + 16);
+          // (No times of its own: there all year.)
+          data.set(mesh.timeline?.subarray(v * 4, v * 4 + 4) ?? [-2, -2, 3, 3], o + 19);
+          data.set(mesh.origin?.subarray(v * 3, v * 3 + 3) ?? mesh.position.subarray(v * 3, v * 3 + 3), o + 23);
+        }
+        const vertices = CreateBuffer(gl), indices = CreateBuffer(gl);
+        gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        gl.bindVertexArray(null);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.index, gl.STATIC_DRAW);
+        held = { vertices, indices, indexCount: mesh.index.length };
+        meshes.set(mesh, held);
+      }
+      const vao = CreateVertexArray(gl);
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, held.vertices);
+      [[0, 3, 0], [1, 3, 3], [2, 3, 6], [3, 3, 9], [4, 3, 12], [6, 4, 15], [7, 4, 19], [8, 3, 23]].forEach(([location, size, offset]) => {
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, size, gl.FLOAT, false, PartFloats * 4, offset * 4);
+      });
+      gl.enableVertexAttribArray(5);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, held.indices);
+      gl.bindVertexArray(null);
+      return { vao, indexCount: held.indexCount };
+    };
+    // (A level a template hasn't: the next finer it has.)
+    const levelsOf = (lods: (MeshStream | null)[]) => Levels.map((_, l) => {
+      for (let k = Math.min(l, lods.length - 1); k >= 0; k--)
+        if (lods[k]?.vertexCount)
+          return upload(lods[k]!);
+      return null;
+    });
+    plants.forEach((plant, variant) => {
+      for (const { material, mesh } of plant.recordedMeshes) {
+        const level = upload(mesh);
+        parts.push({ variant, levels: Levels.map(() => level), copyRow: rows.length / (CopyTexels * 4), copyCount: 1, keys: material === 'leaves' && mesh.color3 ? 2 : 0, ownTimes: true, fruit: false, normalUp: 0 });
+        rows.push(...new Array<number>(CopyTexels * 4).fill(0));
+      }
+      for (const set of plant.instanceSets) {
+        const template = plant.templates.get(set.template)!;
+        const { instances, timeline } = DecodeInstances(set);
+        const copyRow = rows.length / (CopyTexels * 4);
+        for (let i = 0; i < set.count; i++) {
+          const c = instances.subarray(i * InstanceFloats, (i + 1) * InstanceFloats);
+          rows.push(c[0], c[1], c[2], c[16], c[3], c[4], c[5], c[18], c[6], c[7], c[8], c[19], c[9], c[10], c[11], c[20], c[12], c[13], c[14], c[21],
+            ...(timeline ? timeline.subarray(i * 4, i * 4 + 4) : [-2, -2, 3, 3]));
+        }
+        for (const part of template.parts) {
+          const levels = levelsOf(part.lods);
+          if (levels.every((level) => level))
+            parts.push({ variant, levels: levels as Part['levels'], copyRow, copyCount: set.count, keys: template.kind === 'fruit' ? 1 : part.lods[0]?.color3 ? 2 : 0,
+              ownTimes: false, fruit: template.timeline === 'fruit', normalUp: set.normalUp });
+        }
+      }
+    });
+    if (!parts.length)
+      return { copies: null, parts };
+    const copies = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, copies);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, CopyTexels, rows.length / (CopyTexels * 4), 0, gl.RGBA, gl.FLOAT, Float32Array.from(rows));
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return { copies, parts };
+  }
+
+  /** Sorts the cells round the player's (ci, cj) into `stands`, if the cell or the map has changed. */
+  private standIn(ci: number, cj: number) {
+    const key = `${ci} ${cj} ${this.map.Changes}`;
+    if (key === this.standsFor)
+      return;
+    this.standsFor = key;
+    const { gl } = this;
+    for (const variants of this.stands)
+      for (const levels of variants)
+        for (const stand of levels) {
+          stand.counts.fill(0);
+          stand.total = 0;
+        }
+    this.levels.forEach(({ offsets }, l) => {
+      for (let k = 0; k < offsets.sectors.length; k++) {
+        const di = offsets.cells[k * 2], dj = offsets.cells[k * 2 + 1];
+        const s = this.map.SpeciesAt(ci + di, cj + dj);
+        if (s < 0)
+          continue;
+        const stand = this.stands[s][Math.min(Variants - 1, Math.floor(cellHash(ci + di, cj + dj, VariantSalt) * Variants))][l];
+        stand.cells[stand.total * 2] = di;
+        stand.cells[stand.total * 2 + 1] = dj;
+        stand.total++;
+        stand.counts[offsets.sectors[k]]++;
+      }
+    });
+    for (const variants of this.stands)
+      for (const levels of variants)
+        for (const stand of levels)
+          if (stand.total) {
+            if (!stand.buffer) {
+              stand.buffer = CreateBuffer(gl);
+              gl.bindBuffer(gl.ARRAY_BUFFER, stand.buffer);
+              gl.bufferData(gl.ARRAY_BUFFER, stand.cells.byteLength, gl.DYNAMIC_DRAW);
+            }
+            gl.bindBuffer(gl.ARRAY_BUFFER, stand.buffer);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, stand.cells, 0, stand.total * 2);
+          }
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
 
   /** The player's spot on the chart, metres. */
@@ -358,78 +608,123 @@ export default class HerbRenderer {
     const { gl } = this;
     this.time += deltaTime;
     const [pu, pv] = HerbRenderer.onChart(around, chart);
+    this.standIn(Math.round(pu / HerbSpacing), Math.round(pv / HerbSpacing));
     gl.disable(gl.CULL_FACE);
-    const u = this.bladeUniforms;
-    gl.useProgram(this.bladeProgram);
-    gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
-    SetChartUniforms(gl, u as Record<string, WebGLUniformLocation>, eye, chart);
-    chart.Heights?.Bind(u, 2);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.map.Texture);
-    gl.uniform1i(u.u_herbs, 1);
-    gl.uniform2f(u.u_playerCell, Math.round(pu / HerbSpacing), Math.round(pv / HerbSpacing));
-    gl.uniform2f(u.u_levelUntil, Levels[0].until, Levels[1].until);
-    gl.uniform3f(u.u_aroundFromCamera, around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]);
-    gl.uniform3f(u.u_shipFromCamera, shipPosition[0] - eye[0], shipPosition[1] - eye[1], shipPosition[2] - eye[2]);
-    gl.uniform1f(u.u_downdraft, downdraft);
-    gl.uniform1f(u.u_time, this.time);
-    gl.uniform1f(u.u_wind, 0.6);
-    gl.uniform2f(u.u_fade, HerbReach, OuterBand);
-    gl.uniform1f(u.u_logDepthFar, logDepthFar);
-    gl.uniform1f(u.u_season, dayNight.Season);
-    gl.uniform3fv(u.u_toSun, dayNight.ToSun);
-    gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
-    gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
-    gl.uniform3fv(u.u_moonDirection, dayNight.MoonDirection);
-    gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
-    local.Set(gl, u, dayNight.LightsExposure);
-    this.grown.forEach((grown, s) => {
-      if (!grown || !this.map.Counts[s])
+    // What both programs share: the view, the chart, the map, the light.
+    const shared = (program: WebGLProgram, u: Record<string, WebGLUniformLocation | null>) => {
+      gl.useProgram(program);
+      gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
+      SetChartUniforms(gl, u as Record<string, WebGLUniformLocation>, eye, chart);
+      chart.Heights?.Bind(u, 2);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.map.Texture);
+      gl.uniform1i(u.u_herbs, 1);
+      gl.uniform2f(u.u_playerCell, Math.round(pu / HerbSpacing), Math.round(pv / HerbSpacing));
+      gl.uniform2f(u.u_levelUntil, Levels[0].until, Levels[1].until);
+      gl.uniform3f(u.u_aroundFromCamera, around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]);
+      gl.uniform3f(u.u_shipFromCamera, shipPosition[0] - eye[0], shipPosition[1] - eye[1], shipPosition[2] - eye[2]);
+      gl.uniform1f(u.u_downdraft, downdraft);
+      gl.uniform1f(u.u_time, this.time);
+      gl.uniform1f(u.u_wind, 0.6);
+      gl.uniform2f(u.u_fade, HerbReach, OuterBand);
+      gl.uniform1f(u.u_logDepthFar, logDepthFar);
+      gl.uniform1f(u.u_season, dayNight.Season);
+      gl.uniform3fv(u.u_toSun, dayNight.ToSun);
+      gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
+      gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
+      gl.uniform3fv(u.u_moonDirection, dayNight.MoonDirection);
+      gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
+      local.Set(gl, u, dayNight.LightsExposure);
+    };
+    // A level's cells in view, drawn `perPlant` instances each: runs of wedges on screen, each from its place in the cells' buffer.
+    const drawLevel = (s: number, variant: number, l: number, perPlant: number, indexCount: number, indexType: number) => {
+      const stand = this.stands[s][variant][l];
+      if (!stand.total)
         return;
-      const blade = grown.sets[0].blade, counts = grown.sets.map((set) => set.organCount);
+      const inner = l ? Levels[l - 1].until - LevelMargin : 0, outer = Math.min(HerbReach, Levels[l].until + LevelMargin);
+      if (height > outer)
+        return;
+      const visible = FindVisibleSectors(this.visibleSectors, viewProjection, Math.max(0, inner), outer, around, eye, chart);
+      gl.bindBuffer(gl.ARRAY_BUFFER, stand.buffer);
+      const perWedge = stand.counts;
+      let first = 0;
+      for (let sector = 0; sector < Sectors;) {
+        if (!visible[sector]) {
+          first += perWedge[sector++];
+          continue;
+        }
+        let count = 0;
+        while (sector < Sectors && visible[sector])
+          count += perWedge[sector++];
+        if (count) {
+          gl.vertexAttribPointer(5, 2, gl.SHORT, false, 4, first * 4);
+          gl.vertexAttribDivisor(5, perPlant);
+          gl.drawElementsInstanced(gl.TRIANGLES, indexCount, indexType, 0, count * perPlant);
+          this.TrianglesDrawn += count * perPlant * indexCount / 3;
+        }
+        first += count;
+      }
+    };
+    const standing = this.grown.map((grown, s) => grown && this.map.Counts[s] ? { grown, s } : null).filter((x): x is { grown: Grown, s: number } => !!x);
+
+    // Their leaves.
+    let u = this.bladeUniforms;
+    if (standing.length)
+      shared(this.bladeProgram, u);
+    for (const { grown, s } of standing) {
+      const blade = grown.sets[0].blade;
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, grown.organs);
       gl.uniform1i(u.u_organs, 0);
       gl.uniform1i(u.u_species, s);
-      gl.uniform1i(u.u_plantBlades, grown.plantBlades);
-      gl.uniform2i(u.u_variantBlades, counts[0], counts[1]);
-      gl.uniform2i(u.u_variantRow, 0, counts[0]);
       gl.uniform1f(u.u_tall, grown.tall);
       gl.uniform4fv(u.u_seasonKeys, grown.seasonKeys);
       // (Fleshy leaves let little light through.)
       gl.uniform1f(u.u_through, blade.thickness > 0 ? 0.25 : 1);
       SetBladeShape(gl, u, blade);
-      this.levels.forEach((level, l) => {
-        gl.uniform1i(u.u_level, l);
-        gl.uniform1i(u.u_rows, Levels[l].rows);
-        gl.uniform1i(u.u_cols, Levels[l].cols);
-        const inner = l ? Levels[l - 1].until - LevelMargin : 0, outer = Math.min(HerbReach, Levels[l].until + LevelMargin);
-        if (height > outer)
-          return;
-        const visible = FindVisibleSectors(this.visibleSectors, viewProjection, Math.max(0, inner), outer, around, eye, chart);
-        gl.bindVertexArray(level.vao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, level.cells);
-        // Runs of wedges on screen, each drawn from its place in the cells' buffer.
-        const perWedge = level.offsets.counts;
-        let first = 0;
-        for (let sector = 0; sector < Sectors;) {
-          if (!visible[sector]) {
-            first += perWedge[sector++];
-            continue;
-          }
-          let count = 0;
-          while (sector < Sectors && visible[sector])
-            count += perWedge[sector++];
-          if (count) {
-            gl.vertexAttribPointer(5, 2, gl.SHORT, false, 4, first * 4);
-            gl.vertexAttribDivisor(5, grown.plantBlades);
-            gl.drawElementsInstanced(gl.TRIANGLES, level.indexCount, gl.UNSIGNED_SHORT, 0, count * grown.plantBlades);
-            this.TrianglesDrawn += count * grown.plantBlades * level.indexCount / 3;
-          }
-          first += count;
-        }
+      let row = 0;
+      grown.sets.forEach((set, variant) => {
+        gl.uniform1i(u.u_plantBlades, set.organCount);
+        gl.uniform1i(u.u_bladeRow, row);
+        row += set.organCount;
+        this.levels.forEach((level, l) => {
+          gl.uniform1i(u.u_level, l);
+          gl.uniform1i(u.u_rows, Levels[l].rows);
+          gl.uniform1i(u.u_cols, Levels[l].cols);
+          gl.bindVertexArray(level.vao);
+          drawLevel(s, variant, l, set.organCount, level.indexCount, gl.UNSIGNED_SHORT);
+        });
       });
-    });
+    }
+
+    // Their flowers, fruit and stalks.
+    u = this.partUniforms;
+    if (standing.some(({ grown }) => grown.parts.length))
+      shared(this.partProgram, u);
+    for (const { grown, s } of standing) {
+      if (!grown.parts.length)
+        continue;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, grown.copies);
+      gl.uniform1i(u.u_copies, 0);
+      gl.uniform1i(u.u_species, s);
+      gl.uniform1f(u.u_tall, grown.tall);
+      gl.uniform4fv(u.u_seasonKeys, grown.seasonKeys);
+      gl.uniform1f(u.u_through, 0.6);
+      for (const part of grown.parts) {
+        gl.uniform1i(u.u_copyRow, part.copyRow);
+        gl.uniform1i(u.u_copyCount, part.copyCount);
+        gl.uniform1i(u.u_keys, part.keys);
+        gl.uniform1i(u.u_ownTimes, part.ownTimes ? 1 : 0);
+        gl.uniform1i(u.u_fruit, part.fruit ? 1 : 0);
+        gl.uniform1f(u.u_normalUp, part.normalUp);
+        part.levels.forEach((level, l) => {
+          gl.uniform1i(u.u_level, l);
+          gl.bindVertexArray(level.vao);
+          drawLevel(s, part.variant, l, part.copyCount, level.indexCount, gl.UNSIGNED_INT);
+        });
+      }
+    }
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
   }

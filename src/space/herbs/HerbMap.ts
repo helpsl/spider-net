@@ -65,6 +65,8 @@ export default class HerbMap {
   private readonly blocks = new Map<string, { up: [number, number, number], land: number, climate: number, bedrock: [number, number] }>();
   /** How many cells in reach hold each species (those with none aren't drawn). */
   readonly Counts = new Int32Array(Herbs.length);
+  /** Goes up whenever a cell's plant is worked out (or the chart's moved). */
+  Changes = 0;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -88,6 +90,7 @@ export default class HerbMap {
       this.holds.fill(0);
       this.texels.fill(0);
       this.blocks.clear();
+      this.Changes++;
     }
     const ci = Math.round(pu / HerbSpacing), cj = Math.round(pv / HerbSpacing), reach = Math.ceil(HerbReach / HerbSpacing) + Margin;
     const wrap = (k: number) => ((k % HerbCells) + HerbCells) % HerbCells;
@@ -121,6 +124,7 @@ export default class HerbMap {
           }
       }
     if (worked) {
+      this.Changes++;
       const { gl } = this;
       gl.bindTexture(gl.TEXTURE_2D, this.Texture);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, HerbCells, HerbCells, gl.RGBA, gl.UNSIGNED_BYTE, this.texels);
@@ -128,6 +132,12 @@ export default class HerbMap {
     }
     if (this.blocks.size > 600)
       this.blocks.clear();
+  }
+
+  /** The species standing in cell (i, j), or -1 (none, or not worked out yet). */
+  SpeciesAt(i: number, j: number) {
+    const t = ((j % HerbCells) + HerbCells) % HerbCells * HerbCells + ((i % HerbCells) + HerbCells) % HerbCells;
+    return this.holds[t] && this.held[t * 2] === i && this.held[t * 2 + 1] === j ? this.texels[t * 4] - 1 : -1;
   }
 
   /** Cell (i, j)'s plant into texel t (none: zeros), `canopy` how far under the trees' crowns it is. */
