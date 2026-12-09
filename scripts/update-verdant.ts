@@ -88,7 +88,7 @@ const args = process.argv.slice(2);
 const viewer = args.includes('--viewer');
 const fromAt = args.indexOf('--from');
 const checkout = fromAt >= 0 ? args[fromAt + 1] : undefined;
-const tag = args.find((arg, i) => !arg.startsWith('--') && i !== fromAt + 1);
+const tag = args.find((arg, i) => !arg.startsWith('--') && (fromAt < 0 || i !== fromAt + 1));
 if (checkout ? tag !== undefined : !tag || !/^v\d+\.\d+\.\d+$/.test(tag))
   throw new Error('Give a release of Verdant, or a checkout of it: node scripts/update-verdant.ts [--viewer] v0.2.0 | --from ../Verdant');
 
