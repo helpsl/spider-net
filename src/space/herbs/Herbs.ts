@@ -38,6 +38,8 @@ export const Herbs: HerbSpecies[] = [
   // (Its flowering spike is as heavy to draw as the rest of it many times over: the rosette alone.)
   { preset: 'aloe', settings: {}, light: 'open', cover: 0.22, drift: 40, clear: 0.5 },
   { preset: 'echeveria', settings: {}, light: 'open', cover: 0.4, drift: 12, clear: 0.14 },
+  // (A wood fern knee high, with fewer fronds and pinnae than the preset's: there are many of them under the trees.)
+  { preset: 'fern', settings: { orders: [{ leaf: { sizeM: 0.6, pinnaPairCount: 14, leafDensity: 0.7 } }] }, light: 'shade', cover: 0.45, drift: 18, clear: 0.3 },
 ];
 
 export const HerbTolerances: Tolerance[] = Herbs.map((herb) => ToleranceOf(Plants[herb.preset]));

@@ -12,7 +12,7 @@ import { LogDepthGLSL } from "../TerrainRenderer";
 import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "../LocalLights";
 import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
 import { BladeGLSL, BladeUniformNames, OrganTexels, SeasonColourGLSL, SetBladeShape, UploadBlades } from "../grass/GrassTypes";
-import type { BladeOrganSet, MeshStream } from "../../verdant/package/Verdant";
+import type { BladeOrganSet, FrondOrganSet, MeshStream } from "../../verdant/package/Verdant";
 import Verdant, { WithSettings, type Plant } from "../../verdant/VerdantGenerator";
 import { DecodeInstances, InstanceFloats } from "../../verdant/Instances";
 import { BendGLSL } from "../trees/TreeTypes";
@@ -34,6 +34,10 @@ import HerbMap, { type Trees } from "./HerbMap";
  * - Their leaves are Verdant's parametric blades (its BladeOrganSets),
  *   built on the GPU as the grass's are (BladeGLSL), coloured for the
  *   season by each blade's own keys.
+ * - A fern's fronds are Verdant's FrondOrganSets, built in the vertex
+ *   shader too (as Verdant's page builds them): each pinna a blade off
+ *   the rachis, the stipe and rachis tubes; coarser further off, and past
+ *   that each frond one blade of its outline (FrondLevels).
  * - Their flowers, fruit and stalks are Verdant's too: each flower or
  *   fruit a copy of a template's mesh, placed by its copy's numbers (a row
  *   of a texture: where on the plant, its axes, bend and sway), and each
@@ -297,6 +301,142 @@ void main() {
   gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
 }`;
 
+/** Texels (4 floats each) a frond's numbers (Verdant's FrondOrganSet.organs: 40 floats); its random draws follow them in its row. */
+const FrondTexels = 10;
+/**
+ * A frond per level of detail (Levels): each pinna a grid of `rows` x `cols`
+ * with the stipe and rachis tubes of `sides` sides (0: none), a ring every
+ * `stride` of the rachis's segments; or, far off, the whole frond as one
+ * blade of its outline.
+ */
+const FrondLevels = [{ outline: false, rows: 3, cols: 3, sides: 5, stride: 1 }, { outline: false, rows: 2, cols: 2, sides: 3, stride: 3 }, { outline: true, rows: 4, cols: 3, sides: 0, stride: 1 }];
+
+// A fern's fronds: Verdant's FrondOrganSets, built here as its page's shader
+// (VS_FROND) builds them, at the plant's age: the rachis walked out from the
+// frond's base, each pinna a blade (bladeVertex) leaving it, and the stipe
+// and rachis as tubes. An instance a frond; the vertex by gl_VertexID: the
+// pinnae's grids (pair by pair, the left then the right), then the stipe's
+// rings, then the rachis's.
+const frondVertexShader = `#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D u_fronds;   // each frond's numbers (${FrondTexels} texels) and then its draws, a row a frond
+uniform int u_plantFronds;          // instances a plant: the variant's fronds
+uniform int u_frondRow;             // the variant's first row
+uniform bool u_outline;             // the frond as one blade (FrondLevels)
+uniform int u_rows, u_cols;         // a pinna's grid (or the outline's)
+uniform int u_sides, u_stride;      // the tubes' sides, and the rachis's segments a ring
+uniform int u_pairs, u_segments, u_stipeEnd;
+uniform float u_pinnaLength, u_pinnaAngle, u_sweep, u_droop, u_circinate, u_rachisRadius, u_aspect, u_stipe;
+uniform vec3 u_stipeColor;
+uniform float u_tall;               // the species' height, metres
+
+out vec3 v_normal;
+out vec3 v_color;
+out float v_ao;
+out vec3 v_fromCamera;
+out float v_height;
+
+${placeGLSL}
+${SeasonColourGLSL}
+${BladeGLSL}
+
+int frondRow;
+vec4 frond(int j) { return texelFetch(u_fronds, ivec2(j, frondRow), 0); }
+float draw(int i) { return frond(${FrondTexels} + i / 4)[i % 4]; }
+// One segment of the rachis (Verdant's frondMesh): bent, stepped, kept above the ground.
+void rachisStep(int segment, inout vec3 p, inout vec3 d, inout vec3 side, inout vec3 up, float arch, float age, float coil, float du, float ds) {
+  float u = (float(segment) + 0.5) * du;
+  float bend = arch * age * du - coil * pow(u, 2.2) * du * 3.0 + u_gravity * u_sag * 0.35 * ds * age;
+  vec3 nd = nrm(d + up * (-bend));
+  side = nrm(perp(side, nd)); up = nrm(cross(side, nd)); d = nd;
+  p += d * ds;
+  float h = dot(p, u_plantUp);
+  if (h < u_floor) p += u_plantUp * (u_floor - h);
+}
+
+void main() {
+  Plant plant;
+  if (!plantHere(plant)) {
+    leaveOut();
+    return;
+  }
+  frondRow = u_frondRow + gl_InstanceID % u_plantFronds;
+  vec4 r0 = frond(0), r1 = frond(1), r2 = frond(2), r3 = frond(3), r4 = frond(4), r5 = frond(5), r7 = frond(7), r8 = frond(8), r9 = frond(9);
+  // (each input a + b x, at x = 1)
+  vec3 base = r0.xyz + vec3(r0.w, r1.xy);
+  float size = r3.x + r3.y, arch = r3.z, frondTint = r3.w, age = r5.x;
+  vec3 wind = r4.xyz, k1 = r7.xyz, k2 = vec3(r7.w, r8.xy), k3 = vec3(r8.zw, r9.x);
+  // (A young frond is still coiled: a crozier.)
+  float coil = (1.0 - age) * u_circinate, pinnaShare = u_pinnaLength * pow(age, 1.5);
+  float du = 1.0 / float(u_segments), ds = size * du, span = max(0.05, 1.0 - u_stipe);
+  vec3 p = base, d = nrm(vec3(r1.zw, r2.x));
+  vec3 side = -nrm(perp(r2.yzw, d));
+  vec3 up = nrm(cross(side, d));
+  vec3 position, normal, spring, summer, autumn;
+  int grid = (u_rows + 1) * u_cols, part = gl_VertexID / grid;
+  if (u_outline) {
+    // Far off: one blade, the bare stipe its stalk, as wide as the longest pinnae.
+    if (size * pinnaShare < 0.006) {
+      leaveOut();
+      return;
+    }
+    float along;
+    bladeVertex(base, d, r2.yzw, size, size * pinnaShare * 0.9, arch * age, 0.0, 0.0, u_stipe, 0.0, frondTint, k1, k2, k3,
+      u_rows, u_cols, gl_VertexID / u_cols, gl_VertexID % u_cols, position, normal, spring, summer, autumn, along);
+    wind.y = clamp(wind.y + along * 0.5, 0.0, 1.0);
+  } else if (part < u_pairs * 2) {
+    // A pinna: the rachis walked to the segment it leaves from (the first whose end passes it), then its blade.
+    int pair = part / 2, local = gl_VertexID - part * grid, segment = 0;
+    float which = part % 2 == 0 ? -1.0 : 1.0, pu = (float(pair) + 0.5) / float(u_pairs);
+    while (segment < u_segments && !(pu < (float(segment + 1) * du - u_stipe) / span)) {
+      rachisStep(segment, p, d, side, up, arch, age, coil, du, ds);
+      segment++;
+    }
+    float pinna = size * pinnaShare * sin(pow(pu, 0.65) * PI);
+    if (pinna < 0.006) {
+      leaveOut();
+      return;
+    }
+    float angle = radians(u_pinnaAngle) - radians(u_sweep) * clamp((pu - 0.55) / 0.45, 0.0, 1.0), droop = radians(u_droop);
+    float tint = frondTint * (1.0 + 0.06 * (draw(pair * 3) * 2.0 - 1.0));
+    vec3 out_ = nrm(side * (which * sin(angle)) + d * cos(angle));
+    out_ = nrm(out_ * cos(droop) - up * sin(droop));
+    float along;
+    bladeVertex(p, out_, nrm(cross(up, out_)), pinna, pinna * u_aspect * 0.5, arch * 0.35, 0.0, 0.0, 0.0, draw(pair * 3 + (which < 0.0 ? 1 : 2)) * 2.0 * PI, tint, k1, k2, k3,
+      u_rows, u_cols, local / u_cols, local % u_cols, position, normal, spring, summer, autumn, along);
+    wind.y = clamp(wind.y + along * 0.5, 0.0, 1.0);
+  } else {
+    // The stipe's tube (the rachis's points 0 to u_stipeEnd), then the rachis's (from there to its tip).
+    int ringVertices = u_sides + 1, local = gl_VertexID - u_pairs * 2 * grid;
+    int stipeRings = u_stipeEnd > 0 ? (u_stipeEnd + u_stride - 1) / u_stride + 1 : 0;
+    bool stipe = local < stipeRings * ringVertices;
+    if (!stipe)
+      local -= stipeRings * ringVertices;
+    int first = stipe ? 0 : u_stipeEnd, last = (stipe ? u_stipeEnd : u_segments) - first;
+    int at = min(local / ringVertices * u_stride, last);
+    for (int i = 0; i < first + at; i++)
+      rachisStep(i, p, d, side, up, arch, age, coil, du, ds);
+    float t = float(at) / float(last), r0_ = max(0.0015, size * u_rachisRadius);
+    float radius = stipe ? mix(r0_ * 1.15, r0_, t) : mix(r0_, r0_ * 0.35, t);
+    float turn = float(local % ringVertices) / float(u_sides) * 2.0 * PI;
+    normal = side * cos(turn) + up * sin(turn);
+    position = p + normal * radius;
+    spring = k1 * 0.8; summer = k2 * 0.8; autumn = k3 * 0.8;
+    if (stipe) {
+      spring = mix(spring, u_stipeColor, 0.6); summer = mix(summer, u_stipeColor, 0.6); autumn = mix(autumn, u_stipeColor, 0.6);
+    }
+    wind.y *= t;
+  }
+  vec3 world = plantPoint(plant, position, swayed(position, wind), wind.z);
+  v_normal = plant.tx * normal.x + plant.up * normal.y + plant.tz * normal.z;
+  v_color = seasonColour(spring, summer, autumn) * (0.9 + 0.2 * cellHash(plant.id, 5));
+  v_ao = clamp(r4.w, 0.22, 1.0);
+  v_height = clamp(position.y / u_tall, 0.0, 1.0);
+  v_fromCamera = world;
+  gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
+}`;
+
 const fragmentShader = `#version 300 es
 precision highp float;
 in vec3 v_normal;
@@ -331,14 +471,26 @@ const lightUniformNames = ['u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirectio
 
 /** A species as grown: its variants' blades, and their flowers, fruit and stalks. */
 interface Grown {
-  organs: WebGLTexture;
-  sets: BladeOrganSet[];
+  /** Its blades' numbers (each variant's rows after the last's), or null with none; a variant's set is null if it has none. */
+  organs: WebGLTexture | null;
+  sets: (BladeOrganSet | null)[];
   plantBlades: number;
+  fronds: Fronds | null;
   seasonKeys: readonly number[];
   tall: number;
   /** Every part's copies' numbers (CopyTexels a row), or null with no parts. */
   copies: WebGLTexture | null;
   parts: Part[];
+}
+
+/** A species' fronds: every variant's, a row of `rows` each (FrondTexels, then its draws). */
+interface Fronds {
+  rows: WebGLTexture;
+  /** Fronds a variant. */
+  counts: number[];
+  set: FrondOrganSet;
+  /** Per level of detail (FrondLevels): a frond's triangles. */
+  levels: { vao: WebGLVertexArrayObject, indexCount: number }[];
 }
 
 /** A part of a plant drawn as a mesh: a template's (a flower, a fruit) with its copies on the plant, or a mesh of the plant's own (a stalk). */
@@ -360,6 +512,8 @@ export default class HerbRenderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly bladeProgram: WebGLProgram;
   private readonly bladeUniforms: Record<string, WebGLUniformLocation | null>;
+  private readonly frondProgram: WebGLProgram;
+  private readonly frondUniforms: Record<string, WebGLUniformLocation | null>;
   private readonly partProgram: WebGLProgram;
   private readonly partUniforms: Record<string, WebGLUniformLocation | null>;
   private readonly map: HerbMap;
@@ -404,6 +558,10 @@ export default class HerbRenderer {
     this.bladeProgram = CreateShaderProgram(gl, bladeVertexShader, fragmentShader);
     this.bladeUniforms = UniformsOf(gl, this.bladeProgram, [...placeUniformNames, ...lightUniformNames, 'u_plantBlades', 'u_bladeRow', 'u_rows', 'u_cols', 'u_tall',
       'u_season', 'u_seasonKeys', ...BladeUniformNames]);
+    this.frondProgram = CreateShaderProgram(gl, frondVertexShader, fragmentShader);
+    this.frondUniforms = UniformsOf(gl, this.frondProgram, [...placeUniformNames, ...lightUniformNames, 'u_fronds', 'u_plantFronds', 'u_frondRow', 'u_outline', 'u_rows', 'u_cols', 'u_sides',
+      'u_stride', 'u_pairs', 'u_segments', 'u_stipeEnd', 'u_pinnaLength', 'u_pinnaAngle', 'u_sweep', 'u_droop', 'u_circinate', 'u_rachisRadius', 'u_aspect', 'u_stipe', 'u_stipeColor', 'u_tall',
+      'u_season', 'u_seasonKeys', ...BladeUniformNames.filter((name) => name !== 'u_organs')]);
     this.partProgram = CreateShaderProgram(gl, partVertexShader, fragmentShader);
     this.partUniforms = UniformsOf(gl, this.partProgram, [...placeUniformNames, ...lightUniformNames, 'u_copies', 'u_copyRow', 'u_copyCount', 'u_keys', 'u_ownTimes', 'u_fruit',
       'u_normalUp', 'u_tall', 'u_season', 'u_seasonKeys']);
@@ -428,18 +586,74 @@ export default class HerbRenderer {
       const herb = Herbs[s];
       const plants = await Promise.all(Array.from({ length: Variants }, (_, v) =>
         Verdant.Generate(WithSettings(Plants[herb.preset], { seed: 300 + s * 31 + v * 17, ...herb.settings }), {}, 1)));
-      const sets = plants.map((plant) => {
-        const set = plant.organSets.find((set): set is BladeOrganSet => set.kind === 'blade');
-        if (!set)
-          throw new Error(`${herb.preset}: no blades`);
-        return set;
-      });
+      const sets = plants.map((plant) => plant.organSets.find((set): set is BladeOrganSet => set.kind === 'blade') ?? null);
+      const held = sets.filter((set): set is BladeOrganSet => !!set);
       this.grown[s] = {
-        organs: UploadBlades(this.gl, sets), sets, plantBlades: Math.max(...sets.map((set) => set.organCount)),
+        organs: held.length ? UploadBlades(this.gl, held) : null, sets, plantBlades: Math.max(0, ...held.map((set) => set.organCount)),
+        fronds: this.uploadFronds(plants),
         seasonKeys: plants[0].seasonKeys, tall: Math.max(0.05, ...plants.map((plant) => plant.bounds.max[1])),
         ...this.uploadParts(plants),
       };
     })().catch((e) => console.warn('Herbs:', e));
+  }
+
+  /**
+   * The plants' (a species' variants') fronds: every frond's numbers and
+   * draws a row of a texture, and a frond's triangles at each level of
+   * detail. (Verdant gives a plant's fronds in several sets, by the pinnae
+   * each has grown; here every frond has all its pinnae's vertices, and
+   * the shader leaves out those not grown yet, by Verdant's own rule.)
+   * Null with no fronds, or with twice-divided ones (not drawn).
+   */
+  private uploadFronds(plants: Plant[]): Fronds | null {
+    const { gl } = this;
+    const perPlant = plants.map((plant) => plant.organSets.filter((set): set is FrondOrganSet => set.kind === 'frond' && set.organCount > 0));
+    const set = perPlant.flat()[0];
+    if (!set || set.frond.bipinnate)
+      return null;
+    const width = FrondTexels + Math.ceil(set.drawCount / 4), counts = perPlant.map((sets) => sets.reduce((n, set) => n + set.organCount, 0));
+    const texels = new Float32Array(counts.reduce((a, b) => a + b, 0) * width * 4);
+    let row = 0;
+    for (const sets of perPlant)
+      for (const each of sets)
+        for (let o = 0; o < each.organCount; o++, row++) {
+          texels.set(each.organs.subarray(o * 40, o * 40 + 40), row * width * 4);
+          texels.set(each.draws.subarray(o * each.drawCount, (o + 1) * each.drawCount), (row * width + FrondTexels) * 4);
+        }
+    const rows = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, rows);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, width, row, 0, gl.RGBA, gl.FLOAT, texels);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    const { pairs, segments, stipeEnd } = set.frond;
+    const levels = FrondLevels.map((level) => {
+      const indices: number[] = [];
+      const grid = (first: number, gridRows: number, cols: number) => {
+        for (let r = 0; r < gridRows; r++)
+          for (let c = 0; c < cols - 1; c++) {
+            const a = first + r * cols + c, b = a + cols;
+            indices.push(a, a + 1, b, a + 1, b + 1, b);
+          }
+        return first + (gridRows + 1) * cols;
+      };
+      let next = 0;
+      for (let k = 0; k < (level.outline ? 1 : pairs * 2); k++)
+        next = grid(next, level.rows, level.cols);
+      if (level.sides)
+        // (As the shader counts the rings: one every `stride` segments, and the last.)
+        for (const span of [stipeEnd, segments - stipeEnd])
+          if (span > 0)
+            next = grid(next, Math.ceil(span / level.stride), level.sides + 1);
+      const vao = CreateVertexArray(gl);
+      gl.bindVertexArray(vao);
+      gl.enableVertexAttribArray(5);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, CreateBuffer(gl));
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Uint16Array.from(indices), gl.STATIC_DRAW);
+      gl.bindVertexArray(null);
+      return { vao, indexCount: indices.length };
+    });
+    return { rows, counts, set, levels };
   }
 
   /**
@@ -669,10 +883,12 @@ export default class HerbRenderer {
 
     // Their leaves.
     let u = this.bladeUniforms;
-    if (standing.length)
+    if (standing.some(({ grown }) => grown.organs))
       shared(this.bladeProgram, u);
     for (const { grown, s } of standing) {
-      const blade = grown.sets[0].blade;
+      const blade = grown.sets.find((set) => set)?.blade;
+      if (!blade)
+        continue;
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, grown.organs);
       gl.uniform1i(u.u_organs, 0);
@@ -684,6 +900,8 @@ export default class HerbRenderer {
       SetBladeShape(gl, u, blade);
       let row = 0;
       grown.sets.forEach((set, variant) => {
+        if (!set)
+          return;
         gl.uniform1i(u.u_plantBlades, set.organCount);
         gl.uniform1i(u.u_bladeRow, row);
         row += set.organCount;
@@ -694,6 +912,56 @@ export default class HerbRenderer {
           gl.bindVertexArray(level.vao);
           drawLevel(s, variant, l, set.organCount, level.indexCount, gl.UNSIGNED_SHORT);
         });
+      });
+    }
+
+    // Their fronds.
+    u = this.frondUniforms;
+    if (standing.some(({ grown }) => grown.fronds))
+      shared(this.frondProgram, u);
+    for (const { grown, s } of standing) {
+      const fronds = grown.fronds;
+      if (!fronds)
+        continue;
+      const shape = fronds.set.frond;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, fronds.rows);
+      gl.uniform1i(u.u_fronds, 0);
+      gl.uniform1i(u.u_species, s);
+      gl.uniform1f(u.u_tall, grown.tall);
+      gl.uniform4fv(u.u_seasonKeys, grown.seasonKeys);
+      gl.uniform1f(u.u_through, 1);
+      SetBladeShape(gl, u, fronds.set.blade);
+      gl.uniform1i(u.u_pairs, shape.pairs);
+      gl.uniform1i(u.u_segments, shape.segments);
+      gl.uniform1i(u.u_stipeEnd, shape.stipeEnd);
+      gl.uniform1f(u.u_pinnaLength, shape.pinnaLength);
+      gl.uniform1f(u.u_pinnaAngle, shape.angleDeg);
+      gl.uniform1f(u.u_sweep, shape.apexSweepDeg);
+      gl.uniform1f(u.u_droop, shape.droopDeg);
+      gl.uniform1f(u.u_circinate, shape.circinateCoil);
+      gl.uniform1f(u.u_rachisRadius, shape.rachisRadius);
+      gl.uniform1f(u.u_aspect, shape.aspect);
+      gl.uniform1f(u.u_stipe, shape.stipe);
+      gl.uniform3fv(u.u_stipeColor, shape.stipeColor);
+      let row = 0;
+      fronds.counts.forEach((count, variant) => {
+        if (count) {
+          gl.uniform1i(u.u_plantFronds, count);
+          gl.uniform1i(u.u_frondRow, row);
+          fronds.levels.forEach((level, l) => {
+            const { outline, rows, cols, sides, stride } = FrondLevels[l];
+            gl.uniform1i(u.u_level, l);
+            gl.uniform1i(u.u_outline, outline ? 1 : 0);
+            gl.uniform1i(u.u_rows, rows);
+            gl.uniform1i(u.u_cols, cols);
+            gl.uniform1i(u.u_sides, Math.max(1, sides));
+            gl.uniform1i(u.u_stride, stride);
+            gl.bindVertexArray(level.vao);
+            drawLevel(s, variant, l, count, level.indexCount, gl.UNSIGNED_SHORT);
+          });
+        }
+        row += count;
       });
     }
 

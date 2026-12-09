@@ -229,13 +229,20 @@ function MeshToSrgb(mesh: MeshStream) {
 
 function PlantToSrgb(plant: PlantOutput) {
   (plant as PlantWithRecorded).recordedMeshes?.forEach((recorded) => MeshToSrgb(recorded.mesh));
+  // (A plant's frond sets can share one shape: its stipe's colour is converted once.)
+  const stipes = new Set<number[]>();
   plant.organSets.forEach((set: OrganSet) => {
-    if (set.kind !== 'blade')
+    if (set.kind !== 'blade' && set.kind !== 'frond')
       return;
-    const stride = set.organs.length / set.organCount;
+    // Each organ's three colour keys (see BladeOrganSet and FrondOrganSet).
+    const stride = set.organs.length / set.organCount, keys = set.kind === 'blade' ? 32 : 28;
     for (let o = 0; o < set.organCount; o++)
-      for (let k = 32; k < 41; k++)
+      for (let k = keys; k < keys + 9; k++)
         set.organs[o * stride + k] = ToSrgb(set.organs[o * stride + k]);
+    if (set.kind === 'frond' && !stipes.has(set.frond.stipeColor)) {
+      set.frond.stipeColor = set.frond.stipeColor.map(ToSrgb) as [number, number, number];
+      stipes.add(set.frond.stipeColor);
+    }
   });
   plant.tubes.tintColors = plant.tubes.tintColors.map((c) => c.map(ToSrgb) as [number, number, number]);
 }
