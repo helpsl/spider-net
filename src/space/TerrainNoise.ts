@@ -22,8 +22,6 @@
 
 /** Height of the sea surface. Terrain below it is drawn as water. */
 export const SeaLevel = 0;
-/** The 3D grass grows up to this height (the high pastures); above, rock and alpine ground to the snow (about 1,100 m). */
-export const GrassTop = 600;
 
 /** Cell sizes of the noise layers' first octaves, in metres (powers of two; see above). */
 const PlanetScale = 2 ** 21;    // continents and oceans, ~2,000 km
@@ -205,7 +203,6 @@ function mountainRange(n: number) {
 /** The same functions in GLSL ES 3.0, for shaders that include this text. */
 export const TerrainNoiseGLSL = `
 const float SeaLevel = ${SeaLevel.toFixed(1)};
-const float GrassTop = ${GrassTop.toFixed(1)};
 
 uint hash32(uint x) {
   x ^= x >> 16u;

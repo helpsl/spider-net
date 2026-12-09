@@ -8,7 +8,8 @@ import { Centre, EarthHeightAboveGround as HeightAboveGround, Position, Radius }
 import { ChartGLSL, ChartUniformNames, SetChartUniforms } from "../Chart";
 import { UniformsOf } from "../CutOut";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
-import { ClimateTintAt, GrassTop, SeaLevel } from "../TerrainNoise";
+import { ClimateTintAt, SeaLevel } from "../TerrainNoise";
+import { GrassTopAt } from "../trees/Woods";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "../LocalLights";
 import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
@@ -117,6 +118,7 @@ precision highp int;
 // Each tussock's cell (stepping once a tussock's blades): its offset from the player's cell.
 layout (location = 5) in vec2 a_cell;
 uniform vec2 u_playerCell;
+uniform float u_grassTop;            // how high the grass grows round here, metres (Woods' GrassTopAt)
 uniform int u_level;                // the detail drawn (Levels): tussocks at another are left out
 uniform vec2 u_levelUntil;          // where the first two levels end, metres
 
@@ -185,7 +187,7 @@ void main() {
   // Grass where the terrain is green (see GrassDetailGLSL's grassy): above
   // the beach, below the snow, and not so steep it's rock (a rise of 1.1 m
   // a metre: 1 - normal's up part about 0.36).
-  if (land < ${(SeaLevel + 2.5).toFixed(1)} || land > ${GrassTop.toFixed(1)} || length(rise) > 1.1) {
+  if (land < ${(SeaLevel + 2.5).toFixed(1)} || land > u_grassTop || length(rise) > 1.1) {
     leaveOut();
     return;
   }
@@ -404,7 +406,7 @@ export default class GrassRenderer {
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.cards = new GrassCards(gl);
     this.uniforms = UniformsOf(gl, this.program, ['u_viewProjection', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
-      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint', ...LocalLightsUniforms,
+      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint', 'u_grassTop', ...LocalLightsUniforms,
       'u_playerCell', 'u_level', 'u_levelUntil', 'u_tussockBlades', 'u_variantBlades', 'u_variantRow', 'u_rows', 'u_cols', ...BladeUniformNames,
       ...ChartUniformNames, ...TerrainHeights.UniformNames]);
   }
@@ -520,6 +522,7 @@ export default class GrassRenderer {
     gl.uniform1f(u.u_wind, 0.6);
     gl.uniform3fv(u.u_seasonTint, this.SeasonTint);
     gl.uniform3fv(u.u_climateTint, ClimateTintAt(around));
+    gl.uniform1f(u.u_grassTop, GrassTopAt(around));
     gl.uniform1f(u.u_season, dayNight.Season);
     gl.uniform4fv(u.u_seasonKeys, this.seasonKeys);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);

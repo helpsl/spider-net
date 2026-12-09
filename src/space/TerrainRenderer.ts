@@ -10,9 +10,9 @@ import {
 } from "./Planet";
 import { FarDistance } from "./BodySizes";
 import { ChartGLSL, SetChartUniforms } from "./Chart";
-import { ClimateGLSL, GrassTop, TerrainNoiseGLSL } from "./TerrainNoise";
+import { ClimateGLSL, TerrainNoiseGLSL } from "./TerrainNoise";
 import TerrainHeights, { BlendFraction, RingCells, RingGrid, RingsFor } from "./TerrainHeights";
-import { CoverGLSL, CoverSize, CoverTable, SiteGLSL, TreeSpacing } from "./trees/Woods";
+import { CoverGLSL, CoverSize, CoverTable, LinesGLSL, SiteGLSL, TreeSpacing } from "./trees/Woods";
 import { Slots, StandCells, StandSizeMost } from "./trees/TreeTypes";
 import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "./LocalLights";
 import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
@@ -627,6 +627,7 @@ void main() {
 function LandColourGLSL() {
   return `
 ${ClimateGLSL}
+${LinesGLSL}
 ${GrassDetailGLSL}
 ${NightGLSL}
 uniform vec3 u_grassSeason;   // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
@@ -738,8 +739,10 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   vec3 rock = vec3(0.42, 0.38, 0.35);
   vec3 snow = vec3(0.94, 0.95, 0.98);
   // Grass wherever the land is green, as GrassRenderer grows tussocks:
-  // above the beach, up to the high pastures, not so steep it's rock.
-  float grassy = smoothstep(1.5, 3.0, h) * (1.0 - smoothstep(${(GrassTop - 40).toFixed(1)}, ${GrassTop.toFixed(1)}, h)) * (1.0 - smoothstep(0.3, 0.42, slope));
+  // above the beach, up to the high pastures (as high as the summers are
+  // warm enough for it here: Woods' grassTop), not so steep it's rock.
+  float top = grassTop(up, climate);
+  float grassy = smoothstep(1.5, 3.0, h) * (1.0 - smoothstep(top - 40.0, top, h)) * (1.0 - smoothstep(0.3, 0.42, slope));
   if (grassy > 0.0 && detail)
     meadow *= mix(vec3(1.0), grassDetail(grassPoint, dpdx, dpdy, up), grassy);
   // The season's colour, near and far, as the 3D grass and its cards.
@@ -747,14 +750,15 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   float pixel = max(length(dpdx), length(dpdy));
   float sandy = 1.0 - smoothstep(0.6, 2.5, h);
   float rocky = smoothstep(0.25, 0.45, slope);
-  // The snow line, about 1,100 m up: higher or lower from place to place,
-  // and lower on flat ground (where snow settles) than on slopes; never
-  // below 900 m, well above the 3D grass (which stops at GrassTop).
-  float snowLine = 1100.0;
-  // (It's never below 900 m, less the blend: no need to work it out lower down.)
-  if (detail && h > 820.0)
-    snowLine = max(900.0, 1100.0 + (grassNoise(grassPoint, 64.0, 7) - 0.5) * 240.0 + (slope - 0.12) * 400.0);
-  float snowy = smoothstep(snowLine - 60.0, snowLine + 60.0, h) * (1.0 - smoothstep(0.35, 0.6, slope));
+  // The snow line, where the summers are too cool to melt it (Woods'
+  // snowLine): higher or lower from place to place, and lower on flat
+  // ground (where snow settles) than on slopes; never within 80 m of
+  // where the grass stops.
+  float snowFrom = snowLine(up, climate);
+  // (It's at most 168 m lower than that, less the blend: no need to work it out lower down.)
+  if (detail && h > snowFrom - 230.0)
+    snowFrom = max(top + 80.0, snowFrom + (grassNoise(grassPoint, 64.0, 7) - 0.5) * 240.0 + (slope - 0.12) * 400.0);
+  float snowy = smoothstep(snowFrom - 60.0, snowFrom + 60.0, h) * (1.0 - smoothstep(0.35, 0.6, slope));
   if (detail) {
     // Sand: ripples and grains; darker where the sea has just left it wet.
     if (sandy > 0.0)
@@ -774,7 +778,7 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // Darker in the woods (where the trees are: canopy), from afar where the trees are too small to show; open meadows keep the grass's colour.
   land = mix(land, forest, canopy * 0.6);
   // Above the trees and the grass, thin alpine turf and scree, browner and greyer up to the snow.
-  land = mix(land, vec3(0.42, 0.40, 0.33), smoothstep(${(GrassTop - 100).toFixed(1)}, 1000.0, h) * 0.8);
+  land = mix(land, vec3(0.42, 0.40, 0.33), smoothstep(top - 100.0, top + 400.0, h) * 0.8);
   // Close to the player, the 3D tussocks are the grass: between them, thatch and the sward's low growth (half soil, half the ground's grass).
   if (soil > 0.0 && grassy > 0.0)
     land = mix(land, soilDetail(grassPoint, dpdx, dpdy, up), soil * grassy * 0.5);

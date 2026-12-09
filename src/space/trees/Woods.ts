@@ -1,5 +1,5 @@
 import { PlanetAxis } from "../DayNight";
-import { BedrockScale, BedrockSeeds, RegionNoise } from "../TerrainNoise";
+import { BedrockScale, BedrockSeeds, Climate, RegionNoise } from "../TerrainNoise";
 import { Plants } from "../../verdant/Plants";
 import { PoorSoilStress, SiteRamps, ToleranceOf, Vigor, type Site, type Tolerance } from "../../verdant/Site";
 import { Flora } from "./Flora";
@@ -38,15 +38,24 @@ export const Tolerances: Tolerance[] = Flora.map((species) => ToleranceOf(Plants
 /**
  * The planet's climate, as far as plants go. Its heights are compressed
  * (mountains a few hundred metres high stand for ranges), so the air cools
- * with height much faster than on Earth: the tree line at the start's
- * latitude is about 550 m up (about where the grass stops: TerrainNoise's GrassTop), the snow about 1,100 m.
+ * with height much faster than on Earth. Nothing stops at a height of its
+ * own: the trees stop where the summers get too cool for the hardiest of
+ * them, the grass a little above (where they're too cool for it:
+ * GrassWarmest), the snow lies from higher still (SnowWarmest); all lower
+ * towards the poles and in the wetter regions (cooler summers), higher in
+ * the dry ones. At the start's latitude: trees to about 900 m, grass to
+ * about 1,000 m, snow from about 1,250 m.
  */
 /** Mean temperature of the warmest month at the sea, °C: at the equator, and how much less at the poles. */
 const WarmestAtEquator = 30, WarmestFall = 18;
 /** ...and of the coldest month. */
 const ColdestAtEquator = 22, ColdestFall = 72;
 /** °C cooler a metre up. */
-const Lapse = 0.03;
+const Lapse = 0.02;
+/** Grass grows where the warmest month is at least this warm, °C: the grass's own limit (Verdant's ecology, as the trees'). */
+const GrassWarmest = ToleranceOf(Plants.grass).warmest[0];
+/** Snow lies all year where the warmest month is cooler than this, °C (flat ground; see the terrain's shader for how it varies about that). */
+const SnowWarmest = 1;
 /** Summers this much hotter (°C) in the driest regions than the wettest (Climate: about -0.5..0.5). */
 const DrySummer = 8;
 /**
@@ -251,6 +260,30 @@ Site siteAt(vec3 up, float land, float climate, vec2 w, vec2 bedrock) {
     clamp(${glsl(Fertility)} + ${glsl(FertilityRange)} * bedrock.x, 0.0, 1.0),
     ${glsl(SoilPH)} + ${glsl(SoilPHRange)} * bedrock.y);
 }
+`;
+
+/** The warmest month at the sea at a point (`up` there, its region's Climate), °C: SiteAt's, less the height's part. */
+const SeaWarmest = (up: ArrayLike<number>, climate: number) => {
+  const sin = up[0] * PlanetAxis[0] + up[1] * PlanetAxis[1] + up[2] * PlanetAxis[2];
+  return WarmestAtEquator - WarmestFall * sin * sin + DrySummer * climate;
+};
+/** How high the grass grows at a point (`up` there, its region's Climate), metres above the sea: to where the summers are too cool for it. As LinesGLSL's grassTop. */
+export const GrassTop = (up: ArrayLike<number>, climate: number) => (SeaWarmest(up, climate) - GrassWarmest) / Lapse;
+/** ...and where the snow lies from (on flat ground). As LinesGLSL's snowLine. */
+export const SnowLine = (up: ArrayLike<number>, climate: number) => (SeaWarmest(up, climate) - SnowWarmest) / Lapse;
+/** GrassTop round `p` (world, from Planet's frame: the planet's centre at `centre`), for the grass drawn round there (it barely changes within the grass's reach). */
+export function GrassTopAt(p: ArrayLike<number>, centre: ArrayLike<number> = [0, -6_371_000, 0]) {
+  const x = p[0] - centre[0], y = p[1] - centre[1], z = p[2] - centre[2], l = Math.hypot(x, y, z), s = 6_371_000 / l;
+  return GrassTop([x / l, y / l, z / l], Climate(x * s, y * s, z * s));
+}
+/** The grass's and the snow's lines in GLSL (GrassTop, SnowLine): `up` in the planet's frame, as siteAt's. */
+export const LinesGLSL = `
+float seaWarmest(vec3 up, float climate) {
+  float s = dot(up, vec3(${Array.from(PlanetAxis).map(glsl).join(', ')}));
+  return ${glsl(WarmestAtEquator)} - ${glsl(WarmestFall)} * s * s + ${glsl(DrySummer)} * climate;
+}
+float grassTop(vec3 up, float climate) { return (seaWarmest(up, climate) - ${glsl(GrassWarmest)}) / ${glsl(Lapse)}; }
+float snowLine(vec3 up, float climate) { return (seaWarmest(up, climate) - ${glsl(SnowWarmest)}) / ${glsl(Lapse)}; }
 `;
 
 /** How thick the woods are on a site, for the terrain's shading: from CoverTable, a 3D texture (u_cover; red and green, linear, clamped). After SiteGLSL. */
