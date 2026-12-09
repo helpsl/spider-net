@@ -414,6 +414,9 @@ export interface TubeSet {
    * does not bulge). Within the parent (d < R) it is no wider than R × (0.7 + 0.2 d / R):
    * under the bark, at its width where it comes out through it. A root (its record's bit 4) swells by rootJunctionSwell
    * instead: a fillet, no collar.
+   * Its surface there is shaded as turning into the bark: a vertex's normal is mixed toward the
+   * direction from the parent's axis by 0.85 × (1 - smoothstep(R, R + 1.2 r, its own distance
+   * from that axis)), so the two meet without a crease.
    */
   junctionSwell: number;
   rootJunctionSwell: number;
