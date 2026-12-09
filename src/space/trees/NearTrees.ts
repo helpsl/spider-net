@@ -150,6 +150,11 @@ vec3 treePoint(vec3 p, out vec3 x, out vec3 z) {
   float c = cos(a_tree.x), s = sin(a_tree.x);
   return a_base + (x * (p.x * c + p.z * s) + a_up * p.y + z * (p.z * c - p.x * s)) * a_tree.y;
 }
+// A direction in the tree's own frame, in the world (x, z: treePoint's).
+vec3 treeDirection(vec3 d, vec3 x, vec3 z) {
+  float c = cos(a_tree.x), s = sin(a_tree.x);
+  return x * (d.x * c + d.z * s) + a_up * d.y + z * (d.z * c - d.x * s);
+}
 ${LogDepthGLSL}
 `;
 
@@ -267,6 +272,7 @@ out vec3 v_color;
 out vec3 v_up;
 out vec3 v_fromCamera;
 out float v_fade;
+out vec4 v_bark;   // where a branch comes out of its parent: the bark's direction there and how far the surface turns to it (tubeVertex)
 layout (location = 7) in vec2 a_slope;   // instance: Placed.slope
 ${shared}
 ${TubeVertexGLSL}
@@ -275,9 +281,11 @@ void main() {
   int piece = gl_VertexID / u_pieceVertices;
   vec3 local, colour;
   float ao;
-  tubeVertex(texelFetch(u_pieces, ivec2(piece % ${PieceRow}, piece / ${PieceRow}), 0).x, gl_VertexID - piece * u_pieceVertices, local, colour, ao);
+  vec4 bark;
+  tubeVertex(texelFetch(u_pieces, ivec2(piece % ${PieceRow}, piece / ${PieceRow}), 0).x, gl_VertexID - piece * u_pieceVertices, local, colour, ao, bark);
   vec3 x, z;
   vec3 world = treePoint(local, x, z);
+  v_bark = vec4(treeDirection(bark.xyz, x, z), bark.w);
   v_color = colour * (0.45 + 0.55 * ao);
   v_up = a_up;
   v_fromCamera = world;
@@ -300,6 +308,7 @@ out vec3 v_color;
 out vec3 v_up;
 out vec3 v_fromCamera;
 out float v_fade;
+out vec4 v_bark;   // where a branch comes out of its parent: the bark's direction there and how far the surface turns to it (tubeVertex); else 0
 ${LogDepthGLSL}
 vec3 treePoint(vec3 p) {
   vec3 x = normalize(u_chartX - u_up * dot(u_chartX, u_up));
@@ -308,6 +317,7 @@ vec3 treePoint(vec3 p) {
   return u_base + (x * (p.x * c + p.z * s) + u_up * p.y + z * (p.z * c - p.x * s)) * u_tree.y;
 }
 void place(vec3 local, vec3 colour, float ao) {
+  v_bark = vec4(0.0);
   vec3 world = treePoint(local);
   v_color = colour * (0.45 + 0.55 * ao);
   v_up = u_up;
@@ -340,8 +350,11 @@ ${RootOnGroundGLSL('u_slope', 'u_tree.y')}
 void main() {
   vec3 local, colour;
   float ao;
-  tubeVertex(a_ring, gl_VertexID, local, colour, ao);
+  vec4 bark;
+  tubeVertex(a_ring, gl_VertexID, local, colour, ao, bark);
   place(local, colour, ao);
+  // (A direction: treePoint's turn, without its place and size.)
+  v_bark = vec4((treePoint(bark.xyz) - u_base) / u_tree.y, bark.w);
 }`;
 
 const detailTemplateVertexShader = `#version 300 es
@@ -422,6 +435,7 @@ in vec3 v_color;
 in vec3 v_up;
 in vec3 v_fromCamera;
 in float v_fade;
+in vec4 v_bark;
 out vec4 outColor;
 ${lightingGLSL}
 void main() {
@@ -429,6 +443,11 @@ void main() {
   vec3 n = normalize(cross(dFdx(v_fromCamera), dFdy(v_fromCamera)));
   vec3 toEye = normalize(-v_fromCamera);
   if (dot(n, toEye) < 0.0) n = -n;
+  // Where a branch comes out of its parent its surface turns into the
+  // parent's bark, so the two meet without a crease (Verdant's
+  // TubeSet.junctionSwell).
+  if (v_bark.w > 0.002)
+    n = normalize(mix(n, normalize(v_bark.xyz), v_bark.w));
   outColor = vec4(v_color * light(n, normalize(v_up), toEye), 1.0);
 }`;
 
@@ -446,8 +465,9 @@ ${RootsAsGrownGLSL}
 void main() {
   vec3 position, colour;
   float ao;
+  vec4 bark;   // (pictures aren't lit by the surface)
   if (u_tube == 1)
-    tubeVertex(a_ring, gl_VertexID, position, colour, ao);
+    tubeVertex(a_ring, gl_VertexID, position, colour, ao, bark);
   else
     treeVertex(a_position, a_color, a_ao, position, colour, ao);
   v_color = colour * (0.45 + 0.55 * ao);

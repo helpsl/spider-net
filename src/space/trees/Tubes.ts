@@ -12,10 +12,19 @@ import type { TubeSet } from "../../verdant/package/Verdant";
  * centre, radius (swollen where the tube leaves its parent's bark: TubeSet's
  * junctionSwell), frame (the point's frame normal made square to the
  * tangent), look, and whether its cross-section is profiled (ribs, a pad,
- * buttresses: drawn by the shader, round it).
+ * buttresses: drawn by the shader, round it). A tube that leaves its
+ * parent's bark has a seat too (the parent's axis and bark there), which
+ * its first rings point to: the shader turns its surface into the bark's
+ * there (tubeVertex's bark).
  */
 
-/** Texels (RGBA32F) a ring: centre and radius; frame normal and AO; tangent and colour (packed: TubeColour); profile (flags: ProfileFlags) and how far along its tube, and 1 for a root's (else 0). */
+/**
+ * Texels (RGBA32F) a ring: centre and radius; frame normal and AO; tangent and colour (packed: TubeColour); profile (flags: ProfileFlags;
+ * and 4 × how much of its ribs' depth it has, 0..255: none where it leaves its parent, all from 1.5 of its radius out),
+ * how far along its tube, 1 for a root's (else 0), and its tube's seat's ring + 1 (0: none, or too far from it to matter).
+ * A seat takes a ring's place among them: the parent's point there and its bark's radius; the parent's axis and the tube's base radius
+ * (negative where the parent ends there: past its tip, the bark is round the tip).
+ */
 export const TubeTexels = 4;
 /** Rings a row of the texture (TubeTexels × this texels wide: 2048, as wide as every WebGL 2 device takes). */
 export const TubeRowRings = 512;
@@ -119,25 +128,52 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
     // points, if its base is at the parent's point (as Verdant's viewer).
     const root = (flags & 16) !== 0, swell = root ? set.rootJunctionSwell : set.junctionSwell;
     const parent = tv.getUint32(b + 6, true);
-    let junction: { at: number[], radius: number, base: number } | null = null;
+    let junction: { at: number[], axis: number[], atTip: boolean, bark: number, base: number, lean: number } | null = null;
     if (swell > 0 && parent !== 0xffffffff) {
-      const parentPoint = tv.getUint32(parent * 16, true) + tv.getUint16(b + 10, true);
+      const pb16 = parent * 16, parentFirst = tv.getUint32(pb16, true), parentLast = parentFirst + tv.getUint16(pb16 + 4, true) - 1;
+      const parentPoint = parentFirst + tv.getUint16(b + 10, true);
       const at = pos(parentPoint), rp = radius(parentPoint, endOf(parent));
-      if (Math.hypot(...sub(pos(first), at)) < rp * 0.75 + 1e-4)
-        junction = { at, radius: rp, base: radius(first, end) };
-    }
-    const profile = flags & 32 ? Profiled | (order === 0 ? Trunk : 0) : 0;
-    const radii = along.map((g) => {
-      let r = radius(g.j, end);
-      if (junction && g.j - first < 8) {
-        const d = Math.hypot(...sub(g.c, junction.at)), x = Math.min(1, Math.max(0, (d - junction.radius) / Math.max(1e-6, 1.5 * junction.base)));
-        // (A fork swells no wider than its parent; within the parent, inside its bark.)
-        r = Math.min(r * (1 + swell * (1 - x) ** 2), Math.max(r, 0.9 * junction.radius));
-        if (d < junction.radius)
-          r = Math.min(r, junction.radius - d);
+      if (Math.hypot(...sub(pos(first), at)) < rp * 0.75 + 1e-4) {
+        const axis = norm(sub(pos(Math.min(parentPoint + 1, parentLast)), pos(parentPoint > parentFirst ? parentPoint - 1 : parentPoint)));
+        junction = {
+          at, axis, atTip: parentPoint === parentLast,
+          // (The bark of a ribbed parent: its ribs' valleys, so the collar starts where the tube first shows.)
+          bark: rp * (set.tubes[pb16 + 15] & 32 ? 1 - set.crossSection.ribDepth : 1),
+          base: radius(first, end),
+          // (A branch leaving along its parent swells less: its collar lies in the parent's wood.)
+          lean: dot(norm(sub(pos(Math.min(first + 1, last)), pos(first))), axis),
+        };
       }
+    }
+    // (From the parent's axis; past its tip, from the tip.)
+    const fromAxis = (c: number[]) => {
+      const q = sub(c, junction!.at), past = dot(q, junction!.axis), along = junction!.atTip ? Math.min(past, 0) : past;
+      return Math.hypot(...sub(q, junction!.axis.map((v) => v * along)));
+    };
+    const profile = flags & 32 ? Profiled | (order === 0 ? Trunk : 0) : 0;
+    const ribs: number[] = [], seated: boolean[] = [];
+    const radii = along.map((g, q) => {
+      let r = radius(g.j, end), ribsIn = 1, near = false;
+      if (junction && Math.min(g.j, k) - first < 12) {
+        const d = fromAxis(g.c), x = Math.min(1, Math.max(0, (d - junction.bark) / Math.max(1e-6, 1.5 * junction.base)));
+        // (A fork swells no wider than its parent; within the parent, under its bark.)
+        r = Math.min(r * (1 + swell * (1 - junction.lean ** 2) * (1 - x) ** 2), Math.max(r, 0.9 * junction.bark));
+        if (d < junction.bark)
+          r = Math.min(r, junction.bark * (0.7 + 0.2 * d / junction.bark));
+        ribsIn = x * x * (3 - 2 * x);
+        // (Its surface turns into the bark's within 1.2 of its base radius of it: tubeVertex.)
+        near = d - 1.3 * r < junction.bark + 1.2 * junction.base;
+      }
+      ribs[q] = ribsIn;
+      seated[q] = near;
       return r;
     });
+    let seat = 0;
+    if (junction && seated.some((near) => near)) {
+      seat = rings.length / (TubeTexels * 4) + 1;
+      rings.push(junction.at[0], junction.at[1], junction.at[2], junction.bark, junction.axis[0], junction.axis[1], junction.axis[2],
+        Math.max(junction.base, 1e-5) * (junction.atTip ? -1 : 1), 0, 0, 0, 0, 0, 0, 0, 0);
+    }
     const firstRing = rings.length / (TubeTexels * 4);
     KeptRings(along.map((g) => g.c), radii, tolerance).forEach((q, kept) => {
       const g = along[q], r = radii[q];
@@ -146,7 +182,7 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
       n = dot(n, n) > 1e-8 ? norm(n) : norm(cross(g.tan, Math.abs(g.tan[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
       const c = g.j * 28;
       rings.push(g.c[0], g.c[1], g.c[2], r, n[0], n[1], n[2], pb[c + 22] / 255, g.tan[0], g.tan[1], g.tan[2], TubeColour(colour(pb[c + 23] / 255)),
-        profile, (g.j - first) / Math.max(1, last - first), root ? 1 : 0, 0);
+        profile + 4 * Math.round(ribs[q] * 255), (g.j - first) / Math.max(1, last - first), root ? 1 : 0, seated[q] ? seat : 0);
       if (kept > 0) {
         const o = (firstRing + kept - 1) * TubeTexels * 4, p = [rings[o], rings[o + 1], rings[o + 2]];
         segments.push({ ring: firstRing + kept - 1, order, at: lerp(p, g.c, 0.5), radius: Math.max(r, rings[o + 3]), root });
@@ -227,7 +263,11 @@ export function TubeGrid(sides: number, tipBands: number) {
  * (u_rings: DecodeTubes' Rings) and gl_VertexID's ring and side (TubeGrid,
  * with u_sides; u_tip: a tip's dome's bands, 0 for a segment): the cross-section round, or a
  * profiled tube's ribs, pad or buttresses, as Verdant's viewer draws them
- * (its VS_TUBE; TubeSet.crossSection).
+ * (its VS_TUBE; TubeSet.crossSection). `bark`: where the tube comes out of
+ * its parent its surface turns into the parent's bark (TubeSet.junctionSwell):
+ * the direction from the parent's axis there (the tree's frame), and how
+ * far a surface's normal there is to be turned towards it (0: not at all),
+ * for the programs that light the wood.
  */
 export const TubeVertexGLSL = `
 uniform highp sampler2D u_rings;
@@ -238,7 +278,7 @@ uniform int u_tip;
 uniform vec4 u_crossSection;   // ribCount, ribDepth, buttressCount, buttressReach
 uniform vec3 u_pad;            // padWidth, padThickness, padRadius
 vec4 ringTexel(int ring, int k) { return texelFetch(u_rings, ivec2((ring % ${TubeRowRings}) * ${TubeTexels} + k, ring / ${TubeRowRings}), 0); }
-void tubeVertex(uint word, int vertex, out vec3 p, out vec3 colour, out float ao) {
+void tubeVertex(uint word, int vertex, out vec3 p, out vec3 colour, out float ao, out vec4 bark) {
   int along = vertex / u_sides, side = vertex - along * u_sides;
   int ring = int(word & 0x7fffffffu) + (u_tip > 0 ? 0 : along);
   vec4 t0 = ringTexel(ring, 0), t1 = ringTexel(ring, 1), t2 = ringTexel(ring, 2), t3 = ringTexel(ring, 3);
@@ -250,8 +290,8 @@ void tubeVertex(uint word, int vertex, out vec3 p, out vec3 colour, out float ao
   if ((profile & ${Profiled}) != 0) {
     float fade = cos(phi);
     if (u_crossSection.x > 0.0) {
-      // (no ribs where too few sides to show them)
-      float depth = u_crossSection.y * fade * clamp((float(u_sides) - 2.0 * u_crossSection.x) / (2.0 * u_crossSection.x), 0.0, 1.0);
+      // (no ribs where too few sides to show them; they rise out of a round base where the tube leaves its parent)
+      float depth = u_crossSection.y * fade * float(profile >> 2) / 255.0 * clamp((float(u_sides) - 2.0 * u_crossSection.x) / (2.0 * u_crossSection.x), 0.0, 1.0);
       rx = ry = r * (1.0 + depth * cos(th * u_crossSection.x));
       shade = 0.86 + 0.14 * cos(th * u_crossSection.x) * fade;
     } else if (u_pad.z > 0.0) {
@@ -269,6 +309,15 @@ void tubeVertex(uint word, int vertex, out vec3 p, out vec3 colour, out float ao
   p = u_tip > 0
     ? t0.xyz + tangent * (sin(phi) * max(rx, ry) * ((word & ${RoundTip >>> 0}u) != 0u ? 0.65 : 0.0)) + rim * max(1e-4, cos(phi))
     : t0.xyz + rim;
+  bark = vec4(0.0);
+  if (t3.w > 0.5 && u_tip == 0) {
+    vec4 seat = ringTexel(int(t3.w) - 1, 0), axis = ringTexel(int(t3.w) - 1, 1);
+    vec3 q = p - seat.xyz;
+    float past = dot(q, axis.xyz);
+    vec3 fromAxis = q - axis.xyz * (axis.w < 0.0 ? min(past, 0.0) : past);
+    float away = length(fromAxis);
+    bark = vec4(fromAxis / max(away, 1e-6), 0.85 * (1.0 - smoothstep(seat.w, seat.w + 1.2 * abs(axis.w), away)));
+  }
   if (t3.z > 0.5)
     p = rootOnGround(p);
   uint packed = uint(t2.w);

@@ -236,8 +236,9 @@ ${RootsAsGrownGLSL}
 void main() {
   vec3 position, colour;
   float ao;
+  vec4 bark;   // (pictures aren't lit by the surface)
   if (u_tube == 1)
-    tubeVertex(a_ring, gl_VertexID, position, colour, ao);
+    tubeVertex(a_ring, gl_VertexID, position, colour, ao, bark);
   else
     treeVertex(a_position, a_color, a_ao, position, colour, ao);
   // Unlit (the cards are lit when drawn), with Verdant's ambient occlusion:
