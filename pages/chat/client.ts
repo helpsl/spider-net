@@ -369,8 +369,16 @@ function renderPeople() {
     detail.className = 'chat-person-detail';
     detail.textContent = `${SafetyCode(member.Id)} · ${describe(member.Id)}`;
     button.append(name, detail);
+    // Shown, not a tooltip: phones have none, and are where this mostly happens.
+    const failed = linkDetail(member.Id);
+    if (failed) {
+      const last = document.createElement('span');
+      last.className = 'chat-person-detail';
+      last.textContent = failed;
+      button.append(last);
+    }
     button.disabled = member.Id === room?.MyId;
-    button.title = ['Send a private message', linkDetail(member.Id)].filter(Boolean).join('. ');
+    button.title = 'Send a private message';
     button.addEventListener('click', () => {
       toSelect.value = member.Id;
       text.focus();
