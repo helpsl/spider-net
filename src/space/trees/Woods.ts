@@ -1,34 +1,45 @@
 import { PlanetAxis } from "../DayNight";
-import { BedrockScale, BedrockSeeds } from "../TerrainNoise";
-import { Plants, type PlantName } from "../../verdant/Plants";
+import { BedrockScale, BedrockSeeds, RegionNoise } from "../TerrainNoise";
+import { Plants } from "../../verdant/Plants";
 import { PoorSoilStress, SiteRamps, ToleranceOf, Vigor, type Site, type Tolerance } from "../../verdant/Site";
+import { Flora } from "./Flora";
+import { Slots } from "./TreeTypes";
 
 /** Trees stand on a grid this many metres apart (one tree a cell, if the ground suits): TreeCards and NearTrees. */
 export const TreeSpacing = 7;
 
 /**
- * The species grown (TreeCards.Trees, in this order). Which grows where
- * comes from the place (its site: SiteAt) and what each species tolerates
- * of it (Verdant's ecology.*, in its plants' parameters: ToleranceOf), not
- * from a table kept here:
+ * Which species (of Flora; a species' number is its place there) grows
+ * where comes from the place and what each species tolerates of it
+ * (Verdant's ecology.*, in its plants' parameters: ToleranceOf), not from
+ * a table kept here:
  *
- * - A species' vigor at a site (Verdant's: Vigor) is how well it does
- *   there, 0..1. Where no species does well there are no trees (the tree
- *   line is where the summers get too cool, not a height), and where the
- *   best does poorly the woods are thin.
+ * - A species' vigor at a site (SiteAt; Verdant's vigor: Vigor) is how
+ *   well it does there, 0..1. Where none does well there are no trees (the
+ *   tree line is where the summers get too cool, not a height).
+ * - Each species has its range: the regions of the planet it's reached
+ *   (RangeSize across), rare outside them. So woods on like ground differ
+ *   from region to region, and no place has every species that could live
+ *   there.
  * - Woods are stands: each species has its own patches about StandSize
  *   across where it does best of all, so a wood is mostly one or two
  *   species with a few of the others that live there.
+ * - A cell's tree is the species that wins it: each draws a lot weighted
+ *   by all of these (KindAt), so the more it's favoured the more cells it
+ *   takes. The cell then has a tree or not by how well that species does
+ *   there and how thick it stands at best (TreeSpecies.density).
+ *
+ * Only some species are grown at a time (Slots: the ones that win most
+ * cells round the player, TreeCards), so a cell is won among those: where
+ * its real winner isn't grown yet, the next best stands there till it is.
  */
-export enum Tree { Oak, Birch, Pine, Spruce, Willow, Baobab }
-const TreePlants: PlantName[] = ['oak', 'birch', 'pine', 'spruce', 'willow', 'baobab'];
-export const Tolerances: Tolerance[] = TreePlants.map((name) => ToleranceOf(Plants[name]));
+export const Tolerances: Tolerance[] = Flora.map((species) => ToleranceOf(Plants[species.preset]));
 
 /**
  * The planet's climate, as far as plants go. Its heights are compressed
  * (mountains a few hundred metres high stand for ranges), so the air cools
  * with height much faster than on Earth: the tree line at the start's
- * latitude is about 500 m up, the snow about 1,100 m.
+ * latitude is about 550 m up (about where the grass stops: TerrainNoise's GrassTop), the snow about 1,100 m.
  */
 /** Mean temperature of the warmest month at the sea, °C: at the equator, and how much less at the poles. */
 const WarmestAtEquator = 30, WarmestFall = 18;
@@ -50,10 +61,14 @@ const HollowSize = 90, HollowWet = 0.1;
 /** Soil's depth, metres, and on the rocky patches (about RockySize wide, this share of the ground's noise); thinner high up (to this share, over these heights). */
 const DeepSoil = 1.8, ThinSoil = 0.35, RockySize = 60, Rocky = [0.6, 0.85], HighSoil = 0.45, HighSoilHeights = [250, 600];
 /** Fertility and pH on middling bedrock, and how far Bedrock's two values (about ±0.5) move them. */
-const Fertility = 0.55, FertilityRange = 0.9, SoilPH = 5.9, SoilPHRange = 2.2;
+const Fertility = 0.55, FertilityRange = 0.9, SoilPH = 6.3, SoilPHRange = 1.8;
 /** Each species' stands are about this wide (metres). */
 const StandSize = 150;
-/** No trees where the best species' vigor is below the first; woods at their thickest from the second. */
+/** The hashes' salts for a species' stands and its lots (plus its number: room for a thousand species). */
+const StandSalt = 1000, LotSalt = 2000;
+/** A species' range: regions about this wide (metres), where its noise (RegionNoise) is above the first (wholly in it from the second); and how it does outside one, over inside. */
+const RangeSize = 2 ** 15, RangeSeed = 301, RangeNoise = [0.02, 0.2], OutOfRange = 0.04;
+/** A species doesn't grow where its vigor is below the first; it stands at its thickest from the second. */
 const CoverVigor = [0.2, 0.55];
 /** Trees stand no nearer the sea than this (metres up): the shore's sand and salt. */
 const ShoreHeights = [45, 70];
@@ -69,7 +84,7 @@ const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 /**
  * The site at a point: `up` there (the planet's frame), its height above
  * the sea, its region's Climate, where it is on the chart (u, v: the
- * hollows and rocky patches) and its Bedrock. As WoodsGLSL's siteAt.
+ * hollows and rocky patches) and its Bedrock. As SiteGLSL's siteAt.
  * (Not by the ground's slope: the cards' shader and PlaceTrees work that
  * out at different detail, and must agree on each cell's tree.)
  */
@@ -85,55 +100,122 @@ export function SiteAt(up: ArrayLike<number>, land: number, climate: number, u: 
   };
 }
 
-/** `site` with middling bedrock: what the woods' cover goes by (TreeCover), so the terrain needn't work the bedrock out. */
-const onMiddlingBedrock = (site: Site): Site => ({ ...site, fertility: Fertility, pH: SoilPH });
-
-/** How thick the woods are at a site, 0 (none: no species lives there) .. 1: by how well the best species does on middling bedrock. As SiteGLSL's treeCover. */
-export function TreeCover(site: Site, land: number) {
-  const middling = onMiddlingBedrock(site);
-  const best = Math.max(...Tolerances.map((tolerance) => Vigor(middling, tolerance)));
-  return smoothstep(CoverVigor[0], CoverVigor[1], best) * smoothstep(ShoreHeights[0], ShoreHeights[1], land);
+/** A species' range at a surface point (metres from the planet's centre): 1 inside it, OutOfRange outside. As KindsGLSL's. */
+export function InRange(species: number, x: number, y: number, z: number) {
+  return OutOfRange + (1 - OutOfRange) * smoothstep(RangeNoise[0], RangeNoise[1], RegionNoise(x, y, z, RangeSize, RangeSeed + species));
 }
 
 /**
- * Which species stands at chart point (u, v) of a site, and its vigor
- * there; or none (nothing lives on this bedrock). `pick`: the cell's hash.
- * Each species' weight is its vigor times its stand's noise, sharpened so
- * the best there takes most of the cells. As SiteGLSL's treeSpecies.
+ * Which of `kinds` (species' numbers by slot; -1 an empty slot) stands in
+ * cell (i, j), at chart point (u, v) of `site`, surface point (x, y, z):
+ * its slot and vigor there, and how thick it stands (0..1: the cell has a
+ * tree if its own chance, with the woods' clearings, is within that); or
+ * none (nothing of these lives here). As KindsGLSL's kindAt.
  */
-export function TreeSpecies(site: Site, u: number, v: number, pick: number): { species: Tree, vigor: number } | null {
-  const vigors = Tolerances.map((tolerance) => Vigor(site, tolerance));
-  const weights = vigors.map((vigor, s) => vigor > CoverVigor[0] ? Math.pow(vigor * (0.35 + woodsNoise(u, v, StandSize, 50 + s)), 4) : 0);
-  const total = weights.reduce((a, b) => a + b, 0);
-  if (!(total > 0))
-    return null;
-  let at = pick * total, species = 0;
-  for (let s = 0; s < weights.length; s++) {
-    species = s;
-    if (weights[s] > 0 && at < weights[s])
-      break;
-    at -= weights[s];
+export function KindAt(site: Site, land: number, x: number, y: number, z: number, u: number, v: number, i: number, j: number, kinds: ArrayLike<number>):
+  { slot: number, vigor: number, cover: number } | null {
+  let slot = -1, best = Infinity, grows = 0;
+  for (let k = 0; k < kinds.length; k++) {
+    const species = kinds[k];
+    if (species < 0)
+      continue;
+    const vigor = Vigor(site, Tolerances[species]);
+    if (!(vigor > CoverVigor[0]))
+      continue;
+    const weight = vigor * (0.35 + woodsNoise(u, v, StandSize, StandSalt + species)) * InRange(species, x, y, z);
+    // The lot: an exponential's draw over its weight, the least winning: each then wins in proportion to its weight, whichever others are drawn with it.
+    const lot = -Math.log(Math.max(cellHash(i, j, LotSalt + species), 1e-7)) / (weight * weight * weight * weight);
+    if (lot < best)
+      [slot, best, grows] = [k, lot, vigor];
   }
-  // (Rounding at the top of the range: the last species that lives here.)
-  while (!weights[species])
-    species--;
-  return { species, vigor: vigors[species] };
+  if (slot < 0)
+    return null;
+  return { slot, vigor: grows, cover: Flora[kinds[slot]].density * smoothstep(CoverVigor[0], CoverVigor[1], grows) * smoothstep(ShoreHeights[0], ShoreHeights[1], land) };
+}
+
+/**
+ * How thick the woods are on a site, 0..1, whatever its bedrock and
+ * whichever species have reached it: every species' cover there on
+ * middling bedrock, each counted by how well it does (as its lot's
+ * weight). What the terrain shades its ground by (CoverTable), near and
+ * from orbit.
+ */
+function ExpectedCover(site: Site) {
+  let cover = 0, total = 0;
+  for (let species = 0; species < Flora.length; species++) {
+    const vigor = Vigor(site, Tolerances[species]);
+    if (vigor > CoverVigor[0]) {
+      const weight = vigor ** 4;
+      cover += weight * Flora[species].density * smoothstep(CoverVigor[0], CoverVigor[1], vigor);
+      total += weight;
+    }
+  }
+  return total > 0 ? cover / total : 0;
+}
+
+/**
+ * ExpectedCover as a table for the terrain's shader (CoverGLSL's
+ * treeCover): by the warmest month, the coldest and the soil's moisture
+ * (CoverSize texels over CoverRanges), on deep soil (red) and on thin
+ * (green), a byte each.
+ */
+export const CoverSize = [32, 32, 16] as const;
+const CoverRanges = [[-10, 40], [-50, 30], [0, 1]] as const;
+export function CoverTable() {
+  const [nx, ny, nz] = CoverSize, table = new Uint8Array(nx * ny * nz * 2);
+  const at = (axis: 0 | 1 | 2, index: number) => CoverRanges[axis][0] + (CoverRanges[axis][1] - CoverRanges[axis][0]) * index / (CoverSize[axis] - 1);
+  for (let k = 0; k < nz; k++)
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const site = { warmestMonthC: at(0, i), coldestMonthC: at(1, j), moisture: at(2, k), depth: DeepSoil, fertility: Fertility, pH: SoilPH };
+        const o = ((k * ny + j) * nx + i) * 2;
+        table[o] = Math.round(255 * ExpectedCover(site));
+        table[o + 1] = Math.round(255 * ExpectedCover({ ...site, depth: ThinSoil }));
+      }
+  return table;
+}
+
+/**
+ * The species that win most cells round chart point (u, v), out to
+ * `reach` metres (more counted near than far), of all there are: what's
+ * worth growing there, the most first, each with its share of the cells
+ * that have a tree. `landAt`: the surface point and land height at a
+ * chart point. (Each cell's winner among every species, as KindAt.)
+ */
+export function Census(u: number, v: number, reach: number, samples: number, landAt: (u: number, v: number) => { up: [number, number, number], land: number },
+  siteAt: (up: [number, number, number], land: number, u: number, v: number) => Site, radius: number): { species: number, share: number }[] {
+  const every = Flora.map((_, species) => species), counts = Flora.map(() => 0);
+  let total = 0;
+  for (let n = 0; n < samples; n++) {
+    // (Spread evenly by angle and by distance: so denser near the middle.)
+    const r = reach * (n + 0.5) / samples, a = n * 2.399963;
+    const i = Math.floor((u + r * Math.cos(a)) / TreeSpacing), j = Math.floor((v + r * Math.sin(a)) / TreeSpacing);
+    const cu = (i + 0.5) * TreeSpacing, cv = (j + 0.5) * TreeSpacing;
+    const { up, land } = landAt(cu, cv);
+    const kind = KindAt(siteAt(up, land, cu, cv), land, up[0] * radius, up[1] * radius, up[2] * radius, cu, cv, i, j, every);
+    if (kind) {
+      counts[kind.slot] += kind.cover;
+      total += kind.cover;
+    }
+  }
+  return counts.map((count, species) => ({ species, share: total > 0 ? count / total : 0 })).filter((entry) => entry.share > 0).sort((a, b) => b.share - a.share);
 }
 
 /** A tree's size by its vigor (see StuntedSize). */
 export const SizeByVigor = (vigor: number) => StuntedSize + (1 - StuntedSize) * vigor;
 
-const glsl = (x: number) => Number.isFinite(x) ? (Number.isInteger(x) ? x.toFixed(1) : String(x)) : x > 0 ? '1e9' : '-1e9';
-const list = (values: number[]) => `float[${values.length}](${values.map(glsl).join(', ')})`;
+const glsl = (x: number) => Number.isInteger(x) ? x.toFixed(1) : String(x);
+/** Beyond any site's values: a limit a species doesn't have. */
+const NoLimit = 1e9;
 
 /**
- * Where the woods are and what grows in them, in GLSL: shared by the tree
- * cards (TreeCards: which cells have a tree, and which) and the terrain
- * (shade on the forest floor under them), so they agree; the same on the
- * CPU (for NearTrees: PlaceTrees). On the terrain's chart (metres; see
- * ChartGLSL). The species' tolerances are written in from Tolerances.
+ * The sites, in GLSL (SiteAt, and the woods' clearings): shared by the
+ * tree cards (TreeCards: which cells have a tree, and which) and the
+ * terrain (shade on the forest floor under them), so they agree; the same
+ * on the CPU (for NearTrees: PlaceTrees). On the terrain's chart (metres;
+ * see ChartGLSL).
  */
-export const WoodsGLSL = `
+export const SiteGLSL = `
 float cellHash(ivec2 c, int salt) {
   uint h = uint(c.x) * 0x27d4eb2du ^ uint(c.y) * 0x165667b1u ^ uint(salt) * 0x9e3779b9u;
   h ^= h >> 15; h *= 0x85ebca6bu; h ^= h >> 13; h *= 0xc2b2ae35u; h ^= h >> 16;
@@ -166,89 +248,111 @@ Site siteAt(vec3 up, float land, float climate, vec2 w, vec2 bedrock) {
     clamp(${glsl(Fertility)} + ${glsl(FertilityRange)} * bedrock.x, 0.0, 1.0),
     ${glsl(SoilPH)} + ${glsl(SoilPHRange)} * bedrock.y);
 }
-// The species' tolerances (Verdant's ecology.*: Woods' Tolerances), in Tree's order.
-const int TreeKinds = ${Tolerances.length};
-const float WarmestMin[TreeKinds] = ${list(Tolerances.map((t) => t.warmest[0]))};
-const float WarmestMax[TreeKinds] = ${list(Tolerances.map((t) => t.warmest[1]))};
-const float ColdestMin[TreeKinds] = ${list(Tolerances.map((t) => t.coldest[0]))};
-const float ColdestMax[TreeKinds] = ${list(Tolerances.map((t) => t.coldest[1]))};
-const float MoistureMin[TreeKinds] = ${list(Tolerances.map((t) => t.moisture[0]))};
-const float MoistureMax[TreeKinds] = ${list(Tolerances.map((t) => t.moisture[1]))};
-const float PHMin[TreeKinds] = ${list(Tolerances.map((t) => t.pH[0]))};
-const float PHMax[TreeKinds] = ${list(Tolerances.map((t) => t.pH[1]))};
-const float DepthNeeded[TreeKinds] = ${list(Tolerances.map((t) => t.depthNeeded))};
-const float FertilityNeeded[TreeKinds] = ${list(Tolerances.map((t) => t.fertilityNeeded))};
+`;
+
+/** How thick the woods are on a site, for the terrain's shading: from CoverTable, a 3D texture (u_cover; red and green, linear, clamped). After SiteGLSL. */
+export const CoverGLSL = `
+uniform highp sampler3D u_cover;
+float treeCover(Site site, float land) {
+  vec3 at = (vec3(site.warmest, site.coldest, site.moisture) - vec3(${CoverRanges.map((range) => glsl(range[0])).join(', ')}))
+    / vec3(${CoverRanges.map((range) => glsl(range[1] - range[0])).join(', ')});
+  vec3 size = vec3(${CoverSize.map(glsl).join(', ')});
+  vec2 cover = textureLod(u_cover, (clamp(at, 0.0, 1.0) * (size - 1.0) + 0.5) / size, 0.0).rg;
+  return mix(cover.g, cover.r, clamp((site.depth - ${glsl(ThinSoil)}) / ${glsl(DeepSoil - ThinSoil)}, 0.0, 1.0)) * smoothstep(${glsl(ShoreHeights[0])}, ${glsl(ShoreHeights[1])}, land);
+}
+`;
+
+/** The uniforms KindsGLSL takes: for the species in each slot (`kinds`: their numbers; -1 an empty slot), what each tolerates and how thick it stands. */
+export const KindUniformNames = ['u_kindTemperatures', 'u_kindSoil', 'u_kindNeeds'] as const;
+export function KindUniforms(kinds: ArrayLike<number>): Record<typeof KindUniformNames[number], Float32Array> {
+  const temperatures = new Float32Array(Slots * 4), soil = new Float32Array(Slots * 4), needs = new Float32Array(Slots * 4);
+  const limit = (x: number) => Math.max(-NoLimit, Math.min(NoLimit, x));
+  for (let k = 0; k < Slots; k++) {
+    const species = k < kinds.length ? kinds[k] : -1;
+    needs[k * 4 + 3] = species;
+    if (species < 0)
+      continue;
+    const t = Tolerances[species];
+    temperatures.set([...t.warmest, ...t.coldest].map(limit), k * 4);
+    soil.set([...t.moisture, ...t.pH].map(limit), k * 4);
+    needs.set([t.depthNeeded, t.fertilityNeeded, Flora[species].density], k * 4);
+  }
+  return { u_kindTemperatures: temperatures, u_kindSoil: soil, u_kindNeeds: needs };
+}
+
+/**
+ * Which species stands in a cell, in GLSL (Woods' KindAt), of the ones in
+ * the slots (KindUniforms). After SiteGLSL and the terrain's noise
+ * (TerrainNoiseGLSL's fractalNoise: the species' ranges).
+ */
+export const KindsGLSL = `
+const int Slots = ${Slots};
+uniform vec4 u_kindTemperatures[Slots];   // per slot: its species' warmest month's least and most, its coldest's
+uniform vec4 u_kindSoil[Slots];           // soil moisture's least and most, pH's
+uniform vec4 u_kindNeeds[Slots];          // soil depth and fertility needed, how thick it stands, its number in Flora (-1: an empty slot)
 
 // A factor's stress within [low, high]: 0 from 'ramp' inside each limit, 1 at it and beyond.
-float siteStress(float value, float low, float high, float ramp) {
-  return clamp(1.0 - min(value - low, high - value) / ramp, 0.0, 1.0);
+float siteStress(float value, vec2 limits, float ramp) {
+  return clamp(1.0 - min(value - limits.x, limits.y - value) / ramp, 0.0, 1.0);
 }
-// How well species k does at a site, 0..1 (Verdant's vigor: Site.ts's Vigor).
+// How well slot k's species does at a site, 0..1 (Verdant's vigor: Site.ts's Vigor).
 float vigor(Site site, int k) {
-  float stress = max(max(siteStress(site.warmest, WarmestMin[k], WarmestMax[k], ${glsl(SiteRamps.warmest)}), siteStress(site.coldest, ColdestMin[k], ColdestMax[k], ${glsl(SiteRamps.coldest)})),
-    max(siteStress(site.moisture, MoistureMin[k], MoistureMax[k], ${glsl(SiteRamps.moisture)}), siteStress(site.pH, PHMin[k], PHMax[k], ${glsl(SiteRamps.pH)})));
-  if (DepthNeeded[k] > 0.0)
-    stress = max(stress, clamp(1.0 - site.depth / DepthNeeded[k], 0.0, 1.0));
-  if (FertilityNeeded[k] > 0.0)
-    stress = max(stress, ${glsl(PoorSoilStress)} * clamp(1.0 - site.fertility / FertilityNeeded[k], 0.0, 1.0));
+  float stress = max(max(siteStress(site.warmest, u_kindTemperatures[k].xy, ${glsl(SiteRamps.warmest)}), siteStress(site.coldest, u_kindTemperatures[k].zw, ${glsl(SiteRamps.coldest)})),
+    max(siteStress(site.moisture, u_kindSoil[k].xy, ${glsl(SiteRamps.moisture)}), siteStress(site.pH, u_kindSoil[k].zw, ${glsl(SiteRamps.pH)})));
+  vec2 needs = u_kindNeeds[k].xy;
+  if (needs.x > 0.0)
+    stress = max(stress, clamp(1.0 - site.depth / needs.x, 0.0, 1.0));
+  if (needs.y > 0.0)
+    stress = max(stress, ${glsl(PoorSoilStress)} * clamp(1.0 - site.fertility / needs.y, 0.0, 1.0));
   return 1.0 - stress;
 }
 
-// How thick the woods are at a site of land height 'land', 0 (none) .. 1: by
-// how well the best species does there on middling bedrock (Woods' TreeCover).
-float treeCover(Site site, float land) {
-  site.fertility = ${glsl(Fertility)};
-  site.pH = ${glsl(SoilPH)};
-  float best = 0.0;
-  for (int k = 0; k < TreeKinds; k++)
-    best = max(best, vigor(site, k));
-  return smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, best) * smoothstep(${glsl(ShoreHeights[0])}, ${glsl(ShoreHeights[1])}, land);
-}
-
-// Which species (see Tree) stands at chart point w of a site, and its vigor
-// there ('grows'); -1 if none lives there. pick: the cell's hash. (Woods' TreeSpecies.)
-int treeSpecies(Site site, vec2 w, float pick, out float grows) {
-  float vigors[TreeKinds], weights[TreeKinds];
-  float total = 0.0;
-  for (int k = 0; k < TreeKinds; k++) {
-    vigors[k] = vigor(site, k);
-    float weight = vigors[k] * (0.35 + woodsNoise(w, ${glsl(StandSize)}, 50 + k));
-    weights[k] = vigors[k] > ${glsl(CoverVigor[0])} ? weight * weight * weight * weight : 0.0;
-    total += weights[k];
-  }
+// Which slot's species stands in cell c, at chart point w of a site (its
+// surface point: base + offset, sampled every 'spacing' metres); -1 if none
+// of them lives there. 'grows': its vigor; 'cover': how thick it stands
+// there, 0..1. (Woods' KindAt.)
+int kindAt(Site site, float land, vec3 base, vec3 offset, float spacing, vec2 w, ivec2 c, out float grows, out float cover) {
+  int slot = -1;
+  float best = 1e30;
   grows = 0.0;
-  if (!(total > 0.0))
-    return -1;
-  float at = pick * total;
-  int species = 0;
-  for (int k = 0; k < TreeKinds; k++) {
-    species = k;
-    if (weights[k] > 0.0 && at < weights[k])
-      break;
-    at -= weights[k];
+  cover = 0.0;
+  for (int k = 0; k < Slots; k++) {
+    int species = int(u_kindNeeds[k].w);
+    if (species < 0)
+      continue;
+    float v = vigor(site, k);
+    if (!(v > ${glsl(CoverVigor[0])}))
+      continue;
+    float inRange = ${glsl(OutOfRange)} + ${glsl(1 - OutOfRange)} * smoothstep(${glsl(RangeNoise[0])}, ${glsl(RangeNoise[1])}, fractalNoise(base, offset, ${glsl(RangeSize)}, 1, ${RangeSeed} + species, spacing));
+    float weight = v * (0.35 + woodsNoise(w, ${glsl(StandSize)}, ${StandSalt} + species)) * inRange;
+    float lot = -log(max(cellHash(c, ${LotSalt} + species), 1e-7)) / (weight * weight * weight * weight);
+    if (lot < best) {
+      slot = k;
+      best = lot;
+      grows = v;
+    }
   }
-  for (int k = 0; k < TreeKinds && weights[species] <= 0.0; k++)
-    species--;
-  grows = vigors[species];
-  return species;
+  if (slot >= 0)
+    cover = u_kindNeeds[slot].z * smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, grows) * smoothstep(${glsl(ShoreHeights[0])}, ${glsl(ShoreHeights[1])}, land);
+  return slot;
 }
 float sizeByVigor(float grows) { return ${glsl(StuntedSize)} + ${glsl(1 - StuntedSize)} * grows; }
 `;
 
-/** The bedrock at a surface point (TerrainNoise's Bedrock), for WoodsGLSL's siteAt: where TerrainNoiseGLSL's fractalNoise is. */
+/** The bedrock at a surface point (TerrainNoise's Bedrock), for SiteGLSL's siteAt: where TerrainNoiseGLSL's fractalNoise is. */
 export const BedrockGLSL = `
 vec2 bedrockAt(vec3 base, vec3 offset, float spacing) {
   return vec2(fractalNoise(base, offset, ${glsl(BedrockScale)}, 2, ${BedrockSeeds[0]}, spacing), fractalNoise(base, offset, ${glsl(BedrockScale)}, 2, ${BedrockSeeds[1]}, spacing));
 }
 `;
 
-/** WoodsGLSL's cellHash on the CPU. */
+/** SiteGLSL's cellHash on the CPU. */
 export function cellHash(i: number, j: number, salt: number) {
   let h = Math.imul(i | 0, 0x27d4eb2d) ^ Math.imul(j | 0, 0x165667b1) ^ Math.imul(salt, 0x9e3779b9);
   h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 }
-/** WoodsGLSL's woodsNoise and wooded, on the CPU. */
+/** SiteGLSL's woodsNoise and wooded, on the CPU. */
 function woodsNoise(u: number, v: number, size: number, salt = 41) {
   const gu = u / size, gv = v / size, i = Math.floor(gu), j = Math.floor(gv);
   let fu = gu - i, fv = gv - j;

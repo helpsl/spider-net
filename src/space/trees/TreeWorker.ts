@@ -4,7 +4,7 @@ import type { Plant } from "../../verdant/VerdantGenerator";
 import { DecodeInstances, InstanceFloats as LeafInstanceStride } from "../../verdant/Instances";
 import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
 import { CrossSection, DecodeTubes, ProfileSides, TubeTexels, type TubePiece } from "./Tubes";
-import { DetailedChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, DetailedTemplateFloats, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreeTubes, type TreePlants, type TreeReply, type TreeRequest } from "./TreeTypes";
+import { DetailedChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, DetailedTemplateFloats, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreeTubes, type TreeSpecies, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
  * Prepares trees grown by Verdant (in its own worker: VerdantGenerator) for
@@ -25,21 +25,15 @@ import { DetailedChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, Detai
  * out from the whole tree): only colours, sizes and which triangles are
  * drawn change, so pictures from one season to the next line up.
  */
-let request: TreePlants | null = null;
+/** The trees by slot, and what each is. */
+const plants: Plant[] = [], species: TreeSpecies[] = [];
 self.onmessage = (event: MessageEvent<TreeRequest>) => {
   const message = event.data;
-  if ('plants' in message) {
-    request = message;
-    return;
-  }
   if ('plant' in message) {
-    if (request)
-      request.plants[message.index] = message.plant;
+    plants[message.index] = message.plant;
+    species[message.index] = message.species;
     return;
   }
-  if (!request)
-    return;
-  const { plants, species } = request;
   if ('detailedSeason' in message) {
     const templates = new Map<string, DetailedTemplate>();
     const detailed = (s: number) => Detailed(plants[s], message.detailedSeason, species[s].tint, species[s].leafScale, species[s].trunkOrders, templates);

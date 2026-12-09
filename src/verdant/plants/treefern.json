@@ -1,0 +1,96 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 14,
+  "warmestMonthMaxC": 28,
+  "coldestMonthMinC": 2,
+  "coldestMonthMaxC": 20,
+  "soilMoistureMin01": 0.55,
+  "soilMoistureMax01": 0.95,
+  "soilDepthNeededM": 0.3,
+  "soilFertilityNeeded01": 0.3,
+  "soilPHMin": 4.5,
+  "soilPHMax": 6.8
+ },
+ "seed": 9869,
+ "roots": {
+  "vigorInWaterCulture01": 0.5,
+  "vigorInMist01": 0.5
+ },
+ "material": {
+  "leafCuticleGloss01": 0.1,
+  "woodRoughness01": 0.8,
+  "leafRoughness01": 0.4,
+  "leafTranslucency01": 0.3,
+  "reproductiveRoughness01": 0.6,
+  "reproductiveTranslucency01": 0
+ },
+ "habit": {
+  "meristemLayout": "ApicalRosette"
+ },
+ "orders": [
+  {
+   "branchingHabit": "Monopodial",
+   "apicalDominance01": 1,
+   "tropism": {
+    "gravitropism": -0.8,
+    "selfWeightSag": 0.1,
+    "phototropism": 0.4
+   },
+   "leaf": {
+    "complexity": "Pinnate",
+    "laminaAspect": 0.17,
+    "pinnaPairCount": 28,
+    "bladeArch": 0.6,
+    "bladeVFoldDeg": 18,
+    "leafDensity": 1.4,
+    "abscission01": 0,
+    "petioleLengthRatio": 0.2,
+    "pinnaLengthRatio": 0.2,
+    "pinnaAngleDeg": 78,
+    "pinnaApexSweepDeg": 30,
+    "pinnaDroopDeg": 12,
+    "rachisRadiusRatio": 0.004,
+    "sizeM": 2.3,
+    "marginSerration01": 0.45,
+    "circinateCoil": 7,
+    "springColor": [
+     0.14412847085805777,
+     0.39157247774972326,
+     0.05126945837404324
+    ],
+    "summerColor": [
+     0.042311410620809675,
+     0.19461783044157582,
+     0.0295568344378088
+    ]
+   },
+   "lengthM": 3.2,
+   "radiusScaleM": 0.12
+  }
+ ],
+ "orderCount": 1,
+ "wood": {
+  "pipeModel": "Tips",
+  "barkColor": [
+   0.042311410620809675,
+   0.027320891639074897,
+   0.019382360956935723
+  ],
+  "rootFlareRatio": 1.25
+ },
+ "rosette": {
+  "crownDroopDeg": 88,
+  "deadLeaves01": 0.15,
+  "emergingLeaves01": 0.14
+ },
+ "view": {
+  "distanceM": 10.3,
+  "targetHeightM": 3
+ },
+ "inflorescence": {
+  "layout": "None"
+ },
+ "environment": {
+  "season01": 0.3
+ }
+}

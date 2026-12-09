@@ -12,7 +12,7 @@ import { FarDistance } from "./BodySizes";
 import { ChartGLSL, SetChartUniforms } from "./Chart";
 import { ClimateGLSL, GrassTop, TerrainNoiseGLSL } from "./TerrainNoise";
 import TerrainHeights, { BlendFraction, RingCells, RingGrid, RingsFor } from "./TerrainHeights";
-import { TreeSpacing, WoodsGLSL } from "./trees/Woods";
+import { CoverGLSL, CoverSize, CoverTable, SiteGLSL, TreeSpacing } from "./trees/Woods";
 import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "./LocalLights";
 import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
 import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileMetres, SoilTileMetres, TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
@@ -374,7 +374,7 @@ out float v_land;
 out float v_relief;    // about how far above (+) or below (-) the land around: ridges and hollows (see terrainHeightWith)
 out float v_variety;   // broad patches of lusher and drier land, about -0.5..0.5
 out float v_climate;   // regions tens of kilometres across, drier (+) or wetter (-), about -0.5..0.5
-out float v_treeCover; // how thick the woods are on this site, 0 (none) .. 1 (Woods' treeCover)
+out float v_treeCover; // how thick the woods are on this site, 0 (none) .. 1 (Woods' CoverTable)
 // The air between the camera and this point: light it scatters towards the
 // camera, and how much of the point's own light gets through; and the
 // sunlight reaching the point (reddened by the air it came through).
@@ -405,7 +405,8 @@ vec3 gridNormal(vec2 w, float spacing, float land, float landX, float landZ) {
   return normalize(cross((offsetZ + upZ * landZ) - p, (offsetX + upX * landX) - p));
 }
 
-${WoodsGLSL}
+${SiteGLSL}
+${CoverGLSL}
 
 void main() {
   vec2 w = u_ringOrigin + a_index * u_ringSpacing;
@@ -515,14 +516,14 @@ uniform float u_waterTime;   // seconds, for the waves (wrapped now and then: se
 
 out vec4 outColor;
 
-${WoodsGLSL}
+${SiteGLSL}
 ${LandColourGLSL()}
 ${ToneMapGLSL}
 ${LocalLightsGLSL}
 uniform float u_lightScale;   // DayNight.LightScale
 
 // The near trees' shade on the ground at chart point w, where the woods are
-// 'woods' thick (wooded, as the trees are placed: see WoodsGLSL): each tree
+// 'woods' thick (wooded, as the trees are placed: see SiteGLSL): each tree
 // (or none) in its cell, as TreeCards and NearTrees place them, its crown
 // a ball about CrownHeight up casting a shadow along the sun (s: the sun's
 // direction in the chart's axes, up last), lighter than black as leaves
@@ -575,7 +576,7 @@ void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
   float soil = u_soilReach.y > 0.0 ? 1.0 - smoothstep(u_soilReach.x, u_soilReach.y, length(v_fromCamera - u_soilCentre)) : 0.0;
-  // The woods' shade on the ground under them (where TreeCards puts trees: see WoodsGLSL).
+  // The woods' shade on the ground under them (where TreeCards puts trees: see SiteGLSL).
   // Beyond where trees are drawn (TreeCards.Reach), the woods are only this
   // darker ground: there, with soft, ragged edges rather than the sharp
   // outline the trees stand within, so they don't show as hard blobs.
@@ -866,6 +867,7 @@ export default class TerrainRenderer {
   private readonly sandTexture: DetailTexture;
   private readonly rockTexture: DetailTexture;
   private readonly snowTexture: DetailTexture;
+  private readonly coverTexture: WebGLTexture;
   private readonly vao;
   /**
    * Where each ring's triangles are in the index buffer, block by block (see
@@ -906,6 +908,15 @@ export default class TerrainRenderer {
     this.sandTexture = CreateSandTexture(gl);
     this.rockTexture = CreateRockTexture(gl);
     this.snowTexture = CreateSnowTexture(gl);
+    // How thick the woods are by site (Woods' CoverTable), for the shade under them.
+    this.coverTexture = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_3D, this.coverTexture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RG8, CoverSize[0], CoverSize[1], CoverSize[2], 0, gl.RG, gl.UNSIGNED_BYTE, CoverTable());
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_3D, name, value);
+    gl.bindTexture(gl.TEXTURE_3D, null);
     const uniformLocation = (name: string) => GetUniformLocation(gl, this.program, name);
     this.uniforms = Object.fromEntries([
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
@@ -913,7 +924,7 @@ export default class TerrainRenderer {
       'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', 'u_lightScale', ...MoonUniformNames, ...LocalLightsUniforms,
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
       'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
-      'u_waterTime', 'u_ring', 'u_coarseOffset',
+      'u_waterTime', 'u_ring', 'u_coarseOffset', 'u_cover',
     ].map((name) => [name, uniformLocation(name)]));
     this.heights = new TerrainHeights(gl);
     for (const name of ['u_heights', 'u_heightsReady'])
@@ -1091,6 +1102,9 @@ export default class TerrainRenderer {
         gl.uniform1i(sampler, 3 + i);
         gl.uniform3fv(mean, texture.Mean);
       });
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_3D, this.coverTexture);
+    gl.uniform1i(u.u_cover, 7);
     gl.activeTexture(gl.TEXTURE0);
     if (soil) {
       gl.uniform3f(u.u_soilCentre, soil.Centre[0] - eye[0], soil.Centre[1] - eye[1], soil.Centre[2] - eye[2]);

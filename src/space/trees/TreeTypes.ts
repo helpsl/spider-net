@@ -17,35 +17,29 @@ export interface TreeSpecies {
   tint: number;
   /** Branch orders kept as real geometry close up (0 the trunk, 1 its limbs...); the rest goes into the leaf clusters' pictures. */
   trunkOrders: number;
+  /** How thick it stands where it thrives, 0..1 of the woods' grid (Woods): 1 a closed wood, less for trees and scrub that stand apart. */
+  density: number;
 }
 
 /**
- * Trees grown of each species, each from its own seed, so a wood isn't the
- * same tree over and over (TreeCards.Trees: tree index = species × Variants
- * + variant). Verdant shares their twig clusters (small branches:
- * habit.clusterMaxSizeRatio) across seeds, so each one after the first
- * costs less to grow.
+ * Trees grown and drawn at once: the species that grow round the player
+ * (TreeCards: of all there are, Flora), one tree of each, each in a slot
+ * (its pictures' place in the atlases, and its number in a placement).
+ * More costs memory (the pictures) more than time.
  */
-export const Variants = 2;
-
-/** Trees grown by Verdant (VerdantGenerator), each species' variants in turn, to prepare for drawing (sent once, and kept). */
-export interface TreePlants {
-  plants: Plant[];
-  species: TreeSpecies[];
-}
+export const Slots = 12;
 
 /**
- * Messages to TreeWorker: the plants, then (as often as wanted) the trees
- * as they are in a season (0..1, DayNight.Season), for the pictures; or
- * (for Settings.TreeDistance3D) the trees whole, as Verdant's instances, in
- * a season (see DetailedReply). The plants can come one at a time, as each
- * is grown (with an empty TreePlants first, for the species), and the trees
- * be asked for one at a time (`only`: its index), so the first trees can
- * be shown before the rest are ready.
+ * Messages to TreeWorker: a tree as it's grown by Verdant
+ * (VerdantGenerator), for a slot (in place of the one that was there, if
+ * any; the slots fill from the first, none left empty between), with how
+ * its species is prepared; then (as often as wanted) the trees as they
+ * are in a season (0..1, DayNight.Season), for the pictures; or (for
+ * Settings.TreeDistance3D) the trees whole, as Verdant's instances, in a
+ * season (see DetailedReply). Every slot's, or one's (`only`), so a tree
+ * can be shown as soon as it's grown.
  */
-export type TreeRequest = TreePlants | { season: number, only?: number } | { detailedSeason: number, only?: number }
-  /** One of the plants, as it's grown (the others sent the same way, or with TreePlants). */
-  | { plant: Plant, index: number };
+export type TreeRequest = { plant: Plant, index: number, species: TreeSpecies } | { season: number, only?: number } | { detailedSeason: number, only?: number };
 
 /**
  * One tree as it is in a season: its own meshes (meshed leaves, stalks,

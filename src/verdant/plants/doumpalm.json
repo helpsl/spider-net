@@ -1,0 +1,99 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 26,
+  "warmestMonthMaxC": 44,
+  "coldestMonthMinC": 8,
+  "coldestMonthMaxC": 24,
+  "soilMoistureMin01": 0.15,
+  "soilMoistureMax01": 0.8,
+  "soilDepthNeededM": 0.8,
+  "soilFertilityNeeded01": 0.2,
+  "soilPHMin": 6,
+  "soilPHMax": 9
+ },
+ "seed": 17467,
+ "roots": {
+  "vigorInWaterCulture01": 0.1,
+  "vigorInMist01": 0.4,
+  "vigorBareRooted01": 0.3
+ },
+ "wood": {
+  "stemWaterStorage01": 0,
+  "woodAreaPerLeafArea": 0.0011,
+  "pipeModelExponent": 2,
+  "disusedPipesPerYear": 0,
+  "rootFlareRatio": 1.2,
+  "barkColor": [
+   0.14412847085805777,
+   0.1119324278369056,
+   0.08437621154414882
+  ]
+ },
+ "material": {
+  "leafGlaucousness01": 0.55,
+  "leafRoughness01": 0.45,
+  "leafTranslucency01": 0.15,
+  "woodRoughness01": 0.7
+ },
+ "growth": {
+  "yearsToMaturity": 40,
+  "foliageSeasons": 3
+ },
+ "orders": [
+  {
+   "branchingHabit": "Dichotomous",
+   "apicalDominance01": 0.2,
+   "budBreakProb01": 0,
+   "lengthM": 4.2,
+   "radiusScaleM": 0.2,
+   "tropism": {
+    "gravitropism": -0.7,
+    "selfWeightSag": 0.05,
+    "phototropism": 0.1
+   },
+   "bifurcationProb01": 0.3,
+   "forkShootCount": 2,
+   "forkAngleDeg": 28,
+   "forkLengthRatioMin": 0.6,
+   "forkLengthRatioMax": 0.8,
+   "internodeLengthM": 0.1,
+   "leaf": {
+    "complexity": "Palmate",
+    "sizeM": 1.5,
+    "laminaAspect": 0.07,
+    "laminaPeakPos01": 0.2,
+    "laminaApexRoundness01": 0,
+    "petioleLengthRatio": 0.6,
+    "leafDensity": 3.2,
+    "foliageStart01": 0.88,
+    "bladeArch": 0.2,
+    "bladeVFoldDeg": 30,
+    "abscission01": 0,
+    "springColor": [
+     0.19461783044157582,
+     0.32314320911295075,
+     0.16202937563911096
+    ],
+    "summerColor": [
+     0.11443537382697373,
+     0.2232279573168085,
+     0.11697066775851084
+    ],
+    "pinnaPairCount": 22,
+    "palmateHalfSpreadDeg": 75
+   }
+  }
+ ],
+ "orderCount": 4,
+ "maxAxes": 3000,
+ "inflorescence": {
+  "layout": "None"
+ },
+ "environment": {
+  "season01": 0.5
+ },
+ "view": {
+  "distanceM": 16.07,
+  "targetHeightM": 4.75
+ }
+}

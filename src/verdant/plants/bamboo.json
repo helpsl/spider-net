@@ -1,0 +1,107 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 16,
+  "warmestMonthMaxC": 36,
+  "coldestMonthMinC": -8,
+  "soilMoistureMin01": 0.35,
+  "soilMoistureMax01": 0.85,
+  "soilDepthNeededM": 0.4,
+  "soilFertilityNeeded01": 0.5,
+  "soilPHMax": 7
+ },
+ "habit": {
+  "clusterMaxSizeRatio": 0.06,
+  "basalStemCount": 9,
+  "basalCrownRadiusM": 0.6,
+  "basalSpreadAngleDeg": 14
+ },
+ "material": {
+  "woodRoughness01": 0.35,
+  "leafTranslucency01": 0.45
+ },
+ "seed": 11842,
+ "orders": [
+  {
+   "branchingHabit": "Monopodial",
+   "phyllotaxis": "Distichous",
+   "apicalDominance01": 0.94,
+   "acrotony01": 0.52,
+   "stemChlorophyll01": 0.75,
+   "tropism": {
+    "gravitropism": -0.78,
+    "selfWeightSag": 0.3,
+    "phototropism": 0.3
+   },
+   "leaf": {
+    "laminaAspect": 0.15,
+    "bladeArch": 0.45,
+    "leafDensity": 1.2,
+    "abscission01": 0,
+    "sizeM": 0.13,
+    "sheathColor": [
+     0.5394794890121071,
+     0.4178850708481375,
+     0.18782077230067787
+    ],
+    "nodeSheathRatio": 0.35,
+    "nodeSheathExtent01": 0.45
+   },
+   "lengthM": 5.6,
+   "radiusScaleM": 0.056,
+   "insertionAngleDeg": 44,
+   "bifurcationProb01": 0.019,
+   "internodeLengthM": 0.3,
+   "shootsPerBud": 5,
+   "shootsPerBudSpreadDeg": 80,
+   "budBreakProb01": 0.95,
+   "branchingStart01": 0.25,
+   "spaceCompetition": 0
+  },
+  {
+   "internodeLengthM": 0.06,
+   "lengthRatio": 0.2,
+   "leaf": {
+    "leavesPerCluster": 1
+   },
+   "tipRadiusRatio": 0.06,
+   "budBreakProb01": 0.5,
+   "tropism": {
+    "gravitropism": -0.2
+   },
+   "spaceCompetition": 0.75
+  },
+  {
+   "internodeLengthM": 0.035,
+   "lengthRatio": 0.6,
+   "leaf": {
+    "foliageStart01": 0.3,
+    "leavesPerCluster": 1,
+    "droopDeg": 55
+   },
+   "tipRadiusRatio": 0.03
+  }
+ ],
+ "orderCount": 3,
+ "wood": {
+  "pipeModel": "Tips",
+  "pipeModelExponent": 2.15,
+  "greenStemColor": [
+   0.26225065752969623,
+   0.341914424908661,
+   0.042311410620809675
+  ],
+  "barkColor": [
+   0.45078578283822346,
+   0.32314320911295075,
+   0.08437621154414882
+  ]
+ },
+ "environment": {
+  "season01": 0.22
+ },
+ "maxAxes": 6000,
+ "view": {
+  "distanceM": 9.8,
+  "targetHeightM": 2.9
+ }
+}

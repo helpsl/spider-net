@@ -1,0 +1,162 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 18,
+  "warmestMonthMaxC": 45,
+  "coldestMonthMinC": -2,
+  "soilMoistureMin01": null,
+  "soilMoistureMax01": 0.4,
+  "soilDepthNeededM": 0.2,
+  "soilFertilityNeeded01": 0.1,
+  "soilPHMin": 5.5,
+  "soilPHMax": 8.5
+ },
+ "roots": {
+  "vigorInWaterCulture01": 0.1,
+  "vigorInMist01": 0.4,
+  "vigorBareRooted01": 0.3,
+  "lateralRootDipDeg": 10
+ },
+ "wood": {
+  "stemWaterStorage01": 0.9,
+  "pipeModelExponent": 3,
+  "pipeModel": "Tips",
+  "ribCount": 10,
+  "ribDepthRatio": 0.22,
+  "jointConstriction01": 0,
+  "branchCollar01": 0.35,
+  "junctionWeld": 2
+ },
+ "flower": {
+  "variantCount": 3,
+  "petalJitter01": 0.25,
+  "petalLengthM": 0.032,
+  "petalCount": 20,
+  "corollaWhorlCount": 2,
+  "corollaFusion01": 0.5,
+  "petalColor": [
+   0.938685728457888,
+   0.9046611743911496,
+   0.7912979403326302
+  ],
+  "centerColor": [
+   0.8879231178819663,
+   0.6724431569576875,
+   0.07036009569659588
+  ]
+ },
+ "fruit": {
+  "variantCount": 3,
+  "asymmetry01": 0.3,
+  "setFraction01": 0.6,
+  "densityKgPerM3": 950,
+  "radiusM": 0.025,
+  "gravitropism": 0,
+  "elongation": 1.5,
+  "immatureColor": [
+   0.11443537382697373,
+   0.25415209433082675,
+   0.042311410620809675
+  ],
+  "matureColor": [
+   0.5394794890121071,
+   0.0202885630566524,
+   0.026241221894849898
+  ]
+ },
+ "material": {
+  "woodRoughness01": 0.5,
+  "leafRoughness01": 0.6,
+  "leafTranslucency01": 0.05,
+  "reproductiveTranslucency01": 0.4
+ },
+ "seed": 99,
+ "orders": [
+  {
+   "branchingHabit": "Monopodial",
+   "apicalDominance01": 0.72,
+   "acrotony01": 0.42,
+   "crossSection": "Ribbed",
+   "stemChlorophyll01": 0.92,
+   "tropism": {
+    "gravitropism": -0.95,
+    "selfWeightSag": 0.02,
+    "phototropism": 0.12,
+    "autotropism01": 0.12
+   },
+   "leaf": {
+    "complexity": "SpineCluster",
+    "leafDensity": 1.1,
+    "abscission01": 0,
+    "sizeM": 0.035,
+    "leavesPerCluster": 10
+   },
+   "lengthM": 3.6,
+   "radiusScaleM": 0.16,
+   "insertionAngleDeg": 88,
+   "bifurcationProb01": 0,
+   "spines": {
+    "radialCount": 14,
+    "radialSpreadDeg": 68,
+    "centralCount": 4,
+    "centralSpreadDeg": 22,
+    "centralLengthRatio": 1.7,
+    "lengthJitter01": 0.45,
+    "baseWidthRatio": 0.05,
+    "areoleRatio": 0.16,
+    "radialColor": [
+     0.27467731206038465,
+     0.24228112246555486,
+     0.18782077230067787
+    ],
+    "centralColor": [
+     0.06847816984440017,
+     0.04518620438567554,
+     0.0295568344378088
+    ],
+    "areoleColor": [
+     0.23455058216100522,
+     0.20507873639031693,
+     0.1559264637078274
+    ]
+   },
+   "phyllotaxis": "Spiral",
+   "divergenceAngleDeg": 36,
+   "internodeLengthM": 0.05,
+   "budBreakProb01": 0.07,
+   "branchingStart01": 0.3,
+   "tipRadiusRatio": 0.9
+  },
+  {
+   "tropism": {
+    "gravitropism": -3,
+    "gravitropismOnset": 0.6,
+    "bendLimit": 1.6,
+    "autotropism01": 0
+   },
+   "tipRadiusRatio": 0.62
+  }
+ ],
+ "orderCount": 2,
+ "view": {
+  "distanceM": 7.4,
+  "targetHeightM": 1.9
+ },
+ "inflorescence": {
+  "layout": "Solitary",
+  "position": "Terminal",
+  "flowersPerApex": 8,
+  "apexFlowerProb01": 0.9,
+  "maxCount": 64,
+  "peduncleLengthM": 0,
+  "peduncleGravitropism": -0.2
+ },
+ "environment": {
+  "season01": 0.23
+ },
+ "growth": {
+  "bloomTimeYears": 0.22,
+  "floweringTimeYears": 0.04,
+  "ripeTimeYears": 0.35,
+  "phenologySpread01": 0.26
+ }
+}

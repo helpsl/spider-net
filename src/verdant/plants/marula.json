@@ -1,0 +1,151 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 24,
+  "warmestMonthMaxC": 38,
+  "coldestMonthMinC": 6,
+  "coldestMonthMaxC": 22,
+  "soilMoistureMin01": 0.1,
+  "soilMoistureMax01": 0.55,
+  "soilDepthNeededM": 0.8,
+  "soilFertilityNeeded01": 0.25,
+  "soilPHMin": 5,
+  "soilPHMax": 8
+ },
+ "seed": 78397,
+ "roots": {
+  "vigorInWaterCulture01": 0.5,
+  "vigorInMist01": 0.5
+ },
+ "habit": {
+  "clusterMaxSizeRatio": 0.1
+ },
+ "orders": [
+  {
+   "leaf": {
+    "outlineJitter01": 0.5,
+    "sizeM": 0.22,
+    "leafDensity": 1.1,
+    "leavesPerCluster": 1,
+    "clumpingIndex01": 0.8,
+    "laminaPeakPos01": 0.62,
+    "laminaApexRoundness01": 0.6,
+    "laminaAspect": 0.4,
+    "petioleLengthRatio": 0.25,
+    "complexity": "Pinnate",
+    "pinnaPairCount": 5,
+    "terminalLeaflet": true,
+    "pinnaLengthRatio": 0.3,
+    "springColor": [
+     0.25415209433082675,
+     0.4341536361747489,
+     0.06847816984440017
+    ],
+    "summerColor": [
+     0.1022417330881013,
+     0.25415209433082675,
+     0.042311410620809675
+    ],
+    "autumnColor": [
+     0.5840784178911641,
+     0.39157247774972326,
+     0.042311410620809675
+    ]
+   },
+   "branchingHabit": "Sympodial",
+   "apicalDominance01": 0.32,
+   "lengthM": 6.7,
+   "radiusScaleM": 0.42,
+   "shortShoots": {
+    "share01": 0.7,
+    "leafCount": 6
+   },
+   "insertionAngleDeg": 55,
+   "tropism": {
+    "gravitropism": -0.2
+   },
+   "branchingStart01": 0.4
+  },
+  {
+   "budBreakProb01": 0.35,
+   "lengthRatio": 0.7,
+   "nodeDeflectionDeg": 14
+  },
+  {
+   "internodeLengthM": 0.1,
+   "nodeDeflectionDeg": 12,
+   "budBreakProb01": 0.3
+  },
+  {
+   "internodeLengthM": 0.06,
+   "lengthRatio": 0.5,
+   "budBreakProb01": 0.5
+  },
+  {
+   "internodeLengthM": 0.04,
+   "lengthRatio": 0.45
+  },
+  {
+   "internodeLengthM": 0.025,
+   "lengthRatio": 0.4
+  }
+ ],
+ "wood": {
+  "woodAreaPerLeafArea": 0.00012,
+  "disusedPipesPerYear": 0.04,
+  "barkColor": [
+   0.32314320911295075,
+   0.2961382707983211,
+   0.25415209433082675
+  ]
+ },
+ "material": {
+  "woodRoughness01": 0.9,
+  "leafRoughness01": 0.5,
+  "leafTranslucency01": 0.35
+ },
+ "growth": {
+  "leafOutTimeYears": 0.16,
+  "yearsToMaturity": 100,
+  "foliageSeasons": 1,
+  "bloomTimeYears": 0.2,
+  "ripeTimeYears": 0.4
+ },
+ "orderCount": 5,
+ "maxAxes": 12000,
+ "view": {
+  "distanceM": 21.73,
+  "targetHeightM": 6.6
+ },
+ "inflorescence": {
+  "layout": "Solitary",
+  "maxCount": 400,
+  "peduncleLengthM": 0.02
+ },
+ "flower": {
+  "petalCount": 5,
+  "petalLengthM": 0.004,
+  "petalColor": [
+   0.5271151257058131,
+   0.1022417330881013,
+   0.1022417330881013
+  ]
+ },
+ "fruit": {
+  "radiusM": 0.017,
+  "immatureColor": [
+   0.19461783044157582,
+   0.32314320911295075,
+   0.042311410620809675
+  ],
+  "matureColor": [
+   0.6938717612919899,
+   0.5775804404296506,
+   0.06847816984440017
+  ],
+  "setFraction01": 0.35,
+  "gravitropism": 0.9
+ },
+ "environment": {
+  "season01": 0.42
+ }
+}

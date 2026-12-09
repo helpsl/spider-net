@@ -1,8 +1,7 @@
 import { vec3, type mat4, type ReadonlyVec3 } from "gl-matrix";
 import { Centre, Position, Radius } from "../Planet";
 import { Bedrock, Climate, TerrainHeight } from "../TerrainNoise";
-import { cellHash, SiteAt, SizeByVigor, TreeCover, TreeSpacing, TreeSpecies, wooded } from "./Woods";
-import { Variants } from "./TreeTypes";
+import { cellHash, Census, KindAt, SiteAt, SizeByVigor, TreeSpacing, wooded } from "./Woods";
 
 /**
  * Where the trees near the player stand, as the cards' placement shader
@@ -28,6 +27,7 @@ export interface Placed {
   /** Where it is on the chart (metres). */
   u: number;
   v: number;
+  /** Which tree: its slot (TreeCards). */
   species: number;
   yaw: number;
   size: number;
@@ -47,23 +47,46 @@ export interface Placed {
   toTree: mat4;
 }
 
-/** A block's trees asked of the worker: the chart (its version, anchor and axes) and the block (bi, bj: cells bi × PlaceBlock... on). */
-export interface PlaceRequest { version: number, anchor: [number, number, number], axisX: [number, number, number], axisZ: [number, number, number], bi: number, bj: number }
+interface Chart { anchor: [number, number, number], axisX: [number, number, number], axisZ: [number, number, number] }
+/**
+ * A block's trees asked of the worker: the chart (its version, anchor and
+ * axes), the species grown (`kinds`: Flora's numbers by slot, -1 an empty
+ * one; and which set of them this is) and the block (bi, bj: cells bi × PlaceBlock... on).
+ */
+export interface PlaceRequest extends Chart { version: number, kinds: number[], kindsVersion: number, bi: number, bj: number }
 /** ...and its trees back. */
-export interface PlaceReply { version: number, bi: number, bj: number, trees: Placed[] }
+export interface PlaceReply { version: number, kindsVersion: number, bi: number, bj: number, trees: Placed[] }
+/** The species that grow round chart point (u, v), out to `reach` metres, asked of the worker (Woods' Census)... */
+export interface CensusRequest extends Chart { census: number, u: number, v: number, reach: number }
+/** ...and back: the most common first. */
+export interface CensusReply { census: number, species: { species: number, share: number }[] }
 
-/** The trees in block (bi, bj) of the chart. */
-export function TreesInBlock(anchor: ReadonlyVec3, axisX: ReadonlyVec3, axisZ: ReadonlyVec3, bi: number, bj: number): Placed[] {
-  const landAt = (u: number, v: number) => {
-    const d = [0, 1, 2].map((k) => anchor[k] * Radius + axisX[k] * u + axisZ[k] * v);
-    const length = Math.hypot(d[0], d[1], d[2]);
-    const up = d.map((x) => x / length) as [number, number, number];
-    return { up, land: TerrainHeight(up[0] * Radius, up[1] * Radius, up[2] * Radius) };
-  };
+/** Cells the census looks at. */
+const CensusSamples = 1500;
+
+const landOn = ({ anchor, axisX, axisZ }: Chart) => (u: number, v: number) => {
+  const d = [0, 1, 2].map((k) => anchor[k] * Radius + axisX[k] * u + axisZ[k] * v);
+  const length = Math.hypot(d[0], d[1], d[2]);
+  const up = d.map((x) => x / length) as [number, number, number];
+  return { up, land: TerrainHeight(up[0] * Radius, up[1] * Radius, up[2] * Radius) };
+};
+const siteOn = (up: [number, number, number], land: number, u: number, v: number) => {
+  const x = up[0] * Radius, y = up[1] * Radius, z = up[2] * Radius;
+  return SiteAt(up, land, Climate(x, y, z), u, v, Bedrock(x, y, z));
+};
+
+/** The species growing round a point of the chart (CensusRequest). */
+export function CensusOn(request: CensusRequest): CensusReply {
+  return { census: request.census, species: Census(request.u, request.v, request.reach, CensusSamples, landOn(request), siteOn, Radius) };
+}
+
+/** The trees in block (bi, bj) of the chart, of the species `kinds`. */
+export function TreesInBlock(chart: Chart, kinds: number[], bi: number, bj: number): Placed[] {
+  const landAt = landOn(chart), { axisX, axisZ } = chart;
   const trees: Placed[] = [];
   for (let j = bj * PlaceBlock; j < (bj + 1) * PlaceBlock; j++)
     for (let i = bi * PlaceBlock; i < (bi + 1) * PlaceBlock; i++) {
-      const tree = treeAt(i, j, landAt, axisX, axisZ);
+      const tree = treeAt(i, j, landAt, axisX, axisZ, kinds);
       if (tree)
         trees.push(tree);
     }
@@ -71,7 +94,7 @@ export function TreesInBlock(anchor: ReadonlyVec3, axisX: ReadonlyVec3, axisZ: R
 }
 
 /** The tree in grid cell (i, j), as the cards' placement shader places it; or none. */
-function treeAt(i: number, j: number, landAt: (u: number, v: number) => { up: [number, number, number], land: number }, ax: ReadonlyVec3, az: ReadonlyVec3): Placed | null {
+function treeAt(i: number, j: number, landAt: (u: number, v: number) => { up: [number, number, number], land: number }, ax: ReadonlyVec3, az: ReadonlyVec3, kinds: number[]): Placed | null {
   const u = (i + 0.1 + 0.8 * cellHash(i, j, 1)) * TreeSpacing, v = (j + 0.1 + 0.8 * cellHash(i, j, 2)) * TreeSpacing;
   const woods = wooded(u, v);
   if (cellHash(i, j, 6) > woods)
@@ -80,22 +103,16 @@ function treeAt(i: number, j: number, landAt: (u: number, v: number) => { up: [n
   const east = landAt(u + 6, v).land, north = landAt(u, v + 6).land, rise = Math.hypot(east - land, north - land) / 6;
   if (rise > 0.6)
     return null;
-  // The site here, how thick the woods are on it, and which species stands in this cell (see Woods).
-  const x = up[0] * Radius, y = up[1] * Radius, z = up[2] * Radius;
-  const site = SiteAt(up, land, Climate(x, y, z), u, v, Bedrock(x, y, z));
-  if (cellHash(i, j, 6) > woods * TreeCover(site, land))
+  // The site here, which species stands in this cell and how thick it stands there (see Woods).
+  const kind = KindAt(siteOn(up, land, u, v), land, up[0] * Radius, up[1] * Radius, up[2] * Radius, u, v, i, j, kinds);
+  if (!kind || cellHash(i, j, 6) > woods * kind.cover)
     return null;
-  const grows = TreeSpecies(site, u, v, cellHash(i, j, 8));
-  if (!grows)
-    return null;
-  const species = grows.species;
   const r = Radius + land - FootBelowGround;
   const base = Position(Centre[0] + up[0] * r, Centre[1] + up[1] * r, Centre[2] + up[2] * r);
-  const yaw = cellHash(i, j, 9) * Math.PI * 2, size = (0.9 + 0.45 * cellHash(i, j, 4)) * SizeByVigor(grows.vigor);
+  const yaw = cellHash(i, j, 9) * Math.PI * 2, size = (0.9 + 0.45 * cellHash(i, j, 4)) * SizeByVigor(kind.vigor);
   return {
     base, up: vec3.fromValues(up[0], up[1], up[2]), u, v,
-    // The tree (species and variant) as the cards' placement shader picks it.
-    species: species * Variants + Math.min(Math.floor(cellHash(i, j, 10) * Variants), Variants - 1),
+    species: kind.slot,
     yaw, size,
     slope: Slope(up, ax, az, yaw, (east - landAt(u - 6, v).land) / 12, (north - landAt(u, v - 6).land) / 12),
     order: cellHash(i, j, 3),

@@ -11,9 +11,9 @@ import { LogDepthGLSL } from "../TerrainRenderer";
 import { DrawTreeCopies, DrawTreeOwn, DrawTreeTubes, ReleaseTree, ReleaseTreeTemplates, TubeGrids, TubeInputGLSL, TubeTriangles, TubeUniformsOf, UploadTree, UploadTreeTemplates, type TemplatesOnGPU, type TubeUniforms } from "./TreeDraw";
 import { RootsAsGrownGLSL, TubeGrid, TubeSides, TubeVertexGLSL, UploadRings } from "./Tubes";
 import { TreeSpacing } from "./Woods";
-import { FootBelowGround, PlaceBlock, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
+import { FootBelowGround, PlaceBlock, type CensusReply, type CensusRequest, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
 import TreePlaceWorkerUrl from "./TreePlaceWorker.ts?worker";
-import { ClusterFloats, MaxClusters, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, Variants, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
+import { ClusterFloats, MaxClusters, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateFloats, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, Slots, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
  * Trees close up (within Settings.TreeDistance3D), in 3D, as engines draw them between
@@ -488,6 +488,16 @@ export default class NearTrees {
    */
   private readonly blocks = new Map<string, Placed[] | null>();
   private blocksFor = NaN;
+  /**
+   * The set of species (TreeCards' kinds: its version) each block was last
+   * asked for with: one worked out for another set is asked for again, and
+   * drawn as it is till that comes (the trees don't all go for a moment
+   * when a species comes in).
+   */
+  private readonly blockKinds = new Map<string, number>();
+  /** The censuses asked of the worker and not back yet (see TakeCensus). */
+  private readonly censuses = new Map<number, (species: CensusReply['species']) => void>();
+  private nextCensus = 1;
   /** Blocks asked for and not back yet. */
   private placing = 0;
   /** Whether a block came back since `placed` was gathered. */
@@ -546,7 +556,14 @@ export default class NearTrees {
   RequestDetailed: ((season: number, only?: number) => void) | null = null;
 
   constructor(gl: WebGL2RenderingContext) {
-    this.placeWorker.onmessage = (event: MessageEvent<PlaceReply>) => this.blockArrived(event.data);
+    this.placeWorker.onmessage = (event: MessageEvent<PlaceReply | CensusReply>) => {
+      const reply = event.data;
+      if ('census' in reply) {
+        this.censuses.get(reply.census)?.(reply.species);
+        this.censuses.delete(reply.census);
+      } else
+        this.blockArrived(reply);
+    };
     this.placeWorker.onerror = (event) => console.warn('Trees: placing:', event.message);
     this.multisampled = !!gl.getContextAttributes()?.antialias;
     this.gl = gl;
@@ -578,7 +595,7 @@ export default class NearTrees {
 
   /**
    * Bakes the cluster pictures and uploads each tree's trunk and limbs,
-   * from the tree worker's meshes (in TreeCards.Trees order), a tree a
+   * from the tree worker's meshes (by slot: the first few), a tree a
    * frame, into new ones; the trees drawn meanwhile are the ones before.
    * Resolves to a function that swaps the new ones in and lets the old
    * ones go, for TreeCards to call when its pictures of the same trees are
@@ -591,7 +608,7 @@ export default class NearTrees {
     let atlas: WebGLTexture | null = null;
     for (let t = 0; t < trees.length; t++) {
       const { entry, picture } = await this.bakeTree(trees[t], gpuTemplates, t);
-      atlas ??= CreateCardAtlas(gl, AtlasColumns * CellPixels, trees.length * RowsPerTree * CellPixels, MaxLevel + 1);
+      atlas ??= CreateCardAtlas(gl, AtlasColumns * CellPixels, Slots * RowsPerTree * CellPixels, MaxLevel + 1);
       await this.mipInto(atlas, picture, t);
       species[t] = entry;
     }
@@ -602,30 +619,53 @@ export default class NearTrees {
         gl.deleteTexture(this.atlas);
       this.species = species;
       this.atlas = atlas;
-      this.atlasCells = [AtlasColumns, trees.length * RowsPerTree];
+      this.atlasCells = [AtlasColumns, Slots * RowsPerTree];
     };
   }
 
   /**
-   * Bakes tree `index` (of `count`: TreeCards.Trees) alone, as it's grown
-   * (see TreeCards.startGrowing), and draws it from then on: the trees
-   * close up come in one by one, as the cards do (a tree not ready yet
-   * drawn as its species' first, if that is: see Prepare).
+   * Bakes the tree in slot `index` alone, as it's grown (see
+   * TreeCards.grow), and draws it from then on, in place of the one that
+   * was there, if any: the trees close up come in one by one, as the cards
+   * do.
    */
-  async BakeTree(index: number, count: number, tree: TreeMesh, templates: TreeTemplate[]) {
+  async BakeTree(index: number, tree: TreeMesh, templates: TreeTemplate[]) {
     const { gl } = this;
     const gpuTemplates = await UploadTreeTemplates(gl, templates);
     const { entry, picture } = await this.bakeTree(tree, gpuTemplates, index);
     ReleaseTreeTemplates(gl, gpuTemplates);
     if (!this.atlas) {
-      this.atlas = CreateCardAtlas(gl, AtlasColumns * CellPixels, count * RowsPerTree * CellPixels, MaxLevel + 1);
-      this.atlasCells = [AtlasColumns, count * RowsPerTree];
+      this.atlas = CreateCardAtlas(gl, AtlasColumns * CellPixels, Slots * RowsPerTree * CellPixels, MaxLevel + 1);
+      this.atlasCells = [AtlasColumns, Slots * RowsPerTree];
     }
     await this.mipInto(this.atlas, picture, index);
     const old = this.species[index];
     if (old)
       this.releaseSpecies(old);
     this.species[index] = entry;
+  }
+
+  /** Lets go of the tree in slot `index` (another's coming in its place: see TreeCards.grow): not drawn from now on, close up or whole. */
+  Vacate(index: number) {
+    const old = this.species[index];
+    if (old)
+      this.releaseSpecies(old);
+    this.species[index] = undefined;
+    const whole = this.detailedBuffers.get(index);
+    if (whole) {
+      this.releaseDetailed(whole);
+      this.detailedBuffers.delete(index);
+    }
+    if (this.detailed)
+      delete this.detailed.trees[index];
+  }
+
+  /** Asks which species grow round chart point (u, v) out to `reach` metres (PlaceTrees' census; in the worker), for `then`. */
+  TakeCensus(chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }, u: number, v: number, reach: number, then: (species: CensusReply['species']) => void) {
+    const census = this.nextCensus++;
+    this.censuses.set(census, then);
+    this.placeWorker.postMessage({ census, anchor: [chart.Anchor[0], chart.Anchor[1], chart.Anchor[2]], axisX: [chart.AxisX[0], chart.AxisX[1], chart.AxisX[2]],
+      axisZ: [chart.AxisZ[0], chart.AxisZ[1], chart.AxisZ[2]], u, v, reach } satisfies CensusRequest);
   }
 
   private baking: { program: WebGLProgram, viewProjection: WebGLUniformLocation | null, instanced: WebGLUniformLocation | null, tubeUniforms: TubeUniforms } | null = null;
@@ -640,7 +680,7 @@ export default class NearTrees {
     return this.baking;
   }
 
-  /** Whether tree `index` (TreeCards.Trees) is drawn close up yet (see BakeTree). */
+  /** Whether the tree in slot `index` is drawn close up yet (see BakeTree). */
   Ready(index: number) {
     return !!this.atlas && !!this.species[index];
   }
@@ -804,7 +844,7 @@ export default class NearTrees {
 
   /**
    * Asks for tree `index` whole in `season` alone, as it's grown (see
-   * TreeCards.startGrowing), so it can be drawn whole before the rest are
+   * TreeCards.grow), so it can be drawn whole before the rest are
    * (if trees are drawn in 3D at all).
    */
   RequestDetailedTree(season: number, index: number) {
@@ -1015,9 +1055,10 @@ export default class NearTrees {
    * reach (and Prefetch beyond) it hasn't, nearest first, and forgetting
    * those well out of it.
    */
-  private place(pu: number, pv: number, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }) {
+  private place(pu: number, pv: number, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, kinds: number[], kindsVersion: number) {
     if (this.blocksFor !== chart.Version) {
       this.blocks.clear();
+      this.blockKinds.clear();
       this.blocksFor = chart.Version;
     }
     const drawn = NearFade()[1] + 6, reach = drawn + Prefetch, size = PlaceBlock * Spacing;
@@ -1028,22 +1069,27 @@ export default class NearTrees {
     for (let bj = cj - span; bj <= cj + span; bj++)
       for (let bi = ci - span; bi <= ci + span; bi++) {
         const distance = fromBlock(bi, bj);
-        if (distance <= reach && !this.blocks.has(`${bi} ${bj}`))
+        if (distance <= reach && this.blockKinds.get(`${bi} ${bj}`) !== kindsVersion)
           wanted.push([distance, bi, bj]);
       }
     wanted.sort((a, b) => a[0] - b[0]);
     for (const [, bi, bj] of wanted) {
       if (this.placing >= PlaceInFlight)
         break;
-      this.blocks.set(`${bi} ${bj}`, null);
+      const key = `${bi} ${bj}`;
+      if (!this.blocks.has(key))
+        this.blocks.set(key, null);
+      this.blockKinds.set(key, kindsVersion);
       this.placing++;
-      const request: PlaceRequest = { version: chart.Version, anchor: [chart.Anchor[0], chart.Anchor[1], chart.Anchor[2]], axisX: [chart.AxisX[0], chart.AxisX[1], chart.AxisX[2]], axisZ: [chart.AxisZ[0], chart.AxisZ[1], chart.AxisZ[2]], bi, bj };
+      const request: PlaceRequest = { version: chart.Version, kinds, kindsVersion, anchor: [chart.Anchor[0], chart.Anchor[1], chart.Anchor[2]], axisX: [chart.AxisX[0], chart.AxisX[1], chart.AxisX[2]], axisZ: [chart.AxisZ[0], chart.AxisZ[1], chart.AxisZ[2]], bi, bj };
       this.placeWorker.postMessage(request);
     }
     for (const key of this.blocks.keys()) {
       const [bi, bj] = key.split(' ').map(Number);
-      if (fromBlock(bi, bj) > reach + 2 * size && this.blocks.get(key))
+      if (fromBlock(bi, bj) > reach + 2 * size && this.blocks.get(key)) {
         this.blocks.delete(key);
+        this.blockKinds.delete(key);
+      }
     }
     this.placed = [];
     for (const trees of this.blocks.values())
@@ -1052,11 +1098,11 @@ export default class NearTrees {
           this.placed.push(tree);
   }
 
-  /** A block of trees back from the worker (see place): kept, if it's for the chart as it is. */
+  /** A block of trees back from the worker (see place): kept, if it's for the chart as it is and the species it was last asked for with. */
   private blockArrived(reply: PlaceReply) {
     this.placing--;
     const key = `${reply.bi} ${reply.bj}`;
-    if (reply.version !== this.blocksFor || !this.blocks.has(key))
+    if (reply.version !== this.blocksFor || !this.blocks.has(key) || this.blockKinds.get(key) !== reply.kindsVersion)
       return;
     this.blocks.set(key, reply.trees);
     this.blocksArrived = true;
@@ -1073,7 +1119,8 @@ export default class NearTrees {
    * to the camera at `eye`: before the frame's drawing begins (see
    * Game.PrepareDraw), so no buffer changes while the frame is drawn.
    */
-  Prepare(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, around: ReadonlyVec3, season: number) {
+  Prepare(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, around: ReadonlyVec3, season: number,
+    kinds: number[], kindsVersion: number) {
     this.drawCounts.length = 0;
     this.detailedNow = [];
     this.Crowns.length = 0;
@@ -1096,21 +1143,15 @@ export default class NearTrees {
     const along = vec3.dot(fromCentre, a);
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
-    const key = `${chart.Version} ${Math.round(pu / Spacing)} ${Math.round(pv / Spacing)} ${Settings.TreeDistance3D}`;
+    const key = `${chart.Version} ${kindsVersion} ${Math.round(pu / Spacing)} ${Math.round(pv / Spacing)} ${Settings.TreeDistance3D}`;
     if (key !== this.placedFor || this.blocksArrived) {
       this.blocksArrived = false;
-      this.place(pu, pv, chart);
+      this.place(pu, pv, chart, kinds, kindsVersion);
       this.placedFor = key;
     }
 
-    // Each tree as the one drawn for it: while they're still coming in one
-    // by one, its species' first until its own is ready (as the cards do:
-    // see TreeCards' u_trees); or none yet.
-    const ready = (s: number) => this.species[s] ? s : this.species[s - s % Variants] ? s - s % Variants : -1;
-    const placed = this.placed.flatMap((tree) => {
-      const species = ready(tree.species);
-      return species < 0 ? [] : species === tree.species ? [tree] : [{ ...tree, species }];
-    });
+    // The trees whose kind is ready to draw (a slot's tree may be on its way: see BakeTree).
+    const placed = this.placed.filter((tree) => this.species[tree.species]);
 
     // The crowns, for the exposure: each a sphere round the upper part of
     // its box, relative to the camera.

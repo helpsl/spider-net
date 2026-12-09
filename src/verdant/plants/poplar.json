@@ -1,0 +1,109 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 12,
+  "warmestMonthMaxC": 32,
+  "coldestMonthMinC": -35,
+  "coldestMonthMaxC": 8,
+  "soilMoistureMin01": 0.4,
+  "soilMoistureMax01": 0.95,
+  "soilDepthNeededM": 0.6,
+  "soilFertilityNeeded01": 0.5,
+  "soilPHMin": 5.5,
+  "soilPHMax": 8
+ },
+ "habit": {
+  "clusterMaxSizeRatio": 0.1
+ },
+ "material": {
+  "leafRoughness01": 0.45,
+  "leafTranslucency01": 0.35
+ },
+ "seed": 18233,
+ "growth": {
+  "yearsToMaturity": 35,
+  "foliageSeasons": 1
+ },
+ "orders": [
+  {
+   "branchingHabit": "Monopodial",
+   "apicalDominance01": 0.75,
+   "lengthM": 24,
+   "radiusScaleM": 0.3,
+   "acrotony01": 0.3,
+   "tropism": {
+    "gravitropism": -1.2,
+    "selfWeightSag": 0.1,
+    "phototropism": 0.1
+   },
+   "spaceCompetition": 0,
+   "branchingStart01": 0.06,
+   "budBreakProb01": 0.95,
+   "internodeLengthM": 0.2,
+   "insertionAngleDeg": 25,
+   "leaf": {
+    "sizeM": 0.08,
+    "laminaAspect": 0.9,
+    "laminaPeakPos01": 0.2,
+    "laminaApexRoundness01": 0,
+    "laminaBaseRoundness01": 0.2,
+    "petioleLengthRatio": 0.35,
+    "leafDensity": 1.6,
+    "summerColor": [
+     0.04970656598412723,
+     0.19461783044157582,
+     0.03433980680868217
+    ]
+   },
+   "shortShoots": {
+    "share01": 0.5,
+    "leafCount": 5
+   }
+  },
+  {
+   "lengthRatio": 0.4,
+   "insertionAngleDeg": 30,
+   "tropism": {
+    "gravitropism": -1.2
+   },
+   "internodeLengthM": 0.12,
+   "budBreakProb01": 0.7
+  },
+  {
+   "lengthRatio": 0.6,
+   "internodeLengthM": 0.06,
+   "budBreakProb01": 0.45,
+   "tropism": {
+    "gravitropism": -1
+   }
+  },
+  {
+   "lengthRatio": 0.6,
+   "internodeLengthM": 0.035
+  },
+  {
+   "lengthRatio": 0.5,
+   "internodeLengthM": 0.025
+  }
+ ],
+ "orderCount": 5,
+ "maxAxes": 4000,
+ "wood": {
+  "woodAreaPerLeafArea": 0.0001,
+  "disusedPipesPerYear": 0.03,
+  "barkColor": [
+   0.1559264637078274,
+   0.13563332965520566,
+   0.1119324278369056
+  ]
+ },
+ "inflorescence": {
+  "layout": "None"
+ },
+ "environment": {
+  "season01": 0.35
+ },
+ "view": {
+  "distanceM": 42,
+  "targetHeightM": 11
+ }
+}

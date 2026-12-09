@@ -35,8 +35,19 @@ import { join } from 'node:path';
 const Output = new URL('../src/verdant/package/', import.meta.url);
 const Files = ['VerdantWorker.js', 'verdant-core.wasm', 'Verdant.d.ts', 'PlantParams.d.ts', 'VerdantConstants.d.ts', 'LICENSE', 'LICENSE.v8', 'README.md', 'package.json'];
 
-/** The presets of Verdant's the site grows (see src/verdant/Plants.ts). */
-const Plants = ['oak', 'birch', 'pine', 'spruce', 'willow', 'baobab', 'grass'];
+/**
+ * The presets of Verdant's the site grows (see src/verdant/Plants.ts, which
+ * imports each: add one there too): the trees and shrubs of the space
+ * game's woods (src/space/trees/Flora.ts), and its grass.
+ */
+const Plants = [
+  'oak', 'birch', 'pine', 'spruce', 'willow', 'baobab', 'palm', 'banyan', 'bamboo', 'elder',
+  'dragon', 'poplar', 'maple', 'araucaria', 'acacia', 'aspen', 'rowan', 'juniper', 'beech', 'hornbeam',
+  'lime', 'hazel', 'holly', 'silverfir', 'mountainpine', 'greenalder', 'alder', 'holmoak', 'corkoak', 'stonepine',
+  'olive', 'cypress', 'lentisk', 'marula', 'fevertree', 'doumpalm', 'kapok', 'canopytree', 'treefern', 'datepalm',
+  'tamarisk', 'cherry', 'fig', 'mango', 'avocado', 'cocoa', 'cactus', 'bush', 'gorse',
+  'grass',
+];
 const PlantsOutput = new URL('../src/verdant/plants/', import.meta.url);
 
 /** Verdant's presets' form ({'orders[1].leaf.sizeM': 0.2, ...}) as its structs (its GeneratePresets.mjs's fromPaths). */

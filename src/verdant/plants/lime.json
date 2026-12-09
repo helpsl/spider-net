@@ -1,0 +1,119 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 15,
+  "warmestMonthMaxC": 27,
+  "coldestMonthMinC": -28,
+  "coldestMonthMaxC": 5,
+  "soilMoistureMin01": 0.3,
+  "soilMoistureMax01": 0.75,
+  "soilDepthNeededM": 0.7,
+  "soilFertilityNeeded01": 0.5,
+  "soilPHMin": 5,
+  "soilPHMax": 8
+ },
+ "seed": 20897,
+ "roots": {
+  "vigorInWaterCulture01": 0.5,
+  "vigorInMist01": 0.5
+ },
+ "habit": {
+  "clusterMaxSizeRatio": 0.1
+ },
+ "orders": [
+  {
+   "leaf": {
+    "outlineJitter01": 0.5,
+    "sizeM": 0.08,
+    "leafDensity": 1.4,
+    "leavesPerCluster": 1,
+    "clumpingIndex01": 0.6,
+    "laminaPeakPos01": 0.3,
+    "laminaApexRoundness01": 0,
+    "laminaAspect": 0.92,
+    "petioleLengthRatio": 0.4,
+    "laminaBaseRoundness01": 0.9,
+    "marginSerration01": 0.1,
+    "marginToothCount": 14,
+    "springColor": [
+     0.33245153634617935,
+     0.5647115057049292,
+     0.07618538148130785
+    ],
+    "summerColor": [
+     0.06847816984440017,
+     0.23074004852434915,
+     0.03433980680868217
+    ],
+    "autumnColor": [
+     0.6938717612919899,
+     0.5332764040105052,
+     0.042311410620809675
+    ]
+   },
+   "branchingHabit": "Monopodial",
+   "apicalDominance01": 0.5,
+   "lengthM": 14.5,
+   "radiusScaleM": 0.38,
+   "shortShoots": {
+    "share01": 0.6,
+    "leafCount": 7
+   },
+   "insertionAngleDeg": 52,
+   "tropism": {
+    "gravitropism": -0.2
+   },
+   "shadeTolerance01": 0.75
+  },
+  {
+   "budBreakProb01": 0.35,
+   "lengthRatio": 0.7,
+   "nodeDeflectionDeg": 14,
+   "tropism": {
+    "selfWeightSag": 0.6
+   }
+  },
+  {
+   "internodeLengthM": 0.1,
+   "nodeDeflectionDeg": 12,
+   "budBreakProb01": 0.3
+  },
+  {
+   "internodeLengthM": 0.06,
+   "lengthRatio": 0.5,
+   "budBreakProb01": 0.5
+  },
+  {
+   "internodeLengthM": 0.04,
+   "lengthRatio": 0.45
+  },
+  {
+   "internodeLengthM": 0.025,
+   "lengthRatio": 0.4
+  }
+ ],
+ "wood": {
+  "woodAreaPerLeafArea": 0.00012,
+  "disusedPipesPerYear": 0.04,
+  "barkColor": [
+   0.1589608350608804,
+   0.14126329114027164,
+   0.11443537382697373
+  ]
+ },
+ "material": {
+  "woodRoughness01": 0.9,
+  "leafRoughness01": 0.5,
+  "leafTranslucency01": 0.35
+ },
+ "growth": {
+  "leafOutTimeYears": 0.16,
+  "yearsToMaturity": 100,
+  "foliageSeasons": 1
+ },
+ "orderCount": 6,
+ "maxAxes": 12000,
+ "view": {
+  "distanceM": 34.49,
+  "targetHeightM": 9.97
+ }
+}

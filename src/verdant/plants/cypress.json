@@ -1,0 +1,140 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 21,
+  "warmestMonthMaxC": 36,
+  "coldestMonthMinC": -10,
+  "coldestMonthMaxC": 13,
+  "soilMoistureMin01": 0.08,
+  "soilMoistureMax01": 0.55,
+  "soilDepthNeededM": 0.4,
+  "soilFertilityNeeded01": 0.15,
+  "soilPHMin": 5.5,
+  "soilPHMax": 8.8
+ },
+ "seed": 32145,
+ "habit": {
+  "clusterMaxSizeRatio": 0.1
+ },
+ "material": {
+  "leafRoughness01": 0.45,
+  "leafTranslucency01": 0.05
+ },
+ "growth": {
+  "yearsToMaturity": 50,
+  "foliageSeasons": 4
+ },
+ "orders": [
+  {
+   "branchingHabit": "Monopodial",
+   "apicalDominance01": 0.75,
+   "lengthM": 18,
+   "radiusScaleM": 0.26,
+   "acrotony01": 0.3,
+   "tropism": {
+    "gravitropism": -1.2,
+    "selfWeightSag": 0.1,
+    "phototropism": 0.1
+   },
+   "spaceCompetition": 0,
+   "branchingStart01": 0.06,
+   "budBreakProb01": 0.95,
+   "internodeLengthM": 0.16,
+   "insertionAngleDeg": 18,
+   "leaf": {
+    "sizeM": 0.016,
+    "laminaAspect": 0.2,
+    "laminaPeakPos01": 0.2,
+    "laminaApexRoundness01": 0,
+    "laminaBaseRoundness01": 0.2,
+    "petioleLengthRatio": 0.35,
+    "leafDensity": 1.6,
+    "summerColor": [
+     0.013702083047289686,
+     0.04518620438567554,
+     0.02315336617811041
+    ],
+    "complexity": "Needle",
+    "abscission01": 0,
+    "springColor": [
+     0.03560131487502034,
+     0.0953074666309647,
+     0.04518620438567554
+    ]
+   },
+   "needles": {
+    "perM": 2600,
+    "angleDeg": 32
+   }
+  },
+  {
+   "lengthRatio": 0.3,
+   "insertionAngleDeg": 24,
+   "tropism": {
+    "gravitropism": -1.2
+   },
+   "internodeLengthM": 0.08,
+   "budBreakProb01": 0.9,
+   "leaf": {
+    "bearsLeaves": "Yes",
+    "foliageStart01": 0
+   }
+  },
+  {
+   "lengthRatio": 0.6,
+   "internodeLengthM": 0.06,
+   "budBreakProb01": 0.7,
+   "tropism": {
+    "gravitropism": -1
+   },
+   "leaf": {
+    "bearsLeaves": "Yes",
+    "foliageStart01": 0
+   },
+   "stemChlorophyll01": 0.9
+  },
+  {
+   "lengthRatio": 0.6,
+   "internodeLengthM": 0.035,
+   "leaf": {
+    "bearsLeaves": "Yes",
+    "foliageStart01": 0
+   },
+   "stemChlorophyll01": 0.9
+  },
+  {
+   "lengthRatio": 0.5,
+   "internodeLengthM": 0.025,
+   "leaf": {
+    "bearsLeaves": "Yes",
+    "foliageStart01": 0
+   },
+   "stemChlorophyll01": 0.9
+  }
+ ],
+ "orderCount": 5,
+ "maxAxes": 16000,
+ "wood": {
+  "woodAreaPerLeafArea": 0.0001,
+  "disusedPipesPerYear": 0.03,
+  "barkColor": [
+   0.19461783044157582,
+   0.14412847085805777,
+   0.10702310297826761
+  ],
+  "greenStemColor": [
+   0.01599629336550963,
+   0.05126945837404324,
+   0.025186859627361627
+  ]
+ },
+ "inflorescence": {
+  "layout": "None"
+ },
+ "environment": {
+  "season01": 0.35
+ },
+ "view": {
+  "distanceM": 31.85,
+  "targetHeightM": 9.74
+ }
+}

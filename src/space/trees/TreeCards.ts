@@ -12,10 +12,11 @@ import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
 import { Plants } from "../../verdant/Plants";
 import { GrowSeason } from "../../verdant/Season";
-import { TreeInstanceGLSL, Variants, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeSpecies, type TreeTemplate } from "./TreeTypes";
+import { Slots, TreeInstanceGLSL, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeTemplate } from "./TreeTypes";
 import { ReleaseTree, ReleaseTreeTemplates, TreePieces, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates } from "./TreeDraw";
 import { RootsAsGrownGLSL, TubeVertexGLSL } from "./Tubes";
-import { BedrockGLSL, TreeSpacing, WoodsGLSL } from "./Woods";
+import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SiteGLSL, TreeSpacing } from "./Woods";
+import { Flora } from "./Flora";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { NearFade, Settings, TreeDetailFactor } from "../Settings";
@@ -33,6 +34,10 @@ import type { ParamsPatch } from "../../verdant/package/Verdant";
  *   spread over the hemisphere above it (octahedral impostors: see Frames),
  *   three of which are blended on each card, so a tree keeps its shape
  *   from every side and from above.
+ *   Only the species that grow round the player are grown (of all there
+ *   are: Flora), one tree of each in a slot of the atlas, counted again as
+ *   the player moves (takeCensus, growNext): one comes in when it's among
+ *   the commonest there, in place of the one least wanted.
  *   Its mipmaps keep each tree's coverage (MipCardAtlas). A second atlas
  *   holds the crowns' normals, so the cards are lit by the real sun: the
  *   sunny side bright, the far side in shade.
@@ -62,18 +67,6 @@ const SeasonSteps = 32;
 /** The step of the year (SeasonSteps) the trees' pictures are rendered for in `season` (DayNight.Season): its middle. */
 const SeasonStep = (season: number) => (Math.floor(season * SeasonSteps) + 0.5) / SeasonSteps;
 
-/** The species grown, in Woods' Tree order (which grows where: see Woods). */
-export const Species: TreeSpecies[] = [
-  { preset: 'oak', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 1.7, tint: 1, trunkOrders: 1 },
-  { preset: 'birch', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 2.2, tint: 0.72, trunkOrders: 1 },
-  // (Verdant's pine preset leaves its needles' abscission at the default, 1:
-  // they'd all fall in autumn. Pines keep theirs, as its spruce does.)
-  { preset: 'pine', settings: { orderCount: 4, orders: [{ segmentsPerM: 2, needles: { perM: 1200 }, leaf: { abscission01: 0 } }] }, leafScale: 2.4, tint: 1, trunkOrders: 1 },
-  { preset: 'spruce', settings: { orderCount: 3, orders: [{ segmentsPerM: 2, needles: { perM: 800 } }] }, leafScale: 2.9, tint: 1, trunkOrders: 0 },
-  // (All four orders: the last is its hanging whips.)
-  { preset: 'willow', settings: { maxAxes: 1500, orders: [{ segmentsPerM: 2 }, null, { internodeLengthM: 0.08 }, { internodeLengthM: 0.08 }] }, leafScale: 2.6, tint: 1, trunkOrders: 1 },
-  { preset: 'baobab', settings: { orderCount: 4, maxAxes: 1500, orders: [{ segmentsPerM: 2 }] }, leafScale: 1.6, tint: 1, trunkOrders: 1 },
-];
 /**
  * Twig-cluster templates a tree's small branches are drawn from (Verdant's
  * habit.clusterTemplateCount, 32 unless set): each is two draws a whole
@@ -81,8 +74,6 @@ export const Species: TreeSpecies[] = [
  * every one it has.
  */
 const ClusterTemplates = 8;
-/** Every tree grown: species by species, its variants in turn (tree index = species × Variants + variant). */
-export const Trees: TreeSpecies[] = Species.flatMap((species) => Array.from({ length: Variants }, () => species));
 /** The point on the planet's surface (sea level) at (u, v) on the chart, in Planet's frame. */
 function ChartPoint(chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }, u: number, v: number) {
   const d = [0, 1, 2].map((k) => chart.Anchor[k] * Radius + chart.AxisX[k] * u + chart.AxisZ[k] * v);
@@ -107,11 +98,6 @@ function AtDetail(params: ParamsPatch, factor: number): ParamsPatch {
   return p as ParamsPatch;
 }
 
-/** The seed of a species' variant: its preset's for the first, then others. */
-function SeedFor(presetSeed: number | undefined, variant: number) {
-  return ((presetSeed ?? 1) + variant * 7919) % 1_000_003;
-}
-
 /**
  * Each tree's pictures (octahedral impostors): Frames x Frames views spread
  * evenly over the hemisphere above it, from the horizon all round to
@@ -122,9 +108,9 @@ function SeedFor(presetSeed: number | undefined, variant: number) {
  * round it or over it, with no turning and no switch between views.
  */
 const Frames = 8;
-/** The atlas: the trees in a grid of blocks this many across (and as many rows as they need), each block Frames x Frames views. */
+/** The atlas: the trees (by slot) in a grid of blocks this many across (and as many rows as they need), each block Frames x Frames views. */
 const AtlasBlocks = 4;
-const AtlasColumns = AtlasBlocks * Frames, AtlasRows = Math.ceil(Trees.length / AtlasBlocks) * Frames;
+const AtlasColumns = AtlasBlocks * Frames, AtlasRows = Math.ceil(Slots / AtlasBlocks) * Frames;
 /**
  * Each view's size, pixels: 128 (a 4,096-wide atlas, which nearly every GPU
  * takes, and two of them, colour and normals, about 90 MB with mipmaps),
@@ -223,7 +209,12 @@ const PlaceStep = FineSpacing * Stride * 2, PlaceSlack = PlaceStep;
 /** Cells placed a frame at most, when placing again as the player moves (a ring takes a few frames). */
 const PlaceCellsPerFrame = 4096;
 
-/** Floats a tree's placement takes (see placeVertexShader): base, up, (size, species, order, yaw). */
+/** The species growing round the player are counted again each time the player's moved this far (metres): see takeCensus. */
+const CensusStep = 250;
+/** A species takes a slot from the one least wanted there only if it has this many times its share of the trees, and this much more. */
+const ReplaceShare = 1.5, ReplaceLeast = 0.004;
+
+/** Floats a tree's placement takes (see placeVertexShader): base, up, (size, slot, order, yaw). */
 const PlacementFloats = 10;
 
 const bakeVertexShader = `#version 300 es
@@ -286,10 +277,11 @@ uniform float u_stride;                   // this ring's cells, in fine cells (s
 uniform vec2 u_detailCentre;              // where the terrain's detail is reckoned from: the same for both rings
 out vec3 t_base;    // the tree's foot, from the anchor's surface point
 out vec3 t_up;
-out vec4 t_tree;    // size (0: no tree here), tree (see Trees; + Trees.length if it stands in for its neighbours further off), order (when it fades), yaw
+out vec4 t_tree;    // size (0: no tree here), tree (its slot; + Slots if it stands in for its neighbours further off), order (when it fades), yaw
 ${ChartGLSL}
-${WoodsGLSL}
+${SiteGLSL}
 ${BedrockGLSL}
+${KindsGLSL}
 
 void main() {
   gl_Position = vec4(0.0);
@@ -301,9 +293,9 @@ void main() {
   vec2 cell = (u_playerCell + a_cell) * u_stride + floor(u_stride / 2.0);
   ivec2 c = ivec2(cell);
   ivec2 inBlock = ((c % ${Stride}) + ${Stride}) % ${Stride};
-  float standsIn = inBlock == ivec2(${Math.floor(Stride / 2)}) ? ${Trees.length.toFixed(1)} : 0.0;
+  float standsIn = inBlock == ivec2(${Math.floor(Stride / 2)}) ? ${Slots.toFixed(1)} : 0.0;
   vec2 w = (cell + 0.1 + 0.8 * vec2(cellHash(c, 1), cellHash(c, 2))) * ${FineSpacing.toFixed(1)};
-  // Woods with clearings (see WoodsGLSL: the terrain shades the floor under them).
+  // Woods with clearings (see SiteGLSL: the terrain shades the floor under them).
   float woods = wooded(w);
   if (cellHash(c, 6) > woods)
     return;
@@ -319,17 +311,13 @@ void main() {
   float rise = length(vec2(landAtWith(broad, w + vec2(6.0, 0.0), coarse, o, u) - land, landAtWith(broad, w + vec2(0.0, 6.0), coarse, o, u) - land)) / 6.0;
   if (rise > 0.6)
     return;
-  // The site here, how thick the woods are on it, and which species stands in this cell (see Woods).
+  // The site here, which species stands in this cell (of those grown: its slot) and how thick it stands there (see Woods).
   Site site = siteAt(up, land, climate, w, bedrockAt(u_anchorBase, u_anchorFraction + offset, detail));
-  if (cellHash(c, 6) > woods * treeCover(site, land))
+  float grows, cover;
+  int kind = kindAt(site, land, u_anchorBase, u_anchorFraction + offset, detail, w, c, grows, cover);
+  if (kind < 0 || cellHash(c, 6) > woods * cover)
     return;
-  float grows;
-  int kind = treeSpecies(site, w, cellHash(c, 8), grows);
-  if (kind < 0)
-    return;
-  float species = float(kind);
-  // Which of the species' trees (its variants: see Trees).
-  float tree = species * ${Variants.toFixed(1)} + min(floor(cellHash(c, 10) * ${Variants.toFixed(1)}), ${(Variants - 1).toFixed(1)});
+  float tree = float(kind);
   // A little into the ground, so it never stands above it where the terrain's mesh is coarser.
   t_base = offset + up * (land - 0.4);
   t_up = up;
@@ -355,7 +343,7 @@ uniform vec3 u_aroundFromCamera;          // the player
 uniform float u_ring;                     // 0 near, 1 far
 uniform vec2 u_nearFade;                  // where trees switch to 3D: from, to (NearFade)
 uniform vec2 u_fade;                      // this ring's outer distance and band
-uniform vec3 u_trees[${Trees.length}];  // per tree (see Trees): the card's half size, its centre's height, 1 once it's drawn in 3D close up (NearTrees)
+uniform vec3 u_trees[${Slots}];  // per tree (by slot): the card's half size (0: none there yet), its centre's height, 1 once it's drawn in 3D close up (NearTrees)
 uniform float u_time;
 uniform float u_aerial;                   // 1: work out the air between
 // The three views blended (see FramesGLSL): each one's picture coordinates
@@ -416,7 +404,7 @@ void main() {
   // leaving one by one at the far edge.
   float distance = length(base - u_aroundFromCamera);
   float order = a_tree.z;
-  bool standsIn = a_tree.y >= ${Trees.length.toFixed(1)};
+  bool standsIn = a_tree.y >= ${Slots.toFixed(1)};
   bool closeUp = false;
   float size = 1.0;
   if (u_ring < 0.5) {
@@ -439,17 +427,12 @@ void main() {
     if (size <= 0.0) { hide(); return; }
   }
   size *= a_tree.x;
-  float species = mod(a_tree.y, ${Trees.length.toFixed(1)});   // (the tree: species and variant, see Trees)
-  // While the trees are still coming in one by one (see startGrowing): its
-  // species' first instead, until its own is ready; or none yet.
+  float species = mod(a_tree.y, ${Slots.toFixed(1)});   // (the tree: its slot)
+  // Not drawn till its tree's pictures are there (see TreeCards.grow).
   int which = int(species);
-  if (u_trees[which].x <= 0.0)
-    which -= which % ${Variants};
   if (u_trees[which].x <= 0.0) { hide(); return; }
-  // (NearTrees bakes each tree before its card, and stands in for one not
-  // ready the same way, so this one is drawn in 3D if it's ready there.)
+  // (NearTrees bakes each tree before its card, so this one is drawn in 3D if it's ready there.)
   if (closeUp && u_trees[which].z > 0.5) { hide(); return; }
-  species = float(which);
   vec3 tree = u_trees[which];
 
   // The tree's own axes: the chart's, turned by its heading (as NearTrees').
@@ -643,12 +626,12 @@ export default class TreeCards {
   private atlas: WebGLTexture | null = null;
   private normals: WebGLTexture | null = null;
   private cellPixels = 1;
-  /** Per species: card half size, centre height, unused (u_trees). */
-  private readonly trees = new Float32Array(Trees.length * 3);
+  /** Per slot: card half size, centre height, unused (u_trees). */
+  private readonly trees = new Float32Array(Slots * 3);
   private worker: Worker | null = null;
   /** The plants are with the worker; a season's trees are being asked for or baked; the season the pictures are of (NaN: none yet). */
   private grown = false;
-  /** The atlases (colour, normals) the first trees are put into one by one, as each is ready (see startGrowing). */
+  /** The atlases (colour, normals) each tree is put into as it's ready (see grow). */
   private streaming: [WebGLTexture, WebGLTexture] | null = null;
   private baking = false;
   private bakedSeason = NaN;
@@ -664,7 +647,7 @@ export default class TreeCards {
   get Crowns(): readonly number[] {
     return this.near.Crowns;
   }
-  /** Whether every tree has been baked close up (NearTrees): all the trees have come in. */
+  /** Whether a tree has been baked close up (NearTrees): the trees have begun to come in. */
   nearReady = false;
 
   /**
@@ -690,7 +673,7 @@ export default class TreeCards {
     // (Placing doesn't use the anchor's position relative to the camera: placements are relative to the anchor.)
     this.placeUniforms = {
       u_anchorFromCamera: null,
-      ...Object.fromEntries(['u_playerCell', 'u_stride', 'u_detailCentre', ...ChartUniformNames.filter((name) => name !== 'u_anchorFromCamera')]
+      ...Object.fromEntries(['u_playerCell', 'u_stride', 'u_detailCentre', ...KindUniformNames, ...ChartUniformNames.filter((name) => name !== 'u_anchorFromCamera')]
         .map((name) => [name, GetUniformLocation(gl, this.placeProgram, name)])),
     };
     this.feedback = gl.createTransformFeedback()!;
@@ -735,28 +718,24 @@ export default class TreeCards {
   }
 
   /**
-   * Starts growing the trees on a worker (once): grown by Verdant (in its
-   * worker), then kept in ours (TreeWorker), which prepares them for the
-   * season the pictures are rendered for (see followSeason). The first
-   * time, each tree's pictures are rendered and shown as soon as it's
-   * grown, one by one, so the woods fill in as they come rather than all
-   * at once at the end.
+   * The tree worker (TreeWorker: started once), which keeps the trees
+   * Verdant grows and prepares them for the season the pictures are
+   * rendered for (see followSeason).
    */
-  private startGrowing(season: number) {
+  private treeWorker() {
     if (this.worker)
-      return;
+      return this.worker;
     const worker = this.worker = new Worker(TreeWorkerUrl);
     // The near trees ask for the trees whole (Settings.TreeDistance3D) through here.
     this.near.RequestDetailed = (season, only) => worker.postMessage({ detailedSeason: season, only } satisfies TreeRequest);
-    const waiting = new Map<number, (reply: TreeReply) => void>();
     worker.onmessage = (event: MessageEvent<TreeReply | DetailedReply>) => {
       if ('detailedSeason' in event.data) {
         this.near.SetDetailed(event.data);
         return;
       }
       if (event.data.only !== undefined) {
-        waiting.get(event.data.only)?.(event.data);
-        waiting.delete(event.data.only);
+        this.waiting.get(event.data.only)?.(event.data);
+        this.waiting.delete(event.data.only);
         return;
       }
       const { season, trees, templates } = event.data;
@@ -764,37 +743,117 @@ export default class TreeCards {
       this.bake(trees, templates).catch((e) => console.warn('Trees:', e))
         .finally(() => { this.bakedSeason = season; this.baking = false; });
     };
+    return worker;
+  }
+  /** A tree asked of the worker alone (by slot), for its reply. */
+  private readonly waiting = new Map<number, (reply: TreeReply) => void>();
+
+  /**
+   * Which species grow round the player (chart point (pu, pv)), asked
+   * again (of the near trees' worker: Woods' Census) each time the player's
+   * gone CensusStep further, or the chart's another: `census`, the most
+   * common first.
+   */
+  private takeCensus(chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, pu: number, pv: number) {
+    const last = this.censusAt;
+    if (this.censusAsked || (last && last.version === chart.Version && Math.hypot(pu - last.u, pv - last.v) < CensusStep))
+      return;
+    this.censusAsked = true;
+    const version = chart.Version;
+    this.near.TakeCensus(chart, pu, pv, TreeCards.Reach + PlaceSlack + CensusStep, (species) => {
+      this.census = species;
+      this.censusAt = { version, u: pu, v: pv };
+      this.censusAsked = false;
+    });
+  }
+  private census: { species: number, share: number }[] | null = null;
+  private censusAt: { version: number, u: number, v: number } | null = null;
+  private censusAsked = false;
+
+  /**
+   * Grows the next species the woods round the player want and haven't
+   * (the census's commonest that isn't in a slot), one at a time: into the
+   * first empty slot, or in place of the tree that's least wanted there
+   * now, if this one's wanted well more (so two about as common don't keep
+   * taking each other's place).
+   */
+  private growNext(season: number) {
+    if (this.baking || !this.census)
+      return;
+    const wanted = this.census.slice(0, Slots);
+    const next = wanted.find((entry) => !this.kinds.includes(entry.species) && !this.failed.has(entry.species));
+    if (!next)
+      return;
+    let slot = this.kinds.indexOf(-1);
+    if (slot < 0) {
+      const share = (species: number) => this.census!.find((entry) => entry.species === species)?.share ?? 0;
+      const kept = new Set(wanted.map((entry) => entry.species));
+      const least = this.kinds.map((species, k) => ({ k, share: share(species), kept: kept.has(species) })).filter((entry) => !entry.kept).sort((a, b) => a.share - b.share)[0];
+      if (!least || next.share < least.share * ReplaceShare + ReplaceLeast)
+        return;
+      slot = least.k;
+    }
+    this.grow(slot, next.species, season);
+  }
+
+  /**
+   * Grows a tree of `species` (Flora's number) into `slot`, in place of
+   * the one there, if any (let go of now). The slot is the species' from
+   * now on (its cells are its own already, empty till it's there: no
+   * other tree stands in them meanwhile, to change when it comes); then
+   * it's grown by Verdant (in its worker), prepared by ours, drawn close
+   * up in 3D (NearTrees: first, so the card can hand over to it at once),
+   * its pictures rendered, and it asked for whole.
+   */
+  private grow(slot: number, species: number, season: number) {
+    const worker = this.treeWorker();
+    this.baking = true;
+    this.trees[slot * 3] = 0;
+    this.near.Vacate(slot);
+    this.setKind(slot, species);
     void (async () => {
       // At the detail chosen (Settings.TreeDetail): fewer or more branches,
       // and leaves (each bigger or smaller, so the crown's as full).
       const factor = TreeDetailFactor[Settings.TreeDetail] ?? 1;
-      const species = Trees.map((tree) => ({ ...tree, leafScale: tree.leafScale / Math.pow(factor, 0.25) }));
-      const growing = Trees.map((tree, t) => Verdant.Generate(AtDetail(WithSettings(Plants[tree.preset],
-        { ...tree.settings, seed: SeedFor(Plants[tree.preset].seed, t % Variants), environment: { season01: GrowSeason }, habit: { clusterTemplateCount: ClusterTemplates } }), factor),
-        {}, 1));
-      worker.postMessage({ plants: [], species } satisfies TreeRequest);
-      // Each tree shown as soon as it's ready, one by one (each species'
-      // first variant first: the others stand in for it till then), the
-      // rest still growing meanwhile: close up in 3D (NearTrees: first, so
-      // the card can hand over to it at once), its card, and it whole.
-      this.baking = true;
-      const step = SeasonStep(season);
-      const order = Trees.map((_, t) => t).sort((a, b) => a % Variants - b % Variants || a - b);
-      for (const t of order) {
-        const plant = await growing[t];
-        worker.postMessage({ plant, index: t } satisfies TreeRequest, PlantBuffers(plant));
-        const reply = await new Promise<TreeReply>((resolve) => {
-          waiting.set(t, resolve);
-          worker.postMessage({ season: step, only: t } satisfies TreeRequest);
-        });
-        await this.near.BakeTree(t, Trees.length, reply.trees[0], reply.templates);
-        this.near.RequestDetailedTree(step, t);
-        await this.bake(reply.trees, reply.templates, t);
-      }
+      const kind = Flora[species];
+      const plant = await Verdant.Generate(AtDetail(WithSettings(Plants[kind.preset],
+        { ...kind.settings, environment: { season01: GrowSeason }, habit: { clusterTemplateCount: ClusterTemplates } }), factor), {}, 1);
+      worker.postMessage({ plant, index: slot, species: { ...kind, leafScale: kind.leafScale / Math.pow(factor, 0.25) } } satisfies TreeRequest, PlantBuffers(plant));
+      // As the others are (the season's step may have moved on since: followSeason then renders them all again).
+      const step = Number.isNaN(this.bakedSeason) ? SeasonStep(season) : this.bakedSeason;
+      const reply = await new Promise<TreeReply>((resolve) => {
+        this.waiting.set(slot, resolve);
+        worker.postMessage({ season: step, only: slot } satisfies TreeRequest);
+      });
+      await this.near.BakeTree(slot, reply.trees[0], reply.templates);
+      this.near.RequestDetailedTree(step, slot);
+      await this.bake(reply.trees, reply.templates, slot);
       this.grown = true;
       this.nearReady = true;
       this.bakedSeason = step;
-    })().catch((e) => console.warn('Trees:', e)).finally(() => { this.baking = false; });
+    })().catch((e) => {
+      // (Not tried again: it would likely fail again. Its slot is free for another.)
+      console.warn(`Trees: ${Flora[species].preset}:`, e);
+      this.failed.add(species);
+      this.setKind(slot, -1);
+    }).finally(() => { this.baking = false; });
+  }
+  /** Species that couldn't be grown. */
+  private readonly failed = new Set<number>();
+  /**
+   * The species (Flora's number) each slot is for (-1: none yet; the
+   * slots fill from the first): its tree there, or on its way (not drawn
+   * till it's there: see bake's sizes). What the placement shader and the
+   * near trees' placing pick among (Woods' KindAt). Each change is another
+   * version: placements made for the last are made again.
+   */
+  private readonly kinds: number[] = Array.from({ length: Slots }, () => -1);
+  private kindsVersion = 0;
+  private kindUniforms = KindUniforms(this.kinds);
+  private setKind(slot: number, species: number) {
+    this.kinds[slot] = species;
+    this.kindsVersion++;
+    this.kindUniforms = KindUniforms(this.kinds);
   }
 
   /**
@@ -820,7 +879,7 @@ export default class TreeCards {
   private async bake(trees: TreeMesh[], templates: TreeTemplate[], index?: number) {
     const { gl } = this;
     const cellPixels = CellPixelsFor(gl), maxLevel = 5;
-    // One tree alone (`index`: see startGrowing): its block only.
+    // One tree alone (`index`, its slot: see grow): its block only.
     const single = index !== undefined;
     const width = single ? cellPixels * Frames : cellPixels * AtlasColumns, height = single ? cellPixels * Frames : cellPixels * AtlasRows;
     const targets = [0, 1].map(() => {
@@ -949,6 +1008,8 @@ export default class TreeCards {
       gl.deleteTexture(this.normals);
     this.atlas = atlas;
     this.normals = normals;
+    // (The next tree to come in goes into these: see `single`.)
+    this.streaming = [atlas, normals];
     this.cellPixels = cellPixels;
     this.trees.set(cardSizes);
     commitNear();
@@ -967,6 +1028,8 @@ export default class TreeCards {
     gl.uniform2f(u.u_playerCell, playerCell[0], playerCell[1]);
     gl.uniform1f(u.u_stride, r.ring.stride);
     gl.uniform2f(u.u_detailCentre, detailCentre[0], detailCentre[1]);
+    for (const name of KindUniformNames)
+      gl.uniform4fv(u[name], this.kindUniforms[name]);
     SetChartUniforms(gl, u, eye, chart);
     gl.bindVertexArray(r.cellArray);
     gl.enable(gl.RASTERIZER_DISCARD);
@@ -990,19 +1053,23 @@ export default class TreeCards {
     around: ReadonlyVec3, dayNight: DayNight) {
     if (HeightAboveGround(around) > TreeCards.Reach)
       return;
-    this.startGrowing(dayNight.Season);
-    this.followSeason(dayNight.Season);
-    if (!this.atlas)
-      return;
-    const { gl } = this;
-
-    // The player on the chart; each ring's trees placed again whenever the
-    // player's moved into another of its cells (or the chart's moved).
+    // The player on the chart.
     const a = chart.Anchor;
     const fromCentre = vec3.sub(Position(), around, Centre);
     const along = vec3.dot(fromCentre, a);
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
+    // The species that grow round here, grown one by one as they're wanted.
+    this.takeCensus(chart, pu, pv);
+    this.growNext(dayNight.Season);
+    this.followSeason(dayNight.Season);
+    if (!this.atlas)
+      return;
+    const { gl } = this;
+
+    // Each ring's trees placed again whenever the player's moved into
+    // another of its cells (or the chart's moved, or the species placed
+    // have changed).
     // Where they're placed round (see PlaceStep). The terrain's detail under
     // the trees is reckoned from there too, the same for both rings, so a
     // tree stands at the same height in either.
@@ -1024,7 +1091,7 @@ export default class TreeCards {
     for (const r of this.rings) {
       const spacing = FineSpacing * r.ring.stride;
       const cell: [number, number] = [Math.round(centre[0] / spacing), Math.round(centre[1] / spacing)];
-      const key = `${chart.Version} ${cell[0]} ${cell[1]}`;
+      const key = `${chart.Version} ${this.kindsVersion} ${cell[0]} ${cell[1]}`;
       const count = r.offsets.cells.length / 2;
       if (r.version !== chart.Version) {
         bind();
@@ -1053,7 +1120,7 @@ export default class TreeCards {
     }
     if (bound)
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.near.Prepare(viewProjection, eye, chart, around, this.bakedSeason);
+    this.near.Prepare(viewProjection, eye, chart, around, this.bakedSeason, this.kinds, this.kindsVersion);
   }
 
   /** A 1 x 1 framebuffer for placing (see Prepare). */
@@ -1096,7 +1163,7 @@ export default class TreeCards {
       gl.uniform3f(u.u_anchorFromCamera, Centre[0] + a[0] * Radius - eye[0], Centre[1] + a[1] * Radius - eye[1], Centre[2] + a[2] * Radius - eye[2]);
       gl.uniform3fv(u.u_chartX, chart.AxisX);
       gl.uniform3f(u.u_aroundFromCamera, around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]);
-      for (let t = 0; t < Trees.length; t++)
+      for (let t = 0; t < Slots; t++)
         this.trees[t * 3 + 2] = this.near.Ready(t) ? 1 : 0;
       gl.uniform3fv(u.u_trees, this.trees);
       gl.uniform1f(u.u_time, this.time);

@@ -1,0 +1,118 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 15,
+  "warmestMonthMaxC": 27,
+  "coldestMonthMinC": -25,
+  "coldestMonthMaxC": 6,
+  "soilMoistureMin01": 0.3,
+  "soilMoistureMax01": 0.8,
+  "soilDepthNeededM": 0.5,
+  "soilFertilityNeeded01": 0.4,
+  "soilPHMin": 4.5,
+  "soilPHMax": 8
+ },
+ "seed": 76289,
+ "roots": {
+  "vigorInWaterCulture01": 0.5,
+  "vigorInMist01": 0.5
+ },
+ "habit": {
+  "clusterMaxSizeRatio": 0.1
+ },
+ "orders": [
+  {
+   "leaf": {
+    "outlineJitter01": 0.5,
+    "sizeM": 0.07,
+    "leafDensity": 1.2,
+    "leavesPerCluster": 1,
+    "clumpingIndex01": 0.6,
+    "laminaPeakPos01": 0.45,
+    "laminaApexRoundness01": 0,
+    "laminaAspect": 0.5,
+    "petioleLengthRatio": 0.12,
+    "marginSerration01": 0.25,
+    "marginToothCount": 14,
+    "springColor": [
+     0.27467731206038465,
+     0.5149176653765214,
+     0.06480326669290577
+    ],
+    "summerColor": [
+     0.06124605423161761,
+     0.21223075741405523,
+     0.0295568344378088
+    ],
+    "autumnColor": [
+     0.6724431569576875,
+     0.4341536361747489,
+     0.042311410620809675
+    ]
+   },
+   "branchingHabit": "Sympodial",
+   "apicalDominance01": 0.4,
+   "lengthM": 8,
+   "radiusScaleM": 0.26,
+   "shortShoots": {
+    "share01": 0.6,
+    "leafCount": 7
+   },
+   "insertionAngleDeg": 48,
+   "tropism": {
+    "gravitropism": -0.2
+   },
+   "shadeTolerance01": 0.8
+  },
+  {
+   "budBreakProb01": 0.35,
+   "lengthRatio": 0.7,
+   "nodeDeflectionDeg": 14,
+   "phyllotaxis": "Distichous"
+  },
+  {
+   "internodeLengthM": 0.1,
+   "nodeDeflectionDeg": 12,
+   "budBreakProb01": 0.3
+  },
+  {
+   "internodeLengthM": 0.06,
+   "lengthRatio": 0.5,
+   "budBreakProb01": 0.5
+  },
+  {
+   "internodeLengthM": 0.04,
+   "lengthRatio": 0.45
+  },
+  {
+   "internodeLengthM": 0.025,
+   "lengthRatio": 0.4
+  }
+ ],
+ "wood": {
+  "woodAreaPerLeafArea": 0.00012,
+  "disusedPipesPerYear": 0.04,
+  "barkColor": [
+   0.21223075741405523,
+   0.21223075741405523,
+   0.19461783044157582
+  ],
+  "buttressFlangeCount": 5,
+  "buttressReachRatio": 0.14
+ },
+ "material": {
+  "woodRoughness01": 0.55,
+  "leafRoughness01": 0.5,
+  "leafTranslucency01": 0.35
+ },
+ "growth": {
+  "leafOutTimeYears": 0.16,
+  "yearsToMaturity": 100,
+  "foliageSeasons": 1
+ },
+ "orderCount": 6,
+ "maxAxes": 8000,
+ "view": {
+  "distanceM": 23.77,
+  "targetHeightM": 7.08
+ }
+}

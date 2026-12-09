@@ -1,0 +1,129 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 28,
+  "warmestMonthMaxC": 45,
+  "coldestMonthMinC": 2,
+  "coldestMonthMaxC": 22,
+  "soilMoistureMin01": 0.3,
+  "soilMoistureMax01": 0.9,
+  "soilDepthNeededM": 0.8,
+  "soilFertilityNeeded01": 0.2,
+  "soilPHMin": 6.5,
+  "soilPHMax": 9
+ },
+ "seed": 81136,
+ "roots": {
+  "vigorInWaterCulture01": 0.5,
+  "vigorInMist01": 0.5
+ },
+ "flower": {
+  "variantCount": 3,
+  "petalJitter01": 0.2,
+  "petalLengthM": 0.009
+ },
+ "fruit": {
+  "variantCount": 3,
+  "asymmetry01": 0.3,
+  "densityKgPerM3": 400,
+  "radiusM": 0.012,
+  "elongation": 2,
+  "peakPos01": 0.5,
+  "distalTaper01": 0.05,
+  "gravitropism": 0.6,
+  "immatureColor": [
+   0.5840784178911641,
+   0.35153259950043936,
+   0.02315336617811041
+  ],
+  "matureColor": [
+   0.14412847085805777,
+   0.042311410620809675,
+   0.010329823029626938
+  ]
+ },
+ "material": {
+  "leafCuticleGloss01": 0.3,
+  "woodRoughness01": 0.8,
+  "leafRoughness01": 0.4,
+  "leafTranslucency01": 0.3,
+  "reproductiveRoughness01": 0.6,
+  "reproductiveTranslucency01": 0
+ },
+ "habit": {
+  "meristemLayout": "ApicalRosette"
+ },
+ "orders": [
+  {
+   "branchingHabit": "Monopodial",
+   "apicalDominance01": 1,
+   "tropism": {
+    "gravitropism": -0.45,
+    "selfWeightSag": 0.32,
+    "phototropism": 0.4
+   },
+   "leaf": {
+    "complexity": "Pinnate",
+    "laminaAspect": 0.07,
+    "pinnaPairCount": 60,
+    "bladeArch": 0.8,
+    "bladeVFoldDeg": 28,
+    "leafDensity": 2.6,
+    "abscission01": 0,
+    "petioleLengthRatio": 0.16,
+    "pinnaLengthRatio": 0.12,
+    "pinnaAngleDeg": 48,
+    "pinnaApexSweepDeg": 10,
+    "pinnaDroopDeg": 12,
+    "rachisRadiusRatio": 0.006,
+    "sizeM": 4,
+    "springColor": [
+     0.21223075741405523,
+     0.32314320911295075,
+     0.16202937563911096
+    ],
+    "summerColor": [
+     0.12213877222960187,
+     0.21586050011389923,
+     0.10702310297826761
+    ]
+   },
+   "lengthM": 12,
+   "radiusScaleM": 0.22
+  }
+ ],
+ "orderCount": 1,
+ "wood": {
+  "pipeModel": "Tips",
+  "barkColor": [
+   0.19461783044157582,
+   0.14412847085805777,
+   0.09758734714186246
+  ],
+  "rootFlareRatio": 1.7
+ },
+ "rosette": {
+  "crownDroopDeg": 100,
+  "deadLeaves01": 0.25
+ },
+ "view": {
+  "distanceM": 26.8,
+  "targetHeightM": 8
+ },
+ "inflorescence": {
+  "layout": "Panicle",
+  "position": "Axillary",
+  "maxCount": 8,
+  "peduncleLengthM": 0.9,
+  "peduncleGravitropism": 0.6,
+  "tierCount": 7,
+  "unitsPerTier": 12
+ },
+ "environment": {
+  "season01": 0.7
+ },
+ "growth": {
+  "bloomTimeYears": 0.3,
+  "floweringTimeYears": 0.1,
+  "ripeTimeYears": 1.3
+ }
+}

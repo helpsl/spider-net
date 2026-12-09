@@ -144,6 +144,15 @@ export function Climate(x: number, y: number, z: number) {
   return fractalNoise(x, y, z, ClimateScale, 3, 91);
 }
 
+/**
+ * A smooth value about -1..1 over regions `scale` metres wide, at a
+ * surface point: one of as many as wanted, by `seed` (Woods: each
+ * species' range). (As the shaders' fractalNoise with one octave.)
+ */
+export function RegionNoise(x: number, y: number, z: number, scale: number, seed: number) {
+  return fractalNoise(x, y, z, scale, 1, seed);
+}
+
 /** The bedrock varies over regions this wide (Bedrock). */
 export const BedrockScale = 2 ** 13;
 export const BedrockSeeds = [151, 157];

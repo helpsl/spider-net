@@ -1,0 +1,96 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 18,
+  "warmestMonthMaxC": 36,
+  "coldestMonthMinC": 8,
+  "soilMoistureMin01": 0.05,
+  "soilMoistureMax01": 0.5,
+  "soilDepthNeededM": 0.4,
+  "soilFertilityNeeded01": 0.2,
+  "soilPHMin": 6,
+  "soilPHMax": 8
+ },
+ "roots": {
+  "vigorInWaterCulture01": 0.1,
+  "vigorInMist01": 0.4,
+  "vigorBareRooted01": 0.3
+ },
+ "wood": {
+  "stemWaterStorage01": 0.5,
+  "woodAreaPerLeafArea": 0.0018,
+  "pipeModelExponent": 2,
+  "disusedPipesPerYear": 0,
+  "rootFlareRatio": 1.4,
+  "barkColor": [
+   0.32314320911295075,
+   0.2874408377269175,
+   0.238397573812271
+  ]
+ },
+ "material": {
+  "leafGlaucousness01": 0.55,
+  "leafRoughness01": 0.45,
+  "leafTranslucency01": 0.15,
+  "woodRoughness01": 0.7
+ },
+ "seed": 31447,
+ "growth": {
+  "yearsToMaturity": 80,
+  "foliageSeasons": 3
+ },
+ "orders": [
+  {
+   "branchingHabit": "Dichotomous",
+   "apicalDominance01": 0.2,
+   "budBreakProb01": 0,
+   "lengthM": 3.2,
+   "radiusScaleM": 0.45,
+   "tropism": {
+    "gravitropism": -0.5,
+    "selfWeightSag": 0.05,
+    "phototropism": 0.1
+   },
+   "bifurcationProb01": 0.38,
+   "forkShootCount": 3,
+   "forkAngleDeg": 34,
+   "forkLengthRatioMin": 0.55,
+   "forkLengthRatioMax": 0.7,
+   "internodeLengthM": 0.06,
+   "leaf": {
+    "complexity": "Simple",
+    "sizeM": 0.6,
+    "laminaAspect": 0.06,
+    "laminaPeakPos01": 0.2,
+    "laminaApexRoundness01": 0,
+    "petioleLengthRatio": 0,
+    "leafDensity": 7,
+    "foliageStart01": 0.8,
+    "bladeArch": 0.25,
+    "bladeVFoldDeg": 20,
+    "abscission01": 0,
+    "springColor": [
+     0.1119324278369056,
+     0.25415209433082675,
+     0.14412847085805777
+    ],
+    "summerColor": [
+     0.07818742180518633,
+     0.19461783044157582,
+     0.1119324278369056
+    ]
+   }
+  }
+ ],
+ "orderCount": 6,
+ "maxAxes": 3000,
+ "inflorescence": {
+  "layout": "None"
+ },
+ "environment": {
+  "season01": 0.5
+ },
+ "view": {
+  "distanceM": 16,
+  "targetHeightM": 4.5
+ }
+}

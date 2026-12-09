@@ -1,0 +1,115 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 12,
+  "warmestMonthMaxC": 26,
+  "coldestMonthMinC": -8,
+  "coldestMonthMaxC": 10,
+  "soilMoistureMin01": 0.35,
+  "soilDepthNeededM": 0.6,
+  "soilFertilityNeeded01": 0.3,
+  "soilPHMax": 7
+ },
+ "roots": {
+  "vigorInWaterCulture01": 0.5,
+  "vigorInMist01": 0.5
+ },
+ "material": {
+  "leafRoughness01": 0.4,
+  "leafTranslucency01": 0.05,
+  "leafTwoSided": false
+ },
+ "seed": 44771,
+ "growth": {
+  "yearsToMaturity": 50,
+  "foliageSeasons": 30
+ },
+ "orders": [
+  {
+   "branchingHabit": "Monopodial",
+   "phyllotaxis": "Whorled",
+   "whorlCount": 5,
+   "apicalDominance01": 0.95,
+   "lengthM": 13,
+   "radiusScaleM": 0.3,
+   "tropism": {
+    "gravitropism": -1,
+    "phototropism": 0.05
+   },
+   "internodeLengthM": 0.5,
+   "branchingStart01": 0.3,
+   "budBreakProb01": 1,
+   "insertionAngleDeg": 85,
+   "lengthRatio": 0.35,
+   "shadeTolerance01": 0.95,
+   "leaf": {
+    "complexity": "Needle",
+    "sizeM": 0.05,
+    "laminaAspect": 0.4,
+    "leafDensity": 1.6,
+    "foliageStart01": 0,
+    "bearsLeaves": "Yes",
+    "abscission01": 0,
+    "springColor": [
+     0.048171824226889426,
+     0.14412847085805777,
+     0.042311410620809675
+    ],
+    "summerColor": [
+     0.028426039504420793,
+     0.1022417330881013,
+     0.03189603307301153
+    ]
+   },
+   "needles": {
+    "perM": 400,
+    "angleDeg": 30
+   }
+  },
+  {
+   "tropism": {
+    "gravitropism": -0.5,
+    "gravitropismOnset": 1.2,
+    "selfWeightSag": 0.15,
+    "phototropism": 0
+   },
+   "nodeDeflectionDeg": 0,
+   "phyllotaxis": "Distichous",
+   "internodeLengthM": 0.3,
+   "insertionAngleDeg": 60,
+   "lengthRatio": 0.35,
+   "budBreakProb01": 0.8,
+   "leaf": {
+    "bearsLeaves": "Yes"
+   }
+  },
+  {
+   "tropism": {
+    "gravitropism": -0.2,
+    "selfWeightSag": 0.5
+   },
+   "leaf": {
+    "bearsLeaves": "Yes"
+   }
+  }
+ ],
+ "orderCount": 3,
+ "maxAxes": 3000,
+ "wood": {
+  "woodAreaPerLeafArea": 0.00012,
+  "barkColor": [
+   0.19461783044157582,
+   0.14412847085805777,
+   0.1119324278369056
+  ]
+ },
+ "inflorescence": {
+  "layout": "None"
+ },
+ "environment": {
+  "season01": 0.5
+ },
+ "view": {
+  "distanceM": 18,
+  "targetHeightM": 5
+ }
+}
