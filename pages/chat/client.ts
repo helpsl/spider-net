@@ -337,8 +337,17 @@ function describe(id: string) {
     return 'you';
   if (room.IsDirect(id))
     return 'connected';
+  // No direct connection: calls and video don't reach them (unless relayed), messages go round.
+  const link = room.Session.LinkState(id);
+  const direct = link.state === 'retrying' ? `no direct connection after ${link.tries} ${link.tries === 1 ? 'try' : 'tries'}, trying again` : 'connecting directly…';
   const via = room.FindRoute(id);
-  return via ? `through ${via.slice(0, -1).map((hop) => room?.NameOf(hop)).join(', ')}` : 'not reachable yet';
+  return via ? `${direct} · messages through ${via.slice(0, -1).map((hop) => room?.NameOf(hop)).join(', ')}` : direct;
+}
+
+/** How far the last failed attempt at a direct connection got, for the tooltip. */
+function linkDetail(id: string) {
+  const failed = room && id !== room.MyId && !room.IsDirect(id) ? room.Session.LinkState(id).failed : null;
+  return failed ? `Last try: ${failed}` : '';
 }
 
 function renderPeople() {
@@ -361,7 +370,7 @@ function renderPeople() {
     detail.textContent = `${SafetyCode(member.Id)} · ${describe(member.Id)}`;
     button.append(name, detail);
     button.disabled = member.Id === room?.MyId;
-    button.title = 'Send a private message';
+    button.title = ['Send a private message', linkDetail(member.Id)].filter(Boolean).join('. ');
     button.addEventListener('click', () => {
       toSelect.value = member.Id;
       text.focus();
