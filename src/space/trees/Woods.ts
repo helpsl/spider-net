@@ -66,8 +66,11 @@ const Fertility = 0.55, FertilityRange = 0.9, SoilPH = 6.3, SoilPHRange = 1.8;
 const StandSize = 150;
 /** The hashes' salts for a species' stands and its lots (plus its number: room for a thousand species). */
 const StandSalt = 1000, LotSalt = 2000;
-/** A species' range: regions about this wide (metres), where its noise (RegionNoise) is above the first (wholly in it from the second); and how it does outside one, over inside. */
-const RangeSize = 2 ** 15, RangeSeed = 301, RangeNoise = [0.02, 0.2], OutOfRange = 0.04;
+/**
+ * A species' range: regions about this wide (metres), where its noise (RegionNoise, of this seed plus its number: chosen so the
+ * start is in a mixed wood, oak, pines and holm oak) is above the first (wholly in it from the second); and how it does outside one, over inside.
+ */
+const RangeSize = 2 ** 15, RangeSeed = 1701, RangeNoise = [0.02, 0.2], OutOfRange = 0.04;
 /** A species doesn't grow where its vigor is below the first; it stands at its thickest from the second. */
 const CoverVigor = [0.2, 0.55];
 /** Trees stand no nearer the sea than this (metres up): the shore's sand and salt. */
