@@ -18,6 +18,7 @@ import CylinderPrimitive from "./core/primitives/CylinderPrimitive";
 import SpherePrimitive from "./core/primitives/SpherePrimitive";
 import TorusPrimitive from "./core/primitives/TorusPrimitive";
 import GrassRenderer from "./space/grass/GrassRenderer";
+import HerbRenderer from "./space/herbs/HerbRenderer";
 import TreeCards from "./space/trees/TreeCards";
 import HudMarkers from "./space/HudMarkers";
 import FreeFlightMode from "./space/modes/FreeFlightMode";
@@ -103,6 +104,7 @@ export default class SpaceGame extends Game {
   /** The moon and the sky as they were last update, for carrying things with them (Planet.CarryWithSky); null before the first. */
   private skyBefore: SkyFrame | null = null;
   private grass!: GrassRenderer;
+  private herbs!: HerbRenderer;
   private trees!: TreeCards;
   /** Time of day: from the real clock, so everyone in a session shares it. */
   private readonly dayNight = new DayNight();
@@ -190,6 +192,7 @@ export default class SpaceGame extends Game {
     this.sky = new SkyRenderer(gl);
     this.bodies = new MoonRenderer(gl);
     this.grass = new GrassRenderer(gl);
+    this.herbs = new HerbRenderer(gl);
     this.trees = new TreeCards(gl);
     this.markers = new HudMarkers(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
     this.modeContext = this.CreateModeContext();
@@ -790,6 +793,8 @@ export default class SpaceGame extends Game {
     this.terrain.UpdateChart(eye);
     this.grass.Prepare(around, this.dayNight.Season);
     this.trees.Prepare(this.viewProjection, eye, this.terrain.Chart, around, this.dayNight);
+    // (After the trees: the small plants grow in the open, or under their crowns.)
+    this.herbs.Prepare(around, this.terrain.Chart, this.trees);
     // The exposure for what the camera sees (after the trees: it needs the crowns over the camera).
     this.sunVisible = this.IsSunVisibleFrom(eye as vec3);
     const height = HeightAboveSea(eye);
@@ -869,6 +874,9 @@ export default class SpaceGame extends Game {
     vec3.copy(this.terrain.GrassSeason, this.grass.SeasonTint);
     this.terrain.UpdateChart(eye);
     this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
+      ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta, this.localLights, this.herbs);
+    // The small plants among it (the grass gives way round each).
+    this.herbs.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
       ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta, this.localLights);
     this.trees.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position, dayNight, logDepthFar, this.lastDrawDelta);
     // On foot, among the grass, the ground between the tussocks is soil. (Not

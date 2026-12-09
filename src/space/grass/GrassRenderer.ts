@@ -18,6 +18,7 @@ import type { BladeOrganSet, MeshStream } from "../../verdant/package/Verdant";
 import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
 import { Plants } from "../../verdant/Plants";
 import { ColourAt, GrowSeason } from "../../verdant/Season";
+import { HerbCellGLSL, HerbSpacing, MaxHerbs } from "../herbs/Herbs";
 
 /**
  * Grass on the planet's grassy ground: tussocks grown by Verdant's
@@ -136,6 +137,7 @@ uniform float u_downdraft;          // ... while it flies (0 or 1)
 uniform float u_time;
 uniform float u_wind;
 uniform vec4 u_fade;                // this tier's inner distance and band, outer distance and band
+uniform float u_herbClear[${MaxHerbs}];        // how far round each species of small plant (at size 1) the grass gives way, metres (Herbs)
 
 out vec3 v_normal;
 out vec3 v_color;
@@ -149,7 +151,7 @@ ${SeasonColourGLSL}
 ${ChartGLSL}
 ${HeightsGLSL}
 ${BladeGLSL}
-
+${HerbCellGLSL}
 
 // A hash of a cell and a salt to [0, 1).
 float cellHash(ivec2 c, int salt) {
@@ -235,6 +237,12 @@ void main() {
     fade *= smoothstep(arrives, arrives + ${FadeWidth.toFixed(1)}, distance);
   }
   scale *= fade;
+  // Room for the small plant in its cell of their grid, if there's one (Herbs): the tussocks round it shrink away.
+  vec2 herbAt;
+  float herbSize;
+  int herb = herbIn(ivec2(floor(w / ${HerbSpacing.toFixed(2)})), herbAt, herbSize);
+  if (herb >= 0)
+    scale *= smoothstep(0.55, 1.0, length(w - herbAt) / (u_herbClear[herb] * herbSize));
 
   // The tussock's frame: up, and the chart's X turned by its yaw about up.
   vec3 x0 = normalize(u_chart[0] - up * dot(u_chart[0], up));
@@ -407,7 +415,7 @@ export default class GrassRenderer {
     this.cards = new GrassCards(gl);
     this.uniforms = UniformsOf(gl, this.program, ['u_viewProjection', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
       'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint', 'u_grassTop', ...LocalLightsUniforms,
-      'u_playerCell', 'u_level', 'u_levelUntil', 'u_tussockBlades', 'u_variantBlades', 'u_variantRow', 'u_rows', 'u_cols', ...BladeUniformNames,
+      'u_herbs', 'u_herbClear', 'u_playerCell', 'u_level', 'u_levelUntil', 'u_tussockBlades', 'u_variantBlades', 'u_variantRow', 'u_rows', 'u_cols', ...BladeUniformNames,
       ...ChartUniformNames, ...TerrainHeights.UniformNames]);
   }
 
@@ -491,9 +499,11 @@ export default class GrassRenderer {
    * Draws the tussocks round `around` (the player: world position, doubles),
    * as gathered by Prepare this frame, with the depth test on.
    * @param viewProjection Camera-relative (the camera at `eye`).
+   * @param herbs The small plants among the grass, which it gives way to (HerbRenderer's Texture and Clear).
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number, Heights?: TerrainHeights },
-    around: ReadonlyVec3, shipPosition: ReadonlyVec3, downdraft: number, dayNight: DayNight, logDepthFar: number, deltaTime: number, local: LocalLights) {
+    around: ReadonlyVec3, shipPosition: ReadonlyVec3, downdraft: number, dayNight: DayNight, logDepthFar: number, deltaTime: number, local: LocalLights,
+    herbs: { Texture: WebGLTexture, Clear: Float32Array }) {
     if (HeightAboveGround(around) > MaxHeight || !this.ready)
       return;
     const { gl, uniforms: u } = this;
@@ -534,6 +544,11 @@ export default class GrassRenderer {
     local.Set(gl, u, dayNight.LightsExposure);
     gl.uniform4f(u.u_fade, tier.inner, tier.innerBand, tier.outer, tier.outerBand);
     this.useBlades();
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, herbs.Texture);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(u.u_herbs, 1);
+    gl.uniform1fv(u.u_herbClear, herbs.Clear);
     this.TrianglesDrawn = 0;
     if (height <= tier.outer)
       this.levels.forEach((level, l) => {

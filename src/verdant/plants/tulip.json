@@ -1,0 +1,99 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 12,
+  "warmestMonthMaxC": 28,
+  "coldestMonthMinC": -25,
+  "coldestMonthMaxC": 6,
+  "soilMoistureMax01": 0.65,
+  "soilDepthNeededM": 0.2,
+  "soilPHMin": 6
+ },
+ "material": {
+  "leafGlaucousness01": 0.45,
+  "leafRoughness01": 0.45,
+  "leafTranslucency01": 0.25,
+  "reproductiveRoughness01": 0.45,
+  "reproductiveTranslucency01": 0.45
+ },
+ "fruit": {
+  "densityKgPerM3": 350,
+  "radiusM": 0.011,
+  "elongation": 1.8,
+  "gravitropism": 0
+ },
+ "seed": 15091,
+ "habit": {
+  "meristemLayout": "BasalRosette",
+  "basalCrownRadiusM": 0.01
+ },
+ "orders": [
+  {
+   "tropism": {
+    "gravitropism": -0.8,
+    "selfWeightSag": 0.1
+   },
+   "leaf": {
+    "complexity": "Simple",
+    "laminaAspect": 0.3,
+    "laminaPeakPos01": 0.35,
+    "petioleLengthRatio": 0,
+    "laminaCamber": 0.4,
+    "bladeArch": 0.3,
+    "leafDensity": 0.25,
+    "abscission01": 0,
+    "sizeM": 0.25,
+    "abaxialColor": [
+     0.1589608350608804,
+     0.32314320911295075,
+     0.19461783044157582
+    ],
+    "springColor": [
+     0.1589608350608804,
+     0.32314320911295075,
+     0.16826940018969075
+    ],
+    "summerColor": [
+     0.1022417330881013,
+     0.25415209433082675,
+     0.13286832155381798
+    ]
+   }
+  }
+ ],
+ "environment": {
+  "season01": 0.1
+ },
+ "inflorescence": {
+  "layout": "Solitary",
+  "peduncleLengthM": 0.35,
+  "peduncleGravitropism": -0.95
+ },
+ "growth": {
+  "bloomTimeYears": 0.1,
+  "floweringTimeYears": 0.06,
+  "ripeTimeYears": 0.27
+ },
+ "flower": {
+  "petalCount": 6,
+  "corollaWhorlCount": 1,
+  "corollaFusion01": 0,
+  "corollaCup": 1.5,
+  "petalApexRoundness01": 1,
+  "petalCurl01": 0.5,
+  "petalLengthM": 0.075,
+  "petalColor": [
+   0.6866853124353134,
+   0.014443843596092545,
+   0.02315336617811041
+  ],
+  "centerColor": [
+   0.1022417330881013,
+   0.25415209433082675,
+   0.06124605423161761
+  ]
+ },
+ "view": {
+  "distanceM": 0.9,
+  "targetHeightM": 0.2
+ }
+}

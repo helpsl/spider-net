@@ -38,7 +38,8 @@ const Files = ['VerdantWorker.js', 'verdant-core.wasm', 'Verdant.d.ts', 'PlantPa
 /**
  * The presets of Verdant's the site grows (see src/verdant/Plants.ts, which
  * imports each: add one there too): the trees and shrubs of the space
- * game's woods (src/space/trees/Flora.ts), and its grass.
+ * game's woods (src/space/trees/Flora.ts), its grass, and the small plants
+ * among the grass (src/space/herbs/Herbs.ts).
  */
 const Plants = [
   'oak', 'birch', 'pine', 'spruce', 'willow', 'baobab', 'palm', 'banyan', 'bamboo', 'elder',
@@ -47,6 +48,8 @@ const Plants = [
   'olive', 'cypress', 'lentisk', 'marula', 'fevertree', 'doumpalm', 'kapok', 'canopytree', 'treefern', 'datepalm',
   'tamarisk', 'cherry', 'fig', 'mango', 'avocado', 'cocoa', 'cactus', 'bush', 'gorse',
   'grass',
+  // The small plants among the grass (src/space/herbs/Herbs.ts).
+  'tulip', 'aloe', 'echeveria', 'fern',
 ];
 const PlantsOutput = new URL('../src/verdant/plants/', import.meta.url);
 

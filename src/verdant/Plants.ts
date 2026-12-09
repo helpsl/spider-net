@@ -1,6 +1,7 @@
 import type { ParamsPatch } from "./package/Verdant";
 import acacia from "./plants/acacia.json";
 import alder from "./plants/alder.json";
+import aloe from "./plants/aloe.json";
 import araucaria from "./plants/araucaria.json";
 import aspen from "./plants/aspen.json";
 import avocado from "./plants/avocado.json";
@@ -19,7 +20,9 @@ import cypress from "./plants/cypress.json";
 import datepalm from "./plants/datepalm.json";
 import doumpalm from "./plants/doumpalm.json";
 import dragon from "./plants/dragon.json";
+import echeveria from "./plants/echeveria.json";
 import elder from "./plants/elder.json";
+import fern from "./plants/fern.json";
 import fevertree from "./plants/fevertree.json";
 import fig from "./plants/fig.json";
 import gorse from "./plants/gorse.json";
@@ -48,6 +51,7 @@ import spruce from "./plants/spruce.json";
 import stonepine from "./plants/stonepine.json";
 import tamarisk from "./plants/tamarisk.json";
 import treefern from "./plants/treefern.json";
+import tulip from "./plants/tulip.json";
 import willow from "./plants/willow.json";
 
 /**
@@ -57,11 +61,11 @@ import willow from "./plants/willow.json";
  * puts its own settings on top (WithSettings).
  */
 const plants = {
-  acacia, alder, araucaria, aspen, avocado, bamboo, banyan, baobab, beech, birch,
+  acacia, alder, aloe, araucaria, aspen, avocado, bamboo, banyan, baobab, beech, birch,
   bush, cactus, canopytree, cherry, cocoa, corkoak, cypress, datepalm, doumpalm, dragon,
-  elder, fevertree, fig, gorse, grass, greenalder, hazel, holly, holmoak, hornbeam,
+  echeveria, elder, fern, fevertree, fig, gorse, grass, greenalder, hazel, holly, holmoak, hornbeam,
   juniper, kapok, lentisk, lime, mango, maple, marula, mountainpine, oak, olive,
-  palm, pine, poplar, rowan, silverfir, spruce, stonepine, tamarisk, treefern, willow,
+  palm, pine, poplar, rowan, silverfir, spruce, stonepine, tamarisk, treefern, tulip, willow,
 };
 export const Plants = plants as unknown as Record<PlantName, ParamsPatch>;
 

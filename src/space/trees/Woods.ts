@@ -396,7 +396,7 @@ export function cellHash(i: number, j: number, salt: number) {
   return (h >>> 0) / 4294967296;
 }
 /** SiteGLSL's woodsNoise and wooded, on the CPU. */
-function woodsNoise(u: number, v: number, size: number, salt = 41) {
+export function woodsNoise(u: number, v: number, size: number, salt = 41) {
   const gu = u / size, gv = v / size, i = Math.floor(gu), j = Math.floor(gv);
   let fu = gu - i, fv = gv - j;
   fu = fu * fu * (3 - 2 * fu);

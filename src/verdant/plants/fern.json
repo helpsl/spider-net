@@ -1,0 +1,59 @@
+{
+ "ecology": {
+  "warmestMonthMaxC": 28,
+  "coldestMonthMaxC": 15,
+  "soilMoistureMin01": 0.4,
+  "soilMoistureMax01": 0.9,
+  "soilDepthNeededM": 0.2,
+  "soilFertilityNeeded01": 0.3,
+  "soilPHMin": 4.5,
+  "soilPHMax": 7
+ },
+ "material": {
+  "leafRoughness01": 0.6,
+  "leafTranslucency01": 0.5
+ },
+ "seed": 22911,
+ "habit": {
+  "meristemLayout": "BasalRosette",
+  "basalStemCount": 1,
+  "basalCrownRadiusM": 0.1
+ },
+ "orders": [
+  {
+   "tropism": {
+    "gravitropism": -0.1,
+    "selfWeightSag": 0.25
+   },
+   "leaf": {
+    "complexity": "Pinnate",
+    "leafDensity": 1.25,
+    "abscission01": 0,
+    "bladeVFoldDeg": 18,
+    "sizeM": 1.2,
+    "petioleLengthRatio": 0.26,
+    "pinnaPairCount": 26,
+    "pinnaLengthRatio": 0.17,
+    "laminaAspect": 0.17,
+    "marginSerration01": 0.45,
+    "pinnaAngleDeg": 78,
+    "pinnaApexSweepDeg": 30,
+    "pinnaDroopDeg": 8,
+    "bladeArch": 0.55,
+    "rachisRadiusRatio": 0.0035,
+    "circinateCoil": 7
+   }
+  }
+ ],
+ "environment": {
+  "season01": 0.22
+ },
+ "view": {
+  "distanceM": 3.6,
+  "targetHeightM": 0.68
+ },
+ "rosette": {
+  "emergingLeaves01": 0.14,
+  "deadLeaves01": 0.1
+ }
+}

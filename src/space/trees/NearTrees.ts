@@ -53,6 +53,8 @@ const Background: [number, number, number] = [0.14, 0.24, 0.1];
 const Prefetch = 60, PlaceInFlight = 6;
 /** The ball a crown shades the ground as: its radius over the half-width of the tree's box (a crown doesn't fill its box's corners, nor is it solid out to its edge). */
 const CrownShare = 0.8;
+/** No crown reaches further from its tree than this, metres (for CanopyAt). */
+const CanopyReach = 8;
 
 /** Grid spacing, metres: as the cards' fine grid (TreeCards FineSpacing). */
 const Spacing = TreeSpacing;
@@ -525,6 +527,9 @@ export default class NearTrees {
    * for the chart's version `blocksFor`; null while it's working them out.
    */
   private readonly blocks = new Map<string, Placed[] | null>();
+  /** Each block's trees' own number: a new one each time they arrive (see CanopyStamp). */
+  private readonly blockSerials = new Map<string, number>();
+  private nextSerial = 1;
   private blocksFor = NaN;
   /**
    * The set of species (TreeCards' kinds: its version) each block was last
@@ -1109,6 +1114,7 @@ export default class NearTrees {
     gl.bindTexture(gl.TEXTURE_2D, this.stand);
     if (this.blocksFor !== chart.Version) {
       this.blocks.clear();
+      this.blockSerials.clear();
       this.blockKinds.clear();
       this.blocksFor = chart.Version;
       this.standOf.clear();
@@ -1161,6 +1167,7 @@ export default class NearTrees {
       const [bi, bj] = key.split(' ').map(Number);
       if (fromBlock(bi, bj) > reach + 2 * size && this.blocks.get(key)) {
         this.blocks.delete(key);
+        this.blockSerials.delete(key);
         this.blockKinds.delete(key);
         toStand(key, bi, bj, null);
       }
@@ -1186,8 +1193,55 @@ export default class NearTrees {
     if (reply.version !== this.blocksFor || !this.blocks.has(key) || this.blockKinds.get(key) !== reply.kindsVersion)
       return;
     this.blocks.set(key, reply.trees);
+    this.blockSerials.set(key, this.nextSerial++);
     this.standNew.add(key);
     this.blocksArrived = true;
+  }
+
+  /**
+   * How far under the trees' crowns a point of the chart is (metres): 1
+   * under one's middle, 0 in the open, from the trees the worker has placed
+   * (see place; each crown a disc: Stand's Crowns). Null where the trees
+   * round it aren't all placed yet. For the small plants that grow in the
+   * open or in the shade (HerbMap).
+   */
+  CanopyAt(u: number, v: number): number | null {
+    const size = PlaceBlock * Spacing, reach = CanopyReach;
+    let cover = 0;
+    for (let bj = Math.floor((v - reach) / size); bj <= Math.floor((v + reach) / size); bj++)
+      for (let bi = Math.floor((u - reach) / size); bi <= Math.floor((u + reach) / size); bi++) {
+        const trees = this.blocks.get(`${bi} ${bj}`);
+        if (!trees)
+          return null;
+        for (const tree of trees) {
+          const kind = this.species[tree.species];
+          if (!kind)
+            continue;
+          const radius = CrownShare * (kind.box[3] - kind.box[0] + kind.box[5] - kind.box[2]) / 4 * tree.size;
+          const away = Math.hypot(tree.u - u, tree.v - v);
+          cover = Math.max(cover, 1 - Math.min(1, Math.max(0, (away - 0.6 * radius) / (0.4 * radius + 1e-3))));
+        }
+      }
+    return cover;
+  }
+
+  /**
+   * A number for the trees CanopyAt goes by anywhere in a rectangle of the
+   * chart (metres): another whenever any of them are placed again (the
+   * species grown changed), so what was worked out from them can be worked
+   * out again. -1 while some aren't placed yet.
+   */
+  CanopyStamp(u0: number, v0: number, u1: number, v1: number) {
+    const size = PlaceBlock * Spacing;
+    let stamp = 0;
+    for (let bj = Math.floor((v0 - CanopyReach) / size); bj <= Math.floor((v1 + CanopyReach) / size); bj++)
+      for (let bi = Math.floor((u0 - CanopyReach) / size); bi <= Math.floor((u1 + CanopyReach) / size); bi++) {
+        const key = `${bi} ${bj}`;
+        if (!this.blocks.get(key))
+          return -1;
+        stamp = (stamp * 31 + (this.blockSerials.get(key) ?? 0)) | 0;
+      }
+    return stamp & 0x7fffffff;
   }
 
   /**

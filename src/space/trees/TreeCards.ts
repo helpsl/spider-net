@@ -1155,6 +1155,15 @@ export default class TreeCards {
     this.near.Prepare(viewProjection, eye, chart, around, this.bakedSeason, this.kinds, this.kindsVersion);
   }
 
+  /** How far under the trees' crowns a point of the chart is (NearTrees.CanopyAt). */
+  CanopyAt(u: number, v: number) {
+    return this.near.CanopyAt(u, v);
+  }
+  /** A number for the trees CanopyAt goes by in a rectangle of the chart (NearTrees.CanopyStamp). */
+  CanopyStamp(u0: number, v0: number, u1: number, v1: number) {
+    return this.near.CanopyStamp(u0, v0, u1, v1);
+  }
+
   /** The trees standing round the player, for the terrain to shade the ground under them (see NearTrees.Stand). */
   get Stand() {
     return this.near.Stand;

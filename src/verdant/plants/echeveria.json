@@ -1,0 +1,111 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 14,
+  "warmestMonthMaxC": 34,
+  "coldestMonthMinC": 2,
+  "soilMoistureMin01": 0.05,
+  "soilMoistureMax01": 0.45,
+  "soilDepthNeededM": 0.1,
+  "soilFertilityNeeded01": 0.1,
+  "soilPHMin": 5.5
+ },
+ "roots": {
+  "vigorInWaterCulture01": 0.1,
+  "vigorInMist01": 0.4,
+  "vigorBareRooted01": 0.3
+ },
+ "wood": {
+  "stemWaterStorage01": 0.9
+ },
+ "flower": {
+  "variantCount": 3,
+  "petalJitter01": 0.25,
+  "petalLengthM": 0.008,
+  "petalColor": [
+   0.8879231178819663,
+   0.25415209433082675,
+   0.06847816984440017
+  ]
+ },
+ "fruit": {
+  "variantCount": 3,
+  "asymmetry01": 0.2,
+  "setFraction01": 0.5,
+  "densityKgPerM3": 300,
+  "radiusM": 0.003,
+  "elongation": 1.5
+ },
+ "material": {
+  "leafGlaucousness01": 0.6,
+  "leafRoughness01": 0.5,
+  "leafTranslucency01": 0.15
+ },
+ "seed": 70771,
+ "habit": {
+  "meristemLayout": "BasalRosette",
+  "basalCrownRadiusM": 0.02
+ },
+ "orders": [
+  {
+   "tropism": {
+    "gravitropism": 0.1,
+    "selfWeightSag": 0.02
+   },
+   "leaf": {
+    "complexity": "Simple",
+    "laminaAspect": 0.45,
+    "laminaPeakPos01": 0.7,
+    "laminaApexRoundness01": 0.85,
+    "petioleLengthRatio": 0,
+    "laminaThicknessM": 0.01,
+    "laminaCamber": 0.3,
+    "bladeArch": 0.05,
+    "leafDensity": 2,
+    "abscission01": 0,
+    "sizeM": 0.07,
+    "normalUpBias01": 0.4,
+    "springColor": [
+     0.1589608350608804,
+     0.32314320911295075,
+     0.2874408377269175
+    ],
+    "summerColor": [
+     0.12213877222960187,
+     0.26225065752969623,
+     0.24620132670783548
+    ],
+    "abaxialColor": [
+     0.21223075741405523,
+     0.2961382707983211,
+     0.2961382707983211
+    ]
+   }
+  }
+ ],
+ "rosette": {
+  "innerLeafAngleDeg": 30,
+  "outerLeafAngleDeg": 86,
+  "heading01": 0
+ },
+ "environment": {
+  "season01": 0.35
+ },
+ "inflorescence": {
+  "layout": "Raceme",
+  "position": "Axillary",
+  "scapeHeightRatio": 2.4,
+  "scapeRadiusM": 0.0025,
+  "peduncleLengthM": 0.07,
+  "peduncleGravitropism": 0.4,
+  "tierCount": 4
+ },
+ "growth": {
+  "bloomTimeYears": 0.35,
+  "floweringTimeYears": 0.08,
+  "ripeTimeYears": 0.45
+ },
+ "view": {
+  "distanceM": 0.6,
+  "targetHeightM": 0.1
+ }
+}
