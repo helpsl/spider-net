@@ -1,4 +1,4 @@
-// Verdant 0.0.0-local.7b21e34: cpp/build/generated/js/VerdantConstants.js, src/VerdantOutput.js, docs/tubes-to-mesh.js, src/VerdantMesh.js as an ES module.
+// Verdant 0.0.0-local.914ba3b: cpp/build/generated/js/VerdantConstants.js, src/VerdantOutput.js, docs/tubes-to-mesh.js, src/VerdantMesh.js as an ES module.
 // (the scripts' CommonJS ways out, for Node, find nothing here: a bundler must not follow them)
 const module = undefined, require = undefined;
 // ---- cpp/build/generated/js/VerdantConstants.js
@@ -340,7 +340,7 @@ const module = undefined, require = undefined;
 // tubes-to-mesh.js: a Verdant TubeSet (api/Verdant.d.ts, API 10) as a triangle mesh, on the
 // CPU, at a growth time. A reference for engines: one that has no GPU tube pass, or wants a
 // mesh to keep or bake, ports this. It is not part of Verdant's API (the API exports tubes
-// only) and has no dependencies. Its geometry is the reference shader's (index.html,
+// only) and has no dependencies. Its geometry is the reference shader's (the viewer,
 // VS_TUBE), so a mesh made here and tubes drawn there match; docs/tubes.md explains both.
 //
 //   const mesh = tubesToMesh(plant.tubes, { time: plant.tubes.age, crop: 0 });

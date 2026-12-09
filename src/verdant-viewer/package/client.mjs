@@ -1,4 +1,4 @@
-// Verdant 0.0.0-local.7b21e34: src/VerdantClient.js as an ES module.
+// Verdant 0.0.0-local.914ba3b: src/VerdantClient.js as an ES module.
 // (the scripts' CommonJS ways out, for Node, find nothing here: a bundler must not follow them)
 const module = undefined, require = undefined;
 // ---- src/VerdantClient.js
