@@ -267,7 +267,8 @@ export function TubeGrid(sides: number, tipBands: number) {
  * its parent its surface turns into the parent's bark (TubeSet.junctionSwell):
  * the direction from the parent's axis there (the tree's frame), and how
  * far a surface's normal there is to be turned towards it (0: not at all),
- * for the programs that light the wood.
+ * for the programs that light the wood. `normal`: the smooth surface's, in
+ * the tree's frame (a tube's taper isn't in it).
  */
 export const TubeVertexGLSL = `
 uniform highp sampler2D u_rings;
@@ -278,17 +279,13 @@ uniform int u_tip;
 uniform vec4 u_crossSection;   // ribCount, ribDepth, buttressCount, buttressReach
 uniform vec3 u_pad;            // padWidth, padThickness, padRadius
 vec4 ringTexel(int ring, int k) { return texelFetch(u_rings, ivec2((ring % ${TubeRowRings}) * ${TubeTexels} + k, ring / ${TubeRowRings}), 0); }
-void tubeVertex(uint word, int vertex, out vec3 p, out vec3 colour, out float ao, out vec4 bark) {
-  int along = vertex / u_sides, side = vertex - along * u_sides;
-  int ring = int(word & 0x7fffffffu) + (u_tip > 0 ? 0 : along);
-  vec4 t0 = ringTexel(ring, 0), t1 = ringTexel(ring, 1), t2 = ringTexel(ring, 2), t3 = ringTexel(ring, 3);
-  vec3 tangent = t2.xyz, nf = t1.xyz, bf = cross(tangent, nf);
-  float th = 6.28318530718 * float(side) / float(u_sides), ct = cos(th), st = sin(th);
-  float phi = u_tip > 0 ? float(along) / float(u_tip) * 1.57079632679 : 0.0;   // (up a tip's dome)
-  float r = t0.w, rx = r, ry = r, shade = 1.0;
-  int profile = int(t3.x);
+// A ring's cross-section at the angle th round it: its radii along the
+// ring's two axes (round, ribbed, a pad's, with a trunk's buttresses), and
+// how dark the ribs' grooves are there.
+vec2 tubeRadii(float th, float r, int profile, float height, float fade, out float shade) {
+  float rx = r, ry = r;
+  shade = 1.0;
   if ((profile & ${Profiled}) != 0) {
-    float fade = cos(phi);
     if (u_crossSection.x > 0.0) {
       // (no ribs where too few sides to show them; they rise out of a round base where the tube leaves its parent)
       float depth = u_crossSection.y * fade * float(profile >> 2) / 255.0 * clamp((float(u_sides) - 2.0 * u_crossSection.x) / (2.0 * u_crossSection.x), 0.0, 1.0);
@@ -298,16 +295,39 @@ void tubeVertex(uint word, int vertex, out vec3 p, out vec3 colour, out float ao
       float padded = min(r, u_pad.z), excess = max(0.0, r - u_pad.z);
       rx = padded * u_pad.x + excess; ry = padded * u_pad.y + excess;
     }
-    float buttress = (profile & ${Trunk}) != 0 && u_crossSection.z > 0.0 ? pow(max(0.0, 1.0 - t3.y / 0.45), 1.8) * fade : 0.0;
+    float buttress = (profile & ${Trunk}) != 0 && u_crossSection.z > 0.0 ? pow(max(0.0, 1.0 - height / 0.45), 1.8) * fade : 0.0;
     float bc = cos(th * u_crossSection.z);
     if (buttress > 0.002 && bc > 0.0) {
       float add = r * u_crossSection.w * buttress * pow(bc, 5.0);
       rx += add; ry += add;
     }
   }
-  vec3 rim = nf * (ct * rx) + bf * (st * ry);
+  return vec2(rx, ry);
+}
+void tubeVertex(uint word, int vertex, out vec3 p, out vec3 normal, out vec3 colour, out float ao, out vec4 bark) {
+  int along = vertex / u_sides, side = vertex - along * u_sides;
+  int ring = int(word & 0x7fffffffu) + (u_tip > 0 ? 0 : along);
+  vec4 t0 = ringTexel(ring, 0), t1 = ringTexel(ring, 1), t2 = ringTexel(ring, 2), t3 = ringTexel(ring, 3);
+  vec3 tangent = t2.xyz, nf = t1.xyz, bf = cross(tangent, nf);
+  float th = 6.28318530718 * float(side) / float(u_sides);
+  float phi = u_tip > 0 ? float(along) / float(u_tip) * 1.57079632679 : 0.0;   // (up a tip's dome)
+  int profile = int(t3.x);
+  float shade, unused;
+  vec2 radii = tubeRadii(th, t0.w, profile, t3.y, cos(phi), shade);
+  float rx = radii.x, ry = radii.y;
+  vec3 rim = nf * (cos(th) * rx) + bf * (sin(th) * ry);
+  // The smooth surface's normal, which the ring's own shape gives (so the
+  // segments either side of a ring agree on it): across how the
+  // cross-section runs round the ring, and the ring's direction.
+  const float step = 0.02;
+  vec2 before = tubeRadii(th - step, t0.w, profile, t3.y, cos(phi), unused), after = tubeRadii(th + step, t0.w, profile, t3.y, cos(phi), unused);
+  vec3 round = nf * (cos(th + step) * after.x - cos(th - step) * before.x) + bf * (sin(th + step) * after.y - sin(th - step) * before.y);
+  normal = normalize(cross(round, tangent));
+  bool dome = (word & ${RoundTip >>> 0}u) != 0u;
+  if (u_tip > 0)
+    normal = dome ? normalize(normal * cos(phi) + tangent * (sin(phi) / 0.65)) : along > 0 ? tangent : normal;
   p = u_tip > 0
-    ? t0.xyz + tangent * (sin(phi) * max(rx, ry) * ((word & ${RoundTip >>> 0}u) != 0u ? 0.65 : 0.0)) + rim * max(1e-4, cos(phi))
+    ? t0.xyz + tangent * (sin(phi) * max(rx, ry) * (dome ? 0.65 : 0.0)) + rim * max(1e-4, cos(phi))
     : t0.xyz + rim;
   bark = vec4(0.0);
   if (t3.w > 0.5 && u_tip == 0) {
