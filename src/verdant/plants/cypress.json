@@ -121,6 +121,9 @@
    0.14412847085805777,
    0.10702310297826761
   ],
+  "barkPattern": "Fibrous",
+  "barkPatternScaleM": 0.02,
+  "barkRelief01": 0.6,
   "greenStemColor": [
    0.01599629336550963,
    0.05126945837404324,

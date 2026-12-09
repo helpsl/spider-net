@@ -145,6 +145,9 @@
    0.17788841598362914,
    0.14995978981060856
   ],
+  "barkPattern": "Furrowed",
+  "barkPatternScaleM": 0.025,
+  "barkRelief01": 0.6,
   "buttressFlangeCount": 5,
   "buttressReachRatio": 0.16,
   "rootFlareRatio": 1.5

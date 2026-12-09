@@ -100,7 +100,10 @@
    0.07818742180518633,
    0.06480326669290577,
    0.05126945837404324
-  ]
+  ],
+  "barkPattern": "Plated",
+  "barkPatternScaleM": 0.03,
+  "barkRelief01": 0.4
  },
  "material": {
   "woodRoughness01": 0.6,

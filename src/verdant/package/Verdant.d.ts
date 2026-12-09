@@ -81,8 +81,18 @@
  * the test page (presets/), not to the API. Every plant's key changes with the new parameters.
  * InstanceSet.swells (tubers swell in growth playback); a lateral root's radius over time
  * follows its stem's collar. A growing axis turns aside from wood already grown, so branches
- * no longer pass through each other: branching plants' shapes change a little. */
-export type ApiVersion = 28;
+ * no longer pass through each other: branching plants' shapes change a little.
+ * 29: inflorescence.layout "Spike": an unbranched axis of stalkless florets (a cereal ear,
+ * a catkin, a cattail), one template an ear, with inflorescence.spikeLengthM, spikeRadiusM,
+ * spikeFloretsPerM, spikeTaper01, spikeFloret (Scale, Spikelet, Flower), spikeRowCount and
+ * spikeAwnLengthM. Every plant's key changes with the new parameters.
+ * 30: wood.barkPattern, barkPatternScaleM, barkRelief01 and barkSecondaryColor, passed with
+ * the wood's material as Material.extras.bark for the engine's shader. Every plant's key
+ * changes with the new parameters. A flat pad (orders.crossSection CladodeFlat) keeps clear
+ * of other wood by its width, and stiffly: it sets off swung and twisted to where it has
+ * room instead of bending, and bears its flowers along its upper rim, so a plant of pads
+ * changes shape. */
+export type ApiVersion = 30;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -482,6 +492,22 @@ export interface Material {
    * solid, its normals point outward. */
   doubleSided: boolean;
   alphaMode: 'OPAQUE';
+  /** The wood's, when wood.barkPattern is not Smooth: the bark's pattern for the engine's
+   * shader (glTF keeps application data in `extras`). The pattern lies on a tube's surface,
+   * by the angle round it and the length along it from its base; it shows on bark and dead
+   * bark (a point's tint, TubeSet.tintColors), not on green stems. */
+  extras?: {
+    bark: {
+      /** wood.barkPattern. */
+      pattern: 'Furrowed' | 'Plated' | 'Scaly' | 'PeelingPapery' | 'ExfoliatingPatches' | 'Fibrous' | 'Lenticellate' | 'RingScarred' | 'LeafBases';
+      /** wood.barkPatternScaleM. */
+      scaleM: number;
+      /** wood.barkRelief01. */
+      relief01: number;
+      /** wood.barkSecondaryColor, linear RGB. */
+      secondaryColor: [number, number, number];
+    };
+  };
   /** Present when the part lets light through. */
   extensions?: {
     KHR_materials_diffuse_transmission?: {

@@ -100,6 +100,14 @@
    0.19461783044157582,
    0.14412847085805777,
    0.1119324278369056
+  ],
+  "barkPattern": "RingScarred",
+  "barkPatternScaleM": 0.06,
+  "barkRelief01": 0.5,
+  "barkSecondaryColor": [
+   0.042311410620809675,
+   0.0295568344378088,
+   0.019382360956935723
   ]
  },
  "inflorescence": {

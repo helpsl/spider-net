@@ -102,6 +102,14 @@
    0.7230551289219693,
    0.6866853124353134,
    0.6239603916750761
+  ],
+  "barkPattern": "PeelingPapery",
+  "barkPatternScaleM": 0.05,
+  "barkRelief01": 0.5,
+  "barkSecondaryColor": [
+   0.02315336617811041,
+   0.019382360956935723,
+   0.01599629336550963
   ]
  },
  "material": {

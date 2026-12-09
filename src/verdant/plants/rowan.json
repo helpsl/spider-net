@@ -138,6 +138,14 @@
    0.2581828529215958,
    0.23074004852434915,
    0.18782077230067787
+  ],
+  "barkPattern": "Lenticellate",
+  "barkPatternScaleM": 0.03,
+  "barkRelief01": 0.3,
+  "barkSecondaryColor": [
+   0.4793201831008268,
+   0.35153259950043936,
+   0.21586050011389923
   ]
  },
  "orderCount": 5,

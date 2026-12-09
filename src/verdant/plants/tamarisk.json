@@ -142,7 +142,10 @@
    0.14412847085805777,
    0.06847816984440017,
    0.05126945837404324
-  ]
+  ],
+  "barkPattern": "Furrowed",
+  "barkPatternScaleM": 0.02,
+  "barkRelief01": 0.5
  },
  "growth": {
   "yearsToMaturity": 8,

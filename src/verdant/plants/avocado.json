@@ -140,7 +140,10 @@
    0.14412847085805777,
    0.11697066775851084,
    0.08865558628577294
-  ]
+  ],
+  "barkPattern": "Furrowed",
+  "barkPatternScaleM": 0.025,
+  "barkRelief01": 0.4
  },
  "orderCount": 5,
  "maxAxes": 6000,

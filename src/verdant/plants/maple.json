@@ -103,7 +103,10 @@
    0.1559264637078274,
    0.11443537382697373,
    0.09758734714186246
-  ]
+  ],
+  "barkPattern": "Furrowed",
+  "barkPatternScaleM": 0.03,
+  "barkRelief01": 0.5
  },
  "inflorescence": {
   "layout": "None"

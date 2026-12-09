@@ -76,6 +76,9 @@
    0.027320891639074897,
    0.019382360956935723
   ],
+  "barkPattern": "Fibrous",
+  "barkPatternScaleM": 0.02,
+  "barkRelief01": 0.8,
   "rootFlareRatio": 1.25
  },
  "rosette": {

@@ -69,7 +69,15 @@
  ],
  "wood": {
   "woodAreaPerLeafArea": 0.00012,
-  "disusedPipesPerYear": 0.04
+  "disusedPipesPerYear": 0.04,
+  "barkColor": [
+   0.1559264637078274,
+   0.13286832155381798,
+   0.1022417330881013
+  ],
+  "barkPattern": "Furrowed",
+  "barkPatternScaleM": 0.04,
+  "barkRelief01": 0.7
  },
  "material": {
   "woodRoughness01": 0.9,

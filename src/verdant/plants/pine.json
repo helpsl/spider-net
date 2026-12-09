@@ -44,7 +44,10 @@
    0.25415209433082675,
    0.1022417330881013,
    0.042311410620809675
-  ]
+  ],
+  "barkPattern": "Plated",
+  "barkPatternScaleM": 0.045,
+  "barkRelief01": 0.8
  },
  "flower": {
   "petalLengthM": 0.0495

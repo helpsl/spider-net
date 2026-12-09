@@ -161,7 +161,15 @@
  },
  "maxAxes": 30000,
  "wood": {
-  "disusedPipesPerYear": 0.05
+  "disusedPipesPerYear": 0.05,
+  "barkColor": [
+   0.14412847085805777,
+   0.1022417330881013,
+   0.08021982031446831
+  ],
+  "barkPattern": "Scaly",
+  "barkPatternScaleM": 0.025,
+  "barkRelief01": 0.6
  },
  "view": {
   "distanceM": 17.3,

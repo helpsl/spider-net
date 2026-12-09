@@ -167,7 +167,10 @@
    0.3813260114325301,
    0.3813260114325301,
    0.341914424908661
-  ]
+  ],
+  "barkPattern": "Scaly",
+  "barkPatternScaleM": 0.03,
+  "barkRelief01": 0.4
  },
  "view": {
   "distanceM": 25.11,

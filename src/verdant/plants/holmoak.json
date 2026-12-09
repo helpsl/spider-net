@@ -94,7 +94,10 @@
    0.06847816984440017,
    0.05780543019106723,
    0.048171824226889426
-  ]
+  ],
+  "barkPattern": "Scaly",
+  "barkPatternScaleM": 0.02,
+  "barkRelief01": 0.5
  },
  "material": {
   "woodRoughness01": 0.9,

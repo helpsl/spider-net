@@ -98,7 +98,10 @@
    0.1589608350608804,
    0.14126329114027164,
    0.11443537382697373
-  ]
+  ],
+  "barkPattern": "Furrowed",
+  "barkPatternScaleM": 0.025,
+  "barkRelief01": 0.5
  },
  "material": {
   "woodRoughness01": 0.9,

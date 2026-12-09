@@ -138,6 +138,9 @@
    0.19461783044157582,
    0.14412847085805777
   ],
+  "barkPattern": "Furrowed",
+  "barkPatternScaleM": 0.02,
+  "barkRelief01": 0.7,
   "woodAreaPerLeafArea": 0.0001
  },
  "orderCount": 3,

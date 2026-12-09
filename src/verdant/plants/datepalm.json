@@ -99,6 +99,9 @@
    0.14412847085805777,
    0.09758734714186246
   ],
+  "barkPattern": "LeafBases",
+  "barkPatternScaleM": 0.09,
+  "barkRelief01": 0.9,
   "rootFlareRatio": 1.7
  },
  "rosette": {

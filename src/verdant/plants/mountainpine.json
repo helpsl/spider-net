@@ -49,7 +49,10 @@
    0.1022417330881013,
    0.06847816984440017,
    0.05126945837404324
-  ]
+  ],
+  "barkPattern": "Scaly",
+  "barkPatternScaleM": 0.02,
+  "barkRelief01": 0.6
  },
  "flower": {
   "petalLengthM": 0.03

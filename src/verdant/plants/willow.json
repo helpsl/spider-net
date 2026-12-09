@@ -82,7 +82,15 @@
   "foliageSeasons": 1
  },
  "wood": {
-  "disusedPipesPerYear": 0.35
+  "disusedPipesPerYear": 0.35,
+  "barkColor": [
+   0.14412847085805777,
+   0.12213877222960187,
+   0.09758734714186246
+  ],
+  "barkPattern": "Furrowed",
+  "barkPatternScaleM": 0.04,
+  "barkRelief01": 0.7
  },
  "seed": 19408,
  "orderCount": 4,

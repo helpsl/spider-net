@@ -96,6 +96,14 @@
    0.32314320911295075,
    0.2961382707983211,
    0.25415209433082675
+  ],
+  "barkPattern": "ExfoliatingPatches",
+  "barkPatternScaleM": 0.08,
+  "barkRelief01": 0.3,
+  "barkSecondaryColor": [
+   0.4341536361747489,
+   0.3712376804741491,
+   0.24620132670783548
   ]
  },
  "material": {

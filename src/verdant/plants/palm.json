@@ -86,6 +86,14 @@
    0.12743768043564743,
    0.09084171118340767
   ],
+  "barkPattern": "RingScarred",
+  "barkPatternScaleM": 0.07,
+  "barkRelief01": 0.4,
+  "barkSecondaryColor": [
+   0.042311410620809675,
+   0.03433980680868217,
+   0.025186859627361627
+  ],
   "rootFlareRatio": 1.7
  },
  "rosette": {
