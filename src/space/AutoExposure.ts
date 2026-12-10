@@ -156,8 +156,9 @@ export default class AutoExposure {
       // (Only the craft's own: the sun or a moon is glare however near the gaze.)
       const on = !own ? 0 : inView * smoothstep(0.3, 1, size / Fovea) * (1 - smoothstep(across * 0.5 + rove * 0.5, across + rove, off));
       regarded = Math.max(regarded, on * luminance);
-      // Else its glare. (No nearer than its own edge, or a degree.)
-      const degrees = Math.max(off, across, Math.PI / 180) * 180 / Math.PI;
+      // Else its glare. (No nearer than its own edge, or than the eyes rove from it: a lamp on the craft they rest on
+      // isn't stared into, it's that far off on the whole.)
+      const degrees = Math.max(off, across, rove) * 180 / Math.PI;
       return inView * (1 - on) * Math.min(luminance, Veil * luminance * size / (degrees * degrees));
     };
     let glare = 0;
