@@ -4,7 +4,7 @@ import type { Plant, PlantTemplate as Template } from "../../verdant/VerdantGene
 import { DecodeInstances, InstanceFloats as LeafInstanceStride } from "../../verdant/Instances";
 import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
 import { CrossSection, DecodeTubes, ProfileSides, TubeTexels, type TubePiece } from "./Tubes";
-import { DetailedChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, DetailedTemplateFloats, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreeTubes, type TreeSpecies, type TreeReply, type TreeRequest } from "./TreeTypes";
+import { DetailedChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, DetailedTemplateBytes, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreeTubes, type TreeSpecies, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
  * Prepares trees grown by Verdant (in its own worker: VerdantGenerator) for
@@ -666,27 +666,50 @@ function DetailedTemplateOf(template: Template, season: number): DetailedTemplat
     const mesh = WholeLevel(template, part);
     if (!mesh)
       continue;
-    const vertices = new Float32Array(mesh.vertexCount * DetailedTemplateFloats);
+    // The triangles there in the season (all three corners: the shader no
+    // longer reads timelines), and the vertices they use, renumbered.
+    const timeline = mesh.timeline;
+    const ramp = (a: number, b: number) => b <= a ? (season >= a ? 1 : 0) : Math.min(1, Math.max(0, (season - a) / (b - a)));
+    const there = (v: number) => !timeline || (season < timeline[v * 4 + 2] ? ramp(timeline[v * 4], timeline[v * 4 + 1]) : 1 - ramp(timeline[v * 4 + 2], timeline[v * 4 + 3])) > 0;
+    const kept: number[] = [], renumbered = new Map<number, number>(), triangles: number[] = [];
+    for (let t = 0; t + 2 < mesh.index.length; t += 3) {
+      const corners = [mesh.index[t], mesh.index[t + 1], mesh.index[t + 2]];
+      if (!corners.every(there))
+        continue;
+      for (const v of corners) {
+        if (!renumbered.has(v)) {
+          renumbered.set(v, kept.length);
+          kept.push(v);
+        }
+        triangles.push(renumbered.get(v)!);
+      }
+    }
+    if (!triangles.length)
+      continue;
     const grey = new Float32Array(mesh.vertexCount * 3).fill(0.3);
     const first = mesh.color ?? grey, second = mesh.color2 ?? first, third = fruit ? second : mesh.color3 ?? second;
-    for (let v = 0; v < mesh.vertexCount; v++) {
-      const o = v * DetailedTemplateFloats;
-      vertices.set(mesh.position.subarray(v * 3, v * 3 + 3), o);
-      vertices.set(first.subarray(v * 3, v * 3 + 3), o + 3);
-      vertices.set(second.subarray(v * 3, v * 3 + 3), o + 6);
-      vertices.set(third.subarray(v * 3, v * 3 + 3), o + 9);
-      vertices[o + 12] = mesh.ao ? mesh.ao[v] : 1;
-      vertices.set(mesh.timeline ? mesh.timeline.subarray(v * 4, v * 4 + 4) : [0, 0, 1, 1], o + 13);
-    }
-    let indices = Uint32Array.from(mesh.index);
-    const timeline = mesh.timeline;
-    if (timeline) {
-      const ramp = (a: number, b: number) => b <= a ? (season >= a ? 1 : 0) : Math.min(1, Math.max(0, (season - a) / (b - a)));
-      const there = (v: number) => (season < timeline[v * 4 + 2] ? ramp(timeline[v * 4], timeline[v * 4 + 1]) : 1 - ramp(timeline[v * 4 + 2], timeline[v * 4 + 3])) > 0;
-      indices = indices.filter((_, i) => { const t = i - i % 3; return there(indices[t]) || there(indices[t + 1]) || there(indices[t + 2]); });
-    }
-    if (indices.length)
-      parts.push({ Vertices: vertices, Indices: indices });
+    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+    let colorMax = 1e-6;
+    for (const v of kept)
+      for (let a = 0; a < 3; a++) {
+        low[a] = Math.min(low[a], mesh.position[v * 3 + a]);
+        high[a] = Math.max(high[a], mesh.position[v * 3 + a]);
+        colorMax = Math.max(colorMax, first[v * 3 + a], second[v * 3 + a], third[v * 3 + a]);
+      }
+    const range = high.map((h, a) => Math.max(h - low[a], 1e-9));
+    const vertices = new ArrayBuffer(kept.length * DetailedTemplateBytes), view = new DataView(vertices);
+    kept.forEach((v, n) => {
+      const o = n * DetailedTemplateBytes;
+      for (let a = 0; a < 3; a++) {
+        view.setUint16(o + a * 2, Math.round((mesh.position[v * 3 + a] - low[a]) / range[a] * 65535), true);
+        [first, second, third].forEach((colours, c) => view.setUint8(o + 8 + c * 4 + a, Math.round(Math.max(0, colours[v * 3 + a]) / colorMax * 255)));
+      }
+      view.setUint16(o + 6, Math.round(Math.min(1, Math.max(0, mesh.ao ? mesh.ao[v] : 1)) * 65535), true);
+    });
+    parts.push({
+      Vertices: new Uint8Array(vertices), Indices: kept.length > 0x10000 ? Uint32Array.from(triangles) : Uint16Array.from(triangles),
+      PositionMin: low as [number, number, number], PositionRange: range as [number, number, number], ColorMax: colorMax,
+    });
   }
   return { Id: template.id, Fruit: fruit, Parts: parts };
 }

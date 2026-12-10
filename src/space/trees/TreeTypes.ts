@@ -300,23 +300,35 @@ export interface DetailedSetDecode {
 }
 
 /**
- * A template, once for every tree that uses it (by Verdant's id): each
- * part at its coarsest level of detail, DetailedTemplateFloats a vertex.
+ * A template, once for every tree that uses it (by Verdant's id), as it
+ * stands in the season asked for: each part at its coarsest level of
+ * detail, without what isn't there then (by its vertices' own timelines: a
+ * twig cluster's leaves come and go one by one), DetailedTemplateBytes a
+ * vertex.
  */
 export interface DetailedTemplate {
   Id: string;
   /** Fruit colour by ripeness (color to color2); the rest by the season (spring, summer, autumn). */
   Fruit: boolean;
-  Parts: { Vertices: Float32Array, Indices: Uint32Array }[];
+  Parts: {
+    Vertices: Uint8Array;
+    Indices: Uint16Array | Uint32Array;
+    /** Positions are PositionMin + code / 65535 x PositionRange; colours code / 255 x ColorMax. */
+    PositionMin: [number, number, number];
+    PositionRange: [number, number, number];
+    ColorMax: number;
+  }[];
 }
 
 /**
- * Floats per template vertex: position 3, colours 3 x 3 (spring, summer,
- * autumn; or unripe, ripe, ripe for fruit), ambient occlusion, and its own
- * timeline (4: a twig cluster's leaves come and go one by one; 0, 0, 1, 1
- * for parts there all year).
+ * Bytes per template vertex, all integers (a phone's GPU reads vertices a
+ * third the size faster; as Verdant's own TemplateMesh): position 3 x 16
+ * bits and ambient occlusion 16 bits (code / 65535), then colours 3 x 4
+ * bytes (spring, summer, autumn; or unripe, ripe, ripe for fruit; the
+ * fourth byte of each unused). Whole vectors of four on 4-byte boundaries,
+ * as the instances' (see NearTrees.instanceAttributes).
  */
-export const DetailedTemplateFloats = 17;
+export const DetailedTemplateBytes = 20;
 
 export interface DetailedReply {
   /** The season asked for. */
