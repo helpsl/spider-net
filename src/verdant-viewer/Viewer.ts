@@ -279,7 +279,10 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         target[1] + Math.sin(cam.pitch) * cam.dist,
         target[2] + Math.cos(cam.pitch) * Math.cos(cam.yaw) * cam.dist,
       ];
-      const vp = M4.mul(M4.persp(ViewFov, canvas.width / canvas.height, 0.05, 80), M4.lookAt(eye, target, [0, 1, 0]));
+      const proj = M4.persp(ViewFov, canvas.width / canvas.height, 0.05, 80);
+      proj[8] = scene.viewShift[0];   // (clip x and y gain these × -z: the picture moves by them, in half-screens)
+      proj[9] = -scene.viewShift[1];
+      const vp = M4.mul(proj, M4.lookAt(eye, target, [0, 1, 0]));
       const view = ViewOf(eye, target, canvas.width / canvas.height, cam.dist);
       // the tubes' sides by size on screen, and what's in view: again once the view has
       // moved a tenth of the eye's distance (before any drawing: that frame sorts no
