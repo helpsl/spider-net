@@ -1,5 +1,5 @@
 // The package's ./output: readers of a PlantOutput (the reference decoders).
-import type { InstanceSet, TubeSet } from './Verdant';
+import type { InstanceSet, MeshStream, TemplateMesh, TubeSet } from './Verdant';
 
 /** Floats per organ (OrganSet.organs) and per frond (FrondOrganSet.organs). */
 export const ORGAN_STRIDE: number;
@@ -12,6 +12,8 @@ export function cropWeightAt(cropLoad: Float32Array | number[] | null | undefine
 export function lifeYears(set: InstanceSet, i: number): [number, number];
 /** Instance i decoded: position, axes, scale, colour and the rest of its record. */
 export function decodeInstance(set: InstanceSet, i: number): Record<string, unknown>;
+/** A template's level as floats: what a viewer's shader makes of it. Kept while the level is. */
+export function decodeTemplateMesh(level: TemplateMesh): MeshStream;
 /** Tube i's record, and point j of it. */
 export function decodeTube(set: TubeSet, i: number): { first: number, count: number, parent: number, parentPoint: number, death: number, order: number, flags: number } & Record<string, unknown>;
 export function decodeTubePoint(set: TubeSet, tube: { death: number }, j: number): Record<string, unknown>;

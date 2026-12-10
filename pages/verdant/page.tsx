@@ -71,8 +71,7 @@ function Control({ it, at }: { it: ControlItem, at: string }) {
 
 export function Page() {
   ApplyPreset(scene.activePreset);   // (the plant the page opens on: its values are the controls' starting ones)
-  return <div className="verdant">
-    <div className="verdant-stage">
+  return <div id="verdant-root" className="verdant">
       <article id="verdant-frame" className="verdant-frame" style={{ viewTransitionName: 'project-verdant' }}>
         <canvas id="verdant-canvas" tabIndex={0}
           aria-label="The plant, in 3D. Drag to turn it; scroll or pinch to zoom; drag with two fingers, the right button or Shift to move." />
@@ -87,6 +86,7 @@ export function Page() {
           <textarea id="perf-text" readOnly spellcheck={false}></textarea>
         </div>
       </article>
+    <div className="verdant-hud">
       <p className="verdant-bar">
         <button id="canvas-fullscreen" type="button">Full screen</button>
         <button id="copy-json" type="button" title="The plant's parameters: what differs from the defaults">Copy JSON</button>
@@ -106,14 +106,14 @@ export function Page() {
       </p>
     </div>
 
+    {/* The controls lie over the plant, so a change shows as it is made; closed, only their title is left. */}
     <form id="verdant-controls" className="verdant-controls" autocomplete="off">
-      <header>
-        <h1>Verdant</h1>
-        <p className="text2">
-          Plants grown by one botanical model: every species here is only a set of parameters.
-          The generator is <a href="https://github.com/helpsl/Verdant">on GitHub</a>.
-        </p>
-      </header>
+     <details id="verdant-panel" className="verdant-panel" open>
+      <summary><h1>Verdant</h1><span className="text2">Controls</span></summary>
+      <p className="verdant-intro text2">
+        Plants grown by one botanical model: every species here is only a set of parameters.
+        The generator is <a href="https://github.com/helpsl/Verdant">on GitHub</a>.
+      </p>
 
       <details className="verdant-section" open>
         <summary>Plants</summary>
@@ -148,6 +148,7 @@ export function Page() {
           </>)}
         </details>;
       })}
+     </details>
     </form>
   </div>;
 }

@@ -64,12 +64,13 @@ export const VsMain = `#version 300 es
  * scale; the rest matches VsMain
  */
 export const VsInst = `#version 300 es
-  layout(location=0) in vec3 aPos;
-  layout(location=1) in vec3 aNorm;
-  layout(location=2) in vec4 aUVOA;    // uv, order, AO
-  layout(location=3) in vec3 aCol;
-  layout(location=4) in vec3 aWind;
-  layout(location=5) in vec4 aTL;      // per-vertex timeline (a cluster's leaves)
+  // the template's level (TemplateMesh), integers normalised and decoded with its ranges
+  layout(location=0) in vec3 aPos;     // unorm16 x 3 over uTplMin + uTplRange
+  layout(location=1) in vec2 aNorm;    // snorm8 x 2, octahedral
+  layout(location=2) in float aAO;     // unorm8
+  layout(location=3) in vec3 aCol;     // unorm8 x 3, the square root of the colour over uTplColMax
+  layout(location=4) in vec3 aWind;    // unorm8 x 3; the flutter (y) over uTplFlutter
+  layout(location=5) in vec4 aTL;      // per-vertex timeline (a cluster's leaves): codes as iTime over uTplTMin + uTplTRange
   layout(location=6) in vec3 aCol2;    // a keyed colour's second key (summer; a fruit's ripe)
   layout(location=15) in vec3 aCol3;   // its third (autumn)
   layout(location=7) in vec3 iPos;     // unorm16 x 3 over uPosMin + uPosRange
@@ -88,6 +89,21 @@ export const VsInst = `#version 300 es
   uniform float uSwayMax, uNormalUp, uBendMax, uLoadMax;
   uniform vec4 uTMin, uTRange;
   uniform float uTStream;              // 1: per-instance times (iTime), 0: the set's (uTMin)
+  uniform vec3 uTplMin, uTplRange;     // the level's ranges (TemplateMesh)
+  uniform vec2 uTplFlutter;            // (least, range)
+  uniform float uTplColMax;
+  uniform vec4 uTplTMin, uTplTRange;
+  vec4 times(vec4 unorm, vec4 lo, vec4 range) {   // codes 0 always (-2), 255 never (3), 1..254 over the ranges
+    vec4 tc = floor(unorm * 255.0 + 0.5);
+    return mix(mix(lo + (tc - 1.0) / 253.0 * range, vec4(-2.0), step(tc, vec4(0.5))), vec4(3.0), step(vec4(254.5), tc));
+  }
+  vec3 templateNormal(vec2 e) {
+    vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+    float under = max(-n.z, 0.0);
+    n.xy -= sign(n.xy) * under;
+    return normalize(n);
+  }
+  vec3 templateColour(vec3 c) { return c * c * uTplColMax; }
   // growth playback (InstanceSet.life): at growth time uGrow (years) an instance shows from
   // it appears until it is gone. uLifeMode 1: both in iBend's slot (a set with no bend:
   // unorm16 x 2 over uLifeMax, 65535 never gone); 2: appear only, in the record's spare
@@ -102,43 +118,42 @@ export const VsInst = `#version 300 es
   out float vOrd, vAO;
   void main() {
     // a flower's or fruit's size and ripeness now (InstanceSet.timeline)
-    // times: codes 0 always (-2), 255 never (3), 1..254 over the set's ranges
-    vec4 tc = floor(iTime * 255.0 + 0.5);
-    vec4 tl = uTStream > 0.5 ? mix(mix(uTMin + (tc - 1.0) / 253.0 * uTRange, vec4(-2.0), step(tc, vec4(0.5))), vec4(3.0), step(vec4(254.5), tc)) : uTMin;
+    vec4 tl = uTStream > 0.5 ? times(iTime, uTMin, uTRange) : uTMin;
     float size = 1.0, ripe = 0.0, appear = 0.0, gone = 1e9;
     if (uLifeMode > 1.5) appear = iPhOrd.w / 255.0 * uLifeMax;
     else if (uLifeMode > 0.5) { appear = iBend.x / 65534.0 * uLifeMax; gone = iBend.y > 65534.5 ? 1e9 : iBend.y / 65534.0 * uLifeMax; }
     if (uLifeMode > 0.5 && (appear > uGrow || gone <= uGrow)) size = 0.0;
     else if (uKind > 1.5) { size = uSeason >= tl.w ? 0.0 : ramp(tl.x, tl.y, uSeason); ripe = ramp(tl.x, tl.z, uSeason); }
     else if (uKind > 0.5) size = organSize(tl, uSeason);
-    if (uVTime > 0.5) size *= organSize(aTL, uSeason) > 0.0 ? 1.0 : 0.0;
+    if (uVTime > 0.5) size *= organSize(times(aTL, uTplTMin, uTplTRange), uSeason) > 0.0 ? 1.0 : 0.0;
     size *= uLeafScale;
     if (uGrowIn > 0.0) size *= clamp((uGrow - appear) / uGrowIn, 0.15, 1.0);
     if (uSwellUntil > 0.0) { float now = swelling(uGrow, appear); size *= now < 0.05 ? 0.0 : now / max(1e-6, swelling(uLifeMax, appear)); }
     if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
-    vec3 q = aPos, n = aNorm;
+    vec3 tp = uTplMin + aPos * uTplRange, tn = templateNormal(aNorm);
+    vec3 q = tp, n = tn;
     float th = uLifeMode > 0.5 && uLifeMode < 1.5 ? 0.0 : (iBend.z + iBend.w * 256.0) / 65535.0 * uBendMax;
     if (th > 1e-6) {
       vec2 b = vec2(iBend.x > 127.5 ? iBend.x - 256.0 : iBend.x, iBend.y > 127.5 ? iBend.y - 256.0 : iBend.y) / 127.0;
-      float ph = th * aPos.z, c = cos(ph), s = sin(ph);
-      float h = dot(aPos.xy, b), nh = dot(aNorm.xy, b);
-      vec2 r = aPos.xy - h * b, nr = aNorm.xy - nh * b;
+      float ph = th * tp.z, c = cos(ph), s = sin(ph);
+      float h = dot(tp.xy, b), nh = dot(tn.xy, b);
+      vec2 r = tp.xy - h * b, nr = tn.xy - nh * b;
       q = vec3(r + ((1.0 - c) / th + h * c) * b, s / th - h * s);
-      n = vec3(nr + (aNorm.z * s + nh * c) * b, aNorm.z * c - nh * s);
+      n = vec3(nr + (tn.z * s + nh * c) * b, tn.z * c - nh * s);
     }
     vec4 qt = normalize(iQuat);
     vec3 p = uPosMin + iPos * uPosRange + iLoad * (uLoadMax * uCrop) + qrot(qt, q) * (iScale * size);
     vec3 wn = normalize(qrot(qt, n));
     float phase = uPhRange.x + (iPhOrd.x + iPhOrd.y * 256.0) / 65535.0 * (uPhRange.y - uPhRange.x);
-    vec3 w = vec3(iMisc.z * uSwayMax, min(iMisc.w + aWind.y, 1.0), phase);
+    vec3 w = vec3(iMisc.z * uSwayMax, min(iMisc.w + uTplFlutter.x + aWind.y * uTplFlutter.y, 1.0), phase);
     float sway = w.x * uWind;
     float flut = w.y * uWind;
     p.x += sin(uTime * 1.7 + w.z + p.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + w.z * 2.0) * flut * 0.03;
     p.z += cos(uTime * 1.3 + w.z * 1.4) * sway * 0.16;
     gl_Position = uVP * vec4(p, 1.0);
     vP = p;
-    vec3 col = uKind > 1.5 ? mix(aCol, aCol2, ripe) : keyedColour(aCol, aCol2, aCol3);
-    vN = wn; vC = clamp(col * mix(uColRange.x, uColRange.y, iMisc.y), 0.0, 1.0); vW = w; vOrd = iPhOrd.z / 20.0; vAO = iMisc.x * aUVOA.w;
+    vec3 col = uKind > 1.5 ? mix(templateColour(aCol), templateColour(aCol2), ripe) : keyedColour(templateColour(aCol), templateColour(aCol2), templateColour(aCol3));
+    vN = wn; vC = clamp(col * mix(uColRange.x, uColRange.y, iMisc.y), 0.0, 1.0); vW = w; vOrd = iPhOrd.z / 20.0; vAO = iMisc.x * aAO;
   }`;
 
 export const RibFadeReach = 2.5;   // (base radii of a branch, along its parent)
@@ -663,6 +678,8 @@ export const BarkGlsl = `
   in vec4 vBark;                       // on the cross-section (m, xy), along the tube (m), how much its tint is bark's
   uniform vec3 uBark;                  // pattern (0 none), size (m), relief
   uniform vec3 uBark2;                 // the second colour (linear)
+  uniform vec4 uBarkOld;               // the old bark's colour (linear) and the stem radius it starts at (m; 0 none)
+  uniform float uBarkOldKind;          // the old bark's pattern
   const float BARK_DEPTH = 0.35;       // the deepest furrow at full relief, in pattern sizes
   float bHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
   vec3 bHash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
@@ -778,7 +795,7 @@ export const FsMainOf = (bark: boolean | 'far') => `#version 300 es
   uniform vec2 uCoat;                  // KHR_materials_clearcoat: factor, roughness
   uniform float uNormalUp;             // instances: their normals' tilt to the sky for diffuse light (InstanceSet.normalUp)
   out vec4 oCol;
-  ${bark === 'far' ? 'in vec4 vBark; uniform vec3 uBark, uBark2;' : bark ? BarkGlsl : ''}
+  ${bark === 'far' ? 'in vec4 vBark; uniform vec3 uBark, uBark2; uniform vec4 uBarkOld; uniform float uBarkOldKind;' : bark ? BarkGlsl : ''}
   vec3 V0() { return normalize(uEye - vP); }
   void main() {
     // a sheet is lit on the side facing the viewer; a closed solid by its own normals
@@ -790,21 +807,27 @@ export const FsMainOf = (bark: boolean | 'far') => `#version 300 es
     vec3 albedo = vC; float cavity = 1.0;
     ${bark === 'far' ? `
     // (bark too small on screen for its pattern: its colours' mean, as fsMain(true) far off)
-    albedo = mix(vC, uBark2, uBark.x > 0.5 ? 0.1 * vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0);` : bark ? `
+    float old = uBarkOld.a > 0.0 ? vBark.w * smoothstep(0.85, 1.15, length(vBark.xy) / uBarkOld.a) : 0.0;
+    albedo = mix(mix(vC, uBarkOld.rgb, old), uBark2, (old > 0.5 ? uBarkOldKind : uBark.x) > 0.5 ? 0.1 * vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0);` : bark ? `
+    // old bark (extras.bark.old): on stems past its radius, the two meeting over a ragged band
+    float old = uBarkOld.a > 0.0 ? vBark.w * smoothstep(0.85, 1.15, length(vBark.xy) / uBarkOld.a + 0.3 * (bNoise(vBark.xyz / uBark.y * 0.6) - 0.5)) : 0.0;
+    vec3 barkColor = mix(vC, uBarkOld.rgb, old);
+    float barkKind = old > 0.5 ? uBarkOldKind : uBark.x;
+    albedo = barkColor;
     // bark: full on stems wider than four fifths of the pattern's size, none under a fifth,
     // and fading where a pattern cell is smaller than a pixel
-    float barkShare = uBark.x > 0.5 ? vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0;
+    float barkShare = barkKind > 0.5 ? vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0;
     if (barkShare > 0.01) {
       // the height at this point and a step round the stem and along it, for its slope
       vec3 q = vBark.xyz, dqx = dFdx(q), dqy = dFdy(q), dpx = dFdx(vP), dpy = dFdy(vP);
       vec3 round_ = normalize(vec3(-q.y, q.x, 1e-9)), up = vec3(0.0, 0.0, 1.0);
       float pixel = max(length(dqx), length(dqy)), reach = max(pixel, 0.012 * uBark.y);
       float sharp = 1.0 - smoothstep(0.2, 0.6, pixel / uBark.y);
-      int kind = int(uBark.x + 0.5);
+      int kind = int(barkKind + 0.5);
       // (too far off to show: the bark's colour with a little of its second, and no more work)
       vec3 b = sharp > 0.0 ? barkAt(q / uBark.y, kind) : vec3(1.0, 0.0, 1.0);
       float share = barkShare * sharp;
-      vec3 outer = vC * mix(1.0, b.z, share);
+      vec3 outer = barkColor * mix(1.0, b.z, share);
       outer = mix(outer, vec3(dot(outer, vec3(0.3, 0.6, 0.1))) * 1.08, 0.2 * share);   // (weathered: greyer)
       albedo = mix(outer, uBark2, mix(0.1 * barkShare, b.y * barkShare, sharp));
       cavity = 1.0 - 0.6 * (1.0 - b.x) * share * uBark.z;

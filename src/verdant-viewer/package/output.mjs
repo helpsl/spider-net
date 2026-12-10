@@ -1,4 +1,4 @@
-// Verdant 0.9.0: cpp/build/generated/js/VerdantConstants.js, src/VerdantOutput.js as an ES module.
+// Verdant 0.10.1: cpp/build/generated/js/VerdantConstants.js, src/VerdantOutput.js as an ES module.
 // (the scripts' CommonJS ways out, for Node, find nothing here: a bundler must not follow them)
 const module = undefined, require = undefined;
 // ---- cpp/build/generated/js/VerdantConstants.js
@@ -104,7 +104,7 @@ const module = undefined, require = undefined;
       fnvString(h, p.material + ':' + p.lods.length);
       for (const s of p.lods) {
         if (!s) { fnvString(h, 'null'); continue; }
-        fnvString(h, 'v' + s.vertexCount);
+        fnvString(h, 'v' + s.vertexCount + JSON.stringify([s.positionMin, s.positionRange, s.uvMin, s.uvRange, s.colorMax, s.windMin, s.windRange, s.timelineMin || null, s.timelineRange || null]));
         for (const k of STREAMS) {
           const a = s[k];
           if ((k === 'color2' || k === 'color3' || k === 'timeline' || k === 'origin') && !a) continue;
@@ -116,6 +116,48 @@ const module = undefined, require = undefined;
   }
 
   const { TIME_ALWAYS, TIME_NEVER } = VerdantConstants;
+
+  /** @type {WeakMap<object, import('../api/Verdant').MeshStream>} */
+  const decodedLevels = new WeakMap();
+  /** A template level decoded to floats (what a viewer's shader does with a TemplateMesh):
+   * the same streams as a MeshStream. Decoded once a level and kept while the level is.
+   * @param {import('../api/Verdant').TemplateMesh} level @returns {import('../api/Verdant').MeshStream} */
+  function decodeTemplateMesh(level) {
+    const kept = decodedLevels.get(level);
+    if (kept) return kept;
+    const n = level.vertexCount;
+    const position = new Float32Array(n * 3), normal = new Float32Array(n * 3), uv = new Float32Array(n * 2), wind = new Float32Array(n * 3), order = new Float32Array(n), ao = new Float32Array(n);
+    /** @param {Uint8Array} codes */
+    const colours = (codes) => Float32Array.from(codes, (code) => (code / 255) ** 2 * level.colorMax);
+    for (let i = 0; i < n; i++) {
+      for (let k = 0; k < 3; k++) {
+        position[i * 3 + k] = level.positionMin[k] + level.position[i * 3 + k] / 65535 * level.positionRange[k];
+        wind[i * 3 + k] = level.windMin[k] + level.wind[i * 3 + k] / 255 * level.windRange[k];
+      }
+      for (let k = 0; k < 2; k++) uv[i * 2 + k] = level.uvMin[k] + level.uv[i * 2 + k] / 65535 * level.uvRange[k];
+      // (the octahedron unfolded: its lower half lies folded over the upper's corners)
+      let x = Math.max(-1, level.normal[i * 2] / 127), y = Math.max(-1, level.normal[i * 2 + 1] / 127);
+      const z = 1 - Math.abs(x) - Math.abs(y), fold = Math.max(0, -z);
+      x += x >= 0 ? -fold : fold; y += y >= 0 ? -fold : fold;
+      const length = Math.hypot(x, y, z) || 1;
+      normal[i * 3] = x / length; normal[i * 3 + 1] = y / length; normal[i * 3 + 2] = z / length;
+      order[i] = level.order[i] / 20;
+      ao[i] = level.ao[i] / 255;
+    }
+    /** @type {import('../api/Verdant').MeshStream} */
+    const mesh = { vertexCount: n, position, normal, uv, color: colours(level.color), wind, order, ao, index: level.index instanceof Uint32Array ? level.index : Uint32Array.from(level.index) };
+    if (level.color2) mesh.color2 = colours(level.color2);
+    if (level.color3) mesh.color3 = colours(level.color3);
+    if (level.timeline && level.timelineMin && level.timelineRange) {
+      const codes = level.timeline, low = level.timelineMin, span = level.timelineRange;
+      mesh.timeline = Float32Array.from(codes, (code, j) => (code === 0 ? TIME_ALWAYS : code === 255 ? TIME_NEVER : low[j % 4] + (code - 1) / 253 * span[j % 4]));
+    }
+    if (level.origin) mesh.origin = level.origin;
+    if (level.loadOffset) mesh.loadOffset = level.loadOffset;
+    decodedLevels.set(level, mesh);
+    return mesh;
+  }
+
 
   /** Instance i's life in years [appear, gone); gone is Infinity if still alive
    * @param {InstanceSet} set @param {number} i @returns {[number, number]} */
@@ -333,7 +375,7 @@ const module = undefined, require = undefined;
   /** Floats per frond (FrondOrganSet.organs). */
   const { FROND_STRIDE } = VerdantConstants;
 
-  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, templateId, plantKey, selectOutput, cropWeightAt, decodeInstance, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
+  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, templateId, plantKey, selectOutput, cropWeightAt, decodeInstance, decodeTemplateMesh, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
 })();
 
 const exported = globalThis.VerdantOutput;

@@ -1,8 +1,8 @@
-import type { InstanceSet, MeshStream, Template, TubeSet } from './package/Verdant';
+import type { InstanceSet, Template, TemplateMesh, TubeSet } from './package/Verdant';
 import { Clamp } from './Math';
 import { scene } from './Scene';
 import { BladeLodPx, HullLodPx, NeedleLodSteps, OctahedronLodPx } from './Shaders';
-import { UploadMesh, type MeshGl } from './Gl';
+import { UploadTemplateMesh, type MeshGl } from './Gl';
 import { CullFrustum, InFrustum, TubeTip, ViewMoved, type View } from './Tubes';
 
 /**
@@ -22,7 +22,7 @@ export type InstSet = InstanceSet & {
   /** The plant's tubes (the tips anchored instances ride). */
   tubes?: TubeSet | null;
   /** The levels drawn (a template part's). */
-  lods: (MeshStream | null)[];
+  lods: (TemplateMesh | null)[];
   lodKind?: Template['lodKind'];
   lodRows?: number[];
   needleWidth?: number;
@@ -289,7 +289,7 @@ function decodePlaces(set: InstanceSet) {
 export function UploadLods(set: InstSet): InstLodSet {
   const gl = scene.gl;
   const lods: (InstLod | null)[] = set.lods.map(t => {
-    const mesh = UploadMesh(t);
+    const mesh = UploadTemplateMesh(t);
     if (!mesh) return null;
     const m = mesh as InstLod;   // (its streams and its count: set just below)
     // (empty until the first sort: each level gets its share of every stream)
@@ -350,10 +350,12 @@ export function UploadLods(set: InstSet): InstLodSet {
   }
   // (for culling: the template's reach from its origin, and as far as the wind, its bend
   // and the crop's move take an instance)
-  // (`positions`: not a MeshStream's field; read as Viewer.js reads it)
-  const t0 = set.lods[0], tp = t0 && (t0.position || (t0 as MeshStream & { positions?: Float32Array }).positions);
+  const t0 = set.lods[0];
   let reach = 0;
-  if (tp) for (let i = 0; i < tp.length; i += 3) reach = Math.max(reach, Math.hypot(tp[i], tp[i + 1], tp[i + 2]));
+  if (t0) {
+    const tp = t0.position, lo = t0.positionMin, range = t0.positionRange;
+    for (let i = 0; i < tp.length; i += 3) reach = Math.max(reach, Math.hypot(lo[0] + tp[i] / 65535 * range[0], lo[1] + tp[i + 1] / 65535 * range[1], lo[2] + tp[i + 2] / 65535 * range[2]));
+  }
   const give = (set.loadOffset ? set.loadOffsetMax as number : 0) + set.swayMax * 0.5 + 0.05;
   // pruning (PrunePx): each level again for each share kept, at nReal + L × PruneSteps +
   // q - 1 (a leaf or a needle shoot; not a twig cluster, whose foliage is one part of it)
@@ -361,7 +363,7 @@ export function UploadLods(set: InstSet): InstLodSet {
   let last = nReal - 1;
   while (last > 0 && !lods[last]) last--;
   if (prunes) for (let L = 0; L < nReal; L++) for (let q = 1; q <= PruneSteps; q++) {
-    const m = (lods[L] && UploadMesh(set.lods[L])) as InstLod | null;   // (its streams and its count: set just below)
+    const m = (lods[L] && UploadTemplateMesh(set.lods[L])) as InstLod | null;   // (its streams and its count: set just below)
     if (m) {
       InstanceBuffers(m, { rec: new Uint8Array(0), bend: set.bend ? new Uint8Array(0) : null, load: set.loadOffset ? new Int16Array(0) : null, time: set.timeline ? new Uint8Array(0) : null, life: lifeStream(set) ? new Uint16Array(0) : null }, gl.DYNAMIC_DRAW);
       if (set.timelineKind) m.kind = set.timelineKind === 'fruit' ? 2 : 1;
@@ -562,7 +564,7 @@ export function BucketLods(nm: InstLodSet, view: View, pxPerRad: number, moved: 
 export function UploadInstanced(set: InstSet): InstMesh | null {
   const gl = scene.gl;
   if (set.lods.length > 1 && set.count > 0) return UploadLods(set);
-  const m: InstSingle | null = UploadMesh(set.lods[0]);
+  const m: InstSingle | null = UploadTemplateMesh(set.lods[0]);
   if (!m || set.count === 0) return m;
   // growth playback: in the order they appear, so those there by the growth time are a
   // prefix, drawn alone (the vertex shader hides the gone among them)
