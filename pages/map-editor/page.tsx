@@ -127,10 +127,10 @@ export function Page() {
       <h2>Tools</h2>
       <ul>
         <li><b>Wall (Pen)</b>: click to place points, drag as you click to curve the wall. Click the first point to close it; right-click or <kbd>Esc</kbd> ends it. <kbd>Shift</kbd> keeps to 45° steps, <kbd>Alt</kbd> turns snapping off.</li>
-        <li><b>Select</b>: drag points, handles, whole walls, doors and lights. Double-click a point to curve or straighten it, or a wall to cut it there. <kbd>Delete</kbd> removes what is selected.</li>
-        <li><b>Door</b> and <b>Window</b>: click on a wall to set one in; the wheel changes its width. Click a door to open or close it.</li>
+        <li><b>Select</b>: drag points, handles, whole walls, doors and lights. Double-click a point to curve or straighten it, or a wall to cut it there. <kbd>Delete</kbd> removes the selected wall, point, door or window.</li>
+        <li><b>Door</b> and <b>Window</b>: click on a wall to set one in; the wheel changes its width. Click a door or window to open or close it.</li>
         <li><b>Light</b>: click to place one, drag to move it; the wheel changes its range.</li>
-        <li><b>Paint</b>, <b>Bucket</b> and <b>Eraser</b>: work on the chosen layer. The bucket stops at walls and closed doors.</li>
+        <li><b>Paint</b>, <b>Bucket</b> and <b>Eraser</b>: work on the chosen layer. The bucket stops at walls, doors and windows.</li>
         <li>Right-click removes the wall, door or light under the pointer. The middle button drags the map around.</li>
       </ul>
 

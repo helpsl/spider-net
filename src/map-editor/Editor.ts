@@ -1540,7 +1540,9 @@ export function StartMapEditor() {
   {
     const onKey = (e: KeyboardEvent) => {
       // Keys typed into a field (a layer's name, the map's size) are that field's.
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
+      // Sliders and the other controls don't take these keys, so the map still does.
+      const target = e.target
+      if (target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && (target.type === 'text' || target.type === 'number'))) return
       const mod = e.ctrlKey || e.metaKey
       if (mod && !e.shiftKey && e.key === 'z') { e.preventDefault(); undo() }
       if (mod && (e.key === 'y' || (e.shiftKey && e.key === 'Z'))) { e.preventDefault(); redo() }

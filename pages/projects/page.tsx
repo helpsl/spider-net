@@ -11,10 +11,10 @@ import './page.css';
 
 // Newest first.
 const projects = [
-  mapEditor,
   chat,
   verdant,
   solarSystem,
+  mapEditor,
   game,
   tanks,
   primitives,
