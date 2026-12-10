@@ -346,6 +346,9 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             gl.uniform1i(u('uGrown'), GrowNow() >= ts.timeMax ? 1 : 0);
             gl.uniform3f(u('uBark'), bark && !scene.perfNoBark ? BarkPatterns.indexOf(bark.pattern) : 0, bark ? bark.scaleM : 1, bark ? bark.relief01 : 0);
             gl.uniform3fv(u('uBark2'), bark ? bark.secondaryColor : [0, 0, 0]);
+            const oldBark = bark ? bark.old : undefined;
+            gl.uniform4f(u('uBarkOld'), oldBark ? oldBark.color[0] : 0, oldBark ? oldBark.color[1] : 0, oldBark ? oldBark.color[2] : 0, oldBark && !scene.perfNoBark ? oldBark.fromRadiusM : 0);
+            gl.uniform1f(u('uBarkOldKind'), oldBark ? BarkPatterns.indexOf(oldBark.pattern) : 0);
             gl.uniform1i(u('uBakeA'), 5);
             gl.uniform1i(u('uBakeB'), 6);
             gl.uniform1i(u('uBaked'), bk && scene.bakeOn ? 1 : 0);

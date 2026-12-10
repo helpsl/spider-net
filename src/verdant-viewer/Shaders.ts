@@ -663,6 +663,8 @@ export const BarkGlsl = `
   in vec4 vBark;                       // on the cross-section (m, xy), along the tube (m), how much its tint is bark's
   uniform vec3 uBark;                  // pattern (0 none), size (m), relief
   uniform vec3 uBark2;                 // the second colour (linear)
+  uniform vec4 uBarkOld;               // the old bark's colour (linear) and the stem radius it starts at (m; 0 none)
+  uniform float uBarkOldKind;          // the old bark's pattern
   const float BARK_DEPTH = 0.35;       // the deepest furrow at full relief, in pattern sizes
   float bHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
   vec3 bHash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
@@ -778,7 +780,7 @@ export const FsMainOf = (bark: boolean | 'far') => `#version 300 es
   uniform vec2 uCoat;                  // KHR_materials_clearcoat: factor, roughness
   uniform float uNormalUp;             // instances: their normals' tilt to the sky for diffuse light (InstanceSet.normalUp)
   out vec4 oCol;
-  ${bark === 'far' ? 'in vec4 vBark; uniform vec3 uBark, uBark2;' : bark ? BarkGlsl : ''}
+  ${bark === 'far' ? 'in vec4 vBark; uniform vec3 uBark, uBark2; uniform vec4 uBarkOld; uniform float uBarkOldKind;' : bark ? BarkGlsl : ''}
   vec3 V0() { return normalize(uEye - vP); }
   void main() {
     // a sheet is lit on the side facing the viewer; a closed solid by its own normals
@@ -790,21 +792,27 @@ export const FsMainOf = (bark: boolean | 'far') => `#version 300 es
     vec3 albedo = vC; float cavity = 1.0;
     ${bark === 'far' ? `
     // (bark too small on screen for its pattern: its colours' mean, as fsMain(true) far off)
-    albedo = mix(vC, uBark2, uBark.x > 0.5 ? 0.1 * vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0);` : bark ? `
+    float old = uBarkOld.a > 0.0 ? vBark.w * smoothstep(0.85, 1.15, length(vBark.xy) / uBarkOld.a) : 0.0;
+    albedo = mix(mix(vC, uBarkOld.rgb, old), uBark2, (old > 0.5 ? uBarkOldKind : uBark.x) > 0.5 ? 0.1 * vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0);` : bark ? `
+    // old bark (extras.bark.old): on stems past its radius, the two meeting over a ragged band
+    float old = uBarkOld.a > 0.0 ? vBark.w * smoothstep(0.85, 1.15, length(vBark.xy) / uBarkOld.a + 0.3 * (bNoise(vBark.xyz / uBark.y * 0.6) - 0.5)) : 0.0;
+    vec3 barkColor = mix(vC, uBarkOld.rgb, old);
+    float barkKind = old > 0.5 ? uBarkOldKind : uBark.x;
+    albedo = barkColor;
     // bark: full on stems wider than four fifths of the pattern's size, none under a fifth,
     // and fading where a pattern cell is smaller than a pixel
-    float barkShare = uBark.x > 0.5 ? vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0;
+    float barkShare = barkKind > 0.5 ? vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0;
     if (barkShare > 0.01) {
       // the height at this point and a step round the stem and along it, for its slope
       vec3 q = vBark.xyz, dqx = dFdx(q), dqy = dFdy(q), dpx = dFdx(vP), dpy = dFdy(vP);
       vec3 round_ = normalize(vec3(-q.y, q.x, 1e-9)), up = vec3(0.0, 0.0, 1.0);
       float pixel = max(length(dqx), length(dqy)), reach = max(pixel, 0.012 * uBark.y);
       float sharp = 1.0 - smoothstep(0.2, 0.6, pixel / uBark.y);
-      int kind = int(uBark.x + 0.5);
+      int kind = int(barkKind + 0.5);
       // (too far off to show: the bark's colour with a little of its second, and no more work)
       vec3 b = sharp > 0.0 ? barkAt(q / uBark.y, kind) : vec3(1.0, 0.0, 1.0);
       float share = barkShare * sharp;
-      vec3 outer = vC * mix(1.0, b.z, share);
+      vec3 outer = barkColor * mix(1.0, b.z, share);
       outer = mix(outer, vec3(dot(outer, vec3(0.3, 0.6, 0.1))) * 1.08, 0.2 * share);   // (weathered: greyer)
       albedo = mix(outer, uBark2, mix(0.1 * barkShare, b.y * barkShare, sharp));
       cavity = 1.0 - 0.6 * (1.0 - b.x) * share * uBark.z;

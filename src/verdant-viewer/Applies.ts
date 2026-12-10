@@ -75,12 +75,17 @@ rule('tuberCount tuberStolonLength tuberLength tuberElongation tuberInitiation',
 rule('tuberDepth', (s) => s.subterranean === 'stolon_tubers' && s.meristemLayout === 'branching_axes' && InSoil(s),
   'Only for stolons with tubers (Storage Organ) on a plant of branching axes, in soil');
 rule('aerialRootSpread', Pos('aerialRootDensity', 0.02), 'No aerial roots');
-rule('needlesPerM needleAngleDeg fascicleSize needleSegmentLength', LcIs('needle'), 'Only for needle foliage');
+rule('needlesPerM needleAngleDeg fascicleSize needleSegmentLength scaleShootWidth', LcIs('needle'), 'Only for needle foliage');
+rule('sprayFlatness', Both(LcIs('needle'), Pos('scaleShootWidth')), 'Only for scale leaves (Shoot Width above 0)');
 rule('pinnaePairs', LcIs('pinnate', 'palmate'), 'Only for compound (pinnate or palmate) leaves');
 rule('compoundOrder pinnaTerminal pinnaLengthFrac pinnaAngleDeg pinnaApexSweepDeg pinnaDroopDeg rachisRadiusFrac subPinnaePairs', LcIs('pinnate'), 'Only for pinnate leaves');
 rule('interjectedLeafletRatio', (s) => LcIs('pinnate')(s) && s.meristemLayout === 'branching_axes' && AnyOrder(s, 'compoundOrder', x => Math.round(x || 1) < 2),
   'Only for once-pinnate leaves on branching axes');
-rule('palmateSpreadDeg', LcIs('palmate'), 'Only for palmate leaves');
+rule('palmateSpreadDeg', (s) => LcIs('palmate')(s) || IsSet('lobing', 'palmate')(s), 'Only for palmate leaves or palmate lobing');
+rule('palmateFusion', LcIs('palmate'), 'Only for palmate compound leaves');
+rule('plicationDeg', Both(LcIs('palmate'), Pos('palmateFusion')), 'Only for a fan leaf (Segments Joined above 0)');
+rule('lobing', Both(Blades, Pos('marginLobes')), 'No margin lobes');
+rule('lobeTaper', Both(Blades, Both(Pos('marginLobes'), IsSet('lobing', 'palmate'))), 'Only for palmate lobing');
 rule('spineCount spineSpreadDeg centralSpineCount centralSpineSpreadDeg centralSpineLength spineLengthJitter spineWidth areoleSize', LcIs('spine_cluster'), 'Only for spine clusters');
 rule('stipularSpineAngleDeg', (s) => s.stipularSpineLength > 0, 'No stipular spines');
 rule('prickleLength prickleAngleDeg', (s) => s.prickleDensity > 0, 'No prickles');
@@ -106,11 +111,15 @@ rule('stemRowLength', (s) => s.meristemLayout === 'branching_axes' && Math.round
 rule('shortShootLeaves shortShootLengthFrac shortShootAngleDeg shortShootLeafAngleDeg', Pos('shortShootFraction'), 'No short shoots');
 rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale petalCount petalLength corollaWhorls petalApexShape petalCurl corollaFusion corollaCup spatheWrap'
   + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier panicleClusterSize phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius rayLengthRatio'
-  + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitSet fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve reproRoughness reproTranslucency',
+  + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitSet fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve fruitWingCount fruitCupuleCover reproRoughness reproTranslucency',
   Flowers, 'No flowers (Inflorescence Type is None)');
 rule('rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius rayLengthRatio', Both(Flowers, IsSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
 rule('spikeLength spikeRadius spikeFloretsPerM spikeTaper spikeFloret spikeRows', Both(Flowers, IsSet('inflorescenceType', 'spike')), 'Only for a spike');
-rule('barkPatternScale barkRelief barkSecondaryColor', (s) => s.barkPattern !== 'smooth', 'Only with a bark pattern');
+rule('barkPatternScale barkRelief barkSecondaryColor', (s) => s.barkPattern !== 'smooth' || (s.oldBarkFromRadius > 0 && s.oldBarkPattern !== 'smooth'), 'Only with a bark pattern');
+rule('oldBarkPattern oldBarkColor', (s) => s.oldBarkFromRadius > 0, 'No old bark (its radius is 0)');
+rule('fruitWingLength fruitWingWidth fruitWingSpreadDeg', Both(Flowers, Pos('fruitWingCount')), 'No wings');
+rule('fruitCupuleSpines', Both(Flowers, Pos('fruitCupuleCover')), 'No cupule');
+rule('staminatePosition staminateCount staminateShootShare staminateLength staminateRadius staminatePendulous staminateBloomTime staminateShedTime staminateColor', IsSet('staminateLayout', 'catkin'), 'No catkins (Staminate Structure is None)');
 rule('spikeAwnLength', Both(Flowers, Both(IsSet('inflorescenceType', 'spike'), IsSet('spikeFloret', 'spikelet'))), 'Only for a spike of spikelets');
 rule('panicleClusterSize', Both(Flowers, IsSet('inflorescenceType', 'panicle', 'umbel')), 'Only for a panicle or umbel');
 rule('whorlTiers', Both(Flowers, IsSet('inflorescenceType', 'tiered_whorl', 'panicle', 'raceme')), 'Only for a tiered whorl, panicle or raceme');
