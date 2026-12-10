@@ -53,7 +53,7 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
   const reply: TreeReply = { season: message.season, only, trees, templates: [...templates.values()] };
   (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, [
     ...trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, t.Clusters.buffer, ...t.Sets.flatMap((set) => [set.Instances.buffer, set.Runs.buffer]),
-      t.TubeRings.buffer, t.TubeSegments.buffer, t.TubeTips.buffer, t.SegmentRuns.buffer, t.TipRuns.buffer]),
+      t.TubeRings.buffer, t.TubeSegments.buffer, t.TubeTips.buffer, t.SegmentRuns.buffer, t.TipRuns.buffer, t.WoodRadii[0].buffer, t.WoodRadii[1].buffer]),
     ...reply.templates.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer]),
   ]);
 };
@@ -337,7 +337,10 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   const groupByEnd = new Map(tubes.Segments.map((segment, k) => [segment.ring + 1, segmentGroups[k]]));
   const tipGroups = tubes.Tips.map((tip) => groupByEnd.get(tip.ring & 0x7fffffff) ?? -1);
   const runs = (pieces: TubePiece[], groups: number[]) => {
-    const order = pieces.map((_, k) => k).filter((k) => groups[k] >= 0).sort((a, b) => groups[a] - groups[b] || a - b);
+    // (The trunk and limbs: the trunk's pieces first, then the limbs' thickest first, so the thinnest can be left off the end: see TreeTubes.TrunkPieces.)
+    const limb = (k: number) => pieces[k].order > 0 ? 1 : 0;
+    const order = pieces.map((_, k) => k).filter((k) => groups[k] >= 0)
+      .sort((a, b) => groups[a] - groups[b] || (groups[a] === 0 ? limb(a) - limb(b) || (limb(a) ? pieces[b].radius - pieces[a].radius : 0) : 0) || a - b);
     const runs = new Uint32Array((kept.length + 1) * 2);
     order.forEach((k, n) => {
       const g = groups[k];
@@ -345,13 +348,15 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
         runs[g * 2] = n;
       runs[g * 2 + 1]++;
     });
-    return { rings: Uint32Array.from(order, (k) => pieces[k].ring), runs };
+    const wood = order.filter((k) => groups[k] === 0);
+    return { rings: Uint32Array.from(order, (k) => pieces[k].ring), runs, trunk: wood.filter((k) => !limb(k)).length, radii: Float32Array.from(wood, (k) => pieces[k].radius) };
   };
   const segmentRuns = runs(tubes.Segments, segmentGroups), tipRuns = runs(tubes.Tips, tipGroups);
   const { rib, pad } = CrossSection(plant.tubes);
   const wood: TreeTubes = {
     TubeRings: tubes.Rings, TubeSegments: segmentRuns.rings, TubeTips: tipRuns.rings, SegmentRuns: segmentRuns.runs, TipRuns: tipRuns.runs,
     WoodSides: Math.max(8, Math.min(16, ProfileSides(plant.tubes))), Rib: rib, Pad: pad,
+    TrunkPieces: [segmentRuns.trunk, tipRuns.trunk], WoodRadii: [segmentRuns.radii, tipRuns.radii],
   };
   return {
     Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Height: height, Radius: radius,

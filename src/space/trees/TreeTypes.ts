@@ -94,6 +94,14 @@ export interface TreeTubes {
   /** The cross-section's uniforms (see CrossSection). */
   Rib: [number, number, number, number];
   Pad: [number, number, number];
+  /**
+   * The trunk and limbs' run in order: the trunk's own segments and tips
+   * (this many of each) first, then the limbs' thickest first, so a tree
+   * far off is drawn without the limbs too thin to see (NearTrees).
+   */
+  TrunkPieces: [number, number];
+  /** Each of that run's segments' and tips' radius, metres at the tree's size 1. */
+  WoodRadii: [Float32Array, Float32Array];
 }
 
 /** Sides the finer branches are drawn with in pictures (the cards' and the clusters': a few pixels across at most). */

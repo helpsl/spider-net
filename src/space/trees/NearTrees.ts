@@ -98,6 +98,13 @@ const ThinNear = 6;
  */
 const FineWoodNear = 6;
 /**
+ * ThinNear and FineWoodNear are for a screen this many pixels high: on one
+ * of fewer, leaves and twigs are as many pixels across nearer by as much,
+ * so they're thinned and left out from nearer by as much (as many to a part
+ * of the screen on any; a phone's GPU has no more to spare for them).
+ */
+const ThinScreen = 1080;
+/**
  * The tubes' detail (the finer branches of trees drawn whole: see
  * TreeWorker's Detailed), as Verdant's reference renderer picks it
  * (docs/tubes.md): the fewest sides (TubeSides) whose polygon stays within
@@ -113,6 +120,15 @@ const TubeMinPixels = 0.6;
 
 /** Most triangles of a tree's clusters drawn into their pictures in a frame (see bakeTree): a whole tree at once held up a frame for long on a phone. */
 const BakeTriangles = 250_000;
+
+/**
+ * The other trees' trunks and limbs are drawn by how far each tree is, in
+ * bands: the nearest within WoodBandNear metres, each band after reaching
+ * WoodBandStep times as far as the one before. A band's trees have the
+ * sides its nearest needs (as the tubes of trees drawn whole: within half
+ * a pixel of round), and the limbs at least TubeMinPixels across there.
+ */
+const WoodBandNear = 6, WoodBandStep = 1.3;
 
 /** Bands up the tips of the other trees' trunks and limbs (TubeGrid): a cone, as small as they are on screen. */
 const NearTipBands = 1;
@@ -744,7 +760,7 @@ export default class NearTrees {
     gl.deleteVertexArray(old.sprites);
     gl.deleteTexture(old.wood.rings);
     for (const part of old.wood.parts) {
-      gl.deleteVertexArray(part.array);
+      part.grids.forEach((grid) => gl.deleteVertexArray(grid.array));
       gl.deleteTexture(part.pieces);
     }
     old.buffers.forEach((buffer) => gl.deleteBuffer(buffer));
@@ -856,10 +872,10 @@ export default class NearTrees {
       gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
     });
     this.bindInstances(instances);
-    for (const part of wood.parts) {
-      gl.bindVertexArray(part.array);
+    for (const grid of wood.parts.flatMap((part) => part.grids)) {
+      gl.bindVertexArray(grid.array);
       this.bindInstances(instances);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.grid);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, grid.indices);
     }
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -867,7 +883,7 @@ export default class NearTrees {
       sprites: spriteArray, spriteCount: sprites.length / SpriteFloats,
       wood,
       instances, crownHeight: tree.Height * 0.6, height: tree.Height, radius: tree.Radius, box: tree.Box,
-      buffers: [instances, spriteVertices, ...wood.parts.map((part) => part.grid)],
+      buffers: [instances, spriteVertices, ...wood.parts.flatMap((part) => part.grids.map((grid) => grid.indices))],
     };
 
     gl.deleteFramebuffer(framebuffer);
@@ -1059,23 +1075,29 @@ export default class NearTrees {
     set.pointedAt[part] = first;
   }
 
-  /** Per-tree attributes (locations 4-7) from `instances`, one per instance. */
-  private bindInstances(instances: WebGLBuffer) {
+  /** ThinNear and FineWoodNear on this screen, over what they are on one ThinScreen high. */
+  private thinScale() {
+    return Math.min(1, this.gl.drawingBufferHeight / ThinScreen);
+  }
+
+  /** Per-tree attributes (locations 4-7) from `instances`, one per instance, from its tree `first` on (no base instance in WebGL 2). */
+  private bindInstances(instances: WebGLBuffer, first = 0) {
     const { gl } = this;
     gl.bindBuffer(gl.ARRAY_BUFFER, instances);
     const stride = InstanceFloats * 4;
     [[4, 0, 3], [5, 3, 3], [6, 6, 3], [7, 9, 2]].forEach(([location, offset, size]) => {
       gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, first * stride + offset * 4);
       gl.vertexAttribDivisor(location, 1);
     });
   }
 
   /**
    * A tree's trunk and limbs (TreeTubes' first runs) for drawing every tree
-   * of its kind at once (woodVertexShader): its rings, and its segments'
-   * and tips' rings each as a texture, with their vertex arrays (their
-   * grid's indices; the trees' instances bound in bakeTree).
+   * of its kind in a band at once (woodVertexShader): its rings, and its
+   * segments' and tips' rings each as a texture, with a vertex array for
+   * each number of sides they're drawn with (its grid's indices; the trees'
+   * instances bound in bakeTree).
    */
   private woodTubes(tree: TreeTubes): WoodTubes {
     const { gl } = this;
@@ -1090,14 +1112,18 @@ export default class NearTrees {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32UI, PieceRow, data.length / PieceRow, 0, gl.RED_INTEGER, gl.UNSIGNED_INT, data);
       // Every piece's grid, one after the other (a piece's vertices are
       // its place in the texture above and its own grid's: no data a vertex).
-      const bands = tip ? NearTipBands : 0, grid = TubeGrid(tree.WoodSides, bands), pieceVertices = (Math.max(1, bands) + 1) * tree.WoodSides, buffer = gl.createBuffer()!;
-      const wide = count * pieceVertices > 0x10000, indices = wide ? new Uint32Array(count * grid.length) : new Uint16Array(count * grid.length);
-      for (let k = 0; k < count; k++)
-        for (let i = 0; i < grid.length; i++)
-          indices[k * grid.length + i] = k * pieceVertices + grid[i];
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-      return { array: gl.createVertexArray()!, pieces, count, pieceVertices, grid: buffer, indexCount: indices.length, indexType: wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
+      const bands = tip ? NearTipBands : 0;
+      const grids = TubeSides.filter((sides) => sides <= tree.WoodSides).map((sides) => {
+        const grid = TubeGrid(sides, bands), pieceVertices = (Math.max(1, bands) + 1) * sides, buffer = gl.createBuffer()!;
+        const wide = count * pieceVertices > 0x10000, indices = wide ? new Uint32Array(count * grid.length) : new Uint16Array(count * grid.length);
+        for (let k = 0; k < count; k++)
+          for (let i = 0; i < grid.length; i++)
+            indices[k * grid.length + i] = k * pieceVertices + grid[i];
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+        return { sides, array: gl.createVertexArray()!, indices: buffer, pieceVertices, pieceIndices: grid.length, indexType: wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, pointedAt: 0 };
+      });
+      return { pieces, count, trunk: tree.TrunkPieces[tip], radii: tree.WoodRadii[tip], grids };
     });
     gl.bindTexture(gl.TEXTURE_2D, null);
     return { rings: UploadRings(gl, tree.TubeRings), parts, sides: tree.WoodSides, rib: tree.Rib, pad: tree.Pad };
@@ -1261,6 +1287,8 @@ export default class NearTrees {
 
   /** Each species' trees in reach this frame (see Prepare). */
   private readonly drawCounts: number[] = [];
+  /** Each species' trees' bands this frame (see WoodBandNear). */
+  private readonly woodBands: WoodBand[][] = [];
 
   /** The crowns of the trees near the player this frame, for the exposure (AutoExposure): spheres, 4 numbers each (centre relative to the camera, radius). */
   readonly Crowns: number[] = [];
@@ -1387,23 +1415,60 @@ export default class NearTrees {
 
     // Each species' trees in reach, relative to the camera, with their fades.
     const counts = Array.from(this.species, () => 0);
-    const lists = Array.from(this.species, () => [] as number[]);
+    const lists = Array.from(this.species, () => [] as { band: number, size: number, floats: number[] }[]);
     const nearFade = NearFade(), fade = 1;
+    const bandOf = (metres: number) => metres < WoodBandNear ? 0 : 1 + Math.floor(Math.log(metres / WoodBandNear) / Math.log(WoodBandStep));
     for (const tree of placed) {
       if (whole.has(tree) || vec3.distance(tree.base, around) >= NearSwitch(tree.order, nearFade) || !bounds.get(tree)?.onScreen)
         continue;
-      lists[tree.species].push(tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2], tree.up[0], tree.up[1], tree.up[2], tree.yaw, tree.size, fade, tree.slope[0], tree.slope[1]);
+      // (Its band by its nearest point, about: its trunk and limbs are within its box's spread of its foot's upright.)
+      const b = bounds.get(tree)!, kind = this.species[tree.species]!;
+      const nearest = Math.hypot(b.centre[0], b.centre[1], b.centre[2]) - Math.max(kind.height / 2, kind.radius) * tree.size;
+      lists[tree.species].push({ band: bandOf(nearest), size: tree.size,
+        floats: [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2], tree.up[0], tree.up[1], tree.up[2], tree.yaw, tree.size, fade, tree.slope[0], tree.slope[1]] });
       counts[tree.species]++;
     }
+    // (Metres a pixel at a metre: as detailedRuns'.)
+    const pixel = 2 / (Math.hypot(viewProjection[1], viewProjection[5], viewProjection[9]) * gl.drawingBufferHeight);
+    this.woodBands.length = 0;
     this.species.forEach((species, s) => {
       if (!species)
         return;
-      this.drawCounts[s] = Math.min(counts[s], this.instanceData.length / InstanceFloats);
+      const most = this.instanceData.length / InstanceFloats;
+      this.drawCounts[s] = Math.min(counts[s], most);
       if (!counts[s])
         return;
-      this.instanceData.set(lists[s].slice(0, this.instanceData.length));
+      // Its trees a band after the other (nearest first), and what each band's are drawn with.
+      const list = lists[s].sort((a, b) => a.band - b.band).slice(0, most), bands: WoodBand[] = this.woodBands[s] = [];
+      const wood = species.wood, thickest = Math.max(wood.parts[0].radii[0] ?? 0, wood.parts[1].radii[0] ?? 0);
+      list.forEach((tree, n) => {
+        this.instanceData.set(tree.floats, n * InstanceFloats);
+        let band = bands[bands.length - 1];
+        if (!band || band.band !== tree.band)
+          bands.push(band = { band: tree.band, first: n, count: 0, size: 0, sides: 0, pieces: [0, 0] });
+        band.count++;
+        band.size = Math.max(band.size, tree.size);
+      });
+      for (const band of bands) {
+        // (Metres a pixel at the band's nearest; the first band's trees are drawn in full.)
+        const across = band.band ? WoodBandNear * WoodBandStep ** (band.band - 1) * pixel : 0;
+        band.sides = TubeSides.find((sides) => sides >= wood.sides || thickest * band.size * (1 - Math.cos(Math.PI / sides)) < across * 0.5) ?? wood.sides;
+        band.pieces = wood.parts.map((part) => {
+          // (The limbs: thickest first, so the first too thin by halving.)
+          const least = across * TubeMinPixels / (2 * band.size);
+          let low = part.trunk, end = part.count;
+          while (low < end) {
+            const middle = (low + end) >> 1;
+            if (part.radii[middle] >= least)
+              low = middle + 1;
+            else
+              end = middle;
+          }
+          return end;
+        }) as [number, number];
+      }
       gl.bindBuffer(gl.ARRAY_BUFFER, species.instances);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, Math.min(lists[s].length, this.instanceData.length));
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, list.length * InstanceFloats);
     });
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
   }
@@ -1425,6 +1490,7 @@ export default class NearTrees {
     vec3.normalize(x, x);
     const z = vec3.cross(vec3.create(), x, up);
     const c = Math.cos(yaw), s = Math.sin(yaw);
+    const thinScale = this.thinScale();
     /** How far the part `k` of `chunks` is from the camera (to its nearest), or -1 off screen (or none). */
     const distance = (chunks: Float32Array, k: number) => {
       const o = k * 4, radius = chunks[o + 3] * size;
@@ -1454,7 +1520,7 @@ export default class NearTrees {
     const bands: number[] = [];
     for (let k = 0; k < DetailedChunks; k++) {
       const near = distance(tree.chunks, k);
-      const keep = near < 0 ? 0 : this.Thin ? Math.min(1, (ThinNear / near) ** 2) : 1;
+      const keep = near < 0 ? 0 : this.Thin ? Math.min(1, (ThinNear * thinScale / near) ** 2) : 1;
       // The bands below what it keeps, and the one it's in.
       let kept = keep > 0 ? 1 : 0;
       while (kept && kept < ThinBands.length && ThinBands[kept - 1] < keep)
@@ -1469,7 +1535,7 @@ export default class NearTrees {
       const near = distance(tree.woodChunks, k);
       let order = near < 0 ? -1 : OutsideOrders;
       if (inside && near >= 0)
-        while (near < (this.Thin ? FineWoodNear / (order + 1 - OutsideOrders) : Infinity) && order < 32)
+        while (near < (this.Thin ? FineWoodNear * thinScale / (order + 1 - OutsideOrders) : Infinity) && order < 32)
           order++;
       orders.push(order);
     }
@@ -1615,7 +1681,7 @@ export default class NearTrees {
       gl.uniform1f(u.u_season, this.detailed?.season ?? 0.35);
       gl.uniform4fv(u.u_seasonKeys, buffers.seasonKeys);
       gl.uniform1f(u.u_tint, buffers.tint);
-      gl.uniform2f(u.u_thin, ThinNear, this.Thin ? ThinBands[0] : 1);
+      gl.uniform2f(u.u_thin, ThinNear * this.thinScale(), this.Thin ? ThinBands[0] : 1);
       buffers.sets.forEach((set, s) => {
         const drawn = runs[s] ?? [];
         this.DetailedInstances[1] += set.instances;
@@ -1654,7 +1720,6 @@ export default class NearTrees {
       const wood = species.wood;
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, wood.rings);
-      gl.uniform1i(wu.u_sides, wood.sides);
       gl.uniform4fv(wu.u_crossSection, wood.rib);
       gl.uniform3fv(wu.u_pad, wood.pad);
       wood.parts.forEach((part, tip) => {
@@ -1663,9 +1728,19 @@ export default class NearTrees {
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, part.pieces);
         gl.uniform1i(wu.u_tip, tip ? NearTipBands : 0);
-        gl.uniform1i(wu.u_pieceVertices, part.pieceVertices);
-        gl.bindVertexArray(part.array);
-        gl.drawElementsInstanced(gl.TRIANGLES, part.indexCount, part.indexType, 0, count);
+        for (const band of this.woodBands[s] ?? []) {
+          const grid = part.grids.find((g) => g.sides === band.sides);
+          if (!grid || !band.pieces[tip])
+            continue;
+          gl.uniform1i(wu.u_sides, grid.sides);
+          gl.uniform1i(wu.u_pieceVertices, grid.pieceVertices);
+          gl.bindVertexArray(grid.array);
+          if (grid.pointedAt !== band.first) {
+            this.bindInstances(species.instances, band.first);
+            grid.pointedAt = band.first;
+          }
+          gl.drawElementsInstanced(gl.TRIANGLES, band.pieces[tip] * grid.pieceIndices, grid.indexType, 0, band.count);
+        }
       });
       gl.activeTexture(gl.TEXTURE0);
     });
@@ -1748,10 +1823,29 @@ interface TubeRuns {
   tips: number[][];
 }
 
+/** Trees of a kind about as far off (see WoodBandNear): `count` of its instances from `first`, the largest's size, and the sides and the segments and tips their trunks and limbs are drawn with. */
+interface WoodBand {
+  band: number;
+  first: number;
+  count: number;
+  size: number;
+  sides: number;
+  pieces: [number, number];
+}
+
 /** A kind of tree's trunk and limbs for drawing near trees (see NearTrees.woodTubes): its rings, and its segments' and tips' pieces. */
 interface WoodTubes {
   rings: WebGLTexture;
-  parts: { array: WebGLVertexArrayObject, pieces: WebGLTexture, count: number, pieceVertices: number, grid: WebGLBuffer, indexCount: number, indexType: number }[];
+  parts: {
+    pieces: WebGLTexture;
+    count: number;
+    /** Of them, the trunk's own (first), and each one's radius (TreeTubes' TrunkPieces and WoodRadii). */
+    trunk: number;
+    radii: Float32Array;
+    /** Per number of sides (TubeSides up to `sides`): its vertex array, every piece's grid's indices one after the other, and the tree its instances are pointed at from. */
+    grids: { sides: number, array: WebGLVertexArrayObject, indices: WebGLBuffer, pieceVertices: number, pieceIndices: number, indexType: number, pointedAt: number }[];
+  }[];
+  /** The most sides they're drawn with (TreeTubes.WoodSides). */
   sides: number;
   rib: number[];
   pad: number[];
