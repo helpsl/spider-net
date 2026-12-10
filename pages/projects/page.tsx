@@ -18,11 +18,11 @@ import './page.css';
 
 // Newest first.
 const projects = [
+  mapEditor,
   chat,
   verdant,
   openxrSim,
   solarSystem,
-  mapEditor,
   game,
   tanks,
   primitives,
