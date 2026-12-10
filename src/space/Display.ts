@@ -21,6 +21,8 @@
  * night as much brighter against the dark as they are.
  */
 export const LightUnit = 0.1;
+/** The sunlight above the air (Display's 1), in lux: for lights given in candela. */
+export const SunLux = 128000;
 
 export const DisplayGLSL = `
 uniform float u_scotopic;   // DayNight.Scotopic

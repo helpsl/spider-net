@@ -1,4 +1,4 @@
-import { DisplayGLSL, LightUnit } from "./Display";
+import { DisplayGLSL, LightUnit, SunLux } from "./Display";
 import { Veil } from "./AutoExposure";
 import { EngineStrength } from "./LocalLights";
 import { mat3, mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
@@ -618,12 +618,14 @@ export default class ShipRenderer {
       if (seen <= 0)
         continue;
       const distance2 = Math.max(vec3.dot(at, at), 1);
-      const colour = light.kind === 'engine' ? EngineColour(state.throttle).map((c) => c * 0.25) : light.color;
-      // Its light reaching the camera: intensity over the distance squared,
-      // as exposed (a navigation light's core still full a hundred metres
-      // off at night, and a bright point by day close by, as they are).
+      const grey = 0.3 * light.color[0] + 0.55 * light.color[1] + 0.15 * light.color[2];
+      const colour = light.kind === 'engine' ? EngineColour(state.throttle).map((c) => c * 0.25) : light.color.map((c) => c / grey);
+      // Its light reaching the camera, as exposed: a lamp's candela over the
+      // distance squared (lux, against the sunlight's); an engine's glow as
+      // the glows were written.
       // (Close up, no brighter than the light itself: its lens a small bright disc.)
-      const k = seen * exposure * Math.min(2000 / distance2, 40) * GlowLight;
+      const k = light.candela !== undefined ? seen * dayNight.Exposure * light.candela / (Math.max(distance2, 50) * SunLux)
+        : seen * exposure * Math.min(2000 / distance2, 40) * GlowLight;
       // (A flashing light counted at its mean.)
       const mean = (0.3 * colour[0] + 0.55 * colour[1] + 0.15 * colour[2]) * (light.kind === 'beacon' ? k / Math.max(flash, 1e-3) * 0.085 : k) / dayNight.Exposure;
       const far = Math.sqrt(vec3.dot(at, at));
