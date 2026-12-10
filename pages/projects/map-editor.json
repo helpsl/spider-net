@@ -1,0 +1,7 @@
+{
+  "description": "A battle map editor for tabletop games: curved walls, doors, windows and lights with shadows, painted floors in layers, exported for virtual tabletops.",
+  "img": "/map-editor.webp",
+  "tags": [ "design", "programming" ],
+  "title": "Map Editor",
+  "url": "/map-editor/"
+}

@@ -2,6 +2,7 @@ import PortfolioPreview from './PortfolioPreview';
 import chat from './chat.json';
 import game from './game.json';
 import h22 from './halloween.json';
+import mapEditor from './map-editor.json';
 import primitives from './primitives.json';
 import solarSystem from './solar-system.json';
 import tanks from './tanks.json';
@@ -10,6 +11,7 @@ import './page.css';
 
 // Newest first.
 const projects = [
+  mapEditor,
   chat,
   verdant,
   solarSystem,
