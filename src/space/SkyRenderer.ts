@@ -21,6 +21,8 @@ import type DayNight from "./DayNight";
 
 /** The sun's angular radius as drawn, radians: about twice the real one. */
 export const SunDisc = 0.017;
+/** How wide the eye focuses a point of light (radians): about a minute of arc. */
+const EyeBlur = Math.PI / 180 / 60;
 
 const skyVertexShader = `#version 300 es
 in vec2 a_position;
@@ -196,8 +198,11 @@ export default class SkyRenderer {
     gl.uniform3fv(u.toSun, dayNight.ToSun);
     gl.uniform1f(u.exposure, dayNight.Exposure);
     const pixelAngle = fieldOfView / gl.drawingBufferHeight;
-    // A star of magnitude 1 lights the ground 1e-6 lux, to the sun's 128,000 above the air; drawn over about a pixel.
-    const star = 1e-6 / 128000 / (pixelAngle * pixelAngle * Math.PI / 2);
+    // A star of magnitude 1 lights the ground 1e-6 lux, to the sun's 128,000 above the air. As bright as the spot
+    // the eye focuses it to (EyeBlur), though it's drawn over about a pixel, which is bigger: a point's seen by how
+    // bright its spot is, and spread over the pixel it would be lost when the eye would still see it.
+    const spot = Math.min(pixelAngle, EyeBlur);
+    const star = 1e-6 / 128000 / (spot * spot * Math.PI / 2);
     gl.uniform1f(u.star, star);
     gl.uniform1f(u.stars, star * dayNight.Exposure > 0.02 ? 1 : 0);
     // The sun's radiance: its light (1, by the planet) over the disc it's drawn as (SunDisc: larger than life, so it reads on a phone).
