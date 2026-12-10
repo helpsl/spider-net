@@ -1,0 +1,10 @@
+{
+  "description": "An OpenXR runtime whose headset is a window: run a VR application on the desktop and move the headset and controllers by mouse, keyboard, or from a program.",
+  "site": "GitHub",
+  "tags": [
+    "xr",
+    "programming"
+  ],
+  "title": "openxr-sim",
+  "url": "https://github.com/helpsl/openxr-sim"
+}
