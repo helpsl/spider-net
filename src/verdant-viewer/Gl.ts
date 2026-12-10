@@ -1,4 +1,4 @@
-import type { MeshStream } from './package/Verdant';
+import type { MeshStream, TemplateMesh } from './package/Verdant';
 import { scene } from './Scene';
 
 /** The Verdant viewer's WebGL helpers: shaders compiled and linked, a mesh's streams put in buffers. */
@@ -18,6 +18,21 @@ export interface MeshGl {
   origin: number;
   /** The material it is drawn with (set by whoever uploads it). */
   mat?: string;
+  /** A template's level (UploadTemplateMesh): the ranges its integer streams decode with (VsInst). */
+  tpl?: TemplateRanges;
+  /** Its indices' type where not 32-bit (a template's level of at most 65,536 vertices). */
+  indexType?: number;
+}
+
+/** A TemplateMesh's ranges as VsInst's uniforms. */
+export interface TemplateRanges {
+  posMin: number[];
+  posRange: number[];
+  colorMax: number;
+  /** The flutter's least and range (wind's second number). */
+  flutter: [number, number];
+  tMin: number[];
+  tRange: number[];
 }
 
 /** A shader of `type` compiled from `src`; throws with the compiler's log. */
@@ -82,4 +97,46 @@ export function UploadMesh(buf: MeshStream | null | undefined): MeshGl | null {
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, buf.index, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
   return { vao, vbos, count: buf.index.length, keys: buf.color3 ? 3 : (buf.color2 ? 2 : 1), vtime: buf.timeline ? 1 : 0, origin: buf.origin ? 1 : 0 };
+}
+
+/**
+ * A template's level as a vertex array: its integer streams as they come, normalised
+ * attributes that VsInst decodes with the level's ranges (MeshGl.tpl). Its uv and order
+ * are not drawn by VsInst and stay off the GPU.
+ */
+export function UploadTemplateMesh(level: TemplateMesh | null | undefined): MeshGl | null {
+  const gl = scene.gl;
+  if (!level || level.index.length === 0) return null;
+  const vao = gl.createVertexArray()!;
+  gl.bindVertexArray(vao);
+  const vbos: WebGLBuffer[] = [];
+  const addAttr = (loc: number, arr: ArrayBufferView, size: number, type: number) => {
+    const b = gl.createBuffer()!;
+    vbos.push(b);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, type, true, 0, 0);
+  };
+  addAttr(0, level.position, 3, gl.UNSIGNED_SHORT);
+  addAttr(1, level.normal, 2, gl.BYTE);
+  addAttr(2, level.ao, 1, gl.UNSIGNED_BYTE);
+  addAttr(3, level.color, 3, gl.UNSIGNED_BYTE);
+  addAttr(4, level.wind, 3, gl.UNSIGNED_BYTE);
+  if (level.timeline) addAttr(5, level.timeline, 4, gl.UNSIGNED_BYTE);
+  if (level.color2) addAttr(6, level.color2, 3, gl.UNSIGNED_BYTE);
+  if (level.color3) addAttr(15, level.color3, 3, gl.UNSIGNED_BYTE);
+  const ibo = gl.createBuffer()!;
+  vbos.push(ibo);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, level.index, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  return {
+    vao, vbos, count: level.index.length, keys: level.color3 ? 3 : (level.color2 ? 2 : 1), vtime: level.timeline ? 1 : 0, origin: 0,
+    indexType: level.index instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT,
+    tpl: {
+      posMin: level.positionMin, posRange: level.positionRange, colorMax: level.colorMax, flutter: [level.windMin[1], level.windRange[1]],
+      tMin: level.timelineMin || [0, 0, 0, 0], tRange: level.timelineRange || [0, 0, 0, 0],
+    },
+  };
 }

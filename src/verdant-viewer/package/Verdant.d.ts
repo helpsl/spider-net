@@ -91,8 +91,25 @@
  * changes with the new parameters. A flat pad (orders.crossSection CladodeFlat) keeps clear
  * of other wood by its width, and stiffly: it sets off swung and twisted to where it has
  * room instead of bending, and bears its flowers along its upper rim, so a plant of pads
- * changes shape. */
-export type ApiVersion = 30;
+ * changes shape.
+ * 31: orders.leaf.lobing "Palmate": a simple blade's lobes radiate from the petiole's top,
+ * each with its own midrib (a maple's, a grape's, a fig's), with orders.leaf.lobeTaper01.
+ * Every plant's key changes with the new parameters. A tube leaves out its points on
+ * straight runs (a node's point is no longer always there; an axis's or a root's parent
+ * point is), and a twig cluster that would reach into the ground is swung clear of it.
+ * roots.belowGround false leaves roots out below the soil. A compound leaf and a cluster
+ * of blades have levels past the kite (Template.lodRows 0.5, 0.25). The staminate group:
+ * catkins and pollen cones, an instance set of kind "needles" in the leaves' material, with
+ * a timeline (they grow, stand in bloom and are shed within the year). fruit.wingCount and
+ * its ratios: a samara's wings; fruit.cupuleCover01, cupuleSpines01: an acorn's cup, a burr.
+ * orders.leaf.palmateFusion01, plicationDeg: a fan palm's joined, pleated blade.
+ * orders.needles.scaleShootWidthM, sprayFlatness01: scale-leaved shoots as scaly cords.
+ * wood.oldBarkFromRadiusM, oldBarkPattern, oldBarkColor: a second bark on wide stems, passed
+ * as Material.extras.bark.old (extras.bark is then written for a Smooth pattern too).
+ * 32: a template's levels are TemplateMesh, their streams integers (about 30 bytes a vertex
+ * where a MeshStream's floats took 104); output's decodeTemplateMesh gives a level back as a
+ * MeshStream. Every template's id changes. */
+export type ApiVersion = 32;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -109,7 +126,7 @@ export type ParamsPatch = VerdantParamsPatch;
 /** An example parameter set. */
 export type Preset = VerdantPreset;
 
-/** One mesh with one material (a template's level, a recorded organ set evaluated).
+/** One mesh with one material (a recorded organ set evaluated; a template's level decoded).
  * Attributes are per vertex, tightly packed; `index` holds triangles (three per
  * triangle), wound counter-clockwise seen from outside. Optional attributes are absent
  * when an engine doesn't produce them. */
@@ -155,10 +172,54 @@ export interface MeshStream {
   index: Uint32Array;
 }
 
+/**
+ * A template's level: a MeshStream's streams as integers, to hand to the GPU as they are
+ * (normalised attributes) and decode in the vertex shader. Per vertex:
+ *   position  3 × uint16   positionMin + code / 65535 × positionRange (the level's own box)
+ *   normal    2 × int8     a unit normal folded onto an octahedron: x, y = code / 127 (least
+ *                          -1), z = 1 - |x| - |y|; where z < 0, x and y each move toward 0 by
+ *                          -z; then normalise
+ *   uv        2 × uint16   uvMin + code / 65535 × uvRange
+ *   color, color2, color3  3 × uint8 each: (code / 255)² × colorMax (square roots, so dark
+ *                          colours keep their steps); the keys as MeshStream's
+ *   wind      3 × uint8    windMin + code / 255 × windRange
+ *   order     uint8        code / 20
+ *   ao        uint8        code / 255
+ *   timeline  4 × uint8    as an InstanceSet's: 0 always, 255 never, else timelineMin +
+ *                          (code - 1) / 253 × timelineRange
+ * `index` is 16-bit where the level has at most 65,536 vertices. `origin` and `loadOffset`
+ * stay floats (few templates have them).
+ */
+export interface TemplateMesh {
+  vertexCount: number;
+  position: Uint16Array;
+  positionMin: [number, number, number];
+  positionRange: [number, number, number];
+  normal: Int8Array;
+  uv: Uint16Array;
+  uvMin: [number, number];
+  uvRange: [number, number];
+  color: Uint8Array;
+  color2?: Uint8Array;
+  color3?: Uint8Array;
+  colorMax: number;
+  wind: Uint8Array;
+  windMin: [number, number, number];
+  windRange: [number, number, number];
+  order: Uint8Array;
+  ao: Uint8Array;
+  timeline?: Uint8Array;
+  timelineMin?: [number, number, number, number];
+  timelineRange?: [number, number, number, number];
+  origin?: Float32Array;
+  loadOffset?: Float32Array;
+  index: Uint16Array | Uint32Array;
+}
+
 /** Unused: since API 9 an instance is 24 bytes (see InstanceSet). */
 export type InstanceStride = 22;
 
-/** FNV-1a 64 over a template's kind, LOD settings and every level's bytes, as 16 hex
+/** FNV-1a 64 over a template's kind, LOD settings and every level's bytes and ranges, as 16 hex
  * digits. Independent of plant, seed and request, so one template serves every plant. */
 export type TemplateId = string;
 
@@ -176,9 +237,12 @@ export interface Template {
   /** One material per part: a blade or shoot has one ('leaves'); a cluster has 'wood'
    * and 'leaves'. Each part at levels of detail, finest first: lods[0] is the full
    * shape; a level may be null where it would not be coarser than the one before. */
-  parts: { material: 'wood' | 'leaves' | 'reproductive'; lods: (MeshStream | null)[] }[];
+  parts: { material: 'wood' | 'leaves' | 'reproductive'; lods: (TemplateMesh | null)[] }[];
   /** How a viewer picks a level. "rows": a blade, drawn at the coarsest level whose rows
-   * (lodRows[level], 0 = all; the coarsest is a two-triangle kite) are a few pixels apart.
+   * (lodRows[level], 0 = all; 1 is a two-triangle kite) are a few pixels apart. Levels past
+   * the kite have a share of a row (0.5, 0.25), drawn where the kite's one row would be that
+   * share of those pixels: a compound leaf as one blade as wide as keeps its area, and a
+   * cluster of blades keeping every 2nd then every 4th leaf, each grown to keep the area.
    * "needles": a needle shoot keeping every 1st, 2nd, 4th, 8th, 16th needle while one
    * needle (needleWidth, m) stays a pixel wide; each kept needle widened by its step, a
    * four-sided spike at the first three levels and a flat blade at the last two (two
@@ -492,20 +556,24 @@ export interface Material {
    * solid, its normals point outward. */
   doubleSided: boolean;
   alphaMode: 'OPAQUE';
-  /** The wood's, when wood.barkPattern is not Smooth: the bark's pattern for the engine's
+  /** The wood's, when wood.barkPattern is not Smooth or wood.oldBarkFromRadiusM is set: the bark's pattern for the engine's
    * shader (glTF keeps application data in `extras`). The pattern lies on a tube's surface,
    * by the angle round it and the length along it from its base; it shows on bark and dead
    * bark (a point's tint, TubeSet.tintColors), not on green stems. */
   extras?: {
     bark: {
       /** wood.barkPattern. */
-      pattern: 'Furrowed' | 'Plated' | 'Scaly' | 'PeelingPapery' | 'ExfoliatingPatches' | 'Fibrous' | 'Lenticellate' | 'RingScarred' | 'LeafBases';
+      pattern: 'Smooth' | 'Furrowed' | 'Plated' | 'Scaly' | 'PeelingPapery' | 'ExfoliatingPatches' | 'Fibrous' | 'Lenticellate' | 'RingScarred' | 'LeafBases';
       /** wood.barkPatternScaleM. */
       scaleM: number;
       /** wood.barkRelief01. */
       relief01: number;
       /** wood.barkSecondaryColor, linear RGB. */
       secondaryColor: [number, number, number];
+      /** With wood.oldBarkFromRadiusM: the bark of stems wider than fromRadiusM (a tube's
+       * radius there), in place of the pattern and the point's bark colour; the two meet
+       * over a ragged band about that radius. `color` is wood.oldBarkColor, linear RGB. */
+      old?: { pattern: 'Smooth' | 'Furrowed' | 'Plated' | 'Scaly' | 'PeelingPapery' | 'ExfoliatingPatches' | 'Fibrous' | 'Lenticellate' | 'RingScarred' | 'LeafBases'; fromRadiusM: number; color: [number, number, number] };
     };
   };
   /** Present when the part lets light through. */

@@ -77,4 +77,6 @@ export const scene = {
   /** The crop's weight over the year (PlantOutput.cropLoad). */
   curCropLoad: null as PlantOutput['cropLoad'] | null,
   activePreset: 'apple',
+  /** The view moved left and up on the screen, as shares of its width and height (the page: off what lies over the canvas). */
+  viewShift: [0, 0] as [number, number],
 };

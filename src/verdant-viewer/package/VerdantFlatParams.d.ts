@@ -12,8 +12,11 @@ export type Phyllo = 'spiral' | 'distichous' | 'decussate' | 'whorled';
 export type CrossSectionMode = 'circular' | 'ribbed' | 'cladode_flat';
 export type ClimbingMode = 'none' | 'twining' | 'adventitious_cling' | 'tied';
 export type LeafComplexity = 'simple' | 'pinnate' | 'palmate' | 'needle' | 'spine_cluster';
+export type Lobing = 'pinnate' | 'palmate';
 export type InflorescenceType = 'none' | 'solitary' | 'raceme' | 'tiered_whorl' | 'panicle' | 'umbel' | 'capitulum' | 'strobilus' | 'spike';
 export type SpikeFloret = 'scale' | 'spikelet' | 'flower';
+export type StaminateLayout = 'none' | 'catkin';
+export type StaminatePosition = 'terminal' | 'axillary';
 export type BarkPattern = 'smooth' | 'furrowed' | 'plated' | 'scaly' | 'peeling_papery' | 'exfoliating_patches' | 'fibrous' | 'lenticellate' | 'ring_scarred' | 'leaf_bases';
 export type InflPos = 'terminal' | 'axillary' | 'cauliflorous';
 export type TerminalOrgan = 'none' | 'bract_bud' | 'vegetative_crown';
@@ -157,6 +160,8 @@ export interface FlatParams {
   vigorInMist: number;
   /** Vigor Bare-Rooted, with no medium and no water. Range 0 .. 1. Default 0. */
   vigorBareRooted: number;
+  /** Roots Output Below the Soil. Default true. */
+  rootsBelowGround: boolean;
   /** Tolerance: coolest warmest month it lives in (°C). Default 10. */
   warmestMonthMin: number | null;
   /** Tolerance: hottest warmest month it lives in (°C). Default 30. */
@@ -362,6 +367,18 @@ export interface FlatParams {
   fruitGrav: number;
   /** Fruit Curvature. Range 0 .. 1. Default 0. */
   fruitCurve: number;
+  /** Wings per Fruit (a Samara's: 1 an ash's, 2 a maple's pair, 3 a birch-like ring). Range 0 .. 5. Default 0. */
+  fruitWingCount: number;
+  /** Wing Length (in fruit lengths, from the fruit's base). Range 0.3 .. 6. Default 1.5. */
+  fruitWingLength: number;
+  /** Wing Width (in wing lengths). Range 0.05 .. 1.2. Default 0.3. */
+  fruitWingWidth: number;
+  /** Wing Lean off the Fruit's Axis. Range 0 .. 90. Default 0. */
+  fruitWingSpreadDeg: number;
+  /** Cupule (the share of the fruit a cup covers from its base: an acorn's cup, a husk, a burr). Range 0 .. 1. Default 0. */
+  fruitCupuleCover: number;
+  /** Cupule Spines (0 a smooth cup .. 1 a chestnut's burr). Range 0 .. 1. Default 0. */
+  fruitCupuleSpines: number;
   /** Colour: fruit immature. Default "#3d8229". */
   fruitImmatureColor: HexColor;
   /** Colour: fruit mature. Default "#dc2626". */
@@ -371,6 +388,25 @@ export interface FlatParams {
   /** Underground Storage Organ: a taproot, or stolons each ending in a tuber. Default "none". */
   subterranean: Subterranean;
   /** Stolons bearing a tuber, on the whole plant, shared round its stems. Range 1 .. 40. Default 8. */
+  /** Pollen Structures: none or catkins (a pollen cone is a short stiff one). Default "none". */
+  staminateLayout: StaminateLayout;
+  /** Catkins at the Shoot's Tip, or One a Node. Default "terminal". */
+  staminatePosition: StaminatePosition;
+  /** Catkins a Shoot. Range 1 .. 24. Default 2. */
+  staminateCount: number;
+  /** Shoots Bearing Catkins. Range 0 .. 1. Default 0.6. */
+  staminateShootShare: number;
+  /** Catkin Length (m). Range 0.004 .. 0.3. Default 0.05. */
+  staminateLength: number;
+  /** Catkin Radius (m). Range 0.0008 .. 0.02. Default 0.004. */
+  staminateRadius: number;
+  /** Catkin Hang (0 stands, 1 plumb). Range 0 .. 1. Default 1. */
+  staminatePendulous: number;
+  staminateColor: HexColor;
+  /** Catkins Out (Year). Range 0 .. 1. Default 0.12. */
+  staminateBloomTime: number;
+  /** Catkins Shed (Year). Range 0 .. 1.5. Default 0.24. */
+  staminateShedTime: number;
   tuberCount: number;
   /** A tuber stolon's run from its stem's base (m). Range 0.02 .. 0.6. Default 0.12. */
   tuberStolonLength: number;
@@ -582,6 +618,14 @@ export interface FlatParams {
   marginLobes: number;
   /** Lobe Sinus Depth (to Midrib). Range 0 .. 0.95. Default 0.5. */
   marginLobeDepth: number;
+  /** Lobing: pinnate (along the midrib) or palmate (2N + 1 lobes from the petiole's top). Default "pinnate". */
+  lobing: Lobing;
+  /** Palmate Lobing: Outer Lobes Shorter by. Range 0 .. 0.9. Default 0.35. */
+  lobeTaper: number;
+  /** Fan Leaf: the share of a palmate compound leaf's segments joined to their neighbours from the base (0 free leaflets .. 1 one blade: a fan palm's). Range 0 .. 1. Default 0. */
+  palmateFusion: number;
+  /** Fan Leaf Pleating: how steeply the joined blade folds between its segments. Range 0 .. 60. Default 25. */
+  plicationDeg: number;
   leafVariants: number;
   leafOutlineJitter: number;
   /** Sinus angle (degrees) at a peltate pad's notch (0 = entire). null: derived (auto). Default null. */
@@ -668,6 +712,10 @@ export interface FlatParams {
   fascicleSize: number;
   /** Needled Segment (Instance) Length. Range 0.01 .. 0.2. Default 0.05. */
   needleSegmentLength: number;
+  /** Scale Leaves: the width of a shoot clothed in pressed scale leaves, drawn as one scaly cord in place of needles (0: needles; a cypress's, a juniper's, a thuja's). Range 0 .. 0.02. Default 0. */
+  scaleShootWidth: number;
+  /** Scale-leaf Spray Flatness (0 a round cord, turned any way .. 1 a flat one, lying level: a thuja's). Range 0 .. 1. Default 0. */
+  sprayFlatness: number;
   /** Foliage Clumping Index (shade share). Range 0.05 .. 1. Default 1. */
   clumpingIndex: number;
   /** Short Shoots (Share of Buds). Range 0 .. 1. Default 0. */
@@ -724,7 +772,7 @@ export interface FlatParams {
   capitulumRadius: number | null;
   /** Ray Length (x Disc Radius). Range 0.2 .. 4. Default 2.2. */
   rayLengthRatio: number;
-  /** Palmate Fan Half-Spread. Range 15 .. 175. Default 65.89. */
+  /** Palmate Fan Half-Spread (leaflets, or a palmately lobed blade's lobes). Range 15 .. 175. Default 65.89. */
   palmateSpreadDeg: number;
   /** Most inflorescences on the plant. null: derived (auto). Default null. */
   maxInflorescences: number | null;
@@ -748,6 +796,12 @@ export interface FlatParams {
   barkRelief: number;
   /** Colour: the bark pattern's second colour (furrows, fresh patches, lenticels, scars). Default "#2e2218". */
   barkSecondaryColor: HexColor;
+  /** Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0: one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper trunk). Range 0 .. 1. Default 0. */
+  oldBarkFromRadius: number;
+  /** Old Bark Pattern. Default "furrowed". */
+  oldBarkPattern: BarkPattern;
+  /** Colour: old bark. Default "#3a322b". */
+  oldBarkColor: HexColor;
   /** Colour: stem green. Default "#387a38". */
   stemGreenColor: HexColor;
   /** Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Default "#9ead8f". */
