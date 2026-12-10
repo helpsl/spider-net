@@ -559,6 +559,28 @@ export default class MoonRenderer {
   }
 
   /**
+   * The bodies in the sky as AutoExposure's bright things (5 numbers each:
+   * the way to it, its size in steradians, its luminance), all but the one
+   * the camera's by.
+   */
+  Bright(eye: ReadonlyVec3, out: number[]) {
+    const near = BodyAt(eye);
+    for (let i = 0; i < Bodies.length; i++) {
+      if (i === near)
+        continue;
+      const c = BodyCentre(i);
+      const to = [c[0] - eye[0], c[1] - eye[1], c[2] - eye[2]];
+      const distance = Math.hypot(to[0], to[1], to[2]);
+      const light = lightOn(i);
+      const lit = (1 - (to[0] * light.toSun[0] + to[1] * light.toSun[1] + to[2] * light.toSun[2]) / distance) / 2;
+      const albedo = i === EarthIndex ? EarthPoint.albedo : DrawnAlbedo(Bodies[i].colour);
+      const size = Math.PI * OnScreenRadius(i, distance) ** 2;
+      out.push(to[0] / distance, to[1] / distance, to[2] / distance, Math.min(size, 2 * Math.PI), albedo * light.sunlight * lit / Math.PI);
+    }
+    return out;
+  }
+
+  /**
    * The bodies too small on screen to draw in 3D (the planet too, from far
    * enough off) as points of light: as bright as they'd look (their size,
    * albedo, how much of their face is lit, the sunlight that far out),

@@ -2,7 +2,6 @@ import { vec3, type ReadonlyVec3 } from "gl-matrix";
 import { EarthOptics } from "./Atmosphere";
 import { SkyShape } from "./DayNight";
 import type DayNight from "./DayNight";
-import { Radius } from "./Planet";
 
 /** How bright crowns look against the open ground. */
 const Leaves = 0.5;
@@ -41,6 +40,24 @@ const AirExtinction = EarthOptics.rayleighScattering[1] + EarthOptics.gasAbsorpt
 const AirDepth = EarthOptics.gasScaleHeight;
 /** How much of the view the player's own craft takes up, about. */
 const CraftShare = 0.06;
+/**
+ * The veil a bright thing off the line of sight throws over the eye's
+ * view (light scattered in the eye), as a luminance: this over the angle
+ * from it (degrees) squared, times its light at the eye (Stiles and
+ * Holladay's measure of disability glare, good from a degree to thirty or
+ * so). Looked at straight, it's seen as itself.
+ */
+export const Veil = 10;
+/** The fovea (the middle of the eye's view, where it sees sharply and what it's looking at falls): about a degree across half of it, in steradians. */
+const Fovea = Math.PI * (Math.PI / 180) ** 2;
+/**
+ * The brightest a thing the eyes rest on is shown (exposed, before
+ * Display's curve): past about this its detail is lost to white. The eyes
+ * don't open up for the dark round it further than keeps it under this.
+ */
+const Brightest = 2;
+/** About how far across (radians, half of it) the craft flown is in the chase camera's view: the eyes rove over that much. */
+const CraftAcross = 0.14;
 /** Where in the view its luminance is sampled: across and up it, as fractions of half the field of view. */
 const Samples = [-0.8, 0, 0.8];
 
@@ -53,7 +70,9 @@ const Samples = [-0.8, 0, 0.8];
  * the ground's luminance in the light at that place (DayNight.GroundLuminance:
  * day there or night, wherever the camera is); where it misses, the sky's
  * (black in space). The crowns over the camera hide some of it (darker
- * below them), and the sun itself in view dazzles. The exposure shows
+ * below them); bright things in view (the sun, a moon, a lamp, the engines'
+ * flame) veil it by their glare (Veil); what the eyes rest on (the craft
+ * flown, its flame) isn't left too bright to show (Brightest). The exposure shows
  * their mean as middle grey (Key), less what dim light loses to the eye
  * (LooksDimmer), eased over time. Everything drawn takes this one
  * exposure (DayNight.SetExposure, Display), so the sky and the land keep
@@ -69,14 +88,19 @@ export default class AutoExposure {
 
   /**
    * @param eye The camera (world position), `forward` its view direction (unit).
+   * @param gaze Where the eyes rest in it (unit): on the craft flown, else straight ahead. `onCraft`: 1 if on the craft, else 0.
    * @param verticalFieldOfView Radians, top to bottom; `aspect`: the view's width over its height.
    * @param height The camera's height above the sea.
    * @param crowns The crowns of the trees close by: spheres, 4 numbers each (centre relative to the camera, radius: TreeCards.Crowns).
+   * @param radius The radius of the body the camera is by.
    * @param sunVisible Whether the sun can be seen (not behind a hill or the planet).
+   * @param sunDisc The sun's size as drawn (radians across half of it).
+   * @param bright The bright things in view, 5 numbers each: the way to it (unit), its size (steradians), its luminance.
+   * @param lit The ground by the craft in its engines' light: its luminance.
    * @param space How far the sky is space (0..1: SkyRenderer.SpaceFactor).
    */
-  Update(dayNight: DayNight, eye: ReadonlyVec3, forward: ReadonlyVec3, up: ReadonlyVec3, verticalFieldOfView: number, aspect: number,
-    height: number, crowns: readonly number[], sunVisible: boolean, space: number, lights: number, dt: number) {
+  Update(dayNight: DayNight, eye: ReadonlyVec3, forward: ReadonlyVec3, gaze: ReadonlyVec3, onCraft: number, up: ReadonlyVec3, verticalFieldOfView: number, aspect: number,
+    height: number, radius: number, crowns: readonly number[], sunVisible: boolean, sunDisc: number, space: number, bright: readonly number[], lit: number, dt: number) {
     const half = verticalFieldOfView / 2;
     // The view's axes: across it and up it.
     const across = vec3.cross(vec3.create(), forward, up);
@@ -85,7 +109,7 @@ export default class AutoExposure {
     vec3.normalize(across, across);
     const over = vec3.cross(vec3.create(), across, forward);
     // The planet from the camera: its centre is `up` times how far out the camera is, back.
-    const r = Radius + Math.max(0, height);
+    const r = radius + Math.max(0, height);
     const horizon = dayNight.SkyLuminance * (1 - space) * SkyShape(0);
     const here = dayNight.GroundLuminance(up);
     const ray = vec3.create(), at = vec3.create();
@@ -96,7 +120,7 @@ export default class AutoExposure {
         vec3.set(ray, forward[0] + across[0] * tx + over[0] * ty, forward[1] + across[1] * tx + over[1] * ty, forward[2] + across[2] * tx + over[2] * ty);
         vec3.normalize(ray, ray);
         // Where the ray meets the planet's sphere (the nearer root), if it does.
-        const b = r * vec3.dot(ray, up), c = r * r - Radius * Radius;
+        const b = r * vec3.dot(ray, up), c = r * r - radius * radius;
         const d = b * b - c;
         if (b < 0 && d >= 0) {
           const t = -b - Math.sqrt(d);
@@ -113,13 +137,37 @@ export default class AutoExposure {
     seen /= Samples.length * Samples.length;
     // The player's own craft in view, in the light where the camera is: a part of what the eyes adapt to wherever they look
     // (so they don't open up for black space with the sunlit hull in front of them).
-    seen += (dayNight.CraftLuminance - seen) * CraftShare;
+    seen += (dayNight.CraftLuminance + lit - seen) * CraftShare;
     // The crowns over the camera (all round, inside one): their leaves, gappy and darker than the ground.
     const canopy = CrownsInView(crowns, forward, half * 1.3);
-    // The sun in view: its glare, as much again as the ground it lights.
-    const towardsSun = vec3.dot(forward, dayNight.ToSun);
-    const glare = sunVisible ? 1.5 * smoothstep(Math.cos(half * 1.2), 1, towardsSun) * dayNight.Daylight * here : 0;
-    const target = Math.max((1 - canopy) * (seen + glare) + lights + canopy * Leaves * here, 1e-12);
+    // The bright things in view, the sun among them: their glare.
+    const edge = Math.atan(Math.tan(half) * Math.hypot(1, aspect));
+    // The brightest of what the eyes rest on (the craft in the light where it is, to begin with).
+    let regarded = onCraft * (dayNight.CraftLuminance + lit);
+    // (How far round where they rest the eyes rove: over the craft, else about the fovea.)
+    const rove = onCraft ? CraftAcross : Math.PI / 180;
+    const veil = (x: number, y: number, z: number, size: number, luminance: number) => {
+      const off = Math.acos(Math.max(-1, Math.min(1, x * gaze[0] + y * gaze[1] + z * gaze[2])));
+      const inView = 1 - smoothstep(edge, edge * 1.3, Math.acos(Math.max(-1, Math.min(1, x * forward[0] + y * forward[1] + z * forward[2]))));
+      // Looked at straight, it's on the fovea: the eye adapts to it, by as much of the fovea as it fills.
+      const across = Math.sqrt(size / Math.PI);
+      // (Something to rest on: as big as the fovea or more, not a speck of a lamp.)
+      const on = inView * smoothstep(0.3, 1, size / Fovea) * (1 - smoothstep(across * 0.5 + rove * 0.5, across + rove, off));
+      regarded = Math.max(regarded, on * luminance);
+      // Else its glare. (No nearer than its own edge, or a degree.)
+      const degrees = Math.max(off, across, Math.PI / 180) * 180 / Math.PI;
+      return inView * (1 - on) * Math.min(luminance, Veil * luminance * size / (degrees * degrees));
+    };
+    let glare = 0;
+    if (sunVisible) {
+      const size = Math.PI * sunDisc * sunDisc;
+      glare += veil(dayNight.ToSun[0], dayNight.ToSun[1], dayNight.ToSun[2], size, Luminance(dayNight.SunColor) / size);
+    }
+    for (let i = 0; i < bright.length; i += 5)
+      glare += veil(bright[i], bright[i + 1], bright[i + 2], bright[i + 3], bright[i + 4]);
+    const around = (1 - canopy) * seen + canopy * Leaves * here;
+    // The eyes adapt to what's round them, but no darker than leaves what they rest on within what can be shown (Brightest).
+    const target = Math.max(around + glare, regarded * Key / Brightest, 1e-12);
 
     const moved = !this.started || Math.hypot(eye[0] - this.last[0], eye[1] - this.last[1], eye[2] - this.last[2]) > Jump;
     this.last.set(eye);
@@ -166,6 +214,10 @@ function CrownsInView(crowns: readonly number[], forward: ReadonlyVec3, half: nu
     open *= 1 - 0.85 * share;
   }
   return 1 - open;
+}
+
+function Luminance(colour: ArrayLike<number>) {
+  return 0.3 * colour[0] + 0.55 * colour[1] + 0.15 * colour[2];
 }
 
 function smoothstep(edge0: number, edge1: number, x: number) {

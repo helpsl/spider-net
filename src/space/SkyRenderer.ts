@@ -20,7 +20,7 @@ import type DayNight from "./DayNight";
  */
 
 /** The sun's angular radius as drawn, radians: about twice the real one. */
-const SunDisc = 0.017;
+export const SunDisc = 0.017;
 
 const skyVertexShader = `#version 300 es
 in vec2 a_position;

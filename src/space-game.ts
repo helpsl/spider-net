@@ -48,7 +48,7 @@ import { FarDistance } from "./space/BodySizes";
 import { LunarDistance, SurfaceBounds } from "./space/MoonSurface";
 import { SeaLevel } from "./space/TerrainNoise";
 import TerrainRenderer, { FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
-import { SpaceFactor } from "./space/SkyRenderer";
+import { SpaceFactor, SunDisc } from "./space/SkyRenderer";
 import Walker, { BoardingReach, type WalkInput } from "./space/Walker";
 import InputState from "./core/InputState";
 import Buttons from "./types/Buttons";
@@ -801,10 +801,15 @@ export default class SpaceGame extends Game {
     const height = HeightAboveSea(eye);
     const forward = vec3.sub(vec3.create(), this.walker?.Target ?? this.ship.CameraTarget, eye);
     vec3.normalize(forward, forward);
-    this.exposure.Update(this.dayNight, eye, forward, UpAt(eye), FieldOfView, this.gl.drawingBufferWidth / Math.max(1, this.gl.drawingBufferHeight), height, this.trees.Crowns,
-      this.sunVisible, SpaceFactor(EarthHeightAboveSea(eye)),
-      // The ship's own lights, and its engines' on the ground under it (about the craft's share of the view), from the last frame drawn.
-      this.shipRenderer.Shining + LandAlbedo / Math.PI * this.localLights.OnGround * 0.06, this.lastDrawDelta);
+    // The eyes rest on the craft flown (the chase camera's there for it); on foot, straight ahead.
+    const gaze = vec3.clone(forward);
+    const onCraft = !this.walker && vec3.squaredDistance(this.ship.Position, eye) > 1;
+    if (onCraft)
+      vec3.normalize(gaze, vec3.sub(gaze, this.ship.Position, eye));
+    this.exposure.Update(this.dayNight, eye, forward, gaze, onCraft ? 1 : 0, UpAt(eye), FieldOfView, this.gl.drawingBufferWidth / Math.max(1, this.gl.drawingBufferHeight), height, Bodies[BodyAt(eye)].radius, this.trees.Crowns,
+      this.sunVisible, SunDisc, SpaceFactor(EarthHeightAboveSea(eye)),
+      // The other bodies, the ships' own lights and flames (the last frame's), and the ground in the engines' light.
+      this.bodies.Bright(eye, [...this.shipRenderer.Bright]), LandAlbedo / Math.PI * this.localLights.OnGround, this.lastDrawDelta);
   }
 
   /** The camera's matrices this frame, for a camera at `eye` (Draw's, and Prepare's for culling). */
