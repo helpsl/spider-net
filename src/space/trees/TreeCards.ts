@@ -1,7 +1,8 @@
+import { DisplayGLSL } from "../Display";
 import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
-import { AtmosphereGLSL, ToneMapGLSL } from "../Atmosphere";
+import { AtmosphereGLSL } from "../Atmosphere";
 import { CreateCardAtlas, NextFrame } from "../CardAtlas";
 import { MipCardAtlas } from "../CardMipsGpu";
 import type DayNight from "../DayNight";
@@ -526,9 +527,10 @@ uniform float u_coverage;      // 1: alpha to coverage is on (the canvas is mult
 uniform vec3 u_toSun;
 uniform vec3 u_sunColor;
 uniform vec3 u_ambient;
+${DisplayGLSL}
 uniform vec3 u_moonColor;
 out vec4 outColor;
-${ToneMapGLSL}
+uniform float u_exposure;   // DayNight.Exposure
 
 // A view's picture coordinates (0..1 across it) at this pixel, and where that is in the atlas.
 vec2 viewUv(vec3 view) {
@@ -578,8 +580,8 @@ void main() {
   // The sun through the leaves when it's behind them: yellower, as light through a leaf is (as NearTrees').
   float behind = max(dot(-toEye, u_toSun), 0.0);
   vec3 through = vec3(1.05, 1.12, 0.55) * (pow(behind, 4.0) * 0.4 + behind * 0.06);
-  vec3 light = u_ambient * sky + u_sunColor * (0.95 * sun + through) + u_moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
-  outColor = vec4(colour * light * v_transmittance + toneMap(v_inscatter), u_coverage > 0.5 ? alpha : 1.0);
+  vec3 light = u_ambient * sky + u_sunColor * (sun + through) + u_moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
+  outColor = vec4(display(albedo(colour) * light * v_transmittance + v_inscatter * u_exposure), u_coverage > 0.5 ? alpha : 1.0);
 }`;
 
 /**
@@ -676,7 +678,7 @@ export default class TreeCards {
     this.gl = gl;
     this.near = new NearTrees(gl);
     const names = ['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_nearFade', 'u_fade', 'u_trees', 'u_time', 'u_aerial',
-      'u_logDepthFar', 'u_centreFromCamera', 'u_exposure', 'u_atlas', 'u_normals', 'u_cellPixels', 'u_coverage', 'u_toSun', 'u_haze', 'u_sunColor', 'u_ambient', 'u_moonColor'];
+      'u_logDepthFar', 'u_centreFromCamera', 'u_exposure', 'u_atlas', 'u_normals', 'u_cellPixels', 'u_coverage', 'u_toSun', 'u_haze', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonColor'];
     const make = (fragment: string) => {
       const program = CreateShaderProgram(gl, cardVertexShader, fragment);
       return { program, u: UniformsOf(gl, program, names) };
@@ -1220,6 +1222,7 @@ export default class TreeCards {
       gl.uniform1f(u.u_haze, dayNight.Haze);
       gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
       gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
+      gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
       gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.atlas);

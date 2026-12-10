@@ -1,3 +1,4 @@
+import { DisplayGLSL } from "../Display";
 import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
@@ -180,6 +181,7 @@ const lightingGLSL = `
 uniform vec3 u_toSun;
 uniform vec3 u_sunColor;
 uniform vec3 u_ambient;
+${DisplayGLSL}
 uniform vec3 u_moonColor;
 uniform float u_coverage;   // 1: alpha to coverage (multisampled canvas), else a dither stands in
 vec3 light(vec3 n, vec3 up, vec3 toEye) {
@@ -188,7 +190,7 @@ vec3 light(vec3 n, vec3 up, vec3 toEye) {
   // The sun through the leaves when it's behind them: yellower, as light through a leaf is (as TreeCards').
   float behind = max(dot(-toEye, u_toSun), 0.0);
   vec3 through = vec3(1.05, 1.12, 0.55) * (pow(behind, 4.0) * 0.4 + behind * 0.06);
-  return u_ambient * sky + u_sunColor * (0.95 * sun + through) + u_moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
+  return u_ambient * sky + u_sunColor * (sun + through) + u_moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
 }
 bool covered(float alpha) {
   float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -256,7 +258,7 @@ void main() {
   //END
   // A touch darker: measured against the same trees as cards, the clusters
   // (each lit as facing out from the crown) came out about 4% brighter.
-  vec3 colour = picture.rgb * 0.96 * light(normalize(v_normal), normalize(v_up), normalize(-v_fromCamera));
+  vec3 colour = display(albedo(picture.rgb * 0.96) * light(normalize(v_normal), normalize(v_up), normalize(-v_fromCamera)));
   outColor = vec4(colour, u_coverage > 0.5 ? alpha : 1.0);
 }`;
 
@@ -478,7 +480,7 @@ void main() {
   // TubeSet.junctionSwell).
   if (v_bark.w > 0.002)
     n = normalize(mix(n, normalize(v_bark.xyz), v_bark.w));
-  outColor = vec4(v_color * light(n, normalize(v_up), toEye), 1.0);
+  outColor = vec4(display(albedo(v_color) * light(n, normalize(v_up), toEye)), 1.0);
 }`;
 
 const bakeVertexShader = `#version 300 es
@@ -638,7 +640,7 @@ export default class NearTrees {
     this.woodProgram = CreateShaderProgram(gl, woodVertexShader, detailFragmentShader);
     this.detailWoodProgram = CreateShaderProgram(gl, detailWoodVertexShader, detailFragmentShader);
     this.detailTemplateProgram = CreateShaderProgram(gl, detailTemplateVertexShader, detailFragmentShader);
-    const common = ['u_viewProjection', 'u_chartX', 'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor', 'u_coverage'];
+    const common = ['u_viewProjection', 'u_chartX', 'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonColor', 'u_coverage'];
     // (Whole trees are solid: no u_coverage.)
     const detail = [...common.filter((name) => name !== 'u_coverage'), 'u_base', 'u_up', 'u_tree'];
     this.detailWoodUniforms = Object.fromEntries(detail.map((name) => [name, GetUniformLocation(gl, this.detailWoodProgram, name)]));
@@ -1631,6 +1633,7 @@ export default class NearTrees {
       gl.uniform3fv(u.u_toSun, dayNight.ToSun);
       gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
       gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
+      gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
       gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
       gl.uniform1f(u.u_coverage ?? null, smooth ? 1 : 0);
     };

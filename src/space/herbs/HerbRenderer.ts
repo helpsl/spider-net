@@ -1,3 +1,4 @@
+import { DisplayGLSL } from "../Display";
 import { vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateBuffer from "../../utils/CreateBuffer";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
@@ -449,6 +450,7 @@ in float v_height;
 uniform vec3 u_toSun;
 uniform vec3 u_sunColor;     // the sunlight here, after the air (DayNight.SunColor)
 uniform vec3 u_ambient;
+${DisplayGLSL}
 uniform vec3 u_moonDirection;
 uniform vec3 u_moonColor;
 uniform float u_through;     // how much light comes through its leaves from behind (thin leaves 1, fleshy ones less)
@@ -463,13 +465,13 @@ void main() {
   float direct = max(dot(n, u_toSun), 0.0) * open;
   float behind = max(dot(-toEye, u_toSun), 0.0);
   float through = (pow(behind, 3.0) * 0.55 + behind * 0.12) * open * u_through;
-  vec3 light = u_ambient * (0.45 + 0.55 * v_ao) + u_sunColor * (0.78 * direct) + u_sunColor * vec3(1.05, 1.1, 0.6) * through
+  vec3 light = u_ambient * (0.45 + 0.55 * v_ao) + u_sunColor * direct + u_sunColor * vec3(1.05, 1.1, 0.6) * through
     + u_moonColor * max(dot(n, -u_moonDirection), 0.0) * 0.5;
   if (u_engineLight.r > 0.0)
     light += engineLightBothSides(v_fromCamera, n);
-  outColor = vec4(v_color * mix(0.7, 1.0, v_height) * light, 1.0);
+  outColor = vec4(display(albedo(v_color * mix(0.7, 1.0, v_height)) * light), 1.0);
 }`;
-const lightUniformNames = ['u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_through', ...LocalLightsUniforms];
+const lightUniformNames = ['u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonDirection', 'u_moonColor', 'u_through', ...LocalLightsUniforms];
 
 /** A species as grown: its variants' blades, and their flowers, fruit and stalks. */
 interface Grown {
@@ -848,9 +850,10 @@ export default class HerbRenderer {
       gl.uniform3fv(u.u_toSun, dayNight.ToSun);
       gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
       gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
+      gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
       gl.uniform3fv(u.u_moonDirection, dayNight.MoonDirection);
       gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
-      local.Set(gl, u, dayNight.LightsExposure);
+      local.Set(gl, u, dayNight.Exposure / Math.PI);
     };
     // A level's cells in view, drawn `perPlant` instances each: runs of wedges on screen, each from its place in the cells' buffer.
     const drawLevel = (s: number, variant: number, l: number, perPlant: number, indexCount: number, indexType: number) => {

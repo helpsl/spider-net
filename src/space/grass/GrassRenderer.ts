@@ -1,3 +1,4 @@
+import { DisplayGLSL } from "../Display";
 import { vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateBuffer from "../../utils/CreateBuffer";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
@@ -295,6 +296,7 @@ in float v_hue;
 uniform vec3 u_toSun;
 uniform vec3 u_sunColor;     // the sunlight here, after the air (DayNight.SunColor)
 uniform vec3 u_ambient;
+${DisplayGLSL}
 uniform vec3 u_moonDirection;
 uniform vec3 u_moonColor;
 uniform vec3 u_seasonTint;   // the grass's colour now over its colour as grown, on average (GrassRenderer.SeasonTint)
@@ -314,7 +316,7 @@ void main() {
   // thick base, and none when the sun's below the horizon.
   float behind = max(dot(-toEye, u_toSun), 0.0);
   float through = (pow(behind, 3.0) * 0.55 + behind * 0.12) * open * mix(0.5, 1.0, v_height);
-  vec3 light = u_ambient * (0.45 + 0.55 * v_ao) + u_sunColor * (0.78 * direct) + u_sunColor * vec3(1.05, 1.1, 0.6) * through
+  vec3 light = u_ambient * (0.45 + 0.55 * v_ao) + u_sunColor * direct + u_sunColor * vec3(1.05, 1.1, 0.6) * through
     + u_moonColor * max(dot(n, -u_moonDirection), 0.0) * 0.5;
   if (u_engineLight.r > 0.0)
     light += engineLightBothSides(v_fromCamera, n);
@@ -323,7 +325,7 @@ void main() {
   // (The blades' own colours follow the season; the tips' highlight, the season on average.)
   vec3 tip = mix(vec3(0.42, 0.62, 0.22), vec3(0.68, 0.66, 0.30), v_hue) * u_seasonTint;
   vec3 color = mix(v_color * 0.55, mix(v_color * 1.15, tip, 0.55), smoothstep(0.0, 0.85, v_height));
-  outColor = vec4(color * u_climateTint * light, 1.0);
+  outColor = vec4(display(albedo(color * u_climateTint) * light), 1.0);
 }`;
 
 export default class GrassRenderer {
@@ -428,7 +430,7 @@ export default class GrassRenderer {
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.cards = new GrassCards(gl);
     this.uniforms = UniformsOf(gl, this.program, ['u_viewProjection', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
-      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint', 'u_grassTop', ...LocalLightsUniforms,
+      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint', 'u_grassTop', ...LocalLightsUniforms,
       'u_herbs', 'u_herbClear', 'u_playerCell', 'u_level', 'u_levelUntil', 'u_tussockBlades', 'u_variantBlades', 'u_variantRow', 'u_rows', 'u_cols', ...BladeUniformNames,
       ...ChartUniformNames, ...TerrainHeights.UniformNames]);
   }
@@ -553,9 +555,10 @@ export default class GrassRenderer {
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
     gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
     gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
+      gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
     gl.uniform3fv(u.u_moonDirection, dayNight.MoonDirection);
     gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
-    local.Set(gl, u, dayNight.LightsExposure);
+    local.Set(gl, u, dayNight.Exposure / Math.PI);
     gl.uniform4f(u.u_fade, tier.inner, tier.innerBand, tier.outer, tier.outerBand);
     this.useBlades();
     gl.activeTexture(gl.TEXTURE1);

@@ -34,8 +34,9 @@ import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipState } from "./space/ShipModel";
 import ShipRenderer from "./space/ShipRenderer";
 import LocalLights from "./space/LocalLights";
+import { Display } from "./space/Display";
 import AutoExposure from "./space/AutoExposure";
-import DayNight, { OffPlanetAt, PlanetAxis, Scotopic } from "./space/DayNight";
+import DayNight, { LandAlbedo, OffPlanetAt, PlanetAxis } from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
 import {
   BodyAt, BodyCentre, BodyRotations, CarryWithSky, Centre, CrushDepth, EarthHeightAboveSea, HasGround, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame,
@@ -800,8 +801,10 @@ export default class SpaceGame extends Game {
     const height = HeightAboveSea(eye);
     const forward = vec3.sub(vec3.create(), this.walker?.Target ?? this.ship.CameraTarget, eye);
     vec3.normalize(forward, forward);
-    this.exposure.Update(this.dayNight, eye, forward, UpAt(eye), FieldOfView, height, this.trees.Crowns,
-      this.sunVisible, SpaceFactor(EarthHeightAboveSea(eye)), this.lastDrawDelta);
+    this.exposure.Update(this.dayNight, eye, forward, UpAt(eye), FieldOfView, this.gl.drawingBufferWidth / Math.max(1, this.gl.drawingBufferHeight), height, this.trees.Crowns,
+      this.sunVisible, SpaceFactor(EarthHeightAboveSea(eye)),
+      // The ship's own lights, and its engines' on the ground under it (about the craft's share of the view), from the last frame drawn.
+      this.shipRenderer.Shining + LandAlbedo / Math.PI * this.localLights.OnGround * 0.06, this.lastDrawDelta);
   }
 
   /** The camera's matrices this frame, for a camera at `eye` (Draw's, and Prepare's for culling). */
@@ -895,7 +898,7 @@ export default class SpaceGame extends Game {
     if (!haze) {
       this.bodies.Draw(this.viewProjection, eye, dayNight, logDepthFar, pixelAngle);
       // The sky last, only where nothing else has been drawn.
-      this.sky.DrawSky(this.viewProjection, SkyAirAt(eye), eye, dayNight, space, FieldOfView);
+      this.sky.DrawSky(this.viewProjection, SkyAirAt(eye), eye, dayNight, FieldOfView);
       // Those too small to make out, as points of light; Saturn's rings, over what's behind them.
       this.bodies.DrawPoints(this.viewProjection, eye, dayNight, pixelAngle);
       this.bodies.DrawRings(this.viewProjection, eye, dayNight, logDepthFar);
@@ -939,14 +942,19 @@ export default class SpaceGame extends Game {
     const { effect, dayNight } = this;
     const [key, fill, back] = effect.DirectionalLights;
     vec3.copy(key.Direction, dayNight.LightDirection);
-    vec3.scale(key.DiffuseColor, dayNight.LitLight, 0.85);
-    vec3.copy(key.SpecularColor, dayNight.LitLight);
-    // The fill and back lights are the sky's: as bright as it is (and as blue-grey as dim light looks).
-    const sky = Math.min(1, dayNight.SkyAmount) * dayNight.LightScale;
-    vec3.scale(fill.DiffuseColor, Scotopic(vec3.fromValues(0.35, 0.4, 0.5), dayNight.Scotopic), sky);
-    vec3.scale(back.DiffuseColor, Scotopic(vec3.fromValues(0.25, 0.27, 0.3), dayNight.Scotopic), sky);
-    // Less than the terrain gets: the ship's three lights already light it from all round.
-    vec3.scale(effect.AmbientLightColor, dayNight.LitAmbient, 0.35);
+    // (The effect's colours are the screen's, its lights times them what's
+    // shown: each light as it would show a mid grey, over that grey, so mid
+    // tones come out as the rest of the scene's and the others near.)
+    const shown = (light: ReadonlyVec3, share: number) => {
+      const c = Display([light[0] * 0.18, light[1] * 0.18, light[2] * 0.18], dayNight.Scotopic);
+      return vec3.fromValues(c[0] * share / 0.46, c[1] * share / 0.46, c[2] * share / 0.46);
+    };
+    vec3.copy(key.DiffuseColor, shown(dayNight.LitLight, 1));
+    vec3.copy(key.SpecularColor, key.DiffuseColor);
+    // The fill and back lights are the sky's.
+    vec3.copy(fill.DiffuseColor, shown(dayNight.LitAmbient, 0.5));
+    vec3.copy(back.DiffuseColor, shown(dayNight.LitAmbient, 0.3));
+    vec3.copy(effect.AmbientLightColor, shown(dayNight.LitAmbient, 0.5));
   }
 
   /**

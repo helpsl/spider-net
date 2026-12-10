@@ -26,7 +26,7 @@ const Gases: Record<Gas, GasProperties> = GasTable;
  *
  * Colours are three wavelengths (Wavelengths). Everything is camera-relative:
  * the camera at the origin, the body's centre at u_centreFromCamera.
- * Radiance is in arbitrary units, made displayable with ToneMap.
+ * Radiance is in units of the sunlight above the planet's air (Display).
  */
 
 type Colour = [number, number, number];
@@ -42,8 +42,8 @@ const AerosolWavelength = 550e-9;
  * is varies through the day (DayNight.HazeOpticalDepth: thickest just after dawn).
  */
 const HazeScaleHeight = 300;
-/** Brightness of the sunlight going in (in the display's units: the exposure's partner). */
-const SunIntensity = 20;
+/** The sunlight going in, above the planet's air: its irradiance across the beam, the unit all light here is in (Display). */
+const SunIntensity = 1;
 /** How far up the air is drawn: this many scale heights (the gas's, or the aerosol's above its densest), where what's left is a twenty-thousandth. */
 const ScaleHeightsDrawn = 10;
 
@@ -264,7 +264,7 @@ ${AtmosphereFunctions}`;
   if (!suffix)
     return glsl;
   const names = [...OpticsNames, 'HazeScaleHeight', 'u_centreFromCamera', 'u_haze', 'raySphere', 'gasColumn', 'aerosolColumn', 'aerosolDensity',
-    'chapman', 'opticalDepthToLight', 'lightTransmittance', 'sunTransmittance', 'rayleighPhase', 'aerosolPhase', 'Diffuse', 'beamCosine', 'layerSolution', 'diffuseLight',
+    'chapman', 'opticalDepthToLight', 'lightTransmittance', 'sunTransmittance', 'twilight', 'rayleighPhase', 'aerosolPhase', 'Diffuse', 'beamCosine', 'layerSolution', 'diffuseLight',
     'meanDiffuse', 'scatteringFrom', 'scattering'];
   return glsl.replace(new RegExp(`\\b(${names.join('|')})\\b`, 'g'), `$1${suffix}`);
 }
@@ -363,6 +363,12 @@ void layerSolution(vec3 w, vec3 g, vec3 beam, float mu, out vec3 k, out vec3 a, 
   P = k / (1.0 - w * g);
 }
 
+// How much of the diffuse light there'd be with the light on the horizon
+// is left with it below (mu: the sine of its height): Twilight.
+float twilight(float mu) {
+  return mu >= 0.0 ? 1.0 : pow(10.0, 0.4 * max(degrees(asin(max(mu, -1.0))), -25.0));
+}
+
 // The diffuse light in the air (delta-Eddington, in two layers: Optics),
 // for light coming in at cosine mu0 from the vertical, as bright as 1
 // across its beam.
@@ -435,8 +441,7 @@ vec3 scatteringFrom(vec3 rd, float maxDistance, int steps, vec3 toLight, out vec
   float freePath = 1.0 / max(max(startExtinction.r, max(startExtinction.g, startExtinction.b)), 1e-12);
   vec3 middle = rd * (start + min((end - start) * 0.5, freePath)) - u_centreFromCamera;
   float middleSun = dot(normalize(middle), toLight);
-  Diffuse diffuse = diffuseLight(middleSun);
-  float diffuseVisible = smoothstep(-0.1, 0.02, middleSun);
+  Diffuse diffuse = diffuseLight(max(middleSun, 0.0));
   vec3 depth = vec3(0.0);
   vec3 total = vec3(0.0);
   for (int i = 0; i < 16; i++) {
@@ -472,8 +477,9 @@ vec3 scatteringFrom(vec3 rd, float maxDistance, int steps, vec3 toLight, out vec
     float visible = smoothstep(horizon, horizon + 0.03, muSun);
     // Straight from the light, through the air between,
     vec3 direct = visible > 0.0 ? (RayleighScattering * gasSeen * phaseR + AerosolScattering * aerosolSeen * phaseA) * exp(-opticalDepthToLight(r, muSun)) * visible : vec3(0.0);
-    // and the diffuse light, scattered every way alike.
-    vec3 scattered = scatterSeen * meanDiffuse(diffuse, height) * diffuseVisible;
+    // and the diffuse light, scattered every way alike (below the
+    // horizon, what twilight leaves of it where the step is).
+    vec3 scattered = scatterSeen * meanDiffuse(diffuse, height) * twilight(muSun);
     total += (direct + scattered) * share * out_;
   }
   transmittance = exp(-depth);
@@ -535,44 +541,6 @@ export class AirUniforms {
   }
 }
 
-/**
- * Radiance (from scattering) to a displayable colour, with an exposure
- * (Exposure) that opens up as the sun gets low, the way eyes adapt, so
- * twilight isn't black. Separate, for shaders that only show what a vertex
- * worked out.
- */
-export const ToneMapGLSL = `
-uniform float u_exposure;
-vec3 toneMap(vec3 radiance) {
-  return 1.0 - exp(-radiance * u_exposure);
-}
-`;
-
-/** Exposure's in full sun. */
-export const DayExposure = 1.6;
-
-/**
- * The sunlight to give a body's air (AirUniforms.Set's `sunlight`) so its
- * light is as bright, shown with `exposure` (Exposure, AutoExposure's), as
- * the ground it lies over, lit `sunlight` (against Earth's) and shown at
- * `lightScale` (DayNight.LightScale: the eyes' opening up for it): its sky
- * is then as bright against its ground as Earth's is by day, however far
- * the eyes have opened up for a faint sun or a thick air.
- */
-export function AirSunlight(sunlight: number, lightScale: number, exposure: number) {
-  return sunlight * lightScale * DayExposure / exposure;
-}
-
-/**
- * Exposure for ToneMapGLSL, from the sunlight reaching the camera (per
- * colour, as DayNight.SunColor): 1.6 in full sun, opening up to 6 times that
- * as the light fades towards sunset.
- */
-export function Exposure(sunColor: ArrayLike<number>) {
-  const luminance = 0.3 * sunColor[0] + 0.55 * sunColor[1] + 0.15 * sunColor[2];
-  return DayExposure * Math.min(6, Math.max(1, 1 / Math.sqrt(Math.max(luminance, 1e-4))));
-}
-
 
 /**
  * The sunlight's colour (0..1 per colour) after a body's air (`optics`,
@@ -599,6 +567,65 @@ export function AirTransmittance(optics: Optics, radius: number, height: number,
   const t = Math.max(0, Math.min(1, (mu - (horizon - 0.01)) / 0.03));
   const visible = t * t * (3 - 2 * t);
   return [0, 1, 2].map((i) => Math.exp(-((optics.rayleighScattering[i] + optics.gasAbsorption[i]) * gas + optics.aerosolExtinction[i] * aerosol)) * visible) as Colour;
+}
+
+/**
+ * The sky's luminance looking along `ray` (unit) from `height` above a
+ * body of `radius` where up is `up` (unit), from light as bright as 1
+ * across its beam coming from `toLight`: the light the air scatters once
+ * towards the eye (as the shaders' scatteringFrom does, in a few steps;
+ * not the diffuse light). For a ray that misses the ground. What the eyes
+ * adapt to where the view is sky (AutoExposure): at dusk the sky towards
+ * the sun is a hundred times the rest.
+ */
+export function SkyLuminanceAlong(optics: Optics, radius: number, up: ArrayLike<number>, height: number, ray: ArrayLike<number>, toLight: ArrayLike<number>, haze = 0) {
+  const r0 = radius + Math.max(0, height), top = radius + optics.top;
+  // Where the ray is in the air: from the eye (or where it comes in, from outside) to where it leaves.
+  const b = r0 * (ray[0] * up[0] + ray[1] * up[1] + ray[2] * up[2]);
+  const d = b * b - (r0 * r0 - top * top);
+  if (d <= 0)
+    return 0;
+  const start = Math.max(0, -b - Math.sqrt(d)), end = -b + Math.sqrt(d);
+  if (end <= start)
+    return 0;
+  const cosine = ray[0] * toLight[0] + ray[1] * toLight[1] + ray[2] * toLight[2];
+  const g = optics.aerosolAsymmetry, g2 = g * g;
+  const phaseR = 0.0596831 * (1 + cosine * cosine);
+  const phaseA = 0.1193662 * (1 - g2) * (1 + cosine * cosine) / ((2 + g2) * Math.max(1 + g2 - 2 * g * cosine, 1e-4) ** 1.5);
+  const Steps = 8, step = (end - start) / Steps;
+  const depth = [0, 0, 0];
+  let total = 0;
+  for (let i = 0; i < Steps; i++) {
+    const t = start + step * (i + 0.5);
+    const x = up[0] * r0 + ray[0] * t, y = up[1] * r0 + ray[1] * t, z = up[2] * r0 + ray[2] * t;
+    const r = Math.hypot(x, y, z), h = Math.max(0, r - radius);
+    const gas = Math.exp(-h / optics.gasScaleHeight) * step;
+    const aerosol = (Math.exp(-Math.abs(h - optics.aerosolPeak) / optics.aerosolScaleHeight) + (h < 4000 ? haze * Math.exp(-h / HazeScaleHeight) : 0)) * step;
+    const light = AirTransmittance(optics, radius, h, (x * toLight[0] + y * toLight[1] + z * toLight[2]) / r, haze);
+    let luminance = 0;
+    for (let c = 0; c < 3; c++) {
+      const across = (optics.rayleighScattering[c] + optics.gasAbsorption[c]) * gas + optics.aerosolExtinction[c] * aerosol;
+      // (As much of the step's light as gets out of it and through the air before it.)
+      const out = Math.exp(-depth[c]) * (across > 1e-6 ? (1 - Math.exp(-across)) / across : 1);
+      depth[c] += across;
+      luminance += [0.3, 0.55, 0.15][c] * (optics.rayleighScattering[c] * gas * phaseR + optics.aerosolScattering[c] * aerosol * phaseA) * light[c] * out;
+    }
+    total += luminance;
+  }
+  return total;
+}
+
+/**
+ * How much of the sky's diffuse light is left with the light below the
+ * horizon, against it on the horizon (`height`: the sine of its height,
+ * below 0): ten times less for every 2.5 degrees (3 lux at the end of civil
+ * twilight, -6 degrees; a hundredth of a lux at -12), as twilight really
+ * fades (measured), down to -25 degrees. The shaders' twilight().
+ */
+export function Twilight(height: number) {
+  if (height >= 0)
+    return 1;
+  return 10 ** (0.4 * Math.max(Math.asin(Math.max(-1, height)) * 180 / Math.PI, -25));
 }
 
 /**

@@ -1,5 +1,5 @@
 import { vec3, type ReadonlyVec3 } from "gl-matrix";
-import { AirTransmittance, EarthOptics, HazeDensity, OpticsOf, SkyIrradiance, type Optics } from "./Atmosphere";
+import { AirTransmittance, EarthOptics, HazeDensity, OpticsOf, SkyIrradiance, SkyLuminanceAlong, Twilight, type Optics } from "./Atmosphere";
 import { Bodies, EarthIndex, GroundColour } from "./Bodies";
 import { BodyAt, BodyCentre, BodyCentres, BodyRadius, Centre, DistanceFrom, Position, Radius, SunCentre } from "./Planet";
 
@@ -132,7 +132,7 @@ const StarColor = [0.8, 0.9, 1.2];
  * The sunlight above the air, across its beam, in the display's units
  * (SunColor's): what the air's light (SkyLight) is scaled by too.
  */
-const SunBrightness = 1.15;
+const SunBrightness = 1;
 
 /**
  * The light from a body's sky (`air`) on level ground, per colour, for a
@@ -143,57 +143,16 @@ const SunBrightness = 1.15;
  */
 function SkyLight(air: Optics, height: number) {
   const light = SkyIrradiance(air, Math.max(height, 0));
-  const twilight = height >= 0 ? 1 : SkyShare(height) / SkyShare(0);
-  return light.map((value) => SunBrightness * value * twilight);
+  return light.map((value) => SunBrightness * value * Twilight(height));
 }
-/** The clear daylight sky's light: Earth's, the sun overhead, as luminance (for SkyAmount). */
-const ClearSky = Luminance(SkyLight(EarthOptics, 1));
 
-/**
- * SkyShare and the night's light for shaders (as here), and what dim light
- * does to colour (DayNight.Scotopic).
- */
+/** The stars' light for shaders (as here). */
 export const NightGLSL = `
 const float StarLight = ${StarLight.toExponential(3)};
-float skyShare(float height) {
-  if (height >= 0.0)
-    return 1.0 / 30.0 + (1.0 - 1.0 / 30.0) * smoothstep(0.0, 0.12, height);
-  float degrees = max(degrees(asin(max(height, -1.0))), -25.0);
-  return pow(10.0, 0.4 * degrees) / 30.0;
-}
-// How much of the daylight sky's light the sky gives: from the sun at
-// sunHeight, the moon at moonHeight (moon: its light, as a fraction of
-// sunlight), and the stars.
-float skyAmount(float sunHeight, float moonHeight, float moon) {
-  return skyShare(sunHeight) + moon * skyShare(moonHeight);
-}
 vec3 starLight() {
   return vec3(${StarColor.join(', ')}) * StarLight;
 }
-// Light this dim to the eye: the colour fading to a blue-grey as rods take
-// over from cones, by 'amount' (DayNight.Scotopic).
-vec3 scotopic(vec3 light, float amount) {
-  float grey = dot(light, vec3(0.3, 0.55, 0.15));
-  return mix(light, grey * vec3(0.8, 0.95, 1.3), amount);
-}
 `;
-
-/** The light (DayNight's total) below which eyes start to open up: about an overcast afternoon's. */
-const AdaptedAbove = 0.6;
-/** The light above which they close down (nearer the sun than the planet, on Mercury or Venus): brighter than any noon here. */
-const AdaptedBelow = 1.3;
-/**
- * How much dimmer light looks once the eyes have adapted (DayNight.Adaptation),
- * in powers of ten per power of ten the light itself falls below
- * AdaptedAbove: hardly any down to full moonlight (FullMoonDepth, which
- * looks about a third as bright as day); past it, more, so a thin moon
- * looks dimmer still and a moonless night darker (about a fifth), though
- * the land still reads, as it does to eyes used to the dark.
- */
-const LooksDimmer = 0.034, LooksDimmerPastMoon = 0.18;
-const FullMoonDepth = 5.3;
-/** How gradually the one gives way to the other, in powers of ten. */
-const Knee = 0.3;
 
 /** The season the tropics keep (Verdant's GrowSeason: summer, all in leaf): no winter there to drop leaves for. */
 const TropicalSeason = 0.35;
@@ -254,14 +213,6 @@ export default class DayNight {
   readonly MoonColor = vec3.create();
   /** How much light the sky gives where the camera is, against Earth's clear sky with the sun overhead (the twilight's, the moon's, another air's; the ground's round about where there's none). */
   SkyAmount = 1;
-  /**
-   * How far eyes have opened up for the dark where the camera is: 1 by
-   * day; as the light fails (twilight, moonlight, starlight) they open up
-   * most of the way, though not all (LooksDimmer), so a full-moon night
-   * looks dim and a moonless one dark. Part of LightScale (AutoExposure);
-   * the sky's own exposure follows the sun as it always has (Exposure).
-   */
-  Adaptation = 1;
   /** 0..1: how far sight has gone over to the rods (colour fading to blue-grey: NightGLSL's scotopic), by the light. */
   Scotopic = 0;
   /** 0 at night .. 1 in daylight, where the camera is. */
@@ -274,15 +225,16 @@ export default class DayNight {
   /** Light from the whole sky, where the camera is. */
   readonly Ambient = vec3.create();
   /**
-   * Exposure for ToneMapGLSL (the sky, the air's light), and how much the
-   * light on surfaces is scaled to match (1: as for open ground in daylight
-   * with the horizon ahead): set each frame by AutoExposure, from what the
-   * camera sees.
+   * What radiance is multiplied by before it's shown (Display's display()):
+   * set each frame by AutoExposure, from what the camera sees.
    */
-  Exposure = 1.6;
-  LightScale = 1;
-  private viewScale = 1;
-  /** SunColor, Ambient, LightColor and MoonColor times LightScale (and, but for the sun, as dim light looks: Scotopic): what lights surfaces. */
+  Exposure = 4.5;
+  /** The sun's and the moon's height where the camera is (sines), the sky's mean luminance there, and the body it's by (null: the planet). */
+  private sunUp = 1;
+  private moonUp = 0;
+  private skyLuminance = 0;
+  private offPlanet: OffPlanet | null = null;
+  /** SunColor, Ambient, LightColor and MoonColor (irradiances) times Exposure / pi: times a surface's albedo, the light it sends back, exposed. */
   readonly LitSun = vec3.create();
   readonly LitMoon = vec3.create();
   readonly LitAmbient = vec3.create();
@@ -457,57 +409,109 @@ export default class DayNight {
     vec3.add(this.LightColor, this.SunColor, this.MoonColor);
 
     // The sky's light, and the stars'.
-    this.SkyAmount = Luminance(sky) / ClearSky;
+    this.skyLuminance = (Luminance(sky) + Luminance(StarColor) * StarLight) / Math.PI;
     for (let i = 0; i < 3; i++)
       this.Ambient[i] = sky[i] + StarColor[i] * StarLight;
 
-    // Eyes adapting to it all.
-    const total = Luminance(this.Ambient) + 0.78 * (sunLuminance + moonLuminance);
-    const depth = Math.max(0, Math.log10(AdaptedAbove / Math.max(total, 1e-12)));
-    const dimmer = LooksDimmer * depth + (LooksDimmerPastMoon - LooksDimmer) * Knee * Math.log10(1 + 10 ** ((depth - FullMoonDepth) / Knee));
-    // (In fiercer sunlight than the planet's, they close down: it looks only a little brighter.)
-    const closed = Math.min(1, (AdaptedBelow / Math.max(total, 1e-12)) ** 0.85);
-    this.Adaptation = 10 ** (depth - dimmer) * closed;
-    this.Scotopic = 0.85 * smoothstep(-3.5, -5.6, Math.log10(Math.max(total, 1e-12)));
-    this.SetExposure(this.Exposure, this.LightScale, this.viewScale);
+    this.sunUp = sunUp;
+    this.moonUp = moonUp;
+    this.offPlanet = onMoon;
+    this.SetExposure(this.Exposure, this.Scotopic);
   }
 
   /**
-   * How bright lights (the ships', their engines' light on what's round
-   * them) are shown: the exposure without the eyes' adapting to the dark
-   * (that's for reflected light; lights don't dim at night), opening up a
-   * little at night as the glows were made for.
+   * The luminance of level ground at the place whose up is `up`, in the
+   * light there now (the sun's and the moon's through the air, the sky's,
+   * the stars'): what the eyes adapt to where the view meets the ground
+   * (AutoExposure), wherever the camera itself is. By another body, its
+   * ground where the camera is.
    */
-  get LightsExposure() {
-    return this.viewScale * (1 + 1.5 * (1 - this.Daylight));
+  GroundLuminance(up: ReadonlyVec3) {
+    const off = this.offPlanet;
+    if (off)
+      return Luminance(GroundColour(off.body)) / Math.PI * (Luminance(this.SunColor) * Math.max(this.sunUp, 0) + Luminance(this.MoonColor) * Math.max(this.moonUp, 0) + Luminance(this.Ambient));
+    const sunUp = vec3.dot(up, this.ToSun), moonUp = vec3.dot(up, this.ToMoon);
+    const sun = Luminance(AirTransmittance(EarthOptics, Radius, 0, sunUp, this.Haze)) * Math.max(sunUp, 0);
+    const moon = Luminance(AirTransmittance(EarthOptics, Radius, 0, moonUp, this.Haze)) * Math.max(moonUp, 0) * this.MoonStrength;
+    const sky = Luminance(SkyLight(EarthOptics, sunUp)) + Luminance(SkyLight(EarthOptics, moonUp)) * this.MoonStrength + Luminance(StarColor) * StarLight;
+    return LandAlbedo / Math.PI * (sun + moon + sky);
   }
 
   /**
-   * How far sunlit ground on a body, lit `sunlight` (against the planet's),
-   * is opened up: as the rest (LightScale), but at most SunlitScale
-   * however dark it is round about (MoonRenderer's u_sunScale).
+   * The sky's luminance along `ray` (unit), from where the camera is (`up`,
+   * `height` above the sea): the brighter of its mean with a clear sky's
+   * shape (SkyShape) and the sunlight the air scatters that way
+   * (Atmosphere.SkyLuminanceAlong: at dusk, the glow towards the sun).
+   * `air`: how much of the sky overhead is air (0 out in space, where its mean is black).
    */
-  SunlitScale(sunlight: number) {
-    return Math.min(this.LightScale, SunlitScale / sunlight);
+  SkyLuminanceAlong(ray: ReadonlyVec3, up: ReadonlyVec3, height: number, air: number) {
+    const mean = this.skyLuminance * SkyShape(vec3.dot(ray, up)) * air;
+    if (this.offPlanet)
+      return mean;
+    return Math.max(mean, SkyLuminanceAlong(EarthOptics, Radius, up, height, ray, this.ToSun, this.Haze));
+  }
+
+  /** The luminance of a craft where the camera is: a pale hull (albedo a half) in the sun, half turned to it, and the sky's light. */
+  get CraftLuminance() {
+    return 0.5 / Math.PI * (0.5 * (Luminance(this.SunColor) + Luminance(this.MoonColor)) + Luminance(this.Ambient));
+  }
+
+  /** The sky's mean luminance from the ground where the camera is (what lights level ground there, over pi). */
+  get SkyLuminance() {
+    return this.skyLuminance;
   }
 
   /**
-   * Sets the exposure and the light on surfaces (see Exposure): AutoExposure's.
-   * @param view The part of lightScale that's the view's (AutoExposure's factor), without the eyes' adapting to the dark.
+   * Sets the exposure (what radiance is multiplied by before Display's
+   * display()) and how far sight has gone over to the rods: AutoExposure's,
+   * from what's in view.
    */
-  SetExposure(exposure: number, lightScale: number, view: number) {
+  SetExposure(exposure: number, scotopic: number) {
     this.Exposure = exposure;
-    this.LightScale = lightScale;
-    this.viewScale = view;
-    vec3.scale(this.LitSun, this.SunColor, lightScale);
-    Scotopic(vec3.scale(this.LitAmbient, this.Ambient, lightScale), this.Scotopic);
-    Scotopic(vec3.scale(this.LitLight, this.LightColor, lightScale), this.Scotopic);
-    Scotopic(vec3.scale(this.LitMoon, this.MoonColor, lightScale), this.Scotopic);
+    this.Scotopic = scotopic;
+    // On a surface: irradiance to the radiance it sends back, exposed (times its albedo).
+    const surface = exposure / Math.PI;
+    vec3.scale(this.LitSun, this.SunColor, surface);
+    vec3.scale(this.LitAmbient, this.Ambient, surface);
+    vec3.scale(this.LitLight, this.LightColor, surface);
+    vec3.scale(this.LitMoon, this.MoonColor, surface);
   }
 }
 
-/** The most sunlit ground is opened up by when you're on a body in the dark (DayNight.LightScale is about 1.2 by day). */
-const SunlitScale = 3;
+/**
+ * A clear sky's radiance `rise` up from the horizon (the sine of the
+ * height), against its mean (what lights level ground, over pi): brighter
+ * towards the horizon, less overhead. (The shaders' skyShape.)
+ */
+export function SkyShape(rise: number) {
+  return 1.7 + (0.6 - 1.7) * Math.sqrt(Math.max(0, Math.min(1, rise)));
+}
+
+/** SkyLight for shaders (with Atmosphere's GLSL, for twilight()). */
+export const SkyLightGLSL = `
+// The sky's light on level ground (its irradiance, sunlight 1 above the
+// air) from a light at 'height' (the sine of its height): the air's diffuse
+// light by day (Atmosphere.SkyIrradiance, tabled), fading below the horizon
+// as twilight does. DayNight's SkyLight.
+const vec3 SkyTable[9] = vec3[9](${Array.from({ length: 9 }, (_, i) => `vec3(${SkyIrradiance(EarthOptics, (i / 8) ** 2).map((x) => x.toExponential(4)).join(', ')})`).join(', ')});
+vec3 skyIrradiance(float height) {
+  float at = sqrt(clamp(height, 0.0, 1.0)) * 8.0;   // (tabled by the root: it changes fastest with the light low)
+  int i = min(int(at), 7);
+  vec3 day = mix(SkyTable[i], SkyTable[i + 1], at - float(i));
+  return day * twilight(height);   // (Atmosphere's)
+}
+`;
+
+/** SkyShape for shaders. */
+export const SkyShapeGLSL = `
+float skyShape(float rise) {
+  return mix(1.7, 0.6, sqrt(clamp(rise, 0.0, 1.0)));
+}
+`;
+
+/** The land's albedo, about: grass, rock and sand as they're drawn (TerrainRenderer), for what the eyes adapt to (GroundLuminance). */
+export const LandAlbedo = 0.13;
+
 
 function Luminance(color: ArrayLike<number>) {
   return 0.3 * color[0] + 0.55 * color[1] + 0.15 * color[2];

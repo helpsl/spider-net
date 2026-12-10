@@ -1,9 +1,10 @@
 import { mat3, quat, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import GetUniformLocation from "../utils/GetUniformLocation";
-import { AirSunlight, AirUniforms, AtmosphereGLSL, OpticsOf, BodyAirGLSL, ToneMapGLSL } from "./Atmosphere";
+import { AirUniforms, AtmosphereGLSL, OpticsOf, BodyAirGLSL } from "./Atmosphere";
+import { Display, DisplayGLSL } from "./Display";
 import type DayNight from "./DayNight";
-import { FullEarth, NightGLSL } from "./DayNight";
+import { FullEarth } from "./DayNight";
 import { BodyAt, BodyCentre, BodyCentres, BodyRotations, Centre, CrushDepth, HasGround, Position, SunCentre, ToBodyFrame } from "./Planet";
 import { LogDepthGLSL } from "./TerrainRenderer";
 import { DistanceTo, DrawScale, DrawnAsMesh, MeshPixels, OnScreenRadius } from "./BodySizes";
@@ -19,13 +20,6 @@ const SplitDistance = 2.2;
 const InFlight = 8;
 /** Patches no longer drawn are kept this many frames, then freed, once there are more than KeepPatches (all bodies together). */
 const KeepFrames = 120, KeepPatches = 700;
-/**
- * The light (albedo, sunlight, lit share of its face and how much of a pixel
- * its disc covers, times the light scale) a point of light is shown fully
- * bright at: Venus's from the planet, at its brightest. Fainter ones are
- * shown as its square root, as magnitudes go: Saturn's a faint star.
- */
-const PointFull = 2.4e-3;
 /** The planet, seen from far off as a point: its albedo and colour (all its sea, cloud and land together). */
 const EarthPoint = { albedo: 0.3, colour: [0.75, 0.85, 1.1] as const };
 /** The light the planet throws on its moon from all its face lit, seen from the moon (as a fraction of sunlight): FullEarth, for its size seen from there. */
@@ -96,15 +90,12 @@ uniform vec3 u_toEarth;      // from the body towards that planet
 uniform vec3 u_ambient;      // the sky's light and the ground's round about (DayNight.Ambient)
 uniform vec3 u_tint;         // its colour (Bodies.ts), the albedo's hue
 uniform float u_dust;        // how much its ground scatters light back as dust does (0: a giant's clouds, Lambert)
-uniform float u_lightScale;  // DayNight.LightScale, limited from afar (see Draw)
-uniform float u_sunScale;    // the same for sunlit ground, limited at night (see Draw)
+uniform float u_exposure;    // DayNight.Exposure
 uniform float u_pixelAngle;  // radians a pixel
 uniform float u_detailStrength;  // how rough its fine detail is (GroundDetail; 0: none, a giant's clouds)
 out vec4 outColor;
-${ToneMapGLSL}
+${DisplayGLSL}
 ${GroundDetailGLSL}
-${NightGLSL}
-uniform float u_scotopic;
 void main() {
   // The ground's fine detail, finer than the mesh: its bumps, their shadows, its shades.
   Detail detail = groundDetail(normalize(v_normal), v_fromCamera, v_uv, length(v_fromCamera), u_pixelAngle, u_toSun, u_detailStrength);
@@ -123,13 +114,10 @@ void main() {
   float sun = mix(mu0, dust, u_dust) * clamp(0.5 + v_sunlit / shadowEdge, 0.0, 1.0) * detail.lit;
   // Brighter looking straight down the sunlight (the opposition surge).
   sun *= 1.0 + 0.5 * u_dust * smoothstep(0.97, 1.0, dot(toEye, u_toSun));
-  vec3 albedo = v_albedo * detail.shade * u_tint;
-  vec3 sunlit = albedo * u_sunLight * v_sunThrough * sun;
-  vec3 dim = albedo * (u_earthLight * max(dot(n, u_toEarth), 0.0) + u_ambient);
-  // Bright as it is, softly limited so the brightest shows detail.
-  vec3 x = scotopic(dim, u_scotopic) * u_lightScale + sunlit * u_sunScale;
-  vec3 shown = mix(x, 0.7 + 0.3 * (1.0 - exp(-(x - 0.7) / 0.3)), step(0.7, x));
-  outColor = vec4(shown * v_transmittance + toneMap(v_inscatter), 1.0);
+  // (The lights are irradiances over pi, exposed: times the ground's albedo, what it sends back.)
+  vec3 ground = v_albedo * detail.shade * u_tint;
+  vec3 lit = ground * (u_sunLight * v_sunThrough * sun + u_earthLight * max(dot(n, u_toEarth), 0.0) + u_ambient);
+  outColor = vec4(display(lit * v_transmittance + v_inscatter * u_exposure), 1.0);
 }`;
 
 // The bodies too small to draw, as points of light, at the far plane (behind everything drawn).
@@ -149,12 +137,13 @@ void main() {
 
 const pointFragmentShader = `#version 300 es
 precision highp float;
-in vec3 v_colour;
+in vec3 v_colour;   // its light, exposed
 out vec4 outColor;
+${DisplayGLSL}
 void main() {
   // Round, soft-edged.
   float r = length(gl_PointCoord - 0.5) * 2.0;
-  outColor = vec4(v_colour * (1.0 - smoothstep(0.5, 1.0, r)), 1.0);
+  outColor = vec4(display(v_colour * (1.0 - smoothstep(0.5, 1.0, r))), 1.0);
 }`;
 
 // A giant's rings: a flat annulus in its equator, lit by the sun, in the giant's shadow behind it.
@@ -193,6 +182,7 @@ uniform vec3 u_toSun;
 uniform vec3 u_light;        // sunlight on them, as shown, times their colour
 uniform float u_opacity;
 out vec4 outColor;
+${DisplayGLSL}
 void main() {
   float r = length(v_plane);
   if (r > 1.0 || r < u_inner || v_distance <= 0.0)
@@ -214,7 +204,7 @@ void main() {
   float miss = length(p - u_toSun * along);
   float lit = along > 0.0 ? 1.0 : smoothstep(u_planet * u_outer * 0.98, u_planet * u_outer * 1.02, miss);
   float a = density * u_opacity;
-  outColor = vec4(u_light * (0.15 + 0.85 * lit) * a, a);
+  outColor = vec4(display(u_light * (0.15 + 0.85 * lit)) * a, a);
 }`;
 
 /** A patch asked of the worker (MoonPatchWorker), and its reply. */
@@ -294,7 +284,7 @@ export default class MoonRenderer {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.u = Object.fromEntries(['u_viewProjection', 'u_rotation', 'u_offset', 'u_scale', 'u_logDepthFar', 'u_centreFromCamera', 'u_toSun', 'u_haze',
-      'u_exposure', 'u_sunLight', 'u_earthLight', 'u_toEarth', 'u_ambient', 'u_tint', 'u_dust', 'u_lightScale', 'u_sunScale', 'u_scotopic',
+      'u_exposure', 'u_sunLight', 'u_earthLight', 'u_toEarth', 'u_ambient', 'u_tint', 'u_dust', 'u_scotopic',
       'u_uvOrigin', 'u_pixelAngle', 'u_detailStrength', 'u_detail']
       .map((name) => [name, GetUniformLocation(gl, this.program, name)]));
     const indices = MoonRenderer.buildIndices();
@@ -316,7 +306,7 @@ export default class MoonRenderer {
     this.worker.onerror = (event) => console.warn('Bodies: building patches:', event.message);
 
     this.pointProgram = CreateShaderProgram(gl, pointVertexShader, pointFragmentShader);
-    this.pointU = Object.fromEntries(['u_viewProjection', 'u_size'].map((name) => [name, GetUniformLocation(gl, this.pointProgram, name)]));
+    this.pointU = Object.fromEntries(['u_viewProjection', 'u_size', 'u_scotopic'].map((name) => [name, GetUniformLocation(gl, this.pointProgram, name)]));
     this.pointVao = gl.createVertexArray()!;
     gl.bindVertexArray(this.pointVao);
     this.pointBuffer = gl.createBuffer()!;
@@ -328,7 +318,7 @@ export default class MoonRenderer {
     gl.enableVertexAttribArray(1);
 
     this.ringProgram = CreateShaderProgram(gl, ringVertexShader, ringFragmentShader);
-    this.ringU = Object.fromEntries(['u_viewProjection', 'u_centre', 'u_across', 'u_along', 'u_logDepthFar', 'u_outer', 'u_inner', 'u_planet', 'u_toSun', 'u_light', 'u_opacity']
+    this.ringU = Object.fromEntries(['u_viewProjection', 'u_centre', 'u_across', 'u_along', 'u_logDepthFar', 'u_outer', 'u_inner', 'u_planet', 'u_toSun', 'u_light', 'u_opacity', 'u_scotopic']
       .map((name) => [name, GetUniformLocation(gl, this.ringProgram, name)]));
     this.ringVao = gl.createVertexArray()!;
     gl.bindVertexArray(this.ringVao);
@@ -451,16 +441,16 @@ export default class MoonRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.detail);
     gl.uniform1i(u.u_detail, 0);
     const offset = Position();
-    // (From afar, a body's shown no brighter than this: as bright as the sunlight where you are allows.)
-    const farScale = Math.min(dayNight.LightScale, 10 / lightOn(near).sunlight);
+    // Irradiance to the radiance a white ground sends back, exposed.
+    const sentBack = dayNight.Exposure / Math.PI;
     for (const { body, patches, distance } of toDraw) {
       const centre = BodyCentres[body], rotation = BodyRotations[body];
       mat3.fromQuat(this.rotation, rotation as unknown as quat);
       gl.uniformMatrix3fv(u.u_rotation, false, this.rotation);
       const light = lightOn(body);
       gl.uniform3fv(u.u_toSun, light.toSun);
-      gl.uniform3f(u.u_sunLight, 1.15 * light.sunlight, 1.15 * light.sunlight, 1.15 * light.sunlight);
-      gl.uniform3f(u.u_earthLight, light.planetLight[0], light.planetLight[1], light.planetLight[2]);
+      gl.uniform3f(u.u_sunLight, light.sunlight * sentBack, light.sunlight * sentBack, light.sunlight * sentBack);
+      gl.uniform3f(u.u_earthLight, light.planetLight[0] * sentBack, light.planetLight[1] * sentBack, light.planetLight[2] * sentBack);
       gl.uniform3fv(u.u_toEarth, light.toPlanet);
       // Its colour, as a hue on its albedo (softened for ground: the explorer's are vivid, for show).
       const groundColour = GroundColour(body), hue = groundColour.map((c) => c / luminance(groundColour));
@@ -477,23 +467,12 @@ export default class MoonRenderer {
       // where you are (DayNight's, on the body), as is the dark it leaves at night.
       const on = body === near;
       const ambient = on ? dayNight.Ambient : [0, 0, 0];
-      gl.uniform3f(u.u_ambient, ambient[0], ambient[1], ambient[2]);
-      // From afar, a body is a small bright thing in a dark sky: the eye
-      // takes it in on its own, not opened up as wide as for the dark land.
-      const lightScale = on ? dayNight.LightScale : farScale;
-      gl.uniform1f(u.u_lightScale, lightScale);
-      // Standing in the dark after sunset, the eye opens up thousands of
-      // times for the ground round about; sunlit ground in sight (far crater
-      // walls, peaks) is taken in on its own, as from afar, a little brighter
-      // than by day, so it shows its shape and shading instead of flat white.
-      // (Where the sun's fainter, further out, it may open up further: the sunlit ground's no brighter for it.)
-      const sunScale = on ? dayNight.SunlitScale(light.sunlight) : lightScale;
-      gl.uniform1f(u.u_sunScale, sunScale);
+      gl.uniform3f(u.u_ambient, ambient[0] * sentBack, ambient[1] * sentBack, ambient[2] * sentBack);
       const scale = DrawScale(body, distance);
       gl.uniform1f(u.u_scale, scale);
       // Its air (none drawn when it's drawn bigger than it is, from afar: too far to matter).
       this.air.Set(scale === 1 ? OpticsOf(body) : null, Bodies[body].radius,
-        [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]], AirSunlight(light.sunlight, lightScale, dayNight.Exposure));
+        [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]], light.sunlight);
       for (const patch of patches) {
         vec3.transformQuat(offset, patch.centre as unknown as vec3, rotation as unknown as quat);
         gl.uniform3f(u.u_offset, centre[0] + offset[0] * scale - eye[0], centre[1] + offset[1] * scale - eye[1], centre[2] + offset[2] * scale - eye[2]);
@@ -583,13 +562,14 @@ export default class MoonRenderer {
    * The bodies too small on screen to draw in 3D (the planet too, from far
    * enough off) as points of light: as bright as they'd look (their size,
    * albedo, how much of their face is lit, the sunlight that far out),
-   * the faint lifted as the eye does (PointFull). Call after the sky, with the depth test on:
+   * through the same exposure as all else. Call after the sky, with the depth test on:
    * they're at the far plane, behind everything drawn.
    */
   DrawPoints(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, pixelAngle: number) {
     const { gl } = this;
     let count = 0;
-    const lightScale = Math.min(dayNight.LightScale, 10 / lightOn(BodyAt(eye)).sunlight);
+    // The point each is drawn as, pixels across, and its area (soft-edged: about three quarters of it lit).
+    const size = Math.max(2, 2.5 * gl.drawingBufferHeight / 900), area = Math.PI * (0.375 * size) ** 2;
     for (let i = 0; i < Bodies.length; i++) {
       if (this.drawn[i] || (i === EarthIndex && BodyAt(eye) === EarthIndex))
         continue;
@@ -604,15 +584,14 @@ export default class MoonRenderer {
       const lit = (1 - (to[0] * light.toSun[0] + to[1] * light.toSun[1] + to[2] * light.toSun[2]) / distance) / 2;
       const colour = i === EarthIndex ? EarthPoint.colour : Bodies[i].colour.map((v) => v / luminance(Bodies[i].colour));
       const albedo = i === EarthIndex ? EarthPoint.albedo : DrawnAlbedo(Bodies[i].colour);
-      // Its disc's light, shared over the pixel it covers part of.
-      const share = Math.PI * pixels * pixels;
-      // (Mostly lost in the day sky's light, as the stars are: the brightest still faintly there.)
-      const brightness = Math.min(1, Math.sqrt(albedo * light.sunlight * lit * share * lightScale / PointFull)) * (0.15 + 0.85 * dayNight.Stars);
+      // Its disc's radiance (what it sends back of the sunlight on its lit part), exposed, spread over the point it's drawn as.
+      const brightness = albedo * light.sunlight * lit / Math.PI * dayNight.Exposure * (Math.PI * pixels * pixels / area);
+      // (By day the exposure leaves all but the brightest too faint to see, as it does the stars.)
       if (brightness < 0.004)
         continue;
       for (let k = 0; k < 3; k++) {
         this.pointData[count * 6 + k] = to[k] / distance;
-        this.pointData[count * 6 + 3 + k] = Math.min(1, colour[k] * brightness);
+        this.pointData[count * 6 + 3 + k] = colour[k] * brightness;
       }
       count++;
     }
@@ -620,14 +599,16 @@ export default class MoonRenderer {
       return;
     gl.useProgram(this.pointProgram);
     gl.uniformMatrix4fv(this.pointU.u_viewProjection, false, viewProjection);
-    gl.uniform1f(this.pointU.u_size, Math.max(2, 2.5 * gl.drawingBufferHeight / 900));
+    gl.uniform1f(this.pointU.u_size, size);
+    gl.uniform1f(this.pointU.u_scotopic, dayNight.Scotopic);
     gl.bindVertexArray(this.pointVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.pointBuffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.pointData, 0, count * 6);
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(false);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
+    // (Added to the sky behind as light adds, under display()'s curve: neither past white.)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
     gl.drawArrays(gl.POINTS, 0, count);
     gl.disable(gl.BLEND);
     gl.depthMask(true);
@@ -656,16 +637,10 @@ export default class MoonRenderer {
     // (The clouds' albedo straight above: their bands, as drawn; its hue, the giant's colour.)
     const local = ToBodyFrame(body, eye);
     const colour = Bodies[body].colour, albedo = SurfaceAlbedo(body, local[0] / distance, local[1] / distance, local[2] / distance) / luminance(colour);
-    const sunScale = dayNight.SunlitScale(light.sunlight);
-    const sun = 1.15 * light.sunlight * Math.max(0, vec3.dot(up, light.toSun)) * sunScale;
-    const dim = (luminance(dayNight.Ambient) + Math.max(0, vec3.dot(up, light.toPlanet)) * luminance(light.planetLight)) * dayNight.LightScale;
+    const sentBack = dayNight.Exposure / Math.PI;
+    const light_ = (light.sunlight * Math.max(0, vec3.dot(up, light.toSun)) + luminance(dayNight.Ambient) + Math.max(0, vec3.dot(up, light.toPlanet)) * luminance(light.planetLight)) * sentBack;
     const deep = Math.exp(-3 * depth / CrushDepth);
-    // (Softly limited as the shader does.)
-    const shown = (k: number) => {
-      const x = colour[k] * albedo * (sun + dim);
-      return (x > 0.7 ? 0.7 + 0.3 * (1 - Math.exp(-(x - 0.7) / 0.3)) : x) * deep;
-    };
-    return [shown(0), shown(1), shown(2)];
+    return Display([0, 1, 2].map((k) => colour[k] * albedo * light_ * deep), dayNight.Scotopic);
   }
 
   /** The rings of the giants drawn in 3D this frame (Saturn's), blended over what's behind. Call after the opaque scene. */
@@ -680,7 +655,8 @@ export default class MoonRenderer {
       const across = vec3.transformQuat(vec3.create(), [outer, 0, 0], rotation);
       const along = vec3.transformQuat(vec3.create(), [0, 0, outer], rotation);
       const light = lightOn(i);
-      const shown = 1.15 * light.sunlight * Math.min(dayNight.LightScale, 10 / lightOn(BodyAt(eye)).sunlight) * 0.6;
+      // (The rings' ice sends back about six tenths of the sunlight; their colour, as picked for the screen, as an albedo.)
+      const shown = light.sunlight * dayNight.Exposure / Math.PI * 0.6;
       gl.useProgram(this.ringProgram);
       gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
       gl.uniform1f(u.u_logDepthFar, logDepthFar);
@@ -691,7 +667,8 @@ export default class MoonRenderer {
       gl.uniform1f(u.u_inner, rings.inner / rings.outer);
       gl.uniform1f(u.u_planet, 1 / rings.outer);
       gl.uniform3fv(u.u_toSun, light.toSun);
-      gl.uniform3f(u.u_light, rings.colour[0] * shown, rings.colour[1] * shown, rings.colour[2] * shown);
+      gl.uniform3f(u.u_light, rings.colour[0] ** 2.2 * shown, rings.colour[1] ** 2.2 * shown, rings.colour[2] ** 2.2 * shown);
+      gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
       gl.uniform1f(u.u_opacity, rings.opacity);
       gl.bindVertexArray(this.ringVao);
       gl.disable(gl.CULL_FACE);

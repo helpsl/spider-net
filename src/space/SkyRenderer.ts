@@ -1,10 +1,11 @@
 import { mat4, vec3, vec4, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import GetUniformLocation from "../utils/GetUniformLocation";
-import { AirSunlight, AirUniforms, BodyAirGLSL, OpticsOf, ToneMapGLSL } from "./Atmosphere";
+import { AirUniforms, BodyAirGLSL, OpticsOf } from "./Atmosphere";
+import { DisplayGLSL } from "./Display";
 import { Bodies, EarthIndex } from "./Bodies";
 import { BodyCentre, SunlightOn } from "./Planet";
-import { NightGLSL, PlanetAxis, StarLight } from "./DayNight";
+import { PlanetAxis, StarLight } from "./DayNight";
 import type DayNight from "./DayNight";
 
 /**
@@ -17,6 +18,9 @@ import type DayNight from "./DayNight";
  * Then the glare: a soft additive glow around the sun's position on screen,
  * over the scene too, faded out when terrain hides the sun.
  */
+
+/** The sun's angular radius as drawn, radians: about twice the real one. */
+const SunDisc = 0.017;
 
 const skyVertexShader = `#version 300 es
 in vec2 a_position;
@@ -36,13 +40,14 @@ uniform float u_stars;
 uniform float u_skyAngle;
 uniform float u_pixelAngle;   // radians per pixel, for star and sun edges
 uniform vec3 u_toMoon;        // DayNight.ToMoon
-uniform float u_moonSky;      // the moon's light, as a fraction of sunlight (DayNight.MoonStrength), times how much further eyes have opened than u_exposure; 0 when it can't show
-uniform float u_scotopic;     // DayNight.Scotopic
-uniform vec3 u_nightGlow;     // the night sky's own light (stars, airglow), against u_exposure: as dim as the land under it looks
+uniform float u_moonSky;      // the moon's light, as a fraction of sunlight (DayNight.MoonStrength); 0 when it's too faint to show
+uniform vec3 u_nightGlow;     // the night sky's own radiance (stars too faint to draw, airglow)
+uniform float u_exposure;     // DayNight.Exposure
+uniform float u_sunDisc;      // the sun's radiance above the air, as drawn (its light over the disc's size)
+uniform float u_star;         // a first-magnitude star's radiance, spread over a pixel
 out vec4 outColor;
 ${BodyAirGLSL()}
-${ToneMapGLSL}
-${NightGLSL}
+${DisplayGLSL}
 
 float hash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
@@ -71,22 +76,21 @@ void main() {
   }
 
   // (The moon itself is drawn in 3D, before the sky: MoonRenderer.)
-  vec3 color = scotopic(toneMap(radiance), u_scotopic);
 
   // Sun disc, about 2 degrees across, with a soft edge one pixel wide;
   // seen through the air (red and dim at the horizon, white from space).
   float sunAngle = acos(clamp(dot(dir, u_toSun), -1.0, 1.0));
-  float disc = 1.0 - smoothstep(0.017, 0.017 + u_pixelAngle, sunAngle);
-  color += toneMap(transmittance * 12.0) * disc;
+  float disc = 1.0 - smoothstep(${SunDisc}, ${SunDisc} + u_pixelAngle, sunAngle);
+  radiance += transmittance * (u_sunDisc * disc);
 
   // Stars: one possible star per cell of a grid over directions, turning
   // with the planet. A few cells in a hundred hold one. Each is a point, as
   // real stars are (far smaller than a pixel): it lights about a pixel, and
   // only its brightness differs, many faint and a few bright (as the
   // magnitudes go, three times as many for each step fainter). They show
-  // through dark, clear sky only.
-  float skyBrightness = dot(color, vec3(0.3, 0.5, 0.2));
-  if (u_stars > 0.0 && skyBrightness < 0.3) {
+  // through the air as everything does; by day the exposure leaves them
+  // far too faint to see (u_stars: not worth working out then).
+  if (u_stars > 0.0) {
     // Turned back by the planet's turn about its axis, so the stars stay fixed in space.
     float c = cos(u_skyAngle), s = sin(u_skyAngle);
     vec3 d = dir * c + cross(u_axis, dir) * s + u_axis * dot(u_axis, dir) * (1.0 - c);
@@ -100,10 +104,10 @@ void main() {
       float brightness = (h - 0.955) / 0.045;
       float pixels = dist * 8.0;
       float star = exp(-pixels * pixels * 2.0) * (0.25 + 2.2 * pow(brightness, 6.0));
-      color += vec3(0.9, 0.93, 1.0) * star * u_stars * transmittance * (1.0 - skyBrightness / 0.3);
+      radiance += vec3(0.9, 0.93, 1.0) * transmittance * (star * u_star);
     }
   }
-  outColor = vec4(color, 1.0);
+  outColor = vec4(display(radiance * u_exposure), 1.0);
 }`;
 
 const glareVertexShader = `#version 300 es
@@ -151,7 +155,7 @@ export default class SkyRenderer {
     this.skyUniforms = {
       inverseViewProjection: s('u_inverseViewProjection'), axis: s('u_axis'),
       stars: s('u_stars'), skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), exposure: s('u_exposure'),
-      toMoon: s('u_toMoon'), moonSky: s('u_moonSky'), nightGlow: s('u_nightGlow'), scotopic: s('u_scotopic'),
+      toMoon: s('u_toMoon'), moonSky: s('u_moonSky'), nightGlow: s('u_nightGlow'), scotopic: s('u_scotopic'), sunDisc: s('u_sunDisc'), star: s('u_star'),
     };
     this.air = new AirUniforms(gl, this.sky);
     const g = (name: string) => GetUniformLocation(gl, this.glare, name);
@@ -177,10 +181,9 @@ export default class SkyRenderer {
    * @param viewProjection Camera-relative (the camera at the origin).
    * @param airBody Whose air (Planet.SkyAirAt): the planet's, or another body's.
    * @param eye The camera (world, doubles).
-   * @param space How far into space the camera is (SpaceFactor): the stars are out there, day or night.
    * @param fieldOfView Vertical field of view, radians.
    */
-  DrawSky(viewProjection: ReadonlyMat4, airBody: number, eye: ReadonlyVec3, dayNight: DayNight, space: number, fieldOfView: number) {
+  DrawSky(viewProjection: ReadonlyMat4, airBody: number, eye: ReadonlyVec3, dayNight: DayNight, fieldOfView: number) {
     const { gl, skyUniforms: u } = this;
     mat4.invert(this.inverseViewProjection, viewProjection);
     gl.useProgram(this.sky);
@@ -188,24 +191,28 @@ export default class SkyRenderer {
     const planet = airBody === EarthIndex, centre = BodyCentre(airBody);
     this.air.Set(OpticsOf(airBody), Bodies[airBody].radius,
       [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]],
-      // (Another body's as bright against its ground as the planet's: AirSunlight.)
-      planet ? 1 : AirSunlight(SunlightOn(airBody), dayNight.LightScale, dayNight.Exposure), planet ? dayNight.Haze : 0);
+      SunlightOn(airBody), planet ? dayNight.Haze : 0);
     gl.uniform3fv(u.axis, PlanetAxis);
     gl.uniform3fv(u.toSun, dayNight.ToSun);
     gl.uniform1f(u.exposure, dayNight.Exposure);
-    gl.uniform1f(u.stars, Math.max(dayNight.Stars, space));
+    const pixelAngle = fieldOfView / gl.drawingBufferHeight;
+    // A star of magnitude 1 lights the ground 1e-6 lux, to the sun's 128,000 above the air; drawn over about a pixel.
+    const star = 1e-6 / 128000 / (pixelAngle * pixelAngle * Math.PI / 2);
+    gl.uniform1f(u.star, star);
+    gl.uniform1f(u.stars, star * dayNight.Exposure > 0.02 ? 1 : 0);
+    // The sun's radiance: its light (1, by the planet) over the disc it's drawn as (SunDisc: larger than life, so it reads on a phone).
+    gl.uniform1f(u.sunDisc, SunlightOn(airBody) / (Math.PI * SunDisc * SunDisc));
     gl.uniform1f(u.skyAngle, dayNight.SkyAngle);
-    gl.uniform1f(u.pixelAngle, fieldOfView / gl.drawingBufferHeight);
+    gl.uniform1f(u.pixelAngle, pixelAngle);
     gl.uniform3fv(u.toMoon, dayNight.ToMoon);
-    // The moonlit sky, as bright as the eyes (opened up as for the
-    // ground: Adaptation) see it, against the sunlit sky's exposure; only
-    // once it would show (the sky's radiance is of order 1 by day).
-    const moonSky = dayNight.MoonStrength * dayNight.LightScale * 1.6 / dayNight.Exposure;
+    // The moonlit sky: the moon's light scattered as the sun's is; only
+    // worked out once the eyes have opened up enough for it to show (the
+    // sky's radiance is of order 0.05 for a light of 1).
     // (The moon's light only in the planet's sky: by the other bodies, nothing of it to see.)
-    gl.uniform1f(u.moonSky, planet && moonSky * dayNight.Exposure > 2e-3 ? moonSky : 0);
+    gl.uniform1f(u.moonSky, planet && dayNight.MoonStrength * dayNight.Exposure * 0.05 > 2e-3 ? dayNight.MoonStrength : 0);
     gl.uniform1f(u.scotopic, dayNight.Scotopic);
-    // The sky's glow as bright, to the adapted eye, as the light on the land (StarLight against the day sky's).
-    const glow = StarLight * 0.8 * dayNight.LightScale * 1.6 / dayNight.Exposure;
+    // The night sky's own glow: its light on the ground (StarLight), over pi.
+    const glow = StarLight / Math.PI;
     gl.uniform3f(u.nightGlow, 0.8 * glow, 0.9 * glow, 1.2 * glow);
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(false);
@@ -242,7 +249,7 @@ export default class SkyRenderer {
     const glow = strength * Math.min(1, brightest);
     gl.uniform3f(u.color, glow * sun[0] / brightest, glow * sun[1] / brightest, glow * sun[2] / brightest);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
     // Only where the sky shows: anything in front of the sun (the ship, a
     // tree, a hill) hides its glare, read from the depth buffer the scene's
     // just been drawn into (no resolve or copy).

@@ -1,3 +1,4 @@
+import { DisplayGLSL } from "../Display";
 import { mat3, mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
@@ -251,6 +252,7 @@ uniform sampler2D u_normals;   // ... and their blades' normals, in the pictures
 uniform vec3 u_toSun;
 uniform vec3 u_sunColor;
 uniform vec3 u_ambient;
+${DisplayGLSL}
 uniform vec3 u_moonColor;
 uniform vec3 u_climateTint;   // the region's (TerrainNoise.ClimateTint), as the land round about
 out vec4 outColor;
@@ -277,10 +279,10 @@ void main() {
   vec3 toEye = normalize(-v_fromCamera);
   float direct = 0.25 + 0.5 * max(dot(n, u_toSun), 0.0);
   float through = pow(max(dot(-toEye, u_toSun), 0.0), 4.0) * 0.5;
-  vec3 light = u_ambient * 0.85 + u_sunColor * (0.78 * direct + through) + u_moonColor * 0.35;
+  vec3 light = u_ambient * 0.85 + u_sunColor * (direct + through) + u_moonColor * 0.35;
   // A little darker and less yellow than the pictures: from afar a clump is
   // mostly its shaded inside, not the lit tips the pictures show.
-  outColor = vec4(picture.rgb * vec3(0.8, 0.85, 0.8) * u_climateTint * light, 1.0);
+  outColor = vec4(display(albedo(picture.rgb * vec3(0.8, 0.85, 0.8) * u_climateTint) * light), 1.0);
 }`;
 
 /** The cards' colour pass after a depth prepass (see CutOut): no discard (only pixels at the prepass's depth are drawn). */
@@ -327,7 +329,7 @@ export default class GrassCards {
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     const names = ['u_viewProjection', 'u_playerCell', 'u_aroundFromCamera', 'u_time', 'u_wind', 'u_logDepthFar',
-      ...ChartUniformNames, ...TerrainHeights.UniformNames, 'u_atlas', 'u_normals', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonColor', 'u_climateTint', 'u_grassTop'];
+      ...ChartUniformNames, ...TerrainHeights.UniformNames, 'u_atlas', 'u_normals', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonColor', 'u_climateTint', 'u_grassTop'];
     const make = (fragment: string) => {
       const program = CreateShaderProgram(gl, cardVertexShader, fragment);
       // (Null where a pass doesn't use one: setting it does nothing.)
@@ -564,6 +566,7 @@ export default class GrassCards {
       gl.uniform3fv(u.u_toSun, dayNight.ToSun);
       gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
       gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
+      gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
       gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
       gl.uniform3fv(u.u_climateTint, ClimateTintAt(around));
       gl.uniform1f(u.u_grassTop, GrassTopAt(around));
