@@ -15,6 +15,8 @@ const Adaptation = 0.5;
 const MinScale = 0.7, MaxScale = 1.6;
 /** Seconds to adapt (about two thirds of the way): quicker to brighter light than to darker, as eyes are. */
 const ToBrighter = 0.35, ToDarker = 1.4;
+/** The same for the eyes opening up to the dark (DayNight.Adaptation, many times over: each third of the way that's left takes this long). */
+const ToDark = 2.5;
 /** A camera moving further than this in a frame has been moved (a reset, boarding): no adapting, straight there. */
 const Jump = 300;
 
@@ -37,6 +39,9 @@ const Jump = 300;
 export default class AutoExposure {
   /** The view's factor now (eased), and where the camera was. */
   private scale = 1;
+  /** DayNight.Adaptation and the time of day's exposure, as far as the eyes have got (eased). */
+  private adapted = 1;
+  private baseline = 1.6;
   private readonly last = new Float64Array(3);
   private started = false;
 
@@ -71,17 +76,25 @@ export default class AutoExposure {
     const moved = !this.started || Math.hypot(eye[0] - this.last[0], eye[1] - this.last[1], eye[2] - this.last[2]) > Jump;
     this.last.set(eye);
     this.started = true;
-    if (moved)
-      this.scale = target;
-    else {
-      // Eased in log terms: an exposure step looks the same at any brightness.
-      const time = target < this.scale ? ToBrighter : ToDarker;
-      this.scale *= (target / this.scale) ** (1 - Math.exp(-dt / time));
-    }
     // Eyes open up as the light on surfaces fails (DayNight.Adaptation);
     // the sunlit sky keeps the time of day's baseline, whose twilight
-    // fades as the scattering does (the moonlit sky: SkyRenderer).
-    dayNight.SetExposure(Exposure(dayNight.SunColor) * this.scale, this.scale * dayNight.Adaptation);
+    // fades as the scattering does (the moonlit sky: SkyRenderer). Both
+    // over a few seconds too: flying into the planet's shadow, the light
+    // goes at once but the eyes take their time.
+    const baseline = Exposure(dayNight.SunColor);
+    if (moved) {
+      this.scale = target;
+      this.adapted = dayNight.Adaptation;
+      this.baseline = baseline;
+    } else {
+      // Eased in log terms: an exposure step looks the same at any brightness.
+      const ease = (from: number, to: number, opening: number, closing: number) =>
+        from * (to / from) ** (1 - Math.exp(-dt / (to > from ? opening : closing)));
+      this.scale = ease(this.scale, target, ToDarker, ToBrighter);
+      this.adapted = ease(this.adapted, dayNight.Adaptation, ToDark, ToBrighter);
+      this.baseline = ease(this.baseline, baseline, ToDark, ToBrighter);
+    }
+    dayNight.SetExposure(this.baseline * this.scale, this.scale * this.adapted, this.scale);
   }
 }
 

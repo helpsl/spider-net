@@ -281,6 +281,7 @@ export default class DayNight {
    */
   Exposure = 1.6;
   LightScale = 1;
+  private viewScale = 1;
   /** SunColor, Ambient, LightColor and MoonColor times LightScale (and, but for the sun, as dim light looks: Scotopic): what lights surfaces. */
   readonly LitSun = vec3.create();
   readonly LitMoon = vec3.create();
@@ -468,7 +469,7 @@ export default class DayNight {
     const closed = Math.min(1, (AdaptedBelow / Math.max(total, 1e-12)) ** 0.85);
     this.Adaptation = 10 ** (depth - dimmer) * closed;
     this.Scotopic = 0.85 * smoothstep(-3.5, -5.6, Math.log10(Math.max(total, 1e-12)));
-    this.SetExposure(this.Exposure, this.LightScale);
+    this.SetExposure(this.Exposure, this.LightScale, this.viewScale);
   }
 
   /**
@@ -478,7 +479,7 @@ export default class DayNight {
    * little at night as the glows were made for.
    */
   get LightsExposure() {
-    return this.LightScale / this.Adaptation * (1 + 1.5 * (1 - this.Daylight));
+    return this.viewScale * (1 + 1.5 * (1 - this.Daylight));
   }
 
   /**
@@ -490,10 +491,14 @@ export default class DayNight {
     return Math.min(this.LightScale, SunlitScale / sunlight);
   }
 
-  /** Sets the exposure and the light on surfaces (see Exposure): AutoExposure's. */
-  SetExposure(exposure: number, lightScale: number) {
+  /**
+   * Sets the exposure and the light on surfaces (see Exposure): AutoExposure's.
+   * @param view The part of lightScale that's the view's (AutoExposure's factor), without the eyes' adapting to the dark.
+   */
+  SetExposure(exposure: number, lightScale: number, view: number) {
     this.Exposure = exposure;
     this.LightScale = lightScale;
+    this.viewScale = view;
     vec3.scale(this.LitSun, this.SunColor, lightScale);
     Scotopic(vec3.scale(this.LitAmbient, this.Ambient, lightScale), this.Scotopic);
     Scotopic(vec3.scale(this.LitLight, this.LightColor, lightScale), this.Scotopic);

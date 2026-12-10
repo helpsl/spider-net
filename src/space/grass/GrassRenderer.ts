@@ -399,14 +399,28 @@ export default class GrassRenderer {
    * change together (see UpdateSeason).
    */
   readonly SeasonTint = vec3.fromValues(1, 1, 1);
+  /**
+   * The same change as a shift: the tussocks' average colour now less
+   * their average as drawn, per unit of that one's brightness. For ground
+   * whose own colour isn't the tussocks' (the terrain's meadow, yellower
+   * to start with): added, times its brightness, it turns as far as the
+   * tussocks do, where the tint would turn it further (a red twice the
+   * tussocks' is twice a red already twice theirs).
+   */
+  readonly SeasonShift = vec3.create();
 
   /** Works out SeasonTint for `season` (DayNight.Season), every frame, before anything grassy is drawn. */
   UpdateSeason(season: number) {
     const mean = this.meanColours;
     if (!mean)
       return;
-    for (let c = 0; c < 3; c++)
-      this.SeasonTint[c] = ColourAt(mean, 0, c, season, this.seasonKeys) / Math.max(1e-4, ColourAt(mean, 0, c, GrowSeason, this.seasonKeys));
+    const now = [0, 1, 2].map((c) => ColourAt(mean, 0, c, season, this.seasonKeys));
+    const grown = [0, 1, 2].map((c) => ColourAt(mean, 0, c, GrowSeason, this.seasonKeys));
+    const brightness = Math.max(1e-4, 0.3 * grown[0] + 0.55 * grown[1] + 0.15 * grown[2]);
+    for (let c = 0; c < 3; c++) {
+      this.SeasonTint[c] = now[c] / Math.max(1e-4, grown[c]);
+      this.SeasonShift[c] = (now[c] - grown[c]) / brightness;
+    }
   }
 
   constructor(gl: WebGL2RenderingContext) {
