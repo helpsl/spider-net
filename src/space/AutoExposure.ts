@@ -72,7 +72,8 @@ const Samples = [-0.8, 0, 0.8];
  * (black in space). The crowns over the camera hide some of it (darker
  * below them); bright things in view (the sun, a moon, a lamp, the engines'
  * flame) veil it by their glare (Veil); what the eyes rest on (the craft
- * flown, its flame) isn't left too bright to show (Brightest). The exposure shows
+ * flown, and out in space its flame) isn't left too bright to show
+ * (Brightest). The exposure shows
  * their mean as middle grey (Key), less what dim light loses to the eye
  * (LooksDimmer), eased over time. Everything drawn takes this one
  * exposure (DayNight.SetExposure, Display), so the sky and the land keep
@@ -153,8 +154,10 @@ export default class AutoExposure {
       // Looked at straight, it's on the fovea: the eye adapts to it, by as much of the fovea as it fills.
       const across = Math.sqrt(size / Math.PI);
       // (Something to rest on: as big as the fovea or more, not a speck of a lamp.)
-      // (Only the craft's own: the sun or a moon is glare however near the gaze.)
-      const on = !own ? 0 : inView * smoothstep(0.3, 1, size / Fovea) * (1 - smoothstep(across * 0.5 + rove * 0.5, across + rove, off));
+      // (Only the craft's own: the sun or a moon is glare however near the gaze. And only out of the air, where a
+      // flame spreads wide and faint and would swell to a blank glow in the dark: in the air it's narrow and bright,
+      // a small part of the view, and counts by its glare alone.)
+      const on = !own ? 0 : space * inView * smoothstep(0.3, 1, size / Fovea) * (1 - smoothstep(across * 0.5 + rove * 0.5, across + rove, off));
       regarded = Math.max(regarded, on * luminance);
       // Else its glare. (No nearer than its own edge, or than the eyes rove from it: a lamp on the craft they rest on
       // isn't stared into, it's that far off on the whole.)
