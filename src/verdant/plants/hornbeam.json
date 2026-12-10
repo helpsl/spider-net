@@ -1,4 +1,20 @@
 {
+ "staminate": {
+  "layout": "Catkin",
+  "position": "Axillary",
+  "countPerShoot": 2,
+  "shootShare01": 0.5,
+  "lengthM": 0.045,
+  "radiusM": 0.004,
+  "pendulous01": 1,
+  "color": [
+   0.4793201831008268,
+   0.4341536361747489,
+   0.11697066775851084
+  ],
+  "bloomTimeYears": 0.12,
+  "sheddingTimeYears": 0.2
+ },
  "ecology": {
   "warmestMonthMinC": 15,
   "warmestMonthMaxC": 27,

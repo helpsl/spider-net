@@ -1,4 +1,46 @@
 {
+ "flower": {
+  "petalLengthM": 0.003,
+  "petalColor": [
+   0.25415209433082675,
+   0.32314320911295075,
+   0.05126945837404324
+  ]
+ },
+ "fruit": {
+  "variantCount": 2,
+  "asymmetry01": 0.15,
+  "radiusM": 0.004,
+  "elongation": 1.6,
+  "flatness01": 0.5,
+  "gravitropism": 0.9,
+  "wingCount": 2,
+  "wingLengthRatio": 2.4,
+  "wingWidthRatio": 0.34,
+  "wingSpreadDeg": 55,
+  "immatureColor": [
+   0.4793201831008268,
+   0.05448027644244237,
+   0.06847816984440017
+  ],
+  "matureColor": [
+   0.4793201831008268,
+   0.32314320911295075,
+   0.1022417330881013
+  ]
+ },
+ "inflorescence": {
+  "maxCount": 1200,
+  "peduncleLengthM": 0.035,
+  "peduncleGravitropism": 0.9,
+  "layout": "Solitary"
+ },
+ "growth": {
+  "bloomTimeYears": 0.12,
+  "ripeTimeYears": 0.55,
+  "yearsToMaturity": 30,
+  "foliageSeasons": 1
+ },
  "ecology": {
   "warmestMonthMinC": 13,
   "coldestMonthMinC": -25,
@@ -21,9 +63,12 @@
     "outlineJitter01": 0.2,
     "sizeM": 0.09,
     "laminaAspect": 0.52,
-    "complexity": "Palmate",
-    "pinnaPairCount": 7,
-    "palmateHalfSpreadDeg": 88,
+    "lobing": "Palmate",
+    "marginLobeCount": 3,
+    "marginLobeDepth01": 0.75,
+    "palmateHalfSpreadDeg": 105,
+    "lobeTaper01": 0.45,
+    "complexity": "Simple",
     "laminaApexRoundness01": 0,
     "laminaBaseRoundness01": 0.6,
     "marginSerration01": 0.1,
@@ -90,10 +135,6 @@
   "woodRoughness01": 0.5
  },
  "seed": 60212,
- "growth": {
-  "yearsToMaturity": 30,
-  "foliageSeasons": 1
- },
  "orderCount": 5,
  "maxAxes": 8000,
  "wood": {
@@ -107,9 +148,6 @@
   "barkPattern": "Furrowed",
   "barkPatternScaleM": 0.03,
   "barkRelief01": 0.5
- },
- "inflorescence": {
-  "layout": "None"
  },
  "environment": {
   "season01": 0.35

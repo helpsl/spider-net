@@ -1,29 +1,12 @@
 {
- "ecology": {
-  "warmestMonthMinC": 24,
-  "warmestMonthMaxC": 44,
-  "coldestMonthMinC": -12,
-  "coldestMonthMaxC": 18,
-  "soilMoistureMin01": 0.2,
-  "soilMoistureMax01": 0.95,
-  "soilDepthNeededM": 0.5,
-  "soilFertilityNeeded01": 0.1,
-  "soilPHMin": 6,
-  "soilPHMax": 9
- },
- "seed": 16026,
- "roots": {
-  "vigorInWaterCulture01": 0.5,
-  "vigorInMist01": 0.5
- },
- "habit": {
-  "clusterMaxSizeRatio": 0.15,
-  "basalStemCount": 5,
-  "basalCrownRadiusM": 0.25,
-  "basalSpreadAngleDeg": 28
- },
  "orders": [
   {
+   "needles": {
+    "scaleShootWidthM": 0.0025,
+    "sprayFlatness01": 0,
+    "perM": 3000,
+    "angleDeg": 35
+   },
    "leaf": {
     "outlineJitter01": 0.3,
     "petioleLengthRatio": 0.14,
@@ -54,11 +37,7 @@
     "phototropism": 0.45
    },
    "lengthM": 2.3,
-   "radiusScaleM": 0.06,
-   "needles": {
-    "perM": 3000,
-    "angleDeg": 35
-   }
+   "radiusScaleM": 0.06
   },
   {
    "internodeLengthM": 0.1,
@@ -96,6 +75,29 @@
    }
   }
  ],
+ "ecology": {
+  "warmestMonthMinC": 24,
+  "warmestMonthMaxC": 44,
+  "coldestMonthMinC": -12,
+  "coldestMonthMaxC": 18,
+  "soilMoistureMin01": 0.2,
+  "soilMoistureMax01": 0.95,
+  "soilDepthNeededM": 0.5,
+  "soilFertilityNeeded01": 0.1,
+  "soilPHMin": 6,
+  "soilPHMax": 9
+ },
+ "seed": 16026,
+ "roots": {
+  "vigorInWaterCulture01": 0.5,
+  "vigorInMist01": 0.5
+ },
+ "habit": {
+  "clusterMaxSizeRatio": 0.15,
+  "basalStemCount": 5,
+  "basalCrownRadiusM": 0.25,
+  "basalSpreadAngleDeg": 28
+ },
  "flower": {
   "variantCount": 3,
   "petalJitter01": 0.35,

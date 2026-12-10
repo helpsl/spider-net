@@ -1,4 +1,39 @@
 {
+ "wood": {
+  "oldBarkFromRadiusM": 0.1,
+  "oldBarkPattern": "Plated",
+  "oldBarkColor": [
+   0.1559264637078274,
+   0.08437621154414882,
+   0.05780543019106723
+  ],
+  "woodAreaPerLeafArea": 0.00009,
+  "disusedPipesPerYear": 0.02,
+  "barkColor": [
+   0.4793201831008268,
+   0.16202937563911096,
+   0.042311410620809675
+  ],
+  "barkPattern": "PeelingPapery",
+  "barkPatternScaleM": 0.045,
+  "barkRelief01": 0.8
+ },
+ "staminate": {
+  "layout": "Catkin",
+  "position": "Axillary",
+  "countPerShoot": 10,
+  "shootShare01": 0.45,
+  "lengthM": 0.012,
+  "radiusM": 0.003,
+  "pendulous01": 0,
+  "color": [
+   0.6866853124353134,
+   0.5271151257058131,
+   0.11697066775851084
+  ],
+  "bloomTimeYears": 0.18,
+  "sheddingTimeYears": 0.26
+ },
  "ecology": {
   "warmestMonthMinC": 9,
   "warmestMonthMaxC": 28,
@@ -36,18 +71,6 @@
    0.1022417330881013,
    0.042311410620809675
   ]
- },
- "wood": {
-  "woodAreaPerLeafArea": 0.00009,
-  "disusedPipesPerYear": 0.02,
-  "barkColor": [
-   0.25415209433082675,
-   0.1022417330881013,
-   0.042311410620809675
-  ],
-  "barkPattern": "Plated",
-  "barkPatternScaleM": 0.045,
-  "barkRelief01": 0.8
  },
  "flower": {
   "petalLengthM": 0.0495

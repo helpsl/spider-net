@@ -1,4 +1,45 @@
 {
+ "wood": {
+  "oldBarkFromRadiusM": 0.15,
+  "oldBarkPattern": "Furrowed",
+  "oldBarkColor": [
+   0.027320891639074897,
+   0.02315336617811041,
+   0.019382360956935723
+  ],
+  "woodAreaPerLeafArea": 0.00009,
+  "pipeModelExponent": 2.4,
+  "disusedPipesPerYear": 0.01,
+  "barkColor": [
+   0.7230551289219693,
+   0.6866853124353134,
+   0.6239603916750761
+  ],
+  "barkPattern": "PeelingPapery",
+  "barkPatternScaleM": 0.05,
+  "barkRelief01": 0.5,
+  "barkSecondaryColor": [
+   0.02315336617811041,
+   0.019382360956935723,
+   0.01599629336550963
+  ]
+ },
+ "staminate": {
+  "layout": "Catkin",
+  "position": "Terminal",
+  "countPerShoot": 3,
+  "shootShare01": 0.5,
+  "lengthM": 0.06,
+  "radiusM": 0.0035,
+  "pendulous01": 1,
+  "color": [
+   0.4851499400560704,
+   0.35153259950043936,
+   0.06847816984440017
+  ],
+  "bloomTimeYears": 0.11,
+  "sheddingTimeYears": 0.2
+ },
  "ecology": {
   "warmestMonthMinC": 8,
   "warmestMonthMaxC": 26,
@@ -94,24 +135,6 @@
    }
   }
  ],
- "wood": {
-  "woodAreaPerLeafArea": 0.00009,
-  "pipeModelExponent": 2.4,
-  "disusedPipesPerYear": 0.01,
-  "barkColor": [
-   0.7230551289219693,
-   0.6866853124353134,
-   0.6239603916750761
-  ],
-  "barkPattern": "PeelingPapery",
-  "barkPatternScaleM": 0.05,
-  "barkRelief01": 0.5,
-  "barkSecondaryColor": [
-   0.02315336617811041,
-   0.019382360956935723,
-   0.01599629336550963
-  ]
- },
  "material": {
   "woodRoughness01": 0.6,
   "leafTranslucency01": 0.45

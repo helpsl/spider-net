@@ -1,4 +1,64 @@
 {
+ "inflorescence": {
+  "layout": "Solitary",
+  "maxCount": 1200,
+  "peduncleLengthM": 0.01
+ },
+ "flower": {
+  "petalLengthM": 0.003,
+  "petalColor": [
+   0.25415209433082675,
+   0.32314320911295075,
+   0.05126945837404324
+  ],
+  "calyxColor": [
+   0.32314320911295075,
+   0.26225065752969623,
+   0.16202937563911096
+  ]
+ },
+ "fruit": {
+  "variantCount": 2,
+  "asymmetry01": 0.15,
+  "radiusM": 0.007,
+  "elongation": 1.7,
+  "distalTaper01": 0.25,
+  "gravitropism": 0.5,
+  "cupuleCover01": 0.4,
+  "immatureColor": [
+   0.19461783044157582,
+   0.32314320911295075,
+   0.042311410620809675
+  ],
+  "matureColor": [
+   0.14412847085805777,
+   0.05780543019106723,
+   0.017641954488384078
+  ]
+ },
+ "growth": {
+  "bloomTimeYears": 0.18,
+  "ripeTimeYears": 0.65,
+  "leafOutTimeYears": 0.2,
+  "yearsToMaturity": 100,
+  "foliageSeasons": 3
+ },
+ "staminate": {
+  "layout": "Catkin",
+  "position": "Axillary",
+  "countPerShoot": 4,
+  "shootShare01": 0.5,
+  "lengthM": 0.05,
+  "radiusM": 0.002,
+  "pendulous01": 1,
+  "color": [
+   0.5520114015120001,
+   0.4341536361747489,
+   0.06847816984440017
+  ],
+  "bloomTimeYears": 0.17,
+  "sheddingTimeYears": 0.25
+ },
  "ecology": {
   "warmestMonthMinC": 20,
   "warmestMonthMaxC": 34,
@@ -103,11 +163,6 @@
   "woodRoughness01": 0.9,
   "leafRoughness01": 0.35,
   "leafTranslucency01": 0.1
- },
- "growth": {
-  "leafOutTimeYears": 0.2,
-  "yearsToMaturity": 100,
-  "foliageSeasons": 3
  },
  "orderCount": 6,
  "maxAxes": 12000,

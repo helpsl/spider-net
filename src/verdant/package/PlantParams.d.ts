@@ -19,9 +19,12 @@ export type VerdantDistichousPlane = 'Random' | 'Horizontal';
 export type VerdantFloralSymmetry = 'Actinomorphic' | 'Zygomorphic';
 export type VerdantInflorescenceLayout = 'None' | 'Solitary' | 'Raceme' | 'TieredWhorl' | 'Panicle' | 'Umbel' | 'Capitulum' | 'Strobilus' | 'Spike';
 export type VerdantSpikeFloret = 'Scale' | 'Spikelet' | 'Flower';
+export type VerdantStaminateLayout = 'None' | 'Catkin';
+export type VerdantStaminatePosition = 'Terminal' | 'Axillary';
 export type VerdantBarkPattern = 'Smooth' | 'Furrowed' | 'Plated' | 'Scaly' | 'PeelingPapery' | 'ExfoliatingPatches' | 'Fibrous' | 'Lenticellate' | 'RingScarred' | 'LeafBases';
 export type VerdantInflorescencePosition = 'Terminal' | 'Axillary' | 'Cauliflorous';
 export type VerdantLeafComplexity = 'Simple' | 'Pinnate' | 'Palmate' | 'Needle' | 'SpineCluster';
+export type VerdantLobing = 'Pinnate' | 'Palmate';
 export type VerdantMeristemLayout = 'BranchingAxes' | 'BasalRosette' | 'ApicalRosette' | 'CaespitoseTussock';
 export type VerdantPericarpAggregation = 'Simple' | 'PackedDrupelets';
 export type VerdantPhyllotaxis = 'Spiral' | 'Distichous' | 'Decussate' | 'Whorled';
@@ -54,6 +57,7 @@ export interface VerdantPlantParams {
   roots: VerdantRoots;
   ecology: VerdantEcology;
   tubers: VerdantTubers;
+  staminate: VerdantStaminate;
   rosette: VerdantRosette;
   inflorescence: VerdantInflorescence;
   flower: VerdantFlower;
@@ -325,6 +329,12 @@ export interface VerdantWood {
   /** Colour: the bark pattern's second colour: furrows and fissures, the fresh bark under
    * shed patches, lenticels, scars. Default [0.02732, 0.016, 0.009134]. */
   barkSecondaryColor: VerdantRgb;
+  /** Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0: one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper trunk). Range 0 .. 1. Default 0. */
+  oldBarkFromRadiusM: number;
+  /** Old Bark Pattern. Default "Furrowed". */
+  oldBarkPattern: VerdantBarkPattern;
+  /** Colour: old bark. Default [0.04231, 0.03190, 0.02416]. */
+  oldBarkColor: VerdantRgb;
   /** Colour: stem green. Default [0.03955, 0.1946, 0.03955]. */
   greenStemColor: VerdantRgb;
 }
@@ -339,6 +349,10 @@ export interface VerdantRoots {
   lateralRootLengthM: number;
   /** How steeply lateral roots dip below the soil surface (degrees) at 1 g, down to a fifth of it at 0 g; a negative value = auto (12 woody, 45 fibrous). Range -1 .. 80. Default -1. */
   lateralRootDipDeg: number;
+  /** Whether roots in soil are output below its surface. false: a root ends at its first point
+   * deeper than its own radius and one that starts deeper is left out, for a scene whose ground
+   * hides them (a tuber's stolon, and roots out of soil, are output whole). Default true. */
+  belowGround: boolean;
   /** Vigor with the roots in soil (environment.rootMedium 'Soil'): 0 = cannot live in it, 1 = thrives. Below 1 the plant is stunted and bears less, below about 0.6 its shoots die back from their tips, at 0 it dies as a seedling. With 1 in soil the plant is exactly as without these tolerances. Range 0 .. 1. Default 1. */
   vigorInSoil01: number;
   /** Vigor with the roots in aerated nutrient solution ('WaterCulture'), as vigorInSoil01: low for a plant that rots in standing water. Range 0 .. 1. Default 0.8. */
@@ -386,6 +400,35 @@ export interface VerdantEcology {
 }
 
 /** Stolons and their tubers (habit.subterraneanOrgan 'StolonTubers'): a potato's. */
+/** The pollen-bearing structures of a plant that bears them apart from its seed-bearing ones
+ * (a birch's, an oak's or a hazel's catkins, a pine's pollen cones): borne at the tips of
+ * the leafy shoots of a plant old enough to flower, out for a few weeks each year, then
+ * shed. The seed-bearing structures are the inflorescence group's. */
+export interface VerdantStaminate {
+  /** None, or Catkin: a slender spike of scales (a pollen cone is a short, stiff one:
+   * pendulous01 0). Default "None". */
+  layout: VerdantStaminateLayout;
+  /** Terminal: together at the shoot's tip (birch, hazel, alder). Axillary: one at each of
+   * the shoot's last nodes (oak, walnut, a pine's cluster below the new shoot). Default "Terminal". */
+  position: VerdantStaminatePosition;
+  /** Catkins a shoot. Range 1 .. 24. Default 2. */
+  countPerShoot: number;
+  /** The share of shoots that bear them. Range 0 .. 1. Default 0.6. */
+  shootShare01: number;
+  /** A catkin's length (m). Range 0.004 .. 0.3. Default 0.05. */
+  lengthM: number;
+  /** A catkin's radius (m). Range 0.0008 .. 0.02. Default 0.004. */
+  radiusM: number;
+  /** How far it hangs: 0 stands out as its bud points, 1 hangs plumb (less with less gravity). Range 0 .. 1. Default 1. */
+  pendulous01: number;
+  /** Its colour in flower. Default [0.584, 0.456, 0.098]. */
+  color: VerdantRgb;
+  /** When they are fully out (fraction of the year). Range 0 .. 1. Default 0.12. */
+  bloomTimeYears: number;
+  /** When they are shed. Range 0 .. 1.5. Default 0.24. */
+  sheddingTimeYears: number;
+}
+
 export interface VerdantTubers {
   /** Stolons bearing a tuber, on the whole plant, shared round its stems. Range 1 .. 40. Default 8. */
   count: number;
@@ -652,6 +695,18 @@ export interface VerdantFruit {
   gravitropism: number;
   /** Fruit Curvature. Range 0 .. 1. Default 0. */
   curvature01: number;
+  /** Wings per Fruit (a Samara's: 1 an ash's, 2 a maple's pair, 3 a birch-like ring). Range 0 .. 5. Default 0. */
+  wingCount: number;
+  /** Wing Length (in fruit lengths, from the fruit's base). Range 0.3 .. 6. Default 1.5. */
+  wingLengthRatio: number;
+  /** Wing Width (in wing lengths). Range 0.05 .. 1.2. Default 0.3. */
+  wingWidthRatio: number;
+  /** Wing Lean off the Fruit's Axis. Range 0 .. 90. Default 0. */
+  wingSpreadDeg: number;
+  /** Cupule (the share of the fruit a cup covers from its base: an acorn's cup, a husk, a burr). Range 0 .. 1. Default 0. */
+  cupuleCover01: number;
+  /** Cupule Spines (0 a smooth cup .. 1 a chestnut's burr). Range 0 .. 1. Default 0. */
+  cupuleSpines01: number;
   /** Colour: fruit immature. Default [0.04667, 0.2232, 0.02217]. */
   immatureColor: VerdantRgb;
   /** Colour: fruit mature. Default [0.7157, 0.01938, 0.01938]. */
@@ -885,6 +940,17 @@ export interface VerdantLeaf {
   marginLobeCount: number;
   /** Lobe Sinus Depth (to the midrib). Range 0 .. 0.95. Default 0.5. */
   marginLobeDepth01: number;
+  /** How a simple blade's lobes are arranged. Pinnate: along the one midrib. Palmate: 2N + 1
+   * lobes for marginLobeCount N, radiating from the petiole's top, each with its own midrib,
+   * the outermost palmateHalfSpreadDeg from the middle one; marginLobeDepth01 is then the
+   * sinus's depth of a lobe's length. Default "Pinnate". */
+  lobing: VerdantLobing;
+  /** Palmate lobing: how much shorter the outermost lobes are than the middle one. Range 0 .. 0.9. Default 0.35. */
+  lobeTaper01: number;
+  /** Fan Leaf: the share of a palmate compound leaf's segments joined to their neighbours from the base (0 free leaflets .. 1 one blade: a fan palm's). Range 0 .. 1. Default 0. */
+  palmateFusion01: number;
+  /** Fan Leaf Pleating: how steeply the joined blade folds between its segments. Range 0 .. 60. Default 25. */
+  plicationDeg: number;
   /** Leaf Variants: how many templates each leaf kind has; each leaf takes one by its own
    * draw. Range 1 .. 16. Default 4. */
   variantCount: number;
@@ -943,7 +1009,7 @@ export interface VerdantLeaf {
   pinnaDroopDeg: number;
   /** Interjected leaflets: one small pair between each two pinna pairs of a once-pinnate leaf on a branching axis (a potato's, a tomato's), each this share of the leaflet envelope's length there. 0 = none. Range 0 .. 0.6. Default 0. */
   interjectedLeafletRatio: number;
-  /** Palmate Fan Half-Spread. Range 15 .. 175. Default 65.89. */
+  /** Palmate Fan Half-Spread: of a palmate leaf's leaflets, and of a palmately lobed blade's lobes. Range 15 .. 175. Default 65.89. */
   palmateHalfSpreadDeg: number;
   /** Crozier turns on young fronds. Range 0 .. 14. Default 0. */
   circinateCoil: number;
@@ -997,6 +1063,10 @@ export interface VerdantNeedles {
   perFascicle: number;
   /** Needled Segment (one instance) Length. Range 0.01 .. 0.2. Default 0.05. */
   segmentLengthM: number;
+  /** Scale Leaves: the width of a shoot clothed in pressed scale leaves, drawn as one scaly cord in place of needles (0: needles; a cypress's, a juniper's, a thuja's). Range 0 .. 0.02. Default 0. */
+  scaleShootWidthM: number;
+  /** Scale-leaf Spray Flatness (0 a round cord, turned any way .. 1 a flat one, lying level: a thuja's). Range 0 .. 1. Default 0. */
+  sprayFlatness01: number;
 }
 
 /** Spurs (short shoots) and their leaves. */

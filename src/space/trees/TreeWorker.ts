@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
-import type { InstanceSet, MeshStream, Template } from "../../verdant/package/Verdant";
-import type { Plant } from "../../verdant/VerdantGenerator";
+import type { InstanceSet, MeshStream } from "../../verdant/package/Verdant";
+import type { Plant, PlantTemplate as Template } from "../../verdant/VerdantGenerator";
 import { DecodeInstances, InstanceFloats as LeafInstanceStride } from "../../verdant/Instances";
 import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
 import { CrossSection, DecodeTubes, ProfileSides, TubeTexels, type TubePiece } from "./Tubes";
@@ -424,7 +424,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     if (!template)
       continue;
     if (!templates.has(set.template))
-      templates.set(set.template, DetailedTemplateOf(template));
+      templates.set(set.template, DetailedTemplateOf(template, season));
     const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
     const reach = TemplateReach(template);
     const { instances: I, timeline, loadOffset } = DecodeInstances(set), load = crop && loadOffset;
@@ -652,8 +652,14 @@ function TemplateReach(template: Template) {
   return reach;
 }
 
-/** A template for drawing whole (DetailedTemplate): each part at its coarsest level of detail. */
-function DetailedTemplateOf(template: Template): DetailedTemplate {
+/**
+ * A template for drawing whole (DetailedTemplate) in `season`: each part at
+ * its coarsest level of detail, without the triangles that aren't there
+ * then (by its vertices' own timelines, as the shader reads them: a
+ * conifer's pollen cones, shed for most of the year, are half a twig
+ * cluster's vertices).
+ */
+function DetailedTemplateOf(template: Template, season: number): DetailedTemplate {
   const fruit = template.timeline === 'fruit';
   const parts: DetailedTemplate['Parts'] = [];
   for (const part of template.parts) {
@@ -672,7 +678,15 @@ function DetailedTemplateOf(template: Template): DetailedTemplate {
       vertices[o + 12] = mesh.ao ? mesh.ao[v] : 1;
       vertices.set(mesh.timeline ? mesh.timeline.subarray(v * 4, v * 4 + 4) : [0, 0, 1, 1], o + 13);
     }
-    parts.push({ Vertices: vertices, Indices: Uint32Array.from(mesh.index) });
+    let indices = Uint32Array.from(mesh.index);
+    const timeline = mesh.timeline;
+    if (timeline) {
+      const ramp = (a: number, b: number) => b <= a ? (season >= a ? 1 : 0) : Math.min(1, Math.max(0, (season - a) / (b - a)));
+      const there = (v: number) => (season < timeline[v * 4 + 2] ? ramp(timeline[v * 4], timeline[v * 4 + 1]) : 1 - ramp(timeline[v * 4 + 2], timeline[v * 4 + 3])) > 0;
+      indices = indices.filter((_, i) => { const t = i - i % 3; return there(indices[t]) || there(indices[t + 1]) || there(indices[t + 2]); });
+    }
+    if (indices.length)
+      parts.push({ Vertices: vertices, Indices: indices });
   }
   return { Id: template.id, Fruit: fruit, Parts: parts };
 }

@@ -1,4 +1,60 @@
 {
+ "flower": {
+  "petalColor": [
+   0.25415209433082675,
+   0.32314320911295075,
+   0.05126945837404324
+  ],
+  "calyxColor": [
+   0.19461783044157582,
+   0.32314320911295075,
+   0.06480326669290577
+  ],
+  "variantCount": 3,
+  "petalJitter01": 0.35,
+  "petalLengthM": 0.003
+ },
+ "inflorescence": {
+  "peduncleLengthM": 0.008,
+  "maxCount": 600,
+  "layout": "Solitary"
+ },
+ "fruit": {
+  "elongation": 1.15,
+  "gravitropism": 0.5,
+  "cupuleCover01": 0.7,
+  "immatureColor": [
+   0.39157247774972326,
+   0.45641102318040466,
+   0.14412847085805777
+  ],
+  "matureColor": [
+   0.32314320911295075,
+   0.14412847085805777,
+   0.03433980680868217
+  ],
+  "variantCount": 2,
+  "asymmetry01": 0.15,
+  "setFraction01": 0.6,
+  "densityKgPerM3": 1000,
+  "radiusM": 0.008
+ },
+ "staminate": {
+  "layout": "Catkin",
+  "position": "Axillary",
+  "countPerShoot": 3,
+  "shootShare01": 0.55,
+  "lengthM": 0.06,
+  "radiusM": 0.0035,
+  "pendulous01": 1,
+  "color": [
+   0.6724431569576875,
+   0.5394794890121071,
+   0.1022417330881013
+  ],
+  "bloomTimeYears": 0.04,
+  "sheddingTimeYears": 0.13
+ },
  "ecology": {
   "warmestMonthMinC": 13,
   "warmestMonthMaxC": 26,
@@ -83,22 +139,6 @@
    "lengthRatio": 0.45
   }
  ],
- "flower": {
-  "variantCount": 3,
-  "petalJitter01": 0.35,
-  "petalLengthM": 0.009
- },
- "fruit": {
-  "variantCount": 3,
-  "asymmetry01": 0.3,
-  "setFraction01": 0.6,
-  "densityKgPerM3": 1000,
-  "radiusM": 0.006
- },
- "inflorescence": {
-  "maxCount": 600,
-  "layout": "None"
- },
  "wood": {
   "disusedPipesPerYear": 0.04,
   "woodAreaPerLeafArea": 0.0001,

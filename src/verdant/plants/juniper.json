@@ -1,33 +1,12 @@
 {
- "ecology": {
-  "warmestMonthMinC": 8,
-  "warmestMonthMaxC": 28,
-  "coldestMonthMinC": -40,
-  "coldestMonthMaxC": 6,
-  "soilMoistureMin01": 0.1,
-  "soilMoistureMax01": 0.6,
-  "soilDepthNeededM": 0.2,
-  "soilFertilityNeeded01": 0.1,
-  "soilPHMin": 4,
-  "soilPHMax": 8.5
- },
- "seed": 12364,
- "habit": {
-  "clusterMaxSizeRatio": 0.1,
-  "basalStemCount": 3,
-  "basalCrownRadiusM": 0.06,
-  "basalSpreadAngleDeg": 7
- },
- "material": {
-  "leafRoughness01": 0.45,
-  "leafTranslucency01": 0.1
- },
- "growth": {
-  "yearsToMaturity": 40,
-  "foliageSeasons": 4
- },
  "orders": [
   {
+   "needles": {
+    "scaleShootWidthM": 0.003,
+    "sprayFlatness01": 0.5,
+    "perM": 1500,
+    "angleDeg": 62
+   },
    "branchingHabit": "Monopodial",
    "apicalDominance01": 0.75,
    "lengthM": 4,
@@ -63,10 +42,6 @@
      0.32314320911295075,
      0.238397573812271
     ]
-   },
-   "needles": {
-    "perM": 1500,
-    "angleDeg": 62
    }
   },
   {
@@ -113,6 +88,33 @@
    "stemChlorophyll01": 0.9
   }
  ],
+ "ecology": {
+  "warmestMonthMinC": 8,
+  "warmestMonthMaxC": 28,
+  "coldestMonthMinC": -40,
+  "coldestMonthMaxC": 6,
+  "soilMoistureMin01": 0.1,
+  "soilMoistureMax01": 0.6,
+  "soilDepthNeededM": 0.2,
+  "soilFertilityNeeded01": 0.1,
+  "soilPHMin": 4,
+  "soilPHMax": 8.5
+ },
+ "seed": 12364,
+ "habit": {
+  "clusterMaxSizeRatio": 0.1,
+  "basalStemCount": 3,
+  "basalCrownRadiusM": 0.06,
+  "basalSpreadAngleDeg": 7
+ },
+ "material": {
+  "leafRoughness01": 0.45,
+  "leafTranslucency01": 0.1
+ },
+ "growth": {
+  "yearsToMaturity": 40,
+  "foliageSeasons": 4
+ },
  "orderCount": 5,
  "maxAxes": 9000,
  "wood": {
