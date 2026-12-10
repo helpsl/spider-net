@@ -96,11 +96,12 @@ export default class AutoExposure {
    * @param sunVisible Whether the sun can be seen (not behind a hill or the planet).
    * @param sunDisc The sun's size as drawn (radians across half of it).
    * @param bright The bright things in view, 5 numbers each: the way to it (unit), its size (steradians), its luminance.
+   * @param own How many of `bright`'s numbers, from the start, are the craft's own lamps and flames.
    * @param lit The ground by the craft in its engines' light: its luminance.
    * @param space How far the sky is space (0..1: SkyRenderer.SpaceFactor).
    */
   Update(dayNight: DayNight, eye: ReadonlyVec3, forward: ReadonlyVec3, gaze: ReadonlyVec3, onCraft: number, up: ReadonlyVec3, verticalFieldOfView: number, aspect: number,
-    height: number, radius: number, crowns: readonly number[], sunVisible: boolean, sunDisc: number, space: number, bright: readonly number[], lit: number, dt: number) {
+    height: number, radius: number, crowns: readonly number[], sunVisible: boolean, sunDisc: number, space: number, bright: readonly number[], own: number, lit: number, dt: number) {
     const half = verticalFieldOfView / 2;
     // The view's axes: across it and up it.
     const across = vec3.cross(vec3.create(), forward, up);
@@ -146,13 +147,14 @@ export default class AutoExposure {
     let regarded = onCraft * (dayNight.CraftLuminance + lit);
     // (How far round where they rest the eyes rove: over the craft, else about the fovea.)
     const rove = onCraft ? CraftAcross : Math.PI / 180;
-    const veil = (x: number, y: number, z: number, size: number, luminance: number) => {
+    const veil = (x: number, y: number, z: number, size: number, luminance: number, own: boolean) => {
       const off = Math.acos(Math.max(-1, Math.min(1, x * gaze[0] + y * gaze[1] + z * gaze[2])));
       const inView = 1 - smoothstep(edge, edge * 1.3, Math.acos(Math.max(-1, Math.min(1, x * forward[0] + y * forward[1] + z * forward[2]))));
       // Looked at straight, it's on the fovea: the eye adapts to it, by as much of the fovea as it fills.
       const across = Math.sqrt(size / Math.PI);
       // (Something to rest on: as big as the fovea or more, not a speck of a lamp.)
-      const on = inView * smoothstep(0.3, 1, size / Fovea) * (1 - smoothstep(across * 0.5 + rove * 0.5, across + rove, off));
+      // (Only the craft's own: the sun or a moon is glare however near the gaze.)
+      const on = !own ? 0 : inView * smoothstep(0.3, 1, size / Fovea) * (1 - smoothstep(across * 0.5 + rove * 0.5, across + rove, off));
       regarded = Math.max(regarded, on * luminance);
       // Else its glare. (No nearer than its own edge, or a degree.)
       const degrees = Math.max(off, across, Math.PI / 180) * 180 / Math.PI;
@@ -161,10 +163,10 @@ export default class AutoExposure {
     let glare = 0;
     if (sunVisible) {
       const size = Math.PI * sunDisc * sunDisc;
-      glare += veil(dayNight.ToSun[0], dayNight.ToSun[1], dayNight.ToSun[2], size, Luminance(dayNight.SunColor) / size);
+      glare += veil(dayNight.ToSun[0], dayNight.ToSun[1], dayNight.ToSun[2], size, Luminance(dayNight.SunColor) / size, false);
     }
     for (let i = 0; i < bright.length; i += 5)
-      glare += veil(bright[i], bright[i + 1], bright[i + 2], bright[i + 3], bright[i + 4]);
+      glare += veil(bright[i], bright[i + 1], bright[i + 2], bright[i + 3], bright[i + 4], i < own);
     const around = (1 - canopy) * seen + canopy * Leaves * here;
     // The eyes adapt to what's round them, but no darker than leaves what they rest on within what can be shown (Brightest).
     const target = Math.max(around + glare, regarded * Key / Brightest, 1e-12);

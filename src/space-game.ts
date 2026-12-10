@@ -809,7 +809,7 @@ export default class SpaceGame extends Game {
     this.exposure.Update(this.dayNight, eye, forward, gaze, onCraft ? 1 : 0, UpAt(eye), FieldOfView, this.gl.drawingBufferWidth / Math.max(1, this.gl.drawingBufferHeight), height, Bodies[BodyAt(eye)].radius, this.trees.Crowns,
       this.sunVisible, SunDisc, SpaceFactor(EarthHeightAboveSea(eye)),
       // The other bodies, the ships' own lights and flames (the last frame's), and the ground in the engines' light.
-      this.bodies.Bright(eye, [...this.shipRenderer.Bright]), LandAlbedo / Math.PI * this.localLights.OnGround, this.lastDrawDelta);
+      this.bodies.Bright(eye, [...this.shipRenderer.Bright]), this.shipRenderer.Bright.length, LandAlbedo / Math.PI * this.localLights.OnGround, this.lastDrawDelta);
   }
 
   /** The camera's matrices this frame, for a camera at `eye` (Draw's, and Prepare's for culling). */

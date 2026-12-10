@@ -564,13 +564,20 @@ export default class MoonRenderer {
    * the camera's by.
    */
   Bright(eye: ReadonlyVec3, out: number[]) {
-    const near = BodyAt(eye);
+    const near = BodyAt(eye), nearCentre = BodyCentre(near), nearRadius = Bodies[near].radius;
+    // The camera from that body's centre, and how far.
+    const fromNear = [eye[0] - nearCentre[0], eye[1] - nearCentre[1], eye[2] - nearCentre[2]];
+    const height = Math.hypot(fromNear[0], fromNear[1], fromNear[2]);
     for (let i = 0; i < Bodies.length; i++) {
       if (i === near)
         continue;
       const c = BodyCentre(i);
       const to = [c[0] - eye[0], c[1] - eye[1], c[2] - eye[2]];
       const distance = Math.hypot(to[0], to[1], to[2]);
+      // (Not one behind the body the camera's by.)
+      const along = (to[0] * fromNear[0] + to[1] * fromNear[1] + to[2] * fromNear[2]) / distance;
+      if (along < 0 && height * height - along * along < nearRadius * nearRadius)
+        continue;
       const light = lightOn(i);
       const lit = (1 - (to[0] * light.toSun[0] + to[1] * light.toSun[1] + to[2] * light.toSun[2]) / distance) / 2;
       const albedo = i === EarthIndex ? EarthPoint.albedo : DrawnAlbedo(Bodies[i].colour);
