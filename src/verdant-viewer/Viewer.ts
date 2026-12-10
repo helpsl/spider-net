@@ -487,7 +487,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             const pxPerRad = LodPxPerRad(canvas);
             const uKindLoc = gl.getUniformLocation(prog, 'uKind');
             const U: Record<string, WebGLUniformLocation | null> = {};
-            for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn', 'uSwellUntil']) U[k] = gl.getUniformLocation(prog, k);
+            for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn', 'uSwellUntil', 'uTplMin', 'uTplRange', 'uTplFlutter', 'uTplColMax', 'uTplTMin', 'uTplTRange']) U[k] = gl.getUniformLocation(prog, k);
             const g = GrowNow();
             const leafK = LeafMul(g) / LeafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
             gl.uniform1f(gl.getUniformLocation(prog, 'uGrow'), g);
@@ -535,13 +535,22 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
                 gl.uniform1f(uKindLoc, m.kind || 0);
                 gl.uniform1f(uKeysLoc, m.keys);
                 gl.uniform1f(uVTimeLoc, m.vtime);
+                const tpl = m.tpl;
+                if (tpl) {
+                  gl.uniform3fv(U.uTplMin, tpl.posMin);
+                  gl.uniform3fv(U.uTplRange, tpl.posRange);
+                  gl.uniform2fv(U.uTplFlutter, tpl.flutter);
+                  gl.uniform1f(U.uTplColMax, tpl.colorMax);
+                  gl.uniform4fv(U.uTplTMin, tpl.tMin);
+                  gl.uniform4fv(U.uTplTRange, tpl.tRange);
+                }
                 gl.bindVertexArray(m.vao);
                 for (const [r0, r1] of ranges) {
                   if (m.parts && m.first !== r0) {
                     BindInstanceStreams(m.ib, r0);
                     m.first = r0;
                   }
-                  gl.drawElementsInstanced(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0, r1 - r0);
+                  gl.drawElementsInstanced(gl.TRIANGLES, m.count, m.indexType || gl.UNSIGNED_INT, 0, r1 - r0);
                   drawnTris += (m.count / 3) * (r1 - r0);
                 }
               }
