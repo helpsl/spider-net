@@ -1,7 +1,10 @@
 {
-  "description": "My game, it's spaceships and stuff.",
+  "description": "My game, it's spaceships and stuff. Its planets, orbits and skies started from my solar system explorer shader.",
   "img": "/game.webp",
-  "tags": [ "design", "programming" ],
+  "tags": [
+    "design",
+    "programming"
+  ],
   "title": "Space, the game",
   "url": "/game/"
 }
