@@ -99,7 +99,7 @@ export default class AutoExposure {
    * @param bright The bright things in view, 5 numbers each: the way to it (unit), its size (steradians), its luminance.
    * @param own How many of `bright`'s numbers, from the start, are the craft's own lamps and flames.
    * @param lit The ground by the craft in its engines' light: its luminance.
-   * @param space How far the sky is space (0..1: SkyRenderer.SpaceFactor).
+   * @param space How far the sky is space (0..1: Atmosphere's ThinAir).
    */
   Update(dayNight: DayNight, eye: ReadonlyVec3, forward: ReadonlyVec3, gaze: ReadonlyVec3, onCraft: number, up: ReadonlyVec3, verticalFieldOfView: number, aspect: number,
     height: number, radius: number, crowns: readonly number[], sunVisible: boolean, sunDisc: number, space: number, bright: readonly number[], own: number, lit: number, dt: number) {

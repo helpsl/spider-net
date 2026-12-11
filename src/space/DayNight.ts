@@ -109,21 +109,6 @@ export function MoonBrightness(phaseAngle: number) {
   return 10 ** (-0.4 * (0.026 * i + 4e-9 * i ** 4));
 }
 
-/**
- * Light from the sky, as a fraction of the daylight sky's, from a light
- * (the sun, or the moon as if it were the sun) at `height` (the sine of
- * its height): all of it once the light is a few degrees up (as the day
- * has always looked), a thirtieth with it on the horizon, then ten times less for every 2.5 degrees below (3 lux at the
- * end of civil twilight, -6 degrees; a hundredth of a lux at -12), as
- * twilight really fades.
- */
-export function SkyShare(height: number) {
-  if (height >= 0)
-    return 1 / 30 + (1 - 1 / 30) * smoothstep(0, 0.12, height);
-  const degrees = Math.max(Math.asin(Math.max(-1, height)) * 180 / Math.PI, -25);
-  return 10 ** (0.4 * degrees) / 30;
-}
-
 /** The night sky's own light (stars and airglow) with no moon, as a fraction of the daylight sky's: a thousandth of a lux. */
 export const StarLight = 1e-7;
 /** Its colour (times StarLight). */
@@ -138,8 +123,8 @@ const SunBrightness = 1;
  * The light from a body's sky (`air`) on level ground, per colour, for a
  * light as bright as the sun above the air at `height` (the sine of its
  * height): the air's diffuse light (Atmosphere.SkyIrradiance) while it's
- * up; below the horizon, fading as twilight really does (SkyShare's fall
- * from its value on the horizon).
+ * up; below the horizon, fading as twilight really does (Atmosphere's
+ * Twilight).
  */
 function SkyLight(air: Optics, height: number) {
   const light = SkyIrradiance(air, Math.max(height, 0));
@@ -187,7 +172,7 @@ export function SeasonAt(up: ReadonlyVec3, sunLongitude: number) {
  * Update(up, height) also works out the light where the camera is, for
  * things lit as a whole (ships): the sun (its colour after the air, see
  * Atmosphere), the moon (in its real place and phase, MoonOnDate: sunlight
- * it reflects, far fainter), and the sky's light (SkyShare: through the
+ * it reflects, far fainter), and the sky's light (SkyLight: through the
  * twilight, then the moon's and the stars'); how far eyes have adapted to
  * it; and the season there.
  */
@@ -211,8 +196,6 @@ export default class DayNight {
   MoonStrength = 0;
   /** The moonlight reaching the camera, per colour, after the air (0 when the moon is down): as SunColor, so tiny. */
   readonly MoonColor = vec3.create();
-  /** How much light the sky gives where the camera is, against Earth's clear sky with the sun overhead (the twilight's, the moon's, another air's; the ground's round about where there's none). */
-  SkyAmount = 1;
   /** 0..1: how far sight has gone over to the rods (colour fading to blue-grey: NightGLSL's scotopic), by the light. */
   Scotopic = 0;
   /** 0 at night .. 1 in daylight, where the camera is. */

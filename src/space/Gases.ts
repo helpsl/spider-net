@@ -38,6 +38,17 @@ export interface GasProperties {
  */
 const MethaneAbsorption = [0.084, 0.0175, 0.0021].map((k) => k / (Loschmidt * 1000)) as [number, number, number];
 
+/**
+ * Ozone's absorption cross-section per molecule, m², at 680, 550 and
+ * 440 nm (the Chappuis band: it takes orange and green, and leaves blue):
+ * the values Bruneton's 2017 atmosphere uses, from Gorshelev et al. 2014
+ * (Atmos. Meas. Tech. 7, 609). What keeps the sky overhead blue at dusk,
+ * and twilight as dim as it is.
+ */
+export const OzoneAbsorption: readonly [number, number, number] = [1.209e-25, 3.500e-25, 1.582e-26];
+/** Molecules in a square metre of a column of one Dobson unit. */
+export const DobsonUnit = 2.687e20;
+
 export const Gases = {
   /** Peck & Khanna 1966 (JOSA 56, 1059); King factor Bates 1984. */
   N2: { molarMass: 0.028013, refractivity: [297.2e-6, 299.1e-6, 302.2e-6], kingFactor: 1.035 },

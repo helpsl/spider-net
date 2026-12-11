@@ -6,6 +6,7 @@ import { DisplayGLSL } from "./Display";
 import { Bodies, EarthIndex } from "./Bodies";
 import { BodyCentre, SunlightOn } from "./Planet";
 import { PlanetAxis, StarLight } from "./DayNight";
+import { Veil } from "./AutoExposure";
 import type DayNight from "./DayNight";
 
 /**
@@ -15,8 +16,8 @@ import type DayNight from "./DayNight";
  * nothing. A few dozen instructions per sky pixel, no textures, no extra
  * buffers: cheap on phones.
  *
- * Then the glare: a soft additive glow around the sun's position on screen,
- * over the scene too, faded out when terrain hides the sun.
+ * Then the glare: the veil the sun's light throws over the eye's view, on
+ * the sky round it, faded out when terrain hides the sun.
  */
 
 /** The sun's angular radius as drawn, radians: about twice the real one. */
@@ -112,28 +113,25 @@ void main() {
   outColor = vec4(display(radiance * u_exposure), 1.0);
 }`;
 
-const glareVertexShader = `#version 300 es
-in vec2 a_position;
-uniform vec2 u_centre;   // the sun on screen, in clip space
-uniform vec2 u_size;     // the glow's half size, in clip space
-out vec2 v_offset;
-void main() {
-  v_offset = a_position;
-  // At the far plane: depth tested against the scene (LEQUAL), only the sky (left at the far plane) takes it.
-  gl_Position = vec4(u_centre + a_position * u_size, 1.0, 1.0);
-}`;
+/** How far from the sun its glare is drawn (radians): the rule's good to thirty degrees or so, and by there it's faint. */
+const GlareReach = 0.45;
 
 const glareFragmentShader = `#version 300 es
-precision mediump float;
-in vec2 v_offset;
-uniform vec3 u_color;
+precision highp float;
+in vec2 v_ndc;
+uniform mat4 u_inverseViewProjection;
+uniform vec3 u_toSun;
+uniform vec3 u_light;   // the sunlight at the eye, exposed, times the veil's ${Veil}
 out vec4 outColor;
+${DisplayGLSL}
 void main() {
-  float r = length(v_offset);
-  // A bright core and a wide, faint halo.
-  float glow = exp(-r * r * 60.0) * 0.6 + exp(-r * 5.0) * 0.18;
-  glow *= 1.0 - smoothstep(0.8, 1.0, r);
-  outColor = vec4(u_color * glow, 0.0);
+  vec4 far = u_inverseViewProjection * vec4(v_ndc, 1.0, 1.0);
+  float off = acos(clamp(dot(normalize(far.xyz / far.w), u_toSun), -1.0, 1.0));
+  // The veil the sun's light throws over the eye's view (AutoExposure's Veil): its light over the angle from it
+  // (degrees) squared, no nearer than its own edge.
+  float degrees_ = degrees(max(off, ${SunDisc}));
+  float veil = (1.0 - smoothstep(${(GlareReach * 0.5).toFixed(3)}, ${GlareReach.toFixed(3)}, off)) / (degrees_ * degrees_);
+  outColor = vec4(display(u_light * veil), 0.0);
 }`;
 
 export default class SkyRenderer {
@@ -152,7 +150,7 @@ export default class SkyRenderer {
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.sky = CreateShaderProgram(gl, skyVertexShader, skyFragmentShader);
-    this.glare = CreateShaderProgram(gl, glareVertexShader, glareFragmentShader);
+    this.glare = CreateShaderProgram(gl, skyVertexShader, glareFragmentShader);
     const s = (name: string) => GetUniformLocation(gl, this.sky, name);
     this.skyUniforms = {
       inverseViewProjection: s('u_inverseViewProjection'), axis: s('u_axis'),
@@ -161,7 +159,7 @@ export default class SkyRenderer {
     };
     this.air = new AirUniforms(gl, this.sky);
     const g = (name: string) => GetUniformLocation(gl, this.glare, name);
-    this.glareUniforms = { centre: g('u_centre'), size: g('u_size'), color: g('u_color') };
+    this.glareUniforms = { inverseViewProjection: g('u_inverseViewProjection'), toSun: g('u_toSun'), light: g('u_light') };
 
     const vao = (points: number[]) => {
       const array = gl.createVertexArray();
@@ -229,30 +227,33 @@ export default class SkyRenderer {
   }
 
   /**
-   * Adds the sun's glare over the scene. `sunVisible` says whether the sun
-   * can be seen from the eye (not behind terrain); the glare eases towards it.
+   * Adds the sun's glare over the sky: the veil its light throws over the
+   * eye's view (as the eyes' adapting counts it, AutoExposure), so as wide
+   * and bright as the exposure makes it. `sunVisible` says whether the sun
+   * can be seen from the eye (not behind terrain); the glare eases towards
+   * it.
    */
-  DrawGlare(viewProjection: ReadonlyMat4, up: ReadonlyVec3, dayNight: DayNight, space: number, sunVisible: boolean, deltaTime: number) {
+  DrawGlare(viewProjection: ReadonlyMat4, dayNight: DayNight, sunVisible: boolean, deltaTime: number) {
     const { gl, glareUniforms: u } = this;
     this.sunVisibility += ((sunVisible ? 1 : 0) - this.sunVisibility) * Math.min(deltaTime * 8, 1);
-    const sunHeight = vec3.dot(dayNight.ToSun, up);
-    const strength = this.sunVisibility * Math.max(smoothstep(-0.04, 0.05, sunHeight), space);
-    if (strength < 0.01)
+    // The sunlight reaching the camera (orange through thick air, none below the horizon), exposed.
+    const sun = dayNight.SunColor, light = Veil * dayNight.Exposure * this.sunVisibility;
+    const discDegrees = SunDisc * 180 / Math.PI;
+    if (light * Math.max(sun[0], sun[1], sun[2]) / (discDegrees * discDegrees) < 0.004)
       return;
-    // The sun's position on screen (camera-relative): a point far away in its direction.
-    const far = vec3.scale(vec3.create(), dayNight.ToSun, 10000);
-    const clip = vec4.transformMat4(vec4.create(), [far[0], far[1], far[2], 1], viewProjection);
-    if (clip[3] <= 0)
+    // (Not with the sun so far out of view that none of it reaches in: further from where the camera looks than the view's corner and the glare's reach.)
+    mat4.invert(this.inverseViewProjection, viewProjection);
+    const towards = (x: number, y: number) => {
+      const far = vec4.transformMat4(vec4.create(), [x, y, 1, 1], this.inverseViewProjection);
+      return vec3.normalize(vec3.create(), [far[0] / far[3], far[1] / far[3], far[2] / far[3]]);
+    };
+    const forward = towards(0, 0);
+    if (vec3.angle(dayNight.ToSun, forward) > vec3.angle(towards(1, 1), forward) + GlareReach)
       return;
-    const aspect = gl.drawingBufferWidth / gl.drawingBufferHeight;
-    // The glare is the colour of the sunlight reaching the camera (orange through thick air).
-    const sun = dayNight.SunColor;
-    const brightest = Math.max(sun[0], sun[1], sun[2], 1e-6);
     gl.useProgram(this.glare);
-    gl.uniform2f(u.centre, clip[0] / clip[3], clip[1] / clip[3]);
-    gl.uniform2f(u.size, 0.9 / aspect, 0.9);
-    const glow = strength * Math.min(1, brightest);
-    gl.uniform3f(u.color, glow * sun[0] / brightest, glow * sun[1] / brightest, glow * sun[2] / brightest);
+    gl.uniformMatrix4fv(u.inverseViewProjection, false, this.inverseViewProjection);
+    gl.uniform3fv(u.toSun, dayNight.ToSun);
+    gl.uniform3f(u.light, light * sun[0], light * sun[1], light * sun[2]);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
     // Only where the sky shows: anything in front of the sun (the ship, a
@@ -269,14 +270,4 @@ export default class SkyRenderer {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.BLEND);
   }
-}
-
-/** 0 in the atmosphere, rising to 1 by 40 km above the sea: how much of the sky is space. */
-export function SpaceFactor(height: number) {
-  return smoothstep(4000, 40000, height);
-}
-
-function smoothstep(edge0: number, edge1: number, x: number) {
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
 }

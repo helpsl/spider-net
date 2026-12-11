@@ -51,6 +51,20 @@ export interface Aerosol {
 }
 
 /**
+ * A gas that isn't mixed evenly through the air but lies in a layer of
+ * its own (Earth's ozone, made and broken by sunlight in the stratosphere):
+ * how much of it there is, and where.
+ */
+export interface GasLayer {
+  /** How much is in a column from the ground to space, in Dobson units (a hundredth of a millimetre of it at 0 °C and 1 atm). */
+  readonly column: number;
+  /** Height of its densest above the ground, metres. */
+  readonly peakAltitude: number;
+  /** How far above and below that it thins away to none (evenly), metres. */
+  readonly halfWidth: number;
+}
+
+/**
  * A body's air as measured (Atmosphere.ts works out its light from this
  * alone): its pressure and temperature at the ground (a giant's at its
  * 1 bar level, which its radius is), the gases in it and its aerosol.
@@ -63,6 +77,8 @@ export interface Atmosphere {
   /** Mole fractions of its gases (Gases.ts). */
   readonly composition: Partial<Record<Gas, number>>;
   readonly aerosol?: Aerosol;
+  /** Its ozone layer (Gases.ts' OzoneAbsorption), if it has one. */
+  readonly ozone?: GasLayer;
 }
 
 export interface BodyInfo {
@@ -94,8 +110,11 @@ export const Bodies: readonly BodyInfo[] = [
   { name: 'Earth', explorer: 3, radius: 6_371_000, gravity: 9.8, parent: -1, colour: [0.04, 0.08, 0.06], ground: Ground.Earth,
     // Aerosol: the global mean at 550 nm (MACv2: Kinne 2019, Tellus B): optical depth 0.12, ω₀ 0.94, g 0.70.
     // Not found, and taken as the common choices: its Ångström exponent (1.3, continental) and scale height (1.2 km).
+    // Ozone: 300 Dobson units (the global mean), densest at 25 km and thinning evenly to none 15 km either side (the fit
+    // to its mid-latitude profile that Bruneton 2017 and Hillaire 2020 use).
     atmosphere: { surfacePressure: 101_400, surfaceTemperature: 288, composition: { N2: 0.7808, O2: 0.2095, Ar: 0.00934, CO2: 0.00042 },
-      aerosol: { opticalDepth: 0.12, angstromExponent: 1.3, singleScatteringAlbedo: [0.94, 0.94, 0.94], asymmetry: 0.70, peakAltitude: 0, scaleHeight: 1200 } } },
+      aerosol: { opticalDepth: 0.12, angstromExponent: 1.3, singleScatteringAlbedo: [0.94, 0.94, 0.94], asymmetry: 0.70, peakAltitude: 0, scaleHeight: 1200 },
+      ozone: { column: 300, peakAltitude: 25_000, halfWidth: 15_000 } } },
   { name: 'Moon', explorer: 17, radius: 1_737_400, gravity: 1.62, parent: 0, colour: [0.115, 0.113, 0.106], ground: Ground.Cratered },
   { name: 'Mercury', explorer: 1, radius: 2_439_000, gravity: 3.7, parent: -1, colour: [0.068, 0.065, 0.06], ground: Ground.Cratered },
   // (The explorer's Venus colour is its cloud deck; this is its ground's, dark basalt, under its air.)

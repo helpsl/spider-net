@@ -34,6 +34,7 @@ import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipState } from "./space/ShipModel";
 import ShipRenderer from "./space/ShipRenderer";
 import LocalLights from "./space/LocalLights";
+import { ThinAir } from "./space/Atmosphere";
 import { Display } from "./space/Display";
 import AutoExposure from "./space/AutoExposure";
 import DayNight, { LandAlbedo, OffPlanetAt, PlanetAxis } from "./space/DayNight";
@@ -48,7 +49,7 @@ import { FarDistance } from "./space/BodySizes";
 import { LunarDistance, SurfaceBounds } from "./space/MoonSurface";
 import { SeaLevel } from "./space/TerrainNoise";
 import TerrainRenderer, { FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
-import { SpaceFactor, SunDisc } from "./space/SkyRenderer";
+import { SunDisc } from "./space/SkyRenderer";
 import Walker, { BoardingReach, type WalkInput } from "./space/Walker";
 import InputState from "./core/InputState";
 import Buttons from "./types/Buttons";
@@ -124,6 +125,8 @@ export default class SpaceGame extends Game {
   /** This frame's camera and sky, for drawing ships (set in Draw: see DrawShip). */
   private readonly frameUp = vec3.create();
   private frameSpace = 0;
+  /** How many of ShipRenderer.Bright's numbers are the player's own ship's. */
+  private ownBright = 0;
   private frameLogDepthFar = 0;
   private controls!: OnScreenControls;
   private readonly ship = new Ship();
@@ -525,6 +528,12 @@ export default class SpaceGame extends Game {
     this.ship.LandAt(Position(centre[0] + out[0] * above, centre[1] + out[1] * above, centre[2] + out[2] * above));
   }
 
+  /** How far the air at `eye` is as good as none (Atmosphere.ThinAir), by the body it's by. */
+  ThinAirAt(eye: ReadonlyVec3) {
+    const body = BodyAt(eye);
+    return ThinAir(body, body === EarthIndex ? EarthHeightAboveSea(eye) : HeightAboveSea(eye));
+  }
+
   /** Whether the pilot can climb out: landed and stopped (and the ship not wrecked). */
   get CanLeaveShip() {
     return !this.walker && this.ship.Landed && this.ship.Speed === 0 && !this.Mode.IsShipHidden?.(this.modeContext.MyId);
@@ -807,9 +816,9 @@ export default class SpaceGame extends Game {
     if (onCraft)
       vec3.normalize(gaze, vec3.sub(gaze, this.ship.Position, eye));
     this.exposure.Update(this.dayNight, eye, forward, gaze, onCraft ? 1 : 0, UpAt(eye), FieldOfView, this.gl.drawingBufferWidth / Math.max(1, this.gl.drawingBufferHeight), height, Bodies[BodyAt(eye)].radius, this.trees.Crowns,
-      this.sunVisible, SunDisc, SpaceFactor(EarthHeightAboveSea(eye)),
+      this.sunVisible, SunDisc, this.ThinAirAt(eye),
       // The other bodies, the ships' own lights and flames (the last frame's), and the ground in the engines' light.
-      this.bodies.Bright(eye, [...this.shipRenderer.Bright]), this.shipRenderer.Bright.length, LandAlbedo / Math.PI * this.localLights.OnGround, this.lastDrawDelta);
+      this.bodies.Bright(eye, [...this.shipRenderer.Bright]), this.ownBright, LandAlbedo / Math.PI * this.localLights.OnGround, this.lastDrawDelta);
   }
 
   /** The camera's matrices this frame, for a camera at `eye` (Draw's, and Prepare's for culling). */
@@ -849,7 +858,6 @@ export default class SpaceGame extends Game {
     this.LightShips();
 
     const up = UpAt(eye);
-    const space = SpaceFactor(EarthHeightAboveSea(eye));
     const logDepthFar = FarDistance(eye, FieldOfView / gl.drawingBufferHeight);
     // (The camera's matrices: worked out in PrepareDraw, for this same eye.)
     this.effect.LogDepthFar = logDepthFar;
@@ -860,9 +868,11 @@ export default class SpaceGame extends Game {
     // they're shaded: the ships (nearest, in front of the chase camera), then
     // the grass (itself nearest first) and trees, then the terrain behind it all.
     vec3.copy(this.frameUp, up);
-    this.frameSpace = space;
+    // (For the ships: by the air of the body they're by, not only the planet's.)
+    this.frameSpace = this.ThinAirAt(eye);
     this.frameLogDepthFar = logDepthFar;
     this.shipRenderer.BeginFrame();
+    this.ownBright = 0;
     this.localLights.Update(null, 0, 0);
     if (!this.Mode.IsShipHidden?.(this.modeContext.MyId)) {
       const world = ship.GetWorldMatrix(this.world, eye), throttle = walker ? 0 : ship.Throttle;
@@ -870,6 +880,8 @@ export default class SpaceGame extends Game {
       this.localLights.Update(world, throttle, ship.Altitude);
       this.DrawShip(world, null, { throttle, landed: ship.Landed, steer: ship.SmoothedSteer, thrusters: walker ? 0 : ship.ThrusterShare, heat: ship.Heat,
         compression: ship.Compression });
+      // (Its lamps and flames are the player's own, for the exposure: the first of ShipRenderer.Bright.)
+      this.ownBright = this.shipRenderer.Bright.length;
     }
     for (const remote of this.VisibleRemoteShips())
       if (!this.Mode.IsShipHidden?.(remote.id))
@@ -908,7 +920,7 @@ export default class SpaceGame extends Game {
       this.bodies.DrawPoints(this.viewProjection, eye, dayNight, pixelAngle);
       this.bodies.DrawRings(this.viewProjection, eye, dayNight, logDepthFar);
       // The sun's glare, on the sky only (behind anything in front of it).
-      this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.sunVisible, this.lastDrawDelta);
+      this.sky.DrawGlare(this.viewProjection, dayNight, this.sunVisible, this.lastDrawDelta);
     }
     // The ships' lights, on top (behind anything nearer).
     this.shipRenderer.DrawGlows(this.viewProjection, logDepthFar, FieldOfView / gl.drawingBufferHeight);

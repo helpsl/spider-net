@@ -205,13 +205,13 @@ out vec2 v_pixels;                           // from the centre, in pixels
 out vec4 v_light;
 out float v_reach;
 ${LogDepthGLSL}
-// The quad: out to where the glow's halo is too faint to see.
-const float Reach = 96.0;
+// The quad: out to where the glow's halo is too faint to see, and no further than this (radians) from it.
+const float Reach = radians(8.0);
 void main() {
   vec4 clip = u_viewProjection * vec4(a_centre, 1.0);
   float bright = max(a_light.r, max(a_light.g, a_light.b));
   // (The halo's ${Veil}.0 times the light over the angle, in degrees, squared: out to where it's a few thousandths.)
-  float reach = clamp(sqrt(${Veil}.0 * bright / 0.003) / degrees(u_pixelAngle), 3.0, Reach);
+  float reach = clamp(sqrt(${Veil}.0 * bright / 0.003) / degrees(u_pixelAngle), 3.0, max(Reach / u_pixelAngle, 3.0));
   v_pixels = a_corner * reach;
   v_reach = reach;
   v_light = a_light;
@@ -493,7 +493,7 @@ export default class ShipRenderer {
   /**
    * Draws a ship, and keeps its lights for DrawGlows.
    * @param world The ship's matrix relative to the camera; `viewProjection` camera-relative.
-   * @param up Up where the camera is; `space` how far the sky is space (0..1: SkyRenderer.SpaceFactor).
+   * @param up Up where the camera is; `space` how far the sky is space (0..1: Atmosphere's ThinAir).
    * @param paint Hull colour for another player's ship; null for ours.
    */
   Draw(world: ReadonlyMat4, viewProjection: ReadonlyMat4, logDepthFar: number, up: ReadonlyVec3, space: number,

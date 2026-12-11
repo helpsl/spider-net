@@ -1,6 +1,6 @@
 import type { Aerosol, Atmosphere } from "./Bodies";
 import { Bodies, EarthIndex, GroundColour } from "./Bodies";
-import { Gases as GasTable, MolarGasConstant, Boltzmann, Loschmidt, type Gas, type GasProperties } from "./Gases";
+import { Gases as GasTable, MolarGasConstant, Boltzmann, Loschmidt, OzoneAbsorption, DobsonUnit, type Gas, type GasProperties } from "./Gases";
 
 const Gases: Record<Gas, GasProperties> = GasTable;
 
@@ -63,6 +63,10 @@ export interface Optics {
   readonly aerosolScaleHeight: number;
   /** Height of the aerosol's densest above the ground (0: at the ground). */
   readonly aerosolPeak: number;
+  /** What its ozone layer absorbs where it's densest, per colour; the height of that above the ground; and how far either side of it the layer thins to none (0: no layer). */
+  readonly ozoneAbsorption: Colour;
+  readonly ozonePeak: number;
+  readonly ozoneHalfWidth: number;
   /** Top of the air drawn, above the ground. */
   readonly top: number;
   /** The ground's albedo, per colour: the light it sends back up into the air. */
@@ -101,13 +105,54 @@ function AerosolColumn(height: number, peak: number, scaleHeight: number) {
   return height >= peak ? scaleHeight * Math.exp(-(height - peak) / scaleHeight) : scaleHeight * (2 - Math.exp(-(peak - height) / scaleHeight));
 }
 
+/** How much of a layer (densest at `peak`, thinning evenly to none `halfWidth` above and below it; no layer at 0) is above `height`, in metres of it as densest. The shaders' ozoneColumn. */
+function LayerColumn(height: number, peak: number, halfWidth: number) {
+  if (halfWidth <= 0) return 0;
+  const t = Math.max(-1, Math.min(1, (height - peak) / halfWidth));
+  return halfWidth * (t >= 0 ? 0.5 * (1 - t) * (1 - t) : 1 - 0.5 * (1 + t) * (1 + t));
+}
+
+/**
+ * How much of such a layer a ray meets from `x` (a height) out to space,
+ * over the square root of how far above its lowest point (at height
+ * `lowest`) it is at each height: what's along it, but for a factor
+ * (LayerToLight). The shaders' ozoneBeyond.
+ */
+function LayerBeyond(x: number, lowest: number, peak: number, halfWidth: number) {
+  const lo = peak - halfWidth, hi = peak + halfWidth;
+  const a = Math.max(lo, Math.min(peak, Math.max(x, lowest))), b = Math.max(peak, Math.min(hi, Math.max(x, lowest)));
+  const root = (h: number) => Math.sqrt(Math.max(h - lowest, 0));
+  const ua = root(a), up = root(peak), ub = root(b), uh = root(hi);
+  const rising = (peak - a) / Math.max(ua + up, 1e-3) * ((lowest - lo) + (ua * ua + ua * up + up * up) / 3);
+  const falling = (hi - b) / Math.max(ub + uh, 1e-3) * ((hi - lowest) - (ub * ub + ub * uh + uh * uh) / 3);
+  return 2 * (rising + falling) / halfWidth;
+}
+
+/**
+ * How much of such a layer is along the way from radius `r` to space at
+ * cosine `mu` from the vertical (below the horizontal: down through the
+ * ray's lowest point and out again), in metres of it as densest, on a
+ * body of `radius`. A layer well off the ground isn't met as the air low
+ * down is (Chapman's factor): a ray that grazes the ground goes through it
+ * at a slant of only fifteen or so, and one that passes through the layer
+ * itself, sideways, far longer. The shaders' ozoneToLight.
+ */
+function LayerToLight(r: number, mu: number, radius: number, peak: number, halfWidth: number) {
+  if (halfWidth <= 0) return 0;
+  const nearest = r * Math.sqrt(Math.max(1 - mu * mu, 0)), lowest = nearest - radius, gap = Math.max(peak - lowest, 0);
+  // (A step dh up the layer is this much of the ray, over the root of its height above the lowest point: taken as where the layer's densest.)
+  const along = (gap + nearest) / Math.sqrt(Math.max(gap + 2 * nearest, 1e-6));
+  const beyond = LayerBeyond(r - radius, lowest, peak, halfWidth);
+  return along * (mu >= 0 ? beyond : 2 * LayerBeyond(lowest, lowest, peak, halfWidth) - beyond);
+}
+
 /** A body's air (Bodies.ts) as the shaders take it; null for an airless body. */
 export function OpticsOf(body: number): Optics | null {
   return optics[body];
 }
 
 function OpticsFrom(atmosphere: Atmosphere, gravity: number, radius: number, groundAlbedo: Colour): Optics {
-  const { surfacePressure, surfaceTemperature, composition, aerosol } = atmosphere;
+  const { surfacePressure, surfaceTemperature, composition, aerosol, ozone } = atmosphere;
   const species = Object.entries(composition) as [Gas, number][];
   // The gas: its mean molar mass sets how fast it thins (an isothermal
   // scale height, RT/Mg); its number density at the ground, how much there is.
@@ -127,11 +172,16 @@ function OpticsFrom(atmosphere: Atmosphere, gravity: number, radius: number, gro
   const aerosolExtinction = Wavelengths.map((wavelength) => aerosol ? AerosolOpticalDepth(aerosol, wavelength) / column : 0) as Colour;
   const aerosolScattering = aerosolExtinction.map((extinction, i) => extinction * (aerosol?.singleScatteringAlbedo[i] ?? 1)) as Colour;
   const aerosolAsymmetry = aerosol?.asymmetry ?? 0;
+  // The ozone: its column over the layer's depth (its half-width, for one thinning evenly either side) is how much there is where it's densest.
+  const ozonePeak = ozone?.peakAltitude ?? 0, ozoneHalfWidth = ozone?.halfWidth ?? 0;
+  const ozoneAbsorption = OzoneAbsorption.map((crossSection) => ozone ? crossSection * ozone.column * DobsonUnit / ozone.halfWidth : 0) as Colour;
+  const ozoneAbove = (height: number) => LayerColumn(height, ozonePeak, ozoneHalfWidth);
   const top = Math.max(peak + ScaleHeightsDrawn * aerosolScaleHeight * (aerosol ? 1 : 0), ScaleHeightsDrawn * gasScaleHeight);
   // How much gas and aerosol is above a height (as GLSL's gasColumn, aerosolColumn).
   const gasAbove = (height: number) => gasScaleHeight * Math.exp(-height / gasScaleHeight);
   const aerosolAbove = (height: number) => AerosolColumn(height, peak, aerosolScaleHeight);
-  const depthAbove = (height: number, i: number) => (rayleighScattering[i] + gasAbsorption[i]) * gasAbove(height) + aerosolExtinction[i] * aerosolAbove(height);
+  const depthAbove = (height: number, i: number) => (rayleighScattering[i] + gasAbsorption[i]) * gasAbove(height) + aerosolExtinction[i] * aerosolAbove(height)
+    + ozoneAbsorption[i] * ozoneAbove(height);
   // The layers: split where half the column's optical depth is above (at 550 nm).
   let low = 0, high = top;
   for (let n = 0; n < 60; n++) {
@@ -145,7 +195,8 @@ function OpticsFrom(atmosphere: Atmosphere, gravity: number, radius: number, gro
     for (let i = 0; i < 3; i++) {
       const gas = gasAbove(bottom) - gasAbove(top), aerosolAmount = aerosolAbove(bottom) - aerosolAbove(top);
       const gasScattered = rayleighScattering[i] * gas, aerosolScattered = aerosolScattering[i] * aerosolAmount;
-      const extinction = (rayleighScattering[i] + gasAbsorption[i]) * gas + aerosolExtinction[i] * aerosolAmount;
+      const extinction = (rayleighScattering[i] + gasAbsorption[i]) * gas + aerosolExtinction[i] * aerosolAmount
+        + ozoneAbsorption[i] * (ozoneAbove(bottom) - ozoneAbove(top));
       const w = extinction > 0 ? (gasScattered + aerosolScattered) / extinction : 0;
       const g = gasScattered + aerosolScattered > 0 ? aerosolScattered * aerosolAsymmetry / (gasScattered + aerosolScattered) : 0;
       // Delta-Eddington: the forward peak (a g² share of what's scattered) counted as not scattered at all.
@@ -159,7 +210,7 @@ function OpticsFrom(atmosphere: Atmosphere, gravity: number, radius: number, gro
   };
   return {
     rayleighScattering, gasAbsorption, aerosolScattering, aerosolExtinction, aerosolAsymmetry, gasScaleHeight, aerosolScaleHeight,
-    aerosolPeak: peak, top, groundAlbedo, radius, layerSplit, upper: layer(layerSplit, Infinity), lower: layer(0, layerSplit),
+    aerosolPeak: peak, ozoneAbsorption, ozonePeak, ozoneHalfWidth, top, groundAlbedo, radius, layerSplit, upper: layer(layerSplit, Infinity), lower: layer(0, layerSplit),
   };
 }
 
@@ -186,6 +237,21 @@ export function AirDensity(body: number, height: number) {
   return air ? air.surfaceDensity * Math.exp(-height / air.scaleHeight) : 0;
 }
 
+/**
+ * How far the air `height` above a body is as good as none (0 in air as
+ * thick as Earth's low down, 1 where it's as thin as Earth's 40 km up or
+ * thinner, or there's none): for what goes by the air round a ship, its
+ * flame's shape and the sky's light on it.
+ */
+export function ThinAir(body: number, height: number) {
+  const ratio = AirDensity(body, height) / AirMass[EarthIndex]!.surfaceDensity;
+  if (ratio <= 0)
+    return 1;
+  // (As thin as Earth's this high up.)
+  const t = Math.max(0, Math.min(1, (-AirMass[EarthIndex]!.scaleHeight * Math.log(ratio) - 4000) / 36000));
+  return t * t * (3 - 2 * t);
+}
+
 /** An air whose whole column puts out less than this much light (optical depth, every colour) can't be seen: not drawn (Io's, Triton's). */
 const Visible = 0.01;
 
@@ -207,11 +273,48 @@ export function HazeDensity(opticalDepth: number) {
   return opticalDepth / (HazeScaleHeight * EarthOptics.aerosolExtinction[1] || 1);
 }
 
+/**
+ * The light on level ground under a clear sky by the sun's height, as
+ * measured (Seidelmann, Explanatory Supplement to the Astronomical
+ * Almanac, 1992, after Brown 1952): the log (base 10) of its lux is
+ * c0 + c1 x + c2 x² + c3 x³, x the sun's height in degrees over 90; each
+ * row the height (degrees) it holds down to, then c0 to c3. 759 lux with
+ * the sun on the horizon, 3.4 at the end of civil twilight (-6 degrees),
+ * 0.008 at the end of nautical (-12), 0.0006 at the end of astronomical
+ * (-18): the night sky's own, which is counted apart (DayNight).
+ */
+const TwilightFit: readonly (readonly number[])[] = [
+  [-0.8, 2.88, 22.26, -207.64, 1034.30],
+  [-5, 2.88, 21.81, -258.11, -858.36],
+  [-12, 2.70, 12.17, -431.69, -1899.83],
+  [-18, 13.84, 262.72, 1447.42, 2797.93],
+];
+const TwilightLog = (degrees: number) => {
+  const [, c0, c1, c2, c3] = TwilightFit.find(([from]) => degrees >= from!) ?? TwilightFit[3]!;
+  const x = degrees / 90;
+  return c0! + x * (c1! + x * (c2! + x * c3!));
+};
+/** The night sky's own light on the ground there (the fit's at -18 degrees), against the light with the sun on the horizon. */
+const TwilightNight = 10 ** (TwilightLog(-18) - TwilightLog(0));
+
+/**
+ * How much of the sky's diffuse light is left with the light below the
+ * horizon, against it on the horizon (`height`: the sine of its height,
+ * below 0): as twilight really fades (TwilightFit), to none at -18
+ * degrees. The shaders' twilight().
+ */
+export function Twilight(height: number) {
+  if (height >= 0)
+    return 1;
+  const degrees = Math.asin(Math.max(-1, height)) * 180 / Math.PI;
+  return degrees <= -18 ? 0 : Math.max(10 ** (TwilightLog(degrees) - TwilightLog(0)) - TwilightNight, 0);
+}
+
 const f = (v: number) => v.toExponential(5);
 const v3 = (c: readonly number[]) => `vec3(${c.map(f).join(', ')})`;
 /** Every name OpticsGLSL declares, as uniforms (AirUniforms) or constants. */
 const OpticsNames = ['RayleighScattering', 'GasAbsorption', 'AerosolScattering', 'AerosolExtinction', 'AerosolAsymmetry', 'GasScaleHeight',
-  'AerosolScaleHeight', 'AerosolPeak', 'GroundRadius', 'AtmosphereRadius', 'SunIntensity', 'GroundAlbedo', 'LayerSplit', 'UpperDepth',
+  'AerosolScaleHeight', 'AerosolPeak', 'OzoneAbsorption', 'OzonePeak', 'OzoneHalfWidth', 'GroundRadius', 'AtmosphereRadius', 'SunIntensity', 'GroundAlbedo', 'LayerSplit', 'UpperDepth',
   'UpperAlbedo', 'UpperAsymmetry', 'UpperDepthScale', 'LowerDepth', 'LowerAlbedo', 'LowerAsymmetry', 'LowerDepthScale'];
 
 /**
@@ -231,6 +334,9 @@ const float AerosolAsymmetry = ${o.aerosolAsymmetry.toFixed(4)};
 const float GasScaleHeight = ${o.gasScaleHeight.toFixed(1)};
 const float AerosolScaleHeight = ${o.aerosolScaleHeight.toFixed(1)};
 const float AerosolPeak = ${o.aerosolPeak.toFixed(1)};
+const vec3 OzoneAbsorption = ${v3(o.ozoneAbsorption)};
+const float OzonePeak = ${o.ozonePeak.toFixed(1)};
+const float OzoneHalfWidth = ${o.ozoneHalfWidth.toFixed(1)};
 const float GroundRadius = ${Bodies[EarthIndex].radius.toFixed(1)};
 const float AtmosphereRadius = ${(Bodies[EarthIndex].radius + o.top).toFixed(1)};
 const float SunIntensity = ${SunIntensity.toFixed(1)};
@@ -248,6 +354,8 @@ const vec3 LowerDepthScale = ${v3(o.lower.depthScale)};
 uniform vec3 RayleighScattering, GasAbsorption;   // the gas's, per metre at the ground
 uniform vec3 AerosolScattering, AerosolExtinction; // the aerosol's, per metre where densest
 uniform float AerosolAsymmetry;
+uniform vec3 OzoneAbsorption;      // its ozone layer's, per metre where densest
+uniform float OzonePeak, OzoneHalfWidth;           // that height, and how far either side it thins to none (0: no layer)
 uniform float GasScaleHeight, AerosolScaleHeight, AerosolPeak, GroundRadius, AtmosphereRadius;
 uniform float SunIntensity;        // the sunlight going in, as bright as it is there
 uniform vec3 GroundAlbedo;         // for the diffuse light (Optics)
@@ -264,7 +372,7 @@ ${AtmosphereFunctions}`;
   if (!suffix)
     return glsl;
   const names = [...OpticsNames, 'HazeScaleHeight', 'u_centreFromCamera', 'u_haze', 'raySphere', 'gasColumn', 'aerosolColumn', 'aerosolDensity',
-    'chapman', 'opticalDepthToLight', 'lightTransmittance', 'sunTransmittance', 'twilight', 'rayleighPhase', 'aerosolPhase', 'Diffuse', 'beamCosine', 'layerSolution', 'diffuseLight',
+    'ozoneDensity', 'ozoneColumn', 'ozoneBeyond', 'ozoneToLight', 'chapman', 'opticalDepthToLight', 'lightTransmittance', 'sunTransmittance', 'twilight', 'rayleighPhase', 'aerosolPhase', 'Diffuse', 'beamCosine', 'layerSolution', 'diffuseLight',
     'meanDiffuse', 'scatteringFrom', 'scattering'];
   return glsl.replace(new RegExp(`\\b(${names.join('|')})\\b`, 'g'), `$1${suffix}`);
 }
@@ -295,6 +403,39 @@ float aerosolDensity(float height) {
   return exp(-abs(height - AerosolPeak) / AerosolScaleHeight) + haze;
 }
 
+// The ozone layer: how dense it is at a height (against its densest), and
+// how much of it is above (in metres of it as densest). None with no layer.
+float ozoneDensity(float height) {
+  return OzoneHalfWidth > 0.0 ? max(1.0 - abs(height - OzonePeak) / OzoneHalfWidth, 0.0) : 0.0;
+}
+float ozoneColumn(float height) {
+  if (OzoneHalfWidth <= 0.0) return 0.0;
+  float t = clamp((height - OzonePeak) / OzoneHalfWidth, -1.0, 1.0);
+  return OzoneHalfWidth * (t >= 0.0 ? 0.5 * (1.0 - t) * (1.0 - t) : 1.0 - 0.5 * (1.0 + t) * (1.0 + t));
+}
+// How much of it a ray meets from height x out to space, over the square
+// root of how far above the ray's lowest point (at height 'lowest') it is
+// at each height (LayerBeyond).
+float ozoneBeyond(float x, float lowest) {
+  float lo = OzonePeak - OzoneHalfWidth, hi = OzonePeak + OzoneHalfWidth, from = max(x, lowest);
+  float a = clamp(from, lo, OzonePeak), b = clamp(from, OzonePeak, hi);
+  vec4 u = sqrt(max(vec4(a, OzonePeak, b, hi) - lowest, 0.0));
+  float rising = (OzonePeak - a) / max(u.x + u.y, 1e-3) * ((lowest - lo) + (u.x * u.x + u.x * u.y + u.y * u.y) / 3.0);
+  float falling = (hi - b) / max(u.z + u.w, 1e-3) * ((hi - lowest) - (u.z * u.z + u.z * u.w + u.w * u.w) / 3.0);
+  return 2.0 * (rising + falling) / OzoneHalfWidth;
+}
+// How much of it is along the way from radius r to space at cosine mu
+// from the vertical (below the horizontal: through the ray's lowest point
+// and out again). A layer well off the ground isn't met as the air low
+// down is: this follows the ray through it (LayerToLight).
+float ozoneToLight(float r, float mu) {
+  if (OzoneHalfWidth <= 0.0) return 0.0;
+  float nearest = r * sqrt(max(1.0 - mu * mu, 0.0)), lowest = nearest - GroundRadius, gap = max(OzonePeak - lowest, 0.0);
+  float along = (gap + nearest) / sqrt(max(gap + 2.0 * nearest, 1e-6));
+  float beyond = ozoneBeyond(r - GroundRadius, lowest);
+  return along * (mu >= 0.0 ? beyond : 2.0 * ozoneBeyond(lowest, lowest) - beyond);
+}
+
 // Chapman's grazing factor: how much longer a path at cosine mu from the
 // vertical is through a layer of scale height H, than straight up.
 float chapman(float mu, float H) { return sqrt(mu * mu + H / (GroundRadius * 1.570796)); }
@@ -312,7 +453,7 @@ vec3 opticalDepthToLight(float r, float mu) {
     aerosol = 2.0 * aerosolColumn(lowest) / chapman(0.0, AerosolScaleHeight) - aerosol;
     haze = 2.0 * u_haze * HazeScaleHeight * exp(-lowest / HazeScaleHeight) / chapman(0.0, HazeScaleHeight) - haze;
   }
-  return (RayleighScattering + GasAbsorption) * gas + AerosolExtinction * (aerosol + haze);
+  return (RayleighScattering + GasAbsorption) * gas + AerosolExtinction * (aerosol + haze) + OzoneAbsorption * ozoneToLight(r, mu);
 }
 
 // The fraction of the light from direction toLight (the sun's, the
@@ -343,8 +484,9 @@ float aerosolPhase(float mu) {
 // shorter than a flat air's 1 / mu, and still finite at the horizon).
 vec3 beamCosine(float mu) {
   vec3 gas = (RayleighScattering + GasAbsorption) * GasScaleHeight, aerosol = AerosolExtinction * aerosolColumn(0.0);
+  vec3 ozone = OzoneAbsorption * ozoneColumn(0.0);
   float m = max(mu, 0.0), gasPath = 1.0 / chapman(m, GasScaleHeight);
-  return (gas + aerosol + 1e-12) / (gas * gasPath + aerosol / chapman(m, AerosolScaleHeight) + 1e-12 * gasPath);
+  return (gas + aerosol + ozone + 1e-12) / (gas * gasPath + aerosol / chapman(m, AerosolScaleHeight) + OzoneAbsorption * ozoneToLight(GroundRadius, m) + 1e-12 * gasPath);
 }
 
 // A layer's part of the diffuse light (delta-Eddington, scaled albedo w and
@@ -366,7 +508,11 @@ void layerSolution(vec3 w, vec3 g, vec3 beam, float mu, out vec3 k, out vec3 a, 
 // How much of the diffuse light there'd be with the light on the horizon
 // is left with it below (mu: the sine of its height): Twilight.
 float twilight(float mu) {
-  return mu >= 0.0 ? 1.0 : pow(10.0, 0.4 * max(degrees(asin(max(mu, -1.0))), -25.0));
+  if (mu >= 0.0) return 1.0;
+  float x = degrees(asin(max(mu, -1.0))) / 90.0;
+  if (x <= ${f(TwilightFit[3]![0] / 90)}) return 0.0;
+  vec4 c = ${TwilightFit.map(([from, ...c], i) => (i < 3 ? `x >= ${f(from! / 90)} ? ` : '') + `vec4(${c.map(f).join(', ')})`).join(' : ')};
+  return max(pow(10.0, c.x + x * (c.y + x * (c.z + x * c.w)) - ${f(TwilightFit[0]![1])}) - ${f(TwilightNight)}, 0.0);
 }
 
 // The diffuse light in the air (delta-Eddington, in two layers: Optics),
@@ -403,7 +549,7 @@ Diffuse diffuseLight(float mu0) {
 }
 // Its mean radiance at a height (the air above it, scaled).
 vec3 meanDiffuse(Diffuse d, float height) {
-  vec3 above = (RayleighScattering + GasAbsorption) * gasColumn(height) + AerosolExtinction * aerosolColumn(height);
+  vec3 above = (RayleighScattering + GasAbsorption) * gasColumn(height) + AerosolExtinction * aerosolColumn(height) + OzoneAbsorption * ozoneColumn(height);
   if (height >= LayerSplit) {
     vec3 t = above * UpperDepthScale;
     return max(d.C1u * exp(-d.ku * t) + d.C2u * exp(-d.ku * (UpperDepth - t)) - d.au * exp(-t / d.beam), vec3(0.0));
@@ -451,7 +597,7 @@ vec3 scatteringFrom(vec3 rd, float maxDistance, int steps, vec3 toLight, out vec
     float gas = exp(-height / GasScaleHeight) * stepLength, aerosol = aerosolDensity(height) * stepLength;
     // The view ray's optical depth to the step's start, and across it.
     vec3 before = depth;
-    vec3 across = (RayleighScattering + GasAbsorption) * gas + AerosolExtinction * aerosol;
+    vec3 across = (RayleighScattering + GasAbsorption) * gas + AerosolExtinction * aerosol + OzoneAbsorption * (ozoneDensity(height) * stepLength);
     depth += across;
     // As much of what's scattered across the step as gets out of it (its
     // mean transmittance: all of it in thin air, one over its depth in
@@ -523,6 +669,9 @@ export class AirUniforms {
     gl.uniform1f(at.GasScaleHeight, o.gasScaleHeight);
     gl.uniform1f(at.AerosolScaleHeight, o.aerosolScaleHeight);
     gl.uniform1f(at.AerosolPeak, o.aerosolPeak);
+    gl.uniform3fv(at.OzoneAbsorption, o.ozoneAbsorption);
+    gl.uniform1f(at.OzonePeak, o.ozonePeak);
+    gl.uniform1f(at.OzoneHalfWidth, o.ozoneHalfWidth);
     gl.uniform1f(at.GroundRadius, radius);
     gl.uniform1f(at.AtmosphereRadius, optics ? radius + o.top : 0);
     gl.uniform1f(at.SunIntensity, SunIntensity * sunlight);
@@ -566,7 +715,9 @@ export function AirTransmittance(optics: Optics, radius: number, height: number,
   const horizon = -Math.sqrt(Math.max(1 - (radius * radius) / (r * r), 0));
   const t = Math.max(0, Math.min(1, (mu - (horizon - 0.01)) / 0.03));
   const visible = t * t * (3 - 2 * t);
-  return [0, 1, 2].map((i) => Math.exp(-((optics.rayleighScattering[i] + optics.gasAbsorption[i]) * gas + optics.aerosolExtinction[i] * aerosol)) * visible) as Colour;
+  const ozone = LayerToLight(r, mu, radius, optics.ozonePeak, optics.ozoneHalfWidth);
+  return [0, 1, 2].map((i) => Math.exp(-((optics.rayleighScattering[i] + optics.gasAbsorption[i]) * gas + optics.aerosolExtinction[i] * aerosol
+    + optics.ozoneAbsorption[i] * ozone)) * visible) as Colour;
 }
 
 /**
@@ -578,7 +729,7 @@ export function AirTransmittance(optics: Optics, radius: number, height: number,
  * adapt to where the view is sky (AutoExposure): at dusk the sky towards
  * the sun is a hundred times the rest.
  */
-export function SkyLuminanceAlong(optics: Optics, radius: number, up: ArrayLike<number>, height: number, ray: ArrayLike<number>, toLight: ArrayLike<number>, haze = 0) {
+export function SkyLuminanceAlong(optics: Optics, radius: number, up: ArrayLike<number>, height: number, ray: ArrayLike<number>, toLight: ArrayLike<number>, haze = 0, Steps = 8) {
   const r0 = radius + Math.max(0, height), top = radius + optics.top;
   // Where the ray is in the air: from the eye (or where it comes in, from outside) to where it leaves.
   const b = r0 * (ray[0] * up[0] + ray[1] * up[1] + ray[2] * up[2]);
@@ -592,7 +743,7 @@ export function SkyLuminanceAlong(optics: Optics, radius: number, up: ArrayLike<
   const g = optics.aerosolAsymmetry, g2 = g * g;
   const phaseR = 0.0596831 * (1 + cosine * cosine);
   const phaseA = 0.1193662 * (1 - g2) * (1 + cosine * cosine) / ((2 + g2) * Math.max(1 + g2 - 2 * g * cosine, 1e-4) ** 1.5);
-  const Steps = 8, step = (end - start) / Steps;
+  const step = (end - start) / Steps;
   const depth = [0, 0, 0];
   let total = 0;
   for (let i = 0; i < Steps; i++) {
@@ -601,10 +752,11 @@ export function SkyLuminanceAlong(optics: Optics, radius: number, up: ArrayLike<
     const r = Math.hypot(x, y, z), h = Math.max(0, r - radius);
     const gas = Math.exp(-h / optics.gasScaleHeight) * step;
     const aerosol = (Math.exp(-Math.abs(h - optics.aerosolPeak) / optics.aerosolScaleHeight) + (h < 4000 ? haze * Math.exp(-h / HazeScaleHeight) : 0)) * step;
+    const ozone = optics.ozoneHalfWidth > 0 ? Math.max(1 - Math.abs(h - optics.ozonePeak) / optics.ozoneHalfWidth, 0) * step : 0;
     const light = AirTransmittance(optics, radius, h, (x * toLight[0] + y * toLight[1] + z * toLight[2]) / r, haze);
     let luminance = 0;
     for (let c = 0; c < 3; c++) {
-      const across = (optics.rayleighScattering[c] + optics.gasAbsorption[c]) * gas + optics.aerosolExtinction[c] * aerosol;
+      const across = (optics.rayleighScattering[c] + optics.gasAbsorption[c]) * gas + optics.aerosolExtinction[c] * aerosol + optics.ozoneAbsorption[c] * ozone;
       // (As much of the step's light as gets out of it and through the air before it.)
       const out = Math.exp(-depth[c]) * (across > 1e-6 ? (1 - Math.exp(-across)) / across : 1);
       depth[c] += across;
@@ -613,19 +765,6 @@ export function SkyLuminanceAlong(optics: Optics, radius: number, up: ArrayLike<
     total += luminance;
   }
   return total;
-}
-
-/**
- * How much of the sky's diffuse light is left with the light below the
- * horizon, against it on the horizon (`height`: the sine of its height,
- * below 0): ten times less for every 2.5 degrees (3 lux at the end of civil
- * twilight, -6 degrees; a hundredth of a lux at -12), as twilight really
- * fades (measured), down to -25 degrees. The shaders' twilight().
- */
-export function Twilight(height: number) {
-  if (height >= 0)
-    return 1;
-  return 10 ** (0.4 * Math.max(Math.asin(Math.max(-1, height)) * 180 / Math.PI, -25));
 }
 
 /**
@@ -643,8 +782,10 @@ export function SkyIrradiance(optics: Optics, sunHeightCosine: number): Colour {
     // The cosine the sunlight's thinned by (beamCosine).
     const gas = (optics.rayleighScattering[i] + optics.gasAbsorption[i]) * optics.gasScaleHeight;
     const aerosol = optics.aerosolExtinction[i] * AerosolColumn(0, optics.aerosolPeak, optics.aerosolScaleHeight);
+    const ozone = optics.ozoneAbsorption[i] * LayerColumn(0, optics.ozonePeak, optics.ozoneHalfWidth);
+    const ozoneSlant = optics.ozoneAbsorption[i] * LayerToLight(radius, mu, radius, optics.ozonePeak, optics.ozoneHalfWidth);
     const gasPath = 1 / chapman(mu, optics.gasScaleHeight);
-    const beam = (gas + aerosol + 1e-12) / (gas * gasPath + aerosol / chapman(mu, optics.aerosolScaleHeight) + 1e-12 * gasPath);
+    const beam = (gas + aerosol + ozone + 1e-12) / (gas * gasPath + aerosol / chapman(mu, optics.aerosolScaleHeight) + ozoneSlant + 1e-12 * gasPath);
     // Each layer's solution (layerSolution).
     const solution = (layer: DiffuseLayer) => {
       const w = Math.min(layer.albedo[i], 0.99999), g = layer.asymmetry[i];
