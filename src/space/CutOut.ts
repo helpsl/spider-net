@@ -10,21 +10,28 @@
  * vertex shaders declare gl_Position invariant, so both passes agree). Each
  * pixel is shaded once. The edges are hard (no partial coverage); with
  * `smooth` (Settings.SmoothFoliage, on a multisampled canvas), one pass
- * with alpha to coverage instead: soft edges, slower.
+ * with alpha to coverage instead: soft edges, slower. Without the prepass
+ * (Settings.FoliagePrepass off, for cut-outs that have a 'smooth' shader):
+ * one pass that discards, its geometry drawn once, every layer shaded.
  */
 export type CutOutPass = 'smooth' | 'depth' | 'colour';
 
 /**
  * Draws cut-outs with `draw(pass)` (it binds the pass's program: see
- * CutOutPass) in the frame's colour mask (RGB, not alpha). Leaves the depth
+ * CutOutPass; `smooth` tells it whether 'smooth' is with alpha to coverage)
+ * in the frame's colour mask (RGB, not alpha). Leaves the depth
  * test as it found it (LESS, writing), colour writes on.
  */
-export function DrawCutOut(gl: WebGL2RenderingContext, smooth: boolean, draw: (pass: CutOutPass) => void) {
+export function DrawCutOut(gl: WebGL2RenderingContext, smooth: boolean, draw: (pass: CutOutPass) => void, prepass = true) {
   if (smooth) {
     gl.colorMask(true, true, true, false);
     gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     draw('smooth');
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+  } else if (!prepass) {
+    // (The 'smooth' shader with its coverage off: it discards by a dither across the edge.)
+    gl.colorMask(true, true, true, false);
+    draw('smooth');
   } else {
     gl.colorMask(false, false, false, false);
     draw('depth');

@@ -1,4 +1,4 @@
-import { DisplayGLSL } from "../Display";
+import { ShadeDisplayGLSL, ShadeMost, ShadePrecision } from "../Display";
 import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
@@ -181,16 +181,19 @@ const lightingGLSL = `
 uniform vec3 u_toSun;
 uniform vec3 u_sunColor;
 uniform vec3 u_ambient;
-${DisplayGLSL}
+${ShadeDisplayGLSL}
 uniform vec3 u_moonColor;
 uniform float u_coverage;   // 1: alpha to coverage (multisampled canvas), else a dither stands in
-vec3 light(vec3 n, vec3 up, vec3 toEye) {
-  float sun = max(dot(n, u_toSun) * 0.6 + 0.4, 0.0);
-  float sky = 0.8 + 0.3 * dot(n, up);
+// (In ShadePrecision: see Display.)
+${ShadePrecision} vec3 light(${ShadePrecision} vec3 n, ${ShadePrecision} vec3 up, ${ShadePrecision} vec3 toEye) {
+  ${ShadePrecision} vec3 toSun = u_toSun;
+  ${ShadePrecision} vec3 ambient = min(u_ambient, ${ShadeMost}), sunColor = min(u_sunColor, ${ShadeMost}), moonColor = min(u_moonColor, ${ShadeMost});
+  ${ShadePrecision} float sun = max(dot(n, toSun) * 0.6 + 0.4, 0.0);
+  ${ShadePrecision} float sky = 0.8 + 0.3 * dot(n, up);
   // The sun through the leaves when it's behind them: yellower, as light through a leaf is (as TreeCards').
-  float behind = max(dot(-toEye, u_toSun), 0.0);
-  vec3 through = vec3(1.05, 1.12, 0.55) * (pow(behind, 4.0) * 0.4 + behind * 0.06);
-  return u_ambient * sky + u_sunColor * (sun + through) + u_moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
+  ${ShadePrecision} float behind = max(dot(-toEye, toSun), 0.0);
+  ${ShadePrecision} vec3 through = vec3(1.05, 1.12, 0.55) * (pow(behind, 4.0) * 0.4 + behind * 0.06);
+  return ambient * sky + sunColor * (sun + through) + moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
 }
 bool covered(float alpha) {
   float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -258,7 +261,7 @@ void main() {
   //END
   // A touch darker: measured against the same trees as cards, the clusters
   // (each lit as facing out from the crown) came out about 4% brighter.
-  vec3 colour = display(albedo(picture.rgb * 0.96) * light(normalize(v_normal), normalize(v_up), normalize(-v_fromCamera)));
+  ${ShadePrecision} vec3 colour = display(albedo(picture.rgb * 0.96) * light(normalize(v_normal), normalize(v_up), normalize(-v_fromCamera)));
   outColor = vec4(colour, u_coverage > 0.5 ? alpha : 1.0);
 }`;
 
@@ -480,7 +483,8 @@ void main() {
   // TubeSet.junctionSwell).
   if (v_bark.w > 0.002)
     n = normalize(mix(n, normalize(v_bark.xyz), v_bark.w));
-  outColor = vec4(display(albedo(v_color) * light(n, normalize(v_up), toEye)), 1.0);
+  ${ShadePrecision} vec3 colour = v_color;
+  outColor = vec4(display(albedo(colour) * light(n, normalize(v_up), toEye)), 1.0);
 }`;
 
 const bakeVertexShader = `#version 300 es
@@ -810,10 +814,15 @@ export default class NearTrees {
       gl.vertexAttribI4ui(8, 0, 0, 0, 0);
       gl.uniform1i(instancedLocation, 0);
       gl.uniform1i(tubeUniforms.u_tube, 0);
+      // Only the cell being drawn (see TreeCards' bake): a phone's tiled GPU
+      // then loads and stores that much of the atlas for the frame, not all of it.
+      gl.enable(gl.SCISSOR_TEST);
     };
-    /** Done drawing into them for this frame. */
+    /** Done drawing into them for this frame. (The depth isn't wanted again: each cell clears its own.) */
     const end = () => {
       gl.bindVertexArray(null);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       gl.enable(gl.CULL_FACE);
@@ -843,6 +852,8 @@ export default class NearTrees {
       mat4.multiply(viewProjection, projection, view);
       gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
       gl.viewport(column * CellPixels, row * CellPixels, CellPixels, CellPixels);
+      gl.scissor(column * CellPixels, row * CellPixels, CellPixels, CellPixels);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
       DrawTreeOwn(gl, onGPU, first, count);
       for (const set of onGPU.sets)
         DrawTreeCopies(gl, set, set.runs[cluster * 2], set.runs[cluster * 2 + 1], instancedLocation);
@@ -1776,7 +1787,7 @@ export default class NearTrees {
         gl.bindVertexArray(species.sprites);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, species.spriteCount, count);
       });
-    });
+    }, Settings.FoliagePrepass);
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
   }

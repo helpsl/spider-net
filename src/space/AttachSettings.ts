@@ -8,6 +8,10 @@ const Switches: { key: SwitchKey, label: string, detail: string }[] = [
     key: 'SmoothFoliage', label: 'Smooth leaf edges',
     detail: 'Softens the edges of leaves and grass in the distance. Slower, especially on phones.',
   },
+  {
+    key: 'FoliagePrepass', label: 'Tree pictures: depth first',
+    detail: 'Draws the trees\' leaf pictures twice, their outlines first, so each pixel is coloured once. Off draws them once, colouring every overlapping layer. Which is quicker depends on the device.',
+  },
 ];
 
 /** The settings shown as a choice of a few: their labels, what they do, and the choices (value, name). */

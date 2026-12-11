@@ -1,4 +1,4 @@
-import { DisplayGLSL } from "../Display";
+import { ShadeDisplayGLSL, ShadeMost, ShadePrecision } from "../Display";
 import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
 import GetUniformLocation from "../../utils/GetUniformLocation";
@@ -157,9 +157,9 @@ vec2 frameGrid(vec3 d, out vec2 base) {
 
 /** Round the trees (transparent): dark foliage, so edges blend to it. */
 const Background: [number, number, number] = [0.14, 0.24, 0.1];
-/** Most triangles of trees drawn into the atlas in a frame, while baking as the trees come in (more than SeasonBakeTriangles, with no pictures to draw meanwhile; not so many a phone's frame takes long). */
+/** Most triangles of trees drawn into the atlas in a frame, while baking the first trees as the game loads (more than SeasonBakeTriangles, with no trees to draw meanwhile; not so many a phone's frame takes long). */
 const BakeTriangles = 500_000;
-/** The same, for the pictures rendered again as the season moves on (taking longer, with the old ones drawn meanwhile). */
+/** The same once there are trees on screen (a kind met later, or the pictures rendered again as the season moves on): taking longer, with the scene drawn meanwhile. */
 const SeasonBakeTriangles = 250_000;
 /** How far smaller (further) pictures close the gaps between leaves (see MipCardAtlas). */
 const TreeFill = 0.85;
@@ -527,7 +527,7 @@ uniform float u_coverage;      // 1: alpha to coverage is on (the canvas is mult
 uniform vec3 u_toSun;
 uniform vec3 u_sunColor;
 uniform vec3 u_ambient;
-${DisplayGLSL}
+${ShadeDisplayGLSL}
 uniform vec3 u_moonColor;
 out vec4 outColor;
 uniform float u_exposure;   // DayNight.Exposure
@@ -574,14 +574,17 @@ void main() {
   // Lit as a crown of leaves, by the real sun: the sunny side bright, the
   // far side in shade (light still wraps a little round, through the
   // leaves); the sky from above; a little glow when the sun's behind it.
-  vec3 toEye = normalize(-v_fromCamera);
-  float sun = max(dot(n, u_toSun) * 0.6 + 0.4, 0.0);
-  float sky = 0.8 + 0.3 * dot(n, up);
+  // (Lit and toned in ShadePrecision: see Display.)
+  ${ShadePrecision} vec3 toEye = normalize(-v_fromCamera), toSun = u_toSun, facing = n, above = up;
+  ${ShadePrecision} vec3 ambient = min(u_ambient, ${ShadeMost}), sunColor = min(u_sunColor, ${ShadeMost}), moonColor = min(u_moonColor, ${ShadeMost});
+  ${ShadePrecision} float sun = max(dot(facing, toSun) * 0.6 + 0.4, 0.0);
+  ${ShadePrecision} float sky = 0.8 + 0.3 * dot(facing, above);
   // The sun through the leaves when it's behind them: yellower, as light through a leaf is (as NearTrees').
-  float behind = max(dot(-toEye, u_toSun), 0.0);
-  vec3 through = vec3(1.05, 1.12, 0.55) * (pow(behind, 4.0) * 0.4 + behind * 0.06);
-  vec3 light = u_ambient * sky + u_sunColor * (sun + through) + u_moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
-  outColor = vec4(display(albedo(colour) * light * v_transmittance + v_inscatter * u_exposure), u_coverage > 0.5 ? alpha : 1.0);
+  ${ShadePrecision} float behind = max(dot(-toEye, toSun), 0.0);
+  ${ShadePrecision} vec3 through = vec3(1.05, 1.12, 0.55) * (pow(behind, 4.0) * 0.4 + behind * 0.06);
+  ${ShadePrecision} vec3 light = ambient * sky + sunColor * (sun + through) + moonColor * 0.6 * (0.5 + 0.5 * max(dot(facing, above), 0.0));
+  ${ShadePrecision} vec3 picture = colour, clear = v_transmittance, air = min(v_inscatter * u_exposure, ${ShadeMost});
+  outColor = vec4(display(albedo(picture) * light * clear + air), u_coverage > 0.5 ? alpha : 1.0);
 }`;
 
 /**
@@ -948,9 +951,9 @@ export default class TreeCards {
 
     // A few views a frame (`budget` triangles' worth), not all at once: a
     // whole tree's triangles 256 times over held up one frame for a long
-    // time. Gentler again for the season's pictures, once there are some
-    // to draw meanwhile.
-    const budget = this.atlas && !single ? SeasonBakeTriangles : BakeTriangles;
+    // time. Gentler again once there are trees to draw meanwhile (a kind
+    // met later, the season's pictures).
+    const budget = this.atlas ? SeasonBakeTriangles : BakeTriangles;
     for (const [k, tree] of trees.entries()) {
       const species = index ?? k;
       // The card: square, round the tree's middle, big enough for its crown.
@@ -989,6 +992,11 @@ export default class TreeCards {
         // The crown: an ellipsoid round the upper part of the tree.
         gl.uniform3f(crownCentreLocation, 0, tree.Height * 0.6, 0);
         gl.uniform3f(crownRadiiLocation, Math.max(tree.Radius, tree.Height * 0.2), tree.Height * 0.45, Math.max(tree.Radius, tree.Height * 0.2));
+        // Only the view being drawn: the browser's render pass then covers
+        // that much of the atlas (ANGLE takes its area from the scissor), so
+        // a phone's tiled GPU loads and stores a view's tiles each frame, not
+        // the whole atlas's.
+        gl.enable(gl.SCISSOR_TEST);
         const first = Math.floor(step / parts), last = parts > 1 ? first + 1 : Math.min(first + viewsAtOnce, Frames * Frames);
         const batch = batches[parts > 1 ? step % parts : 0] ?? [];
         for (let k = first; k < last; k++) {
@@ -1001,8 +1009,16 @@ export default class TreeCards {
           mat4.multiply(viewProjection, projection, view);
           gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
           gl.viewport((block[0] * Frames + i) * cellPixels, (block[1] * Frames + j) * cellPixels, cellPixels, cellPixels);
+          gl.scissor((block[0] * Frames + i) * cellPixels, (block[1] * Frames + j) * cellPixels, cellPixels, cellPixels);
+          // (Its own depth, cleared as its first batch is drawn.)
+          if (parts === 1 || step % parts === 0)
+            gl.clear(gl.DEPTH_BUFFER_BIT);
           batch.forEach((draw) => draw());
         }
+        gl.disable(gl.SCISSOR_TEST);
+        // (A view finished within the frame leaves no depth wanted again.)
+        if (parts === 1)
+          gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
         gl.enable(gl.CULL_FACE);
@@ -1204,6 +1220,7 @@ export default class TreeCards {
     // fail the depth test before they're shaded.
     this.near.Draw(viewProjection, chart, dayNight, logDepthFar);
 
+    const smooth = Settings.SmoothFoliage && this.multisampled;
     const drawPass = (pass: CutOutPass) => {
       const u = this.programs[pass].u;
       gl.useProgram(this.programs[pass].program);
@@ -1235,7 +1252,7 @@ export default class TreeCards {
       gl.disable(gl.CULL_FACE);
       // Smooth (alpha to coverage, where the canvas is multisampled) only if
       // chosen: see CutOut. (The alpha isn't written: the canvas would show the page through.)
-      gl.uniform1f(u.u_coverage, pass === 'smooth' ? 1 : 0);
+      gl.uniform1f(u.u_coverage, smooth ? 1 : 0);
 
       for (const { ring, offsets, placements, cardArray, centre } of this.rings) {
         gl.uniform1f(u.u_ring, ring === Rings[0] ? 0 : 1);
@@ -1268,7 +1285,7 @@ export default class TreeCards {
         }
       }
     };
-    DrawCutOut(gl, Settings.SmoothFoliage && this.multisampled, drawPass);
+    DrawCutOut(gl, smooth, drawPass, Settings.FoliagePrepass);
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.enable(gl.CULL_FACE);
