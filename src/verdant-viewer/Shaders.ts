@@ -113,12 +113,23 @@ export const VsInst = `#version 300 es
   // leaves' size for the age; uGrowIn (years): a twig cluster grows in over this;
   // uSwellUntil (years, 0: off): InstanceSet.swells
   uniform float uGrow, uLifeMode, uLifeMax, uLeafScale, uGrowIn, uSwellUntil;
+  // the view's frustum (ViewFrustum: apex, axes, half angles' cosines and sines) and the
+  // instances' bound (its radius a unit of scale, and what is added; under 0: none): an
+  // instance out of view, sent because its level was picked for a wider view, costs no more
+  uniform vec3 uCullO, uCullF, uCullR, uCullU; uniform vec4 uCullC; uniform vec2 uCullBound;
   float swelling(float at, float appear) { float s = clamp((at - appear) / max(1e-6, uSwellUntil - appear), 0.0, 1.0); return s * s * (3.0 - 2.0 * s); }
   vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
   ${SeasonGlsl}
   out vec3 vN, vC, vW, vP;
   out float vOrd, vAO;
   void main() {
+    if (uCullBound.x >= 0.0) {
+      vec3 d = uPosMin + iPos * uPosRange + iLoad * (uLoadMax * uCrop) - uCullO;
+      float r = iScale * uCullBound.x + uCullBound.y, z = dot(d, uCullF);
+      if (z < -r || abs(dot(d, uCullR)) * uCullC.z - z * uCullC.w > r || abs(dot(d, uCullU)) * uCullC.x - z * uCullC.y > r) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return;
+      }
+    }
     // a flower's or fruit's size and ripeness now (InstanceSet.timeline)
     vec4 tl = uTStream > 0.5 ? times(iTime, uTMin, uTRange) : uTMin;
     float size = 1.0, ripe = 0.0, appear = 0.0, gone = 1e9;

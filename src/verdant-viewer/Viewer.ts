@@ -11,7 +11,7 @@ import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
 import { BarkPatterns, FsLine, FsMain, FsMainOf, FsNone, FsTubeBake, FsTubeSel, VsFrond, VsInst, VsInstPick, VsLine, VsMain, VsOrgan, VsTube, VsTubeBake } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
-import { BakeTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewOf, type TubeGl } from './Tubes';
+import { BakeTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
 
 /** A measurement of the GPU's time under way (gpuTime): a part of the frame drawn alone, a few times. */
@@ -476,6 +476,14 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             const g = GrowNow();
             const leafK = LeafMul(g) / LeafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
             gl.uniform1f(gl.getUniformLocation(prog, 'uGrow'), g);
+            const VF = ViewFrustum(view), uCullBound = gl.getUniformLocation(prog, 'uCullBound');
+            if (VF) {
+              gl.uniform3fv(gl.getUniformLocation(prog, 'uCullO'), VF.o);
+              gl.uniform3fv(gl.getUniformLocation(prog, 'uCullF'), VF.f);
+              gl.uniform3fv(gl.getUniformLocation(prog, 'uCullR'), VF.rt);
+              gl.uniform3fv(gl.getUniformLocation(prog, 'uCullU'), VF.up);
+              gl.uniform4f(gl.getUniformLocation(prog, 'uCullC'), VF.cV, VF.sV, VF.cH, VF.sH);
+            }
             scene.jobUntil = performance.now() + SortMs;
             if (scene.progInstPick) {
               for (const im of instMeshes) if (im && im.lod) PickLods(im, view, pxPerRad, 0.12);
@@ -506,6 +514,8 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
               for (const m of im.lod ? im.lods : [im]) {
                 if (!m || !m.instances) continue;
                 gl.uniform1f(U.uLeafScale, (u.foliage && curPlayback ? leafK : 1) * (m.prune || 1));
+                // (its reach at the scale it is drawn at; the sets without levels are few: not tested)
+                gl.uniform2f(uCullBound, VF && im.lod ? im.reach * Math.max(1, (u.foliage && curPlayback ? leafK : 1) * (m.prune || 1)) : -1, im.lod ? im.give : 0);
                 let nI = m.instances;
                 const first = 0;
                 if (m.anch) MoveAnchored(m, curPlayback ? g : curTop);

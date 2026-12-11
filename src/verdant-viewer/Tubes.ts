@@ -418,6 +418,14 @@ export const ViewOf = (eye: readonly number[], target: readonly number[], aspect
 export const ViewMoved = (a: View, b: View) =>
   (Math.hypot(a.eye[0] - b.eye[0], a.eye[1] - b.eye[1], a.eye[2] - b.eye[2]) + Math.hypot(a.target[0] - b.target[0], a.target[1] - b.target[1], a.target[2] - b.target[2])) / Math.max(0.05, b.dist)
   + Math.abs(Math.log(a.aspect / b.aspect));
+/** The view's own frustum, a little wider (ViewSlack, radians): for what is tested against it each frame. */
+export const ViewSlack = 0.03;
+export function ViewFrustum(v: View): Frustum | null {
+  if (!scene.cullOn) return null;
+  const f = V3.norm(V3.sub(v.target, v.eye)), rt = V3.norm(V3.cross(f, Math.abs(f[1]) > 0.999 ? [1, 0, 0] : [0, 1, 0])), up = V3.cross(rt, f);
+  const aV = Math.min(1.5, ViewFov / 2 + ViewSlack), aH = Math.min(1.5, Math.atan(Math.tan(ViewFov / 2) * v.aspect) + ViewSlack);
+  return { o: [v.eye[0], v.eye[1], v.eye[2]], f, rt, up, cV: Math.cos(aV), sV: Math.sin(aV), cH: Math.cos(aH), sH: Math.sin(aH) };
+}
 export function CullFrustum(v: View): Frustum | null {
   if (!scene.cullOn) return null;
   const f = V3.norm(V3.sub(v.target, v.eye)), rt = V3.norm(V3.cross(f, Math.abs(f[1]) > 0.999 ? [1, 0, 0] : [0, 1, 0])), up = V3.cross(rt, f);
@@ -639,7 +647,8 @@ export function TubeRanges(tg: TubeGl, view: View | null, pxPerRad: number, play
  * when the view, the time or the bake has changed.
  */
 export function PickTubes(tg: TubeGl, view: View | null, pxPerRad: number, t: number) {
-  const gl = scene.gl, ts = tg.set, grow = ts.growth, F = view && CullFrustum(view);
+  // (picked afresh for each view: against the view's own frustum, not the ranges' widened one)
+  const gl = scene.gl, ts = tg.set, grow = ts.growth, F = view && ViewFrustum(view);
   const key = JSON.stringify([view, pxPerRad, t, tg.bake.key, !!F]);
   if (tg.selKey === key) return;
   tg.selKey = key;
