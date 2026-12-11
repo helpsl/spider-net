@@ -1563,6 +1563,8 @@ export default class NearTrees {
 
   /** The crowns of the trees near the player this frame, for the exposure (AutoExposure): spheres, 4 numbers each (centre relative to the camera, radius). */
   readonly Crowns: number[] = [];
+  /** Prepare's working figures for each placed tree (see there). */
+  private eachTree = { onScreen: new Uint8Array(0), whole: new Uint8Array(0), nearest: new Float64Array(0), rank: new Float64Array(0), band: new Int32Array(0) };
 
   /**
    * Places the trees near `around` (the player) and uploads them, relative
@@ -1622,16 +1624,24 @@ export default class NearTrees {
 
     // Each tree's bounds (a sphere round its crown, relative to the camera),
     // and whether any of it is on screen: trees off screen aren't drawn.
-    const bounds = new Map<Placed, { centre: number[], radius: number, onScreen: boolean }>();
-    const planes = ScreenPlanes(viewProjection);
-    for (const tree of placed) {
-      const kind = this.species[tree.species];
-      if (!kind)
-        continue;
-      const half = kind.height / 2 * tree.size, radius = Math.max(half, kind.radius * tree.size) * 1.1;
-      const centre = [tree.base[0] + tree.up[0] * half - eye[0], tree.base[1] + tree.up[1] * half - eye[1], tree.base[2] + tree.up[2] * half - eye[2]];
-      bounds.set(tree, { centre, radius, onScreen: SphereInside(planes, centre, radius) });
+    // (Thousands of trees a frame with no pictures: in arrays kept from frame to frame, by the tree's place in `placed`.)
+    if (this.eachTree.onScreen.length < placed.length) {
+      const room = placed.length * 2;
+      this.eachTree = { onScreen: new Uint8Array(room), whole: new Uint8Array(room), nearest: new Float64Array(room), rank: new Float64Array(room), band: new Int32Array(room) };
     }
+    const { onScreen, whole: isWhole, nearest: nearestOf, rank: ranks, band: bandsOf } = this.eachTree;
+    const planes = ScreenPlanes(viewProjection), centre = [0, 0, 0];
+    placed.forEach((tree, i) => {
+      const kind = this.species[tree.species]!;
+      const half = kind.height / 2 * tree.size, radius = Math.max(half, kind.radius * tree.size) * 1.1;
+      centre[0] = tree.base[0] + tree.up[0] * half - eye[0];
+      centre[1] = tree.base[1] + tree.up[1] * half - eye[1];
+      centre[2] = tree.base[2] + tree.up[2] * half - eye[2];
+      onScreen[i] = SphereInside(planes, centre, radius) ? 1 : 0;
+      isWhole[i] = 0;
+      // (Its nearest point, about: its trunk and limbs are within its box's spread of its foot's upright.)
+      nearestOf[i] = Math.hypot(centre[0], centre[1], centre[2]) - Math.max(kind.height / 2, kind.radius) * tree.size;
+    });
     // Every tree on screen whose crown is within DetailRange of the camera
     // or the player (the ship, or on foot: the chase camera is well behind
     // the ship), drawn whole (if there's data for it), nearest first; those
@@ -1657,7 +1667,8 @@ export default class NearTrees {
           return -100 + toTrunk * 0.01;   // inside it: first
         return fromCrown + toTrunk * 0.01 - (wasWhole.has(TreeKey(tree)) ? StickyMetres : 0);
       };
-      const ranks = new Map(placed.map((tree) => [tree, bounds.has(tree) ? rank(tree) : Infinity]));
+      for (let i = 0; i < placed.length; i++)
+        ranks[i] = rank(placed[i]);
       // At most one kind uploaded a frame (megabytes: more at once held up
       // the frame); a tree of a kind not uploaded yet stays as the others.
       let uploaded = false;
@@ -1668,46 +1679,49 @@ export default class NearTrees {
         }
         return this.detailedBuffers.has(species);
       };
-      const candidates = placed.filter((tree) => this.Whole && trees[tree.species] && bounds.get(tree)?.onScreen && ranks.get(tree)! < DetailRange)
-        .sort((a, b) => ranks.get(a)! - ranks.get(b)!);
-      for (const tree of candidates) {
+      const candidates: number[] = [];
+      for (let i = 0; i < placed.length; i++)
+        if (this.Whole && onScreen[i] && ranks[i] < DetailRange && trees[placed[i].species])
+          candidates.push(i);
+      candidates.sort((a, b) => ranks[a] - ranks[b]);
+      for (const i of candidates) {
+        const tree = placed[i];
         if (!ready(tree.species))
           continue;
         whole.add(tree);
+        isWhole[i] = 1;
         const base = [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]];
         const buffers = this.detailedBuffers.get(tree.species);
-        const inside = ranks.get(tree)! < 0;
+        const inside = ranks[i] < 0;
         const { runs, woodRuns, tubeRuns } = buffers ? this.detailedRuns(buffers, viewProjection, chart.AxisX, base, tree.up, tree.yaw, tree.size, inside)
           : { runs: [], woodRuns: [], tubeRuns: { segments: [], tips: [] } };
         this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, slope: tree.slope, inside, runs, woodRuns, tubeRuns });
       }
       // The nearest kind coming not uploaded yet, if there's room for it.
       if (!uploaded && this.detailedBuffers.size < DetailedKept) {
-        let next: Placed | undefined;
-        for (const tree of placed)
-          if (trees[tree.species] && !this.detailedBuffers.has(tree.species) && ranks.get(tree)! < DetailPrefetch && (!next || ranks.get(tree)! < ranks.get(next)!))
-            next = tree;
-        if (next)
-          this.uploadDetailed(next.species);
+        let next = -1;
+        for (let i = 0; i < placed.length; i++)
+          if (ranks[i] < DetailPrefetch && (next < 0 || ranks[i] < ranks[next]) && trees[placed[i].species] && !this.detailedBuffers.has(placed[i].species))
+            next = i;
+        if (next >= 0)
+          this.uploadDetailed(placed[next].species);
       }
     }
     this.wholeLast = new Set([...whole].map(TreeKey));
 
     // Each species' trees in reach, relative to the camera, with their fades.
     const counts = Array.from(this.species, () => 0);
-    const lists = Array.from(this.species, () => [] as { band: number, size: number, floats: number[] }[]);
+    const lists = Array.from(this.species, () => [] as number[]);
     const nearFade = NearFade(), fade = 1;
     const bandOf = (metres: number) => metres < WoodBandNear ? 0 : 1 + Math.floor(Math.log(metres / WoodBandNear) / Math.log(WoodBandStep));
-    for (const tree of placed) {
-      if (whole.has(tree) || vec3.distance(tree.base, around) >= NearSwitch(tree.order, nearFade) || !bounds.get(tree)?.onScreen)
-        continue;
-      // (Its band by its nearest point, about: its trunk and limbs are within its box's spread of its foot's upright.)
-      const b = bounds.get(tree)!, kind = this.species[tree.species]!;
-      const nearest = Math.hypot(b.centre[0], b.centre[1], b.centre[2]) - Math.max(kind.height / 2, kind.radius) * tree.size;
-      lists[tree.species].push({ band: bandOf(nearest), size: tree.size,
-        floats: [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2], tree.up[0], tree.up[1], tree.up[2], tree.yaw, tree.size, fade, tree.slope[0], tree.slope[1]] });
+    placed.forEach((tree, i) => {
+      if (isWhole[i] || !onScreen[i] || vec3.distance(tree.base, around) >= NearSwitch(tree.order, nearFade))
+        return;
+      // (Its band by its nearest point.)
+      bandsOf[i] = bandOf(nearestOf[i]);
+      lists[tree.species].push(i);
       counts[tree.species]++;
-    }
+    });
     // (Metres a pixel at a metre: as detailedRuns'.)
     const pixel = 2 / (Math.hypot(viewProjection[1], viewProjection[5], viewProjection[9]) * gl.drawingBufferHeight);
     this.woodBands.length = 0;
@@ -1720,18 +1734,24 @@ export default class NearTrees {
       if (!counts[s])
         return;
       // Its trees a band after the other (nearest first), and what each band's are drawn with.
-      const list = lists[s].sort((a, b) => a.band - b.band).slice(0, most), bands: WoodBand[] = this.woodBands[s] = [];
-      const wood = species.wood;
-      list.forEach((tree, n) => {
-        this.instanceData.set(tree.floats, n * InstanceFloats);
+      const list = lists[s].sort((a, b) => bandsOf[a] - bandsOf[b]).slice(0, most), bands: WoodBand[] = this.woodBands[s] = [];
+      const wood = species.wood, data = this.instanceData, forest = this.forestTreeData;
+      list.forEach((i, n) => {
+        const tree = placed[i], o = n * InstanceFloats;
+        const x = tree.base[0] - eye[0], y = tree.base[1] - eye[1], z = tree.base[2] - eye[2];
+        data[o] = x; data[o + 1] = y; data[o + 2] = z;
+        data[o + 3] = tree.up[0]; data[o + 4] = tree.up[1]; data[o + 5] = tree.up[2];
+        data[o + 6] = tree.yaw; data[o + 7] = tree.size; data[o + 8] = fade;
+        data[o + 9] = tree.slope[0]; data[o + 10] = tree.slope[1];
         // (With no pictures: the frame's trees as a texture too: where it stands and its heading; its up and size.)
         if (!TreePictures && forestTrees + n < ForestTrees) {
-          const f = tree.floats;
-          this.forestTreeData.set([f[0], f[1], f[2], f[6], f[3], f[4], f[5], f[7]], (forestTrees + n) * ForestTreeTexels * 4);
+          const f = (forestTrees + n) * ForestTreeTexels * 4;
+          forest[f] = x; forest[f + 1] = y; forest[f + 2] = z; forest[f + 3] = tree.yaw;
+          forest[f + 4] = tree.up[0]; forest[f + 5] = tree.up[1]; forest[f + 6] = tree.up[2]; forest[f + 7] = tree.size;
         }
         let band = bands[bands.length - 1];
-        if (!band || band.band !== tree.band)
-          bands.push(band = { band: tree.band, first: n, count: 0, size: 0, sides: 0, pieces: [0, 0] });
+        if (!band || band.band !== bandsOf[i])
+          bands.push(band = { band: bandsOf[i], first: n, count: 0, size: 0, sides: 0, pieces: [0, 0] });
         band.count++;
         band.size = Math.max(band.size, tree.size);
       });
