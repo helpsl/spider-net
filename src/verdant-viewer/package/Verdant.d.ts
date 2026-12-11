@@ -114,7 +114,9 @@
  * forming times, radius keys, deaths, aoKeys), there with GenerateOptions.playback; the
  * set of an earlier time is made from the two (output's tubesAt). TubeSet.age, years and
  * timeMax are gone: PlantOutput.age and years. Tubes come thickest first, whatever
- * their order. */
+ * their order. A blade has a level of 16 rows between the full one and its 8 rows
+ * (Template.lodRows 0, 16, 8, 4, 2, 1), null where that is no coarser than the full
+ * blade. */
 export type ApiVersion = 33;
 
 /** An axis-aligned box: its least and greatest corners. */
