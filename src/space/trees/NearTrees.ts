@@ -120,7 +120,7 @@ const FineWoodNear = 6;
  * so they're thinned and left out from nearer by as much (as many to a part
  * of the screen on any; a phone's GPU has no more to spare for them).
  */
-export const ThinScreen = 1080;
+const ThinScreen = 1080;
 /**
  * The tubes' detail (the finer branches of trees drawn whole: see
  * TreeWorker's Detailed), as Verdant's reference renderer picks it

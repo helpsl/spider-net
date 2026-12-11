@@ -14,7 +14,7 @@ const Switches: { key: SwitchKey, label: string, detail: string }[] = [
   },
   {
     key: 'TreePictures', label: 'Tree pictures',
-    detail: 'Off draws no pictures at all: every tree in 3D with its real leaves, fewer and larger the further off. For comparing speed on a device. Takes effect when the game is next loaded.',
+    detail: 'Off draws no pictures at all: trees within 250 m in 3D with their real leaves, fewer and larger the further off, and none beyond. For comparing speed on a device. Takes effect when the game is next loaded.',
   },
 ];
 
