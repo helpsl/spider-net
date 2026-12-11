@@ -78,7 +78,7 @@ const DetailRange = 1.5;
  * ForestFewest copies a tree; each grown to make up for those left out,
  * until they'd fill the crown as seen ForestFill times over.
  */
-const ForestNear = 1.5, ForestFewest = 3, ForestFill = 2.2;
+const ForestNear = 3, ForestFewest = 3, ForestFill = 2.2;
 /** With no pictures, a tree's finer branches (those in the clusters' pictures otherwise) are drawn too, down to this many pixels across. */
 const TwigMinPixels = 1;
 /** Its trees are drawn in bands, each reaching this many times as far as the one before, from ForestBandNear metres: a band's trees with as many copies as its nearest could want. */
@@ -714,6 +714,8 @@ export default class NearTrees {
   /** Whether trees drawn whole leave out the parts of their crowns off screen, and thin out those further off (for measuring). */
   Cull = true;
   Thin = true;
+  /** For tests: whether the nearest trees are drawn whole (see DetailRange); if not, as every other tree is. */
+  Whole = true;
   /** Instances of templates drawn whole this frame, and in those trees in all. */
   readonly DetailedInstances = [0, 0];
   /** The trees drawn whole last frame, by where they stand (`placed` is worked out again as the player moves). */
@@ -1657,7 +1659,7 @@ export default class NearTrees {
         }
         return this.detailedBuffers.has(species);
       };
-      const candidates = placed.filter((tree) => trees[tree.species] && bounds.get(tree)?.onScreen && ranks.get(tree)! < DetailRange)
+      const candidates = placed.filter((tree) => this.Whole && trees[tree.species] && bounds.get(tree)?.onScreen && ranks.get(tree)! < DetailRange)
         .sort((a, b) => ranks.get(a)! - ranks.get(b)!);
       for (const tree of candidates) {
         if (!ready(tree.species))
