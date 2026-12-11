@@ -116,6 +116,11 @@ export interface TubeGl {
   radius: Float32Array;
   most: Uint8Array;
   may: Uint16Array;
+  /** Whether a tube is drawn at the set's own time (not one shed, of a set with its growth). */
+  shows: Uint8Array;
+  /** The view its tube-by-tube ranges were last found for (TubeRanges), and the rest they hold for. */
+  rangeView: View | null;
+  rangeFor: string;
 }
 
 /** A tube's points decoded (TubePath): formed times, places, wind sway and phase. */
@@ -386,6 +391,7 @@ export function UploadTubes(ts: TubeSet | null | undefined): TubeGl | null {
     selA: selATex, selB: selBTex, stepTex, selTex, selFbo, selKey: null, bound, radiusMin,
     rankRadius: Float32Array.from(byRadius[0], i => tR[i]), rankKey: Float32Array.from(byKey[0], i => key[i]), cellRanks: [byRadius[1], byKey[1]],
     sphere: selA, ends, radius: tR, most: tMaxS, may: new Uint16Array(nt),
+    shows: Uint8Array.from({ length: nt }, (_, i) => (tv.getUint16(i * 16 + 4, true) ? 1 : 0)), rangeView: null, rangeFor: '',
   };
 }
 
@@ -493,6 +499,8 @@ export const TubeThinClass = 0;
 const TubeSpans = TubeClasses.filter(c => !c.over), TubeOverClass = TubeClasses.findIndex(c => c.over);
 /** A set whose farthest point from the eye is within this many times its nearest is drawn by its distance alone; a nearer one tube by tube. */
 export const TubeWholeWithin = 1.6;
+/** A near set's ranges hold until the view has moved this far (ViewMoved). */
+export const TubeRangeMove = 0.1;
 /** Runs of a list nearer than this many tubes are drawn as one. */
 export const TubeRunGap = 16;
 
@@ -530,9 +538,14 @@ function ClassAt(rPx: number, most: number) {
  * whatever the set's size, and little sent but what shows.
  * A set the eye is near or in: tube by tube, each one's classes worked out as the pick
  * does (from its bounding sphere while it is played back: its points move), and the runs
- * of each list whose tubes may be of its class. No list is made: a pass over the tubes.
+ * of each list whose tubes may be of its class. No list is made: a pass over the tubes,
+ * again only once the view has moved TubeRangeMove (ViewMoved), each tube's classes
+ * being all it may be picked for within that move.
  */
 export function TubeRanges(tg: TubeGl, view: View | null, pxPerRad: number, playing: boolean) {
+  const held = pxPerRad + ',' + playing;
+  if (view && tg.rangeView && tg.rangeFor === held && ViewMoved(view, tg.rangeView) < TubeRangeMove) return;
+  tg.rangeView = null;
   for (const d of tg.draws) {
     d.ranges = [];
     d.use = 0;
@@ -564,24 +577,26 @@ export function TubeRanges(tg: TubeGl, view: View | null, pxPerRad: number, play
     }
     return;
   }
-  // each tube's classes
-  const may = tg.may, Sp = tg.sphere, E = tg.ends, edge = 1.01;
+  // each tube's classes, within a move of the eye
+  tg.rangeView = view;
+  tg.rangeFor = held;
+  const may = tg.may, Sp = tg.sphere, E = tg.ends, edge = 1.01, move = TubeRangeMove * view.dist;
   for (let i = 0; i < nt; i++) {
     may[i] = 0;
     const r = Sp[i * 4 + 3];
-    if (!(r > 0) || !InFrustum(F, Sp[i * 4], Sp[i * 4 + 1], Sp[i * 4 + 2], r * 1.001 + 1e-4)) continue;
+    if (!(r > 0) || (!playing && !tg.shows[i]) || !InFrustum(F, Sp[i * 4], Sp[i * 4 + 1], Sp[i * 4 + 2], r * 1.001 + 1e-4)) continue;
     let dNear: number, dFar: number;
     if (playing) {
       const d = Math.hypot(Sp[i * 4] - eye[0], Sp[i * 4 + 1] - eye[1], Sp[i * 4 + 2] - eye[2]);
-      dNear = Math.max(0.05, d - r);
-      dFar = d + r;
+      dNear = Math.max(0.05, d - r - move);
+      dFar = d + r + move;
     } else {
       // (its nearest point: the base, the tip or the middle)
       let d2 = Infinity;
       for (let e = 0; e < 9; e += 3) d2 = Math.min(d2, (E[i * 9 + e] - eye[0]) ** 2 + (E[i * 9 + e + 1] - eye[1]) ** 2 + (E[i * 9 + e + 2] - eye[2]) ** 2);
-      const d = Math.max(0.05, Math.sqrt(d2));
-      dNear = d / edge;
-      dFar = d * edge;
+      const d = Math.sqrt(d2);
+      dNear = Math.max(0.05, d - move) / edge;
+      dFar = Math.max(0.05, d + move) * edge;
     }
     const most = tg.most[i], pxMax = tg.radius[i] * pxPerRad / dNear, pxMin = tg.radius[i] * pxPerRad / dFar;
     if (pxMax < TubeThinPx && ThinShare(i) * TubeThinPx > pxMax) continue;
@@ -592,24 +607,29 @@ export function TubeRanges(tg: TubeGl, view: View | null, pxPerRad: number, play
   // each class's runs of the cell-by-cell lists
   const open = new Int32Array(TubeClasses.length), last = new Int32Array(TubeClasses.length);
   for (const order of [0, 1]) {
-    const rank = tg.cellRanks[order], draws = tg.draws.filter(d => (d.cls === TubeThinClass) === (order === 1));
-    for (const d of draws) d.use = 1;
-    const close = (cls: number) => {
-      for (const d of draws) if (d.cls === cls) add(d, open[cls], last[cls] + 1);
-      open[cls] = -1;
-    };
-    open.fill(-1);
+    const rank = tg.cellRanks[order], mine = order ? 1 : ~1;
+    const drawsOf = TubeClasses.map((_, cls) => tg.draws.filter(d => d.cls === cls && (cls === TubeThinClass) === (order === 1)));
+    for (const draws of drawsOf) for (const d of draws) d.use = 1;
+    const close = (cls: number) => { for (const d of drawsOf[cls]) add(d, open[cls], last[cls] + 1); };
+    let opened = 0;
     for (let q = 0; q < nt; q++) {
-      let bits = may[rank[q]];
-      if (order ? !(bits & 1) : !(bits & ~1)) bits = 0;
-      for (let cls = order ? 0 : 1; cls < (order ? 1 : TubeClasses.length); cls++) {
-        if (bits & (1 << cls)) {
-          if (open[cls] < 0) open[cls] = q;
-          last[cls] = q;
-        } else if (open[cls] >= 0 && q - last[cls] > TubeRunGap) close(cls);
+      const bits = may[rank[q]] & mine;
+      for (let set = bits; set; set &= set - 1) {
+        const cls = 31 - Math.clz32(set & -set);
+        if (!(opened & (1 << cls))) {
+          open[cls] = q;
+          opened |= 1 << cls;
+        }
+        last[cls] = q;
+      }
+      for (let stale = opened & ~bits; stale; stale &= stale - 1) {
+        const cls = 31 - Math.clz32(stale & -stale);
+        if (q - last[cls] <= TubeRunGap) continue;
+        close(cls);
+        opened &= ~(1 << cls);
       }
     }
-    for (let cls = 0; cls < TubeClasses.length; cls++) if (open[cls] >= 0) close(cls);
+    for (let set = opened; set; set &= set - 1) close(31 - Math.clz32(set & -set));
   }
 }
 

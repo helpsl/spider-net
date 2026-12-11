@@ -269,8 +269,6 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       const { tubeGL, organGL, frondGL, linearGL, recGL, supportGL, instMeshes, lineVAO, lineCount } = scene;
       const { curLightDir, curSeasonKeys, curMaterials, curCropLoad, curPlayback, curTop, curYears } = scene;
       if (tubeGL) BakeTubes(tubeGL, GrowNow(), curCropLoad ? cropWeightAt(curCropLoad, state.season) : 0);
-      gl.clearColor(0.055, 0.075, 0.115, 1.0);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
       const target = CamTarget();
       const eye = [
@@ -289,6 +287,9 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         PickTubes(tubeGL, view, pxPerRad, GrowNow());
         TubeRanges(tubeGL, view, pxPerRad, GrowNow() < curTop);
       }
+      // (after the bake and the pick: no other target is drawn to once the frame's has begun)
+      gl.clearColor(0.055, 0.075, 0.115, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
       // (only: one pass alone, or none of them; else all)
       const drawPasses = (only?: WebGLProgram | null) => {
