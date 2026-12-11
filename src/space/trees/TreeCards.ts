@@ -20,7 +20,7 @@ import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SiteGLSL, Slope
 import { Flora } from "./Flora";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
-import { NearFade, Settings, TreeDetailFactor } from "../Settings";
+import { NearFade, Settings, TreeDetailFactor, TreePictures } from "../Settings";
 import type { ParamsPatch } from "../../verdant/package/Verdant";
 
 /**
@@ -914,6 +914,13 @@ export default class TreeCards {
    */
   private async bake(trees: TreeMesh[], templates: TreeTemplate[], index?: number) {
     const { gl } = this;
+    if (!TreePictures) {
+      // No pictures of them: only the trees close up (one alone is made there by grow).
+      if (index === undefined)
+        (await this.near.Bake(trees, templates))();
+      this.nearReady = true;
+      return;
+    }
     const cellPixels = CellPixelsFor(gl), maxLevel = 5;
     // One tree alone (`index`, its slot: see grow): its block only.
     const single = index !== undefined;
@@ -1113,6 +1120,12 @@ export default class TreeCards {
     // (The season first: a tree that comes in is rendered for the season the others are in.)
     this.followSeason(dayNight.Season);
     this.growNext(dayNight.Season);
+    if (!TreePictures) {
+      // No pictures: only the trees close up (none are placed for cards).
+      if (this.nearReady)
+        this.near.Prepare(viewProjection, eye, chart, around, this.bakedSeason, this.kinds, this.kindsVersion);
+      return;
+    }
     if (!this.atlas)
       return;
     const { gl } = this;
@@ -1211,8 +1224,12 @@ export default class TreeCards {
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
     around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number) {
     this.CardsDrawn = 0;
-    if (HeightAboveGround(around) > TreeCards.Reach || !this.atlas)
+    if (HeightAboveGround(around) > TreeCards.Reach || !(TreePictures ? this.atlas : this.nearReady))
       return;
+    if (!TreePictures) {
+      this.near.Draw(viewProjection, chart, dayNight, logDepthFar);
+      return;
+    }
     const { gl } = this;
     this.time += deltaTime;
     const a = chart.Anchor;

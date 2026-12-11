@@ -16,6 +16,14 @@ export interface GameSettings {
    */
   FoliagePrepass: boolean;
   /**
+   * Trees drawn as pictures further off (TreeCards), and their foliage as
+   * pictures close up (NearTrees' clusters). Off: no pictures at all, every
+   * tree within SolidNearDistance as Verdant grows it (its templates, drawn
+   * for every tree of a kind at once: NearTrees' forest), to compare the
+   * two on a device. Taken as the game loads (TreePictures: no pictures are made).
+   */
+  TreePictures: boolean;
+  /**
    * How finely the trees are grown (TreeDetailFactor): fewer branches and
    * leaves (each bigger, so the crowns stay as full) on Low, more on High.
    * Taken when the trees are grown, as the game loads. On Low the small
@@ -39,8 +47,12 @@ export const TreeDetailFactor: Record<GameSettings['TreeDetail'], number> = { Lo
  * at its own distance in the last fifth of Settings.TreeDistance3D.
  */
 export function NearFade(): [number, number] {
-  return [Settings.TreeDistance3D * 0.8, Settings.TreeDistance3D];
+  const distance = TreePictures ? Settings.TreeDistance3D : Math.max(Settings.TreeDistance3D, SolidNearDistance);
+  return [distance * 0.8, distance];
 }
+
+/** With no pictures (Settings.TreePictures off), trees are drawn as NearTrees draws them (their wood as tubes) at least this far. */
+export const SolidNearDistance = 250;
 
 /**
  * Where they're kept. (Version 2: detailed trees became the default. The
@@ -50,7 +62,7 @@ export function NearFade(): [number, number] {
  */
 const StorageKey = 'space-game-settings-2';
 const OldStorageKey = 'space-game-settings';
-const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreeDetail: 'Normal', TreeDistance3D: 40 };
+const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeDetail: 'Normal', TreeDistance3D: 40 };
 
 function load(): GameSettings {
   try {
@@ -66,6 +78,9 @@ function load(): GameSettings {
 
 /** The settings now: read them when drawing (a change takes effect at once). */
 export const Settings: GameSettings = load();
+
+/** Settings.TreePictures as the game loaded. */
+export const TreePictures = Settings.TreePictures;
 
 /** Changes a setting, and keeps it. */
 export function ChangeSetting<K extends keyof GameSettings>(key: K, value: GameSettings[K]) {

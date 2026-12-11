@@ -12,6 +12,10 @@ const Switches: { key: SwitchKey, label: string, detail: string }[] = [
     key: 'FoliagePrepass', label: 'Tree pictures: depth first',
     detail: 'Draws the trees\' leaf pictures twice, their outlines first, so each pixel is coloured once. Off draws them once, colouring every overlapping layer. Which is quicker depends on the device.',
   },
+  {
+    key: 'TreePictures', label: 'Tree pictures',
+    detail: 'Off draws no pictures at all: every tree in 3D with its real leaves, fewer and larger the further off. For comparing speed on a device. Takes effect when the game is next loaded.',
+  },
 ];
 
 /** The settings shown as a choice of a few: their labels, what they do, and the choices (value, name). */

@@ -6,15 +6,15 @@ import { CreateCardAtlas, NextFrame } from "../CardAtlas";
 import { MipCardAtlas } from "../CardMipsGpu";
 import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
-import { NearFade, Settings } from "../Settings";
+import { NearFade, Settings, TreePictures } from "../Settings";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { DrawTreeCopies, DrawTreeOwn, DrawTreeTubes, ReleaseTree, ReleaseTreeTemplates, TubeGrids, TubeInputGLSL, TubeTriangles, TubeUniformsOf, UploadTree, UploadTreeTemplates, type TemplatesOnGPU, type TubeUniforms } from "./TreeDraw";
-import { RootsAsGrownGLSL, TubeGrid, TubeSides, TubeVertexGLSL, UploadRings } from "./Tubes";
+import { RootsAsGrownGLSL, TubeGrid, TubeSides, TubeTexels, TubeVertexGLSL, UploadRings } from "./Tubes";
 import { TreeSpacing } from "./Woods";
 import { FootBelowGround, PlaceBlock, type CensusReply, type CensusRequest, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
 import TreePlaceWorkerUrl from "./TreePlaceWorker.ts?worker";
-import { ClusterFloats, MaxClusters, DetailedChunks, DetailedInstanceBytes, DetailedRankGLSL, ThinBands, DetailedTemplateBytes, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, Slots, StandReach, StandCells, StandSizeMost, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
+import { ClusterFloats, MaxClusters, DetailedChunks, DetailedInstanceBytes, DetailedRank, DetailedRankGLSL, ThinBands, DetailedTemplateBytes, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, TwigSides, Slots, StandReach, StandCells, StandSizeMost, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
  * Trees close up (within Settings.TreeDistance3D), in 3D, as engines draw them between
@@ -72,6 +72,22 @@ const SpriteFloats = 8;
  */
 const DetailRange = 1.5;
 /**
+ * With no pictures, a tree's foliage is all drawn within this many metres
+ * (on a screen ThinScreen high), and beyond it thinned as the square of the
+ * distance (as trees drawn whole are, from ThinNear), down to
+ * ForestFewest copies a tree; each grown to make up for those left out,
+ * until they'd fill the crown as seen ForestFill times over.
+ */
+const ForestNear = 1.5, ForestFewest = 3, ForestFill = 2.2;
+/** With no pictures, a tree's finer branches (those in the clusters' pictures otherwise) are drawn too, down to this many pixels across. */
+const TwigMinPixels = 1;
+/** Its trees are drawn in bands, each reaching this many times as far as the one before, from ForestBandNear metres: a band's trees with as many copies as its nearest could want. */
+const ForestBandNear = 6, ForestBandStep = 1.7;
+/** A tree's own meshes (its meshed leaves and stalks) are drawn within this many metres (on a screen ThinScreen high). */
+const ForestOwnReach = 60;
+/** Copies and trees a row of their textures (see forestTemplateVertexShader), texels a tree, and most trees a frame. */
+const ForestRow = 1024, ForestTreeTexels = 2, ForestTrees = 4096;
+/**
  * Kinds of tree within this many metres (as DetailRange) are uploaded for
  * drawing whole ahead of time, while there's room (DetailedKept), so
  * coming within DetailRange doesn't upload one then (megabytes, a stutter).
@@ -104,7 +120,7 @@ const FineWoodNear = 6;
  * so they're thinned and left out from nearer by as much (as many to a part
  * of the screen on any; a phone's GPU has no more to spare for them).
  */
-const ThinScreen = 1080;
+export const ThinScreen = 1080;
 /**
  * The tubes' detail (the finer branches of trees drawn whole: see
  * TreeWorker's Detailed), as Verdant's reference renderer picks it
@@ -453,6 +469,76 @@ void main() {
   place(local, min(colour * multiplier, vec3(1.0)) * u_tint, a_look.x * a_position.w);
 }`;
 
+/**
+ * With no pictures (Settings.TreePictures off), every tree close up has its
+ * foliage as Verdant grows it: its templates, drawn once for every copy on
+ * every tree of the kind in a band of distance (ForestBandStep). An
+ * instance is a copy on a tree: which copy and which tree from
+ * gl_InstanceID, each read from a texture (the kind's copies, in the order
+ * of their rank, so a band's trees are drawn with the first so many; the
+ * frame's trees). The template's vertices are as for a tree drawn whole,
+ * and so is everything worked out from them (the same shader, but for
+ * where its copy and tree come from).
+ */
+const forestShared = detailShared.replace(/uniform vec3 u_base;[^\n]*\n/, 'vec3 u_base;\n').replace(/uniform vec3 u_up;[^\n]*\n/, 'vec3 u_up;\n').replace(/uniform vec2 u_tree;[^\n]*\n/, 'vec2 u_tree;\n');
+const forestTemplateVertexShader = detailTemplateVertexShader
+  .replace(detailShared, forestShared)
+  .replace(/layout \(location = 6\) in uvec4 a_placing;[^\n]*\n/, 'uvec4 a_placing;\n')
+  .replace(/layout \(location = 7\) in vec4 a_turn;[^\n]*\n/, 'vec4 a_turn;\n')
+  .replace(/layout \(location = 8\) in vec4 a_look;[^\n]*\n/, 'vec4 a_look;\n')
+  .replace(/layout \(location = 9\) in uvec2 a_bend;[^\n]*\n/, `uvec2 a_bend;
+precision highp int;
+uniform highp usampler2D u_copies;   // the kind's copies of this template (DetailedInstanceBytes each, three texels), ForestRow a row
+uniform highp sampler2D u_trees;     // the frame's trees (ForestTreeTexels each), ForestRow a row
+uniform int u_copyCount;             // copies a tree is drawn with here
+uniform int u_firstTree;
+uniform vec3 u_crown;                // the kind's crown: its radius, how many copies it has in all, and the template's size (half across)
+`)
+  .replace('void main() {\n  // (What of the template', `void main() {
+  int tree = u_firstTree + gl_InstanceID / u_copyCount, copy = gl_InstanceID % u_copyCount;
+  ivec2 treeAt = ivec2((tree % ${ForestRow}) * ${ForestTreeTexels}, tree / ${ForestRow});
+  vec4 t0 = texelFetch(u_trees, treeAt, 0), t1 = texelFetch(u_trees, treeAt + ivec2(1, 0), 0);
+  u_base = t0.xyz;
+  u_up = t1.xyz;
+  u_tree = vec2(t0.w, t1.w);
+  ivec2 copyAt = ivec2((copy % ${ForestRow}) * 3, copy / ${ForestRow});
+  a_placing = texelFetch(u_copies, copyAt, 0);
+  // (What of the template`)
+  .replace('  uvec2 bytes = uvec2(a_bend.x & 255u, a_bend.x >> 8u);', `  uvec4 turn = texelFetch(u_copies, copyAt + ivec2(1, 0), 0), more = texelFetch(u_copies, copyAt + ivec2(2, 0), 0);
+  // (As the attributes read them: signed and unsigned normalised.)
+  a_turn = max((vec4(turn) - vec4(greaterThanEqual(turn, uvec4(32768u))) * 65536.0) / 32767.0, -1.0);
+  a_look = vec4(more.x & 255u, more.x >> 8u, more.y & 255u, more.y >> 8u) / 255.0;
+  a_bend = more.zw;
+  uvec2 bytes = uvec2(a_bend.x & 255u, a_bend.x >> 8u);`)
+  .replace('  float scale = unpackHalf2x16(a_placing.w).x / sqrt(keep);', `  // Grown for those left out, but no bigger than fills the crown as seen, shared between those drawn (a crown's leaves hide each other many times over).
+  float size = unpackHalf2x16(a_placing.w).x * a_look.z * u_positionMin.w * u_crown.z;
+  float scale = unpackHalf2x16(a_placing.w).x * max(1.0, min(1.0 / sqrt(keep), u_crown.x * sqrt(${ForestFill.toFixed(1)} / (keep * u_crown.y)) / max(size, 1e-6)));`);
+
+// The trees' own meshes (meshed leaves and stalks) with no pictures: every tree of a kind in a band in a draw, a tree an instance.
+const forestOwnVertexShader = `#version 300 es
+precision highp float;
+layout (location = 0) in vec3 a_position;
+layout (location = 1) in vec3 a_color;
+layout (location = 2) in float a_ao;
+out vec3 v_color;
+out vec3 v_up;
+out vec3 v_fromCamera;
+out float v_fade;
+out vec4 v_bark;
+out vec3 v_smooth;
+${shared}
+void main() {
+  vec3 x, z;
+  vec3 world = treePoint(a_position, x, z);
+  v_bark = vec4(0.0);
+  v_smooth = vec3(0.0);
+  v_color = a_color * (0.45 + 0.55 * a_ao);
+  v_up = a_up;
+  v_fromCamera = world;
+  v_fade = 1.0;
+  gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
+}`;
+
 // Trees drawn whole are solid: no discard (nor alpha to coverage), so the
 // GPU can skip pixels hidden behind nearer leaves before shading them (a
 // shader that can discard turns that off, and a crown is many layers deep).
@@ -537,9 +623,28 @@ export default class NearTrees {
   private readonly woodUniforms: Record<string, WebGLUniformLocation>;
   /** Per tree, once baked: sprites' vertex array and count, trunk and limbs (WoodTubes), instances buffer, crown height, buffers. */
   private species: ({ sprites: WebGLVertexArrayObject, spriteCount: number, wood: WoodTubes,
+    /** With no pictures: its finer branches (the rest of its tubes), thickest first. */
+    twigs: WoodTubes | null,
     instances: WebGLBuffer, crownHeight: number, height: number, radius: number, box: TreeMesh['Box'], buffers: WebGLBuffer[] } | undefined)[] = [];
   private atlas: WebGLTexture | null = null;
+  /** Whether there are trees to draw (with pictures: their atlas). */
+  private any = false;
   private atlasCells: [number, number] = [1, 1];
+  /**
+   * With no pictures (see forestTemplateVertexShader): each kind's foliage
+   * for drawing every tree of it at once, made from the trees whole
+   * (`detailed`) as they come; the frame's trees, as a texture, and where
+   * each kind's start in it; and what was drawn last frame (copies, draws).
+   */
+  private readonly forest = new Map<number, ForestKind>();
+  private readonly forestProgram: WebGLProgram;
+  private readonly forestUniforms: Record<string, WebGLUniformLocation | null>;
+  private readonly forestOwnProgram: WebGLProgram;
+  private readonly forestOwnUniforms: Record<string, WebGLUniformLocation | null>;
+  private readonly forestTrees: WebGLTexture;
+  private readonly forestTreeData = new Float32Array(ForestTrees * ForestTreeTexels * 4);
+  private readonly forestFirst: number[] = [];
+  ForestDrawn = [0, 0];
   private placed: Placed[] = [];
   /**
    * Each block of cells' trees (see PlaceTrees), as the worker found them,
@@ -656,6 +761,17 @@ export default class NearTrees {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin', 'u_templateMin', 'u_templateRange']
       .map((name) => [name, GetUniformLocation(gl, this.detailTemplateProgram, name)]));
+    this.forestProgram = CreateShaderProgram(gl, forestTemplateVertexShader, detailFragmentShader);
+    this.forestUniforms = UniformsOf(gl, this.forestProgram, [...common, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin',
+      'u_templateMin', 'u_templateRange', 'u_copies', 'u_trees', 'u_copyCount', 'u_firstTree', 'u_crown']);
+    this.forestOwnProgram = CreateShaderProgram(gl, forestOwnVertexShader, detailFragmentShader);
+    this.forestOwnUniforms = UniformsOf(gl, this.forestOwnProgram, common);
+    this.forestTrees = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.forestTrees);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, ForestRow * ForestTreeTexels, ForestTrees / ForestRow);
+    gl.bindTexture(gl.TEXTURE_2D, null);
     const spriteNames = [...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas'];
     const sprite = (fragment: string) => {
       const program = CreateShaderProgram(gl, spriteVertexShader, fragment);
@@ -681,8 +797,10 @@ export default class NearTrees {
     let atlas: WebGLTexture | null = null;
     for (let t = 0; t < trees.length; t++) {
       const { entry, picture } = await this.bakeTree(trees[t], gpuTemplates, t);
-      atlas ??= CreateCardAtlas(gl, AtlasColumns * CellPixels, Slots * RowsPerTree * CellPixels, MaxLevel + 1);
-      await this.mipInto(atlas, picture, t);
+      if (picture) {
+        atlas ??= CreateCardAtlas(gl, AtlasColumns * CellPixels, Slots * RowsPerTree * CellPixels, MaxLevel + 1);
+        await this.mipInto(atlas, picture, t);
+      }
       species[t] = entry;
     }
     ReleaseTreeTemplates(gl, gpuTemplates);
@@ -692,6 +810,7 @@ export default class NearTrees {
         gl.deleteTexture(this.atlas);
       this.species = species;
       this.atlas = atlas;
+      this.any = true;
       this.atlasCells = [AtlasColumns, Slots * RowsPerTree];
     };
   }
@@ -707,11 +826,14 @@ export default class NearTrees {
     const gpuTemplates = await UploadTreeTemplates(gl, templates);
     const { entry, picture } = await this.bakeTree(tree, gpuTemplates, index);
     ReleaseTreeTemplates(gl, gpuTemplates);
-    if (!this.atlas) {
-      this.atlas = CreateCardAtlas(gl, AtlasColumns * CellPixels, Slots * RowsPerTree * CellPixels, MaxLevel + 1);
-      this.atlasCells = [AtlasColumns, Slots * RowsPerTree];
+    if (picture) {
+      if (!this.atlas) {
+        this.atlas = CreateCardAtlas(gl, AtlasColumns * CellPixels, Slots * RowsPerTree * CellPixels, MaxLevel + 1);
+        this.atlasCells = [AtlasColumns, Slots * RowsPerTree];
+      }
+      await this.mipInto(this.atlas, picture, index);
     }
-    await this.mipInto(this.atlas, picture, index);
+    this.any = true;
     const old = this.species[index];
     if (old)
       this.releaseSpecies(old);
@@ -724,6 +846,11 @@ export default class NearTrees {
     if (old)
       this.releaseSpecies(old);
     this.species[index] = undefined;
+    const forest = this.forest.get(index);
+    if (forest) {
+      this.releaseForest(forest);
+      this.forest.delete(index);
+    }
     const whole = this.detailedBuffers.get(index);
     if (whole) {
       this.releaseDetailed(whole);
@@ -755,14 +882,14 @@ export default class NearTrees {
 
   /** Whether the tree in slot `index` is drawn close up yet (see BakeTree). */
   Ready(index: number) {
-    return !!this.atlas && !!this.species[index];
+    return this.any && !!this.species[index];
   }
 
   private releaseSpecies(old: NonNullable<NearTrees['species'][number]>) {
     const { gl } = this;
     gl.deleteVertexArray(old.sprites);
     gl.deleteTexture(old.wood.rings);
-    for (const part of old.wood.parts) {
+    for (const part of [...old.wood.parts, ...(old.twigs?.parts ?? [])]) {
       part.grids.forEach((grid) => gl.deleteVertexArray(grid.array));
       gl.deleteTexture(part.pieces);
     }
@@ -784,6 +911,8 @@ export default class NearTrees {
    */
   private async bakeTree(tree: TreeMesh, gpuTemplates: TemplatesOnGPU, slot: number) {
     const { gl } = this;
+    if (!TreePictures)
+      return { entry: this.speciesEntry(tree, []), picture: null };
     const width = AtlasColumns * CellPixels, height = RowsPerTree * CellPixels;
     const target = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, target);
@@ -865,9 +994,22 @@ export default class NearTrees {
     end();
     ReleaseTree(gl, onGPU);
 
-    // Only the trunk and limbs are drawn from here on (the rest is in the
-    // pictures): their tubes (see woodVertexShader).
+    const entry = this.speciesEntry(tree, sprites);
+
+    gl.deleteFramebuffer(framebuffer);
+    gl.deleteRenderbuffer(depth);
+    return { entry, picture: target };
+  }
+
+  /**
+   * A kind of tree as it's drawn from then on: its trunk and limbs' tubes
+   * (see woodVertexShader), its clusters' pictures' sprites (the rest of it
+   * is in them; none with no pictures).
+   */
+  private speciesEntry(tree: TreeMesh, sprites: number[]) {
+    const { gl } = this;
     const wood = this.woodTubes(tree);
+    const twigs = TreePictures ? null : this.woodTubes(TwigTubes(tree), wood.rings);
 
     const instances = gl.createBuffer()!, spriteVertices = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, instances);
@@ -882,7 +1024,7 @@ export default class NearTrees {
       gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
     });
     this.bindInstances(instances);
-    for (const grid of wood.parts.flatMap((part) => part.grids)) {
+    for (const grid of [wood, ...(twigs ? [twigs] : [])].flatMap((tubes) => tubes.parts.flatMap((part) => part.grids))) {
       gl.bindVertexArray(grid.array);
       this.bindInstances(instances);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, grid.indices);
@@ -891,14 +1033,12 @@ export default class NearTrees {
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     const entry = {
       sprites: spriteArray, spriteCount: sprites.length / SpriteFloats,
-      wood,
+      wood, twigs,
       instances, crownHeight: tree.Height * 0.6, height: tree.Height, radius: tree.Radius, box: tree.Box,
-      buffers: [instances, spriteVertices, ...wood.parts.flatMap((part) => part.grids.map((grid) => grid.indices))],
+      buffers: [instances, spriteVertices, ...[wood, ...(twigs ? [twigs] : [])].flatMap((tubes) => tubes.parts.flatMap((part) => part.grids.map((grid) => grid.indices)))],
     };
 
-    gl.deleteFramebuffer(framebuffer);
-    gl.deleteRenderbuffer(depth);
-    return { entry, picture: target };
+    return entry;
   }
 
   /**
@@ -907,7 +1047,7 @@ export default class NearTrees {
    * tree as they're drawn.
    */
   SetDetailed(reply: DetailedReply) {
-    if (reply.detailedSeason !== this.detailedRequested || Settings.TreeDistance3D <= 0)
+    if (reply.detailedSeason !== this.detailedRequested || !this.wholeWanted())
       return;
     if (reply.only !== undefined && this.detailed?.season === reply.detailedSeason) {
       for (const template of reply.templates)
@@ -932,7 +1072,7 @@ export default class NearTrees {
    * (if trees are drawn in 3D at all).
    */
   RequestDetailedTree(season: number, index: number) {
-    if (Settings.TreeDistance3D <= 0 || !this.RequestDetailed)
+    if (!this.wholeWanted() || !this.RequestDetailed)
       return;
     this.detailedRequested = season;
     this.RequestDetailed(season, index);
@@ -981,31 +1121,15 @@ export default class NearTrees {
     gl.bindVertexArray(null);
     const sets: DetailedSetBuffers[] = [];
     for (const set of tree.Sets) {
-      let template = this.templateBuffers.get(set.Template);
-      if (!template) {
-        const data = this.templates.get(set.Template);
-        if (!data)
-          continue;
-        template = {
-          fruit: data.Fruit,
-          parts: data.Parts.map((part) => ({
-            vertices: buffer(gl.ARRAY_BUFFER, part.Vertices), indices: buffer(gl.ELEMENT_ARRAY_BUFFER, part.Indices), count: part.Indices.length,
-            indexType: part.Indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, min: part.PositionMin, range: [...part.PositionRange, part.ColorMax],
-          })),
-        };
-        this.templateBuffers.set(set.Template, template);
-      }
+      const template = this.templateBuffer(set.Template);
+      if (!template)
+        continue;
       const instances = buffer(gl.ARRAY_BUFFER, set.Instances);
       buffers.push(instances);
       const arrays = template.parts.map((part) => {
         const array = gl.createVertexArray()!;
         gl.bindVertexArray(array);
-        gl.bindBuffer(gl.ARRAY_BUFFER, part.vertices);
-        // (Normalised integers: see DetailedTemplateBytes.)
-        ([[0, gl.UNSIGNED_SHORT, 0], [1, gl.UNSIGNED_BYTE, 8], [2, gl.UNSIGNED_BYTE, 12], [3, gl.UNSIGNED_BYTE, 16]] as const).forEach(([at, type, offset]) => {
-          gl.enableVertexAttribArray(at);
-          gl.vertexAttribPointer(at, 4, type, true, DetailedTemplateBytes, offset);
-        });
+        this.templateAttributes(part.vertices);
         this.instanceAttributes(instances, 0);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.indices);
         return array;
@@ -1050,9 +1174,131 @@ export default class NearTrees {
     this.detailedRequested = NaN;
   }
 
+  /** Whether the trees are wanted whole (DetailedTree): for drawing those nearest so, or, with no pictures, every one's foliage. */
+  private wholeWanted() {
+    return Settings.TreeDistance3D > 0 || !TreePictures;
+  }
+
+  /**
+   * The kind in `slot`'s foliage for drawing every tree of it at once (see
+   * ForestKind), made the first time it's wanted from the kind whole, and
+   * again when that changes (another season's); none till that's come.
+   */
+  private forestKind(slot: number): ForestKind | undefined {
+    const tree = this.detailed?.trees[slot], species = this.species[slot];
+    const kept = this.forest.get(slot);
+    if (kept?.tree === tree || !tree || !species)
+      return kept?.tree === tree ? kept : undefined;
+    if (kept)
+      this.releaseForest(kept);
+    const { gl } = this;
+    gl.bindVertexArray(null);
+    const sets: ForestKind['sets'] = [];
+    for (const set of tree.Sets) {
+      const template = this.templateBuffer(set.Template);
+      if (!template || !set.Count)
+        continue;
+      // Its copies in the order of their rank (DetailedRank, of where they are: as the shader's).
+      const places = new Uint16Array(set.Instances.buffer, set.Instances.byteOffset, set.Count * DetailedInstanceBytes / 2);
+      const ranked = Array.from({ length: set.Count }, (_, k) => ({ k, rank: DetailedRank(places[k * 12], places[k * 12 + 1], places[k * 12 + 2]) })).sort((a, b) => a.rank - b.rank);
+      const rows = Math.ceil(set.Count / ForestRow), data = new Uint16Array(rows * ForestRow * 12);
+      ranked.forEach(({ k }, at) => data.set(places.subarray(k * 12, k * 12 + 12), at * 12));
+      const copies = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, copies);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16UI, ForestRow * 3, rows, 0, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, data);
+      const arrays = template.parts.map((part) => {
+        const array = gl.createVertexArray()!;
+        gl.bindVertexArray(array);
+        this.templateAttributes(part.vertices);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.indices);
+        gl.bindVertexArray(null);
+        return array;
+      });
+      sets.push({ copies, ranks: Float32Array.from(ranked, (r) => r.rank), arrays, parts: template.parts, fruit: template.fruit, decode: set.Decode });
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    // Its own meshes (as the wood: position, colour, ambient occlusion), a tree an instance.
+    let own: ForestKind['own'] = null;
+    if (tree.Indices.length) {
+      const vertices = gl.createBuffer()!, indices = gl.createBuffer()!, array = gl.createVertexArray()!;
+      gl.bindVertexArray(array);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+      gl.bufferData(gl.ARRAY_BUFFER, tree.Vertices, gl.STATIC_DRAW);
+      [[0, 3, 0], [1, 3, 3], [2, 1, 6]].forEach(([at, size, offset]) => {
+        gl.enableVertexAttribArray(at);
+        gl.vertexAttribPointer(at, size, gl.FLOAT, false, TreeFloatsPerVertex * 4, offset * 4);
+      });
+      this.bindInstances(species.instances);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tree.Indices, gl.STATIC_DRAW);
+      gl.bindVertexArray(null);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      own = { array, count: tree.Indices.length, pointedAt: 0, buffers: [vertices, indices] };
+    }
+    const made = { tree, copies: tree.Sets.reduce((sum, set) => sum + set.Count, 0), sets, own };
+    this.forest.set(slot, made);
+    return made;
+  }
+
+  private releaseForest(kind: ForestKind) {
+    const { gl } = this;
+    for (const set of kind.sets) {
+      gl.deleteTexture(set.copies);
+      set.arrays.forEach((array) => gl.deleteVertexArray(array));
+    }
+    if (kind.own) {
+      gl.deleteVertexArray(kind.own.array);
+      kind.own.buffers.forEach((buffer) => gl.deleteBuffer(buffer));
+    }
+  }
+
+  /** A template's buffers (its parts' vertices and indices), uploaded the first time it's wanted; none if the template isn't here. */
+  private templateBuffer(id: string) {
+    let template = this.templateBuffers.get(id);
+    if (!template) {
+      const data = this.templates.get(id);
+      if (!data)
+        return undefined;
+      const { gl } = this;
+      // (Buffers are made with no vertex array bound: binding an index buffer would otherwise change that array's.)
+      gl.bindVertexArray(null);
+      const buffer = (target: number, bytes: ArrayBufferView) => {
+        const b = gl.createBuffer()!;
+        gl.bindBuffer(target, b);
+        gl.bufferData(target, bytes, gl.STATIC_DRAW);
+        return b;
+      };
+      template = {
+        fruit: data.Fruit,
+        parts: data.Parts.map((part) => ({
+          vertices: buffer(gl.ARRAY_BUFFER, part.Vertices), indices: buffer(gl.ELEMENT_ARRAY_BUFFER, part.Indices), count: part.Indices.length,
+          indexType: part.Indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, min: part.PositionMin, range: [...part.PositionRange, part.ColorMax],
+        })),
+      };
+      this.templateBuffers.set(id, template);
+    }
+    return template;
+  }
+
+  /** A template part's vertices (normalised integers: see DetailedTemplateBytes) as the bound vertex array's. */
+  private templateAttributes(vertices: WebGLBuffer) {
+    const { gl } = this;
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
+    ([[0, gl.UNSIGNED_SHORT, 0], [1, gl.UNSIGNED_BYTE, 8], [2, gl.UNSIGNED_BYTE, 12], [3, gl.UNSIGNED_BYTE, 16]] as const).forEach(([at, type, offset]) => {
+      gl.enableVertexAttribArray(at);
+      gl.vertexAttribPointer(at, 4, type, true, DetailedTemplateBytes, offset);
+    });
+  }
+
   /** Lets go of the templates, and their buffers (no tree drawn whole uses them: see dropDetailed). */
   private dropTemplates() {
     const { gl } = this;
+    // (The kinds' foliage for drawing every tree at once is drawn from them.)
+    for (const kind of this.forest.values())
+      this.releaseForest(kind);
+    this.forest.clear();
     for (const template of this.templateBuffers.values())
       template.parts.forEach((part) => { gl.deleteBuffer(part.vertices); gl.deleteBuffer(part.indices); });
     this.templateBuffers.clear();
@@ -1122,7 +1368,7 @@ export default class NearTrees {
    * each number of sides they're drawn with (its grid's indices; the trees'
    * instances bound in bakeTree).
    */
-  private woodTubes(tree: TreeTubes): WoodTubes {
+  private woodTubes(tree: TreeTubes, rings?: WebGLTexture): WoodTubes {
     const { gl } = this;
     gl.bindVertexArray(null);
     const parts = ([[tree.TubeSegments, tree.SegmentRuns], [tree.TubeTips, tree.TipRuns]] as const).map(([rings, runs], tip) => {
@@ -1149,7 +1395,7 @@ export default class NearTrees {
       return { pieces, count, trunk: tree.TrunkPieces[tip], radii: tree.WoodRadii[tip], grids };
     });
     gl.bindTexture(gl.TEXTURE_2D, null);
-    return { rings: UploadRings(gl, tree.TubeRings), parts, sides: tree.WoodSides, rib: tree.Rib, pad: tree.Pad };
+    return { rings: rings ?? UploadRings(gl, tree.TubeRings), parts, sides: tree.WoodSides, rib: tree.Rib, pad: tree.Pad };
   }
 
   /**
@@ -1326,13 +1572,13 @@ export default class NearTrees {
     this.drawCounts.length = 0;
     this.detailedNow = [];
     this.Crowns.length = 0;
-    if (!this.atlas)
+    if (!this.any)
       return;
     const { gl } = this;
     // Trees whole: their data for the season the pictures are of (asked for
     // once; until it comes, the last season's), or all let go when the
     // trees aren't drawn in 3D at all (Settings.TreeDistance3D 0).
-    const detailedOn = Settings.TreeDistance3D > 0;
+    const detailedOn = this.wholeWanted();
     if (!detailedOn) {
       if (this.detailed)
         this.dropDetailed(true);
@@ -1345,7 +1591,7 @@ export default class NearTrees {
     const along = vec3.dot(fromCentre, a);
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
-    const key = `${chart.Version} ${kindsVersion} ${Math.round(pu / Spacing)} ${Math.round(pv / Spacing)} ${Settings.TreeDistance3D}`;
+    const key = `${chart.Version} ${kindsVersion} ${Math.round(pu / Spacing)} ${Math.round(pv / Spacing)} ${NearFade()[1]}`;
     if (key !== this.placedFor || this.blocksArrived) {
       this.blocksArrived = false;
       this.place(pu, pv, chart, kinds, kindsVersion);
@@ -1454,6 +1700,7 @@ export default class NearTrees {
     // (Metres a pixel at a metre: as detailedRuns'.)
     const pixel = 2 / (Math.hypot(viewProjection[1], viewProjection[5], viewProjection[9]) * gl.drawingBufferHeight);
     this.woodBands.length = 0;
+    let forestTrees = 0;
     this.species.forEach((species, s) => {
       if (!species)
         return;
@@ -1463,22 +1710,29 @@ export default class NearTrees {
         return;
       // Its trees a band after the other (nearest first), and what each band's are drawn with.
       const list = lists[s].sort((a, b) => a.band - b.band).slice(0, most), bands: WoodBand[] = this.woodBands[s] = [];
-      const wood = species.wood, thickest = Math.max(wood.parts[0].radii[0] ?? 0, wood.parts[1].radii[0] ?? 0);
+      const wood = species.wood;
       list.forEach((tree, n) => {
         this.instanceData.set(tree.floats, n * InstanceFloats);
+        // (With no pictures: the frame's trees as a texture too: where it stands and its heading; its up and size.)
+        if (!TreePictures && forestTrees + n < ForestTrees) {
+          const f = tree.floats;
+          this.forestTreeData.set([f[0], f[1], f[2], f[6], f[3], f[4], f[5], f[7]], (forestTrees + n) * ForestTreeTexels * 4);
+        }
         let band = bands[bands.length - 1];
         if (!band || band.band !== tree.band)
           bands.push(band = { band: tree.band, first: n, count: 0, size: 0, sides: 0, pieces: [0, 0] });
         band.count++;
         band.size = Math.max(band.size, tree.size);
       });
-      for (const band of bands) {
+      // What a band's trees' tubes are drawn with: the sides (within half a pixel of round), and the pieces at least `pixels` across there.
+      const fit = (tubes: WoodTubes, band: WoodBand, pixels: number) => {
         // (Metres a pixel at the band's nearest; the first band's trees are drawn in full.)
         const across = band.band ? WoodBandNear * WoodBandStep ** (band.band - 1) * pixel : 0;
-        band.sides = TubeSides.find((sides) => sides >= wood.sides || thickest * band.size * (1 - Math.cos(Math.PI / sides)) < across * 0.5) ?? wood.sides;
-        band.pieces = wood.parts.map((part) => {
+        const widest = Math.max(tubes.parts[0].radii[0] ?? 0, tubes.parts[1].radii[0] ?? 0);
+        const sides = TubeSides.find((count) => count >= tubes.sides || widest * band.size * (1 - Math.cos(Math.PI / count)) < across * 0.5) ?? tubes.sides;
+        const pieces = tubes.parts.map((part) => {
           // (The limbs: thickest first, so the first too thin by halving.)
-          const least = across * TubeMinPixels / (2 * band.size);
+          const least = across * pixels / (2 * band.size);
           let low = part.trunk, end = part.count;
           while (low < end) {
             const middle = (low + end) >> 1;
@@ -1489,11 +1743,24 @@ export default class NearTrees {
           }
           return end;
         }) as [number, number];
+        return { sides, pieces };
+      };
+      for (const band of bands) {
+        Object.assign(band, fit(wood, band, TubeMinPixels));
+        band.twigs = species.twigs ? fit(species.twigs, band, TwigMinPixels) : undefined;
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, species.instances);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, list.length * InstanceFloats);
+      this.forestFirst[s] = forestTrees;
+      forestTrees = Math.min(ForestTrees, forestTrees + list.length);
     });
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    if (!TreePictures && forestTrees) {
+      gl.bindTexture(gl.TEXTURE_2D, this.forestTrees);
+      const rows = Math.ceil(forestTrees / ForestRow);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ForestRow * ForestTreeTexels, rows, gl.RGBA, gl.FLOAT, this.forestTreeData, 0);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
   }
 
   /**
@@ -1631,7 +1898,7 @@ export default class NearTrees {
    */
   Draw(viewProjection: ReadonlyMat4, chart: { AxisX: ReadonlyVec3 }, dayNight: DayNight, logDepthFar: number) {
     this.TreesDrawn = 0;
-    if (!this.atlas || (!this.drawCounts.some((n) => n > 0) && !this.detailedNow.length))
+    if (!this.any || (!this.drawCounts.some((n) => n > 0) && !this.detailedNow.length))
       return;
     const { gl } = this;
     const smooth = Settings.SmoothFoliage && this.multisampled;
@@ -1744,34 +2011,37 @@ export default class NearTrees {
       if (!count || !species)
         return;
       this.TreesDrawn += count;
-      const wood = species.wood;
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, wood.rings);
-      gl.uniform4fv(wu.u_crossSection, wood.rib);
-      gl.uniform3fv(wu.u_pad, wood.pad);
-      wood.parts.forEach((part, tip) => {
-        if (!part.count)
-          return;
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, part.pieces);
-        gl.uniform1i(wu.u_tip, tip ? NearTipBands : 0);
-        for (const band of this.woodBands[s] ?? []) {
-          const grid = part.grids.find((g) => g.sides === band.sides);
-          if (!grid || !band.pieces[tip])
-            continue;
-          gl.uniform1i(wu.u_sides, grid.sides);
-          gl.uniform1i(wu.u_pieceVertices, grid.pieceVertices);
-          gl.bindVertexArray(grid.array);
-          if (grid.pointedAt !== band.first) {
-            this.bindInstances(species.instances, band.first);
-            grid.pointedAt = band.first;
+      for (const wood of [species.wood, ...(species.twigs ? [species.twigs] : [])]) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, wood.rings);
+        gl.uniform4fv(wu.u_crossSection, wood.rib);
+        gl.uniform3fv(wu.u_pad, wood.pad);
+        wood.parts.forEach((part, tip) => {
+          if (!part.count)
+            return;
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, part.pieces);
+          gl.uniform1i(wu.u_tip, tip ? NearTipBands : 0);
+          for (const band of this.woodBands[s] ?? []) {
+            const drawn = wood === species.wood ? band : band.twigs;
+            const grid = drawn && part.grids.find((g) => g.sides === drawn.sides);
+            if (!drawn || !grid || !drawn.pieces[tip])
+              continue;
+            gl.uniform1i(wu.u_sides, grid.sides);
+            gl.uniform1i(wu.u_pieceVertices, grid.pieceVertices);
+            gl.bindVertexArray(grid.array);
+            if (grid.pointedAt !== band.first) {
+              this.bindInstances(species.instances, band.first);
+              grid.pointedAt = band.first;
+            }
+            gl.drawElementsInstanced(gl.TRIANGLES, drawn.pieces[tip] * grid.pieceIndices, grid.indexType, 0, band.count);
           }
-          gl.drawElementsInstanced(gl.TRIANGLES, band.pieces[tip] * grid.pieceIndices, grid.indexType, 0, band.count);
-        }
-      });
+        });
+      }
       gl.activeTexture(gl.TEXTURE0);
     });
-    DrawCutOut(gl, smooth, (pass) => {
+    if (TreePictures)
+      DrawCutOut(gl, smooth, (pass) => {
       const { program, u } = this.spritePrograms[pass];
       gl.useProgram(program);
       setCommon(u);
@@ -1788,8 +2058,112 @@ export default class NearTrees {
         gl.drawArraysInstanced(gl.TRIANGLES, 0, species.spriteCount, count);
       });
     }, Settings.FoliagePrepass);
+    else {
+      this.drawForest(setCommon);
+      // (As DrawCutOut leaves it: the frame's clear writes alpha.)
+      gl.colorMask(true, true, true, true);
+    }
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
+  }
+
+  /**
+   * With no pictures: the foliage of the trees Prepare gathered, as Verdant
+   * grows it (see forestTemplateVertexShader), a band of distance at a
+   * time, nearest first: each kind's own meshes (close up), then each of
+   * its templates once for every copy the band's trees are drawn with.
+   */
+  private drawForest(setCommon: (u: Record<string, WebGLUniformLocation | null>) => void) {
+    const { gl } = this;
+    this.ForestDrawn[0] = this.ForestDrawn[1] = 0;
+    const near = this.Thin ? ForestNear * this.thinScale() : 1e6, ownReach = ForestOwnReach * this.thinScale();
+    // Each kind's trees in bands (the wood's bands, joined into wider ones): the band's nearest, its first tree and how many.
+    const groups = this.species.map((species, s) => {
+      const kind = species && (this.drawCounts[s] ?? 0) > 0 ? this.forestKind(s) : undefined;
+      const bands: { nearest: number, first: number, count: number }[] = [];
+      let last = -1;
+      for (const band of kind ? this.woodBands[s] ?? [] : []) {
+        const nearest = band.band ? WoodBandNear * WoodBandStep ** (band.band - 1) : 0;
+        const wide = nearest < ForestBandNear ? 0 : 1 + Math.floor(Math.log(nearest / ForestBandNear) / Math.log(ForestBandStep) + 1e-6);
+        if (wide !== last)
+          bands.push({ nearest, first: band.first, count: 0 });
+        last = wide;
+        bands[bands.length - 1].count += band.count;
+      }
+      return { kind, bands };
+    });
+    const u = this.forestOwnUniforms;
+    gl.useProgram(this.forestOwnProgram);
+    setCommon(u);
+    groups.forEach(({ kind, bands }, s) => {
+      const species = this.species[s];
+      if (!kind?.own || !species)
+        return;
+      gl.bindVertexArray(kind.own.array);
+      for (const band of bands) {
+        if (band.nearest > ownReach)
+          break;
+        if (kind.own.pointedAt !== band.first) {
+          this.bindInstances(species.instances, band.first);
+          kind.own.pointedAt = band.first;
+        }
+        gl.drawElementsInstanced(gl.TRIANGLES, kind.own.count, gl.UNSIGNED_INT, 0, band.count);
+        this.ForestDrawn[1]++;
+      }
+    });
+    const f = this.forestUniforms;
+    gl.useProgram(this.forestProgram);
+    setCommon(f);
+    gl.uniform1f(f.u_season, this.detailed?.season ?? 0.35);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.forestTrees);
+    gl.uniform1i(f.u_trees, 1);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(f.u_copies, 0);
+    groups.forEach(({ kind, bands }, s) => {
+      const species = this.species[s];
+      if (!kind || !species || !bands.length)
+        return;
+      gl.uniform4fv(f.u_seasonKeys, kind.tree.SeasonKeys);
+      gl.uniform1f(f.u_tint, kind.tree.Tint);
+      // (No fewer than ForestFewest copies a tree, of them all.)
+      const least = Math.min(1, ForestFewest / Math.max(1, kind.copies));
+      gl.uniform2f(f.u_thin, near, least);
+      for (const set of kind.sets) {
+        gl.bindTexture(gl.TEXTURE_2D, set.copies);
+        gl.uniform1f(f.u_fruit, set.fruit ? 1 : 0);
+        const d = set.decode;
+        gl.uniform4f(f.u_positionMin, d.positionMin[0], d.positionMin[1], d.positionMin[2], d.scale);
+        gl.uniform4f(f.u_positionRange, d.positionRange[0], d.positionRange[1], d.positionRange[2], d.bendMax);
+        gl.uniform2f(f.u_colorRange, d.colorRange[0], d.colorRange[1]);
+        for (const band of bands) {
+          // The copies the band's nearest tree keeps: the first so many, by rank.
+          const keep = band.nearest <= near ? 1 : Math.max(least, (near / band.nearest) ** 2);
+          let low = 0, end = set.ranks.length;
+          while (low < end) {
+            const middle = (low + end) >> 1;
+            if (set.ranks[middle] < keep)
+              low = middle + 1;
+            else
+              end = middle;
+          }
+          if (!low)
+            break;   // (none of this template's from here on out)
+          gl.uniform1i(f.u_copyCount, low);
+          gl.uniform1i(f.u_firstTree, this.forestFirst[s] + band.first);
+          set.arrays.forEach((array, part) => {
+            const of = set.parts[part];
+            gl.bindVertexArray(array);
+            gl.uniform3fv(f.u_templateMin, of.min);
+            gl.uniform4fv(f.u_templateRange, of.range);
+            gl.uniform3f(f.u_crown, species.radius, kind.copies, 0.5 * Math.hypot(of.range[0], of.range[1], of.range[2]));
+            gl.drawElementsInstanced(gl.TRIANGLES, of.count, of.indexType, 0, low * band.count);
+            this.ForestDrawn[1]++;
+          });
+          this.ForestDrawn[0] += low * band.count;
+        }
+      }
+    });
   }
 }
 
@@ -1799,6 +2173,20 @@ export default class NearTrees {
  * (camera-relative viewProjection; WebGL's clip depth is -w..w).
  */
 /** A tree drawn whole's set of instances of a template, uploaded: a vertex array per part of the template, each pointed at its instances from `pointedAt` on. */
+/**
+ * A kind's foliage for drawing every tree of it at once (see
+ * forestTemplateVertexShader), made from `tree` (the kind whole): each set's
+ * copies as a texture, in the order of their rank (`ranks`: so those kept
+ * at a distance are the first so many), with a vertex array per part of its
+ * template; and the tree's own meshes, a tree an instance.
+ */
+interface ForestKind {
+  tree: DetailedTree;
+  copies: number;
+  sets: { copies: WebGLTexture, ranks: Float32Array, arrays: WebGLVertexArrayObject[], parts: TemplatePart[], fruit: boolean, decode: DetailedSetDecode }[];
+  own: { array: WebGLVertexArrayObject, count: number, pointedAt: number, buffers: WebGLBuffer[] } | null;
+}
+
 interface DetailedSetBuffers {
   arrays: WebGLVertexArrayObject[];
   pointedAt: number[];
@@ -1858,6 +2246,23 @@ interface TubeRuns {
   tips: number[][];
 }
 
+/** A tree's finer branches (its tubes but for the trunk and limbs' run) as tubes of their own, thickest first: for drawing them with no pictures (see NearTrees.woodTubes). */
+function TwigTubes(tree: TreeTubes): TreeTubes {
+  const sorted = (rings: Uint32Array, runs: Uint32Array) => {
+    const all: { ring: number, radius: number }[] = [];
+    for (let r = 2; r + 1 < runs.length; r += 2)
+      for (let k = runs[r]; k < runs[r] + runs[r + 1]; k++)
+        all.push({ ring: rings[k], radius: tree.TubeRings[(rings[k] & 0x7fffffff) * TubeTexels * 4 + 3] });
+    all.sort((a, b) => b.radius - a.radius);
+    return { rings: Uint32Array.from(all, (piece) => piece.ring), radii: Float32Array.from(all, (piece) => piece.radius) };
+  };
+  const segments = sorted(tree.TubeSegments, tree.SegmentRuns), tips = sorted(tree.TubeTips, tree.TipRuns);
+  return {
+    ...tree, TubeSegments: segments.rings, TubeTips: tips.rings, SegmentRuns: Uint32Array.of(0, segments.rings.length), TipRuns: Uint32Array.of(0, tips.rings.length),
+    WoodSides: TwigSides, TrunkPieces: [0, 0], WoodRadii: [segments.radii, tips.radii],
+  };
+}
+
 /** Trees of a kind about as far off (see WoodBandNear): `count` of its instances from `first`, the largest's size, and the sides and the segments and tips their trunks and limbs are drawn with. */
 interface WoodBand {
   band: number;
@@ -1866,6 +2271,8 @@ interface WoodBand {
   size: number;
   sides: number;
   pieces: [number, number];
+  /** With no pictures: the same for its finer branches. */
+  twigs?: { sides: number, pieces: [number, number] };
 }
 
 /** A kind of tree's trunk and limbs for drawing near trees (see NearTrees.woodTubes): its rings, and its segments' and tips' pieces. */
