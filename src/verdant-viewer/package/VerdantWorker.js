@@ -1,4 +1,4 @@
-// Verdant 0.0.0-local.ca0abf4: src/VerdantWorker.js with the scripts it imports.
+// Verdant 0.0.0-local.c157b57: src/VerdantWorker.js with the scripts it imports.
 self.VERDANT_WASM_URL ??= new URL('verdant-core.wasm', self.location.href).href;
 // ---- cpp/build/generated/js/VerdantConstants.js
 // GENERATED from cpp/include/VerdantConstants.hpp by cpp/tools/GenerateConstants.mjs.

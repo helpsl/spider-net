@@ -1,6 +1,6 @@
 {
   "name": "@helpsl/verdant",
-  "version": "0.0.0-local.ca0abf4",
+  "version": "0.0.0-local.c157b57",
   "description": "Procedural plants grown by a botanical model, as tubes, organ sets and instances, in a Web Worker.",
   "license": "MIT",
   "repository": {
