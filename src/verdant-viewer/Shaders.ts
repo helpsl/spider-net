@@ -160,85 +160,39 @@ export const RibFadeReach = 2.5;   // (base radii of a branch, along its parent)
 export const BarkPatterns = ['Smooth', 'Furrowed', 'Plated', 'Scaly', 'PeelingPapery', 'ExfoliatingPatches', 'Fibrous', 'Lenticellate', 'RingScarred', 'LeafBases'];   // wood.barkPattern, BarkGlsl's kinds
 export const TubeTexW = 2048;   // texels a row in the tube textures (VsTube, UploadTubes)
 /**
- * Tubes (PlantOutput.tubes, TubeSet): the wood drawn from its
- * points at the growth time uGrow (years) with no mesh. Points and tubes are integer
- * textures (the 24- and 16-byte records as they come); a segment (two points of a
- * tube) is one instance, its vertex id a ring (0, 1) and a side; a tube's tip is one
- * instance of a dome (rings 0..3). A point formed after uGrow is hidden; the growing
- * tip runs toward the next point. Wind and the crop's move as VsMain.
- * The helpers that read a point (VsTube, and the bake: FsTubeBake)
+ * Tubes (PlantOutput.tubes, TubeSet) drawn from their points with no mesh. Points and
+ * tubes are integer textures (the 16-byte records as they come); a segment (two points
+ * of a tube) is one instance, its vertex id a ring (0, 1) and a side; a tube's tip is
+ * one instance of a dome (rings 0..3). What changes with the growth time and the crop
+ * is baked a point (FsTubeBake: place, radius, AO), and what each tube is drawn as is
+ * picked a tube (FsTubeSel: its sides, the points a segment spans, its tip, its points
+ * now): VsTube reads both, and hides an instance whose tube was not picked for its draw.
+ * Wind as VsMain. The helpers that read a point (VsTube, FsTubeBake):
  */
 export const TubeFuncs = `
-  uniform usampler2D uPts0, uPts1;         // point bytes 0..15, 16..27
-  uniform isampler2D uLoad;                // the points' moves under the full crop
-  uniform usampler2D uAoK;                 // the points' AO at 1, 2, 4, 6 eighths of the age (TubeSet.aoKeys)
-  uniform int uHasLoad, uHasAoK;
-  uniform vec3 uPosMin, uPosRange;
-  uniform float uTimeMax, uAge, uRadiusMax, uLoadMax, uCrop;
+  uniform usampler2D uPts;                 // point records
   const int TW = ${TubeTexW};
   ivec2 at(uint i) { return ivec2(int(i % uint(TW)), int(i / uint(TW))); }
-  uvec4 P0(uint i) { return texelFetch(uPts0, at(i), 0); }
-  uvec4 P1(uint i) { return texelFetch(uPts1, at(i), 0); }
+  uvec4 P(uint i) { return texelFetch(uPts, at(i), 0); }
   float s8(uint b) { return max(-1.0, float(int(b) - (b > 127u ? 256 : 0)) / 127.0); }
-  vec3 pos(uint i) {
-    uvec4 a = P0(i);
-    vec3 p = uPosMin + vec3(float(a.x & 0xffffu), float(a.x >> 16), float(a.y & 0xffffu)) / 65535.0 * uPosRange;
-    if (uHasLoad == 1) p += vec3(texelFetch(uLoad, at(i), 0).xyz) / 32767.0 * uLoadMax * uCrop;
-    return p;
-  }
-  float formed(uint i) { return float(P0(i).z & 0xffffu) / 65535.0 * uTimeMax; }
-  vec3 frameNormal(uint i) {   // octahedral
-    uvec4 a = P0(i);
-    float u = s8((a.y >> 16) & 0xffu), v = s8(a.y >> 24), z = 1.0 - abs(u) - abs(v);
-    vec3 n = z < 0.0 ? vec3((1.0 - abs(v)) * (u < 0.0 ? -1.0 : 1.0), (1.0 - abs(u)) * (v < 0.0 ? -1.0 : 1.0), z) : vec3(u, v, z);
-    return normalize(n);
-  }
-  // the radius at t from the point's six keys (linear, held outside)
-  float radius(uint i, float end, float t) {
-    uvec4 a = P0(i), b = P1(i);
-    float f = float(a.z & 0xffffu) / 65535.0 * uTimeMax, span = max(0.0, end - f);
-    float rl = float(a.z >> 16) / 65535.0 * uRadiusMax;   // the largest key's
-    uint tb[5] = uint[5](a.w & 0xffu, (a.w >> 8) & 0xffu, (a.w >> 16) & 0xffu, a.w >> 24, b.x & 0xffu);
-    uint qb[6] = uint[6]((b.x >> 8) & 0xffu, (b.x >> 16) & 0xffu, b.x >> 24, b.y & 0xffu, (b.y >> 8) & 0xffu, b.z >> 24);
-    float q = float(qb[0]) / 255.0, t0 = f, r0 = rl * q * q;
-    if (t <= t0) return r0;
-    for (int k = 0; k < 5; k++) {
-      float t1 = f + float(tb[k]) / 255.0 * span;
-      q = float(qb[k + 1]) / 255.0;
-      float r1 = rl * q * q;
-      if (t <= t1) return t1 > t0 ? mix(r0, r1, (t - t0) / (t1 - t0)) : r1;
-      t0 = t1; r0 = r1;
-    }
-    return r0;
-  }
-  // the AO at t: the keys' (linear between, held before the first), the record's at the age
-  float aoAt(uint i, float rec, float t) {
-    if (uHasAoK == 0) return rec;
-    uint w = texelFetch(uAoK, at(i), 0).x;
-    float a[5] = float[5](float(w & 0xffu) / 255.0, float((w >> 8) & 0xffu) / 255.0, float((w >> 16) & 0xffu) / 255.0, float(w >> 24) / 255.0, rec);
-    float tk[5] = float[5](0.125, 0.25, 0.5, 0.75, 1.0);
-    float x = t / max(uAge, 1e-6);
-    if (x <= tk[0]) return a[0];
-    for (int q = 1; q < 5; q++) if (x <= tk[q]) return mix(a[q - 1], a[q], (x - tk[q - 1]) / (tk[q] - tk[q - 1]));
-    return rec;
-  }
 `;
 export const VsTube = `#version 300 es
   precision highp float; precision highp int;
   precision highp usampler2D; precision highp isampler2D; precision highp sampler2D;
   layout(location=0) in uvec2 iSeg;        // a segment: its first point, its tube; a tip: its tube
   uniform usampler2D uTubes;               // tube records
-  uniform sampler2D uBakeA, uBakeB;        // baked at uGrow: position and radius; formed time and AO
+  uniform usampler2D uSel;                 // a tube: its class + 1 (0: not drawn), the points its segments span, its tip (0, 1), its points now (FsTubeSel)
+  uniform usampler2D uBorne;               // a ribbed tube's point near a branch's base: the branch's tube + 1
+  uniform sampler2D uBakeA, uBakeB;        // baked (FsTubeBake): position and radius; AO
   uniform sampler2D uLen;                  // each point's length along its tube from the tube's base (m)
-  uniform int uSides, uTip, uStep, uBaked, uCone, uRings;
-  uniform int uGrown;                      // 1: every point has formed by uGrow (not looked up)
+  uniform int uSides, uTip, uClass, uCone, uRings;
   uniform float uJunction, uRootJunction;  // TubeSet.junctionSwell, rootJunctionSwell
   uniform vec4 uRib;                       // TubeSet.crossSection: ribCount, ribDepth, buttressCount, buttressReach
   uniform vec3 uPad;                       // and padWidth, padThickness, padRadius
   uniform vec3 uTint[4];
   uniform float uSeason; uniform vec2 uDieDown;   // tubes.dieDown, or a span past the year's end
   uniform vec2 uPhRange;
-  uniform float uSwayMax, uGrow;
+  uniform float uSwayMax;
   uniform mat4 uVP;
   uniform float uTime, uWind;
   uniform vec3 uEye; uniform float uThin;  // the thinnest a tube is drawn, in radians at the eye (TUBE_THIN_PX)
@@ -247,48 +201,39 @@ export const VsTube = `#version 300 es
   out vec4 vBark;                          // for the bark's pattern (BARK_GLSL)
   ${TubeFuncs}
   float bLen(uint i) { return texelFetch(uLen, at(i), 0).x; }
-  // a point's values at uGrow: baked (once a growth time, not at every vertex) or worked out
-  vec3 bPos(uint i) { return uBaked == 1 ? texelFetch(uBakeA, at(i), 0).xyz : pos(i); }
-  float bFormed(uint i) { return uBaked == 1 ? texelFetch(uBakeB, at(i), 0).x : formed(i); }
-  float bRadius(uint i, float end) { return uBaked == 1 ? texelFetch(uBakeA, at(i), 0).w : radius(i, end, uGrow); }
-  float bAO(uint i, float rec) { return uBaked == 1 ? texelFetch(uBakeB, at(i), 0).y : aoAt(i, rec, uGrow); }
+  vec3 bPos(uint i) { return texelFetch(uBakeA, at(i), 0).xyz; }
+  float bRadius(uint i) { return texelFetch(uBakeA, at(i), 0).w; }
+  float bAO(uint i) { return texelFetch(uBakeB, at(i), 0).x; }
+  vec3 frameNormal(uint i) {   // octahedral
+    uvec4 a = P(i);
+    float u = s8((a.y >> 16) & 0xffu), v = s8(a.y >> 24), z = 1.0 - abs(u) - abs(v);
+    vec3 n = z < 0.0 ? vec3((1.0 - abs(v)) * (u < 0.0 ? -1.0 : 1.0), (1.0 - abs(u)) * (v < 0.0 ? -1.0 : 1.0), z) : vec3(u, v, z);
+    return normalize(n);
+  }
   vec3 tintColour(float x) { float s = clamp(x, 0.0, 1.0) * 3.0; int k = min(int(s), 2); return mix(uTint[k], uTint[k + 1], s - float(k)); }
   void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; vBark = vec4(0.0); }
   void main() {
     uint tube = uTip == 1 ? iSeg.x : iSeg.y;
-    uvec4 T = texelFetch(uTubes, at(tube), 0);
-    uint first = T.x, last = T.x + (T.y & 0xffffu) - 1u, dc = T.w & 0xffffu;
-    float death = dc == 0xffffu ? 1e9 : float(dc) / 65534.0 * uAge, end = min(uAge, death), t = uGrow;
-    bool grown = uGrown == 1;
-    if (death <= t || (!grown && bFormed(first) > t)) { hide(); return; }
+    uvec4 T = texelFetch(uTubes, at(tube), 0), sel = texelFetch(uSel, at(tube), 0);
+    // (its tube not picked for this draw: of another class, without a tip, out of view)
+    if (sel.x != uint(uClass) || sel.w == 0u || (uTip == 1 && sel.z == 0u)) { hide(); return; }
+    uint first = T.x, last = T.x + sel.w - 1u;
     int around = uSides == 2 ? 2 : uSides + 1;   // (a ribbon: its two edges)
     int ring = gl_VertexID / around, side = gl_VertexID - ring * around;
     if (uCone == 1 && ring == 1) ring = 3;   // (a small tube's tip: a cone, its rings 0 and 3)
-    // the ring's point k (and, growing, how far toward the next): a segment's ring 0 or
-    // its last, or the tip (the last point formed by t); between, a segment's rings at s
-    // along a Catmull-Rom curve through its points k0 and k
-    uint k, k0 = iSeg.x; float grow = 1.0, s = 0.0;
-    if (uTip == 1) {
-      uint lo = grown ? last : first, hi = last;   // (formed times rise along a tube)
-      while (lo < hi) { uint mid = (lo + hi + 1u) / 2u; if (bFormed(mid) <= t) lo = mid; else hi = mid - 1u; }
-      k = lo;
-      if (k < last) { float f0 = bFormed(k), f1 = bFormed(k + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 1.0; k = k + 1u; }
-      k0 = k;
-    } else {
-      // (a segment spans uStep points: a small tube far off is drawn over fewer)
+    // the ring's point k: a segment's ring 0 or its last, or the tip (the tube's last
+    // point now); between, a segment's rings at s along a Catmull-Rom curve through its
+    // points k0 and k
+    uint k = last, k0 = iSeg.x; float s = 0.0;
+    if (uTip == 1) k0 = k;
+    else {
+      // (a segment spans its tube's step: a small tube far off is drawn over fewer points)
+      if (k0 >= last) { hide(); return; }
       s = float(ring) / float(uRings - 1);
-      k = min(k0 + uint(uStep), last);
-      if (!grown && bFormed(k0) > t) { hide(); return; }
-      if (!grown && bFormed(k) > t) {
-        uint q = k0;   // (the last point formed by t, and toward the next)
-        while (q + 1u < k && bFormed(q + 1u) <= t) q++;
-        float f0 = bFormed(q), f1 = bFormed(q + 1u); grow = f1 > f0 ? clamp((t - f0) / (f1 - f0), 0.0, 1.0) : 0.0; k = q + 1u;
-        grow *= s; s = 0.0;   // (growing: its rings straight on to the growing end)
-        if (ring == 0) { k = k0; grow = 1.0; }
-      } else if (ring == 0) k = k0;
+      k = ring == 0 ? k0 : min(k0 + sel.y, last);
     }
     vec3 pk, c, tan; float r;
-    if (uBaked == 1) { vec4 baked = texelFetch(uBakeA, at(k), 0); pk = baked.xyz; r = baked.w; } else { pk = pos(k); r = radius(k, end, uGrow); }
+    { vec4 baked = texelFetch(uBakeA, at(k), 0); pk = baked.xyz; r = baked.w; }
     c = pk;
     uint kp = k;   // (the point whose wind, tint and AO the ring takes; between, both mixed)
     if (s > 0.0 && s < 1.0) {
@@ -297,27 +242,25 @@ export const VsTube = `#version 300 es
       c = (2.0 * s3 - 3.0 * s2 + 1.0) * a + (s3 - 2.0 * s2 + s) * m0 + (-2.0 * s3 + 3.0 * s2) * pk + (s3 - s2) * m1;
       tan = normalize((6.0 * s2 - 6.0 * s) * a + (3.0 * s2 - 4.0 * s + 1.0) * m0 + (-6.0 * s2 + 6.0 * s) * pk + (3.0 * s2 - 2.0 * s) * m1 + vec3(0.0, 1e-9, 0.0));
       // (the radius on a curve as well, held between its ends: no kink at a point)
-      float r0 = bRadius(k0, end), rm = k0 > first ? bRadius(k0 - 1u, end) : r0, rn = k < last ? bRadius(k + 1u, end) : r;
+      float r0 = bRadius(k0), rm = k0 > first ? bRadius(k0 - 1u) : r0, rn = k < last ? bRadius(k + 1u) : r;
       r = clamp((2.0 * s3 - 3.0 * s2 + 1.0) * r0 + (s3 - 2.0 * s2 + s) * (r - rm) * 0.5 + (-2.0 * s3 + 3.0 * s2) * r + (s3 - s2) * (rn - r0) * 0.5, min(r0, r), max(r0, r));
       kp = k0;
     } else {
       tan = normalize(bPos(min(k + 1u, last)) - bPos(k > first ? k - 1u : k) + vec3(0.0, 1e-9, 0.0));
-      if (grow < 1.0) { vec3 pb = bPos(k - 1u); c = mix(pb, pk, grow); tan = normalize(pk - pb + vec3(0.0, 1e-9, 0.0)); }
     }
     // where it leaves its parent's bark: the collar and the fillet into it (TubeSet.junctionSwell)
     uint parent = (T.y >> 16) | ((T.z & 0xffffu) << 16);
     float swell = ((T.w >> 24) & 16u) != 0u ? uRootJunction : uJunction;
     float ribsIn = 1.0;   // (a profiled tube's ribs rise out of a round base as it leaves its parent)
     vec3 seat = vec3(0.0), seatAxis = vec3(0.0); float seatBark = 0.0, seatRadius = 0.0; bool seatAtTip = false;   // (the parent's axis there, for the surface's turn into its bark)
-    if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 12u && uStep == 1 && uSides != 2) {   // (not a ribbon's: under a pixel)
+    if (swell > 0.0 && parent != 0xffffffffu && k0 - first < 12u && sel.y == 1u && uSides != 2) {   // (not a ribbon's: under a pixel)
       uvec4 PT = texelFetch(uTubes, at(parent), 0);
-      uint pc = PT.w & 0xffffu, pk0 = PT.x + (T.z >> 16);
-      float pend = min(uAge, pc == 0xffffu ? 1e9 : float(pc) / 65534.0 * uAge);
+      uint pk0 = PT.x + (T.z >> 16);
       vec3 pp = bPos(pk0);
-      float rp = bRadius(pk0, pend), rb = bRadius(first, end);
+      float rp = bRadius(pk0), rb = bRadius(first);
       if (distance(bPos(first), pp) < rp * 0.75 + 1e-4) {
         // (d: from the parent's axis, or past its tip from the tip)
-        uint pfirst = PT.x, plast = PT.x + (PT.y & 0xffffu) - 1u;
+        uint pfirst = PT.x, plast = PT.x + max(1u, texelFetch(uSel, at(parent), 0).w) - 1u;
         vec3 pt = normalize(bPos(min(pk0 + 1u, plast)) - bPos(pk0 > pfirst ? pk0 - 1u : pk0) + vec3(0.0, 1e-9, 0.0));
         float along = dot(c - pp, pt);
         if (pk0 == plast) along = min(along, 0.0);
@@ -346,13 +289,13 @@ export const VsTube = `#version 300 es
       float fade = cos(phi);
       if (uRib.x > 0.0) {
         // a ribbed tube's ribs fade round the base of a branch it bears
-        uint borne = texelFetch(uPts1, at(kp), 0).w;
+        uint borne = texelFetch(uBorne, at(kp), 0).x;
         if (borne != 0u) {
-          uvec4 BT = texelFetch(uTubes, at(borne - 1u), 0);
-          uint bfirst = BT.x, blast = BT.x + (BT.y & 0xffffu) - 1u, bdc = BT.w & 0xffffu;
-          if (bFormed(bfirst) <= t) {
+          uint bfirst = texelFetch(uTubes, at(borne - 1u), 0).x, bcount = texelFetch(uSel, at(borne - 1u), 0).w;
+          uint blast = bfirst + max(1u, bcount) - 1u;
+          if (bcount > 0u) {
             vec3 pj = bPos(bfirst), out_ = normalize(bPos(min(bfirst + 1u, blast)) - pj + vec3(0.0, 1e-9, 0.0)), rel = c + (nf * ct + bf * st) * r - pj;
-            float rb2 = bRadius(bfirst, min(uAge, bdc == 0xffffu ? 1e9 : float(bdc) / 65534.0 * uAge));
+            float rb2 = bRadius(bfirst);
             ribsIn *= smoothstep(1.1 * rb2, 2.2 * rb2, length(rel - out_ * max(0.0, dot(rel, out_))));
           }
         }
@@ -400,16 +343,16 @@ export const VsTube = `#version 300 es
       float away = length(fromAxis);
       n = normalize(mix(n, fromAxis / max(away, 1e-6), 0.85 * (1.0 - smoothstep(seatBark, seatBark + 1.2 * seatRadius, away))));
     }
-    uvec4 b = P1(kp), b1 = b;
-    if (kp != k) b1 = P1(k);
+    uvec4 b = P(kp), b1 = b;
+    if (kp != k) b1 = P(k);
     float w = kp == k ? 0.0 : s;
-    float sway = mix(float(b.z & 0xffu), float(b1.z & 0xffu), w) / 255.0 * uSwayMax, flut = mix(float((b.z >> 8) & 0xffu), float((b1.z >> 8) & 0xffu), w) / 255.0;
-    float ph = uPhRange.x + mix(float((b.z >> 16) & 0xffu), float((b1.z >> 16) & 0xffu), w) / 255.0 * (uPhRange.y - uPhRange.x);
+    float sway = mix(float(b.w & 0xffu), float(b1.w & 0xffu), w) / 255.0 * uSwayMax, flut = mix(float((b.w >> 8) & 0xffu), float((b1.w >> 8) & 0xffu), w) / 255.0;
+    float ph = uPhRange.x + mix(float((b.w >> 16) & 0xffu), float((b1.w >> 16) & 0xffu), w) / 255.0 * (uPhRange.y - uPhRange.x);
     p.x += sin(uTime * 1.7 + ph + p.y * 0.08) * sway * uWind * 0.22 + sin(uTime * 5.2 + ph * 2.0) * flut * uWind * 0.03;
     p.z += cos(uTime * 1.3 + ph * 1.4) * sway * uWind * 0.16;
     gl_Position = uVP * vec4(p, 1.0);
     vP = p; vN = n;
-    float tint = mix(float(b.y >> 24), float(b1.y >> 24), w) / 255.0;
+    float tint = mix(float(b.z >> 24), float(b1.z >> 24), w) / 255.0;
     vec3 stem = tintColour(tint);
     if (tint > 0.34 && tint < 0.995) stem = mix(stem, uTint[0], smoothstep(uDieDown.x, uDieDown.y, uSeason));
     vC = stem * shade;
@@ -418,31 +361,162 @@ export const VsTube = `#version 300 es
     if (uSides > 3) { along = bLen(kp); if (kp != k) along = mix(along, bLen(k), w); }
     vBark = vec4(ct * rx, st * ry, along + float(tube % 89u) * 0.731, 1.0 - smoothstep(0.38, 0.6, tint));
     vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu);
-    vAO = bAO(kp, float((b.y >> 16) & 0xffu) / 255.0);
-    if (kp != k) vAO = mix(vAO, bAO(k, float((b1.y >> 16) & 0xffu) / 255.0), w);
+    vAO = bAO(kp);
+    if (kp != k) vAO = mix(vAO, bAO(k), w);
   }`;
 
 /**
- * The bake (BakeTubes): each point's values at the growth time, once, into float
- * textures the tube vertices read (a point is read by some 20 to 50 of them): its
- * position with the crop's move, its radius from its keys, its formed time and AO. A
- * full-screen triangle over a TubeTexW-wide target, a pixel a point
+ * The bake (BakeTubes): what the tube vertices read of each point (a point is read by
+ * some 20 to 50 of them), once, into float textures: its place with the crop's move,
+ * its radius and its AO. A set as it is, or with its growth stream (TubeGrowth) at an
+ * earlier growth time uGrow: a tube's growing tip placed where it had got to, each
+ * radius from its keys, the AO from its keys. A full-screen triangle over a TubeTexW-wide
+ * target, a pixel a point
  */
 export const VsTubeBake = `#version 300 es
   void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }`;
 export const FsTubeBake = `#version 300 es
   precision highp float; precision highp int;
   precision highp usampler2D; precision highp isampler2D; precision highp sampler2D;
-  uniform sampler2D uEnd;   // each point's tube's end: the age, or its death if before
-  uniform float uGrow;
+  uniform isampler2D uLoad;                // the points' moves under the full crop
+  uniform usampler2D uGrowPts;             // the growth stream's point records (byte 15: 1 on a tube's first point)
+  uniform usampler2D uAoK;                 // the points' AO at 1, 2, 4, 6 eighths of the age (TubeGrowth.aoKeys)
+  uniform sampler2D uEnd;                  // each point's tube's end: the age, or its death if before
+  uniform int uHasLoad, uHasAoK;
+  uniform int uPlay;                       // 1: at uGrow, from the growth stream; 0: the set as it is
+  uniform vec3 uPosMin, uPosRange;
+  uniform float uRadiusMax, uGrowRadiusMax, uTimeMax, uAge, uLoadMax, uCrop, uGrow;
   layout(location=0) out vec4 oA;
   layout(location=1) out vec4 oB;
   ${TubeFuncs}
+  vec3 pos(uint i) {
+    uvec4 a = P(i);
+    vec3 p = uPosMin + vec3(float(a.x & 0xffffu), float(a.x >> 16), float(a.y & 0xffffu)) / 65535.0 * uPosRange;
+    if (uHasLoad == 1) p += vec3(texelFetch(uLoad, at(i), 0).xyz) / 32767.0 * uLoadMax * uCrop;
+    return p;
+  }
+  float formed(uvec4 g) { return float(g.x & 0xffffu) / 65535.0 * uTimeMax; }
+  // the radius at t from the point's six keys (linear, held outside)
+  float radius(uvec4 g, float end, float t) {
+    float f = formed(g), span = max(0.0, end - f);
+    float rl = float(g.x >> 16) / 65535.0 * uGrowRadiusMax;   // the largest key's
+    uint tb[5] = uint[5](g.y & 0xffu, (g.y >> 8) & 0xffu, (g.y >> 16) & 0xffu, g.y >> 24, g.z & 0xffu);
+    uint qb[6] = uint[6]((g.z >> 8) & 0xffu, (g.z >> 16) & 0xffu, g.z >> 24, g.w & 0xffu, (g.w >> 8) & 0xffu, (g.w >> 16) & 0xffu);
+    float q = float(qb[0]) / 255.0, t0 = f, r0 = rl * q * q;
+    if (t <= t0) return r0;
+    for (int k = 0; k < 5; k++) {
+      float t1 = f + float(tb[k]) / 255.0 * span;
+      q = float(qb[k + 1]) / 255.0;
+      float r1 = rl * q * q;
+      if (t <= t1) return t1 > t0 ? mix(r0, r1, (t - t0) / (t1 - t0)) : r1;
+      t0 = t1; r0 = r1;
+    }
+    return r0;
+  }
+  // the AO at t: the keys' (linear between, held before the first), the record's at the age
+  float aoAt(uint i, float rec, float t) {
+    if (uHasAoK == 0) return rec;
+    uint w = texelFetch(uAoK, at(i), 0).x;
+    float a[5] = float[5](float(w & 0xffu) / 255.0, float((w >> 8) & 0xffu) / 255.0, float((w >> 16) & 0xffu) / 255.0, float(w >> 24) / 255.0, rec);
+    float tk[5] = float[5](0.125, 0.25, 0.5, 0.75, 1.0);
+    float x = t / max(uAge, 1e-6);
+    if (x <= tk[0]) return a[0];
+    for (int q = 1; q < 5; q++) if (x <= tk[q]) return mix(a[q - 1], a[q], (x - tk[q - 1]) / (tk[q] - tk[q - 1]));
+    return rec;
+  }
   void main() {
     ivec2 c = ivec2(gl_FragCoord.xy);
     uint i = uint(c.y * TW + c.x);
-    oA = vec4(pos(i), radius(i, texelFetch(uEnd, c, 0).x, uGrow));
-    oB = vec4(formed(i), aoAt(i, float((P1(i).y >> 16) & 0xffu) / 255.0, uGrow), 0.0, 1.0);
+    uvec4 a = P(i);
+    vec3 p = pos(i);
+    float r = float(a.z & 0xffffu) / 65535.0 * uRadiusMax, ao = float((a.z >> 16) & 0xffu) / 255.0;
+    if (uPlay == 1) {
+      uvec4 g = texelFetch(uGrowPts, c, 0);
+      float f = formed(g);
+      // (the growing tip: from the last point formed toward this one)
+      if (f > uGrow && (g.w >> 24) == 0u) {
+        float f0 = formed(texelFetch(uGrowPts, at(i - 1u), 0));
+        if (f0 <= uGrow) p = mix(pos(i - 1u), p, clamp((uGrow - f0) / max(f - f0, 1e-9), 0.0, 1.0));
+      }
+      r = radius(g, texelFetch(uEnd, c, 0).x, uGrow);
+      ao = aoAt(i, ao, uGrow);
+    }
+    oA = vec4(p, r);
+    oB = vec4(ao, 0.0, 0.0, 1.0);
+  }`;
+
+/**
+ * The pick (PickTubes): what each tube is drawn as, a pixel a tube, for VsTube: its
+ * class for its size on screen (TubeClasses; none: out of view or too thin), the
+ * points its segments span there, whether its tip is drawn, and its points now (a set
+ * played back: those formed by uGrow and the growing tip; none once shed). On the GPU,
+ * so the CPU does nothing a tube each frame
+ */
+export const FsTubeSel = `#version 300 es
+  precision highp float; precision highp int;
+  precision highp usampler2D; precision highp sampler2D;
+  uniform usampler2D uTubes, uGrowPts, uGrowTubes;   // tube records; the growth stream's points and tubes
+  uniform usampler2D uStepAt;              // a tube's step in each class, two bits a class (an index of uSteps)
+  uniform sampler2D uBakeA;                // the points' places now
+  uniform sampler2D uSelA, uSelB;          // a tube: its bounding sphere; its radius (m), its most sides
+  uniform int uPlay, uLod, uCull;
+  uniform float uGrow, uTimeMax, uAge;
+  uniform float uPx;                       // pixels a radian
+  uniform vec3 uEye, uFo, uFf, uFr, uFu;   // the eye; the frustum's apex and axes
+  uniform vec4 uFc;                        // and its half angles' cosines and sines (vertical, horizontal)
+  uniform float uClassHi[16]; uniform int uClassSides[16]; uniform int uClassCount;   // TubeClasses' spans: the radius in pixels each does up to, its sides
+  uniform ivec2 uOver;                     // TubeOverSides, and its class above its span
+  uniform ivec3 uSteps;                    // TubeSteps
+  uniform float uThinPx, uCapPx;
+  layout(location=0) out uvec4 oSel;
+  const int TW = ${TubeTexW};
+  ivec2 at(uint i) { return ivec2(int(i % uint(TW)), int(i / uint(TW))); }
+  float formed(uint i) { return float(texelFetch(uGrowPts, at(i), 0).x & 0xffffu) / 65535.0 * uTimeMax; }
+  float away(uint i) { return distance(texelFetch(uBakeA, at(i), 0).xyz, uEye); }
+  // (the class a tube of at most "most" sides is in above that count's span)
+  int capped(int most) {
+    if (most == uOver.x) return uOver.y;
+    int k = uClassCount - 1;
+    while (k > 0 && uClassSides[k] > most) k--;
+    return k;
+  }
+  void main() {
+    ivec2 c = ivec2(gl_FragCoord.xy);
+    uint i = uint(c.y * TW + c.x);
+    uvec4 T = texelFetch(uTubes, c, 0);
+    uint first = T.x, count = T.y & 0xffffu;
+    if (uPlay == 1) {
+      uint g = texelFetch(uGrowTubes, c, 0).x, n = g & 0xffffu, dc = g >> 16;
+      count = 0u;
+      if ((dc == 0xffffu || float(dc) / 65534.0 * uAge > uGrow) && n > 0u && formed(first) <= uGrow) {
+        uint lo = first, hi = first + n - 1u;   // (formed times rise along a tube)
+        while (lo < hi) { uint mid = (lo + hi + 1u) / 2u; if (formed(mid) <= uGrow) lo = mid; else hi = mid - 1u; }
+        count = min(n, lo - first + 2u);
+      }
+    }
+    oSel = uvec4(0u, 0u, 0u, count);
+    if (count == 0u) return;
+    vec4 B = texelFetch(uSelA, c, 0), D = texelFetch(uSelB, c, 0);
+    if (uCull == 1) {
+      vec3 d = B.xyz - uFo;
+      float z = dot(d, uFf);
+      if (z < -B.w || abs(dot(d, uFr)) * uFc.z - z * uFc.w > B.w || abs(dot(d, uFu)) * uFc.x - z * uFc.y > B.w) return;
+    }
+    int most = int(D.y), k = capped(most);
+    uint tip = 1u;
+    if (uLod == 1) {
+      // (its nearest point: the base, the tip or the middle)
+      float d = max(0.05, min(min(away(first), away(first + count - 1u)), away(first + count / 2u)));
+      float rPx = D.x / d * uPx;
+      // (which of the thin ones: by the tube's number, so the same ones as the eye moves)
+      if (rPx < uThinPx && float((i + 1u) * 0x9e3779b1u) / 4294967296.0 * uThinPx > rPx) return;
+      int q = 0;
+      while (q < uClassCount - 1 && rPx > uClassHi[q]) q++;
+      if (uClassSides[q] <= most) k = q;
+      if (rPx < uCapPx) tip = 0u;
+    }
+    uint span = uint(uSteps[int((texelFetch(uStepAt, c, 0).x >> uint(2 * k)) & 3u)]);
+    oSel = uvec4(uint(k + 1), span, tip, count);
   }`;
 
 // Parametric organs (OrganSet, docs/parametric-organs.md), at the age fraction uX, as the

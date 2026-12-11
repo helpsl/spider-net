@@ -620,7 +620,7 @@ export function MoveAnchored(m: InstSingle, g: number) {
   const A = m.anch;
   if (!A || A.at === g) return;
   A.at = g;
-  const top = A.ts.age;
+  const top = A.ts.growth ? A.ts.growth.age : 0;
   if (!A.topTip) A.topTip = new Map();
   const topTip = A.topTip;
   const shifts = new Map<number, number[]>(), a = [0, 0, 0, 0, 0], ZERO = [0, 0, 0, 0, 0];

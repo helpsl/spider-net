@@ -1,14 +1,16 @@
 import type { TubeSet } from './package/Verdant';
-import { YEARS_NEVER } from './package/output';
+import { tubesAt } from './package/output';
 import { Clamp, Deg2Rad, V3, type Vec3 } from './Math';
 import { scene } from './Scene';
 import { RibFadeReach, TubeTexW } from './Shaders';
 
 /**
- * The plant's wood on the GPU: a TubeSet's records as textures (VsTube), the
- * segments and tips to draw as instances at the side count each tube's size
- * on screen asks for (TubeLod), what can't be on screen left out
- * (CullFrustum), and the tube points' values baked a growth time (BakeTubes).
+ * Tubes on the GPU: a TubeSet's records as textures (VsTube), its segments and tips as
+ * instances in fixed lists, what the time and the crop change baked a point (BakeTubes),
+ * and what each tube is drawn as picked a tube, on the GPU (PickTubes: its sides for its
+ * size on screen, nothing for one out of view). The CPU only finds which stretches of
+ * each list can hold tubes picked for a draw (TubeRanges): for a set far off, from its
+ * distance alone; for one the eye is near, tube by tube.
  */
 
 /** A view the levels of detail are picked for (ViewOf). */
@@ -31,38 +33,39 @@ export interface Frustum {
   sH: number;
 }
 
-/** A draw of a TubeGl: the segments (of `step` points) or tips of the tubes at one side count, its instances filled by TubeLod. */
+/** A list of a TubeGl's instances: a piece's (point, tube) or a tip's (tube, 0), tube by tube in an order of the tubes. */
+export interface TubeList {
+  buf: WebGLBuffer;
+  /** Where each rank's instances begin (and, last, the list's count). */
+  off: Uint32Array;
+}
+
+/** A draw of a TubeGl: the segments or the tips of the tubes picked for one class (TubeClasses). */
 export interface TubeDraw {
   vao: WebGLVertexArrayObject;
-  /** The instances' buffer: a piece's (point, tube) or (tube, 0). */
-  ib: WebGLBuffer;
-  /** The side count (TubeRibbon: a ribbon). */
+  /** Its class (of TubeClasses) and that one's side count (TubeRibbon: a ribbon). */
+  cls: number;
   sides: number;
   /** 1: tips; 0: segments. */
   tip: number;
-  /** The points a segment spans (of TubeSteps). */
-  step: number;
   /** A tip at 3 or 4 sides: a cone (0 for segments). */
   cone: boolean | 0;
   rings: number;
   /** Its grid's indices. */
   count: number;
-  instances: number;
-  /** Each instance's forming time, in order. */
-  formed: Float32Array;
-}
-
-/** Every segment or every tip of a TubeSet in forming order: pairs, and each one's forming time. */
-export interface TubePieces {
-  list: Uint32Array;
-  formed: Float32Array;
+  /** Its instances with the tubes in one order over the set, and cell by cell of its box (TubeCells). */
+  lists: TubeList[];
+  /** This frame's (TubeRanges): which of its lists, and the stretches of it to draw: first instance, count, in pairs. */
+  use: number;
+  ranges: number[];
 }
 
 /** The bake's targets (BakeTubes) and its input. */
 export interface TubeBake {
-  fbo: WebGLFramebuffer;
-  /** Each point's tube's end (the age, or its death if before). */
-  endTex: WebGLTexture;
+  /** null: no float targets (EXT_color_buffer_float), baked on the CPU. */
+  fbo: WebGLFramebuffer | null;
+  /** Each point's tube's end (the age, or its death if before); with a growth stream. */
+  endTex: WebGLTexture | null;
   a: WebGLTexture;
   b: WebGLTexture;
   rows: number;
@@ -72,40 +75,47 @@ export interface TubeBake {
 
 /** A TubeSet on the GPU (UploadTubes). */
 export interface TubeGl {
-  /** The point records' two textures, the tube records', then the others made (to delete). */
   texs: WebGLTexture[];
   bufs: WebGLBuffer[];
   vaos: WebGLVertexArrayObject[];
+  fbos: WebGLFramebuffer[];
   draws: TubeDraw[];
   set: TubeSet;
-  hasLoad: boolean;
+  /** Point and tube records. */
+  ptsTex: WebGLTexture;
+  tubesTex: WebGLTexture;
   loadTex: WebGLTexture | null;
+  /** The growth stream's point and tube records, and its AO keys. */
+  growPtsTex: WebGLTexture | null;
+  growTubesTex: WebGLTexture | null;
   aoTex: WebGLTexture | null;
+  /** A ribbed tube's points near a branch's base: the branch. */
+  borneTex: WebGLTexture | null;
   /** Each point's length along its tube. */
   lenTex: WebGLTexture;
-  /** Every segment, every tip, in forming order. */
-  all: TubePieces[];
-  bake: TubeBake | null;
-  /** Each tube's bounding sphere (centre, radius). */
-  tBound: Float32Array;
-  /** Each tube's first point and its points' count. */
-  tFirst: Uint32Array;
-  tCount: Uint16Array;
-  /** The most sides each tube may have. */
-  tMaxS: Uint8Array;
-  /** Each tube's radius (m). */
-  tR: Float32Array;
-  /** How far each tube's points lie from segments spanning TubeSteps[1..] of them, at most (m). */
-  tDev: Float32Array;
-  /** Each point's place. */
-  pts: Float32Array;
-  /** Each tube's side count picked (0: in no draw), whether its tip is drawn, the points its segments span. */
-  tS: Uint8Array;
-  tTip: Uint8Array;
-  tStep: Uint8Array;
-  /** The view and the pixels per radian they were picked for. */
-  view: View | null;
-  pxAt: number;
+  bake: TubeBake;
+  /** The pick's inputs a tube (FsTubeSel), its target and what it was last made for. */
+  selA: WebGLTexture;
+  selB: WebGLTexture;
+  /** Each tube's step in each class. */
+  stepTex: WebGLTexture;
+  selTex: WebGLTexture;
+  selFbo: WebGLFramebuffer;
+  selKey: string | null;
+  /** The set's bounding sphere, and the least of its tubes' radii. */
+  bound: number[];
+  radiusMin: number;
+  /** Each rank's tube's radius (m), thickest first, and its radius over its share of the thin (TubeThinPx), falling: over the set. */
+  rankRadius: Float32Array;
+  rankKey: Float32Array;
+  /** The tubes cell by cell: thickest first in each, and by that share. */
+  cellRanks: Uint32Array[];
+  /** A tube: its bounding sphere; its first, last and middle points; its radius; its most sides. And the classes it may be picked for this frame, a bit each. */
+  sphere: Float32Array;
+  ends: Float32Array;
+  radius: Float32Array;
+  most: Uint8Array;
+  may: Uint16Array;
 }
 
 /** A tube's points decoded (TubePath): formed times, places, wind sway and phase. */
@@ -116,153 +126,110 @@ export interface TubePathRec {
 }
 
 /**
- * A TubeSet on the GPU (VsTube): its records as integer textures, and per side count
- * (the wood mesh's: 12 sides on the trunk, 8 on its branches, 6 beyond) the segments
- * and tips to draw as instances.
+ * A TubeSet on the GPU (VsTube): its records as integer textures, and its segments and
+ * tips as instances, each tube's side count at most its order's (12 sides on a trunk, 8
+ * on its branches, 6 beyond; a profiled tube's as many as its section wants).
  */
 export function UploadTubes(ts: TubeSet | null | undefined): TubeGl | null {
   const gl = scene.gl;
   if (!ts || !ts.tubeCount) return null;
   const W = TubeTexW;
-  const tex = (internal: number, format: number, type: number, data: Uint32Array | Int16Array | Float32Array, comps: number) => {
+  const texs: WebGLTexture[] = [];
+  const tex = (internal: number, format: number, type: number, data: ArrayBufferView | null, height: number) => {
     const t = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, internal, W, data.length / comps / W, 0, format, type, data);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, W, height, 0, format, type, data);
+    texs.push(t);
     return t;
+  };
+  /** 16-byte records as a texel each, of four words. */
+  const words = (bytes: Uint8Array, n: number, rowCount: number) => {
+    const out = new Uint32Array(rowCount * W * 4), dv = new DataView(bytes.buffer, bytes.byteOffset);
+    for (let i = 0; i < n * 4; i++) out[i] = dv.getUint32(i * 4, true);
+    return out;
   };
   const rows = (n: number) => Math.max(1, Math.ceil(n / W));
   const np = ts.pointCount, pr = rows(np), src = new DataView(ts.points.buffer, ts.points.byteOffset);
-  const p0 = new Uint32Array(pr * W * 4), p1 = new Uint32Array(pr * W * 4);
-  for (let i = 0; i < np; i++) {
-    for (let k = 0; k < 4; k++) p0[i * 4 + k] = src.getUint32(i * 28 + k * 4, true);
-    for (let k = 0; k < 3; k++) p1[i * 4 + k] = src.getUint32(i * 28 + 16 + k * 4, true);
-  }
   const nt = ts.tubeCount, tr = rows(nt), tv = new DataView(ts.tubes.buffer, ts.tubes.byteOffset);
+  const grow = ts.growth, gt = grow && new DataView(grow.tubes.buffer, grow.tubes.byteOffset);
+  const ptsTex = tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, words(ts.points, np, pr), pr);
+  const tubesTex = tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, words(ts.tubes, nt, tr), tr);
+  // each tube's first point and all the points it has (with a growth stream, those of a
+  // tube shed too: drawn at earlier times)
+  const tFirst = new Uint32Array(nt), tCount = new Uint16Array(nt);
+  for (let i = 0; i < nt; i++) {
+    tFirst[i] = tv.getUint32(i * 16, true);
+    tCount[i] = gt ? gt.getUint16(i * 4, true) : tv.getUint16(i * 16 + 4, true);
+  }
+  const pts = new Float32Array(np * 3);
+  for (let i = 0; i < np; i++) for (let k = 0; k < 3; k++) pts[i * 3 + k] = ts.positionMin[k] + src.getUint16(i * 16 + k * 2, true) / 65535 * ts.positionRange[k];
+  const radiusAt = (i: number) => src.getUint16(i * 16 + 8, true) / 65535 * ts.radiusMax;
   // a ribbed tube's points near a branch's base: the branch (its tube + 1; the thickest in
-  // reach), in the point record's spare word, for the ribs' fading round it (TubeSet.crossSection)
+  // reach), for the ribs' fading round it (TubeSet.crossSection)
+  let borneTex: WebGLTexture | null = null;
   if (ts.crossSection && ts.crossSection.ribCount > 0) {
-    const at = (i: number) => [0, 1, 2].map((k) => ts.positionMin[k] + src.getUint16(i * 28 + k * 2, true) / 65535 * ts.positionRange[k]);
-    const baseRadius = (tube: number) => src.getUint16(tv.getUint32(tube * 16, true) * 28 + 10, true) / 65535 * ts.radiusMax;
-    const thickest = new Float32Array(np);
+    const thickest = new Float32Array(np), borne = new Uint32Array(pr * W);
     for (let tube = 0; tube < nt; tube++) {
       const parent = tv.getUint32(tube * 16 + 6, true), flags = tv.getUint8(tube * 16 + 15);
-      if (parent === 0xffffffff || (flags & 16) || !(tv.getUint8(parent * 16 + 15) & 32)) continue;
-      const pFirst = tv.getUint32(parent * 16, true), pCount = tv.getUint16(parent * 16 + 4, true);
-      const junction = at(pFirst + tv.getUint16(tube * 16 + 10, true));
-      const radius = baseRadius(tube), reach = RibFadeReach * radius;
-      for (let i = pFirst; i < pFirst + pCount; i++) {
-        const p = at(i);
-        if (Math.hypot(p[0] - junction[0], p[1] - junction[1], p[2] - junction[2]) > reach || radius <= thickest[i]) continue;
+      if (parent === 0xffffffff || (flags & 16) || !(tv.getUint8(parent * 16 + 15) & 32) || !tCount[tube]) continue;
+      const junction = tFirst[parent] + tv.getUint16(tube * 16 + 10, true);
+      const radius = radiusAt(tFirst[tube]), reach = RibFadeReach * radius;
+      for (let i = tFirst[parent]; i < tFirst[parent] + tCount[parent]; i++) {
+        if (Math.hypot(pts[i * 3] - pts[junction * 3], pts[i * 3 + 1] - pts[junction * 3 + 1], pts[i * 3 + 2] - pts[junction * 3 + 2]) > reach || radius <= thickest[i]) continue;
         thickest[i] = radius;
-        p1[i * 4 + 3] = tube + 1;
+        borne[i] = tube + 1;
       }
     }
+    borneTex = tex(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, borne, pr);
   }
-  const tb = new Uint32Array(tr * W * 4);
-  for (let i = 0; i < nt * 4; i++) tb[i] = tv.getUint32(i * 4, true);
-  const texs = [tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, p0, 4), tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, p1, 4),
-    tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, tb, 4)];
-  // (on fixed units, 3 and 4, null when absent: samplers of different types on one unit
-  // fail every draw)
-  let loadTex: WebGLTexture | null = null, aoTex: WebGLTexture | null = null;
+  let loadTex: WebGLTexture | null = null, aoTex: WebGLTexture | null = null, growPtsTex: WebGLTexture | null = null, growTubesTex: WebGLTexture | null = null, endTex: WebGLTexture | null = null;
   if (ts.loadOffset) {
     const lo = new Int16Array(pr * W * 3);
     lo.set(ts.loadOffset);
-    loadTex = tex(gl.RGB16I, gl.RGB_INTEGER, gl.SHORT, lo, 3);
-    texs.push(loadTex);
+    loadTex = tex(gl.RGB16I, gl.RGB_INTEGER, gl.SHORT, lo, pr);
   }
-  if (ts.aoKeys) {
-    const av = new DataView(ts.aoKeys.buffer, ts.aoKeys.byteOffset), a = new Uint32Array(pr * W);
-    for (let i = 0; i < np; i++) a[i] = av.getUint32(i * 4, true);
-    aoTex = tex(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, a, 1);
-    texs.push(aoTex);
+  if (grow && gt) {
+    // (the records' spare byte: 1 on a tube's first point, which is no growing tip)
+    const g = words(grow.points, np, pr), tubes = new Uint32Array(tr * W), end = new Float32Array(pr * W);
+    for (let i = 0; i < nt; i++) {
+      tubes[i] = gt.getUint32(i * 4, true);
+      if (!tCount[i]) continue;
+      g[tFirst[i] * 4 + 3] |= 1 << 24;
+      const dc = gt.getUint16(i * 4 + 2, true);
+      end.fill(dc === 0xffff ? grow.age : Math.min(grow.age, dc / 65534 * grow.age), tFirst[i], tFirst[i] + tCount[i]);
+    }
+    growPtsTex = tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, g, pr);
+    growTubesTex = tex(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, tubes, tr);
+    endTex = tex(gl.R32F, gl.RED, gl.FLOAT, end, pr);
+    if (grow.aoKeys) {
+      const av = new DataView(grow.aoKeys.buffer, grow.aoKeys.byteOffset), a = new Uint32Array(pr * W);
+      for (let i = 0; i < np; i++) a[i] = av.getUint32(i * 4, true);
+      aoTex = tex(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, a, pr);
+    }
   }
-  // Every segment and tip, in the order its pieces form (a segment by its first point,
-  // a tip by its tube's first), so in any subset the pieces formed by a growth time are
-  // a prefix: drawn alone (growth playback: the rest would only be hidden by the
-  // vertex shader). Each tube's side count at most its order's (the wood mesh's: 12 on
-  // the trunk, 8 on its branches, 6 beyond) and fewer as it gets smaller on screen
-  // (TubeLod): a whole tube at one count, so its rings always meet.
-  const formedAt = (i: number) => src.getUint16(i * 28 + 8, true) / 65535 * ts.timeMax;
   // (a set without a cross section: no ribs, no buttresses, and no pad, as its absent fields gave)
   const cs = ts.crossSection || { ribCount: 0, buttressCount: 0, padRadius: 0, padWidth: 0, padThickness: 0 };
   const padSides = cs.padRadius > 0 && cs.padWidth > 2 * cs.padThickness ? PadSides : 0;   // (a flat pad's faces and rim want more sides than a round stem of its order)
-  const segs: number[] = [], tips: number[] = [];
-  const tFirst = new Uint32Array(nt), tCount = new Uint16Array(nt), tMaxS = new Uint8Array(nt), tR = new Float32Array(nt);
+  const tMaxS = new Uint8Array(nt), tR = new Float32Array(nt);
   for (let i = 0; i < nt; i++) {
-    const first = tv.getUint32(i * 16, true), count = tv.getUint16(i * 16 + 4, true), order = ts.tubes[i * 16 + 14];
-    tFirst[i] = first;
-    tCount[i] = count;
+    const order = ts.tubes[i * 16 + 14], profiled = ts.tubes[i * 16 + 15] & 32;
     tMaxS[i] = order === 0 ? 12 : order === 1 ? 8 : 6;
     // (a profiled tube: enough sides for its ribs or buttresses)
-    if (ts.tubes[i * 16 + 15] & 32) {
+    if (profiled) {
       const want = Math.max(tMaxS[i], cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? cs.buttressCount * 6 : 0, padSides);
       tMaxS[i] = TubeSides.find(S => S >= want) || 48;
     }
-    tR[i] = src.getUint16(first * 28 + 10, true) / 65535 * ts.radiusMax;   // (its base's largest radius key)
-    if (padSides && ts.tubes[i * 16 + 15] & 32) {
+    tR[i] = tCount[i] ? radiusAt(tFirst[i]) : 0;   // (its base's)
+    if (padSides && profiled) {
       // (a pad is narrow at its joint: its widest point's half width)
       let widest = 0;
-      for (let k = 0; k < count; k++) widest = Math.max(widest, src.getUint16((first + k) * 28 + 10, true));
-      tR[i] = Math.min(widest / 65535 * ts.radiusMax, cs.padRadius) * cs.padWidth;
+      for (let k = 0; k < tCount[i]; k++) widest = Math.max(widest, radiusAt(tFirst[i] + k));
+      tR[i] = Math.min(widest, cs.padRadius) * cs.padWidth;
     }
-    for (let j = 0; j + 1 < count; j++) segs.push(first + j, i);
-    if (((ts.tubes[i * 16 + 15] >> 2) & 3) === 2) tips.push(i, 0);
   }
-  const sortByFormed = (list: number[], tip: number): TubePieces => {
-    const n2 = list.length / 2, ord = new Uint32Array(n2), f = new Float64Array(n2);
-    for (let q = 0; q < n2; q++) {
-      ord[q] = q;
-      f[q] = formedAt(tip ? tFirst[list[q * 2]] : list[q * 2]);
-    }
-    ord.sort((a, b) => f[a] - f[b]);
-    const sorted = new Uint32Array(list.length), formed = new Float32Array(n2);
-    ord.forEach((q, k) => {
-      sorted[k * 2] = list[q * 2];
-      sorted[k * 2 + 1] = list[q * 2 + 1];
-      formed[k] = f[q];
-    });
-    return { list: sorted, formed };
-  };
-  const all = [sortByFormed(segs, 0), sortByFormed(tips, 1)];
-  const bufs: WebGLBuffer[] = [], vaos: WebGLVertexArrayObject[] = [], draws: TubeDraw[] = [];
-  const grid = (S: number, rings: number) => {   // quads between consecutive rings of S + 1 vertices (a ribbon: of its two)
-    if (S === TubeRibbon) return new Uint16Array([0, 1, 3, 0, 3, 2]);
-    const idx: number[] = [];
-    for (let r = 0; r + 1 < rings; r++) for (let j = 0; j < S; j++) {
-      const a = r * (S + 1) + j, b = a + 1, c2 = a + S + 1, d = c2 + 1;
-      idx.push(a, b, d, a, d, c2);
-    }
-    return new Uint16Array(idx);
-  };
-  // a draw per side count, kind and step, its instances filled by TubeLod
-  for (const S of [TubeRibbon, ...TubeSides]) for (const [tip, step] of [[1, 1], ...TubeSteps.map(st => [0, st])]) {
-    if (tip && S === TubeRibbon) continue;
-    const vao = gl.createVertexArray()!;
-    gl.bindVertexArray(vao);
-    vaos.push(vao);
-    const ib = gl.createBuffer()!;
-    bufs.push(ib);
-    gl.bindBuffer(gl.ARRAY_BUFFER, ib);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 8, 0);
-    gl.vertexAttribDivisor(0, 1);
-    // (a tip a dome of three rings; at 3 or 4 sides, a cone: its first and last)
-    const cone = tip && S <= 4;
-    const rings = tip ? (cone ? 2 : 4) : (S >= TubeCurveSides && step === 1 ? TubeCurveRings : 2);
-    const idx = grid(S, rings), eb = gl.createBuffer()!;
-    bufs.push(eb);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-    draws.push({ vao, ib, sides: S, tip, step, cone, rings, count: idx.length, instances: 0, formed: new Float32Array(0) });
-  }
-  gl.bindVertexArray(null);
-  // each tube's points, for its distance from the eye
-  const pts = new Float32Array(np * 3);
-  for (let i = 0; i < np; i++) for (let k = 0; k < 3; k++) pts[i * 3 + k] = ts.positionMin[k] + src.getUint16(i * 28 + k * 2, true) / 65535 * ts.positionRange[k];
   // how far a tube's points lie from segments spanning TubeSteps[1..] of them, at most (m)
   const NL = TubeSteps.length - 1, tDev = new Float32Array(nt * NL);
   for (let i = 0; i < nt; i++) for (let l = 1; l <= NL; l++) {
@@ -284,40 +251,11 @@ export function UploadTubes(ts: TubeSet | null | undefined): TubeGl | null {
   for (let i = 0; i < nt; i++) for (let q = tFirst[i] + 1; q < tFirst[i] + tCount[i]; q++) {
     along[q] = along[q - 1] + Math.hypot(pts[q * 3] - pts[q * 3 - 3], pts[q * 3 + 1] - pts[q * 3 - 2], pts[q * 3 + 2] - pts[q * 3 - 1]);
   }
-  const lenTex = tex(gl.R32F, gl.RED, gl.FLOAT, along, 1);
-  texs.push(lenTex);
-  // the bake's targets (BakeTubes), and its input: each point's tube's end (the age, or
-  // its death if before). Without float targets (EXT_color_buffer_float) the vertices
-  // work every value out
-  let bake: TubeBake | null = null;
-  if (gl.getExtension('EXT_color_buffer_float')) {
-    const end = new Float32Array(pr * W);
-    for (let i = 0; i < nt; i++) {
-      const dc = tv.getUint16(i * 16 + 12, true), e = Math.min(ts.age, dc === 0xffff ? YEARS_NEVER : dc / 65534 * ts.age);
-      end.fill(e, tFirst[i], tFirst[i] + tCount[i]);
-    }
-    const ft = (internal: number, format: number, data: Float32Array | null) => {
-      const t = gl.createTexture()!;
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texImage2D(gl.TEXTURE_2D, 0, internal, W, pr, 0, format, gl.FLOAT, data);
-      texs.push(t);
-      return t;
-    };
-    const endTex = ft(gl.R32F, gl.RED, end), a = ft(gl.RGBA32F, gl.RGBA, null), b = ft(gl.RG32F, gl.RG, null);
-    const fbo = gl.createFramebuffer()!;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, a, 0);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, b, 0);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) bake = { fbo, endTex, a, b, rows: pr, key: null };
-    else gl.deleteFramebuffer(fbo);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-  }
-  // each tube's bounding sphere (centre, radius): its points', its base's radius, and
-  // as far as the crop's move and the wind take it
-  const tBound = new Float32Array(nt * 4), give = (ts.loadOffsetMax || 0) + ts.swayMax * 0.4 + 0.05;
+  const lenTex = tex(gl.R32F, gl.RED, gl.FLOAT, along, pr);
+  // the pick's inputs a tube: its bounding sphere (its points', its radius, and as far
+  // as the crop's move and the wind take it); its radius, its most sides, its bends
+  const selA = new Float32Array(tr * W * 4), selB = new Float32Array(tr * W * 4), give = (ts.loadOffsetMax || 0) + ts.swayMax * 0.4 + 0.05;
+  const all = { lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] };
   for (let i = 0; i < nt; i++) {
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (let q = tFirst[i]; q < tFirst[i] + tCount[i]; q++) for (let k = 0; k < 3; k++) {
@@ -325,15 +263,130 @@ export function UploadTubes(ts: TubeSet | null | undefined): TubeGl | null {
       if (v < lo[k]) lo[k] = v;
       if (v > hi[k]) hi[k] = v;
     }
-    for (let k = 0; k < 3; k++) tBound[i * 4 + k] = (lo[k] + hi[k]) / 2;
-    tBound[i * 4 + 3] = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + tR[i] + give;
+    if (!tCount[i]) continue;
+    for (let k = 0; k < 3; k++) {
+      selA[i * 4 + k] = (lo[k] + hi[k]) / 2;
+      all.lo[k] = Math.min(all.lo[k], lo[k]);
+      all.hi[k] = Math.max(all.hi[k], hi[k]);
+    }
+    selA[i * 4 + 3] = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + tR[i] + give;
+    selB.set([tR[i], tMaxS[i], 0, 0], i * 4);
   }
-  const tg: TubeGl = {
-    texs, bufs, vaos, draws, set: ts, hasLoad: !!ts.loadOffset, loadTex, aoTex, lenTex, all, bake, tBound, tFirst, tCount, tMaxS, tR, tDev, pts,
-    tS: new Uint8Array(nt), tTip: new Uint8Array(nt), tStep: new Uint8Array(nt), view: null, pxAt: 0,
+  // (each tube's cell of the set's box, by its sphere's centre)
+  const cellOf = Uint16Array.from({ length: nt }, (_, i) => [0, 1, 2].reduce((cell, k) =>
+    cell * TubeCells + Math.min(TubeCells - 1, Math.max(0, Math.floor((selA[i * 4 + k] - all.lo[k]) / Math.max(1e-9, all.hi[k] - all.lo[k]) * TubeCells))), 0));
+  const selATex = tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, selA, tr), selBTex = tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, selB, tr);
+  const selTex = tex(gl.RGBA16UI, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, null, tr);
+  const fbos: WebGLFramebuffer[] = [];
+  const selFbo = gl.createFramebuffer()!;
+  fbos.push(selFbo);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, selFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, selTex, 0);
+  // the bake's targets (BakeTubes); without float targets (EXT_color_buffer_float) filled from the CPU
+  const bakeA = tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, null, pr), bakeB = tex(gl.RG32F, gl.RG, gl.FLOAT, null, pr);
+  const bake: TubeBake = { fbo: null, endTex, a: bakeA, b: bakeB, rows: pr, key: null };
+  if (gl.getExtension('EXT_color_buffer_float')) {
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bakeA, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, bakeB, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+      bake.fbo = fbo;
+      fbos.push(fbo);
+    } else gl.deleteFramebuffer(fbo);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  // Each tube's step in each class it can be picked for (TubeClasses), two bits a class:
+  // the longest that keeps its points within TubeBendPx of its segments at the class's
+  // largest size on screen. Fixed a class, so a tube's segments are in one list a class.
+  const stepAt = (tube: number, c: TubeClass) => {
+    if (c.over || c.sides >= TubeCurveSides) return 0;
+    const bend = TubeBendPx * tR[tube] / c.hi;
+    for (let l = NL; l > 0; l--) if (tDev[tube * NL + l - 1] <= bend) return l;
+    return 0;
   };
-  TubeLod(tg, null, 0);
-  return tg;
+  const eligible = (tube: number, c: TubeClass) => tCount[tube] > 0 && (c.over ? tMaxS[tube] === TubeOverSides : c.sides === TubeRibbon || tMaxS[tube] >= c.sides);
+  const steps = new Uint32Array(tr * W);
+  for (let i = 0; i < nt; i++) TubeClasses.forEach((c, k) => { steps[i] |= stepAt(i, c) << (2 * k); });
+  const stepTex = tex(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, steps, tr);
+  // The tubes in four orders. Thickest first: the tubes picked for a class are those of
+  // a span of sizes on screen, so (their distances from the eye bounded) a stretch of
+  // the list. By radius over the tube's share of the thin ones (TubeThinPx: a tube is
+  // dropped once its radius in pixels is under that share), falling: the thin tubes
+  // still drawn are a prefix, for the thinnest class, the one most tubes of a far set
+  // are in. And each of the two cell by cell of the set's box (tubes near one another are
+  // about as far from the eye, so picked alike: long runs), for a set the eye is near or in.
+  const key = Float32Array.from(tR, (r, i) => r / Math.max(1e-6, ThinShare(i)));
+  const ranks = () => Uint32Array.from({ length: nt }, (_, i) => i);
+  const byRadius = [ranks().sort((a, b) => tR[b] - tR[a] || a - b), ranks().sort((a, b) => cellOf[a] - cellOf[b] || tR[b] - tR[a] || a - b)];
+  const byKey = [ranks().sort((a, b) => key[b] - key[a] || a - b), ranks().sort((a, b) => cellOf[a] - cellOf[b] || key[b] - key[a] || a - b)];
+  const ends = new Float32Array(nt * 9);
+  let radiusMin = Infinity;
+  for (let i = 0; i < nt; i++) {
+    const drawn = tv.getUint16(i * 16 + 4, true);
+    if (!tCount[i]) continue;
+    radiusMin = Math.min(radiusMin, tR[i]);
+    [tFirst[i], tFirst[i] + Math.max(1, drawn) - 1, tFirst[i] + (drawn >> 1)].forEach((q, e) => ends.set(pts.subarray(q * 3, q * 3 + 3), i * 9 + e * 3));
+  }
+  const bound = [0, 1, 2].map(k => (all.lo[k] + all.hi[k]) / 2);
+  bound.push(Math.hypot(all.hi[0] - all.lo[0], all.hi[1] - all.lo[1], all.hi[2] - all.lo[2]) / 2 + ts.radiusMax + give);
+  const bufs: WebGLBuffer[] = [], vaos: WebGLVertexArrayObject[] = [];
+  /** A list: `pieces` of each tube, in `rank` order. */
+  const list = (rank: Uint32Array, pieces: (tube: number, out: number[]) => void): TubeList => {
+    const off = new Uint32Array(nt + 1), out: number[] = [];
+    rank.forEach((tube, q) => {
+      pieces(tube, out);
+      off[q + 1] = out.length / 2;
+    });
+    const buf = gl.createBuffer()!;
+    bufs.push(buf);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Uint32Array(out), gl.STATIC_DRAW);
+    return { buf, off };
+  };
+  const segments = (c: TubeClass) => (tube: number, out: number[]) => {
+    if (eligible(tube, c)) for (let j = 0, step = TubeSteps[stepAt(tube, c)]; j + 1 < tCount[tube]; j += step) out.push(tFirst[tube] + j, tube);
+  };
+  const tips = (c: TubeClass) => (tube: number, out: number[]) => { if (eligible(tube, c) && ((ts.tubes[tube * 16 + 15] >> 2) & 3) === 2) out.push(tube, 0); };
+  const grid = (S: number, rings: number) => {   // quads between consecutive rings of S + 1 vertices (a ribbon: of its two)
+    if (S === TubeRibbon) return new Uint16Array([0, 1, 3, 0, 3, 2]);
+    const idx: number[] = [];
+    for (let r = 0; r + 1 < rings; r++) for (let j = 0; j < S; j++) {
+      const a = r * (S + 1) + j, b = a + 1, c2 = a + S + 1, d = c2 + 1;
+      idx.push(a, b, d, a, d, c2);
+    }
+    return new Uint16Array(idx);
+  };
+  // a draw per class and kind
+  const draws: TubeDraw[] = [];
+  TubeClasses.forEach((c, cls) => {
+    for (const tip of [0, 1]) {
+      const S = c.sides;
+      if (tip && S === TubeRibbon) continue;
+      const vao = gl.createVertexArray()!;
+      gl.bindVertexArray(vao);
+      vaos.push(vao);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribDivisor(0, 1);
+      // (a tip a dome of three rings; at 3 or 4 sides, a cone: its first and last)
+      const cone = tip && S <= 4;
+      const rings = tip ? (cone ? 2 : 4) : (S >= TubeCurveSides ? TubeCurveRings : 2);
+      const idx = grid(S, rings), eb = gl.createBuffer()!;
+      bufs.push(eb);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+      const order = cls === TubeThinClass ? byKey : byRadius;
+      draws.push({ vao, cls, sides: S, tip, cone, rings, count: idx.length, lists: order.map(rank => list(rank, tip ? tips(c) : segments(c))), use: 0, ranges: [] });
+    }
+  });
+  gl.bindVertexArray(null);
+  return {
+    texs, bufs, vaos, fbos, draws, set: ts, ptsTex, tubesTex, loadTex, growPtsTex, growTubesTex, aoTex, borneTex, lenTex, bake,
+    selA: selATex, selB: selBTex, stepTex, selTex, selFbo, selKey: null, bound, radiusMin,
+    rankRadius: Float32Array.from(byRadius[0], i => tR[i]), rankKey: Float32Array.from(byKey[0], i => key[i]), cellRanks: [byRadius[1], byKey[1]],
+    sphere: selA, ends, radius: tR, most: tMaxS, may: new Uint16Array(nt),
+  };
 }
 
 /**
@@ -344,11 +397,11 @@ export const LodPxPerRad = (canvas: HTMLCanvasElement) => (canvas.clientHeight |
 
 /**
  * Culling: what can't be on screen is left out when the levels of detail are picked
- * (TubeLod, the instance sorts), for the view then, widened so it still holds everything
+ * (PickTubes, the instance sorts), for the view then, widened so it still holds everything
  * visible until the next pick: its apex pulled back so an eye moved CullMove of its
  * distance sees nothing new near it, its angles widened by CullTurn (radians) for a turn
  * (an orbit's turn moves the eye as much). Picked again from VIEW_REPICK of a move (the
- * eye, the target, the aspect: ViewMoved). Tubes are picked at once; the instance sorts
+ * eye, the target, the aspect: ViewMoved). Tubes are picked each frame, on the GPU; the instance sorts
  * run over frames, so what they cull is kept as a sparse coarse stand-in (SortStep).
  */
 export const CullMove = 0.3;
@@ -381,7 +434,7 @@ export function InFrustum(F: Frustum | null, x: number, y: number, z: number, r:
  * TubeErrPx of the circle on screen: a polygon of S sides falls short of its circle by
  * r (1 - cos(pi / S)), so S sides do for radii up to TubeErrPx / (1 - cos(pi / S)) px.
  */
-export const TubeSides = [3, 4, 6, 8, 12, 16, 24, 32, 48];
+export const TubeSides = [3, 4, 6, 8, 12, 16, 24, 48];
 export const TubeErrPx = 1;
 /**
  * A tube drawn with this many sides or more (large on screen) curves between its points
@@ -390,12 +443,14 @@ export const TubeErrPx = 1;
 export const TubeCurveSides = 8;
 export const TubeCurveRings = 4;
 export const PadSides = 16;
+/** A set's box is cut in this many cells a side: its tubes drawn block by block (TubeBlock). */
+export const TubeCells = 4;
 /**
  * And the points a segment may span: as many as leave the points it passes within
  * TubeBendPx of it on screen (a straight twig is one piece, a curling one many), where
  * its segments are straight (under TubeCurveSides).
  */
-export const TubeSteps = [1, 2, 4, 8, 16, 32];
+export const TubeSteps = [1, 4, 16];
 export const TubeBendPx = 0.5;
 /**
  * A tube under TubeCapPx in radius is a ribbon facing the eye (TubeRibbon, its "sides");
@@ -414,97 +469,205 @@ export const TubeCapPx = 1;
  */
 export const TubeThinPx = 0.25;
 export const TubeMaxPx = TubeSides.map(S => TubeErrPx / (1 - Math.cos(Math.PI / S)));
+/**
+ * What a tube can be picked as, by its radius on screen (lo, hi], in pixels: a ribbon
+ * (the thinnest two: under half a pixel, and up to TubeCapPx), then each side count up
+ * to the radius it does for (the last for any above). A tube that may have no more
+ * sides than a class's stays in that class above its span; one of TubeOverSides, which
+ * a far twig is also drawn with, goes to a class of its own there (`over`), of every
+ * point. The classes are FsTubeSel's: it reads their spans and sides from here.
+ */
+export interface TubeClass {
+  sides: number;
+  lo: number;
+  hi: number;
+  over?: boolean;
+}
+export const TubeOverSides = 6;
+export const TubeClasses: TubeClass[] = [
+  { sides: TubeRibbon, lo: 0, hi: TubeCapPx / 2 }, { sides: TubeRibbon, lo: TubeCapPx / 2, hi: TubeCapPx },
+  ...TubeSides.map((sides, k) => ({ sides, lo: k ? TubeMaxPx[k - 1] : TubeCapPx, hi: k + 1 < TubeSides.length ? TubeMaxPx[k] : Infinity })),
+  { sides: TubeOverSides, lo: TubeMaxPx[TubeSides.indexOf(TubeOverSides)], hi: Infinity, over: true },
+];
+export const TubeThinClass = 0;
+const TubeSpans = TubeClasses.filter(c => !c.over), TubeOverClass = TubeClasses.findIndex(c => c.over);
+/** A set whose farthest point from the eye is within this many times its nearest is drawn by its distance alone; a nearer one tube by tube. */
+export const TubeWholeWithin = 1.6;
+/** Runs of a list nearer than this many tubes are drawn as one. */
+export const TubeRunGap = 16;
+
+/** Tube i's share of the thin ones (TubeThinPx): by its number, so the same ones as the eye moves (FsTubeSel's). */
+const ThinShare = (i: number) => (Math.imul(i + 1, 0x9e3779b1) >>> 0) / 4294967296;
+
+/** The first of a falling list's [from, to) at or under x. */
+function FirstAtMost(list: Float32Array, from: number, to: number, x: number) {
+  let lo = from, hi = to;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid] <= x) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
+/** The class a tube of at most `most` sides is picked for at a radius of rPx pixels (FsTubeSel's). */
+function ClassAt(rPx: number, most: number) {
+  let q = 0;
+  while (q < TubeSpans.length - 1 && rPx > TubeSpans[q].hi) q++;
+  if (TubeSpans[q].sides <= most) return q;
+  if (most === TubeOverSides) return TubeOverClass;
+  let k = TubeSpans.length - 1;
+  while (k > 0 && TubeSpans[k].sides > most) k--;
+  return k;
+}
 
 /**
- * Each tube's side count for the eye (null: the most each may have), and each draw's
- * instances: the segments and tips of the tubes at its count, in forming order. Again
- * when the eye has moved some way (oak, 280 000 segments: about 15 ms).
+ * Each draw's stretches of its list for the eye (null: all of it): those that hold the
+ * tubes that may be picked for its class (PickTubes). The vertex shader drops what was
+ * not picked.
+ * A set far off next to its size (one of a forest): from the nearest and farthest its
+ * tubes are from the eye, a stretch a class of the lists ordered by size. A few searches,
+ * whatever the set's size, and little sent but what shows.
+ * A set the eye is near or in: tube by tube, each one's classes worked out as the pick
+ * does (from its bounding sphere while it is played back: its points move), and the runs
+ * of each list whose tubes may be of its class. No list is made: a pass over the tubes.
  */
-export function TubeLod(tg: TubeGl, view: View | null, pxPerRad: number) {
-  const gl = scene.gl;
-  const nt = tg.tS.length, P = tg.pts, eye = view && view.eye, F = view && CullFrustum(view), B = tg.tBound;
-  for (let i = 0; i < nt; i++) {
-    let S = tg.tMaxS[i];
-    // (out of view: in no draw)
-    if (F && !InFrustum(F, B[i * 4], B[i * 4 + 1], B[i * 4 + 2], B[i * 4 + 3])) {
-      tg.tS[i] = 0;
-      continue;
+export function TubeRanges(tg: TubeGl, view: View | null, pxPerRad: number, playing: boolean) {
+  for (const d of tg.draws) {
+    d.ranges = [];
+    d.use = 0;
+  }
+  const nt = tg.may.length;
+  /** A stretch of a draw's list, joined to the one before where it follows on. */
+  const add = (d: TubeDraw, from: number, to: number) => {
+    const off = d.lists[d.use].off, first = off[from], count = off[to] - first, R = d.ranges;
+    if (count <= 0) return;
+    if (R.length && R[R.length - 2] + R[R.length - 1] === first) R[R.length - 1] += count;
+    else R.push(first, count);
+  };
+  if (!view) {
+    for (const d of tg.draws) add(d, 0, nt);
+    return;
+  }
+  const F = CullFrustum(view), slack = 1.02, B = tg.bound, eye = view.eye;
+  if (!InFrustum(F, B[0], B[1], B[2], B[3])) return;
+  const centre = Math.hypot(eye[0] - B[0], eye[1] - B[1], eye[2] - B[2]), near = Math.max(0.05, centre - B[3]), far = centre + B[3];
+  if (far <= near * TubeWholeWithin) {
+    for (const d of tg.draws) {
+      const c = TubeClasses[d.cls];
+      // (a class of eight sides or more also holds the tubes that may have no more: any size above)
+      const hi = c.sides >= TubeCurveSides ? Infinity : c.hi;
+      if (tg.radiusMin * pxPerRad / far > hi * slack) continue;
+      // (the thinnest: those not dropped as too thin)
+      if (d.cls === TubeThinClass) add(d, 0, FirstAtMost(tg.rankKey, 0, nt, TubeThinPx * near / pxPerRad / slack));
+      else add(d, hi === Infinity ? 0 : FirstAtMost(tg.rankRadius, 0, nt, hi * far / pxPerRad * slack), FirstAtMost(tg.rankRadius, 0, nt, c.lo * near / pxPerRad / slack));
     }
-    if (eye) {
-      // (its nearest point: the base, the tip or the middle)
-      let d = Infinity;
-      for (let e = 0; e < 3; e++) {
-        const q = e === 0 ? tg.tFirst[i] : e === 1 ? tg.tFirst[i] + tg.tCount[i] - 1 : tg.tFirst[i] + (tg.tCount[i] >> 1);
-        const dx = P[q * 3] - eye[0], dy = P[q * 3 + 1] - eye[1], dz = P[q * 3 + 2] - eye[2], d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 < d) d = d2;
-      }
-      d = Math.sqrt(d);
-      const rPx = tg.tR[i] / Math.max(0.05, d) * pxPerRad;
-      // (which of the thin ones: by the tube's number, so the same ones as the eye moves)
-      if (rPx < TubeThinPx && ((Math.imul(i + 1, 0x9e3779b1) >>> 0) / 4294967296) * TubeThinPx > rPx) {
-        tg.tS[i] = 0;
-        continue;
-      }
-      let k = 0;
-      while (k < TubeSides.length - 1 && rPx > TubeMaxPx[k]) k++;
-      S = Math.min(S, TubeSides[k]);
-      let st = 0;
-      if (S < TubeCurveSides) {
-        const bend = TubeBendPx * Math.max(0.05, d) / pxPerRad, NL = TubeSteps.length - 1;
-        for (let l = NL; l > 0; l--) if (tg.tDev[i * NL + l - 1] <= bend) { st = l; break; }
-      }
-      tg.tStep[i] = TubeSteps[st];
-      tg.tTip[i] = rPx < TubeCapPx ? 0 : 1;
-      if (!tg.tTip[i]) S = TubeRibbon;
+    return;
+  }
+  // each tube's classes
+  const may = tg.may, Sp = tg.sphere, E = tg.ends, edge = 1.01;
+  for (let i = 0; i < nt; i++) {
+    may[i] = 0;
+    const r = Sp[i * 4 + 3];
+    if (!(r > 0) || !InFrustum(F, Sp[i * 4], Sp[i * 4 + 1], Sp[i * 4 + 2], r * 1.001 + 1e-4)) continue;
+    let dNear: number, dFar: number;
+    if (playing) {
+      const d = Math.hypot(Sp[i * 4] - eye[0], Sp[i * 4 + 1] - eye[1], Sp[i * 4 + 2] - eye[2]);
+      dNear = Math.max(0.05, d - r);
+      dFar = d + r;
     } else {
-      tg.tStep[i] = 1;
-      tg.tTip[i] = 1;
+      // (its nearest point: the base, the tip or the middle)
+      let d2 = Infinity;
+      for (let e = 0; e < 9; e += 3) d2 = Math.min(d2, (E[i * 9 + e] - eye[0]) ** 2 + (E[i * 9 + e + 1] - eye[1]) ** 2 + (E[i * 9 + e + 2] - eye[2]) ** 2);
+      const d = Math.max(0.05, Math.sqrt(d2));
+      dNear = d / edge;
+      dFar = d * edge;
     }
-    tg.tS[i] = S;
+    const most = tg.most[i], pxMax = tg.radius[i] * pxPerRad / dNear, pxMin = tg.radius[i] * pxPerRad / dFar;
+    if (pxMax < TubeThinPx && ThinShare(i) * TubeThinPx > pxMax) continue;
+    let bits = 1 << ClassAt(pxMin, most) | 1 << ClassAt(pxMax, most);
+    for (let q = 0; q < TubeSpans.length; q++) if (TubeSpans[q].hi > pxMin && TubeSpans[q].hi < pxMax) bits |= 1 << ClassAt(TubeSpans[q].hi * 1.0001, most);
+    may[i] = bits;
   }
-  // (each piece to its draw in one pass a kind, counted then filled: in forming order)
-  const D = tg.draws, slot = new Map(D.map((d, i) => [d.sides * 100 + d.tip * 50 + d.step, i]));
-  // (each tube's draw, a kind: -1 not drawn)
-  const tk = [new Int16Array(nt), new Int16Array(nt)];
-  for (let i = 0; i < nt; i++) {
-    const S = tg.tS[i];
-    // (every side count a tube can have has its draws)
-    tk[0][i] = S ? slot.get(S * 100 + tg.tStep[i])! : -1;
-    tk[1][i] = S && tg.tTip[i] ? slot.get(S * 100 + 51)! : -1;
-  }
-  for (const tip of [0, 1]) {
-    const src = tg.all[tip], L2 = src.list, n2 = src.formed.length, at = new Int16Array(n2), cnt = new Uint32Array(D.length);
-    const T = tk[tip], St = tg.tStep, Fi = tg.tFirst;
-    for (let q = 0; q < n2; q++) {
-      const tube = L2[q * 2 + 1 - tip];
-      let k = T[tube];
-      if (k >= 0 && !tip && St[tube] > 1 && (L2[q * 2] - Fi[tube]) % St[tube]) k = -1;
-      at[q] = k;
-      if (k >= 0) cnt[k]++;
+  // each class's runs of the cell-by-cell lists
+  const open = new Int32Array(TubeClasses.length), last = new Int32Array(TubeClasses.length);
+  for (const order of [0, 1]) {
+    const rank = tg.cellRanks[order], draws = tg.draws.filter(d => (d.cls === TubeThinClass) === (order === 1));
+    for (const d of draws) d.use = 1;
+    const close = (cls: number) => {
+      for (const d of draws) if (d.cls === cls) add(d, open[cls], last[cls] + 1);
+      open[cls] = -1;
+    };
+    open.fill(-1);
+    for (let q = 0; q < nt; q++) {
+      let bits = may[rank[q]];
+      if (order ? !(bits & 1) : !(bits & ~1)) bits = 0;
+      for (let cls = order ? 0 : 1; cls < (order ? 1 : TubeClasses.length); cls++) {
+        if (bits & (1 << cls)) {
+          if (open[cls] < 0) open[cls] = q;
+          last[cls] = q;
+        } else if (open[cls] >= 0 && q - last[cls] > TubeRunGap) close(cls);
+      }
     }
-    const lists = D.map((d, i) => (d.tip === tip ? new Uint32Array(cnt[i] * 2) : null));
-    const formed = D.map((d, i) => (d.tip === tip ? new Float32Array(cnt[i]) : null));
-    const m = new Uint32Array(D.length);
-    for (let q = 0; q < n2; q++) {
-      const k = at[q];
-      if (k < 0) continue;
-      const w = m[k]++;
-      // (a piece's draw is of its kind: its list is there)
-      const list = lists[k]!;
-      list[w * 2] = src.list[q * 2];
-      list[w * 2 + 1] = src.list[q * 2 + 1];
-      formed[k]![w] = src.formed[q];
-    }
-    D.forEach((d, i) => {
-      if (d.tip !== tip) return;
-      gl.bindBuffer(gl.ARRAY_BUFFER, d.ib);
-      gl.bufferData(gl.ARRAY_BUFFER, lists[i], gl.DYNAMIC_DRAW);
-      d.instances = cnt[i];
-      d.formed = formed[i]!;
-    });
+    for (let cls = 0; cls < TubeClasses.length; cls++) if (open[cls] >= 0) close(cls);
   }
-  tg.view = view;
-  tg.pxAt = pxPerRad;
+}
+
+/**
+ * What each tube is drawn as, picked on the GPU (FsTubeSel) for the view (null: all at
+ * the most sides each may have) at growth time t, after the bake (its points' places):
+ * when the view, the time or the bake has changed.
+ */
+export function PickTubes(tg: TubeGl, view: View | null, pxPerRad: number, t: number) {
+  const gl = scene.gl, ts = tg.set, grow = ts.growth, F = view && CullFrustum(view);
+  const key = JSON.stringify([view, pxPerRad, t, tg.bake.key, !!F]);
+  if (tg.selKey === key) return;
+  tg.selKey = key;
+  const prog = scene.progTubeSel, u = (k: string) => gl.getUniformLocation(prog, k);
+  gl.useProgram(prog);
+  const units = [tg.tubesTex, tg.growPtsTex, tg.growTubesTex, tg.bake.a, tg.selA, tg.selB, tg.stepTex];
+  units.forEach((x, i) => {
+    gl.activeTexture(gl.TEXTURE0 + i);
+    gl.bindTexture(gl.TEXTURE_2D, x);
+  });
+  ['uTubes', 'uGrowPts', 'uGrowTubes', 'uBakeA', 'uSelA', 'uSelB', 'uStepAt'].forEach((k, i) => gl.uniform1i(u(k), i));
+  gl.uniform1i(u('uPlay'), grow && t < grow.age ? 1 : 0);
+  gl.uniform1i(u('uLod'), view ? 1 : 0);
+  gl.uniform1i(u('uCull'), F ? 1 : 0);
+  gl.uniform1f(u('uGrow'), t);
+  gl.uniform1f(u('uTimeMax'), grow ? grow.timeMax : 1);
+  gl.uniform1f(u('uAge'), grow ? grow.age : 1);
+  gl.uniform1f(u('uPx'), pxPerRad || 1);
+  gl.uniform3fv(u('uEye'), view ? view.eye : [0, 0, 0]);
+  if (F) {
+    gl.uniform3fv(u('uFo'), F.o);
+    gl.uniform3fv(u('uFf'), F.f);
+    gl.uniform3fv(u('uFr'), F.rt);
+    gl.uniform3fv(u('uFu'), F.up);
+    gl.uniform4f(u('uFc'), F.cV, F.sV, F.cH, F.sH);
+  }
+  const spans = TubeSpans, pad = (list: number[]) => [...list, ...new Array<number>(16 - list.length).fill(0)];
+  gl.uniform1fv(u('uClassHi'), pad(spans.map(c => Math.min(c.hi, 1e9))));
+  gl.uniform1iv(u('uClassSides'), pad(spans.map(c => c.sides)));
+  gl.uniform1i(u('uClassCount'), spans.length);
+  gl.uniform2i(u('uOver'), TubeOverSides, TubeOverClass);
+  gl.uniform3i(u('uSteps'), TubeSteps[0], TubeSteps[1], TubeSteps[2]);
+  gl.uniform1f(u('uThinPx'), TubeThinPx);
+  gl.uniform1f(u('uCapPx'), TubeCapPx);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, tg.selFbo);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+  gl.viewport(0, 0, TubeTexW, Math.max(1, Math.ceil(ts.tubeCount / TubeTexW)));
+  gl.disable(gl.DEPTH_TEST);
+  gl.bindVertexArray(null);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.DEPTH_TEST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+  units.forEach((_, i) => {
+    gl.activeTexture(gl.TEXTURE0 + i);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  });
+  gl.activeTexture(gl.TEXTURE0);
 }
 
 /**
@@ -513,30 +676,47 @@ export function TubeLod(tg: TubeGl, view: View | null, pxPerRad: number) {
  */
 export function BakeTubes(tg: TubeGl, t: number, cropW: number) {
   const gl = scene.gl;
-  const bk = tg.bake;
-  if (!bk) return;
-  const key = t + ',' + cropW;
+  const bk = tg.bake, ts = tg.set, grow = ts.growth, play = !!grow && t < grow.age;
+  const key = (play ? t : 'now') + ',' + (tg.loadTex ? cropW : 0);
   if (bk.key === key) return;
   bk.key = key;
+  if (!bk.fbo) {
+    // (no float targets: the set of that time made here, output's tubesAt)
+    const at = play ? tubesAt(ts, t) : ts, n = ts.pointCount, pv = new DataView(at.points.buffer, at.points.byteOffset);
+    const a = new Float32Array(bk.rows * TubeTexW * 4), b = new Float32Array(bk.rows * TubeTexW * 2);
+    for (let i = 0; i < n; i++) {
+      for (let k = 0; k < 3; k++) {
+        a[i * 4 + k] = ts.positionMin[k] + pv.getUint16(i * 16 + k * 2, true) / 65535 * ts.positionRange[k]
+          + (ts.loadOffset ? Math.max(-1, ts.loadOffset[i * 3 + k] / 32767) * (ts.loadOffsetMax || 0) * cropW : 0);
+      }
+      a[i * 4 + 3] = pv.getUint16(i * 16 + 8, true) / 65535 * at.radiusMax;
+      b[i * 2] = at.points[i * 16 + 10] / 255;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, bk.a);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TubeTexW, bk.rows, gl.RGBA, gl.FLOAT, a);
+    gl.bindTexture(gl.TEXTURE_2D, bk.b);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TubeTexW, bk.rows, gl.RG, gl.FLOAT, b);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return;
+  }
   // (the bake's program: made with the float targets a bake needs)
-  const ts = tg.set, prog = scene.progTubeBake as WebGLProgram, u = (k: string) => gl.getUniformLocation(prog, k);
+  const prog = scene.progTubeBake as WebGLProgram, u = (k: string) => gl.getUniformLocation(prog, k);
   gl.useProgram(prog);
-  [tg.texs[0], tg.texs[1], tg.loadTex, tg.aoTex, bk.endTex].forEach((x, i) => {
+  const units = [tg.ptsTex, tg.loadTex, tg.growPtsTex, tg.aoTex, bk.endTex];
+  units.forEach((x, i) => {
     gl.activeTexture(gl.TEXTURE0 + i);
     gl.bindTexture(gl.TEXTURE_2D, x);
   });
-  gl.uniform1i(u('uPts0'), 0);
-  gl.uniform1i(u('uPts1'), 1);
-  gl.uniform1i(u('uLoad'), 2);
-  gl.uniform1i(u('uAoK'), 3);
-  gl.uniform1i(u('uEnd'), 4);
-  gl.uniform1i(u('uHasLoad'), tg.hasLoad ? 1 : 0);
+  ['uPts', 'uLoad', 'uGrowPts', 'uAoK', 'uEnd'].forEach((k, i) => gl.uniform1i(u(k), i));
+  gl.uniform1i(u('uHasLoad'), tg.loadTex ? 1 : 0);
   gl.uniform1i(u('uHasAoK'), tg.aoTex ? 1 : 0);
+  gl.uniform1i(u('uPlay'), play ? 1 : 0);
   gl.uniform3fv(u('uPosMin'), ts.positionMin);
   gl.uniform3fv(u('uPosRange'), ts.positionRange);
-  gl.uniform1f(u('uTimeMax'), ts.timeMax);
-  gl.uniform1f(u('uAge'), ts.age);
   gl.uniform1f(u('uRadiusMax'), ts.radiusMax);
+  gl.uniform1f(u('uGrowRadiusMax'), grow ? grow.radiusMax : 0);
+  gl.uniform1f(u('uTimeMax'), grow ? grow.timeMax : 1);
+  gl.uniform1f(u('uAge'), grow ? grow.age : 1);
   gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);
   gl.uniform1f(u('uCrop'), cropW);
   gl.uniform1f(u('uGrow'), t);
@@ -549,10 +729,10 @@ export function BakeTubes(tg: TubeGl, t: number, cropW: number) {
   gl.enable(gl.DEPTH_TEST);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
-  for (let i = 0; i < 5; i++) {
+  units.forEach((_, i) => {
     gl.activeTexture(gl.TEXTURE0 + i);
     gl.bindTexture(gl.TEXTURE_2D, null);
-  }
+  });
   gl.activeTexture(gl.TEXTURE0);
 }
 
@@ -562,12 +742,12 @@ export function DeleteTubes(t: TubeGl | null | undefined) {
   t.texs.forEach(x => gl.deleteTexture(x));
   t.bufs.forEach(b => gl.deleteBuffer(b));
   t.vaos.forEach(v => gl.deleteVertexArray(v));
-  if (t.bake) gl.deleteFramebuffer(t.bake.fbo);
+  t.fbos.forEach(f => gl.deleteFramebuffer(f));
 }
 
 /**
- * A tube's growing tip at time t (TubeSet's rule 3), from its records (each tube's
- * points' formed times, places, wind sway and phase decoded once, kept on the TubeSet).
+ * A tube's growing tip at time t (TubeGrowth), from its records (each tube's points'
+ * formed times, places, wind sway and phase decoded once, kept on the TubeSet).
  */
 export function TubePath(ts: TubeSet, ti: number): TubePathRec {
   // (the decoded paths, kept on the TubeSet: not a field of Verdant's)
@@ -576,13 +756,15 @@ export function TubePath(ts: TubeSet, ti: number): TubePathRec {
   let c = C.get(ti);
   if (c) return c;
   const tv = new DataView(ts.tubes.buffer, ts.tubes.byteOffset), pv = new DataView(ts.points.buffer, ts.points.byteOffset);
-  const first = tv.getUint32(ti * 16, true), cnt = tv.getUint16(ti * 16 + 4, true);
+  const g = ts.growth, gt = g && new DataView(g.tubes.buffer, g.tubes.byteOffset), gp = g && new DataView(g.points.buffer, g.points.byteOffset);
+  const first = tv.getUint32(ti * 16, true), cnt = gt ? gt.getUint16(ti * 4, true) : tv.getUint16(ti * 16 + 4, true);
   c = { f: new Float64Array(cnt), p: new Float64Array(cnt * 3), w: new Float64Array(cnt * 2) };
   for (let i = 0; i < cnt; i++) {
-    c.f[i] = pv.getUint16((first + i) * 28 + 8, true) / 65535 * ts.timeMax;
-    c.w[i * 2] = pv.getUint8((first + i) * 28 + 24) / 255 * ts.swayMax;
-    c.w[i * 2 + 1] = ts.phaseRange[0] + pv.getUint8((first + i) * 28 + 26) / 255 * (ts.phaseRange[1] - ts.phaseRange[0]);
-    for (let k = 0; k < 3; k++) c.p[i * 3 + k] = ts.positionMin[k] + pv.getUint16((first + i) * 28 + k * 2, true) / 65535 * ts.positionRange[k];
+    // (no growth stream: all formed)
+    c.f[i] = g && gp ? gp.getUint16((first + i) * 16, true) / 65535 * g.timeMax : 0;
+    c.w[i * 2] = pv.getUint8((first + i) * 16 + 12) / 255 * ts.swayMax;
+    c.w[i * 2 + 1] = ts.phaseRange[0] + pv.getUint8((first + i) * 16 + 14) / 255 * (ts.phaseRange[1] - ts.phaseRange[0]);
+    for (let k = 0; k < 3; k++) c.p[i * 3 + k] = ts.positionMin[k] + pv.getUint16((first + i) * 16 + k * 2, true) / 65535 * ts.positionRange[k];
   }
   C.set(ti, c);
   return c;

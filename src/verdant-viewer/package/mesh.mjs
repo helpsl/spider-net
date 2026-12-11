@@ -1,4 +1,4 @@
-// Verdant 0.10.1: cpp/build/generated/js/VerdantConstants.js, src/VerdantOutput.js, docs/tubes-to-mesh.js, src/VerdantMesh.js as an ES module.
+// Verdant 0.0.0-local.ca0abf4: cpp/build/generated/js/VerdantConstants.js, src/VerdantOutput.js, docs/tubes-to-mesh.js, src/VerdantMesh.js as an ES module.
 // (the scripts' CommonJS ways out, for Node, find nothing here: a bundler must not follow them)
 const module = undefined, require = undefined;
 // ---- cpp/build/generated/js/VerdantConstants.js
@@ -210,7 +210,10 @@ const module = undefined, require = undefined;
     return out;
   }
 
-  const TUBE_POINT_BYTES = 28, TUBE_RADIUS_AT = [17, 18, 19, 20, 21, 27];   // each key's radius byte
+  /** A tube record's bytes, a point record's, and each one's record in the growth stream (TubeGrowth). */
+  const TUBE_BYTES = 16, TUBE_POINT_BYTES = 16, TUBE_GROWTH_BYTES = 4, TUBE_GROWTH_POINT_BYTES = 16;
+  /** A point's radius keys, and its AO keys' times as shares of the age (TubeGrowth.aoKeys; the last is the point's own). */
+  const TUBE_KEYS = 6, TUBE_AO_TIMES = [1 / 8, 2 / 8, 4 / 8, 6 / 8, 1];
   /** @param {number} a @param {number} b @returns {[number, number, number]} */
   function octDecode(a, b) {
     const u = Math.max(-1, a / 127), v = Math.max(-1, b / 127), z = 1 - Math.abs(u) - Math.abs(v);
@@ -221,39 +224,93 @@ const module = undefined, require = undefined;
   }
 
   /**
-   * Reference decoder: tube i as plain numbers.
+   * Reference decoder: tube i as plain numbers. `count` its points drawn; `points` all it
+   * has (more than count only with a growth stream: a tube shed by the age draws none);
+   * `death` the year it was shed (Infinity: standing, or no growth stream).
    * @param {TubeSet} set @param {number} i
    */
   function decodeTube(set, i) {
-    const dv = new DataView(set.tubes.buffer, set.tubes.byteOffset), b = i * 16, d = dv.getUint16(b + 12, true), par = dv.getUint32(b + 6, true);
+    const dv = new DataView(set.tubes.buffer, set.tubes.byteOffset), b = i * TUBE_BYTES, par = dv.getUint32(b + 6, true), count = dv.getUint16(b + 4, true), g = set.growth;
+    const gv = g && new DataView(g.tubes.buffer, g.tubes.byteOffset), d = gv ? gv.getUint16(i * TUBE_GROWTH_BYTES + 2, true) : 65535;
     return {
-      first: dv.getUint32(b, true), count: dv.getUint16(b + 4, true), parent: par === 0xffffffff ? -1 : par, parentPoint: dv.getUint16(b + 10, true),
-      death: d === 65535 ? Infinity : d / 65534 * set.age, order: set.tubes[b + 14], capStart: set.tubes[b + 15] & 3, capEnd: (set.tubes[b + 15] >> 2) & 3
+      first: dv.getUint32(b, true), count, points: gv ? gv.getUint16(i * TUBE_GROWTH_BYTES, true) : count, parent: par === 0xffffffff ? -1 : par, parentPoint: dv.getUint16(b + 10, true),
+      death: d === 65535 || !g ? Infinity : d / 65534 * g.age, order: set.tubes[b + 14], flags: set.tubes[b + 15], capStart: set.tubes[b + 15] & 3, capEnd: (set.tubes[b + 15] >> 2) & 3
     };
   }
   /**
-   * Reference decoder: point j of a tube from decodeTube, as plain numbers.
+   * Reference decoder: point j as plain numbers, as it is drawn (a plant's: at its age).
+   * @param {TubeSet} set @param {number} j
+   */
+  function decodeTubePoint(set, j) {
+    const dv = new DataView(set.points.buffer, set.points.byteOffset), c = j * TUBE_POINT_BYTES, pb = set.points;
+    return {
+      pos: [0, 1, 2].map((k) => set.positionMin[k] + dv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]),
+      normal: octDecode(dv.getInt8(c + 6), dv.getInt8(c + 7)), radius: dv.getUint16(c + 8, true) / 65535 * set.radiusMax,
+      loadOffset: set.loadOffset && set.loadOffsetMax ? [0, 1, 2].map((k) => Math.max(-1, /** @type {Int16Array} */ (set.loadOffset)[j * 3 + k] / 32767) * /** @type {number} */ (set.loadOffsetMax)) : [0, 0, 0],
+      ao: pb[c + 10] / 255, tint: pb[c + 11] / 255, sway: pb[c + 12] / 255 * set.swayMax, flutter: pb[c + 13] / 255,
+      phase: set.phaseRange[0] + pb[c + 14] / 255 * (set.phaseRange[1] - set.phaseRange[0])
+    };
+  }
+  /**
+   * Reference decoder: point j's history (TubeGrowth) as plain numbers; `tube` its tube's
+   * record (decodeTube), for the death its key times end at.
    * @param {TubeSet} set @param {{ death: number }} tube @param {number} j
    */
-  function decodeTubePoint(set, tube, j) {
-    const dv = new DataView(set.points.buffer, set.points.byteOffset), c = j * TUBE_POINT_BYTES, pb = set.points;
-    const pos = [0, 1, 2].map((k) => set.positionMin[k] + dv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]);
-    const formed = dv.getUint16(c + 8, true) / 65535 * set.timeMax, end = Math.min(set.age, tube.death);
-    const times = [formed, ...[1, 2, 3, 4, 5].map((k) => formed + pb[c + 11 + k] / 255 * Math.max(0, end - formed))];
-    const rl = dv.getUint16(c + 10, true) / 65535 * set.radiusMax;
-    const radii = TUBE_RADIUS_AT.map((b) => rl * (pb[c + b] / 255) ** 2);
-    return {
-      pos, normal: octDecode(dv.getInt8(c + 6), dv.getInt8(c + 7)), times, radii,
-      loadOffset: set.loadOffset && set.loadOffsetMax ? [0, 1, 2].map((k) => Math.max(-1, /** @type {Int16Array} */ (set.loadOffset)[j * 3 + k] / 32767) * /** @type {number} */ (set.loadOffsetMax)) : [0, 0, 0],
-      ao: pb[c + 22] / 255, aoKeys: set.aoKeys ? [0, 1, 2, 3].map((k) => /** @type {Uint8Array} */ (set.aoKeys)[j * 4 + k] / 255) : null, tint: pb[c + 23] / 255, sway: pb[c + 24] / 255 * set.swayMax, flutter: pb[c + 25] / 255,
-      phase: set.phaseRange[0] + pb[c + 26] / 255 * (set.phaseRange[1] - set.phaseRange[0])
-    };
+  function decodeTubeGrowthPoint(set, tube, j) {
+    const g = /** @type {NonNullable<TubeSet['growth']>} */ (set.growth), dv = new DataView(g.points.buffer, g.points.byteOffset), c = j * TUBE_GROWTH_POINT_BYTES, pb = g.points;
+    const formed = dv.getUint16(c, true) / 65535 * g.timeMax, end = Math.min(g.age, tube.death), peak = dv.getUint16(c + 2, true) / 65535 * g.radiusMax;
+    const times = [formed], radii = [];
+    for (let k = 1; k < TUBE_KEYS; k++) times.push(formed + pb[c + 3 + k] / 255 * Math.max(0, end - formed));
+    for (let k = 0; k < TUBE_KEYS; k++) radii.push(peak * (pb[c + 9 + k] / 255) ** 2);
+    return { formed, times, radii, aoKeys: g.aoKeys ? [0, 1, 2, 3].map((k) => /** @type {Uint8Array} */ (g.aoKeys)[j * 4 + k] / 255) : null };
   }
   /** Radius at time t: linear between keys, clamped outside @param {number[]} times @param {number[]} radii @param {number} t */
   function tubeRadius(times, radii, t) {
     if (t <= times[0]) return radii[0];
     for (let k = 0; k + 1 < times.length; k++) if (t <= times[k + 1]) { const d = times[k + 1] - times[k]; return d > 1e-12 ? radii[k] + (radii[k + 1] - radii[k]) * (t - times[k]) / d : radii[k + 1]; }
     return radii[radii.length - 1];
+  }
+  /**
+   * The tubes as they stood at growth time t (years), from a set with its growth stream: a
+   * set of the same tubes and points (their indices hold) with no growth stream, each
+   * tube's `count` the points formed by t and the one its tip was growing toward (placed
+   * where the tip had got to), none for a tube not yet begun or already shed; radii and AO
+   * as then. What a viewer's bake does on the GPU. At the set's age or after, or with no
+   * growth stream: the set itself.
+   * @param {TubeSet} set @param {number} t @returns {TubeSet}
+   */
+  function tubesAt(set, t) {
+    const g = set.growth;
+    if (!g || t >= g.age) return set;
+    const tubes = set.tubes.slice(), points = set.points.slice(), tv = new DataView(tubes.buffer), pv = new DataView(points.buffer);
+    const gp = new DataView(g.points.buffer, g.points.byteOffset), radiusMax = Math.max(set.radiusMax, g.radiusMax);
+    const formedAt = (/** @type {number} */ j) => gp.getUint16(j * TUBE_GROWTH_POINT_BYTES, true) / 65535 * g.timeMax;
+    for (let i = 0; i < set.tubeCount; i++) {
+      const tube = decodeTube(set, i), first = tube.first;
+      let shown = 0;
+      if (tube.death > t) while (shown < tube.points && formedAt(first + shown) <= t) shown++;
+      const growing = shown > 0 && shown < tube.points;
+      tv.setUint16(i * TUBE_BYTES + 4, shown + (growing ? 1 : 0), true);
+      for (let k = 0; k < shown + (growing ? 1 : 0); k++) {
+        const j = first + k, c = j * TUBE_POINT_BYTES, h = decodeTubeGrowthPoint(set, tube, j);
+        pv.setUint16(c + 8, Math.min(65535, Math.round(tubeRadius(h.times, h.radii, t) / radiusMax * 65535)), true);
+        if (h.aoKeys) {
+          // (linear between the keys' times, held before the first)
+          const ao = [...h.aoKeys, points[c + 10] / 255], x = t / g.age;
+          let a = ao[0];
+          for (let q = 0; q + 1 < TUBE_AO_TIMES.length; q++) if (x > TUBE_AO_TIMES[q]) a = ao[q] + (ao[q + 1] - ao[q]) * Math.min(1, (x - TUBE_AO_TIMES[q]) / (TUBE_AO_TIMES[q + 1] - TUBE_AO_TIMES[q]));
+          points[c + 10] = Math.round(a * 255);
+        }
+        if (k === shown) {
+          // (the growing tip: from the last point formed toward this one)
+          const f0 = formedAt(j - 1), f1 = h.formed, reached = f1 > f0 ? Math.min(1, Math.max(0, (t - f0) / (f1 - f0))) : 1;
+          for (let q = 0; q < 3; q++) { const from = pv.getUint16(c - TUBE_POINT_BYTES + q * 2, true); pv.setUint16(c + q * 2, Math.round(from + (pv.getUint16(c + q * 2, true) - from) * reached), true); }
+        }
+      }
+    }
+    const at = { ...set, tubes, points, radiusMax };
+    delete at.growth;
+    return at;
   }
 
   /** JSON with sorted object keys, for hashing
@@ -288,8 +345,8 @@ const module = undefined, require = undefined;
   /** Streams of an instance set, one row per instance: [key, values a row]. */
   const INSTANCE_STREAMS = /** @type {const} */ ([['instances', 24], ['timeline', 4], ['bend', 4], ['loadOffset', 3]]);
   const GONE = 65535;
-  /** A tube record's bytes; its `parent` when it has none. */
-  const TUBE_BYTES = 16, NO_TUBE = 0xffffffff;
+  /** A tube's `parent` when it has none. */
+  const NO_TUBE = 0xffffffff;
   /**
    * Leaves out of a plant (in place) what GenerateOptions turns off. playback false: the
    * instances gone at the plant's age (InstanceSet.life), then life and anchorTube, sets
@@ -326,24 +383,28 @@ const module = undefined, require = undefined;
   }
 
   /**
-   * Leaves out of a tube set (in place) the tubes dead by the plant's age, with their
-   * points; the rest keep their order. A standing tube's parent stands (a tube dies with
-   * its parent), so `parent` only needs the new index.
+   * Leaves out of a tube set (in place) its growth stream, and with it the tubes it draws
+   * no point of (shed by the plant's age) and their points; the rest keep their order. A
+   * standing tube's parent stands (a tube dies with its parent), so `parent` only needs
+   * the new index.
    * @param {TubeSet} set
    */
   function standingTubes(set) {
+    if (!set.growth) return;
+    delete set.growth;
     const from = new DataView(set.tubes.buffer, set.tubes.byteOffset, set.tubes.byteLength);
     const newIndex = new Uint32Array(set.tubeCount).fill(NO_TUBE);
     let tubeCount = 0, pointCount = 0;
     for (let i = 0; i < set.tubeCount; i++) {
-      if (from.getUint16(i * TUBE_BYTES + 12, true) !== GONE) continue;
+      const count = from.getUint16(i * TUBE_BYTES + 4, true);
+      if (!count) continue;
       newIndex[i] = tubeCount++;
-      pointCount += from.getUint16(i * TUBE_BYTES + 4, true);
+      pointCount += count;
     }
-    if (tubeCount === set.tubeCount) return;
+    if (tubeCount === set.tubeCount && pointCount === set.pointCount) return;
     const tubes = new Uint8Array(tubeCount * TUBE_BYTES), to = new DataView(tubes.buffer);
     const points = new Uint8Array(pointCount * TUBE_POINT_BYTES);
-    const loadOffset = set.loadOffset && new Int16Array(pointCount * 3), aoKeys = set.aoKeys && new Uint8Array(pointCount * 4);
+    const loadOffset = set.loadOffset && new Int16Array(pointCount * 3);
     let first = 0;
     for (let i = 0; i < set.tubeCount; i++) {
       if (newIndex[i] === NO_TUBE) continue;
@@ -353,12 +414,10 @@ const module = undefined, require = undefined;
       if (parent !== NO_TUBE) to.setUint32(at + 6, newIndex[parent], true);
       points.set(set.points.subarray(oldFirst * TUBE_POINT_BYTES, (oldFirst + count) * TUBE_POINT_BYTES), first * TUBE_POINT_BYTES);
       if (loadOffset) loadOffset.set(/** @type {Int16Array} */ (set.loadOffset).subarray(oldFirst * 3, (oldFirst + count) * 3), first * 3);
-      if (aoKeys) aoKeys.set(/** @type {Uint8Array} */ (set.aoKeys).subarray(oldFirst * 4, (oldFirst + count) * 4), first * 4);
       first += count;
     }
     set.tubes = tubes; set.points = points; set.tubeCount = tubeCount; set.pointCount = pointCount;
     if (loadOffset) set.loadOffset = loadOffset;
-    if (aoKeys) set.aoKeys = aoKeys;
   }
 
   /** Crop weight at season s, interpolating PlantOutput.cropLoad's steps (wrapping over the
@@ -375,21 +434,24 @@ const module = undefined, require = undefined;
   /** Floats per frond (FrondOrganSet.organs). */
   const { FROND_STRIDE } = VerdantConstants;
 
-  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, templateId, plantKey, selectOutput, cropWeightAt, decodeInstance, decodeTemplateMesh, lifeYears, decodeTube, decodeTubePoint, tubeRadius };
+  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, templateId, plantKey, selectOutput, cropWeightAt, decodeInstance, decodeTemplateMesh, lifeYears, decodeTube, decodeTubePoint, decodeTubeGrowthPoint, tubeRadius, tubesAt };
 })();
 
 // ---- docs/tubes-to-mesh.js
-// tubes-to-mesh.js: a Verdant TubeSet (api/Verdant.d.ts, API 10) as a triangle mesh, on the
-// CPU, at a growth time. A reference for engines: one that has no GPU tube pass, or wants a
-// mesh to keep or bake, ports this. It is not part of Verdant's API (the API exports tubes
-// only) and has no dependencies. Its geometry is the reference shader's (the viewer,
-// VS_TUBE), so a mesh made here and tubes drawn there match; docs/tubes.md explains both.
+// tubes-to-mesh.js: a Verdant TubeSet (api/Verdant.d.ts, API 33) as a triangle mesh, on the
+// CPU. A reference for engines: one that has no GPU tube pass, or wants a mesh to keep or
+// bake, ports this. It is not part of Verdant's API (the API exports tubes only) and has no
+// dependencies. Its geometry is the reference shader's (the viewer, VS_TUBE), so a mesh
+// made here and tubes drawn there match; docs/tubes.md explains both.
 //
-//   const mesh = tubesToMesh(plant.tubes, { time: plant.tubes.age, crop: 0 });
+//   const mesh = tubesToMesh(plant.tubes, { crop: 0 });
 //   // mesh.positions, normals, uvs, colors, ao, wind, order (per vertex), indices
 //
+// It meshes the set as it is. A plant at an earlier growth time is the set of that time,
+// made from the set's growth stream: tubesToMesh(tubesAt(plant.tubes, t)), tubesAt from
+// output.js.
+//
 // Options:
-//   time   growth time in years (0 .. set.age; default set.age): what had formed by then
 //   crop   the crop's weight now, 0 .. 1 (PlantOutput.cropLoad at the season; default 0):
 //          adds each point's loadOffset times it
 //   sides  (radius m, order) => sides around a ring (default: 12 on the trunk, 8 on its
@@ -407,40 +469,29 @@ const module = undefined, require = undefined;
     const pb = set.points, s8 = (b) => Math.max(-1, b / 127);
     return {
       tube(i) {
-        const b = i * 16, d = tv.getUint16(b + 12, true), par = tv.getUint32(b + 6, true), caps = set.tubes[b + 15];
+        const b = i * 16, par = tv.getUint32(b + 6, true), caps = set.tubes[b + 15];
         return {
           first: tv.getUint32(b, true), count: tv.getUint16(b + 4, true),
-          parent: par === 0xffffffff ? -1 : par, parentPoint: tv.getUint16(b + 10, true),
-          death: d === 65535 ? Infinity : d / 65534 * set.age, order: set.tubes[b + 14],
+          parent: par === 0xffffffff ? -1 : par, parentPoint: tv.getUint16(b + 10, true), order: set.tubes[b + 14],
           capStart: caps & 3, capEnd: (caps >> 2) & 3, profiled: (caps & 32) !== 0
         };
       },
       pos(j, crop) {
-        const c = j * 28, p = [0, 1, 2].map((k) => set.positionMin[k] + pv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]);
+        const c = j * 16, p = [0, 1, 2].map((k) => set.positionMin[k] + pv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]);
         if (crop && set.loadOffset && set.loadOffsetMax) for (let k = 0; k < 3; k++) p[k] += Math.max(-1, set.loadOffset[j * 3 + k] / 32767) * set.loadOffsetMax * crop;
         return p;
       },
-      formed(j) { return pv.getUint16(j * 28 + 8, true) / 65535 * set.timeMax; },
       frameNormal(j) {   // octahedral
-        const u = s8(pv.getInt8(j * 28 + 6)), v = s8(pv.getInt8(j * 28 + 7)), z = 1 - Math.abs(u) - Math.abs(v);
+        const u = s8(pv.getInt8(j * 16 + 6)), v = s8(pv.getInt8(j * 16 + 7)), z = 1 - Math.abs(u) - Math.abs(v);
         const n = z < 0 ? [(1 - Math.abs(v)) * Math.sign(u || 1), (1 - Math.abs(u)) * Math.sign(v || 1), z] : [u, v, z];
         return norm(n);
       },
-      // the radius at t from the point's six keys: linear between them, held outside
-      radius(j, end, t) {
-        const c = j * 28, f = pv.getUint16(c + 8, true) / 65535 * set.timeMax, span = Math.max(0, end - f);
-        const rl = pv.getUint16(c + 10, true) / 65535 * set.radiusMax;   // the largest key's
-        const T = [f], R = [17, 18, 19, 20, 21, 27].map((b) => rl * (pb[c + b] / 255) ** 2);
-        for (let k = 1; k < 6; k++) T.push(f + pb[c + 11 + k] / 255 * span);
-        if (t <= T[0]) return R[0];
-        for (let k = 0; k < 5; k++) if (t <= T[k + 1]) return T[k + 1] > T[k] ? R[k] + (R[k + 1] - R[k]) * (t - T[k]) / (T[k + 1] - T[k]) : R[k + 1];
-        return R[5];
-      },
+      radius(j) { return pv.getUint16(j * 16 + 8, true) / 65535 * set.radiusMax; },
       misc(j) {
-        const c = j * 28;
+        const c = j * 16;
         return {
-          ao: pb[c + 22] / 255, tint: pb[c + 23] / 255, sway: pb[c + 24] / 255 * set.swayMax, flutter: pb[c + 25] / 255,
-          phase: set.phaseRange[0] + pb[c + 26] / 255 * (set.phaseRange[1] - set.phaseRange[0])
+          ao: pb[c + 10] / 255, tint: pb[c + 11] / 255, sway: pb[c + 12] / 255 * set.swayMax, flutter: pb[c + 13] / 255,
+          phase: set.phaseRange[0] + pb[c + 14] / 255 * (set.phaseRange[1] - set.phaseRange[0])
         };
       }
     };
@@ -458,29 +509,19 @@ const module = undefined, require = undefined;
   }
 
   function tubesToMesh(set, opts = {}) {
-    const t = opts.time == null ? set.age : opts.time, crop = opts.crop || 0, caps = opts.caps !== false;
+    const crop = opts.crop || 0, caps = opts.caps !== false;
     const sidesOf = opts.sides || ((r, order) => (order === 0 ? 12 : order === 1 ? 8 : 6));
     const R = reader(set);
     const P = [], N = [], UV = [], C = [], AO = [], WD = [], OR = [], I = [];
 
     for (let i = 0; i < set.tubeCount; i++) {
-      const tb = R.tube(i), first = tb.first, last = tb.first + tb.count - 1, end = Math.min(set.age, tb.death);
-      if (tb.death <= t || R.formed(first) > t) continue;   // not yet grown, or shed
-      // the points formed by t, and the growing tip toward the next
-      let k = first;
-      while (k < last && R.formed(k + 1) <= t) k++;
+      const tb = R.tube(i), first = tb.first, last = tb.first + tb.count - 1;
+      if (!tb.count) continue;   // (none drawn: with a growth stream, a tube shed or not begun)
       const ring = [];   // { c, tan, n, r, j (its point) }
       const tangentAt = (j) => norm(sub(R.pos(Math.min(j + 1, last), crop), R.pos(j > first ? j - 1 : j, crop)));
-      for (let j = first; j <= k; j++) ring.push({ c: R.pos(j, crop), tan: tangentAt(j), j });
-      if (k < last) {
-        const f0 = R.formed(k), f1 = R.formed(k + 1), grow = f1 > f0 ? Math.min(1, Math.max(0, (t - f0) / (f1 - f0))) : 1;
-        if (grow > 0) {
-          const a = R.pos(k, crop), b = R.pos(k + 1, crop);
-          ring.push({ c: lerp(a, b, grow), tan: norm(sub(b, a)), j: k + 1 });
-        }
-      }
+      for (let j = first; j <= last; j++) ring.push({ c: R.pos(j, crop), tan: tangentAt(j), j });
       const order = tb.order, cs = set.crossSection || {};
-      let S = Math.max(3, sidesOf(R.radius(first, end, t), order));
+      let S = Math.max(3, sidesOf(R.radius(first), order));
       if (tb.profiled) S = Math.max(S, cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? (cs.buttressCount || 0) * 6 : 0);
       // a profiled tube's radii across (TubeSet.crossSection) at angle th, its slope round, and its shade
       const section = (r, th, fade, along) => {
@@ -511,7 +552,7 @@ const module = undefined, require = undefined;
         let n = R.frameNormal(g.j);
         n = sub(n, g.tan.map((v) => v * dot(n, g.tan)));
         n = dot(n, n) > 1e-8 ? norm(n) : norm(cross(g.tan, Math.abs(g.tan[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
-        g.n = n; g.b = cross(g.tan, n); g.r = R.radius(g.j, end, t); g.v = arc; g.m = R.misc(g.j);
+        g.n = n; g.b = cross(g.tan, n); g.r = R.radius(g.j); g.v = arc; g.m = R.misc(g.j);
       }
       // a ring of S + 1 vertices (the seam doubled for uvs); dome rings lean along the tangent
       const emit = (g, phi = 0, along = 0) => {
@@ -644,7 +685,7 @@ const module = undefined, require = undefined;
 
   /** each instance alive at the plant's age, decoded */
   function liveInstances(plant, templates) {
-    const O = output(), age = plant.tubes ? plant.tubes.age : Infinity;
+    const O = output(), age = plant.age;
     return plant.instanceSets.map((set) => {
       const t = templates.get(set.template), d = [];
       if (t) for (let i = 0; i < set.count; i++) { const x = O.decodeInstance(set, i); if (!x.life || (x.life[0] <= age && age < x.life[1])) d.push(x); }
@@ -653,7 +694,7 @@ const module = undefined, require = undefined;
   }
 
   function plantMesh(plant, templates, opts = {}) {
-    const season = plant.season, sk = plant.seasonKeys, age = plant.tubes ? plant.tubes.age : Infinity;
+    const season = plant.season, sk = plant.seasonKeys, age = plant.age;
     const out = {};
     for (const k of ['wood', 'leaves', 'reproductive', 'support']) out[k] = { pos: [], norm: [], col: [], ao: [], idx: [] };
     /** each vertex placed by place(p, n) if given */
@@ -745,7 +786,7 @@ const module = undefined, require = undefined;
       meshes.push({ name: meshName, primitives: p });
       nodes.push({ name: meshName, mesh: meshes.length - 1, ...extra });
     };
-    addMesh('wood', [plant.tubes ? primitive(tubesToMesh(plant.tubes, { time: plant.tubes.age }), 'wood') : null]);
+    addMesh('wood', [plant.tubes ? primitive(tubesToMesh(plant.tubes), 'wood') : null]);
     addMesh('leaves', [primitive(plant.organMesh, 'leaves')]);
     addMesh('support', [primitive(supportMesh(plant.supports), 'support')]);
     liveInstances(plant, templates).forEach(({ t, d }, si) => {

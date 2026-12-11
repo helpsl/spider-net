@@ -42,6 +42,7 @@ export const scene = {
   progOrgan: null as unknown as WebGLProgram,
   progFrond: null as unknown as WebGLProgram,
   progTubeBake: null as WebGLProgram | null,
+  progTubeSel: null as unknown as WebGLProgram,
   supportGL: null as MeshGl | null,
   instMeshes: [] as (InstMesh | null)[],
   organGL: [] as OrganGl[],
@@ -52,8 +53,6 @@ export const scene = {
   lineCount: 0,
   /** The plant's tubes on the GPU. */
   tubeGL: null as TubeGl | null,
-  /** The tube points' values baked a growth time (BakeTubes); off: worked out at each vertex (to compare). */
-  bakeOn: true,
   /** Off: everything drawn, to compare. */
   cullOn: true,
   /** The performance report: wood drawn without its bark's pattern. */

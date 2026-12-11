@@ -108,8 +108,14 @@
  * as Material.extras.bark.old (extras.bark is then written for a Smooth pattern too).
  * 32: a template's levels are TemplateMesh, their streams integers (about 30 bytes a vertex
  * where a MeshStream's floats took 104); output's decodeTemplateMesh gives a level back as a
- * MeshStream. Every template's id changes. */
-export type ApiVersion = 32;
+ * MeshStream. Every template's id changes.
+ * 33: tubes are a generic set (TubeSet: what is drawn, 16 bytes a point, a radius each)
+ * and how a plant's came to be is an optional stream of it (TubeSet.growth, TubeGrowth:
+ * forming times, radius keys, deaths, aoKeys), there with GenerateOptions.playback; the
+ * set of an earlier time is made from the two (output's tubesAt). TubeSet.age, years and
+ * timeMax are gone: PlantOutput.age and years. Tubes come thickest first, whatever
+ * their order. */
+export type ApiVersion = 33;
 
 /** An axis-aligned box: its least and greatest corners. */
 export interface Bounds {
@@ -372,7 +378,7 @@ export interface InstanceSet {
   loadOffset?: Int16Array;
   loadOffsetMax?: number;
   /**
-   * Growth playback (as TubeSet): the years each instance shows, [appear, gone), in years
+   * Growth playback (as TubeGrowth): the years each instance shows, [appear, gone), in years
    * since the plant began. count × 2 unorm16: appear = code / 65534 × lifeMax; gone the
    * same, or 65535 for "still there at the plant's age". lifeMax is the plant's age (the
    * tubes' `age`). A set holds every leaf, needle shoot and juvenile leaf the plant ever
@@ -399,79 +405,67 @@ export interface InstanceSet {
    * Growth playback: the tube (PlantOutput.tubes, its index) whose growing tip carries
    * each instance, 0xffffffff none: flowers and fruit at an axis's apex. The instance's
    * place is where it is at lifeMax; at growth time t it moves by tip(t) - tip(lifeMax),
-   * tip(x) the tube's growing tip at x (TubeSet's rule 3: the last point formed, or partway
+   * tip(x) the tube's growing tip at x (TubeGrowth: the last point formed, or partway
    * to the next), so it stays on the shoot as the shoot grows. Absent: none moves.
    */
   anchorTube?: Uint32Array;
 }
 
 /**
- * The wood as tubes: every axis the plant grew up to its age, the
- * shed ones too, each a curve through points with a radius that grows over time. A
- * viewer draws the plant at any time t from 0 to `age` (years since it began): a tube
- * stands from its first point forming until its death; its points formed by t are drawn,
- * and the tip runs from the last formed point toward the next by
- * (t - formed[k]) / (formed[k + 1] - formed[k]). Points never move as a plant ages. A tube
- * starts at a point of its parent (children follow their parents: a viewer that bends the
- * wood moves a child by its parent's move there). Engines tessellate tubes themselves
- * (on the GPU, or once to a mesh on the CPU); Verdant ships a reference for both beside
- * the API (docs/tubes.md).
+ * Tubes: curves through points, each point with a radius, a tube starting at a point of
+ * its parent (children follow their parents: a viewer that bends them moves a child by
+ * its parent's move there). A plant's wood comes as tubes, and nothing in a set is a
+ * plant's alone: wires, pipes and ropes are tubes too. Engines tessellate tubes
+ * themselves (on the GPU, or once to a mesh on the CPU); Verdant ships a reference for
+ * both beside the API (docs/tubes.md).
  *
- * Tubes come by branch order (the trunk first), and within an order the thickest at its
- * base first (its base point's largest radius; equal ones in the order they grew): a
- * viewer that draws only the first so many of an order draws its thickest. A tube never
- * comes before its parent.
+ * The set is what is drawn: a plant's, its wood at its age. How it came to be (when each
+ * point formed, how each radius grew, the axes shed on the way) is a stream of its own,
+ * `growth`, there only for growth playback (GenerateOptions.playback) and used only to
+ * make the set of another time (TubeGrowth).
+ *
+ * Tubes come thickest first (by the largest radius among a tube's points; equal ones in
+ * the order they grew), but never before their parent: a viewer that draws only the first
+ * so many draws the thickest.
  *
  * Tube records, 16 bytes each, little-endian:
  *
  * | bytes | type | meaning |
  * |---|---|---|
  * | 0..3   | uint32 | first point (index into points) |
- * | 4..5   | uint16 | point count (at least 1) |
+ * | 4..5   | uint16 | points drawn (with `growth`, 0 for a tube shed or not begun by the age: TubeGrowth has all it has) |
  * | 6..9   | uint32 | parent tube (0xffffffff: none; a parent comes before its children) |
  * | 10..11 | uint16 | the parent's point this tube starts at |
- * | 12..13 | unorm16 | death: value / 65534 × age (rounded down); 65535: stands at `age` |
+ * | 12..13 | | 0 |
  * | 14     | uint8 | branch order (0 trunk) |
  * | 15     | uint8 | caps: bits 0..1 the start's, bits 2..3 the end's: 0 none, 1 flat, 2 round; bit 4: a root; bit 5: profiled (TubeSet.crossSection) |
  *
- * Point records, 28 bytes each (a tube's points are consecutive, base first; every field
+ * Point records, 16 bytes each (a tube's points are consecutive, base first; every field
  * lies within one 32-bit word, for shaders reading words):
  *
  * | bytes | type | meaning |
  * |---|---|---|
- * | 0..5   | unorm16 × 3 | position: positionMin + value × positionRange (plant frame, m) |
+ * | 0..5   | unorm16 × 3 | position: positionMin + value × positionRange (m) |
  * | 6..7   | snorm8 × 2 | frame normal, octahedral: a unit vector across the tube where u = 0 (orthogonalise against the curve's tangent) |
- * | 8..9   | unorm16 | formed: value / 65535 × timeMax (years); key 0's time |
- * | 10..11 | unorm16 | the largest key's radius: value / 65535 × radiusMax (m) |
- * | 12..16 | unorm8 × 5 | keys 1..5's times: formed + value / 255 × (end - formed), end = min(age, the tube's death) |
- * | 17..21 | unorm8 × 5 | keys 0..4's radii: the largest's × (value / 255)² |
- * | 22     | unorm8 | ambient occlusion |
- * | 23     | unorm8 | tint: 0..1 along tintColors (stops evenly spaced) |
- * | 24     | unorm8 | wind sway: value × swayMax |
- * | 25     | unorm8 | wind flutter |
- * | 26     | unorm8 | wind phase: phaseRange[0] + value × (phaseRange[1] - phaseRange[0]) (radians) |
- * | 27     | unorm8 | key 5's radius: the largest's × (value / 255)² |
+ * | 8..9   | unorm16 | radius: value / 65535 × radiusMax (m) |
+ * | 10     | unorm8 | ambient occlusion |
+ * | 11     | unorm8 | tint: 0..1 along tintColors (stops evenly spaced) |
+ * | 12     | unorm8 | wind sway: value × swayMax |
+ * | 13     | unorm8 | wind flutter |
+ * | 14     | unorm8 | wind phase: phaseRange[0] + value × (phaseRange[1] - phaseRange[0]) (radians) |
+ * | 15     | | 0 |
  *
- * The radius at time t is linear between keys and held before the first and after the
- * last. Wood only thickens; a root steps to its pillar's shape where it reaches the
- * ground (thinner at its base, thicker below). The last point of an axis still growing at `age` forms after
- * it (formed > age): the tip grows toward it.
+ * The last point of an axis still growing is its tip where it has got to, not a node.
  */
 export interface TubeSet {
   tubeCount: number;
   pointCount: number;
   /** tubeCount × 16 bytes. */
   tubes: Uint8Array;
-  /** pointCount × 28 bytes. */
+  /** pointCount × 16 bytes. */
   points: Uint8Array;
   positionMin: [number, number, number];
   positionRange: [number, number, number];
-  /** The plant's age (years since it began): the latest time it shows. */
-  age: number;
-  /** Years to maturity (growth.yearsToMaturity). */
-  years: number;
-  /** Time decode (years): at least age. */
-  timeMax: number;
   radiusMax: number;
   swayMax: number;
   phaseRange: [number, number];
@@ -526,11 +520,61 @@ export interface TubeSet {
    * when some point moves. */
   loadOffset?: Int16Array;
   loadOffsetMax?: number;
-  /** pointCount × 4 unorm8: each point's ambient occlusion (as its record's byte 22) at
-   * 1, 2, 4 and 6 eighths of `age`; the record's is at `age`. Drawn at time t, a point's
-   * AO is linear between those five times and held before the first, so the bark of a
-   * young plant played back is lit as the young crown lit it, not the grown one. Absent:
-   * the record's at every time. */
+  /** How the tubes came to be, for growth playback (GenerateOptions.playback). Absent:
+   * the set is all there is. */
+  growth?: TubeGrowth;
+}
+
+/**
+ * A tube set's history: with it a viewer makes the set of any time t from 0 to `age`
+ * (years since the plant began), and draws that as it draws any set (output.js tubesAt
+ * does it on the CPU; the reference viewer on the GPU, docs/tubes.md). The set of time t
+ * has the same tubes and points, and of each point:
+ * - a tube stands from its first point forming until its death, and draws its points
+ *   formed by t and the next one, its tip, placed between the last formed point k and
+ *   the next's own place by (t - formed[k]) / (formed[k + 1] - formed[k]); a tube not
+ *   standing draws none. A formed point never moves;
+ * - its radius is linear between its six keys, held before the first and after the last
+ *   (wood only thickens; a root steps to its pillar's shape where it reaches the ground);
+ * - its ambient occlusion is from aoKeys.
+ * Everything else is as in the set.
+ *
+ * With a growth stream the set holds every tube the plant ever grew: one shed by `age`
+ * has its points (where they were at its death, with its radius then) and draws none.
+ *
+ * Tube records, 4 bytes each, little-endian, tube for tube with the set's:
+ *
+ * | bytes | type | meaning |
+ * |---|---|---|
+ * | 0..1 | uint16 | points the tube has (from its first point) |
+ * | 2..3 | unorm16 | death: value / 65534 × age (rounded down); 65535: stands at `age` |
+ *
+ * Point records, 16 bytes each, point for point with the set's:
+ *
+ * | bytes | type | meaning |
+ * |---|---|---|
+ * | 0..1   | unorm16 | formed: value / 65535 × timeMax (years); key 0's time. A tip still growing at `age`: age |
+ * | 2..3   | unorm16 | the largest key's radius: value / 65535 × radiusMax (m) |
+ * | 4..8   | unorm8 × 5 | keys 1..5's times: formed + value / 255 × (end - formed), end = min(age, the tube's death) |
+ * | 9..14  | unorm8 × 6 | keys 0..5's radii: the largest's × (value / 255)² |
+ * | 15     | | 0 |
+ */
+export interface TubeGrowth {
+  /** The plant's age (years since it began): the time the set itself shows. */
+  age: number;
+  /** Time decode (years): at least age. */
+  timeMax: number;
+  /** Radius decode (m) of these records (the set's own radiusMax is its points'). */
+  radiusMax: number;
+  /** tubeCount × 4 bytes. */
+  tubes: Uint8Array;
+  /** pointCount × 16 bytes. */
+  points: Uint8Array;
+  /** pointCount × 4 unorm8: each point's ambient occlusion (as its record's byte 10) at
+   * 1, 2, 4 and 6 eighths of `age`; the record's is at `age`. At time t a point's AO is
+   * linear between those five times and held before the first, so the bark of a young
+   * plant played back is lit as the young crown lit it, not the grown one. Absent: the
+   * record's at every time. */
   aoKeys?: Uint8Array;
 }
 
@@ -660,7 +704,7 @@ export interface BladeShape {
  * (docs/parametric-organs.md: the walk along the blade, its rows and columns) an organ is
  * vertex for vertex the blade a build at that age makes (positions, normals, colours,
  * uvs). So a viewer plays the foliage's growth back from one build, without rebuilding.
- * A build's own age is in its tubes (TubeSet.age).
+ * A build's own age is PlantOutput.age.
  *
  * Each organ is a grid of (rows + 1) × cols vertices, row s (0 at the base) and column c
  * (0..cols-1, side to side): vertex s × cols + c; each cell (s, c) two triangles
@@ -777,6 +821,11 @@ export interface PlantOutput {
    * not the plant; static), as shapes in the plant frame with linear RGB colours and the
    * `support` material. */
   supports: Supports;
+  /** The plant's age (years since it began): what the output shows, and the latest
+   * time growth playback reaches. */
+  age: number;
+  /** Years to maturity (growth.yearsToMaturity). */
+  years: number;
   /** The wood as tubes (twig clusters' wood is in their templates). */
   tubes: TubeSet;
   /** Instanced leaves, needles, twig clusters, node sheaths, spines, flowers and fruit, one
@@ -837,9 +886,10 @@ export interface GenerateOptions {
   progress?: boolean;
   /** Growth playback. false: only what the plant shows at its age. Instances gone by
    * then are left out with their streams, InstanceSet.life and anchorTube are absent, a
-   * set left empty is dropped, and templates only it used aren't sent. Tubes dead by then
-   * (shed branches, self-pruned twigs) are left out with their points, the rest keeping
-   * their order. Default true. */
+   * set left empty is dropped, and templates only it used aren't sent. The tubes come
+   * without their growth stream (TubeSet.growth), and so without those shed by then
+   * (shed branches, self-pruned twigs) and their points, the rest keeping their order.
+   * Default true. */
   playback?: boolean;
 }
 

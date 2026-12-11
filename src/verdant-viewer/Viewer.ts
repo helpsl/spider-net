@@ -9,9 +9,9 @@ import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, 
 import { ClientBusy, FlatOf, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { BarkPatterns, FsLine, FsMain, FsMainOf, FsTubeBake, VsFrond, VsInst, VsLine, VsMain, VsOrgan, VsTube, VsTubeBake } from './Shaders';
+import { BarkPatterns, FsLine, FsMain, FsMainOf, FsTubeBake, FsTubeSel, VsFrond, VsInst, VsLine, VsMain, VsOrgan, VsTube, VsTubeBake } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
-import { BakeTubes, LodPxPerRad, TubeFarSides, TubeLod, TubeThinPx, ViewFov, ViewMoved, ViewOf, type TubeGl } from './Tubes';
+import { BakeTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewOf, type TubeGl } from './Tubes';
 import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
 
 /** A measurement of the GPU's time under way (gpuTime): a part of the frame drawn alone, a few times. */
@@ -47,6 +47,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const progTube = scene.progTube = MakeProg(VsTube, FsMainOf(true));
     const progTubeFar = scene.progTubeFar = MakeProg(VsTube, FsMainOf('far'));   // (tubes of TubeFarSides or fewer)
     scene.progTubeBake = MakeProg(VsTubeBake, FsTubeBake);
+    scene.progTubeSel = MakeProg(VsTubeBake, FsTubeSel);
     const progOrgan = scene.progOrgan = MakeProg(VsOrgan, FsMain);
     const progFrond = scene.progFrond = MakeProg(VsFrond, FsMain);
     gl.enable(gl.DEPTH_TEST);
@@ -173,7 +174,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       L.push('gpu: ' + gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER) + '; cores ' + (navigator.hardwareConcurrency || '?'));
       L.push('canvas ' + canvas.clientWidth + ' x ' + canvas.clientHeight + ' css px, device pixel ratio ' + (window.devicePixelRatio || 1) + ', canvas ' + canvas.width + ' x ' + canvas.height + ', samples ' + gl.getParameter(gl.SAMPLES));
       L.push('plant: ' + scene.activePreset + '; tris ' + text('st-tris') + ', branches ' + text('st-br') + ', leaves ' + text('st-lf') + ', generated in ' + text('st-ms') + '; season ' + state.season + ', wind ' + state.wind);
-      if (scene.tubeGL) L.push('tubes ' + scene.tubeGL.tS.length + ', points ' + scene.tubeGL.pts.length / 3 + '; instance sets ' + scene.instMeshes.filter(Boolean).length);
+      if (scene.tubeGL) L.push('tubes ' + scene.tubeGL.set.tubeCount + ', points ' + scene.tubeGL.set.pointCount + '; instance sets ' + scene.instMeshes.filter(Boolean).length);
       const keep = { ...cam };
       const views: [string, Partial<typeof cam>][] = [['as shown', {}], ['half the distance', { dist: keep.dist * 0.5 }], ['trunk close-up', { dist: 1.6, targetY: 1.0, pitch: 0.05 }]];
       for (const [label, change] of views) {
@@ -187,10 +188,8 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         L.push('drawn triangles ' + text('st-drawn'));
         const tubeGL = scene.tubeGL;
         if (tubeGL) {
-          L.push('wood pieces (sides/tip/step: count): ' + tubeGL.draws.filter(d => d.instances).map(d => d.sides + '/' + d.tip + '/' + d.step + ': ' + d.instances).join(', '));
-          const t0 = performance.now();
-          TubeLod(tubeGL, tubeGL.view, tubeGL.pxAt);
-          L.push('picking the wood\'s detail (when the view moves): ' + f1(performance.now() - t0) + ' ms');
+          const sent = (d: (typeof tubeGL.draws)[number]) => d.ranges.reduce((sum, v, q) => sum + (q & 1 ? v : 0), 0);
+          L.push('wood pieces sent, picked on the GPU from these (sides/tip/class: count): ' + tubeGL.draws.filter(sent).map(d => d.sides + '/' + d.tip + '/' + d.cls + ': ' + sent(d)).join(', '));
         }
         const byTris = new Map<number, number>();
         for (const im of scene.instMeshes) {
@@ -284,16 +283,11 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       proj[9] = -scene.viewShift[1];
       const vp = M4.mul(proj, M4.lookAt(eye, target, [0, 1, 0]));
       const view = ViewOf(eye, target, canvas.width / canvas.height, cam.dist);
-      // the tubes' sides by size on screen, and what's in view: again once the view has
-      // moved a tenth of the eye's distance (before any drawing: that frame sorts no
-      // instances, so the two never share one)
-      let tubesPicked = false;
+      // the tubes' sides by size on screen, and what's in view: picked on the GPU
       if (tubeGL) {
         const pxPerRad = LodPxPerRad(canvas);
-        if (!tubeGL.view || ViewMoved(view, tubeGL.view) > 0.1 || Math.abs(pxPerRad - tubeGL.pxAt) > 0.1 * pxPerRad) {
-          TubeLod(tubeGL, view, pxPerRad);
-          tubesPicked = true;
-        }
+        PickTubes(tubeGL, view, pxPerRad, GrowNow());
+        TubeRanges(tubeGL, view, pxPerRad, GrowNow() < curTop);
       }
 
       // (only: one pass alone, or none of them; else all)
@@ -339,14 +333,13 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             const ts = tubeGL.set, u = (k: string) => gl.getUniformLocation(prog, k);
             setMat('wood');
             const bk = tubeGL.bake;
-            [tubeGL.texs[0], tubeGL.texs[1], tubeGL.texs[2], tubeGL.loadTex, tubeGL.aoTex, bk && bk.a, bk && bk.b, tubeGL.lenTex].forEach((t, i) => {
+            [tubeGL.ptsTex, tubeGL.tubesTex, tubeGL.selTex, tubeGL.borneTex, null, bk.a, bk.b, tubeGL.lenTex].forEach((t, i) => {
               gl.activeTexture(gl.TEXTURE0 + i);
               gl.bindTexture(gl.TEXTURE_2D, t);
             });
             const bark = curMaterials && curMaterials.wood && curMaterials.wood.extras && curMaterials.wood.extras.bark;
             gl.uniform1i(u('uLen'), 7);
             gl.uniform1f(u('uThin'), TubeThinPx / LodPxPerRad(canvas));
-            gl.uniform1i(u('uGrown'), GrowNow() >= ts.timeMax ? 1 : 0);
             gl.uniform3f(u('uBark'), bark && !scene.perfNoBark ? BarkPatterns.indexOf(bark.pattern) : 0, bark ? bark.scaleM : 1, bark ? bark.relief01 : 0);
             gl.uniform3fv(u('uBark2'), bark ? bark.secondaryColor : [0, 0, 0]);
             const oldBark = bark ? bark.old : undefined;
@@ -354,50 +347,36 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             gl.uniform1f(u('uBarkOldKind'), oldBark ? BarkPatterns.indexOf(oldBark.pattern) : 0);
             gl.uniform1i(u('uBakeA'), 5);
             gl.uniform1i(u('uBakeB'), 6);
-            gl.uniform1i(u('uBaked'), bk && scene.bakeOn ? 1 : 0);
-            gl.uniform1i(u('uPts0'), 0);
-            gl.uniform1i(u('uPts1'), 1);
-            gl.uniform1i(u('uTubes'), 2);
-            gl.uniform1i(u('uLoad'), 3);
-            gl.uniform1i(u('uAoK'), 4);
-            gl.uniform1i(u('uHasLoad'), tubeGL.hasLoad ? 1 : 0);
-            gl.uniform1i(u('uHasAoK'), tubeGL.aoTex ? 1 : 0);
-            gl.uniform3fv(u('uPosMin'), ts.positionMin);
-            gl.uniform3fv(u('uPosRange'), ts.positionRange);
+            gl.uniform1i(u('uPts'), 0);
+            gl.uniform1i(u('uTubes'), 1);
+            gl.uniform1i(u('uSel'), 2);
+            gl.uniform1i(u('uBorne'), 3);
             gl.uniform3fv(u('uTint'), ts.tintColors.flat());
             gl.uniform2fv(u('uDieDown'), ts.dieDown || [2, 3]);
             gl.uniform1f(u('uSeason'), state.season);
             gl.uniform2fv(u('uPhRange'), ts.phaseRange);
-            gl.uniform1f(u('uTimeMax'), ts.timeMax);
-            gl.uniform1f(u('uAge'), ts.age);
-            gl.uniform1f(u('uRadiusMax'), ts.radiusMax);
             gl.uniform1f(u('uSwayMax'), ts.swayMax);
-            gl.uniform1f(u('uLoadMax'), ts.loadOffsetMax || 0);
             gl.uniform1f(u('uJunction'), ts.junctionSwell || 0);
             gl.uniform1f(u('uRootJunction'), ts.rootJunctionSwell || 0);
             // (an older build's set may have none)
             const cs: Partial<TubeSet['crossSection']> = ts.crossSection || {};
             gl.uniform4f(u('uRib'), cs.ribCount || 0, cs.ribDepth || 0, cs.buttressCount || 0, cs.buttressReach || 0);
             gl.uniform3f(u('uPad'), cs.padWidth || 1, cs.padThickness || 1, cs.padRadius || 0);
-            gl.uniform1f(u('uGrow'), GrowNow());
-            const gT = GrowNow();
             for (const d of tubeGL.draws) {
-              // (the pieces formed by the growth time: a prefix of the list, binary search)
-              let lo = 0, hi = d.instances;
-              while (lo < hi) {
-                const mid = (lo + hi) >> 1;
-                if (d.formed[mid] <= gT) lo = mid + 1;
-                else hi = mid;
-              }
-              if (!lo || (d.sides <= TubeFarSides) !== (prog === progTubeFar)) continue;
+              if (!d.ranges.length || (d.sides <= TubeFarSides) !== (prog === progTubeFar)) continue;
               gl.uniform1i(u('uSides'), d.sides);
               gl.uniform1i(u('uTip'), d.tip);
-              gl.uniform1i(u('uStep'), d.step);
+              gl.uniform1i(u('uClass'), d.cls + 1);
               gl.uniform1i(u('uCone'), d.cone ? 1 : 0);
               gl.uniform1i(u('uRings'), d.rings);
               gl.bindVertexArray(d.vao);
-              gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, lo);
-              drawnTris += d.count / 3 * lo;
+              gl.bindBuffer(gl.ARRAY_BUFFER, d.lists[d.use].buf);
+              // (a stretch of the list: WebGL has no first instance, so the attribute starts there)
+              for (let q = 0; q < d.ranges.length; q += 2) {
+                gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 8, d.ranges[q] * 8);
+                gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, d.ranges[q + 1]);
+                drawnTris += d.count / 3 * d.ranges[q + 1];
+              }
             }
             gl.activeTexture(gl.TEXTURE0);
           } else if (prog === progOrgan) {
@@ -494,7 +473,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             const g = GrowNow();
             const leafK = LeafMul(g) / LeafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
             gl.uniform1f(gl.getUniformLocation(prog, 'uGrow'), g);
-            scene.jobUntil = tubesPicked ? 0 : performance.now() + SortMs;
+            scene.jobUntil = performance.now() + SortMs;
             for (const im of instMeshes) {
               if (!im) continue;
               if (im.lod) BucketLods(im, view, pxPerRad, 0.12);
@@ -522,7 +501,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
                 gl.uniform1f(U.uLeafScale, (u.foliage && curPlayback ? leafK : 1) * (m.prune || 1));
                 let nI = m.instances;
                 const first = 0;
-                if (m.anch) MoveAnchored(m, curPlayback ? g : m.anch.ts.age);
+                if (m.anch) MoveAnchored(m, curPlayback ? g : curTop);
                 if (m.appear) {
                   let lo = 0, hi = nI;
                   while (lo < hi) {

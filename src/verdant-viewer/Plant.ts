@@ -124,8 +124,8 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
   const gl = scene.gl;
   try {
     scene.curPlayback = playback && !!(plant.tubes && plant.tubes.tubeCount);
-    scene.curTop = plant.tubes ? plant.tubes.age : 0;
-    scene.curYears = plant.tubes ? plant.tubes.years : 1;
+    scene.curTop = plant.age;
+    scene.curYears = plant.years;
     for (const m of [scene.supportGL, ...scene.instMeshes.flatMap<MeshGl | null>(im => (im && im.lod ? im.lods : [im]))]) {
       if (!m) continue;
       gl.deleteVertexArray(m.vao);

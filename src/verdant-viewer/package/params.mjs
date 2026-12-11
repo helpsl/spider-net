@@ -1,4 +1,4 @@
-// Verdant 0.10.1: cpp/build/generated/js/VerdantConstants.js, src/VerdantParams.js as an ES module.
+// Verdant 0.0.0-local.ca0abf4: cpp/build/generated/js/VerdantConstants.js, src/VerdantParams.js as an ES module.
 // (the scripts' CommonJS ways out, for Node, find nothing here: a bundler must not follow them)
 const module = undefined, require = undefined;
 // ---- cpp/build/generated/js/VerdantConstants.js
