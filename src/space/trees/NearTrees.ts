@@ -1613,20 +1613,24 @@ export default class NearTrees {
       const local = [(box[0] + box[3]) / 2, box[4] * 0.6, (box[2] + box[5]) / 2];
       const radius = Math.max((box[3] - box[0]) / 2, (box[5] - box[2]) / 2, box[4] * 0.3) * size;
       // (The rows of toTree are the tree's axes over its size.)
-      const centre = [0, 1, 2].map((k) => tree.base[k] - eye[k] + (m[k * 4] * local[0] + m[k * 4 + 1] * local[1] + m[k * 4 + 2] * local[2]) * size * size);
-      this.Crowns.push(centre[0], centre[1], centre[2], radius);
+      const scale = size * size;
+      this.Crowns.push(
+        tree.base[0] - eye[0] + (m[0] * local[0] + m[1] * local[1] + m[2] * local[2]) * scale,
+        tree.base[1] - eye[1] + (m[4] * local[0] + m[5] * local[1] + m[6] * local[2]) * scale,
+        tree.base[2] - eye[2] + (m[8] * local[0] + m[9] * local[1] + m[10] * local[2]) * scale, radius);
     }
 
     // Each tree's bounds (a sphere round its crown, relative to the camera),
     // and whether any of it is on screen: trees off screen aren't drawn.
     const bounds = new Map<Placed, { centre: number[], radius: number, onScreen: boolean }>();
+    const planes = ScreenPlanes(viewProjection);
     for (const tree of placed) {
       const kind = this.species[tree.species];
       if (!kind)
         continue;
       const half = kind.height / 2 * tree.size, radius = Math.max(half, kind.radius * tree.size) * 1.1;
-      const centre = [0, 1, 2].map((k) => tree.base[k] + tree.up[k] * half - eye[k]);
-      bounds.set(tree, { centre, radius, onScreen: SphereOnScreen(viewProjection, centre, radius) });
+      const centre = [tree.base[0] + tree.up[0] * half - eye[0], tree.base[1] + tree.up[1] * half - eye[1], tree.base[2] + tree.up[2] * half - eye[2]];
+      bounds.set(tree, { centre, radius, onScreen: SphereInside(planes, centre, radius) });
     }
     // Every tree on screen whose crown is within DetailRange of the camera
     // or the player (the ship, or on foot: the chase camera is well behind
@@ -1642,6 +1646,11 @@ export default class NearTrees {
       // box (0 inside it).
       const rank = (tree: Placed) => {
         const box = this.species[tree.species]!.box;
+        // (Most are far further off than matters here (DetailPrefetch): those by their trunk's distance alone, without the box's sums.
+        // Twice the box's reach from its foot, for the lean a slope gives it.)
+        const reach = 2 * tree.size * Math.hypot(Math.max(-box[0], box[3]), Math.max(-box[1], box[4]), Math.max(-box[2], box[5]));
+        if (Math.min(vec3.squaredDistance(tree.base, eye), vec3.squaredDistance(tree.base, around)) > (reach + DetailPrefetch + StickyMetres) ** 2)
+          return Infinity;
         const fromCrown = Math.min(OutsideTree(tree, box, eye), OutsideTree(tree, box, around));
         const toTrunk = Math.min(vec3.distance(tree.base, eye), vec3.distance(tree.base, around));
         if (fromCrown === 0)
@@ -2210,13 +2219,28 @@ interface TemplatePart {
 }
 
 function SphereOnScreen(m: ReadonlyMat4, centre: readonly number[], radius: number) {
-  const [x, y, z] = centre;
+  return SphereInside(ScreenPlanes(m), centre, radius);
+}
+
+/** The screen's sides and near plane from a view-projection matrix (each a unit normal and offset, pointing in), for testing many spheres: see SphereInside. */
+function ScreenPlanes(m: ReadonlyMat4, planes = new Float64Array(20)) {
   // Each plane from the matrix's rows: w + x, w - x, w + y, w - y, w + z.
-  for (const [row, sign] of [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1]]) {
-    const a = m[3] + sign * m[row], b = m[7] + sign * m[4 + row], c = m[11] + sign * m[8 + row], d = m[15] + sign * m[12 + row];
-    if ((a * x + b * y + c * z + d) / Math.hypot(a, b, c) < -radius)
-      return false;
+  for (let k = 0; k < 5; k++) {
+    const row = k >> 1, sign = k === 4 || !(k & 1) ? 1 : -1;
+    const a = m[3] + sign * m[row], b = m[7] + sign * m[4 + row], c = m[11] + sign * m[8 + row], d = m[15] + sign * m[12 + row], length = Math.hypot(a, b, c);
+    planes[k * 4] = a / length;
+    planes[k * 4 + 1] = b / length;
+    planes[k * 4 + 2] = c / length;
+    planes[k * 4 + 3] = d / length;
   }
+  return planes;
+}
+
+/** Whether any of a sphere is inside ScreenPlanes' planes. */
+function SphereInside(planes: Float64Array, centre: readonly number[], radius: number) {
+  for (let k = 0; k < 20; k += 4)
+    if (planes[k] * centre[0] + planes[k + 1] * centre[1] + planes[k + 2] * centre[2] + planes[k + 3] < -radius)
+      return false;
   return true;
 }
 
