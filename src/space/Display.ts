@@ -48,7 +48,9 @@ ${p}vec3 display(${p}vec3 exposed) {
   ${p}float grey = dot(exposed, vec3(0.3, 0.55, 0.15));
   exposed = mix(exposed, grey * vec3(0.8, 0.95, 1.3), scotopic);
   // What's brighter than the screen can show rolls off towards white, as film's does.
-  ${p}vec3 c = 1.0 - exp(-max(exposed, 0.0));
+  // (At full precision whatever the rest is in: near black, 1 - exp is the small difference of two numbers near 1.)
+  highp vec3 whole = max(exposed, 0.0);
+  ${p}vec3 c = 1.0 - exp(-whole);
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 `;
