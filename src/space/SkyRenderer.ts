@@ -254,6 +254,29 @@ export default class SkyRenderer {
     gl.uniformMatrix4fv(u.inverseViewProjection, false, this.inverseViewProjection);
     gl.uniform3fv(u.toSun, dayNight.ToSun);
     gl.uniform3f(u.light, light * sun[0], light * sun[1], light * sun[2]);
+    // Only as much of the screen as the glare reaches: the box round a ring that far from the sun (all of it, with any of the ring behind the camera).
+    const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+    const box = [1, 1, -1, -1], sunward = dayNight.ToSun;
+    const aside = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), sunward, Math.abs(sunward[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+    const other = vec3.cross(vec3.create(), sunward, aside);
+    const reach = Math.tan(GlareReach);
+    for (let i = 0; i < 12; i++) {
+      const c = Math.cos(i * Math.PI / 6) * reach, d = Math.sin(i * Math.PI / 6) * reach;
+      const clip = vec4.transformMat4(vec4.create(), [sunward[0] + aside[0] * c + other[0] * d, sunward[1] + aside[1] * c + other[1] * d, sunward[2] + aside[2] * c + other[2] * d, 0], viewProjection);
+      if (clip[3] <= 1e-6) {
+        box[0] = box[1] = -1; box[2] = box[3] = 1;
+        break;
+      }
+      box[0] = Math.min(box[0], clip[0] / clip[3]); box[1] = Math.min(box[1], clip[1] / clip[3]);
+      box[2] = Math.max(box[2], clip[0] / clip[3]); box[3] = Math.max(box[3], clip[1] / clip[3]);
+    }
+    // (The ring's twelve points, and a little over for the curve between them.)
+    const left = Math.max(0, Math.floor((box[0] * 1.04 + 1) / 2 * width)), bottom = Math.max(0, Math.floor((box[1] * 1.04 + 1) / 2 * height));
+    const right = Math.min(width, Math.ceil((box[2] * 1.04 + 1) / 2 * width)), top = Math.min(height, Math.ceil((box[3] * 1.04 + 1) / 2 * height));
+    if (right <= left || top <= bottom)
+      return;
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(left, bottom, right - left, top - bottom);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
     // Only where the sky shows: anything in front of the sun (the ship, a
@@ -269,5 +292,6 @@ export default class SkyRenderer {
     gl.depthFunc(gl.LESS);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.BLEND);
+    gl.disable(gl.SCISSOR_TEST);
   }
 }

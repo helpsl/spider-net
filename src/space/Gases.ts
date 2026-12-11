@@ -41,9 +41,10 @@ const MethaneAbsorption = [0.084, 0.0175, 0.0021].map((k) => k / (Loschmidt * 10
 /**
  * Ozone's absorption cross-section per molecule, m², at 680, 550 and
  * 440 nm (the Chappuis band: it takes orange and green, and leaves blue):
- * the values Bruneton's 2017 atmosphere uses, from Gorshelev et al. 2014
- * (Atmos. Meas. Tech. 7, 609). What keeps the sky overhead blue at dusk,
- * and twilight as dim as it is.
+ * the Bremen reference spectra at 233 K (Gorshelev et al. 2014, Atmos.
+ * Meas. Tech. 7, 609) averaged over the 10 nm from each, as tabled in
+ * Bruneton's 2017 atmosphere (demo.cc). What keeps the sky overhead blue
+ * at dusk, and twilight as dim as it is.
  */
 export const OzoneAbsorption: readonly [number, number, number] = [1.209e-25, 3.500e-25, 1.582e-26];
 /** Molecules in a square metre of a column of one Dobson unit. */
