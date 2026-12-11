@@ -3,13 +3,13 @@ import { plantGlb } from './package/mesh';
 import { cropWeightAt } from './package/output';
 import { InitCamera } from './Camera';
 import { MakeProg } from './Gl';
-import { BindInstanceStreams, BucketLods, DrawRanges, MoveAnchored, SortMs } from './Instances';
+import { BindInstanceStreams, BucketLods, DrawRanges, MoveAnchored, PickLods, PickMin, SortMs } from './Instances';
 import { Clamp, M4 } from './Math';
 import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, PlaceCrownFronds, RecX, type AxisBladesGl, type CrownFrondGl } from './Organs';
 import { ClientBusy, FlatOf, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { BarkPatterns, FsLine, FsMain, FsMainOf, FsTubeBake, FsTubeSel, VsFrond, VsInst, VsLine, VsMain, VsOrgan, VsTube, VsTubeBake } from './Shaders';
+import { BarkPatterns, FsLine, FsMain, FsMainOf, FsNone, FsTubeBake, FsTubeSel, VsFrond, VsInst, VsInstPick, VsLine, VsMain, VsOrgan, VsTube, VsTubeBake } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
 import { BakeTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewOf, type TubeGl } from './Tubes';
 import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
@@ -48,6 +48,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const progTubeFar = scene.progTubeFar = MakeProg(VsTube, FsMainOf('far'));   // (tubes of TubeFarSides or fewer)
     scene.progTubeBake = MakeProg(VsTubeBake, FsTubeBake);
     scene.progTubeSel = MakeProg(VsTubeBake, FsTubeSel);
+    try { scene.progInstPick = MakeProg(VsInstPick, FsNone, ['vLevel']); } catch { scene.progInstPick = null; }
     const progOrgan = scene.progOrgan = MakeProg(VsOrgan, FsMain);
     const progFrond = scene.progFrond = MakeProg(VsFrond, FsMain);
     gl.enable(gl.DEPTH_TEST);
@@ -191,6 +192,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           const sent = (d: (typeof tubeGL.draws)[number]) => d.ranges.reduce((sum, v, q) => sum + (q & 1 ? v : 0), 0);
           L.push('wood pieces sent, picked on the GPU from these (sides/tip/class: count): ' + tubeGL.draws.filter(sent).map(d => d.sides + '/' + d.tip + '/' + d.cls + ': ' + sent(d)).join(', '));
         }
+        L.push('leaf and other instance levels picked on the GPU: ' + (scene.progInstPick ? 'yes, sets of ' + PickMin + ' instances or more' : 'no (not there, or its read back failed)'));
         const byTris = new Map<number, number>();
         for (const im of scene.instMeshes) {
           for (const m of im ? (im.lod ? im.lods : [im]) : []) {
@@ -475,6 +477,10 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             const leafK = LeafMul(g) / LeafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
             gl.uniform1f(gl.getUniformLocation(prog, 'uGrow'), g);
             scene.jobUntil = performance.now() + SortMs;
+            if (scene.progInstPick) {
+              for (const im of instMeshes) if (im && im.lod) PickLods(im, view, pxPerRad, 0.12);
+              gl.useProgram(prog);
+            }
             for (const im of instMeshes) {
               if (!im) continue;
               if (im.lod) BucketLods(im, view, pxPerRad, 0.12);

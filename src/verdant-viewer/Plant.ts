@@ -7,7 +7,7 @@ import { DEFAULTS, DEFAULT_PARAMS, mergeParams, paramsToFlat } from './package/p
 import ModuleUrl from './package/verdant-core.wasm?url';
 import VerdantWorkerUrl from './VerdantWorker.ts?worker';
 import { UploadMesh, type MeshGl } from './Gl';
-import { UploadInstanced, type InstMesh, type InstSet } from './Instances';
+import { DeletePick, UploadInstanced, type InstMesh, type InstSet } from './Instances';
 import { BuildLines } from './Lines';
 import { DeleteFronds, DeleteOrgans, DeleteRecorded, UploadFronds, UploadLinearOrgans, UploadOrgans, UploadRecorded } from './Organs';
 import { PresetParams } from './Preset';
@@ -126,6 +126,7 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
     scene.curPlayback = playback && !!(plant.tubes && plant.tubes.tubeCount);
     scene.curTop = plant.age;
     scene.curYears = plant.years;
+    for (const im of scene.instMeshes) if (im && im.lod) DeletePick(im);
     for (const m of [scene.supportGL, ...scene.instMeshes.flatMap<MeshGl | null>(im => (im && im.lod ? im.lods : [im]))]) {
       if (!m) continue;
       gl.deleteVertexArray(m.vao);

@@ -1,7 +1,7 @@
 import type { InstanceSet, Template, TemplateMesh, TubeSet } from './package/Verdant';
 import { Clamp } from './Math';
 import { scene } from './Scene';
-import { BladeLodPx, HullLodPx, NeedleLodSteps, OctahedronLodPx } from './Shaders';
+import { BladeLodPx, HullLodPx, NeedleLodSteps, OctahedronLodPx, PruneSteps } from './Shaders';
 import { UploadTemplateMesh, type MeshGl } from './Gl';
 import { CullFrustum, InFrustum, TubeTip, ViewMoved, type View } from './Tubes';
 
@@ -141,6 +141,21 @@ export interface InstStream {
   o32?: Uint32Array;
 }
 
+/**
+ * A set's level pick on the GPU (PickStart): the instances' places in, a level each out,
+ * and the pick in flight: its fence and the view it is for.
+ */
+export interface InstPick {
+  vao: WebGLVertexArrayObject;
+  inBuf: WebGLBuffer;
+  outBuf: WebGLBuffer;
+  sync: WebGLSync | null;
+  view: View | null;
+  pxPerRad: number;
+  /** Frames the fence has been waited on. */
+  frames: number;
+}
+
 /** A sort under way (SortStart, SortStep). */
 export interface InstJob {
   view: View;
@@ -155,6 +170,8 @@ export interface InstJob {
   lv: Uint16Array;
   fill: number[] | null;
   at: number[] | null;
+  /** Each instance's level as the GPU picked it (PickLods); else picked here. */
+  pick?: Uint32Array;
   app?: Float32Array;
   gone?: Float32Array;
 }
@@ -182,6 +199,8 @@ export interface InstLodSet {
   lg: Float32Array | null;
   lc: Uint8Array | null;
   job: InstJob | null;
+  /** Its levels' pick on the GPU (PickLods), made at the first one. */
+  pick?: InstPick;
   reach: number;
   give: number;
   /** The material it is drawn with (applyPlant tags it). */
@@ -398,7 +417,8 @@ export function UploadLods(set: InstSet): InstLodSet {
 // covers what it did. Which ones: frac(j × golden ratio) < share, so a quarter's are
 // among the half's and spread through the set. Leaves at a few pixels are most of a big
 // crown's instances (oak: 334 000 leaves, spruce: 204 000 shoots at the default view)
-export const PrunePx = 6, LeafPrunePx = 3, PruneSteps = 3, Phi = 0.6180339887498949;
+export const PrunePx = 6, LeafPrunePx = 3, Phi = 0.6180339887498949;
+export { PruneSteps };
 /** Lifespan classes: their upper bounds, years. */
 export const LifeClass = [0.6, 1.1, 1.6, 2.5, 4, 8, 16, 32, Infinity], Nlc = LifeClass.length + 1;
 const lifeClass = (d: number) => {
@@ -421,7 +441,7 @@ export function SortStep(nm: InstLodSet, budget: number) {
   const gl = scene.gl;
   const J = nm.job as InstJob;   // (started: SortStart)
   const P = nm.P, Sc = nm.Sc, n = nm.set.count, K = nm.lods.length, KR = nm.nReal, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
-  const eye = J.view.eye, F = J.F, pxPerRad = J.pxPerRad, lv = J.lv, cnt = J.cnt, NC = J.NC, lc = nm.lc;
+  const eye = J.view.eye, F = J.F, pxPerRad = J.pxPerRad, lv = J.lv, cnt = J.cnt, NC = J.NC, lc = nm.lc, pick = J.pick;
   let done = 0;
   if (J.phase === 0) {
     for (; J.j < n && done < budget; J.j++, done++) {
@@ -431,7 +451,8 @@ export function SortStep(nm: InstLodSet, budget: number) {
       // (out of view: an eighth of them at the coarsest level, scaled to cover, so a view
       // that turns before the next sort lands sees coarse foliage there, not none; where
       // a set doesn't prune, all of them at its coarsest level)
-      if (!InFrustum(F, P[j * 3], P[j * 3 + 1], P[j * 3 + 2], Sc[j] * nm.reach + nm.give)) L = !nm.prunes ? nm.last : ((j * Phi) % 1) < 2 ** -PruneSteps ? KR + nm.last * PruneSteps + PruneSteps - 1 : K;
+      if (pick) L = Math.min(pick[j], K);
+      else if (!InFrustum(F, P[j * 3], P[j * 3 + 1], P[j * 3 + 2], Sc[j] * nm.reach + nm.give)) L = !nm.prunes ? nm.last : ((j * Phi) % 1) < 2 ** -PruneSteps ? KR + nm.last * PruneSteps + PruneSteps - 1 : K;
       else {
         // (small: one of a share kept, scaled up, or not drawn)
         let q = 0;
@@ -544,6 +565,116 @@ export function DrawRanges(m: InstLod, g: number): [number, number][] {
   return out;
 }
 
+/** A set of fewer instances has its levels picked here: a pick on the GPU is a pass and a read back. */
+export const PickMin = 4096;
+/** Frames a pick's fence is waited on before the set's levels are picked here instead. */
+export const PickWaitFrames = 60;
+
+/** Starts a pick of the set's levels for the view on the GPU; false where there is none. */
+function PickStart(nm: InstLodSet, view: View, pxPerRad: number) {
+  const gl = scene.gl, prog = scene.progInstPick, set = nm.set, n = set.count;
+  if (!prog) return false;
+  if (!nm.pick) {
+    const data = new Float32Array(n * 5);
+    for (let j = 0; j < n; j++) data.set([nm.P[j * 3], nm.P[j * 3 + 1], nm.P[j * 3 + 2], nm.Sc[j], (j * Phi) % 1], j * 5);
+    const vao = gl.createVertexArray()!, inBuf = gl.createBuffer()!, outBuf = gl.createBuffer()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, inBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 20, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 20, 16);
+    gl.bindBuffer(gl.ARRAY_BUFFER, outBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, n * 4, gl.DYNAMIC_READ);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    nm.pick = { vao, inBuf, outBuf, sync: null, view: null, pxPerRad: 0, frames: 0 };
+  }
+  const pk = nm.pick, F = CullFrustum(view), u = (k: string) => gl.getUniformLocation(prog, k);
+  gl.useProgram(prog);
+  gl.uniform3fv(u('uEye'), view.eye);
+  gl.uniform1f(u('uCull'), F ? 1 : 0);
+  if (F) {
+    gl.uniform3fv(u('uFo'), F.o);
+    gl.uniform3fv(u('uFf'), F.f);
+    gl.uniform3fv(u('uFr'), F.rt);
+    gl.uniform3fv(u('uFu'), F.up);
+    gl.uniform4f(u('uFc'), F.cV, F.sV, F.cH, F.sH);
+  }
+  gl.uniform1f(u('uPx'), pxPerRad);
+  gl.uniform1f(u('uReach'), nm.reach);
+  gl.uniform1f(u('uGive'), nm.give);
+  gl.uniform1f(u('uPrunePx'), set.tkind === 'leaf' ? LeafPrunePx : PrunePx);
+  gl.uniform1f(u('uLodSize'), set.lodSize || 0);
+  gl.uniform1f(u('uNeedleWidth'), set.needleWidth || 0);
+  gl.uniform1f(u('uPerScale'), set.perScale ? 1 : 0);
+  gl.uniform1i(u('uPrunes'), nm.prunes ? 1 : 0);
+  gl.uniform1i(u('uLast'), nm.last);
+  gl.uniform1i(u('uLevels'), nm.lods.length);
+  gl.uniform1i(u('uReal'), nm.nReal);
+  const rows = set.lodKind === 'rows' ? set.lodRows : null;
+  gl.uniform1i(u('uKind'), set.lodKind === 'hull' ? 0 : rows ? 1 : 2);
+  let have = 0;
+  for (let L = 0; L < nm.nReal; L++) if (nm.lods[L]) have |= 1 << L;
+  gl.uniform1i(u('uHave'), have);
+  const rows8 = new Float32Array(8);
+  if (rows) rows8.set(rows.slice(0, 8));
+  gl.uniform1fv(u('uRows[0]'), rows8);
+  gl.bindVertexArray(pk.vao);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, pk.outBuf);
+  gl.enable(gl.RASTERIZER_DISCARD);
+  gl.beginTransformFeedback(gl.POINTS);
+  gl.drawArrays(gl.POINTS, 0, n);
+  gl.endTransformFeedback();
+  gl.disable(gl.RASTERIZER_DISCARD);
+  gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+  gl.bindVertexArray(null);
+  pk.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  pk.view = view;
+  pk.pxPerRad = pxPerRad;
+  pk.frames = 0;
+  gl.flush();   // (or the fence may never signal)
+  return !!pk.sync;
+}
+
+/**
+ * A set's levels picked on the GPU (VsInstPick) once the view has moved `moved`: a pass
+ * now, its levels read back in a later frame once its fence has signalled (never waited
+ * for), then sorted into the levels' buffers as a job (SortStep), the levels as they were
+ * drawn meanwhile. Before the frame's draws: it binds its own program. A small set, the
+ * first sort, and a set whose pick fails or never signals are picked here (BucketLods).
+ */
+export function PickLods(nm: InstLodSet, view: View, pxPerRad: number, moved: number) {
+  const gl = scene.gl, pk = nm.pick;
+  if (pk && pk.sync) {
+    const state = gl.clientWaitSync(pk.sync, 0, 0);
+    if (state === gl.TIMEOUT_EXPIRED && ++pk.frames < PickWaitFrames) return;
+    gl.deleteSync(pk.sync);
+    pk.sync = null;
+    if (state === gl.ALREADY_SIGNALED || state === gl.CONDITION_SATISFIED) {
+      const levels = new Uint32Array(nm.set.count);
+      gl.bindBuffer(gl.COPY_READ_BUFFER, pk.outBuf);
+      gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, levels);
+      gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+      SortStart(nm, pk.view as View, pk.pxPerRad);
+      (nm.job as InstJob).pick = levels;
+    } else scene.progInstPick = null;   // (failed, or never signalled: picked here from now on)
+    return;
+  }
+  if (nm.view && !nm.job && nm.set.count >= PickMin && ViewMoved(view, nm.view) >= moved) PickStart(nm, view, pxPerRad);
+}
+
+/** Frees a set's pick. */
+export function DeletePick(nm: InstLodSet) {
+  const gl = scene.gl, pk = nm.pick;
+  if (!pk) return;
+  if (pk.sync) gl.deleteSync(pk.sync);
+  gl.deleteVertexArray(pk.vao);
+  gl.deleteBuffer(pk.inBuf);
+  gl.deleteBuffer(pk.outBuf);
+  nm.pick = undefined;
+}
+
 /**
  * the view: sorted again once it has moved `moved` (ViewMoved; the first sort at once,
  * later ones as a job, a share each frame); returns the instances sorted this frame.
@@ -554,7 +685,7 @@ export function BucketLods(nm: InstLodSet, view: View, pxPerRad: number, moved: 
     SortStart(nm, view, pxPerRad);
     return SortStep(nm, Infinity);
   }
-  if (!nm.job && ViewMoved(view, nm.view) >= moved) SortStart(nm, view, pxPerRad);
+  if (!nm.job && !(nm.pick && nm.pick.sync) && ViewMoved(view, nm.view) >= moved) SortStart(nm, view, pxPerRad);
   let k = 0;
   while (nm.job && performance.now() < scene.jobUntil) k += SortStep(nm, 4096);
   return k;

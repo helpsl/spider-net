@@ -6,6 +6,8 @@
 export const NeedleLodSteps = [1, 2, 4, 8, 16];
 /** A leaf is drawn at the coarsest level whose rows are no more than this many pixels apart */
 export const BladeLodPx = 4;
+/** The shares a small leaf or needle shoot is pruned to: a half, a quarter, ... (Instances: pruning) */
+export const PruneSteps = 3;
 /**
  * A flower or fruit smaller than this on screen (Template.lodSize) is drawn at its second
  * level (a hull, a corolla cone); a fruit smaller than the second, as its octahedron
@@ -169,6 +171,62 @@ export const TubeTexW = 2048;   // texels a row in the tube textures (VsTube, Up
  * now): VsTube reads both, and hides an instance whose tube was not picked for its draw.
  * Wind as VsMain. The helpers that read a point (VsTube, FsTubeBake):
  */
+/**
+ * An instance set's level pick (PickStart): a point an instance, its level for the view
+ * recorded by transform feedback, as SortStep picks it (the same rules; this one in
+ * single precision). Levels past the set's: its pruned ones, then not drawn.
+ */
+export const VsInstPick = `#version 300 es
+  precision highp float; precision highp int;
+  layout(location=0) in vec4 aPlace;       // an instance: its place, its scale
+  layout(location=1) in float aShare;      // frac(index × golden ratio): which of a share it is among
+  uniform vec3 uEye, uFo, uFf, uFr, uFu;   // the eye; the frustum's apex and axes (CullFrustum)
+  uniform vec4 uFc;                        // and its half angles' cosines and sines
+  uniform float uCull, uPx, uReach, uGive, uPrunePx, uLodSize, uNeedleWidth, uPerScale;
+  uniform int uPrunes, uLast, uLevels, uReal, uKind, uHave;   // uKind 0 hull, 1 rows, 2 needles; uHave: a bit a level there
+  uniform float uRows[8];
+  flat out uint vLevel;
+  const int PS = ${PruneSteps};
+  const float NS[5] = float[5](${NeedleLodSteps.map(v => v.toFixed(1)).join(', ')});
+  bool have(int L) { return ((uHave >> L) & 1) != 0; }
+  void main() {
+    vec3 p = aPlace.xyz; float sc = aPlace.w, dist = max(0.05, distance(p, uEye)), r = sc * uReach + uGive;
+    vec3 d = p - uFo; float z = dot(d, uFf);
+    int L = 0;
+    if (uCull > 0.5 && (z < -r || abs(dot(d, uFr)) * uFc.z - z * uFc.w > r || abs(dot(d, uFu)) * uFc.x - z * uFc.y > r))
+      L = uPrunes == 0 ? uLast : aShare < exp2(-float(PS)) ? uReal + uLast * PS + PS - 1 : uLevels;
+    else {
+      int q = 0;
+      if (uPrunes != 0) {
+        float share = pow(sc * uReach / dist * uPx / uPrunePx, 2.0);
+        for (int i = 0; i < PS; i++) if (share < exp2(-float(i + 1))) q = i + 1;
+      }
+      float grow = pow(1.41421356237, float(q));
+      if (q > 0 && aShare >= exp2(-float(q))) L = uLevels;
+      else {
+        if (uKind == 0) {
+          float px = sc * uLodSize / dist * uPx;
+          if (have(2) && px < ${OctahedronLodPx.toFixed(1)}) L = 2;
+          else if (have(1) && px < ${HullLodPx.toFixed(1)}) L = 1;
+        } else if (uKind == 1) {
+          float px = sc * grow * (uPerScale > 0.5 ? uLodSize : 1.0) / dist * uPx;
+          L = uReal - 1;
+          for (int i = 0; i < 8; i++) if (L > 0 && (!have(L) || uRows[L] * ${BladeLodPx.toFixed(1)} < px)) L--;
+        } else {
+          float px = uNeedleWidth * grow * (uPerScale > 0.5 ? sc : 1.0) / dist * uPx;
+          for (int i = 0; i < 4; i++) { if (L < uReal - 1 && px * NS[L] < 1.0) L++; else break; }
+          for (int i = 0; i < 4; i++) if (L > 0 && !have(L)) L--;
+        }
+        if (q > 0) L = uReal + L * PS + q - 1;
+      }
+    }
+    vLevel = uint(L);
+    gl_Position = vec4(0.0);
+  }`;
+export const FsNone = `#version 300 es
+  precision mediump float;
+  void main() {}`;
+
 export const TubeFuncs = `
   uniform usampler2D uPts;                 // point records
   const int TW = ${TubeTexW};
