@@ -157,7 +157,9 @@ export type Preset = VerdantPreset;
  * albedo) and leafTransmittance; reproductiveTranslucency01 and reproductiveSubsurfaceColor
  * are reproductiveTransmittance. Example plants' albedos lie in those ranges, green tissue at
  * most 0.2 with its red and blue the share of the green a leaf's spectrum gives (@chroma:
- * a green outside those shares is refused; another pigment, a red leaf, is not held to them). */
+ * a green outside those shares is refused; another pigment, a red leaf, is not held to them).
+ * A fruit's ripeness is ramp(t1, t2) of its timeline, not ramp(t0, t2): it keeps its unripe
+ * colour while it grows, to full size (t1) about when its colour breaks. */
 export declare const API_VERSION: 35;
 export type ApiVersion = typeof API_VERSION;
 

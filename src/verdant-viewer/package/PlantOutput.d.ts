@@ -275,7 +275,7 @@ export interface InstanceSet {
    * | timeline | 0 | 1 | 2 | 3 | size (scales the placement) | ripeness (color to color2) |
    * |---|---|---|---|---|---|---|
    * | organ | appears | full | goes | gone | ph < t2 ? ramp(t0, t1) : 1 - ramp(t2, t3) | 0 |
-   * | fruit | set | full size | ripe | falls | ph ≥ t3 ? 0 : ramp(t0, t1) | ramp(t0, t2) |
+   * | fruit | set | full size, colour breaks | ripe | falls | ph ≥ t3 ? 0 : ramp(t0, t1) | ramp(t1, t2) |
    *
    * Rounding keeps each instance's order (t0 rounds down, t1 up, t2 down, t3 up). The
    * instance's index is stable: a game can hide one fruit and spawn it as its own object

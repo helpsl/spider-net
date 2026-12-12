@@ -136,7 +136,7 @@ export const VsInst = `#version 300 es
     if (uLifeMode > 1.5) appear = iPhOrd.w / 255.0 * uLifeMax;
     else if (uLifeMode > 0.5) { appear = iBend.x / 65534.0 * uLifeMax; gone = iBend.y > 65534.5 ? 1e9 : iBend.y / 65534.0 * uLifeMax; }
     if (uLifeMode > 0.5 && (appear > uGrow || gone <= uGrow)) size = 0.0;
-    else if (uKind > 1.5) { size = uSeason >= tl.w ? 0.0 : ramp(tl.x, tl.y, uSeason); ripe = ramp(tl.x, tl.z, uSeason); }
+    else if (uKind > 1.5) { size = uSeason >= tl.w ? 0.0 : ramp(tl.x, tl.y, uSeason); ripe = ramp(tl.y, tl.z, uSeason); }
     else if (uKind > 0.5) size = organSize(tl, uSeason);
     if (uVTime > 0.5) size *= organSize(times(aTL, uTplTMin, uTplTRange), uSeason) > 0.0 ? 1.0 : 0.0;
     size *= uLeafScale;
