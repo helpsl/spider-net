@@ -1,9 +1,6 @@
 /// <reference lib="webworker" />
-// The viewer's entry for Verdant's generator worker: where the site serves
-// its module (WasmUrl), then the worker itself, as Verdant's package has it
-// (package/VerdantWorker.js), bundled into one worker script by the build's
-// ?worker import. The viewer has its own copy of the package
-// (scripts/update-verdant.ts --viewer), newer than the game's when the
-// viewer shows what no release holds yet. Imports run in this order.
-import './WasmUrl';
-import './package/VerdantWorker.js';
+// The viewer's entry for Verdant's generator worker: the package's module worker
+// (@helpsl/verdant/worker), bundled into one ES module by the build's ?moduleworker import.
+// It fetches the module from the URL in its ?wasm= query (Plant.ts gives it where the site
+// serves it).
+import '@helpsl/verdant/worker';

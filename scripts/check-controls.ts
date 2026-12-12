@@ -1,7 +1,7 @@
 /**
  * Checks the Verdant page's sliders against the generator's documented ranges: each
  * range control in src/verdant-viewer/Controls.ts that sets a parameter spans exactly the
- * `Range a .. b` its parameter documents (package/VerdantFlatParams.d.ts), so the page can
+ * `Range a .. b` its parameter documents (host/VerdantFlatParams.d.ts), so the page can
  * reach every value the generator takes and none it does not.
  *
  *   node scripts/check-controls.ts
@@ -13,7 +13,7 @@ const Control = /\{ type: 'range', k: '(\w+)', .*?\bmin: (-?\d+(?:\.\d+)?), max:
 const Documented = /\/\*\*((?:[^*]|\*(?!\/))*?)Range (-?\d+(?:\.\d+)?) \.\. (-?\d+(?:\.\d+)?)\.(?:[^*]|\*(?!\/))*\*\/\s*(\w+)\??:/g;
 
 const controls = await readFile(Viewer + 'Controls.ts', 'utf8');
-const declared = await readFile(Viewer + 'package/VerdantFlatParams.d.ts', 'utf8');
+const declared = await readFile(Viewer + 'host/VerdantFlatParams.d.ts', 'utf8');
 const ranges = new Map<string, [number, number]>();
 for (const match of declared.matchAll(Documented)) ranges.set(match[4], [Number(match[2]), Number(match[3])]);
 

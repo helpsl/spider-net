@@ -1,4 +1,4 @@
-import type { Collider } from './package/Verdant';
+import type { Collider } from '@helpsl/verdant';
 import { V3 } from './Math';
 import { cam, scene, state } from './Scene';
 
