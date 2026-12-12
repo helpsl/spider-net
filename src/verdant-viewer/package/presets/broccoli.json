@@ -37,7 +37,7 @@
   "orders[0].leaf.marginRuffleWaves": 7,
   "orders[0].leaf.laminaApexRoundness01": 0.85,
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.124],
-  "orders[0].leaf.summerAlbedo": [0.082, 0.183, 0.111],
+  "orders[0].leaf.summerAlbedo": [0.083, 0.183, 0.111],
   "orders[0].leaf.abaxialAlbedo": [0.275, 0.434, 0.332],
   "orders[0].leaf.leafDensity": 1.3,
   "orders[0].leaf.abscission01": 0,

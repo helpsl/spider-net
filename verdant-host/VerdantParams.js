@@ -90,7 +90,7 @@ const DEFAULTS = {
   staminatePendulous: 1, staminateAlbedo: '#c9b458', staminateBloomTime: 0.12, staminateShedTime: 0.24, maxInflorescences: null, flowersPerApex: 1, apexFlowerAngleDeg: 55, apexFlowerTiltDeg: 0, apexFlowerProb: 0.48,
   barkAlbedo: '#573d2b', deadBarkAlbedo: '#757066', barkPattern: 'smooth', barkPatternScale: 0.03, barkRelief: 0.5, barkSecondaryAlbedo: '#2e2727', oldBarkFromRadius: 0, oldBarkPattern: 'furrowed', oldBarkAlbedo: '#3a322b', stemGreenAlbedo: '#517736', velamenAlbedo: '#9ead8f',
   leafSpringAlbedo: '#557c38', leafSummerAlbedo: '#496b30', leafAutumnAlbedo: '#d1611d', variegationAlbedo: '#dbe6a3',
-  spineAlbedo: '#d6cca8', centralSpineAlbedo: '#6b5644', areoleAlbedo: '#9a917f', calyxAlbedo: '#4d7133', stalkAlbedo: '#527837',
+  spineAlbedo: '#d6cca8', centralSpineAlbedo: '#6b5644', areoleAlbedo: '#9a917f', calyxAlbedo: '#4d7134', stalkAlbedo: '#527837',
   floralCenterAlbedo: '#edc32d', discAlbedo: '#8c5219', rayAlbedo: '#eda81e',
   spikeletAlbedo: '#c7c28f', spikeletRipeAlbedo: '#cbac69',
   camDist: 10.5, camTargetY: 3.1
@@ -573,37 +573,39 @@ const paramRows = new Map(PARAM_TABLE.map(([flat, path, kindName, wide]) => [fla
   order: path.startsWith('orders.'), parts: (path.startsWith('orders.') ? path.slice(7) : path).split('.') }]));
 const rowByPath = new Map([...paramRows.values()].map((r) => [(r.order ? 'orders.' : '') + r.parts.join('.'), r]));
 
-// Each colour key's measured range, every channel (Verdant's api/PlantParams.vdef @range):
-// tools/ParamsCheck.js checks it against PlantParams.d.ts
+// Each colour key's measured range, every channel (Verdant's api/PlantParams.vdef @range), and
+// for green tissue the shares of the green its red and blue keep when green is the largest
+// channel (@chroma: red low, high, blue low, high): tools/ParamsCheck.js checks both against
+// PlantParams.d.ts
 const COLOUR_RANGES = {
   supportAlbedo: [0.02, 0.85],
   barkAlbedo: [0.02, 0.75],
   deadBarkAlbedo: [0.02, 0.6],
   barkSecondaryAlbedo: [0.02, 0.75],
   oldBarkAlbedo: [0.02, 0.75],
-  stemGreenAlbedo: [0.01, 0.2],
+  stemGreenAlbedo: [0.01, 0.2, [0.45, 0.9, 0.2, 0.8]],
   velamenAlbedo: [0.02, 0.7],
   staminateAlbedo: [0.01, 0.85],
   tuberAlbedo: [0.02, 0.7],
   stolonAlbedo: [0.02, 0.7],
   senescentAlbedo: [0.02, 0.6],
   bractAlbedo: [0.01, 0.85],
-  stalkAlbedo: [0.01, 0.2],
+  stalkAlbedo: [0.01, 0.2, [0.45, 0.9, 0.2, 0.8]],
   spikeletAlbedo: [0.02, 0.6],
   spikeletRipeAlbedo: [0.02, 0.6],
   petalAlbedo: [0.01, 0.85],
   labellumAlbedo: [0.01, 0.85],
-  calyxAlbedo: [0.01, 0.2],
+  calyxAlbedo: [0.01, 0.2, [0.45, 0.9, 0.2, 0.8]],
   floralCenterAlbedo: [0.01, 0.85],
   discAlbedo: [0.01, 0.85],
   rayAlbedo: [0.01, 0.85],
   leafTransmittance: [0, 0.5],
   reproTransmittance: [0, 0.6],
-  fruitImmatureAlbedo: [0.01, 0.2],
+  fruitImmatureAlbedo: [0.01, 0.2, [0.45, 0.9, 0.2, 0.8]],
   fruitMatureAlbedo: [0.01, 0.8],
   abaxialAlbedo: [0.01, 0.5],
-  leafSpringAlbedo: [0.01, 0.2],
-  leafSummerAlbedo: [0.01, 0.2],
+  leafSpringAlbedo: [0.01, 0.2, [0.45, 0.9, 0.2, 0.8]],
+  leafSummerAlbedo: [0.01, 0.2, [0.45, 0.9, 0.2, 0.8]],
   leafAutumnAlbedo: [0.01, 0.65],
   variegationAlbedo: [0.02, 0.8],
   sheathAlbedo: [0.02, 0.6],
@@ -614,6 +616,21 @@ const COLOUR_RANGES = {
   areoleAlbedo: [0.02, 0.8],
   armatureAlbedo: [0.02, 0.8],
 };
+// A linear colour as the core takes it for this key: a green with @chroma moved onto the
+// measured shares (at the same luminance), each channel into the range, to 4 decimals (inward)
+function holdColour(key, rgb) {
+  const [low, high, chroma] = COLOUR_RANGES[key] || [0, 1];
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  // each channel into the range first: what is a green is decided on the colour as held
+  let [r, g, b] = rgb.map((x) => clamp(Math.round(x * 1e4) / 1e4, low, high));
+  if (!(chroma && g > 0 && g >= r && g >= b)) return [r, g, b];
+  const [redLow, redHigh, blueLow, blueHigh] = chroma;
+  const redShare = clamp(r / g, redLow, redHigh), blueShare = clamp(b / g, blueLow, blueHigh);
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  g = Math.round(clamp(luminance / (0.2126 * redShare + 0.7152 + 0.0722 * blueShare), low / Math.min(redHigh, blueHigh), high) * 1e4) / 1e4;
+  const inward = (x, a, b) => clamp(Math.round(x * 1e4) / 1e4, Math.ceil(a * 1e4 - 1e-6) / 1e4, Math.floor(b * 1e4 + 1e-6) / 1e4);
+  return [inward(redShare * g, Math.max(low, redLow * g), Math.min(high, redHigh * g)), g, inward(blueShare * g, Math.max(low, blueLow * g), Math.min(high, blueHigh * g))];
+}
 function srgbToLinear(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
 function linearToSrgb(c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
 function hexToRgb(hex) {
@@ -633,8 +650,7 @@ function toStructValue(row, v) {
   switch (row.kind) {
     case 'c': {
       if (v === null) return null;
-      const [low, high] = COLOUR_RANGES[row.flat];
-      return hexToRgb(v).map((x) => Math.min(high, Math.max(low, Math.round(x * 1e4) / 1e4)));
+      return holdColour(row.flat, hexToRgb(v));
     }
     case 'e': {
       const name = typeof v === 'string' ? enumToPascal(v) : '';
@@ -774,5 +790,5 @@ function mergeParams(base, over) {
 const DEFAULT_PARAMS = flatToParams(DEFAULTS);
 delete DEFAULT_PARAMS.view;
 
-globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, orderSettings, PARAM_ENUMS: ENUMS, paramsToFlat, flatToParams, mergeParams, hexToRgb, rgbToHex, COLOUR_RANGES };
+globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, orderSettings, PARAM_ENUMS: ENUMS, paramsToFlat, flatToParams, mergeParams, hexToRgb, rgbToHex, COLOUR_RANGES, holdColour };
 })();

@@ -55,7 +55,7 @@
   "orders[0].leaf.abscission01": 0,
   "environment.season01": 0.85,
   "orders[0].leaf.normalUpBias01": 0.35,
-  "orders[0].leaf.abaxialAlbedo": [0.117, 0.261, 0.125],
+  "orders[0].leaf.abaxialAlbedo": [0.118, 0.261, 0.125],
   "orders[0].leaf.sizeM": 0.5,
   "inflorescence.layout": "Raceme",
   "growth.bloomTimeYears": 0.85,

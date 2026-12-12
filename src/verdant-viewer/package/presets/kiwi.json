@@ -125,7 +125,7 @@
   "view.targetHeightM": 0.88,
   "orders[0].leaf.laminaApexRoundness01": 0.8,
   "orders[0].leaf.springAlbedo": [0.099, 0.2, 0.04],
-  "orders[0].leaf.summerAlbedo": [0.06, 0.134, 0.027],
+  "orders[0].leaf.summerAlbedo": [0.061, 0.134, 0.027],
   "orders[0].leaf.autumnAlbedo": [0.578, 0.434, 0.042],
   "flower.petalAlbedo": [0.85, 0.788, 0.593],
   "flower.centerAlbedo": [0.807, 0.527, 0.051]

@@ -384,7 +384,7 @@ export interface FlatParams {
   fruitCupuleCover: number;
   /** Cupule Spines (0 a smooth cup .. 1 a chestnut's burr). Range 0 .. 1. Default 0. */
   fruitCupuleSpines: number;
-  /** Albedo: fruit immature. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.09, 0.2, 0.04], "#557c38". */
+  /** Albedo: fruit immature. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Range 0.01 .. 0.2 each channel. Default [0.09, 0.2, 0.04], "#557c38". */
   fruitImmatureAlbedo: HexColor;
   /** Albedo: fruit mature. Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red light, a lemon about 0.7 of red and green). Range 0.01 .. 0.8 each channel. Default [0.716, 0.019, 0.019], "#dc2626". */
   fruitMatureAlbedo: HexColor;
@@ -809,13 +809,13 @@ export interface FlatParams {
   oldBarkPattern: BarkPattern;
   /** Albedo: old bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.042, 0.032, 0.024], "#3a322b". */
   oldBarkAlbedo: HexColor;
-  /** Albedo: stem green. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.082, 0.183, 0.037], "#517736". */
+  /** Albedo: stem green. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Range 0.01 .. 0.2 each channel. Default [0.083, 0.183, 0.037], "#517736". */
   stemGreenAlbedo: HexColor;
   /** Albedo: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry). Range 0.02 .. 0.7 each channel. Default [0.342, 0.418, 0.275], "#9ead8f". */
   velamenAlbedo: HexColor;
-  /** Albedo: leaf spring. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.09, 0.2, 0.04], "#557c38". */
+  /** Albedo: leaf spring. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Range 0.01 .. 0.2 each channel. Default [0.09, 0.2, 0.04], "#557c38". */
   leafSpringAlbedo: HexColor;
-  /** Albedo: leaf summer. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.067, 0.148, 0.03], "#496b30". */
+  /** Albedo: leaf summer. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Range 0.01 .. 0.2 each channel. Default [0.067, 0.148, 0.03], "#496b30". */
   leafSummerAlbedo: HexColor;
   /** Albedo: leaf autumn. Measured, autumn leaves: carotenoid yellows about 0.3 .. 0.6 of red and green light, anthocyanin reds about 0.2 .. 0.5 of red light; blue 0.01 .. 0.08. Range 0.01 .. 0.65 each channel. Default [0.638, 0.12, 0.012], "#d1611d". */
   leafAutumnAlbedo: HexColor;
@@ -829,9 +829,9 @@ export interface FlatParams {
   areoleAlbedo: HexColor;
   /** Albedo: spines and prickles on the stem. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7. Range 0.02 .. 0.8 each channel. Default [0.479, 0.397, 0.254], "#b8a98a". */
   armatureAlbedo: HexColor;
-  /** Albedo: calyx. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.075, 0.166, 0.033], "#4d7133". */
+  /** Albedo: calyx. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Range 0.01 .. 0.2 each channel. Default [0.075, 0.166, 0.034], "#4d7134". */
   calyxAlbedo: HexColor;
-  /** Albedo: stalk. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.085, 0.188, 0.038], "#527837". */
+  /** Albedo: stalk. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Range 0.01 .. 0.2 each channel. Default [0.085, 0.188, 0.038], "#527837". */
   stalkAlbedo: HexColor;
   /** Albedo: floral center. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.85, 0.547, 0.026], "#edc32d". */
   floralCenterAlbedo: HexColor;

@@ -99,6 +99,6 @@
   "orders[0].leaf.marginToothCount": 10,
   "orders[0].leaf.abaxialAlbedo": [0.323, 0.376, 0.292],
   "orders[0].leaf.springAlbedo": [0.084, 0.162, 0.068],
-  "orders[0].leaf.summerAlbedo": [0.03, 0.067, 0.029]
+  "orders[0].leaf.summerAlbedo": [0.031, 0.067, 0.029]
  }
 }

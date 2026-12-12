@@ -1,5 +1,5 @@
 import type { PlantParams } from '@helpsl/verdant';
-import { COLOUR_RANGES, DEFAULTS, flatToParams, hexToRgb, paramsToFlat, rgbToHex } from './host/params';
+import { DEFAULTS, flatToParams, hexToRgb, holdColour, paramsToFlat, rgbToHex } from './host/params';
 import PresetData from './host/presets.json';
 import { cam, scene, state, type ViewerState } from './Scene';
 import { TimeFromState } from './Time';
@@ -38,15 +38,12 @@ export function AlbedoText(key: string, hex: string | null): string {
   const symbol = key.endsWith('Transmittance') ? 'τ' : 'ρ';
   if (!hex)
     return symbol + ' auto';
-  const [low, high] = COLOUR_RANGES[key] ?? [0, 1];
-  return symbol + ' ' + hexToRgb(hex).map((x) => Math.min(high, Math.max(low, x)).toFixed(3)).join(' · ');
+  return symbol + ' ' + holdColour(key, hexToRgb(hex)).map((x) => x.toFixed(3)).join(' · ');
 }
 
-/** A picked "#rrggbb" moved into its key's measured range (each channel), as the core will take it. */
+/** A picked "#rrggbb" moved into its key's measured range (and a green onto its measured shares of red and blue), as the core will take it. */
 export function HeldColour(key: string, hex: string): string {
-  const [low, high] = COLOUR_RANGES[key] ?? [0, 1];
-  const held = hexToRgb(hex).map((x) => Math.min(high, Math.max(low, x)));
-  return rgbToHex(held);
+  return rgbToHex(holdColour(key, hexToRgb(hex)));
 }
 
 const paths = (PresetData as { presets: Record<string, Record<string, unknown>> }).presets;

@@ -75,6 +75,6 @@
   "orders[0].leaf.droopDeg": 25,
   "material.leafCuticleGloss01": 0.6,
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
-  "orders[0].leaf.summerAlbedo": [0.038, 0.085, 0.023]
+  "orders[0].leaf.summerAlbedo": [0.039, 0.085, 0.023]
  }
 }

@@ -97,7 +97,7 @@
   "view.distanceM": 7.32,
   "view.targetHeightM": 1.86,
   "orders[0].leaf.springAlbedo": [0.1, 0.2, 0.04],
-  "orders[0].leaf.summerAlbedo": [0.078, 0.172, 0.034],
+  "orders[0].leaf.summerAlbedo": [0.078, 0.172, 0.035],
   "orders[0].leaf.autumnAlbedo": [0.578, 0.361, 0.042],
   "flower.petalAlbedo": [0.85, 0.835, 0.789]
  }

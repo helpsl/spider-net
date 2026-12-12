@@ -455,12 +455,12 @@ export interface VerdantLeaf {
   /** Albedo: leaf spring.
    * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
    * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
-   * red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Read for the whole plant: set on orders[0] only. Range 0.01 .. 0.2 each channel. Default [0.09, 0.2, 0.04]. */
+   * chlorophyll absorbs much of the red and blue, not all. Read for the whole plant: set on orders[0] only. Range 0.01 .. 0.2 each channel. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Default [0.09, 0.2, 0.04]. */
   springAlbedo: VerdantAlbedo;
   /** Albedo: leaf summer.
    * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
    * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
-   * red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Read for the whole plant: set on orders[0] only. Range 0.01 .. 0.2 each channel. Default [0.067, 0.148, 0.03]. */
+   * chlorophyll absorbs much of the red and blue, not all. Read for the whole plant: set on orders[0] only. Range 0.01 .. 0.2 each channel. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Default [0.067, 0.148, 0.03]. */
   summerAlbedo: VerdantAlbedo;
   /** Albedo: leaf autumn.
    * Measured, autumn leaves: carotenoid yellows about 0.3 .. 0.6 of red and green light,
@@ -828,7 +828,7 @@ export interface VerdantWood {
   /** Albedo: stem green.
    * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
    * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
-   * red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.082, 0.183, 0.037]. */
+   * chlorophyll absorbs much of the red and blue, not all. Range 0.01 .. 0.2 each channel. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Default [0.083, 0.183, 0.037]. */
   greenStemAlbedo: VerdantAlbedo;
 }
 
@@ -1110,7 +1110,7 @@ export interface VerdantInflorescence {
   /** Albedo: stalk.
    * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
    * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
-   * red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.085, 0.188, 0.038]. */
+   * chlorophyll absorbs much of the red and blue, not all. Range 0.01 .. 0.2 each channel. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Default [0.085, 0.188, 0.038]. */
   stalkAlbedo: VerdantAlbedo;
   /** Albedo: spikelet.
    * Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
@@ -1177,7 +1177,7 @@ export interface VerdantFlower {
   /** Albedo: calyx.
    * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
    * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
-   * red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.075, 0.166, 0.033]. */
+   * chlorophyll absorbs much of the red and blue, not all. Range 0.01 .. 0.2 each channel. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Default [0.075, 0.166, 0.034]. */
   calyxAlbedo: VerdantAlbedo;
   /** Albedo: floral center.
    * Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
@@ -1253,7 +1253,7 @@ export interface VerdantFruit {
   /** Albedo: fruit immature.
    * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
    * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
-   * red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.09, 0.2, 0.04]. */
+   * chlorophyll absorbs much of the red and blue, not all. Range 0.01 .. 0.2 each channel. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Default [0.09, 0.2, 0.04]. */
   immatureAlbedo: VerdantAlbedo;
   /** Albedo: fruit mature.
    * Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red

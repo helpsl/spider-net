@@ -91,7 +91,7 @@
   "orders[0].leaf.laminaBaseRoundness01": 0.9,
   "orders[0].leaf.marginSerration01": 0.2,
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
-  "orders[0].leaf.summerAlbedo": [0.082, 0.182, 0.036],
+  "orders[0].leaf.summerAlbedo": [0.082, 0.182, 0.037],
   "fruit.aggregation": "PackedDrupelets",
   "material.reproductiveRoughness01": 0.9,
   "growth.leafAutumnTimeYears": 0.8

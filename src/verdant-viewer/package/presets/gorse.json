@@ -78,7 +78,7 @@
   "orders[4].leaf.bearsLeaves": "Yes",
   "orders[4].leaf.foliageStart01": 0,
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
-  "orders[0].leaf.summerAlbedo": [0.077, 0.172, 0.034],
+  "orders[0].leaf.summerAlbedo": [0.078, 0.172, 0.035],
   "orders[0].armature.stipularSpineLengthM": 0.02,
   "orders[0].armature.stipularSpineAngleDeg": 75,
   "orders[0].armature.albedo": [0.102, 0.195, 0.042],

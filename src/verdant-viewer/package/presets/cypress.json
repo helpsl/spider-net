@@ -86,6 +86,6 @@
   "orders[2].stemChlorophyll01": 0.9,
   "orders[3].stemChlorophyll01": 0.9,
   "orders[4].stemChlorophyll01": 0.9,
-  "wood.greenStemAlbedo": [0.022, 0.049, 0.024]
+  "wood.greenStemAlbedo": [0.023, 0.049, 0.024]
  }
 }

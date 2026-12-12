@@ -77,6 +77,6 @@
   "orders[0].leaf.marginSerration01": 0.15,
   "orders[0].leaf.marginToothCount": 20,
   "orders[0].leaf.springAlbedo": [0.112, 0.2, 0.04],
-  "orders[0].leaf.summerAlbedo": [0.051, 0.114, 0.023]
+  "orders[0].leaf.summerAlbedo": [0.052, 0.114, 0.023]
  }
 }

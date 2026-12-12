@@ -156,7 +156,8 @@ export type Preset = VerdantPreset;
  * material.leafTranslucency01 and leafSubsurfaceColor are leafTransmittanceRatio (× the leaf's
  * albedo) and leafTransmittance; reproductiveTranslucency01 and reproductiveSubsurfaceColor
  * are reproductiveTransmittance. Example plants' albedos lie in those ranges, green tissue at
- * most 0.2 with its red and blue the share of the green a leaf's spectrum gives. */
+ * most 0.2 with its red and blue the share of the green a leaf's spectrum gives (@chroma:
+ * a green outside those shares is refused; another pigment, a red leaf, is not held to them). */
 export declare const API_VERSION: 35;
 export type ApiVersion = typeof API_VERSION;
 

@@ -48,7 +48,7 @@
   "orders[0].leaf.petioleThicknessRatio": 0.035,
   "material.leafCuticleGloss01": 0.6,
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
-  "orders[0].leaf.summerAlbedo": [0.051, 0.114, 0.028],
+  "orders[0].leaf.summerAlbedo": [0.052, 0.114, 0.028],
   "rosette.innerLeafAngleDeg": 6,
   "rosette.outerLeafAngleDeg": 40
  }

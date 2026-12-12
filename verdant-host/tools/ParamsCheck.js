@@ -103,7 +103,9 @@ for (const key of Object.keys(defaults)) {
     rangeCount++;
     if (outside(ranges[i])) rangeFault(key + ': outside ' + file + "'s Range " + ranges[i].join(' .. ') + ': ' + outside(ranges[i]));
   });
-  if (P.COLOUR_RANGES[key] && (!ranges[0] || P.COLOUR_RANGES[key].join() !== ranges[0].join())) rangeFault(key + ': COLOUR_RANGES ' + P.COLOUR_RANGES[key].join(' .. ') + ', PlantParams.d.ts ' + (ranges[0] ? ranges[0].join(' .. ') : 'none'));
+  const chromaStated = /When green is its largest channel: red (\S+) \.\. (\S+) and blue (\S+) \.\. (\S+) of the green\./.exec(docs[0][1]);
+  if (P.COLOUR_RANGES[key] && String(P.COLOUR_RANGES[key][2] || '') !== (chromaStated ? chromaStated.slice(1).map(Number).join() : '')) rangeFault(key + ': COLOUR_RANGES chroma ' + (P.COLOUR_RANGES[key][2] || 'none') + ', PlantParams.d.ts ' + (chromaStated ? chromaStated.slice(1).join(', ') : 'none'));
+  if (P.COLOUR_RANGES[key] && (!ranges[0] || P.COLOUR_RANGES[key].slice(0, 2).join() !== ranges[0].join())) rangeFault(key + ': COLOUR_RANGES ' + P.COLOUR_RANGES[key].join(' .. ') + ', PlantParams.d.ts ' + (ranges[0] ? ranges[0].join(' .. ') : 'none'));
   if (ranges[0] && ranges[1] && ranges[0].join() !== ranges[1].join()) rangeFault(key + ': Range ' + ranges[0].join(' .. ') + ' in ' + docs[0][0] + ', ' + ranges[1].join(' .. ') + ' in ' + docs[1][0]);
 }
 if (!rangeFaults) console.log('ranges OK: the defaults and presets lie within the ' + rangeCount + ' documented ranges');

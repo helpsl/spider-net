@@ -1882,13 +1882,13 @@
           "default": [0.065, 0.144, 0.061]
         },
         "springAlbedo": {
-          "description": "Albedo: leaf spring. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Read for the whole plant: set on orders[0] only.",
+          "description": "Albedo: leaf spring. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. Read for the whole plant: set on orders[0] only. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
           "default": [0.09, 0.2, 0.04]
         },
         "summerAlbedo": {
-          "description": "Albedo: leaf summer. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Read for the whole plant: set on orders[0] only.",
+          "description": "Albedo: leaf summer. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. Read for the whole plant: set on orders[0] only. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
           "default": [0.067, 0.148, 0.03]
@@ -2405,13 +2405,13 @@
           "default": [0.065, 0.144, 0.061]
         },
         "springAlbedo": {
-          "description": "Albedo: leaf spring. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Read for the whole plant: set on orders[0] only.",
+          "description": "Albedo: leaf spring. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. Read for the whole plant: set on orders[0] only. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
           "default": [0.09, 0.2, 0.04]
         },
         "summerAlbedo": {
-          "description": "Albedo: leaf summer. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Read for the whole plant: set on orders[0] only.",
+          "description": "Albedo: leaf summer. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. Read for the whole plant: set on orders[0] only. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
           "default": [0.067, 0.148, 0.03]
@@ -4306,10 +4306,10 @@
           "default": [0.042, 0.032, 0.024]
         },
         "greenStemAlbedo": {
-          "description": "Albedo: stem green. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).",
+          "description": "Albedo: stem green. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
-          "default": [0.082, 0.183, 0.037]
+          "default": [0.083, 0.183, 0.037]
         }
       },
       "required": ["pipeModel", "pipeModelExponent", "woodAreaPerLeafArea", "disusedPipesPerYear", "rootFlareRatio", "caudexSwelling", "stemWaterStorage01", "caudexPeakHeight01", "buttressFlangeCount", "buttressReachRatio", "ribCount", "ribDepthRatio", "internodeConstriction01", "nodalRingBulgeRatio", "junctionWeld", "branchCollar01", "knotSizeRatio", "burlsPerM", "burlSizeRatio", "jointConstriction01", "junctionRadiusSmoothing", "barkAlbedo", "deadBarkAlbedo", "barkPattern", "barkPatternScaleM", "barkRelief01", "barkSecondaryAlbedo", "oldBarkFromRadiusM", "oldBarkPattern", "oldBarkAlbedo", "greenStemAlbedo"],
@@ -4518,10 +4518,10 @@
           "default": [0.042, 0.032, 0.024]
         },
         "greenStemAlbedo": {
-          "description": "Albedo: stem green. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).",
+          "description": "Albedo: stem green. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
-          "default": [0.082, 0.183, 0.037]
+          "default": [0.083, 0.183, 0.037]
         }
       },
       "additionalProperties": false
@@ -5639,7 +5639,7 @@
           "default": [0.107, 0.01, 0.027]
         },
         "stalkAlbedo": {
-          "description": "Albedo: stalk. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).",
+          "description": "Albedo: stalk. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
           "default": [0.085, 0.188, 0.038]
@@ -5856,7 +5856,7 @@
           "default": [0.107, 0.01, 0.027]
         },
         "stalkAlbedo": {
-          "description": "Albedo: stalk. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).",
+          "description": "Albedo: stalk. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
           "default": [0.085, 0.188, 0.038]
@@ -6017,10 +6017,10 @@
           "default": null
         },
         "calyxAlbedo": {
-          "description": "Albedo: calyx. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).",
+          "description": "Albedo: calyx. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
-          "default": [0.075, 0.166, 0.033]
+          "default": [0.075, 0.166, 0.034]
         },
         "centerAlbedo": {
           "description": "Albedo: floral center. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
@@ -6185,10 +6185,10 @@
           "default": null
         },
         "calyxAlbedo": {
-          "description": "Albedo: calyx. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).",
+          "description": "Albedo: calyx. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
-          "default": [0.075, 0.166, 0.033]
+          "default": [0.075, 0.166, 0.034]
         },
         "centerAlbedo": {
           "description": "Albedo: floral center. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
@@ -6380,7 +6380,7 @@
           "default": 0
         },
         "immatureAlbedo": {
-          "description": "Albedo: fruit immature. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).",
+          "description": "Albedo: fruit immature. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
           "default": [0.09, 0.2, 0.04]
@@ -6564,7 +6564,7 @@
           "default": 0
         },
         "immatureAlbedo": {
-          "description": "Albedo: fruit immature. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).",
+          "description": "Albedo: fruit immature. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
           "default": [0.09, 0.2, 0.04]
@@ -7411,10 +7411,10 @@
           "default": [0.042, 0.032, 0.024]
         },
         "wood.greenStemAlbedo": {
-          "description": "Albedo: stem green. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).",
+          "description": "Albedo: stem green. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
-          "default": [0.082, 0.183, 0.037]
+          "default": [0.083, 0.183, 0.037]
         },
         "roots.aerialRootDensity": {
           "description": "Aerial Root Density.",
@@ -8030,7 +8030,7 @@
           "default": [0.107, 0.01, 0.027]
         },
         "inflorescence.stalkAlbedo": {
-          "description": "Albedo: stalk. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).",
+          "description": "Albedo: stalk. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
           "default": [0.085, 0.188, 0.038]
@@ -8184,10 +8184,10 @@
           "default": null
         },
         "flower.calyxAlbedo": {
-          "description": "Albedo: calyx. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).",
+          "description": "Albedo: calyx. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
-          "default": [0.075, 0.166, 0.033]
+          "default": [0.075, 0.166, 0.034]
         },
         "flower.centerAlbedo": {
           "description": "Albedo: floral center. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
@@ -8372,7 +8372,7 @@
           "default": 0
         },
         "fruit.immatureAlbedo": {
-          "description": "Albedo: fruit immature. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all).",
+          "description": "Albedo: fruit immature. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
           "default": [0.09, 0.2, 0.04]
@@ -9340,13 +9340,13 @@
           "default": [0.065, 0.144, 0.061]
         },
         "^orders\\[0\\]\\.leaf\\.springAlbedo$": {
-          "description": "Albedo: leaf spring. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Read for the whole plant: set on orders[0] only.",
+          "description": "Albedo: leaf spring. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. Read for the whole plant: set on orders[0] only. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
           "default": [0.09, 0.2, 0.04]
         },
         "^orders\\[0\\]\\.leaf\\.summerAlbedo$": {
-          "description": "Albedo: leaf summer. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Read for the whole plant: set on orders[0] only.",
+          "description": "Albedo: leaf summer. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. Read for the whole plant: set on orders[0] only. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.2 },
           "default": [0.067, 0.148, 0.03]

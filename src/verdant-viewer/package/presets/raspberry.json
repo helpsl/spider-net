@@ -92,7 +92,7 @@
   "orders[0].leaf.laminaPeakPos01": 0.4,
   "orders[0].leaf.abaxialAlbedo": [0.415, 0.5, 0.376],
   "orders[0].leaf.springAlbedo": [0.099, 0.2, 0.04],
-  "orders[0].leaf.summerAlbedo": [0.082, 0.182, 0.036],
+  "orders[0].leaf.summerAlbedo": [0.082, 0.182, 0.037],
   "orders[0].leaf.autumnAlbedo": [0.578, 0.392, 0.042],
   "fruit.aggregation": "PackedDrupelets",
   "fruit.elongation": 1.15,

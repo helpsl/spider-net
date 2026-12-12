@@ -98,7 +98,7 @@
   "wood.barkRelief01": 1,
   "orders[0].leaf.marginSerration01": 0.15,
   "orders[0].leaf.marginToothCount": 10,
-  "orders[0].leaf.abaxialAlbedo": [0.363, 0.403, 0.315],
+  "orders[0].leaf.abaxialAlbedo": [0.362, 0.403, 0.315],
   "orders[0].leaf.springAlbedo": [0.102, 0.175, 0.065],
   "orders[0].leaf.summerAlbedo": [0.042, 0.093, 0.034]
  }

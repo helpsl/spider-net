@@ -25,4 +25,6 @@ export function hexToRgb(hex: string): [number, number, number];
 export function rgbToHex(rgb: readonly number[]): string;
 /** Each colour key's measured range, every channel: [low, high]. A colour is an albedo (measured
  * diffuse reflectance) or a transmittance, linear sRGB [r, g, b]; flatToParams clamps into this. */
-export const COLOUR_RANGES: Record<string, readonly [number, number]>;
+export const COLOUR_RANGES: Record<string, readonly [low: number, high: number, chroma?: readonly [redLow: number, redHigh: number, blueLow: number, blueHigh: number]]>;
+/** A linear colour as the core takes it for this key: a green with measured shares (chroma) moved onto them at the same luminance, each channel into the range. */
+export function holdColour(key: string, rgb: readonly number[]): [number, number, number];
