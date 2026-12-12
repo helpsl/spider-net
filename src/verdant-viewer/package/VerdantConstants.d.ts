@@ -1,7 +1,14 @@
-// GENERATED from cpp/include/VerdantConstants.hpp by cpp/cmake/GenerateConstants.cmake.
+// Generated from api/VerdantConstants.vdef by verdant-gen. Do not modify: edit the definition
+// and rebuild.
+//
+// The constants and enums the core shares with its hosts.
 
 export interface Constants {
-  /** An op on the tape. A value is one op and what follows it: Number its number; String its offset and length in the characters; Array its element count, then the elements; Object its key count, then each key (a String's operands) and value; Numbers a count, then plain numbers (a number[]); Buffer a buffer's index; Concat a count of values, joined as JavaScript's String() writes them. */
+  /** An op on the tape. A value is one op and what follows it: Number its number; String its
+   * offset and length in the characters; Array its element count, then the elements; Object its
+   * key count, then each key (a String's operands) and value; Numbers a count, then plain
+   * numbers (a number[]); Buffer a buffer's index; Concat a count of values, joined as
+   * JavaScript's String() writes them. */
   readonly TapeOp: {
     readonly Null: 0;
     readonly False: 1;
@@ -53,7 +60,11 @@ export interface Constants {
   readonly YEARS_NEVER: 1000000000;
 }
 
-/** An op on the tape. A value is one op and what follows it: Number its number; String its offset and length in the characters; Array its element count, then the elements; Object its key count, then each key (a String's operands) and value; Numbers a count, then plain numbers (a number[]); Buffer a buffer's index; Concat a count of values, joined as JavaScript's String() writes them. */
+/** An op on the tape. A value is one op and what follows it: Number its number; String its
+ * offset and length in the characters; Array its element count, then the elements; Object its
+ * key count, then each key (a String's operands) and value; Numbers a count, then plain
+ * numbers (a number[]); Buffer a buffer's index; Concat a count of values, joined as
+ * JavaScript's String() writes them. */
 export type TapeOp = Constants['TapeOp'][keyof Constants['TapeOp']];
 
 /** A tape buffer's element type. */
