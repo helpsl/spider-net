@@ -321,7 +321,7 @@ struct VerdantTubeSet {
    * internode's waist (a point midway between two nodes) are points of their own, the radius
    * profile along a stem baked into its points' radii. */
   VerdantTubeCrossSection crossSection;
-  /* Linear RGB stops a point's tint runs along: dead bark, bark, green stem, velamen. */
+  /* Albedo stops a point's tint runs along: dead bark, bark, green stem, velamen. */
   VerdantList tintColors; /* of 3 × double */
   /* A herbaceous plant's shoots die down: over this span of the year [from, to] a point whose
    * tint lies between bark and velamen (a green stem's) turns from its colour to tintColors[0],
@@ -383,7 +383,7 @@ VERDANT_LAYOUT(offsetof(VerdantPbrMetallicRoughness, roughnessFactor) == 40);
 /* A mesh part's surface (params.material) as a glTF 2.0 material object, the JSON a
  * .gltf file holds in `materials[]`, so an engine's glTF importer, or its own PBR
  * shading, reads it as it is. Lighting is the engine's: this is only what the surface
- * is. The base colour is per vertex (MeshStream.color, glTF's COLOR_0, linear), times a
+ * is. The base colour is per vertex (MeshStream.color, glTF's COLOR_0: the albedo), times a
  * white baseColorFactor; a dielectric (metallicFactor 0). Light through thin parts
  * (leaves, petals) is KHR_materials_diffuse_transmission (a Khronos release candidate;
  * an engine without it draws the part opaque). The baked ambient occlusion
@@ -587,9 +587,10 @@ struct VerdantMeshStream {
   VerdantList normal; /* of float */
   /* uv per vertex: u around (0..1), v along. */
   VerdantList uv; /* of float */
-  /* Linear RGB 0..1 per vertex. */
+  /* Albedo per vertex (PlantParams' Albedo: the share of light reflected per linear sRGB
+   * primary, 0..1), as the parameters give it. */
   VerdantList color; /* of float */
-  /* Keyed colours (linear RGB per vertex). Leaves have three keys: `color` spring,
+  /* Keyed albedos (per vertex, as `color`). Leaves have three keys: `color` spring,
    * `color2` summer, `color3` autumn, blended by the season (PlantOutput.seasonKeys).
    * A fruit has two: `color` unripe, `color2` ripe, blended by the instance's ripeness
    * (InstanceSet.timeline). A part without keys has `color` alone. */
@@ -992,7 +993,7 @@ struct VerdantBarkExtras {
   double scaleM;
   /* wood.barkRelief01. */
   double relief01;
-  /* wood.barkSecondaryColor, linear RGB. */
+  /* wood.barkSecondaryAlbedo. */
   double secondaryColor[3];
   /* With wood.oldBarkFromRadiusM: the bark of stems wider than fromRadiusM (a tube's
    * radius there), in place of the pattern and the point's bark colour; the two meet
@@ -1018,7 +1019,7 @@ struct VerdantOldBark {
   uint8_t pattern; /* a VerdantBarkPattern */
   uint8_t padding0[7];
   double fromRadiusM;
-  /* wood.oldBarkColor, linear RGB. */
+  /* wood.oldBarkAlbedo. */
   double color[3];
 };
 VERDANT_LAYOUT(sizeof(VerdantOldBark) == 40);
@@ -1045,7 +1046,8 @@ VERDANT_LAYOUT(offsetof(VerdantMaterialExtensions, KHR_materials_clearcoat) == 8
 struct VerdantDiffuseTransmission {
   /* The share of light diffused through the sheet, 0..1. */
   double diffuseTransmissionFactor;
-  /* The colour of that light, linear RGB (not multiplied by the base colour). */
+  /* The colour of that light: the transmittance over its greatest channel, linear (not
+   * multiplied by the base colour); times diffuseTransmissionFactor, the transmittance. */
   double diffuseTransmissionColorFactor[3];
 };
 VERDANT_LAYOUT(sizeof(VerdantDiffuseTransmission) == 32);
@@ -1107,7 +1109,7 @@ struct VerdantBladeShape {
    * depth at the midrib (m; 0: none).
    * With one the grid is two layers: the upper face, then the underside (the same
    * vertices pushed down by thickness × sin(lu^0.55 pi)(1 - x²) along the row's up, x
-   * across the blade, coloured abaxialColor × tint, AO × 0.85), its cells wound the other
+   * across the blade, coloured leaf.abaxialAlbedo × tint, AO × 0.85), its cells wound the other
    * way: (a, b, a + 1), (b, b + 1, a + 1). */
   double thickness;
   double abaxialColor[3];

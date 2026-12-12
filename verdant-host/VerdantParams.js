@@ -7,7 +7,9 @@
 // 0's, so it is not copied up. Plant-wide fields may only be set on orders[0].
 //
 // Struct values equal flat values except: enums are PascalCase ('branching_axes' <->
-// 'BranchingAxes'), colours are linear RGB 0..1 (flat '#rrggbb' is sRGB), and bearsLeaves is
+// 'BranchingAxes'), colours are physical (albedo: measured reflectance; transmittance), linear
+// sRGB [r, g, b] 0..1 each, held to their measured COLOUR_RANGES (the flat form holds them as
+// '#rrggbb', sRGB, for a colour picker; a pick outside the range is clamped into it), and bearsLeaves is
 // 'Auto' | 'No' | 'Yes' (null, false, true).
 'use strict';
 
@@ -17,11 +19,11 @@
 const DEFAULTS = {
   seed: 40921, gravity: 9.81, gravSenseHalfG: 0.1, gravimorphism: 0, gravimorphFloorG: 0.25, lightAz: 45, lightEl: 62, wind: 0.25,
   juvenileFoliageFraction: 0.15, supportMode: 'none', supportHeight: 2.0, supportOffset: 0.12, supportSpan: 2.0, supportWireSpacing: 0.3, supportWireStart: 0.6,
-  // Renderer surface values per mesh part: roughness 0 mirror .. 1 matte, translucency 0..1
-  woodRoughness: 0.85, leafRoughness: 0.55, leafTranslucency: 0.4, leafTwoSided: true, leafSubsurfaceColor: null,
-  reproRoughness: 0.5, reproTranslucency: 0.3, reproSubsurfaceColor: '#f0d8b8',
+  // Renderer surface values per mesh part: roughness 0 mirror .. 1 matte; albedo and transmittance as below
+  woodRoughness: 0.85, leafRoughness: 0.55, leafTransmittanceRatio: 0.6, leafTwoSided: true, leafTransmittance: null,
+  reproRoughness: 0.5, reproTransmittance: '#8b7d6a',
   leafPubescence: 0, leafGlaucousness: 0, leafCuticleGloss: 0, reproBloom: 0, reproCuticleGloss: 0,
-  supportRadius: 0.025, supportColor: '#8a7356', ontogenyAge: 1.0, yearsToMaturity: 1, foliageSeasons: 3,
+  supportRadius: 0.025, supportAlbedo: '#8a7356', ontogenyAge: 1.0, yearsToMaturity: 1, foliageSeasons: 3,
   waterLevel: 0.0, buoyancy: 0.0, fluidCurrent: 0.0, substrateTilt: 0, groundSlope: 0, groundAspect: 0, rootMedium: 'soil',
   meristemLayout: 'branching_axes', habit: 'sympodial', phyllo: 'spiral',
   divAngle: 137.5, apical: 0.35, orders: 3, stemCount: 1, crownRadius: 0.16, stemRowLength: 0,
@@ -39,7 +41,7 @@ const DEFAULTS = {
   climbingMode: 'none', thigmoWeight: 0.0, climbContactGap: 0.06, circumnutationRadius: 0, selfSupportLength: 0, prostrate: 0.0,
   leafComplexity: 'simple', compoundOrder: 1, laminaAspect: 0.62, laminaPeak: 0.45,
   petioleRatio: 0.08, petioleThickness: 0, petioleInsertion: 0.0, laminaThickness: 0.0, laminaClosure: 0.0,
-  marginSerration: 0.0, variegation: 0.0, abaxialColor: '#486a46',
+  marginSerration: 0.0, variegation: 0.0, abaxialAlbedo: '#486a46',
   pinnaePairs: 8, bladeArch: 0.22, bladeVFold: 14, laminaCamber: 0.0, marginRuffle: 0.0,
   rosetteHeading: 0.0, leafDensity: 1.0, abscission: 1.0, season: 0.32, normalBias: 0.55,
   trunkHeight: 5.5, trunkRadius: 0.36, flare: 1.4, insertionAngle: 46, forkProb: 0.1596, leafSize: 0.45,
@@ -48,7 +50,7 @@ const DEFAULTS = {
   // season only selects what's drawn.
   bloomTime: 0.25, floweringTime: 0.06, ripeTime: 0.55, fruitFallTime: null, leafOutTime: 0.1, leafAutumnTime: 0.42, leafFallTime: 0.65, shootDieDownTime: null,
   petalCount: 5, petalLength: 0.074, corollaWhorls: 1, corollaFusion: 0.0, floralSymmetry: 'actinomorphic',
-  spatheWrap: 0.0, petalColor: '#fae8ee',
+  spatheWrap: 0.0, petalAlbedo: '#eddce2',
   peduncleLen: 0.16, peduncleGrav: 0.45, scapeHeightRatio: null, scapeRadius: 0.012, scapeCount: null, whorlTiers: 4, unitsPerTier: 6, panicleClusterSize: 1,
   spikeLength: 0.08, spikeRadius: 0.008, spikeFloretsPerM: 400, spikeTaper: 0.3, spikeFloret: 'spikelet', spikeRows: null, spikeAwnLength: 0,
   fruitAggregation: 'simple', fruitScale: 0.045, fruitElongation: 1.1, fruitDensity: 1000, fruitSet: 1, fruitPeak: 0.50,
@@ -56,8 +58,8 @@ const DEFAULTS = {
   fruitTaper: 0.10, fruitPolarIndent: 0.0, fruitRibCount: 0, fruitRibDepth: 0.0,
   fruitFlatness: 0.0, fruitLoment: 0.0, fruitGrav: 0.50, fruitCurve: 0.0,
   fruitWingCount: 0, fruitWingLength: 1.5, fruitWingWidth: 0.3, fruitWingSpreadDeg: 0, fruitCupuleCover: 0, fruitCupuleSpines: 0,
-  fruitImmatureColor: '#3d8229', fruitMatureColor: '#dc2626', bractColor: '#5c152e',
-  subterranean: 'none', tuberCount: 8, tuberStolonLength: 0.12, tuberDepth: 0.08, tuberLength: 0.08, tuberElongation: 1.3, tuberInitiation: 0.4, tuberColor: '#c8a868',
+  fruitImmatureAlbedo: '#3d8229', fruitMatureAlbedo: '#dc2626', bractAlbedo: '#5c192e',
+  subterranean: 'none', tuberCount: 8, tuberStolonLength: 0.12, tuberDepth: 0.08, tuberLength: 0.08, tuberElongation: 1.3, tuberInitiation: 0.4, tuberAlbedo: '#c8a868',
   debugMode: 0, showCollider: false, showLightDirection: false,
   // perOrder[k] overrides any key for order k and up. null = automatic (the generator derives it).
   perOrder: [], maxBranches: 240,
@@ -71,9 +73,9 @@ const DEFAULTS = {
   foliageStart: null, leafCluster: null, laminaSag: null, leafDroopDeg: 0, leafAngleJitterDeg: 0, bearsLeaves: null, internodeLength: null, nutationWavelength: null, minNodesPerAxis: 4,
   junctionCap: 0.88, tipTaper: 0.35, junctionBlend: 1.0, branchCollar: 0.0, knotSize: 0, burlDensity: 0, burlSize: 0.45, jointConstriction: 0.42, radiusSmoothing: 1.0, stemModulusGPa: 8, windRefSpeed: 6, tipRadiusFraction: null, gravTropOnset: 0,
   pinnaLengthFrac: null, pinnaTerminal: false, pinnaAngleDeg: 59.8, pinnaApexSweepDeg: 0, pinnaDroopDeg: 0, interjectedLeafletRatio: 0, circinateCoil: 0, rachisRadiusFrac: 0.008,
-  rosetteYoungFraction: 0, rosetteDeadFraction: 0, crownDroopDeg: null, senescentColor: '#8a6b3d', stipeColor: '#6b5a3a',
+  rosetteYoungFraction: 0, rosetteDeadFraction: 0, crownDroopDeg: null, senescentAlbedo: '#8a6b3d', stipeAlbedo: '#6b5a3a',
   branchComplement: 1, complementSpreadDeg: 60, distichousPlane: 'random', lateralLengthTaper: 0.6,
-  marginRuffleCycles: null, marginTeeth: null, laminaApexShape: 0, laminaBaseShape: 0, laminaTears: 0, cladodeWidth: 1.45, cladodeThickness: 0.42, cladodeProfile: 0, laminaHoles: 0, laminaHoleSize: 0.5, laminaHolePosition: 0.5, laminaTearDepth: 0.85, laminaTearDroop: 0.3, laminaTearGap: 0, laminaBendDeg: 0, inflHeightBias: null, skyLightFraction: 0, marginLobes: 0, marginLobeDepth: 0.5, padSinusDeg: null, corollaCup: 0, petalApexShape: 0, floatingLeafFraction: 0, rosetteInnerDeg: null, rosetteOuterDeg: null, unitArcDeg: 360, unitSplay: 0.86, unitAlong: 0.48, tendrilProb: 0, tendrilLength: 0.6, tendrilCoils: 4, nodeSheathLength: 0, nodeSheathExtent: 1, leafSheathLength: 0, sheathColor: '#b8a46a', midribRadius: 0, midribColor: null, furledLeaves: 0, deadLeafCollapse: 0, suckerCount: 0, suckerEmergence: 0.4, suckerInterval: 0.2, suckerSpacing: 2.2, suckerLeanDeg: 12, stolonCount: 0, stolonLength: 0.5, stolonEmergence: 0.3, stolonInterval: 0.1, stolonRadius: 0.002, stolonColor: '#9a5a44', pitcherHood: 0, pitcherWing: 0, pitcherLip: 0, aerialRootSpread: null, labellumScale: null, labellumColor: null, corollaTubeWidth: 1, fruitBluntness: null, petalCurl: 0, pitcherMouthSlope: 0, leafSizeApical: 1, inflHeightMin: 0,
+  marginRuffleCycles: null, marginTeeth: null, laminaApexShape: 0, laminaBaseShape: 0, laminaTears: 0, cladodeWidth: 1.45, cladodeThickness: 0.42, cladodeProfile: 0, laminaHoles: 0, laminaHoleSize: 0.5, laminaHolePosition: 0.5, laminaTearDepth: 0.85, laminaTearDroop: 0.3, laminaTearGap: 0, laminaBendDeg: 0, inflHeightBias: null, skyLightFraction: 0, marginLobes: 0, marginLobeDepth: 0.5, padSinusDeg: null, corollaCup: 0, petalApexShape: 0, floatingLeafFraction: 0, rosetteInnerDeg: null, rosetteOuterDeg: null, unitArcDeg: 360, unitSplay: 0.86, unitAlong: 0.48, tendrilProb: 0, tendrilLength: 0.6, tendrilCoils: 4, nodeSheathLength: 0, nodeSheathExtent: 1, leafSheathLength: 0, sheathAlbedo: '#b8a46a', midribRadius: 0, midribAlbedo: null, furledLeaves: 0, deadLeafCollapse: 0, suckerCount: 0, suckerEmergence: 0.4, suckerInterval: 0.2, suckerSpacing: 2.2, suckerLeanDeg: 12, stolonCount: 0, stolonLength: 0.5, stolonEmergence: 0.3, stolonInterval: 0.1, stolonRadius: 0.002, stolonAlbedo: '#9a5a44', pitcherHood: 0, pitcherWing: 0, pitcherLip: 0, aerialRootSpread: null, labellumScale: null, labellumAlbedo: null, corollaTubeWidth: 1, fruitBluntness: null, petalCurl: 0, pitcherMouthSlope: 0, leafSizeApical: 1, inflHeightMin: 0,
   lightExtinction: 0.5, headLeaves: 0, headElongation: 1, headWrapDeg: 160, headPeel: 0.3, headBlanch: 0.6, pipeModel: 'leaf_area', woodAreaPerLeafArea: 0.0002, disusedPipesPerYear: 0.13,
   needlesPerM: 600, needleAngleDeg: 55, fascicleSize: 1, needleSegmentLength: 0.05, scaleShootWidth: 0, sprayFlatness: 0,
   // Nilson's clumping index Omega (0-1): 1 = leaves spread at random; conifer shoots ~0.4-0.6.
@@ -81,16 +83,16 @@ const DEFAULTS = {
   shortShootFraction: 0, shortShootLeaves: 5, shortShootLengthFrac: 0.2, shortShootAngleDeg: 50, shortShootLeafAngleDeg: 60,
   spineCount: 5, spineSpreadDeg: 49.46, centralSpineCount: 0, centralSpineSpreadDeg: 20, centralSpineLength: 1.6,
   spineLengthJitter: 0.0, spineWidth: 0.067, areoleSize: 0.0,
-  stipularSpineLength: 0, stipularSpineAngleDeg: 60, prickleDensity: 0, prickleLength: 0.006, prickleAngleDeg: 110, armatureColor: '#b8a98a',
+  stipularSpineLength: 0, stipularSpineAngleDeg: 60, prickleDensity: 0, prickleLength: 0.006, prickleAngleDeg: 110, armatureAlbedo: '#b8a98a',
   phenologySpread: 0.0, subPinnaePairs: 5, subunitCount: 22, rayCount: 12, rayWhorls: 1, rayWidthRatio: 1, rayInnerCupDeg: 72, capitulumRadius: null, rayLengthRatio: 2.2,
   palmateSpreadDeg: 65.89, lobing: 'pinnate', lobeTaper: 0.35, palmateFusion: 0, plicationDeg: 25, rootsBelowGround: true,
   staminateLayout: 'none', staminatePosition: 'terminal', staminateCount: 2, staminateShootShare: 0.6, staminateLength: 0.05, staminateRadius: 0.004,
-  staminatePendulous: 1, staminateColor: '#c9b458', staminateBloomTime: 0.12, staminateShedTime: 0.24, maxInflorescences: null, flowersPerApex: 1, apexFlowerAngleDeg: 55, apexFlowerTiltDeg: 0, apexFlowerProb: 0.48,
-  barkColor: '#573d2b', deadBarkColor: '#757066', barkPattern: 'smooth', barkPatternScale: 0.03, barkRelief: 0.5, barkSecondaryColor: '#2e2218', oldBarkFromRadius: 0, oldBarkPattern: 'furrowed', oldBarkColor: '#3a322b', stemGreenColor: '#387a38', velamenColor: '#9ead8f',
-  leafSpringColor: '#479e38', leafSummerColor: '#29702b', leafAutumnColor: '#d1611c', variegationColor: '#dbe6a3',
-  spineColor: '#d6cca8', centralSpineColor: '#6b5644', areoleColor: '#9a917f', calyxColor: '#387529', stalkColor: '#477a33',
-  floralCenterColor: '#f2c72e', discColor: '#8c521a', rayColor: '#f5ad1f',
-  spikeletColor: '#c7c28f', spikeletRipeColor: '#d9b870',
+  staminatePendulous: 1, staminateAlbedo: '#c9b458', staminateBloomTime: 0.12, staminateShedTime: 0.24, maxInflorescences: null, flowersPerApex: 1, apexFlowerAngleDeg: 55, apexFlowerTiltDeg: 0, apexFlowerProb: 0.48,
+  barkAlbedo: '#573d2b', deadBarkAlbedo: '#757066', barkPattern: 'smooth', barkPatternScale: 0.03, barkRelief: 0.5, barkSecondaryAlbedo: '#2e2727', oldBarkFromRadius: 0, oldBarkPattern: 'furrowed', oldBarkAlbedo: '#3a322b', stemGreenAlbedo: '#387a38', velamenAlbedo: '#9ead8f',
+  leafSpringAlbedo: '#429535', leafSummerAlbedo: '#29702b', leafAutumnAlbedo: '#d1611d', variegationAlbedo: '#dbe6a3',
+  spineAlbedo: '#d6cca8', centralSpineAlbedo: '#6b5644', areoleAlbedo: '#9a917f', calyxAlbedo: '#387529', stalkAlbedo: '#477a33',
+  floralCenterAlbedo: '#edc32d', discAlbedo: '#8c5219', rayAlbedo: '#eda81e',
+  spikeletAlbedo: '#c7c28f', spikeletRipeAlbedo: '#cbac69',
   camDist: 10.5, camTargetY: 3.1
 };
 
@@ -155,7 +157,7 @@ const PARAM_TABLE = [
   ['supportWireSpacing', 'environment.support.wireSpacingM', 'n'],
   ['supportWireStart', 'environment.support.lowestWireM', 'n'],
   ['supportRadius', 'environment.support.postRadiusM', 'n'],
-  ['supportColor', 'environment.support.color', 'c'],
+  ['supportAlbedo', 'environment.support.albedo', 'c'],
   ['yearsToMaturity', 'growth.yearsToMaturity', 'n'],
   ['foliageSeasons', 'growth.foliageSeasons', 'n'],
   ['juvenileFoliageFraction', 'growth.juvenileFoliage01', 'n'],
@@ -199,16 +201,16 @@ const PARAM_TABLE = [
   ['burlSize', 'wood.burlSizeRatio', 'n'],
   ['jointConstriction', 'wood.jointConstriction01', 'n'],
   ['radiusSmoothing', 'wood.junctionRadiusSmoothing', 'n'],
-  ['barkColor', 'wood.barkColor', 'c'],
-  ['deadBarkColor', 'wood.deadBarkColor', 'c'],
+  ['barkAlbedo', 'wood.barkAlbedo', 'c'],
+  ['deadBarkAlbedo', 'wood.deadBarkAlbedo', 'c'],
   ['barkPattern', 'wood.barkPattern', 'e:VerdantBarkPattern'],
   ['barkPatternScale', 'wood.barkPatternScaleM', 'n'],
   ['barkRelief', 'wood.barkRelief01', 'n'],
-  ['barkSecondaryColor', 'wood.barkSecondaryColor', 'c'],
+  ['barkSecondaryAlbedo', 'wood.barkSecondaryAlbedo', 'c'],
   ['oldBarkFromRadius', 'wood.oldBarkFromRadiusM', 'n'],
   ['oldBarkPattern', 'wood.oldBarkPattern', 'e:VerdantBarkPattern'],
-  ['oldBarkColor', 'wood.oldBarkColor', 'c'],
-  ['stemGreenColor', 'wood.greenStemColor', 'c'],
+  ['oldBarkAlbedo', 'wood.oldBarkAlbedo', 'c'],
+  ['stemGreenAlbedo', 'wood.greenStemAlbedo', 'c'],
   ['aerialRootDensity', 'roots.aerialRootDensity', 'n'],
   ['lateralRootCount', 'roots.lateralRootCount', 'n'],
   ['lateralRootLength', 'roots.lateralRootLengthM', 'n'],
@@ -229,7 +231,7 @@ const PARAM_TABLE = [
   ['soilPHMin', 'ecology.soilPHMin', 'n'],
   ['soilPHMax', 'ecology.soilPHMax', 'n'],
   ['aerialRootSpread', 'roots.aerialRootSpread01', 'n'],
-  ['velamenColor', 'roots.velamenColor', 'c'],
+  ['velamenAlbedo', 'roots.velamenAlbedo', 'c'],
   ['staminateLayout', 'staminate.layout', 'e:VerdantStaminateLayout'],
   ['staminatePosition', 'staminate.position', 'e:VerdantStaminatePosition'],
   ['staminateCount', 'staminate.countPerShoot', 'n'],
@@ -237,7 +239,7 @@ const PARAM_TABLE = [
   ['staminateLength', 'staminate.lengthM', 'n'],
   ['staminateRadius', 'staminate.radiusM', 'n'],
   ['staminatePendulous', 'staminate.pendulous01', 'n'],
-  ['staminateColor', 'staminate.color', 'c'],
+  ['staminateAlbedo', 'staminate.albedo', 'c'],
   ['staminateBloomTime', 'staminate.bloomTimeYears', 'n'],
   ['staminateShedTime', 'staminate.sheddingTimeYears', 'n'],
   ['tuberCount', 'tubers.count', 'n'],
@@ -246,7 +248,7 @@ const PARAM_TABLE = [
   ['tuberLength', 'tubers.lengthM', 'n'],
   ['tuberElongation', 'tubers.elongation', 'n'],
   ['tuberInitiation', 'tubers.initiation01', 'n'],
-  ['tuberColor', 'tubers.skinColor', 'c'],
+  ['tuberAlbedo', 'tubers.skinAlbedo', 'c'],
   ['rosetteHeading', 'rosette.heading01', 'n'],
   ['rosetteYoungFraction', 'rosette.emergingLeaves01', 'n'],
   ['rosetteDeadFraction', 'rosette.deadLeaves01', 'n'],
@@ -264,7 +266,7 @@ const PARAM_TABLE = [
   ['stolonEmergence', 'rosette.stolonEmergence01', 'n'],
   ['stolonInterval', 'rosette.stolonInterval01', 'n'],
   ['stolonRadius', 'rosette.stolonRadiusM', 'n'],
-  ['stolonColor', 'rosette.stolonColor', 'c'],
+  ['stolonAlbedo', 'rosette.stolonAlbedo', 'c'],
   ['suckerLeanDeg', 'rosette.suckerLeanDeg', 'n'],
   ['floatingLeafFraction', 'rosette.floatingLeaves01', 'n'],
   ['headLeaves', 'rosette.headLeaves01', 'n'],
@@ -273,7 +275,7 @@ const PARAM_TABLE = [
   ['headPeel', 'rosette.headPeel', 'n'],
   ['headBlanch', 'rosette.headBlanch01', 'n'],
   ['leafSheathLength', 'rosette.leafSheathRatio', 'n'],
-  ['senescentColor', 'rosette.deadLeafColor', 'c'],
+  ['senescentAlbedo', 'rosette.deadLeafAlbedo', 'c'],
   ['inflorescenceType', 'inflorescence.layout', 'e:VerdantInflorescenceLayout'],
   ['inflPos', 'inflorescence.position', 'e:VerdantInflorescencePosition'],
   ['terminalOrgan', 'inflorescence.terminalOrgan', 'e:VerdantTerminalOrgan'],
@@ -303,10 +305,10 @@ const PARAM_TABLE = [
   ['apexFlowerTiltDeg', 'inflorescence.apexFlowerTiltDeg', 'n'],
   ['apexFlowerProb', 'inflorescence.apexFlowerProb01', 'n'],
   ['spatheWrap', 'inflorescence.spatheWrap01', 'n'],
-  ['bractColor', 'inflorescence.bractColor', 'c'],
-  ['stalkColor', 'inflorescence.stalkColor', 'c'],
-  ['spikeletColor', 'inflorescence.spikeletColor', 'c'],
-  ['spikeletRipeColor', 'inflorescence.spikeletRipeColor', 'c'],
+  ['bractAlbedo', 'inflorescence.bractAlbedo', 'c'],
+  ['stalkAlbedo', 'inflorescence.stalkAlbedo', 'c'],
+  ['spikeletAlbedo', 'inflorescence.spikeletAlbedo', 'c'],
+  ['spikeletRipeAlbedo', 'inflorescence.spikeletRipeAlbedo', 'c'],
   ['petalCount', 'flower.petalCount', 'n'],
   ['petalLength', 'flower.petalLengthM', 'n'],
   ['flowerVariants', 'flower.variantCount', 'n'],
@@ -325,12 +327,12 @@ const PARAM_TABLE = [
   ['rayInnerCupDeg', 'flower.rayInnerCupDeg', 'n'],
   ['capitulumRadius', 'flower.capitulumRadiusM', 'n'],
   ['rayLengthRatio', 'flower.rayLengthRatio', 'n'],
-  ['petalColor', 'flower.petalColor', 'c'],
-  ['labellumColor', 'flower.labellumColor', 'c'],
-  ['calyxColor', 'flower.calyxColor', 'c'],
-  ['floralCenterColor', 'flower.centerColor', 'c'],
-  ['discColor', 'flower.discColor', 'c'],
-  ['rayColor', 'flower.rayColor', 'c'],
+  ['petalAlbedo', 'flower.petalAlbedo', 'c'],
+  ['labellumAlbedo', 'flower.labellumAlbedo', 'c'],
+  ['calyxAlbedo', 'flower.calyxAlbedo', 'c'],
+  ['floralCenterAlbedo', 'flower.centerAlbedo', 'c'],
+  ['discAlbedo', 'flower.discAlbedo', 'c'],
+  ['rayAlbedo', 'flower.rayAlbedo', 'c'],
   ['fruitAggregation', 'fruit.aggregation', 'e:VerdantPericarpAggregation'],
   ['subunitCount', 'fruit.subunitCount', 'n'],
   ['fruitScale', 'fruit.radiusM', 'n'],
@@ -341,12 +343,11 @@ const PARAM_TABLE = [
   ['fruitAsymmetry', 'fruit.asymmetry01', 'n'],
   ['woodRoughness', 'material.woodRoughness01', 'n'],
   ['leafRoughness', 'material.leafRoughness01', 'n'],
-  ['leafTranslucency', 'material.leafTranslucency01', 'n'],
+  ['leafTransmittanceRatio', 'material.leafTransmittanceRatio', 'n'],
   ['leafTwoSided', 'material.leafTwoSided', 'b'],
-  ['leafSubsurfaceColor', 'material.leafSubsurfaceColor', 'c'],
+  ['leafTransmittance', 'material.leafTransmittance', 'c'],
   ['reproRoughness', 'material.reproductiveRoughness01', 'n'],
-  ['reproTranslucency', 'material.reproductiveTranslucency01', 'n'],
-  ['reproSubsurfaceColor', 'material.reproductiveSubsurfaceColor', 'c'],
+  ['reproTransmittance', 'material.reproductiveTransmittance', 'c'],
   ['leafPubescence', 'material.leafPubescence01', 'n'],
   ['leafGlaucousness', 'material.leafGlaucousness01', 'n'],
   ['leafCuticleGloss', 'material.leafCuticleGloss01', 'n'],
@@ -368,8 +369,8 @@ const PARAM_TABLE = [
   ['fruitWingSpreadDeg', 'fruit.wingSpreadDeg', 'n'],
   ['fruitCupuleCover', 'fruit.cupuleCover01', 'n'],
   ['fruitCupuleSpines', 'fruit.cupuleSpines01', 'n'],
-  ['fruitImmatureColor', 'fruit.immatureColor', 'c'],
-  ['fruitMatureColor', 'fruit.matureColor', 'c'],
+  ['fruitImmatureAlbedo', 'fruit.immatureAlbedo', 'c'],
+  ['fruitMatureAlbedo', 'fruit.matureAlbedo', 'c'],
   ['trunkHeight', 'orders.lengthM', 'n', 'plant'],
   ['trunkRadius', 'orders.radiusScaleM', 'n', 'plant'],
   ['tipRadiusFraction', 'orders.tipRadiusRatio', 'n'],
@@ -503,14 +504,14 @@ const PARAM_TABLE = [
   ['pitcherMouthSlope', 'orders.leaf.pitcherMouthSlopeRatio', 'n'],
   ['nodeSheathLength', 'orders.leaf.nodeSheathRatio', 'n'],
   ['nodeSheathExtent', 'orders.leaf.nodeSheathExtent01', 'n'],
-  ['abaxialColor', 'orders.leaf.abaxialColor', 'c'],
-  ['leafSpringColor', 'orders.leaf.springColor', 'c', 'plant'],
-  ['leafSummerColor', 'orders.leaf.summerColor', 'c', 'plant'],
-  ['leafAutumnColor', 'orders.leaf.autumnColor', 'c'],
-  ['variegationColor', 'orders.leaf.variegationColor', 'c'],
-  ['sheathColor', 'orders.leaf.sheathColor', 'c', 'plant'],
-  ['stipeColor', 'orders.leaf.stipeColor', 'c'],
-  ['midribColor', 'orders.leaf.midribColor', 'c'],
+  ['abaxialAlbedo', 'orders.leaf.abaxialAlbedo', 'c'],
+  ['leafSpringAlbedo', 'orders.leaf.springAlbedo', 'c', 'plant'],
+  ['leafSummerAlbedo', 'orders.leaf.summerAlbedo', 'c', 'plant'],
+  ['leafAutumnAlbedo', 'orders.leaf.autumnAlbedo', 'c'],
+  ['variegationAlbedo', 'orders.leaf.variegationAlbedo', 'c'],
+  ['sheathAlbedo', 'orders.leaf.sheathAlbedo', 'c', 'plant'],
+  ['stipeAlbedo', 'orders.leaf.stipeAlbedo', 'c'],
+  ['midribAlbedo', 'orders.leaf.midribAlbedo', 'c'],
   ['needlesPerM', 'orders.needles.perM', 'n'],
   ['needleAngleDeg', 'orders.needles.angleDeg', 'n'],
   ['fascicleSize', 'orders.needles.perFascicle', 'n'],
@@ -530,15 +531,15 @@ const PARAM_TABLE = [
   ['spineLengthJitter', 'orders.spines.lengthJitter01', 'n'],
   ['spineWidth', 'orders.spines.baseWidthRatio', 'n'],
   ['areoleSize', 'orders.spines.areoleRatio', 'n'],
-  ['spineColor', 'orders.spines.radialColor', 'c'],
-  ['centralSpineColor', 'orders.spines.centralColor', 'c'],
-  ['areoleColor', 'orders.spines.areoleColor', 'c'],
+  ['spineAlbedo', 'orders.spines.radialAlbedo', 'c'],
+  ['centralSpineAlbedo', 'orders.spines.centralAlbedo', 'c'],
+  ['areoleAlbedo', 'orders.spines.areoleAlbedo', 'c'],
   ['stipularSpineLength', 'orders.armature.stipularSpineLengthM', 'n'],
   ['stipularSpineAngleDeg', 'orders.armature.stipularSpineAngleDeg', 'n'],
   ['prickleDensity', 'orders.armature.pricklesPerM', 'n'],
   ['prickleLength', 'orders.armature.prickleLengthM', 'n'],
   ['prickleAngleDeg', 'orders.armature.prickleAngleDeg', 'n'],
-  ['armatureColor', 'orders.armature.color', 'c'],];
+  ['armatureAlbedo', 'orders.armature.albedo', 'c'],];
 
 const ENUMS = {
   VerdantBranchingHabit: ['Monopodial', 'Sympodial', 'Dichotomous'],
@@ -572,6 +573,47 @@ const paramRows = new Map(PARAM_TABLE.map(([flat, path, kindName, wide]) => [fla
   order: path.startsWith('orders.'), parts: (path.startsWith('orders.') ? path.slice(7) : path).split('.') }]));
 const rowByPath = new Map([...paramRows.values()].map((r) => [(r.order ? 'orders.' : '') + r.parts.join('.'), r]));
 
+// Each colour key's measured range, every channel (Verdant's api/PlantParams.vdef @range):
+// tools/ParamsCheck.js checks it against PlantParams.d.ts
+const COLOUR_RANGES = {
+  supportAlbedo: [0.02, 0.85],
+  barkAlbedo: [0.02, 0.75],
+  deadBarkAlbedo: [0.02, 0.6],
+  barkSecondaryAlbedo: [0.02, 0.75],
+  oldBarkAlbedo: [0.02, 0.75],
+  stemGreenAlbedo: [0.01, 0.3],
+  velamenAlbedo: [0.02, 0.7],
+  staminateAlbedo: [0.01, 0.85],
+  tuberAlbedo: [0.02, 0.7],
+  stolonAlbedo: [0.02, 0.7],
+  senescentAlbedo: [0.02, 0.6],
+  bractAlbedo: [0.01, 0.85],
+  stalkAlbedo: [0.01, 0.3],
+  spikeletAlbedo: [0.02, 0.6],
+  spikeletRipeAlbedo: [0.02, 0.6],
+  petalAlbedo: [0.01, 0.85],
+  labellumAlbedo: [0.01, 0.85],
+  calyxAlbedo: [0.01, 0.3],
+  floralCenterAlbedo: [0.01, 0.85],
+  discAlbedo: [0.01, 0.85],
+  rayAlbedo: [0.01, 0.85],
+  leafTransmittance: [0, 0.5],
+  reproTransmittance: [0, 0.6],
+  fruitImmatureAlbedo: [0.01, 0.3],
+  fruitMatureAlbedo: [0.01, 0.8],
+  abaxialAlbedo: [0.01, 0.5],
+  leafSpringAlbedo: [0.01, 0.3],
+  leafSummerAlbedo: [0.01, 0.3],
+  leafAutumnAlbedo: [0.01, 0.65],
+  variegationAlbedo: [0.02, 0.8],
+  sheathAlbedo: [0.02, 0.6],
+  stipeAlbedo: [0.02, 0.6],
+  midribAlbedo: [0.01, 0.4],
+  spineAlbedo: [0.02, 0.8],
+  centralSpineAlbedo: [0.02, 0.8],
+  areoleAlbedo: [0.02, 0.8],
+  armatureAlbedo: [0.02, 0.8],
+};
 function srgbToLinear(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
 function linearToSrgb(c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
 function hexToRgb(hex) {
@@ -589,7 +631,11 @@ const enumToFlat = (s) => s.replace(/(?!^)([A-Z])/g, '_$1').toLowerCase();
 function toStructValue(row, v) {
   if (v === undefined) return undefined;
   switch (row.kind) {
-    case 'c': return v === null ? null : hexToRgb(v);
+    case 'c': {
+      if (v === null) return null;
+      const [low, high] = COLOUR_RANGES[row.flat];
+      return hexToRgb(v).map((x) => Math.min(high, Math.max(low, Math.round(x * 1e4) / 1e4)));
+    }
     case 'e': {
       const name = typeof v === 'string' ? enumToPascal(v) : '';
       if (!row.members.includes(name)) throw new Error(row.flat + ': not a value of ' + row.members.join(', ') + ': ' + JSON.stringify(v));
@@ -728,5 +774,5 @@ function mergeParams(base, over) {
 const DEFAULT_PARAMS = flatToParams(DEFAULTS);
 delete DEFAULT_PARAMS.view;
 
-globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, orderSettings, PARAM_ENUMS: ENUMS, paramsToFlat, flatToParams, mergeParams, hexToRgb, rgbToHex };
+globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, orderSettings, PARAM_ENUMS: ENUMS, paramsToFlat, flatToParams, mergeParams, hexToRgb, rgbToHex, COLOUR_RANGES };
 })();

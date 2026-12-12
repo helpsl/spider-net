@@ -21,7 +21,7 @@
   "fruit.radiusM": 0.004,
   "fruit.elongation": 1.5,
   "material.leafRoughness01": 0.45,
-  "material.leafTranslucency01": 0.5,
+  "material.leafTransmittanceRatio": 0.75,
   "habit.meristemLayout": "BasalRosette",
   "habit.basalCrownRadiusM": 0.03,
   "orders[0].tropism.gravitropism": -0.2,
@@ -43,8 +43,8 @@
   "view.distanceM": 1.26,
   "view.targetHeightM": 0.12,
   "inflorescence.layout": "None",
-  "orders[0].leaf.springColor": "#3f8a34",
-  "orders[0].leaf.summerColor": "#1f5f2a",
+  "orders[0].leaf.springAlbedo": [0.05, 0.254, 0.034],
+  "orders[0].leaf.summerAlbedo": [0.014, 0.114, 0.023],
   "rosette.innerLeafAngleDeg": 15,
   "rosette.outerLeafAngleDeg": 65
  }

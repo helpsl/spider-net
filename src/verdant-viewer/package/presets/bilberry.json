@@ -72,13 +72,13 @@
   "orders[0].leaf.laminaAspect": 0.62,
   "orders[0].leaf.marginSerration01": 0.12,
   "orders[0].leaf.marginToothCount": 14,
-  "orders[0].leaf.springColor": "#86b84a",
-  "orders[0].leaf.summerColor": "#5a9438",
-  "orders[0].leaf.autumnColor": "#c8402a",
+  "orders[0].leaf.springAlbedo": [0.149, 0.3, 0.043],
+  "orders[0].leaf.summerAlbedo": [0.102, 0.296, 0.04],
+  "orders[0].leaf.autumnAlbedo": [0.578, 0.051, 0.023],
   "flower.petalCount": 5,
-  "flower.petalColor": "#dca0a8",
-  "fruit.immatureColor": "#7a9a4a",
-  "fruit.matureColor": "#2a2c4a",
+  "flower.petalAlbedo": [0.716, 0.352, 0.392],
+  "fruit.immatureAlbedo": [0.181, 0.3, 0.064],
+  "fruit.matureAlbedo": [0.023, 0.025, 0.068],
   "inflorescence.peduncleLengthM": 0.006
  }
 }

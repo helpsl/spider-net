@@ -25,7 +25,7 @@
   "wood.woodAreaPerLeafArea": 0.00012,
   "material.woodRoughness01": 0.9,
   "material.leafRoughness01": 0.3,
-  "material.leafTranslucency01": 0.35,
+  "material.leafTransmittanceRatio": 0.525,
   "growth.leafOutTimeYears": 0.16,
   "wood.disusedPipesPerYear": 0.04,
   "growth.yearsToMaturity": 70,
@@ -68,13 +68,13 @@
   "orders[0].shadeTolerance01": 0.7,
   "wood.buttressFlangeCount": 4,
   "wood.buttressReachRatio": 0.35,
-  "wood.barkColor": "#6e665c",
+  "wood.barkAlbedo": [0.156, 0.133, 0.107],
   "wood.barkPattern": "Scaly",
   "wood.barkPatternScaleM": 0.04,
   "wood.barkRelief01": 0.3,
   "orders[0].leaf.droopDeg": 25,
   "material.leafCuticleGloss01": 0.6,
-  "orders[0].leaf.springColor": "#5a9a3a",
-  "orders[0].leaf.summerColor": "#24552c"
+  "orders[0].leaf.springAlbedo": [0.095, 0.3, 0.039],
+  "orders[0].leaf.summerAlbedo": [0.018, 0.091, 0.025]
  }
 }

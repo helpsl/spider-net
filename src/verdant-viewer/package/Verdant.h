@@ -20,7 +20,7 @@
 #include "VerdantOutput.h"
 
 /* Bumped whenever a message or the output layout changes incompatibly. (API_VERSION in TypeScript and JavaScript.) */
-#define VERDANT_API_VERSION 34
+#define VERDANT_API_VERSION 35
 
 #ifdef __cplusplus
 extern "C" {

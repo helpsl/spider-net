@@ -66,7 +66,7 @@
   "orders[0].leaf.palmateHalfSpreadDeg": 80,
   "orders[0].leaf.sizeM": 0.26,
   "orders[0].leaf.leafDensity": 1.1,
-  "orders[0].leaf.autumnColor": "#b9a640",
+  "orders[0].leaf.autumnAlbedo": [0.485, 0.381, 0.051],
   "growth.leafAutumnTimeYears": 0.48,
   "growth.leafFallTimeYears": 0.54,
   "environment.season01": 0.44,

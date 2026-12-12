@@ -25,7 +25,7 @@
   "wood.woodAreaPerLeafArea": 0.00012,
   "material.woodRoughness01": 0.9,
   "material.leafRoughness01": 0.5,
-  "material.leafTranslucency01": 0.35,
+  "material.leafTransmittanceRatio": 0.525,
   "growth.leafOutTimeYears": 0.16,
   "wood.disusedPipesPerYear": 0.04,
   "growth.yearsToMaturity": 100,
@@ -65,15 +65,15 @@
   "view.targetHeightM": 9.97,
   "orders[0].shadeTolerance01": 0.75,
   "orders[1].tropism.selfWeightSag": 0.6,
-  "wood.barkColor": "#6f695f",
+  "wood.barkAlbedo": [0.159, 0.141, 0.114],
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.025,
   "wood.barkRelief01": 0.5,
   "orders[0].leaf.laminaBaseRoundness01": 0.9,
   "orders[0].leaf.marginSerration01": 0.1,
   "orders[0].leaf.marginToothCount": 14,
-  "orders[0].leaf.springColor": "#9cc64e",
-  "orders[0].leaf.summerColor": "#4a8434",
-  "orders[0].leaf.autumnColor": "#d9c13a"
+  "orders[0].leaf.springAlbedo": [0.177, 0.3, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.068, 0.231, 0.034],
+  "orders[0].leaf.autumnAlbedo": [0.65, 0.5, 0.04]
  }
 }

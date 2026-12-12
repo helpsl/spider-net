@@ -67,7 +67,7 @@
   "fruit.radiusM": 0.005,
   "view.distanceM": 3.01,
   "view.targetHeightM": 0.76,
-  "wood.barkColor": "#5a4a3c",
+  "wood.barkAlbedo": [0.102, 0.068, 0.045],
   "orders[0].leaf.laminaAspect": 1,
   "orders[0].leaf.lobing": "Palmate",
   "orders[0].leaf.marginLobeCount": 2,
@@ -77,16 +77,16 @@
   "orders[0].leaf.laminaPeakPos01": 0.45,
   "orders[0].leaf.laminaBaseRoundness01": 0.9,
   "orders[0].leaf.marginSerration01": 0.15,
-  "orders[0].leaf.springColor": "#7aa844",
-  "orders[0].leaf.summerColor": "#3f7a30",
-  "orders[0].leaf.autumnColor": "#c8a83a",
+  "orders[0].leaf.springAlbedo": [0.149, 0.3, 0.044],
+  "orders[0].leaf.summerAlbedo": [0.05, 0.195, 0.03],
+  "orders[0].leaf.autumnAlbedo": [0.578, 0.392, 0.042],
   "inflorescence.position": "Axillary",
   "inflorescence.tierCount": 9,
   "inflorescence.peduncleLengthM": 0.08,
   "inflorescence.peduncleGravitropism": 0.9,
-  "flower.petalColor": "#b8a878",
+  "flower.petalAlbedo": [0.479, 0.392, 0.188],
   "fruit.elongation": 1,
-  "fruit.immatureColor": "#6a9a3a",
-  "fruit.matureColor": "#1a1420"
+  "fruit.immatureAlbedo": [0.134, 0.3, 0.039],
+  "fruit.matureAlbedo": [0.01, 0.01, 0.014]
  }
 }

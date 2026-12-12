@@ -23,3 +23,6 @@ export function orderSettings(flat: FlatParams, order: number): FlatParams;
 /** "#rrggbb" (sRGB) to linear RGB, and back. */
 export function hexToRgb(hex: string): [number, number, number];
 export function rgbToHex(rgb: readonly number[]): string;
+/** Each colour key's measured range, every channel: [low, high]. A colour is an albedo (measured
+ * diffuse reflectance) or a transmittance, linear sRGB [r, g, b]; flatToParams clamps into this. */
+export const COLOUR_RANGES: Record<string, readonly [number, number]>;

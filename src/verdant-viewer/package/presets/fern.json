@@ -15,7 +15,7 @@
   "ecology.soilPHMin": 4.5,
   "ecology.soilPHMax": 7,
   "material.leafRoughness01": 0.6,
-  "material.leafTranslucency01": 0.5,
+  "material.leafTransmittanceRatio": 0.75,
   "seed": 22911,
   "habit.meristemLayout": "BasalRosette",
   "habit.basalStemCount": 1,

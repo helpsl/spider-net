@@ -21,7 +21,7 @@
   "material.leafPubescence01": 0.6,
   "material.woodRoughness01": 0.8,
   "material.leafRoughness01": 0.8,
-  "material.leafTranslucency01": 0.35,
+  "material.leafTransmittanceRatio": 0.525,
   "material.reproductiveRoughness01": 0.7,
   "wood.disusedPipesPerYear": 0,
   "wood.woodAreaPerLeafArea": 0.00012,
@@ -63,8 +63,8 @@
   "flower.capitulumRadiusM": 0.11,
   "flower.rayLengthRatio": 1,
   "orders[0].leaf.sizeAtTipRatio": 0.45,
-  "flower.discColor": "#4a2e14",
-  "flower.rayColor": "#f5c01f",
+  "flower.discAlbedo": [0.068, 0.027, 0.01],
+  "flower.rayAlbedo": [0.85, 0.491, 0.013],
   "view.distanceM": 3.6,
   "view.targetHeightM": 1.3
  }

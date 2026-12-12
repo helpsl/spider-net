@@ -3,7 +3,9 @@
 // `  key: Type;` per line: tools/ParamsCheck.js checks DEFAULTS and the presets against it,
 // and scripts/check-controls.ts each slider against its Range.
 
-/** A colour, "#rrggbb" (sRGB). */
+/** A physical colour held for a colour picker as "#rrggbb" (sRGB): the parameter itself is an
+ * albedo (measured diffuse reflectance) or a transmittance, linear sRGB [r, g, b], 0..1 each,
+ * within the field's measured Range; a value outside it is clamped into it. */
 export type HexColor = `#${string}`;
 
 export type SupportMode = 'none' | 'stake' | 'trellis' | 'mesh' | 'pergola' | 'pillar' | 'wall' | 'pod';
@@ -61,8 +63,8 @@ export interface FlatParams {
   supportWireStart: number;
   /** Post Radius. Range 0.005 .. 0.1. Default 0.025. */
   supportRadius: number;
-  /** Colour of the support (post, wires, wall). Default "#8a7356". */
-  supportColor: HexColor;
+  /** Albedo of the support (post, wires, wall). Weathered wood about 0.1 .. 0.3, galvanised wire and painted posts up to 0.85. Range 0.02 .. 0.85 each channel. Default [0.254, 0.171, 0.093], "#8a7356". */
+  supportAlbedo: HexColor;
   /** Ontogenetic Age. Range 0.08 .. 1. Default 1. */
   ontogenyAge: number;
   /** Years To Maturity. Range 1 .. 200. Default 1. */
@@ -231,8 +233,8 @@ export interface FlatParams {
   marginSerration: number;
   /** Margin Variegation. Range 0 .. 1. Default 0. */
   variegation: number;
-  /** Colour: abaxial. Default "#486a46". */
-  abaxialColor: HexColor;
+  /** Albedo: abaxial. Measured, a leaf's underside: as its upper side or paler, up to 0.5 where hairs or wax whiten it (whitebeam, olive). Range 0.01 .. 0.5 each channel. Default [0.065, 0.144, 0.061], "#486a46". */
+  abaxialAlbedo: HexColor;
   /** Pinna Pairs (pinnate) / Lobes (palmate, at least 3). Range 1 .. 60. Default 8. */
   pinnaePairs: number;
   /** Lamina Arch. Range -2.2 .. 1.8. Default 0.22. */
@@ -295,8 +297,8 @@ export interface FlatParams {
   floralSymmetry: FloralSymmetry;
   /** Spathe Wrap. Range 0 .. 1. Default 0. */
   spatheWrap: number;
-  /** Colour: petal. Default "#fae8ee". */
-  petalColor: HexColor;
+  /** Albedo: petal. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.85, 0.717, 0.76], "#eddce2". */
+  petalAlbedo: HexColor;
   /** Peduncle length (m): a solitary flower's stalk is 0.55 of it; a strobilus ignores it; a capitulum's neck; an umbel's peduncle (rays 0.45 of it, at least 0.06 m); a raceme's, panicle's or tiered whorl's whole rachis. Default 0.16. */
   peduncleLen: number;
   /** A ground rosette's scape height (x leaf size); null = auto. Range 0.1 .. 5. Default null. */
@@ -339,12 +341,14 @@ export interface FlatParams {
   fruitAsymmetry: number;
   woodRoughness: number;
   leafRoughness: number;
-  leafTranslucency: number;
+  /** Leaf Transmittance, as a multiple of the leaf's albedo at the season: in the visible a leaf passes light of much the same colour as it reflects. Measured: thin mesophytic leaves about 0.5 .. 0.9, leathery or succulent 0.1 .. 0.3, needles 0. Range 0 .. 1. Default 0.6. */
+  leafTransmittanceRatio: number;
   leafTwoSided: boolean;
-  leafSubsurfaceColor: HexColor | null;
+  /** Leaf Transmittance, given: the share of light through a leaf in each primary; null = the leaf's albedo at the season times leafTransmittanceRatio. Measured: a green leaf passes about 0.05 .. 0.15 of green light and under 0.05 of red and blue. Range 0 .. 0.5 each channel. Default null (the core's own). */
+  leafTransmittance: HexColor | null;
   reproRoughness: number;
-  reproTranslucency: number;
-  reproSubsurfaceColor: string;
+  /** Flower & Fruit Transmittance: the share of light through petals and thin fruit skin in each primary. Measured: white petals about 0.2 .. 0.4, pigmented ones their own colour at up to that; cones and thick fruit 0. Range 0 .. 0.6 each channel. Default [0.26, 0.206, 0.144], "#8b7d6a". */
+  reproTransmittance: HexColor;
   leafPubescence: number;
   leafGlaucousness: number;
   leafCuticleGloss: number;
@@ -380,12 +384,12 @@ export interface FlatParams {
   fruitCupuleCover: number;
   /** Cupule Spines (0 a smooth cup .. 1 a chestnut's burr). Range 0 .. 1. Default 0. */
   fruitCupuleSpines: number;
-  /** Colour: fruit immature. Default "#3d8229". */
-  fruitImmatureColor: HexColor;
-  /** Colour: fruit mature. Default "#dc2626". */
-  fruitMatureColor: HexColor;
-  /** Colour: bract. Default "#5c152e". */
-  bractColor: HexColor;
+  /** Albedo: fruit immature. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.047, 0.223, 0.022], "#3d8229". */
+  fruitImmatureAlbedo: HexColor;
+  /** Albedo: fruit mature. Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red light, a lemon about 0.7 of red and green). Range 0.01 .. 0.8 each channel. Default [0.716, 0.019, 0.019], "#dc2626". */
+  fruitMatureAlbedo: HexColor;
+  /** Albedo: bract. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.107, 0.01, 0.027], "#5c192e". */
+  bractAlbedo: HexColor;
   /** Underground Storage Organ: a taproot, or stolons each ending in a tuber. Default "none". */
   subterranean: Subterranean;
   /** Stolons bearing a tuber, on the whole plant, shared round its stems. Range 1 .. 40. Default 8. */
@@ -403,7 +407,8 @@ export interface FlatParams {
   staminateRadius: number;
   /** Catkin Hang (0 stands, 1 plumb). Range 0 .. 1. Default 1. */
   staminatePendulous: number;
-  staminateColor: HexColor;
+  /** Its albedo in flower. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.584, 0.456, 0.098], "#c9b458". */
+  staminateAlbedo: HexColor;
   /** Catkins Out (Year). Range 0 .. 1. Default 0.12. */
   staminateBloomTime: number;
   /** Catkins Shed (Year). Range 0 .. 1.5. Default 0.24. */
@@ -419,8 +424,8 @@ export interface FlatParams {
   tuberElongation: number;
   /** When tubers start to swell (fraction of the time to maturity). Range 0 .. 0.95. Default 0.4. */
   tuberInitiation: number;
-  /** Colour: tuber skin. Default "#c8a868". */
-  tuberColor: HexColor;
+  /** Albedo: the tuber's skin (periderm). The stolons take roots.velamenAlbedo. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry). Range 0.02 .. 0.7 each channel. Default [0.578, 0.392, 0.138], "#c8a868". */
+  tuberAlbedo: HexColor;
   /** Entry k overrides any key for order k and above, e.g. [null, {"phyllo": "distichous", "gravTrop": 0}]. Default []. */
   perOrder: (OrderOverride | null)[];
   /** Max Axes (Safety Cap): rounded, at least 1, no upper limit in the core. Range 20 .. 40000. Default 240. */
@@ -567,12 +572,12 @@ export interface FlatParams {
   stolonInterval: number;
   /** A stolon's radius (m). Default 0.002. */
   stolonRadius: number;
-  /** A stolon's colour (#rrggbb). Default '#9a5a44'. */
-  stolonColor: string;
-  /** Colour: senescent. Default "#8a6b3d". */
-  senescentColor: HexColor;
-  /** Colour: stipe. Default "#6b5a3a". */
-  stipeColor: HexColor;
+  /** A stolon's albedo. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry). Range 0.02 .. 0.7 each channel. Default [0.323, 0.102, 0.058], "#9a5a44". */
+  stolonAlbedo: HexColor;
+  /** Albedo: senescent. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw. Range 0.02 .. 0.6 each channel. Default [0.254, 0.147, 0.047], "#8a6b3d". */
+  senescentAlbedo: HexColor;
+  /** Albedo: stipe. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw. Range 0.02 .. 0.6 each channel. Default [0.147, 0.102, 0.042], "#6b5a3a". */
+  stipeAlbedo: HexColor;
   /** Shoots per Breaking Bud (Complement). Range 1 .. 9. Default 1. */
   branchComplement: number;
   /** Complement Spread. Range 0 .. 180. Default 60. */
@@ -659,8 +664,8 @@ export interface FlatParams {
   nodeSheathExtent: number;
   /** Leaf Sheath (Pseudostem, x Leaf Size). Range 0 .. 1.5. Default 0. */
   leafSheathLength: number;
-  /** Colour: sheath. Default "#b8a46a". */
-  sheathColor: HexColor;
+  /** Albedo: sheath. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw. Range 0.02 .. 0.6 each channel. Default [0.479, 0.371, 0.144], "#b8a46a". */
+  sheathAlbedo: HexColor;
   /** Pitcher Hood (x Mouth Width). Range 0 .. 2. Default 0. */
   pitcherHood: number;
   /** Pitcher Wing (x Tube Radius). Range 0 .. 2. Default 0. */
@@ -671,10 +676,11 @@ export interface FlatParams {
   aerialRootSpread: number | null;
   /** Labellum (Lip) Size (x Petal). Range 0.3 .. 2. null: derived (auto). Default null. */
   labellumScale: number | null;
-  /** Colour of the lip (zygomorphic flowers); null = the petal colour. null: derived (auto). Default null. */
-  labellumColor: HexColor | null;
+  /** Albedo of the lip (zygomorphic flowers); null = the petal albedo. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default null (the core's own). */
+  labellumAlbedo: HexColor | null;
   midribRadius: number;
-  midribColor: HexColor | null;
+  /** Albedo: midrib; null = the leaf's, paler. Measured, green tissue: about 0.03 .. 0.20 of green light, 0.02 .. 0.08 of red and blue; a pale midrib or vein up to 0.4. Range 0.01 .. 0.4 each channel. Default null (the core's own). */
+  midribAlbedo: HexColor | null;
   /** Corolla Tube Width. Range 0.2 .. 2. Default 1. */
   corollaTubeWidth: number;
   /** Fruit End Bluntness. Range 0 .. 1. null: derived (auto). Default null. */
@@ -785,58 +791,58 @@ export interface FlatParams {
   apexFlowerTiltDeg: number;
   /** Apex Flowering Chance. Range 0 .. 1. Default 0.48. */
   apexFlowerProb: number;
-  /** Colour: bark. Default "#573d2b". */
-  barkColor: HexColor;
-  /** Colour: dead bark. Default "#757066". */
-  deadBarkColor: HexColor;
+  /** Albedo: bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.095, 0.047, 0.024], "#573d2b". */
+  barkAlbedo: HexColor;
+  /** Albedo: dead bark. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw. Range 0.02 .. 0.6 each channel. Default [0.178, 0.162, 0.133], "#757066". */
+  deadBarkAlbedo: HexColor;
   /** Bark Pattern (the wood material's extras.bark, for the shader). Default "smooth". */
   barkPattern: BarkPattern;
   /** Bark Pattern Size (m): a plate, a furrow's spacing, a ring's. Range 0.002 .. 0.5. Default 0.03. */
   barkPatternScale: number;
   /** Bark Relief. Range 0 .. 1. Default 0.5. */
   barkRelief: number;
-  /** Colour: the bark pattern's second colour (furrows, fresh patches, lenticels, scars). Default "#2e2218". */
-  barkSecondaryColor: HexColor;
+  /** Albedo: the bark pattern's second albedo: furrows and fissures, the fresh bark under shed patches, lenticels, scars. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.027, 0.02, 0.02], "#2e2727". */
+  barkSecondaryAlbedo: HexColor;
   /** Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0: one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper trunk). Range 0 .. 1. Default 0. */
   oldBarkFromRadius: number;
   /** Old Bark Pattern. Default "furrowed". */
   oldBarkPattern: BarkPattern;
-  /** Colour: old bark. Default "#3a322b". */
-  oldBarkColor: HexColor;
-  /** Colour: stem green. Default "#387a38". */
-  stemGreenColor: HexColor;
-  /** Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Default "#9ead8f". */
-  velamenColor: HexColor;
-  /** Colour: leaf spring. Default "#479e38". */
-  leafSpringColor: HexColor;
-  /** Colour: leaf summer. Default "#29702b". */
-  leafSummerColor: HexColor;
-  /** Colour: leaf autumn. Default "#d1611c". */
-  leafAutumnColor: HexColor;
-  /** Colour: variegation. Default "#dbe6a3". */
-  variegationColor: HexColor;
-  /** Colour: spine. Default "#d6cca8". */
-  spineColor: HexColor;
-  /** Colour: central spine. Default "#6b5644". */
-  centralSpineColor: HexColor;
-  /** Colour: areole. Default "#9a917f". */
-  areoleColor: HexColor;
-  /** Colour: spines and prickles on the stem. Default "#b8a98a". */
-  armatureColor: HexColor;
-  /** Colour: calyx. Default "#387529". */
-  calyxColor: HexColor;
-  /** Colour: stalk. Default "#477a33". */
-  stalkColor: HexColor;
-  /** Colour: floral center. Default "#f2c72e". */
-  floralCenterColor: HexColor;
-  /** Colour: disc. Default "#8c521a". */
-  discColor: HexColor;
-  /** Colour: ray. Default "#f5ad1f". */
-  rayColor: HexColor;
-  /** Colour: spikelet. Default "#c7c28f". */
-  spikeletColor: HexColor;
-  /** Colour: spikelet ripe. Default "#d9b870". */
-  spikeletRipeColor: HexColor;
+  /** Albedo: old bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.042, 0.032, 0.024], "#3a322b". */
+  oldBarkAlbedo: HexColor;
+  /** Albedo: stem green. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.04, 0.195, 0.04], "#387a38". */
+  stemGreenAlbedo: HexColor;
+  /** Albedo: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry). Range 0.02 .. 0.7 each channel. Default [0.342, 0.418, 0.275], "#9ead8f". */
+  velamenAlbedo: HexColor;
+  /** Albedo: leaf spring. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.055, 0.3, 0.035], "#429535". */
+  leafSpringAlbedo: HexColor;
+  /** Albedo: leaf summer. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.022, 0.162, 0.024], "#29702b". */
+  leafSummerAlbedo: HexColor;
+  /** Albedo: leaf autumn. Measured, autumn leaves: carotenoid yellows about 0.3 .. 0.6 of red and green light, anthocyanin reds about 0.2 .. 0.5 of red light; blue 0.01 .. 0.08. Range 0.01 .. 0.65 each channel. Default [0.638, 0.12, 0.012], "#d1611d". */
+  leafAutumnAlbedo: HexColor;
+  /** Albedo: variegation. Measured, tissue without chlorophyll (white or cream variegation): about 0.5 .. 0.8. Range 0.02 .. 0.8 each channel. Default [0.708, 0.791, 0.366], "#dbe6a3". */
+  variegationAlbedo: HexColor;
+  /** Albedo: spine. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7. Range 0.02 .. 0.8 each channel. Default [0.672, 0.604, 0.392], "#d6cca8". */
+  spineAlbedo: HexColor;
+  /** Albedo: central spine. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7. Range 0.02 .. 0.8 each channel. Default [0.147, 0.093, 0.058], "#6b5644". */
+  centralSpineAlbedo: HexColor;
+  /** Albedo: areole. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7. Range 0.02 .. 0.8 each channel. Default [0.323, 0.283, 0.212], "#9a917f". */
+  areoleAlbedo: HexColor;
+  /** Albedo: spines and prickles on the stem. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7. Range 0.02 .. 0.8 each channel. Default [0.479, 0.397, 0.254], "#b8a98a". */
+  armatureAlbedo: HexColor;
+  /** Albedo: calyx. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.04, 0.178, 0.022], "#387529". */
+  calyxAlbedo: HexColor;
+  /** Albedo: stalk. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.063, 0.195, 0.033], "#477a33". */
+  stalkAlbedo: HexColor;
+  /** Albedo: floral center. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.85, 0.547, 0.026], "#edc32d". */
+  floralCenterAlbedo: HexColor;
+  /** Albedo: disc. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.262, 0.084, 0.01], "#8c5219". */
+  discAlbedo: HexColor;
+  /** Albedo: ray. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.85, 0.389, 0.013], "#eda81e". */
+  rayAlbedo: HexColor;
+  /** Albedo: spikelet. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw. Range 0.02 .. 0.6 each channel. Default [0.571, 0.539, 0.275], "#c7c28f". */
+  spikeletAlbedo: HexColor;
+  /** Albedo: spikelet ripe. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw. Range 0.02 .. 0.6 each channel. Default [0.6, 0.414, 0.14], "#cbac69". */
+  spikeletRipeAlbedo: HexColor;
 }
 
 /** FlatParams.perOrder[k]: values for order k and above; any key but seed and orders. */

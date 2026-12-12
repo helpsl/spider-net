@@ -1,7 +1,7 @@
 {
  "notes": [
   "ecology.warmestMonthMinC: its site: acid peaty soil, cold winters",
-  "fruit.matureColor: an upright twiggy bush; bloomed blue berries in clusters; scarlet in autumn",
+  "fruit.matureAlbedo: an upright twiggy bush; bloomed blue berries in clusters; scarlet in autumn",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay"
  ],
@@ -67,19 +67,19 @@
   "fruit.radiusM": 0.007,
   "view.distanceM": 2.89,
   "view.targetHeightM": 0.65,
-  "wood.barkColor": "#8a5a40",
+  "wood.barkAlbedo": [0.254, 0.102, 0.051],
   "orders[0].leaf.laminaAspect": 0.5,
   "orders[0].leaf.laminaPeakPos01": 0.5,
-  "orders[0].leaf.springColor": "#8ab848",
-  "orders[0].leaf.summerColor": "#467f30",
-  "orders[0].leaf.autumnColor": "#c8281c",
+  "orders[0].leaf.springAlbedo": [0.159, 0.3, 0.041],
+  "orders[0].leaf.summerAlbedo": [0.061, 0.212, 0.03],
+  "orders[0].leaf.autumnAlbedo": [0.578, 0.021, 0.012],
   "inflorescence.tierCount": 6,
   "inflorescence.peduncleLengthM": 0.03,
   "inflorescence.peduncleGravitropism": 0.6,
-  "flower.petalColor": "#f6f2f0",
+  "flower.petalAlbedo": [0.85, 0.819, 0.804],
   "material.reproductiveRoughness01": 0.85,
   "fruit.elongation": 0.9,
-  "fruit.immatureColor": "#9ab86a",
-  "fruit.matureColor": "#3a4a7a"
+  "fruit.immatureAlbedo": [0.202, 0.3, 0.09],
+  "fruit.matureAlbedo": [0.042, 0.068, 0.195]
  }
 }

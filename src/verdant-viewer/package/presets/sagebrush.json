@@ -1,7 +1,7 @@
 {
  "notes": [
   "ecology.warmestMonthMinC: its site: cold dry steppe and semi-desert basins",
-  "orders[0].leaf.summerColor: a gnarled grey shrub: small silver-felted evergreen leaves on twisted, shredding stems",
+  "orders[0].leaf.summerAlbedo: a gnarled grey shrub: small silver-felted evergreen leaves on twisted, shredding stems",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
   "wood.barkPattern: shredding in strips"
@@ -75,10 +75,10 @@
   "orders[0].leaf.laminaApexRoundness01": 0.8,
   "orders[2].budBreakProb01": 0.5,
   "material.leafRoughness01": 0.8,
-  "material.leafTranslucency01": 0.1,
-  "orders[0].leaf.springColor": "#a4b2a4",
-  "orders[0].leaf.summerColor": "#8a9a8e",
-  "wood.barkColor": "#6a6258",
+  "material.leafTransmittanceRatio": 0.15,
+  "orders[0].leaf.springAlbedo": [0.25, 0.3, 0.25],
+  "orders[0].leaf.summerAlbedo": [0.236, 0.3, 0.251],
+  "wood.barkAlbedo": [0.144, 0.122, 0.098],
   "wood.barkPattern": "Fibrous",
   "wood.barkPatternScaleM": 0.008,
   "wood.barkRelief01": 0.6

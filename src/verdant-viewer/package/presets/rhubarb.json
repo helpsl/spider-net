@@ -1,7 +1,7 @@
 {
  "notes": [
   "ecology.warmestMonthMaxC: its site: a cold-winter perennial of rich moist soil",
-  "orders[0].leaf.midribColor: huge crumpled heart-shaped leaves on thick red stalks",
+  "orders[0].leaf.midribAlbedo: huge crumpled heart-shaped leaves on thick red stalks",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
@@ -21,7 +21,7 @@
   "fruit.radiusM": 0.004,
   "fruit.elongation": 1.5,
   "material.leafRoughness01": 0.45,
-  "material.leafTranslucency01": 0.5,
+  "material.leafTransmittanceRatio": 0.75,
   "habit.meristemLayout": "BasalRosette",
   "habit.basalCrownRadiusM": 0.06,
   "orders[0].tropism.gravitropism": -0.2,
@@ -44,11 +44,11 @@
   "view.targetHeightM": 0.4,
   "inflorescence.layout": "None",
   "growth.yearsToMaturity": 3,
-  "orders[0].leaf.midribColor": "#b8203a",
+  "orders[0].leaf.midribAlbedo": [0.4, 0.012, 0.035],
   "orders[0].leaf.midribRadiusRatio": 0.012,
   "orders[0].leaf.petioleThicknessRatio": 0.03,
-  "orders[0].leaf.springColor": "#5a9a3a",
-  "orders[0].leaf.summerColor": "#2f6f30",
+  "orders[0].leaf.springAlbedo": [0.095, 0.3, 0.039],
+  "orders[0].leaf.summerAlbedo": [0.028, 0.159, 0.03],
   "rosette.innerLeafAngleDeg": 15,
   "rosette.outerLeafAngleDeg": 62
  }

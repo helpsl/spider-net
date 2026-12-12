@@ -1,7 +1,7 @@
 {
  "notes": [
   "ecology.warmestMonthMinC: its site: Mediterranean hills, long dry summers, limy soil",
-  "orders[0].leaf.abaxialColor: narrow grey-green leaves, silver beneath, on a gnarled fluted bole",
+  "orders[0].leaf.abaxialAlbedo: narrow grey-green leaves, silver beneath, on a gnarled fluted bole",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "wood.barkPattern: gnarled and fissured"
  ],
@@ -29,9 +29,9 @@
   "flower.petalLengthM": 0.003,
   "material.reproductiveCuticleGloss01": 0.6,
   "material.leafRoughness01": 0.6,
-  "material.leafTranslucency01": 0.1,
+  "material.leafTransmittanceRatio": 0.15,
   "material.reproductiveRoughness01": 0.35,
-  "material.reproductiveTranslucency01": 0.15,
+  "material.reproductiveTransmittance": [0.131, 0.103, 0.072],
   "fruit.densityKgPerM3": 800,
   "growth.leafOutTimeYears": 0.1,
   "growth.leafAutumnTimeYears": 0.6,
@@ -50,7 +50,7 @@
   "orders[0].lengthM": 3.6,
   "orders[0].radiusScaleM": 0.3,
   "orders[0].insertionAngleDeg": 68,
-  "wood.barkColor": "#7a756c",
+  "wood.barkAlbedo": [0.195, 0.178, 0.15],
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.025,
   "wood.barkRelief01": 0.6,
@@ -90,17 +90,17 @@
   "fruit.radiusM": 0.008,
   "fruit.elongation": 1.4,
   "fruit.gravitropism": 0.9,
-  "fruit.immatureColor": "#7a9a3a",
-  "fruit.matureColor": "#2a2030",
+  "fruit.immatureAlbedo": [0.181, 0.3, 0.039],
+  "fruit.matureAlbedo": [0.023, 0.014, 0.03],
   "view.distanceM": 10.77,
   "view.targetHeightM": 3.21,
   "orders[0].leaf.abscission01": 0,
   "wood.buttressFlangeCount": 5,
   "wood.buttressReachRatio": 0.16,
   "wood.rootFlareRatio": 1.5,
-  "orders[0].leaf.abaxialColor": "#c4ccc0",
-  "orders[0].leaf.springColor": "#8a9a78",
-  "orders[0].leaf.summerColor": "#66785a",
-  "flower.petalColor": "#f0ecd6"
+  "orders[0].leaf.abaxialAlbedo": [0.457, 0.5, 0.436],
+  "orders[0].leaf.springAlbedo": [0.236, 0.3, 0.174],
+  "orders[0].leaf.summerAlbedo": [0.133, 0.188, 0.102],
+  "flower.petalAlbedo": [0.85, 0.818, 0.656]
  }
 }

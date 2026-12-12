@@ -16,7 +16,7 @@
   "ecology.soilPHMax": 8.5,
   "seed": 26643,
   "material.leafRoughness01": 0.6,
-  "material.leafTranslucency01": 0.45,
+  "material.leafTransmittanceRatio": 0.675,
   "habit.meristemLayout": "CaespitoseTussock",
   "habit.basalCrownRadiusM": 0.14,
   "orders[0].tropism.selfWeightSag": 0.2,
@@ -35,8 +35,8 @@
   "inflorescence.peduncleGravitropism": -1,
   "view.distanceM": 5.35,
   "view.targetHeightM": 1.5,
-  "orders[0].leaf.springColor": "#7fa860",
-  "orders[0].leaf.summerColor": "#5f8a4e",
+  "orders[0].leaf.springAlbedo": [0.163, 0.3, 0.09],
+  "orders[0].leaf.summerAlbedo": [0.114, 0.254, 0.076],
   "inflorescence.scapeHeightRatio": 1.2,
   "inflorescence.scapeCount": 6,
   "inflorescence.scapeRadiusM": 0.006,
@@ -45,7 +45,7 @@
   "inflorescence.spikeFloretsPerM": 3000,
   "inflorescence.spikeTaper01": 0.05,
   "inflorescence.spikeFloret": "Scale",
-  "inflorescence.spikeletColor": "#6a7a3a",
-  "inflorescence.spikeletRipeColor": "#5a3a22"
+  "inflorescence.spikeletAlbedo": [0.144, 0.195, 0.042],
+  "inflorescence.spikeletRipeAlbedo": [0.102, 0.042, 0.02]
  }
 }

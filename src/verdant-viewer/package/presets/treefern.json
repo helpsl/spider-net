@@ -22,9 +22,9 @@
   "material.leafCuticleGloss01": 0.1,
   "material.woodRoughness01": 0.8,
   "material.leafRoughness01": 0.4,
-  "material.leafTranslucency01": 0.3,
+  "material.leafTransmittanceRatio": 0.45,
   "material.reproductiveRoughness01": 0.6,
-  "material.reproductiveTranslucency01": 0,
+  "material.reproductiveTransmittance": [0, 0, 0],
   "habit.meristemLayout": "ApicalRosette",
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].apicalDominance01": 1,
@@ -48,7 +48,7 @@
   "orders[0].leaf.rachisRadiusRatio": 0.004,
   "rosette.crownDroopDeg": 88,
   "rosette.deadLeaves01": 0.15,
-  "wood.barkColor": "#3a2e26",
+  "wood.barkAlbedo": [0.042, 0.027, 0.02],
   "wood.barkPattern": "Fibrous",
   "wood.barkPatternScaleM": 0.02,
   "wood.barkRelief01": 0.8,
@@ -63,7 +63,7 @@
   "orders[0].leaf.marginSerration01": 0.45,
   "orders[0].leaf.circinateCoil": 7,
   "rosette.emergingLeaves01": 0.14,
-  "orders[0].leaf.springColor": "#6aa840",
-  "orders[0].leaf.summerColor": "#3a7a30"
+  "orders[0].leaf.springAlbedo": [0.11, 0.3, 0.039],
+  "orders[0].leaf.summerAlbedo": [0.042, 0.195, 0.03]
  }
 }

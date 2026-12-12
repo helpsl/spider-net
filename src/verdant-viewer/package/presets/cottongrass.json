@@ -1,7 +1,7 @@
 {
  "notes": [
   "ecology.warmestMonthMinC: its site: blanket bog and wet tundra, standing in peat",
-  "fruit.matureColor: a sedge tussock; each stem carries one white tuft of seed hairs"
+  "fruit.matureAlbedo: a sedge tussock; each stem carries one white tuft of seed hairs"
  ],
  "params": {
   "ecology.warmestMonthMinC": 4,
@@ -18,7 +18,7 @@
   "fruit.setFraction01": 1,
   "flower.petalLengthM": 0.003,
   "material.leafRoughness01": 0.6,
-  "material.leafTranslucency01": 0.45,
+  "material.leafTransmittanceRatio": 0.675,
   "fruit.densityKgPerM3": 600,
   "habit.meristemLayout": "CaespitoseTussock",
   "habit.basalCrownRadiusM": 0.05,
@@ -38,13 +38,13 @@
   "inflorescence.peduncleGravitropism": -0.8,
   "fruit.radiusM": 0.013,
   "fruit.elongation": 1.25,
-  "fruit.immatureColor": "#e8e6da",
-  "fruit.matureColor": "#f6f4ec",
+  "fruit.immatureAlbedo": [0.3, 0.294, 0.261],
+  "fruit.matureAlbedo": [0.8, 0.785, 0.728],
   "view.distanceM": 1.47,
   "view.targetHeightM": 0.28,
-  "orders[0].leaf.springColor": "#7a9a5a",
-  "orders[0].leaf.summerColor": "#6a8a52",
-  "orders[0].leaf.autumnColor": "#b06a3a",
+  "orders[0].leaf.springAlbedo": [0.181, 0.3, 0.095],
+  "orders[0].leaf.summerAlbedo": [0.144, 0.254, 0.084],
+  "orders[0].leaf.autumnAlbedo": [0.434, 0.144, 0.042],
   "inflorescence.scapeHeightRatio": 1.35,
   "inflorescence.scapeCount": 7,
   "inflorescence.scapeRadiusM": 0.0012,

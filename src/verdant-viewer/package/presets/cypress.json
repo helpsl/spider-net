@@ -21,7 +21,7 @@
   "seed": 32145,
   "habit.clusterMaxSizeRatio": 0.1,
   "material.leafRoughness01": 0.45,
-  "material.leafTranslucency01": 0.05,
+  "material.leafTransmittanceRatio": 0.075,
   "growth.yearsToMaturity": 50,
   "growth.foliageSeasons": 4,
   "orders[0].branchingHabit": "Monopodial",
@@ -30,7 +30,7 @@
   "maxAxes": 16000,
   "wood.woodAreaPerLeafArea": 0.0001,
   "wood.disusedPipesPerYear": 0.03,
-  "wood.barkColor": "#7a6a5c",
+  "wood.barkAlbedo": [0.195, 0.144, 0.107],
   "wood.barkPattern": "Fibrous",
   "wood.barkPatternScaleM": 0.02,
   "wood.barkRelief01": 0.6,
@@ -65,7 +65,7 @@
   "orders[0].leaf.laminaBaseRoundness01": 0.2,
   "orders[0].leaf.petioleLengthRatio": 0.35,
   "orders[0].leaf.leafDensity": 1.6,
-  "orders[0].leaf.summerColor": "#1f3c2a",
+  "orders[0].leaf.summerAlbedo": [0.014, 0.045, 0.023],
   "inflorescence.layout": "None",
   "environment.season01": 0.35,
   "view.distanceM": 31.85,
@@ -82,10 +82,10 @@
   "orders[3].leaf.foliageStart01": 0,
   "orders[4].leaf.bearsLeaves": "Yes",
   "orders[4].leaf.foliageStart01": 0,
-  "orders[0].leaf.springColor": "#35573c",
+  "orders[0].leaf.springAlbedo": [0.036, 0.095, 0.045],
   "orders[2].stemChlorophyll01": 0.9,
   "orders[3].stemChlorophyll01": 0.9,
   "orders[4].stemChlorophyll01": 0.9,
-  "wood.greenStemColor": "#22402c"
+  "wood.greenStemAlbedo": [0.016, 0.051, 0.025]
  }
 }

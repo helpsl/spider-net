@@ -118,7 +118,7 @@ try {
     const constants = (await readFile(join(from, 'VerdantConstants.json'), 'utf8')).replace(/\r\n/g, '\n');
     const files: Record<string, string> = {};
     files['params.mjs'] = await moduleOf(constants, ['VerdantParams.js'], 'VerdantParams',
-      ['DEFAULTS', 'DEFAULT_PARAMS', 'VIEW_ONLY', 'PARAM_ENUMS', 'paramsToFlat', 'flatToParams', 'mergeParams', 'orderSettings', 'hexToRgb', 'rgbToHex']);
+      ['DEFAULTS', 'DEFAULT_PARAMS', 'VIEW_ONLY', 'PARAM_ENUMS', 'paramsToFlat', 'flatToParams', 'mergeParams', 'orderSettings', 'hexToRgb', 'rgbToHex', 'COLOUR_RANGES']);
     files['output.mjs'] = await moduleOf(constants, ['VerdantOutput.js'], 'VerdantOutput',
       ['ORGAN_STRIDE', 'FROND_STRIDE', 'cropWeightAt', 'lifeYears', 'decodeInstance', 'decodeTemplateMesh', 'decodeTube', 'decodeTubePoint', 'decodeTubeGrowthPoint', 'tubeRadius', 'tubesAt'])
       + 'export const YEARS_NEVER = globalThis.VerdantConstants.YEARS_NEVER;\n';

@@ -2,15 +2,22 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$comment": "Generated from api/PlantParams.vdef by verdant-gen. Do not modify: edit the definition and rebuild.",
   "title": "Verdant PlantParams patch",
-  "description": "Verdant's plant parameters. Units are in the names: M metres, Deg degrees, Mps2, Mps, Gpa, Years, K; 01 a value in 0..1 (Pos01 a position along, Prob01 a probability); Ratio a multiple of the length the doc names; Count an integer. No suffix: a signed or unbounded weight. null means auto: derived from other values or the order. Four numbers take a negative value as auto instead: roots.lateralRootCount, lateralRootLengthM and lateralRootDipDeg, and orders[k].nutationDegPerM. Colours are linear RGB, 0..1.",
+  "description": "Verdant's plant parameters. Units are in the names: M metres, Deg degrees, Mps2, Mps, Gpa, Years, K; 01 a value in 0..1 (Pos01 a position along, Prob01 a probability); Ratio a multiple of the length the doc names; Count an integer. No suffix: a signed or unbounded weight. null means auto: derived from other values or the order. Four numbers take a negative value as auto instead: roots.lateralRootCount, lateralRootLengthM and lateralRootDipDeg, and orders[k].nutationDegPerM. Surfaces are physical quantities, as instruments measure them: each part's colour is its albedo (Albedo: the share of light it reflects, per linear sRGB primary, written [r, g, b]), and the light through a leaf or petal its transmittance (Transmittance). Each albedo is kept to the range measured for its kind of tissue, which its doc states.",
   "$ref": "#/$defs/ParamsPatch",
   "$defs": {
-    "Rgb": {
-      "description": "Linear RGB, 0..1 each (the page's colour pickers show sRGB \"#rrggbb\"). The defaults here are written as sRGB \"#rrggbb\"; JSON may give either.",
-      "oneOf": [
-        { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
-        { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3 }
-      ]
+    "Albedo": {
+      "description": "Albedo (diffuse reflectance): the share of the light falling on a surface that it reflects, 0..1 in each linear sRGB primary (D65 white), as a spectrophotometer with an integrating sphere measures it and weighted to the red, green and blue primaries. Written [r, g, b]: [0.04, 0.16, 0.03] is a summer leaf's green, [0.8, 0.8, 0.8] a white petal's. Not sRGB \"#rrggbb\", which encodes a display's brightness, not a surface's reflectance; a page's colour picker converts.",
+      "type": "array",
+      "items": { "type": "number", "minimum": 0, "maximum": 1 },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "Transmittance": {
+      "description": "Transmittance (diffuse): the share of the light falling on one side of a thin part (a leaf, a petal) that leaves the other side, scattered, 0..1 in each linear sRGB primary; written [r, g, b] as an albedo is.",
+      "type": "array",
+      "items": { "type": "number", "minimum": 0, "maximum": 1 },
+      "minItems": 3,
+      "maxItems": 3
     },
     "BranchingHabit": {
       "enum": ["Monopodial", "Sympodial", "Dichotomous"]
@@ -1868,48 +1875,56 @@
           "maximum": 1,
           "default": 1
         },
-        "abaxialColor": {
-          "description": "Colour: abaxial.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#486a46"
+        "abaxialAlbedo": {
+          "description": "Albedo: abaxial. Measured, a leaf's underside: as its upper side or paler, up to 0.5 where hairs or wax whiten it (whitebeam, olive).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.5 },
+          "default": [0.065, 0.144, 0.061]
         },
-        "springColor": {
-          "description": "Colour: leaf spring. Read for the whole plant: set on orders[0] only.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#479e38"
+        "springAlbedo": {
+          "description": "Albedo: leaf spring. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Read for the whole plant: set on orders[0] only.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.055, 0.3, 0.035]
         },
-        "summerColor": {
-          "description": "Colour: leaf summer. Read for the whole plant: set on orders[0] only.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#29702b"
+        "summerAlbedo": {
+          "description": "Albedo: leaf summer. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Read for the whole plant: set on orders[0] only.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.022, 0.162, 0.024]
         },
-        "autumnColor": {
-          "description": "Colour: leaf autumn.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#d1611c"
+        "autumnAlbedo": {
+          "description": "Albedo: leaf autumn. Measured, autumn leaves: carotenoid yellows about 0.3 .. 0.6 of red and green light, anthocyanin reds about 0.2 .. 0.5 of red light; blue 0.01 .. 0.08.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.65 },
+          "default": [0.638, 0.12, 0.012]
         },
-        "variegationColor": {
-          "description": "Colour: variegation.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#dbe6a3"
+        "variegationAlbedo": {
+          "description": "Albedo: variegation. Measured, tissue without chlorophyll (white or cream variegation): about 0.5 .. 0.8.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.708, 0.791, 0.366]
         },
-        "sheathColor": {
-          "description": "Colour: sheath. Read for the whole plant: set on orders[0] only.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#b8a46a"
+        "sheathAlbedo": {
+          "description": "Albedo: sheath. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw. Read for the whole plant: set on orders[0] only.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.479, 0.371, 0.144]
         },
-        "stipeColor": {
-          "description": "Colour: stipe.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#6b5a3a"
+        "stipeAlbedo": {
+          "description": "Albedo: stipe. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.147, 0.102, 0.042]
         },
-        "midribColor": {
-          "description": "Colour: midrib; null = the leaf's, paler.",
-          "anyOf": [{ "$ref": "#/$defs/Rgb" }, { "type": "null" }],
+        "midribAlbedo": {
+          "description": "Albedo: midrib; null = the leaf's, paler. Measured, green tissue: about 0.03 .. 0.20 of green light, 0.02 .. 0.08 of red and blue; a pale midrib or vein up to 0.4.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.4 },
           "default": null
         }
       },
-      "required": ["bearsLeaves", "foliageStart01", "leavesPerCluster", "leafDensity", "sizeM", "sizeAtTipRatio", "complexity", "compoundOrder", "laminaAspect", "laminaPeakPos01", "laminaApexRoundness01", "laminaBaseRoundness01", "laminaThicknessM", "laminaClosure01", "laminaCamber", "laminaBendDeg", "bladeArch", "bladeVFoldDeg", "petioleLengthRatio", "petioleThicknessRatio", "petioleInsertion01", "marginSerration01", "marginToothCount", "marginRuffle01", "marginRuffleWaves", "marginLobeCount", "marginLobeDepth01", "lobing", "lobeTaper01", "palmateFusion01", "plicationDeg", "variantCount", "outlineJitter01", "holeCount", "holeSize01", "holePos01", "tearCount", "tearDepth01", "tearDroop01", "tearGap01", "midribRadiusRatio", "laminaSag", "droopDeg", "angleJitterDeg", "normalUpBias01", "abscission01", "clumpingIndex01", "variegation01", "pinnaPairCount", "subPinnaPairCount", "pinnaLengthRatio", "terminalLeaflet", "pinnaAngleDeg", "pinnaApexSweepDeg", "pinnaDroopDeg", "interjectedLeafletRatio", "palmateHalfSpreadDeg", "circinateCoil", "rachisRadiusRatio", "cladodeWidthRatio", "cladodeThicknessRatio", "cladodeOvalProfile01", "padSinusDeg", "pitcherHoodRatio", "pitcherWingRatio", "pitcherLipRatio", "pitcherMouthSlopeRatio", "nodeSheathRatio", "nodeSheathExtent01", "abaxialColor", "springColor", "summerColor", "autumnColor", "variegationColor", "sheathColor", "stipeColor", "midribColor"],
+      "required": ["bearsLeaves", "foliageStart01", "leavesPerCluster", "leafDensity", "sizeM", "sizeAtTipRatio", "complexity", "compoundOrder", "laminaAspect", "laminaPeakPos01", "laminaApexRoundness01", "laminaBaseRoundness01", "laminaThicknessM", "laminaClosure01", "laminaCamber", "laminaBendDeg", "bladeArch", "bladeVFoldDeg", "petioleLengthRatio", "petioleThicknessRatio", "petioleInsertion01", "marginSerration01", "marginToothCount", "marginRuffle01", "marginRuffleWaves", "marginLobeCount", "marginLobeDepth01", "lobing", "lobeTaper01", "palmateFusion01", "plicationDeg", "variantCount", "outlineJitter01", "holeCount", "holeSize01", "holePos01", "tearCount", "tearDepth01", "tearDroop01", "tearGap01", "midribRadiusRatio", "laminaSag", "droopDeg", "angleJitterDeg", "normalUpBias01", "abscission01", "clumpingIndex01", "variegation01", "pinnaPairCount", "subPinnaPairCount", "pinnaLengthRatio", "terminalLeaflet", "pinnaAngleDeg", "pinnaApexSweepDeg", "pinnaDroopDeg", "interjectedLeafletRatio", "palmateHalfSpreadDeg", "circinateCoil", "rachisRadiusRatio", "cladodeWidthRatio", "cladodeThicknessRatio", "cladodeOvalProfile01", "padSinusDeg", "pitcherHoodRatio", "pitcherWingRatio", "pitcherLipRatio", "pitcherMouthSlopeRatio", "nodeSheathRatio", "nodeSheathExtent01", "abaxialAlbedo", "springAlbedo", "summerAlbedo", "autumnAlbedo", "variegationAlbedo", "sheathAlbedo", "stipeAlbedo", "midribAlbedo"],
       "additionalProperties": false
     },
     "LeafPatch": {
@@ -2383,44 +2398,52 @@
           "maximum": 1,
           "default": 1
         },
-        "abaxialColor": {
-          "description": "Colour: abaxial.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#486a46"
+        "abaxialAlbedo": {
+          "description": "Albedo: abaxial. Measured, a leaf's underside: as its upper side or paler, up to 0.5 where hairs or wax whiten it (whitebeam, olive).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.5 },
+          "default": [0.065, 0.144, 0.061]
         },
-        "springColor": {
-          "description": "Colour: leaf spring. Read for the whole plant: set on orders[0] only.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#479e38"
+        "springAlbedo": {
+          "description": "Albedo: leaf spring. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Read for the whole plant: set on orders[0] only.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.055, 0.3, 0.035]
         },
-        "summerColor": {
-          "description": "Colour: leaf summer. Read for the whole plant: set on orders[0] only.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#29702b"
+        "summerAlbedo": {
+          "description": "Albedo: leaf summer. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Read for the whole plant: set on orders[0] only.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.022, 0.162, 0.024]
         },
-        "autumnColor": {
-          "description": "Colour: leaf autumn.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#d1611c"
+        "autumnAlbedo": {
+          "description": "Albedo: leaf autumn. Measured, autumn leaves: carotenoid yellows about 0.3 .. 0.6 of red and green light, anthocyanin reds about 0.2 .. 0.5 of red light; blue 0.01 .. 0.08.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.65 },
+          "default": [0.638, 0.12, 0.012]
         },
-        "variegationColor": {
-          "description": "Colour: variegation.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#dbe6a3"
+        "variegationAlbedo": {
+          "description": "Albedo: variegation. Measured, tissue without chlorophyll (white or cream variegation): about 0.5 .. 0.8.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.708, 0.791, 0.366]
         },
-        "sheathColor": {
-          "description": "Colour: sheath. Read for the whole plant: set on orders[0] only.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#b8a46a"
+        "sheathAlbedo": {
+          "description": "Albedo: sheath. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw. Read for the whole plant: set on orders[0] only.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.479, 0.371, 0.144]
         },
-        "stipeColor": {
-          "description": "Colour: stipe.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#6b5a3a"
+        "stipeAlbedo": {
+          "description": "Albedo: stipe. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.147, 0.102, 0.042]
         },
-        "midribColor": {
-          "description": "Colour: midrib; null = the leaf's, paler.",
-          "anyOf": [{ "$ref": "#/$defs/Rgb" }, { "type": "null" }],
+        "midribAlbedo": {
+          "description": "Albedo: midrib; null = the leaf's, paler. Measured, green tissue: about 0.03 .. 0.20 of green light, 0.02 .. 0.08 of red and blue; a pale midrib or vein up to 0.4.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.4 },
           "default": null
         }
       },
@@ -2869,29 +2892,34 @@
           "maximum": 1,
           "default": 1
         },
-        "abaxialColor": {
-          "description": "Colour: abaxial.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#486a46"
+        "abaxialAlbedo": {
+          "description": "Albedo: abaxial. Measured, a leaf's underside: as its upper side or paler, up to 0.5 where hairs or wax whiten it (whitebeam, olive).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.5 },
+          "default": [0.065, 0.144, 0.061]
         },
-        "autumnColor": {
-          "description": "Colour: leaf autumn.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#d1611c"
+        "autumnAlbedo": {
+          "description": "Albedo: leaf autumn. Measured, autumn leaves: carotenoid yellows about 0.3 .. 0.6 of red and green light, anthocyanin reds about 0.2 .. 0.5 of red light; blue 0.01 .. 0.08.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.65 },
+          "default": [0.638, 0.12, 0.012]
         },
-        "variegationColor": {
-          "description": "Colour: variegation.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#dbe6a3"
+        "variegationAlbedo": {
+          "description": "Albedo: variegation. Measured, tissue without chlorophyll (white or cream variegation): about 0.5 .. 0.8.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.708, 0.791, 0.366]
         },
-        "stipeColor": {
-          "description": "Colour: stipe.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#6b5a3a"
+        "stipeAlbedo": {
+          "description": "Albedo: stipe. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.147, 0.102, 0.042]
         },
-        "midribColor": {
-          "description": "Colour: midrib; null = the leaf's, paler.",
-          "anyOf": [{ "$ref": "#/$defs/Rgb" }, { "type": "null" }],
+        "midribAlbedo": {
+          "description": "Albedo: midrib; null = the leaf's, paler. Measured, green tissue: about 0.03 .. 0.20 of green light, 0.02 .. 0.08 of red and blue; a pale midrib or vein up to 0.4.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.4 },
           "default": null
         }
       },
@@ -3141,23 +3169,26 @@
           "maximum": 0.5,
           "default": 0
         },
-        "radialColor": {
-          "description": "Colour: spine.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#d6cca8"
+        "radialAlbedo": {
+          "description": "Albedo: spine. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.672, 0.604, 0.392]
         },
-        "centralColor": {
-          "description": "Colour: central spine.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#6b5644"
+        "centralAlbedo": {
+          "description": "Albedo: central spine. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.147, 0.093, 0.058]
         },
-        "areoleColor": {
-          "description": "Colour: areole.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#9a917f"
+        "areoleAlbedo": {
+          "description": "Albedo: areole. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.323, 0.283, 0.212]
         }
       },
-      "required": ["radialCount", "radialSpreadDeg", "centralCount", "centralSpreadDeg", "centralLengthRatio", "lengthJitter01", "baseWidthRatio", "areoleRatio", "radialColor", "centralColor", "areoleColor"],
+      "required": ["radialCount", "radialSpreadDeg", "centralCount", "centralSpreadDeg", "centralLengthRatio", "lengthJitter01", "baseWidthRatio", "areoleRatio", "radialAlbedo", "centralAlbedo", "areoleAlbedo"],
       "additionalProperties": false
     },
     "SpinesPatch": {
@@ -3220,20 +3251,23 @@
           "maximum": 0.5,
           "default": 0
         },
-        "radialColor": {
-          "description": "Colour: spine.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#d6cca8"
+        "radialAlbedo": {
+          "description": "Albedo: spine. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.672, 0.604, 0.392]
         },
-        "centralColor": {
-          "description": "Colour: central spine.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#6b5644"
+        "centralAlbedo": {
+          "description": "Albedo: central spine. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.147, 0.093, 0.058]
         },
-        "areoleColor": {
-          "description": "Colour: areole.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#9a917f"
+        "areoleAlbedo": {
+          "description": "Albedo: areole. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.323, 0.283, 0.212]
         }
       },
       "additionalProperties": false
@@ -3277,13 +3311,14 @@
           "maximum": 160,
           "default": 110
         },
-        "color": {
-          "description": "Colour: spines and prickles on the stem.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#b8a98a"
+        "albedo": {
+          "description": "Albedo: spines and prickles on the stem. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.479, 0.397, 0.254]
         }
       },
-      "required": ["stipularSpineLengthM", "stipularSpineAngleDeg", "pricklesPerM", "prickleLengthM", "prickleAngleDeg", "color"],
+      "required": ["stipularSpineLengthM", "stipularSpineAngleDeg", "pricklesPerM", "prickleLengthM", "prickleAngleDeg", "albedo"],
       "additionalProperties": false
     },
     "ArmaturePatch": {
@@ -3325,10 +3360,11 @@
           "maximum": 160,
           "default": 110
         },
-        "color": {
-          "description": "Colour: spines and prickles on the stem.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#b8a98a"
+        "albedo": {
+          "description": "Albedo: spines and prickles on the stem. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.479, 0.397, 0.254]
         }
       },
       "additionalProperties": false
@@ -3711,13 +3747,14 @@
           "maximum": 0.1,
           "default": 0.025
         },
-        "color": {
-          "description": "Colour of the support (post, wires, wall).",
-          "$ref": "#/$defs/Rgb",
-          "default": "#8a7356"
+        "albedo": {
+          "description": "Albedo of the support (post, wires, wall). Weathered wood about 0.1 .. 0.3, galvanised wire and painted posts up to 0.85.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.85 },
+          "default": [0.254, 0.171, 0.093]
         }
       },
-      "required": ["kind", "heightM", "offsetM", "spanM", "wireSpacingM", "lowestWireM", "postRadiusM", "color"],
+      "required": ["kind", "heightM", "offsetM", "spanM", "wireSpacingM", "lowestWireM", "postRadiusM", "albedo"],
       "additionalProperties": false
     },
     "SupportPatch": {
@@ -3771,10 +3808,11 @@
           "maximum": 0.1,
           "default": 0.025
         },
-        "color": {
-          "description": "Colour of the support (post, wires, wall).",
-          "$ref": "#/$defs/Rgb",
-          "default": "#8a7356"
+        "albedo": {
+          "description": "Albedo of the support (post, wires, wall). Weathered wood about 0.1 .. 0.3, galvanised wire and painted posts up to 0.85.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.85 },
+          "default": [0.254, 0.171, 0.093]
         }
       },
       "additionalProperties": false
@@ -3845,7 +3883,7 @@
           "default": 0.65
         },
         "shootDieDownTimeYears": {
-          "description": "A herbaceous plant's shoots die down: from this time of year its green stems turn to wood.deadBarkColor over the next 0.08, standing dead till spring (PlantOutput.tubes.dieDown). null = never (a woody or evergreen plant).",
+          "description": "A herbaceous plant's shoots die down: from this time of year its green stems turn to wood.deadBarkAlbedo over the next 0.08, standing dead till spring (PlantOutput.tubes.dieDown). null = never (a woody or evergreen plant).",
           "type": ["number", "null"],
           "minimum": 0,
           "maximum": 1,
@@ -3921,7 +3959,7 @@
           "default": 0.65
         },
         "shootDieDownTimeYears": {
-          "description": "A herbaceous plant's shoots die down: from this time of year its green stems turn to wood.deadBarkColor over the next 0.08, standing dead till spring (PlantOutput.tubes.dieDown). null = never (a woody or evergreen plant).",
+          "description": "A herbaceous plant's shoots die down: from this time of year its green stems turn to wood.deadBarkAlbedo over the next 0.08, standing dead till spring (PlantOutput.tubes.dieDown). null = never (a woody or evergreen plant).",
           "type": ["number", "null"],
           "minimum": 0,
           "maximum": 1,
@@ -4212,15 +4250,17 @@
           "maximum": 4,
           "default": 1
         },
-        "barkColor": {
-          "description": "Colour: bark.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#573d2b"
+        "barkAlbedo": {
+          "description": "Albedo: bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.75 },
+          "default": [0.095, 0.047, 0.024]
         },
-        "deadBarkColor": {
-          "description": "Colour: dead bark.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#757066"
+        "deadBarkAlbedo": {
+          "description": "Albedo: dead bark. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.178, 0.162, 0.133]
         },
         "barkPattern": {
           "description": "Bark Pattern: what the bark's surface is, for the shader (the wood material's extras.bark; the tubes' geometry does not change). Smooth: none. Furrowed: long ridges and furrows along the stem (oak, ash, poplar). Plated: plates longer than wide between fissures (pine, old pear). Scaly: small overlapping flakes (spruce, apple). PeelingPapery: thin sheets marked by horizontal lines (birch). ExfoliatingPatches: smooth bark shed in patches over fresh bark (plane, eucalyptus). Fibrous: fine strands along the stem (redwood, juniper, vines). Lenticellate: smooth with horizontal lenticels (cherry). RingScarred: a leaf scar round the stem every barkPatternScaleM (palms, bamboo, papaya). LeafBases: a lattice of old leaf bases (date palm, cycad).",
@@ -4241,10 +4281,11 @@
           "maximum": 1,
           "default": 0.5
         },
-        "barkSecondaryColor": {
-          "description": "Colour: the bark pattern's second colour: furrows and fissures, the fresh bark under shed patches, lenticels, scars.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#2e2218"
+        "barkSecondaryAlbedo": {
+          "description": "Albedo: the bark pattern's second albedo: furrows and fissures, the fresh bark under shed patches, lenticels, scars. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.75 },
+          "default": [0.027, 0.02, 0.02]
         },
         "oldBarkFromRadiusM": {
           "description": "Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0: one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper trunk).",
@@ -4258,18 +4299,20 @@
           "$ref": "#/$defs/BarkPattern",
           "default": "Furrowed"
         },
-        "oldBarkColor": {
-          "description": "Colour: old bark.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#3a322b"
+        "oldBarkAlbedo": {
+          "description": "Albedo: old bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.75 },
+          "default": [0.042, 0.032, 0.024]
         },
-        "greenStemColor": {
-          "description": "Colour: stem green.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#387a38"
+        "greenStemAlbedo": {
+          "description": "Albedo: stem green. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.04, 0.195, 0.04]
         }
       },
-      "required": ["pipeModel", "pipeModelExponent", "woodAreaPerLeafArea", "disusedPipesPerYear", "rootFlareRatio", "caudexSwelling", "stemWaterStorage01", "caudexPeakHeight01", "buttressFlangeCount", "buttressReachRatio", "ribCount", "ribDepthRatio", "internodeConstriction01", "nodalRingBulgeRatio", "junctionWeld", "branchCollar01", "knotSizeRatio", "burlsPerM", "burlSizeRatio", "jointConstriction01", "junctionRadiusSmoothing", "barkColor", "deadBarkColor", "barkPattern", "barkPatternScaleM", "barkRelief01", "barkSecondaryColor", "oldBarkFromRadiusM", "oldBarkPattern", "oldBarkColor", "greenStemColor"],
+      "required": ["pipeModel", "pipeModelExponent", "woodAreaPerLeafArea", "disusedPipesPerYear", "rootFlareRatio", "caudexSwelling", "stemWaterStorage01", "caudexPeakHeight01", "buttressFlangeCount", "buttressReachRatio", "ribCount", "ribDepthRatio", "internodeConstriction01", "nodalRingBulgeRatio", "junctionWeld", "branchCollar01", "knotSizeRatio", "burlsPerM", "burlSizeRatio", "jointConstriction01", "junctionRadiusSmoothing", "barkAlbedo", "deadBarkAlbedo", "barkPattern", "barkPatternScaleM", "barkRelief01", "barkSecondaryAlbedo", "oldBarkFromRadiusM", "oldBarkPattern", "oldBarkAlbedo", "greenStemAlbedo"],
       "additionalProperties": false
     },
     "WoodPatch": {
@@ -4419,15 +4462,17 @@
           "maximum": 4,
           "default": 1
         },
-        "barkColor": {
-          "description": "Colour: bark.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#573d2b"
+        "barkAlbedo": {
+          "description": "Albedo: bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.75 },
+          "default": [0.095, 0.047, 0.024]
         },
-        "deadBarkColor": {
-          "description": "Colour: dead bark.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#757066"
+        "deadBarkAlbedo": {
+          "description": "Albedo: dead bark. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.178, 0.162, 0.133]
         },
         "barkPattern": {
           "description": "Bark Pattern: what the bark's surface is, for the shader (the wood material's extras.bark; the tubes' geometry does not change). Smooth: none. Furrowed: long ridges and furrows along the stem (oak, ash, poplar). Plated: plates longer than wide between fissures (pine, old pear). Scaly: small overlapping flakes (spruce, apple). PeelingPapery: thin sheets marked by horizontal lines (birch). ExfoliatingPatches: smooth bark shed in patches over fresh bark (plane, eucalyptus). Fibrous: fine strands along the stem (redwood, juniper, vines). Lenticellate: smooth with horizontal lenticels (cherry). RingScarred: a leaf scar round the stem every barkPatternScaleM (palms, bamboo, papaya). LeafBases: a lattice of old leaf bases (date palm, cycad).",
@@ -4448,10 +4493,11 @@
           "maximum": 1,
           "default": 0.5
         },
-        "barkSecondaryColor": {
-          "description": "Colour: the bark pattern's second colour: furrows and fissures, the fresh bark under shed patches, lenticels, scars.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#2e2218"
+        "barkSecondaryAlbedo": {
+          "description": "Albedo: the bark pattern's second albedo: furrows and fissures, the fresh bark under shed patches, lenticels, scars. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.75 },
+          "default": [0.027, 0.02, 0.02]
         },
         "oldBarkFromRadiusM": {
           "description": "Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0: one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper trunk).",
@@ -4465,15 +4511,17 @@
           "$ref": "#/$defs/BarkPattern",
           "default": "Furrowed"
         },
-        "oldBarkColor": {
-          "description": "Colour: old bark.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#3a322b"
+        "oldBarkAlbedo": {
+          "description": "Albedo: old bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.75 },
+          "default": [0.042, 0.032, 0.024]
         },
-        "greenStemColor": {
-          "description": "Colour: stem green.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#387a38"
+        "greenStemAlbedo": {
+          "description": "Albedo: stem green. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.04, 0.195, 0.04]
         }
       },
       "additionalProperties": false
@@ -4550,13 +4598,14 @@
           "maximum": 1,
           "default": null
         },
-        "velamenColor": {
-          "description": "Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#9ead8f"
+        "velamenAlbedo": {
+          "description": "Albedo: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.7 },
+          "default": [0.342, 0.418, 0.275]
         }
       },
-      "required": ["aerialRootDensity", "lateralRootCount", "lateralRootLengthM", "lateralRootDipDeg", "belowGround", "vigorInSoil01", "vigorInWaterCulture01", "vigorInMist01", "vigorBareRooted01", "aerialRootSpread01", "velamenColor"],
+      "required": ["aerialRootDensity", "lateralRootCount", "lateralRootLengthM", "lateralRootDipDeg", "belowGround", "vigorInSoil01", "vigorInWaterCulture01", "vigorInMist01", "vigorBareRooted01", "aerialRootSpread01", "velamenAlbedo"],
       "additionalProperties": false
     },
     "RootsPatch": {
@@ -4631,10 +4680,11 @@
           "maximum": 1,
           "default": null
         },
-        "velamenColor": {
-          "description": "Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#9ead8f"
+        "velamenAlbedo": {
+          "description": "Albedo: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.7 },
+          "default": [0.342, 0.418, 0.275]
         }
       },
       "additionalProperties": false
@@ -4811,13 +4861,14 @@
           "maximum": 0.95,
           "default": 0.4
         },
-        "skinColor": {
-          "description": "Colour: the tuber's skin (periderm). The stolons take roots.velamenColor.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#c8a868"
+        "skinAlbedo": {
+          "description": "Albedo: the tuber's skin (periderm). The stolons take roots.velamenAlbedo. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.7 },
+          "default": [0.578, 0.392, 0.138]
         }
       },
-      "required": ["count", "stolonLengthM", "depthM", "lengthM", "elongation", "initiation01", "skinColor"],
+      "required": ["count", "stolonLengthM", "depthM", "lengthM", "elongation", "initiation01", "skinAlbedo"],
       "additionalProperties": false
     },
     "TubersPatch": {
@@ -4865,10 +4916,11 @@
           "maximum": 0.95,
           "default": 0.4
         },
-        "skinColor": {
-          "description": "Colour: the tuber's skin (periderm). The stolons take roots.velamenColor.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#c8a868"
+        "skinAlbedo": {
+          "description": "Albedo: the tuber's skin (periderm). The stolons take roots.velamenAlbedo. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.7 },
+          "default": [0.578, 0.392, 0.138]
         }
       },
       "additionalProperties": false
@@ -4922,10 +4974,11 @@
           "maximum": 1,
           "default": 1
         },
-        "color": {
-          "description": "Its colour in flower.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#c9b458"
+        "albedo": {
+          "description": "Its albedo in flower. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.584, 0.456, 0.098]
         },
         "bloomTimeYears": {
           "description": "When they are fully out (fraction of the year).",
@@ -4942,7 +4995,7 @@
           "default": 0.24
         }
       },
-      "required": ["layout", "position", "countPerShoot", "shootShare01", "lengthM", "radiusM", "pendulous01", "color", "bloomTimeYears", "sheddingTimeYears"],
+      "required": ["layout", "position", "countPerShoot", "shootShare01", "lengthM", "radiusM", "pendulous01", "albedo", "bloomTimeYears", "sheddingTimeYears"],
       "additionalProperties": false
     },
     "StaminatePatch": {
@@ -4994,10 +5047,11 @@
           "maximum": 1,
           "default": 1
         },
-        "color": {
-          "description": "Its colour in flower.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#c9b458"
+        "albedo": {
+          "description": "Its albedo in flower. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.584, 0.456, 0.098]
         },
         "bloomTimeYears": {
           "description": "When they are fully out (fraction of the year).",
@@ -5140,10 +5194,11 @@
           "maximum": 0.01,
           "default": 0.002
         },
-        "stolonColor": {
-          "description": "A stolon's colour.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#9a5a44"
+        "stolonAlbedo": {
+          "description": "A stolon's albedo. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.7 },
+          "default": [0.323, 0.102, 0.058]
         },
         "floatingLeaves01": {
           "description": "Share (0..1) of leaves that float on the water surface.",
@@ -5192,13 +5247,14 @@
           "maximum": 1.5,
           "default": 0
         },
-        "deadLeafColor": {
-          "description": "Colour: senescent.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#8a6b3d"
+        "deadLeafAlbedo": {
+          "description": "Albedo: senescent. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.254, 0.147, 0.047]
         }
       },
-      "required": ["heading01", "emergingLeaves01", "deadLeaves01", "innerLeafAngleDeg", "outerLeafAngleDeg", "crownDroopDeg", "furledLeaves", "deadLeafCollapse01", "suckerCount", "suckerEmergence01", "suckerInterval01", "suckerSpacingRatio", "suckerLeanDeg", "stolonCount", "stolonLengthM", "stolonEmergence01", "stolonInterval01", "stolonRadiusM", "stolonColor", "floatingLeaves01", "headLeaves01", "headElongation", "headWrapDeg", "headPeel", "headBlanch01", "leafSheathRatio", "deadLeafColor"],
+      "required": ["heading01", "emergingLeaves01", "deadLeaves01", "innerLeafAngleDeg", "outerLeafAngleDeg", "crownDroopDeg", "furledLeaves", "deadLeafCollapse01", "suckerCount", "suckerEmergence01", "suckerInterval01", "suckerSpacingRatio", "suckerLeanDeg", "stolonCount", "stolonLengthM", "stolonEmergence01", "stolonInterval01", "stolonRadiusM", "stolonAlbedo", "floatingLeaves01", "headLeaves01", "headElongation", "headWrapDeg", "headPeel", "headBlanch01", "leafSheathRatio", "deadLeafAlbedo"],
       "additionalProperties": false
     },
     "RosettePatch": {
@@ -5325,10 +5381,11 @@
           "maximum": 0.01,
           "default": 0.002
         },
-        "stolonColor": {
-          "description": "A stolon's colour.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#9a5a44"
+        "stolonAlbedo": {
+          "description": "A stolon's albedo. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.7 },
+          "default": [0.323, 0.102, 0.058]
         },
         "floatingLeaves01": {
           "description": "Share (0..1) of leaves that float on the water surface.",
@@ -5377,10 +5434,11 @@
           "maximum": 1.5,
           "default": 0
         },
-        "deadLeafColor": {
-          "description": "Colour: senescent.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#8a6b3d"
+        "deadLeafAlbedo": {
+          "description": "Albedo: senescent. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.254, 0.147, 0.047]
         }
       },
       "additionalProperties": false
@@ -5506,7 +5564,7 @@
           "default": 0.3
         },
         "spikeFloret": {
-          "description": "What a spike's florets are. Scale: overlapping bracts (a catkin, a cattail). Spikelet: plump grains, awned by spikeAwnLengthM (a cereal ear). Both take spikeletColor, turning to spikeletRipeColor at growth.ripeTimeYears, and stand till the fruit's fall. Flower: the flower of the `flower` group at each floret (60 a spike at most), over a calyx that stays on after (lavender, plantain).",
+          "description": "What a spike's florets are. Scale: overlapping bracts (a catkin, a cattail). Spikelet: plump grains, awned by spikeAwnLengthM (a cereal ear). Both take spikeletAlbedo, turning to spikeletRipeAlbedo at growth.ripeTimeYears, and stand till the fruit's fall. Flower: the flower of the `flower` group at each floret (60 a spike at most), over a calyx that stays on after (lavender, plantain).",
           "$ref": "#/$defs/SpikeFloret",
           "default": "Spikelet"
         },
@@ -5574,28 +5632,32 @@
           "maximum": 1,
           "default": 0
         },
-        "bractColor": {
-          "description": "Colour: bract.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#5c152e"
+        "bractAlbedo": {
+          "description": "Albedo: bract. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.107, 0.01, 0.027]
         },
-        "stalkColor": {
-          "description": "Colour: stalk.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#477a33"
+        "stalkAlbedo": {
+          "description": "Albedo: stalk. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.063, 0.195, 0.033]
         },
-        "spikeletColor": {
-          "description": "Colour: spikelet.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#c7c28f"
+        "spikeletAlbedo": {
+          "description": "Albedo: spikelet. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.571, 0.539, 0.275]
         },
-        "spikeletRipeColor": {
-          "description": "Colour: spikelet ripe.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#d9b870"
+        "spikeletRipeAlbedo": {
+          "description": "Albedo: spikelet ripe. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.6, 0.414, 0.14]
         }
       },
-      "required": ["layout", "position", "terminalOrgan", "maxCount", "heightBias", "minHeight01", "peduncleLengthM", "scapeHeightRatio", "scapeCount", "scapeRadiusM", "peduncleGravitropism", "tierCount", "unitsPerTier", "flowersPerCluster", "spikeLengthM", "spikeRadiusM", "spikeFloretsPerM", "spikeTaper01", "spikeFloret", "spikeRowCount", "spikeAwnLengthM", "unitArcDeg", "unitSplay01", "unitAlong", "flowersPerApex", "apexFlowerAngleDeg", "apexFlowerTiltDeg", "apexFlowerProb01", "spatheWrap01", "bractColor", "stalkColor", "spikeletColor", "spikeletRipeColor"],
+      "required": ["layout", "position", "terminalOrgan", "maxCount", "heightBias", "minHeight01", "peduncleLengthM", "scapeHeightRatio", "scapeCount", "scapeRadiusM", "peduncleGravitropism", "tierCount", "unitsPerTier", "flowersPerCluster", "spikeLengthM", "spikeRadiusM", "spikeFloretsPerM", "spikeTaper01", "spikeFloret", "spikeRowCount", "spikeAwnLengthM", "unitArcDeg", "unitSplay01", "unitAlong", "flowersPerApex", "apexFlowerAngleDeg", "apexFlowerTiltDeg", "apexFlowerProb01", "spatheWrap01", "bractAlbedo", "stalkAlbedo", "spikeletAlbedo", "spikeletRipeAlbedo"],
       "additionalProperties": false
     },
     "InflorescencePatch": {
@@ -5719,7 +5781,7 @@
           "default": 0.3
         },
         "spikeFloret": {
-          "description": "What a spike's florets are. Scale: overlapping bracts (a catkin, a cattail). Spikelet: plump grains, awned by spikeAwnLengthM (a cereal ear). Both take spikeletColor, turning to spikeletRipeColor at growth.ripeTimeYears, and stand till the fruit's fall. Flower: the flower of the `flower` group at each floret (60 a spike at most), over a calyx that stays on after (lavender, plantain).",
+          "description": "What a spike's florets are. Scale: overlapping bracts (a catkin, a cattail). Spikelet: plump grains, awned by spikeAwnLengthM (a cereal ear). Both take spikeletAlbedo, turning to spikeletRipeAlbedo at growth.ripeTimeYears, and stand till the fruit's fall. Flower: the flower of the `flower` group at each floret (60 a spike at most), over a calyx that stays on after (lavender, plantain).",
           "$ref": "#/$defs/SpikeFloret",
           "default": "Spikelet"
         },
@@ -5787,25 +5849,29 @@
           "maximum": 1,
           "default": 0
         },
-        "bractColor": {
-          "description": "Colour: bract.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#5c152e"
+        "bractAlbedo": {
+          "description": "Albedo: bract. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.107, 0.01, 0.027]
         },
-        "stalkColor": {
-          "description": "Colour: stalk.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#477a33"
+        "stalkAlbedo": {
+          "description": "Albedo: stalk. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.063, 0.195, 0.033]
         },
-        "spikeletColor": {
-          "description": "Colour: spikelet.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#c7c28f"
+        "spikeletAlbedo": {
+          "description": "Albedo: spikelet. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.571, 0.539, 0.275]
         },
-        "spikeletRipeColor": {
-          "description": "Colour: spikelet ripe.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#d9b870"
+        "spikeletRipeAlbedo": {
+          "description": "Albedo: spikelet ripe. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.6, 0.414, 0.14]
         }
       },
       "additionalProperties": false
@@ -5938,38 +6004,44 @@
           "maximum": 4,
           "default": 2.2
         },
-        "petalColor": {
-          "description": "Colour: petal.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#fae8ee"
+        "petalAlbedo": {
+          "description": "Albedo: petal. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.85, 0.717, 0.76]
         },
-        "labellumColor": {
-          "description": "Colour of the lip (zygomorphic flowers); null = the petal colour.",
-          "anyOf": [{ "$ref": "#/$defs/Rgb" }, { "type": "null" }],
+        "labellumAlbedo": {
+          "description": "Albedo of the lip (zygomorphic flowers); null = the petal albedo. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.85 },
           "default": null
         },
-        "calyxColor": {
-          "description": "Colour: calyx.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#387529"
+        "calyxAlbedo": {
+          "description": "Albedo: calyx. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.04, 0.178, 0.022]
         },
-        "centerColor": {
-          "description": "Colour: floral center.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#f2c72e"
+        "centerAlbedo": {
+          "description": "Albedo: floral center. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.85, 0.547, 0.026]
         },
-        "discColor": {
-          "description": "Colour: disc.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#8c521a"
+        "discAlbedo": {
+          "description": "Albedo: disc. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.262, 0.084, 0.01]
         },
-        "rayColor": {
-          "description": "Colour: ray.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#f5ad1f"
+        "rayAlbedo": {
+          "description": "Albedo: ray. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.85, 0.389, 0.013]
         }
       },
-      "required": ["petalCount", "petalLengthM", "variantCount", "petalJitter01", "corollaWhorlCount", "corollaFusion01", "corollaCup", "corollaTubeWidthRatio", "symmetry", "labellumRatio", "petalApexRoundness01", "petalCurl01", "rayFloretCount", "rayWhorlCount", "rayWidthRatio", "rayInnerCupDeg", "capitulumRadiusM", "rayLengthRatio", "petalColor", "labellumColor", "calyxColor", "centerColor", "discColor", "rayColor"],
+      "required": ["petalCount", "petalLengthM", "variantCount", "petalJitter01", "corollaWhorlCount", "corollaFusion01", "corollaCup", "corollaTubeWidthRatio", "symmetry", "labellumRatio", "petalApexRoundness01", "petalCurl01", "rayFloretCount", "rayWhorlCount", "rayWidthRatio", "rayInnerCupDeg", "capitulumRadiusM", "rayLengthRatio", "petalAlbedo", "labellumAlbedo", "calyxAlbedo", "centerAlbedo", "discAlbedo", "rayAlbedo"],
       "additionalProperties": false
     },
     "FlowerPatch": {
@@ -6100,35 +6172,41 @@
           "maximum": 4,
           "default": 2.2
         },
-        "petalColor": {
-          "description": "Colour: petal.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#fae8ee"
+        "petalAlbedo": {
+          "description": "Albedo: petal. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.85, 0.717, 0.76]
         },
-        "labellumColor": {
-          "description": "Colour of the lip (zygomorphic flowers); null = the petal colour.",
-          "anyOf": [{ "$ref": "#/$defs/Rgb" }, { "type": "null" }],
+        "labellumAlbedo": {
+          "description": "Albedo of the lip (zygomorphic flowers); null = the petal albedo. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.85 },
           "default": null
         },
-        "calyxColor": {
-          "description": "Colour: calyx.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#387529"
+        "calyxAlbedo": {
+          "description": "Albedo: calyx. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.04, 0.178, 0.022]
         },
-        "centerColor": {
-          "description": "Colour: floral center.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#f2c72e"
+        "centerAlbedo": {
+          "description": "Albedo: floral center. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.85, 0.547, 0.026]
         },
-        "discColor": {
-          "description": "Colour: disc.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#8c521a"
+        "discAlbedo": {
+          "description": "Albedo: disc. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.262, 0.084, 0.01]
         },
-        "rayColor": {
-          "description": "Colour: ray.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#f5ad1f"
+        "rayAlbedo": {
+          "description": "Albedo: ray. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.85, 0.389, 0.013]
         }
       },
       "additionalProperties": false
@@ -6301,18 +6379,20 @@
           "maximum": 1,
           "default": 0
         },
-        "immatureColor": {
-          "description": "Colour: fruit immature.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#3d8229"
+        "immatureAlbedo": {
+          "description": "Albedo: fruit immature. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.047, 0.223, 0.022]
         },
-        "matureColor": {
-          "description": "Colour: fruit mature.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#dc2626"
+        "matureAlbedo": {
+          "description": "Albedo: fruit mature. Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red light, a lemon about 0.7 of red and green).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.8 },
+          "default": [0.716, 0.019, 0.019]
         }
       },
-      "required": ["aggregation", "subunitCount", "radiusM", "elongation", "densityKgPerM3", "setFraction01", "variantCount", "asymmetry01", "peakPos01", "distalTaper01", "endBluntness01", "polarIndent01", "ribCount", "ribDepth01", "flatness01", "locularBulge01", "gravitropism", "curvature01", "wingCount", "wingLengthRatio", "wingWidthRatio", "wingSpreadDeg", "cupuleCover01", "cupuleSpines01", "immatureColor", "matureColor"],
+      "required": ["aggregation", "subunitCount", "radiusM", "elongation", "densityKgPerM3", "setFraction01", "variantCount", "asymmetry01", "peakPos01", "distalTaper01", "endBluntness01", "polarIndent01", "ribCount", "ribDepth01", "flatness01", "locularBulge01", "gravitropism", "curvature01", "wingCount", "wingLengthRatio", "wingWidthRatio", "wingSpreadDeg", "cupuleCover01", "cupuleSpines01", "immatureAlbedo", "matureAlbedo"],
       "additionalProperties": false
     },
     "FruitPatch": {
@@ -6483,21 +6563,23 @@
           "maximum": 1,
           "default": 0
         },
-        "immatureColor": {
-          "description": "Colour: fruit immature.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#3d8229"
+        "immatureAlbedo": {
+          "description": "Albedo: fruit immature. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.047, 0.223, 0.022]
         },
-        "matureColor": {
-          "description": "Colour: fruit mature.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#dc2626"
+        "matureAlbedo": {
+          "description": "Albedo: fruit mature. Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red light, a lemon about 0.7 of red and green).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.8 },
+          "default": [0.716, 0.019, 0.019]
         }
       },
       "additionalProperties": false
     },
     "Material": {
-      "description": "Surface values per mesh part, output as glTF 2.0 materials (PlantOutput.materials): roughness is pbrMetallicRoughness.roughnessFactor, translucency and its colour KHR_materials_diffuse_transmission. Wood and supports are closed solids; flowers and fruit are drawn from both sides.",
+      "description": "Surface values per mesh part, output as glTF 2.0 materials (PlantOutput.materials): roughness is pbrMetallicRoughness.roughnessFactor (a GGX microfacet distribution, its alpha the square), transmittance KHR_materials_diffuse_transmission (its factor the greatest channel, its colour the channels over that). Wood and supports are closed solids; flowers and fruit are drawn from both sides.",
       "type": "object",
       "properties": {
         "woodRoughness01": {
@@ -6514,21 +6596,22 @@
           "maximum": 1,
           "default": 0.55
         },
-        "leafTranslucency01": {
-          "description": "Leaf Translucency. The share of light through a leaf, diffused (diffuseTransmissionFactor): thin leaves about 0.45, leathery or succulent 0.1 .. 0.2.",
+        "leafTransmittanceRatio": {
+          "description": "Leaf Transmittance, as a multiple of the leaf's albedo at the season: in the visible a leaf passes light of much the same colour as it reflects. Measured: thin mesophytic leaves about 0.5 .. 0.9, leathery or succulent 0.1 .. 0.3, needles 0.",
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "default": 0.4
+          "default": 0.6
         },
         "leafTwoSided": {
           "description": "Leaves Two-Sided. A sheet seen from both sides (false: closed solids such as needles).",
           "type": "boolean",
           "default": true
         },
-        "leafSubsurfaceColor": {
-          "description": "Leaf Subsurface Tint. The colour of light through a leaf (diffuseTransmissionColorFactor, linear in the output); null = the leaf's own colour at the season, brightened.",
-          "anyOf": [{ "$ref": "#/$defs/Rgb" }, { "type": "null" }],
+        "leafTransmittance": {
+          "description": "Leaf Transmittance, given: the share of light through a leaf in each primary; null = the leaf's albedo at the season times leafTransmittanceRatio. Measured: a green leaf passes about 0.05 .. 0.15 of green light and under 0.05 of red and blue.",
+          "anyOf": [{ "$ref": "#/$defs/Transmittance" }, { "type": "null" }],
+          "items": { "minimum": 0, "maximum": 0.5 },
           "default": null
         },
         "reproductiveRoughness01": {
@@ -6538,17 +6621,11 @@
           "maximum": 1,
           "default": 0.5
         },
-        "reproductiveTranslucency01": {
-          "description": "Flower & Fruit Translucency. Petals about 0.4, cones 0.",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "default": 0.3
-        },
-        "reproductiveSubsurfaceColor": {
-          "description": "Flower & Fruit Subsurface Tint. The colour of light through petals and fruit skin (diffuseTransmissionColorFactor).",
-          "$ref": "#/$defs/Rgb",
-          "default": "#f0d8b8"
+        "reproductiveTransmittance": {
+          "description": "Flower & Fruit Transmittance: the share of light through petals and thin fruit skin in each primary. Measured: white petals about 0.2 .. 0.4, pigmented ones their own colour at up to that; cones and thick fruit 0.",
+          "$ref": "#/$defs/Transmittance",
+          "items": { "minimum": 0, "maximum": 0.6 },
+          "default": [0.26, 0.206, 0.144]
         },
         "leafPubescence01": {
           "description": "Leaf Pubescence. How densely hairs (trichomes) cover the leaf: a soft silvery sheen at grazing angles (KHR_materials_sheen). Glabrous 0; tomato about 0.45, sunflower (hispid) 0.6, lamb's ear 0.9.",
@@ -6586,11 +6663,11 @@
           "default": 0
         }
       },
-      "required": ["woodRoughness01", "leafRoughness01", "leafTranslucency01", "leafTwoSided", "leafSubsurfaceColor", "reproductiveRoughness01", "reproductiveTranslucency01", "reproductiveSubsurfaceColor", "leafPubescence01", "leafGlaucousness01", "leafCuticleGloss01", "reproductiveBloom01", "reproductiveCuticleGloss01"],
+      "required": ["woodRoughness01", "leafRoughness01", "leafTransmittanceRatio", "leafTwoSided", "leafTransmittance", "reproductiveRoughness01", "reproductiveTransmittance", "leafPubescence01", "leafGlaucousness01", "leafCuticleGloss01", "reproductiveBloom01", "reproductiveCuticleGloss01"],
       "additionalProperties": false
     },
     "MaterialPatch": {
-      "description": "Surface values per mesh part, output as glTF 2.0 materials (PlantOutput.materials): roughness is pbrMetallicRoughness.roughnessFactor, translucency and its colour KHR_materials_diffuse_transmission. Wood and supports are closed solids; flowers and fruit are drawn from both sides. (a patch: any of the values)",
+      "description": "Surface values per mesh part, output as glTF 2.0 materials (PlantOutput.materials): roughness is pbrMetallicRoughness.roughnessFactor (a GGX microfacet distribution, its alpha the square), transmittance KHR_materials_diffuse_transmission (its factor the greatest channel, its colour the channels over that). Wood and supports are closed solids; flowers and fruit are drawn from both sides. (a patch: any of the values)",
       "type": "object",
       "properties": {
         "woodRoughness01": {
@@ -6607,21 +6684,22 @@
           "maximum": 1,
           "default": 0.55
         },
-        "leafTranslucency01": {
-          "description": "Leaf Translucency. The share of light through a leaf, diffused (diffuseTransmissionFactor): thin leaves about 0.45, leathery or succulent 0.1 .. 0.2.",
+        "leafTransmittanceRatio": {
+          "description": "Leaf Transmittance, as a multiple of the leaf's albedo at the season: in the visible a leaf passes light of much the same colour as it reflects. Measured: thin mesophytic leaves about 0.5 .. 0.9, leathery or succulent 0.1 .. 0.3, needles 0.",
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "default": 0.4
+          "default": 0.6
         },
         "leafTwoSided": {
           "description": "Leaves Two-Sided. A sheet seen from both sides (false: closed solids such as needles).",
           "type": "boolean",
           "default": true
         },
-        "leafSubsurfaceColor": {
-          "description": "Leaf Subsurface Tint. The colour of light through a leaf (diffuseTransmissionColorFactor, linear in the output); null = the leaf's own colour at the season, brightened.",
-          "anyOf": [{ "$ref": "#/$defs/Rgb" }, { "type": "null" }],
+        "leafTransmittance": {
+          "description": "Leaf Transmittance, given: the share of light through a leaf in each primary; null = the leaf's albedo at the season times leafTransmittanceRatio. Measured: a green leaf passes about 0.05 .. 0.15 of green light and under 0.05 of red and blue.",
+          "anyOf": [{ "$ref": "#/$defs/Transmittance" }, { "type": "null" }],
+          "items": { "minimum": 0, "maximum": 0.5 },
           "default": null
         },
         "reproductiveRoughness01": {
@@ -6631,17 +6709,11 @@
           "maximum": 1,
           "default": 0.5
         },
-        "reproductiveTranslucency01": {
-          "description": "Flower & Fruit Translucency. Petals about 0.4, cones 0.",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "default": 0.3
-        },
-        "reproductiveSubsurfaceColor": {
-          "description": "Flower & Fruit Subsurface Tint. The colour of light through petals and fruit skin (diffuseTransmissionColorFactor).",
-          "$ref": "#/$defs/Rgb",
-          "default": "#f0d8b8"
+        "reproductiveTransmittance": {
+          "description": "Flower & Fruit Transmittance: the share of light through petals and thin fruit skin in each primary. Measured: white petals about 0.2 .. 0.4, pigmented ones their own colour at up to that; cones and thick fruit 0.",
+          "$ref": "#/$defs/Transmittance",
+          "items": { "minimum": 0, "maximum": 0.6 },
+          "default": [0.26, 0.206, 0.144]
         },
         "leafPubescence01": {
           "description": "Leaf Pubescence. How densely hairs (trichomes) cover the leaf: a soft silvery sheen at grazing angles (KHR_materials_sheen). Glabrous 0; tomato about 0.45, sunflower (hispid) 0.6, lamb's ear 0.9.",
@@ -7006,10 +7078,11 @@
           "maximum": 0.1,
           "default": 0.025
         },
-        "environment.support.color": {
-          "description": "Colour of the support (post, wires, wall).",
-          "$ref": "#/$defs/Rgb",
-          "default": "#8a7356"
+        "environment.support.albedo": {
+          "description": "Albedo of the support (post, wires, wall). Weathered wood about 0.1 .. 0.3, galvanised wire and painted posts up to 0.85.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.85 },
+          "default": [0.254, 0.171, 0.093]
         },
         "growth.yearsToMaturity": {
           "description": "Years To Maturity.",
@@ -7073,7 +7146,7 @@
           "default": 0.65
         },
         "growth.shootDieDownTimeYears": {
-          "description": "A herbaceous plant's shoots die down: from this time of year its green stems turn to wood.deadBarkColor over the next 0.08, standing dead till spring (PlantOutput.tubes.dieDown). null = never (a woody or evergreen plant).",
+          "description": "A herbaceous plant's shoots die down: from this time of year its green stems turn to wood.deadBarkAlbedo over the next 0.08, standing dead till spring (PlantOutput.tubes.dieDown). null = never (a woody or evergreen plant).",
           "type": ["number", "null"],
           "minimum": 0,
           "maximum": 1,
@@ -7282,15 +7355,17 @@
           "maximum": 4,
           "default": 1
         },
-        "wood.barkColor": {
-          "description": "Colour: bark.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#573d2b"
+        "wood.barkAlbedo": {
+          "description": "Albedo: bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.75 },
+          "default": [0.095, 0.047, 0.024]
         },
-        "wood.deadBarkColor": {
-          "description": "Colour: dead bark.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#757066"
+        "wood.deadBarkAlbedo": {
+          "description": "Albedo: dead bark. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.178, 0.162, 0.133]
         },
         "wood.barkPattern": {
           "description": "Bark Pattern: what the bark's surface is, for the shader (the wood material's extras.bark; the tubes' geometry does not change). Smooth: none. Furrowed: long ridges and furrows along the stem (oak, ash, poplar). Plated: plates longer than wide between fissures (pine, old pear). Scaly: small overlapping flakes (spruce, apple). PeelingPapery: thin sheets marked by horizontal lines (birch). ExfoliatingPatches: smooth bark shed in patches over fresh bark (plane, eucalyptus). Fibrous: fine strands along the stem (redwood, juniper, vines). Lenticellate: smooth with horizontal lenticels (cherry). RingScarred: a leaf scar round the stem every barkPatternScaleM (palms, bamboo, papaya). LeafBases: a lattice of old leaf bases (date palm, cycad).",
@@ -7311,10 +7386,11 @@
           "maximum": 1,
           "default": 0.5
         },
-        "wood.barkSecondaryColor": {
-          "description": "Colour: the bark pattern's second colour: furrows and fissures, the fresh bark under shed patches, lenticels, scars.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#2e2218"
+        "wood.barkSecondaryAlbedo": {
+          "description": "Albedo: the bark pattern's second albedo: furrows and fissures, the fresh bark under shed patches, lenticels, scars. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.75 },
+          "default": [0.027, 0.02, 0.02]
         },
         "wood.oldBarkFromRadiusM": {
           "description": "Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0: one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper trunk).",
@@ -7328,15 +7404,17 @@
           "$ref": "#/$defs/BarkPattern",
           "default": "Furrowed"
         },
-        "wood.oldBarkColor": {
-          "description": "Colour: old bark.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#3a322b"
+        "wood.oldBarkAlbedo": {
+          "description": "Albedo: old bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.75 },
+          "default": [0.042, 0.032, 0.024]
         },
-        "wood.greenStemColor": {
-          "description": "Colour: stem green.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#387a38"
+        "wood.greenStemAlbedo": {
+          "description": "Albedo: stem green. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.04, 0.195, 0.04]
         },
         "roots.aerialRootDensity": {
           "description": "Aerial Root Density.",
@@ -7406,10 +7484,11 @@
           "maximum": 1,
           "default": null
         },
-        "roots.velamenColor": {
-          "description": "Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#9ead8f"
+        "roots.velamenAlbedo": {
+          "description": "Albedo: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.7 },
+          "default": [0.342, 0.418, 0.275]
         },
         "ecology.warmestMonthMinC": {
           "description": "Coolest warmest month it lives in (°C): about 10 for trees, less for dwarf shrubs and tundra herbs.",
@@ -7509,10 +7588,11 @@
           "maximum": 0.95,
           "default": 0.4
         },
-        "tubers.skinColor": {
-          "description": "Colour: the tuber's skin (periderm). The stolons take roots.velamenColor.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#c8a868"
+        "tubers.skinAlbedo": {
+          "description": "Albedo: the tuber's skin (periderm). The stolons take roots.velamenAlbedo. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.7 },
+          "default": [0.578, 0.392, 0.138]
         },
         "staminate.layout": {
           "description": "None, or Catkin: a slender spike of scales (a pollen cone is a short, stiff one: pendulous01 0).",
@@ -7559,10 +7639,11 @@
           "maximum": 1,
           "default": 1
         },
-        "staminate.color": {
-          "description": "Its colour in flower.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#c9b458"
+        "staminate.albedo": {
+          "description": "Its albedo in flower. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.584, 0.456, 0.098]
         },
         "staminate.bloomTimeYears": {
           "description": "When they are fully out (fraction of the year).",
@@ -7698,10 +7779,11 @@
           "maximum": 0.01,
           "default": 0.002
         },
-        "rosette.stolonColor": {
-          "description": "A stolon's colour.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#9a5a44"
+        "rosette.stolonAlbedo": {
+          "description": "A stolon's albedo. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.7 },
+          "default": [0.323, 0.102, 0.058]
         },
         "rosette.floatingLeaves01": {
           "description": "Share (0..1) of leaves that float on the water surface.",
@@ -7750,10 +7832,11 @@
           "maximum": 1.5,
           "default": 0
         },
-        "rosette.deadLeafColor": {
-          "description": "Colour: senescent.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#8a6b3d"
+        "rosette.deadLeafAlbedo": {
+          "description": "Albedo: senescent. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.254, 0.147, 0.047]
         },
         "inflorescence.layout": {
           "description": "Inflorescence Type. None, Solitary, Raceme, TieredWhorl, Panicle, Umbel, Capitulum, Strobilus, Spike. A Spike is an unbranched axis of stalkless florets (a cereal ear, a catkin, a cattail), drawn as one template an ear: the spike* fields below size it.",
@@ -7872,7 +7955,7 @@
           "default": 0.3
         },
         "inflorescence.spikeFloret": {
-          "description": "What a spike's florets are. Scale: overlapping bracts (a catkin, a cattail). Spikelet: plump grains, awned by spikeAwnLengthM (a cereal ear). Both take spikeletColor, turning to spikeletRipeColor at growth.ripeTimeYears, and stand till the fruit's fall. Flower: the flower of the `flower` group at each floret (60 a spike at most), over a calyx that stays on after (lavender, plantain).",
+          "description": "What a spike's florets are. Scale: overlapping bracts (a catkin, a cattail). Spikelet: plump grains, awned by spikeAwnLengthM (a cereal ear). Both take spikeletAlbedo, turning to spikeletRipeAlbedo at growth.ripeTimeYears, and stand till the fruit's fall. Flower: the flower of the `flower` group at each floret (60 a spike at most), over a calyx that stays on after (lavender, plantain).",
           "$ref": "#/$defs/SpikeFloret",
           "default": "Spikelet"
         },
@@ -7940,25 +8023,29 @@
           "maximum": 1,
           "default": 0
         },
-        "inflorescence.bractColor": {
-          "description": "Colour: bract.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#5c152e"
+        "inflorescence.bractAlbedo": {
+          "description": "Albedo: bract. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.107, 0.01, 0.027]
         },
-        "inflorescence.stalkColor": {
-          "description": "Colour: stalk.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#477a33"
+        "inflorescence.stalkAlbedo": {
+          "description": "Albedo: stalk. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.063, 0.195, 0.033]
         },
-        "inflorescence.spikeletColor": {
-          "description": "Colour: spikelet.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#c7c28f"
+        "inflorescence.spikeletAlbedo": {
+          "description": "Albedo: spikelet. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.571, 0.539, 0.275]
         },
-        "inflorescence.spikeletRipeColor": {
-          "description": "Colour: spikelet ripe.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#d9b870"
+        "inflorescence.spikeletRipeAlbedo": {
+          "description": "Albedo: spikelet ripe. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.6, 0.414, 0.14]
         },
         "flower.petalCount": {
           "description": "Petal / Tepal Count.",
@@ -8084,35 +8171,41 @@
           "maximum": 4,
           "default": 2.2
         },
-        "flower.petalColor": {
-          "description": "Colour: petal.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#fae8ee"
+        "flower.petalAlbedo": {
+          "description": "Albedo: petal. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.85, 0.717, 0.76]
         },
-        "flower.labellumColor": {
-          "description": "Colour of the lip (zygomorphic flowers); null = the petal colour.",
-          "anyOf": [{ "$ref": "#/$defs/Rgb" }, { "type": "null" }],
+        "flower.labellumAlbedo": {
+          "description": "Albedo of the lip (zygomorphic flowers); null = the petal albedo. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.85 },
           "default": null
         },
-        "flower.calyxColor": {
-          "description": "Colour: calyx.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#387529"
+        "flower.calyxAlbedo": {
+          "description": "Albedo: calyx. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.04, 0.178, 0.022]
         },
-        "flower.centerColor": {
-          "description": "Colour: floral center.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#f2c72e"
+        "flower.centerAlbedo": {
+          "description": "Albedo: floral center. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.85, 0.547, 0.026]
         },
-        "flower.discColor": {
-          "description": "Colour: disc.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#8c521a"
+        "flower.discAlbedo": {
+          "description": "Albedo: disc. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.262, 0.084, 0.01]
         },
-        "flower.rayColor": {
-          "description": "Colour: ray.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#f5ad1f"
+        "flower.rayAlbedo": {
+          "description": "Albedo: ray. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": [0.85, 0.389, 0.013]
         },
         "fruit.aggregation": {
           "description": "Fruit Structure. Simple, PackedDrupelets.",
@@ -8278,15 +8371,17 @@
           "maximum": 1,
           "default": 0
         },
-        "fruit.immatureColor": {
-          "description": "Colour: fruit immature.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#3d8229"
+        "fruit.immatureAlbedo": {
+          "description": "Albedo: fruit immature. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.047, 0.223, 0.022]
         },
-        "fruit.matureColor": {
-          "description": "Colour: fruit mature.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#dc2626"
+        "fruit.matureAlbedo": {
+          "description": "Albedo: fruit mature. Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red light, a lemon about 0.7 of red and green).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.8 },
+          "default": [0.716, 0.019, 0.019]
         },
         "material.woodRoughness01": {
           "description": "Bark Roughness. 0 mirror .. 1 matte.",
@@ -8302,21 +8397,22 @@
           "maximum": 1,
           "default": 0.55
         },
-        "material.leafTranslucency01": {
-          "description": "Leaf Translucency. The share of light through a leaf, diffused (diffuseTransmissionFactor): thin leaves about 0.45, leathery or succulent 0.1 .. 0.2.",
+        "material.leafTransmittanceRatio": {
+          "description": "Leaf Transmittance, as a multiple of the leaf's albedo at the season: in the visible a leaf passes light of much the same colour as it reflects. Measured: thin mesophytic leaves about 0.5 .. 0.9, leathery or succulent 0.1 .. 0.3, needles 0.",
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "default": 0.4
+          "default": 0.6
         },
         "material.leafTwoSided": {
           "description": "Leaves Two-Sided. A sheet seen from both sides (false: closed solids such as needles).",
           "type": "boolean",
           "default": true
         },
-        "material.leafSubsurfaceColor": {
-          "description": "Leaf Subsurface Tint. The colour of light through a leaf (diffuseTransmissionColorFactor, linear in the output); null = the leaf's own colour at the season, brightened.",
-          "anyOf": [{ "$ref": "#/$defs/Rgb" }, { "type": "null" }],
+        "material.leafTransmittance": {
+          "description": "Leaf Transmittance, given: the share of light through a leaf in each primary; null = the leaf's albedo at the season times leafTransmittanceRatio. Measured: a green leaf passes about 0.05 .. 0.15 of green light and under 0.05 of red and blue.",
+          "anyOf": [{ "$ref": "#/$defs/Transmittance" }, { "type": "null" }],
+          "items": { "minimum": 0, "maximum": 0.5 },
           "default": null
         },
         "material.reproductiveRoughness01": {
@@ -8326,17 +8422,11 @@
           "maximum": 1,
           "default": 0.5
         },
-        "material.reproductiveTranslucency01": {
-          "description": "Flower & Fruit Translucency. Petals about 0.4, cones 0.",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "default": 0.3
-        },
-        "material.reproductiveSubsurfaceColor": {
-          "description": "Flower & Fruit Subsurface Tint. The colour of light through petals and fruit skin (diffuseTransmissionColorFactor).",
-          "$ref": "#/$defs/Rgb",
-          "default": "#f0d8b8"
+        "material.reproductiveTransmittance": {
+          "description": "Flower & Fruit Transmittance: the share of light through petals and thin fruit skin in each primary. Measured: white petals about 0.2 .. 0.4, pigmented ones their own colour at up to that; cones and thick fruit 0.",
+          "$ref": "#/$defs/Transmittance",
+          "items": { "minimum": 0, "maximum": 0.6 },
+          "default": [0.26, 0.206, 0.144]
         },
         "material.leafPubescence01": {
           "description": "Leaf Pubescence. How densely hairs (trichomes) cover the leaf: a soft silvery sheen at grazing angles (KHR_materials_sheen). Glabrous 0; tomato about 0.45, sunflower (hispid) 0.6, lamb's ear 0.9.",
@@ -9243,44 +9333,52 @@
           "maximum": 1,
           "default": 1
         },
-        "^orders\\[[0-9]+\\]\\.leaf\\.abaxialColor$": {
-          "description": "Colour: abaxial.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#486a46"
+        "^orders\\[[0-9]+\\]\\.leaf\\.abaxialAlbedo$": {
+          "description": "Albedo: abaxial. Measured, a leaf's underside: as its upper side or paler, up to 0.5 where hairs or wax whiten it (whitebeam, olive).",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.5 },
+          "default": [0.065, 0.144, 0.061]
         },
-        "^orders\\[0\\]\\.leaf\\.springColor$": {
-          "description": "Colour: leaf spring. Read for the whole plant: set on orders[0] only.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#479e38"
+        "^orders\\[0\\]\\.leaf\\.springAlbedo$": {
+          "description": "Albedo: leaf spring. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Read for the whole plant: set on orders[0] only.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.055, 0.3, 0.035]
         },
-        "^orders\\[0\\]\\.leaf\\.summerColor$": {
-          "description": "Colour: leaf summer. Read for the whole plant: set on orders[0] only.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#29702b"
+        "^orders\\[0\\]\\.leaf\\.summerAlbedo$": {
+          "description": "Albedo: leaf summer. Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Read for the whole plant: set on orders[0] only.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.3 },
+          "default": [0.022, 0.162, 0.024]
         },
-        "^orders\\[[0-9]+\\]\\.leaf\\.autumnColor$": {
-          "description": "Colour: leaf autumn.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#d1611c"
+        "^orders\\[[0-9]+\\]\\.leaf\\.autumnAlbedo$": {
+          "description": "Albedo: leaf autumn. Measured, autumn leaves: carotenoid yellows about 0.3 .. 0.6 of red and green light, anthocyanin reds about 0.2 .. 0.5 of red light; blue 0.01 .. 0.08.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.01, "maximum": 0.65 },
+          "default": [0.638, 0.12, 0.012]
         },
-        "^orders\\[[0-9]+\\]\\.leaf\\.variegationColor$": {
-          "description": "Colour: variegation.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#dbe6a3"
+        "^orders\\[[0-9]+\\]\\.leaf\\.variegationAlbedo$": {
+          "description": "Albedo: variegation. Measured, tissue without chlorophyll (white or cream variegation): about 0.5 .. 0.8.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.708, 0.791, 0.366]
         },
-        "^orders\\[0\\]\\.leaf\\.sheathColor$": {
-          "description": "Colour: sheath. Read for the whole plant: set on orders[0] only.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#b8a46a"
+        "^orders\\[0\\]\\.leaf\\.sheathAlbedo$": {
+          "description": "Albedo: sheath. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw. Read for the whole plant: set on orders[0] only.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.479, 0.371, 0.144]
         },
-        "^orders\\[[0-9]+\\]\\.leaf\\.stipeColor$": {
-          "description": "Colour: stipe.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#6b5a3a"
+        "^orders\\[[0-9]+\\]\\.leaf\\.stipeAlbedo$": {
+          "description": "Albedo: stipe. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.6 },
+          "default": [0.147, 0.102, 0.042]
         },
-        "^orders\\[[0-9]+\\]\\.leaf\\.midribColor$": {
-          "description": "Colour: midrib; null = the leaf's, paler.",
-          "anyOf": [{ "$ref": "#/$defs/Rgb" }, { "type": "null" }],
+        "^orders\\[[0-9]+\\]\\.leaf\\.midribAlbedo$": {
+          "description": "Albedo: midrib; null = the leaf's, paler. Measured, green tissue: about 0.03 .. 0.20 of green light, 0.02 .. 0.08 of red and blue; a pale midrib or vein up to 0.4.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.4 },
           "default": null
         },
         "^orders\\[[0-9]+\\]\\.needles$": {
@@ -9425,20 +9523,23 @@
           "maximum": 0.5,
           "default": 0
         },
-        "^orders\\[[0-9]+\\]\\.spines\\.radialColor$": {
-          "description": "Colour: spine.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#d6cca8"
+        "^orders\\[[0-9]+\\]\\.spines\\.radialAlbedo$": {
+          "description": "Albedo: spine. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.672, 0.604, 0.392]
         },
-        "^orders\\[[0-9]+\\]\\.spines\\.centralColor$": {
-          "description": "Colour: central spine.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#6b5644"
+        "^orders\\[[0-9]+\\]\\.spines\\.centralAlbedo$": {
+          "description": "Albedo: central spine. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.147, 0.093, 0.058]
         },
-        "^orders\\[[0-9]+\\]\\.spines\\.areoleColor$": {
-          "description": "Colour: areole.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#9a917f"
+        "^orders\\[[0-9]+\\]\\.spines\\.areoleAlbedo$": {
+          "description": "Albedo: areole. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.323, 0.283, 0.212]
         },
         "^orders\\[[0-9]+\\]\\.armature$": {
           "$ref": "#/$defs/ArmaturePatch"
@@ -9478,10 +9579,11 @@
           "maximum": 160,
           "default": 110
         },
-        "^orders\\[[0-9]+\\]\\.armature\\.color$": {
-          "description": "Colour: spines and prickles on the stem.",
-          "$ref": "#/$defs/Rgb",
-          "default": "#b8a98a"
+        "^orders\\[[0-9]+\\]\\.armature\\.albedo$": {
+          "description": "Albedo: spines and prickles on the stem. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.8 },
+          "default": [0.479, 0.397, 0.254]
         },
         "^orders\\[[1-9][0-9]*\\]\\.leaf$": {
           "$ref": "#/$defs/LeafLateralPatch"

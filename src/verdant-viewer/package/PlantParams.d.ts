@@ -9,11 +9,25 @@
 //
 // null means auto: derived from other values or the order. Four numbers take a negative
 // value as auto instead: roots.lateralRootCount, lateralRootLengthM and lateralRootDipDeg,
-// and orders[k].nutationDegPerM. Colours are linear RGB, 0..1.
+// and orders[k].nutationDegPerM.
+//
+// Surfaces are physical quantities, as instruments measure them: each part's colour is its
+// albedo (Albedo: the share of light it reflects, per linear sRGB primary, written
+// [r, g, b]), and the light through a leaf or petal its transmittance (Transmittance). Each
+// albedo is kept to the range measured for its kind of tissue, which its doc states.
 
-/** Linear RGB, 0..1 each (the page's colour pickers show sRGB "#rrggbb"). The defaults here are
- * written as sRGB "#rrggbb"; JSON may give either. */
-export type VerdantRgb = [number, number, number];
+/** Albedo (diffuse reflectance): the share of the light falling on a surface that it reflects,
+ * 0..1 in each linear sRGB primary (D65 white), as a spectrophotometer with an integrating
+ * sphere measures it and weighted to the red, green and blue primaries. Written [r, g, b]:
+ * [0.04, 0.16, 0.03] is a summer leaf's green, [0.8, 0.8, 0.8] a white petal's. Not sRGB
+ * "#rrggbb", which encodes a display's brightness, not a surface's reflectance; a page's
+ * colour picker converts. */
+export type VerdantAlbedo = [number, number, number];
+
+/** Transmittance (diffuse): the share of the light falling on one side of a thin part (a
+ * leaf, a petal) that leaves the other side, scattered, 0..1 in each linear sRGB primary;
+ * written [r, g, b] as an albedo is. */
+export type VerdantTransmittance = [number, number, number];
 
 export type VerdantBranchingHabit = 'Monopodial' | 'Sympodial' | 'Dichotomous';
 
@@ -91,7 +105,7 @@ export interface VerdantPlantParams {
   material: VerdantMaterial;
 }
 
-type DeepPartial<T> = { [K in keyof T]?: T[K] extends VerdantRgb ? T[K] : T[K] extends object | null ? DeepPartial<T[K]> : T[K] };
+type DeepPartial<T> = { [K in keyof T]?: T[K] extends [number, number, number] ? T[K] : T[K] extends object | null ? DeepPartial<T[K]> : T[K] };
 
 /** The values of one order that differ from the order below. */
 export type VerdantOrderPatch = DeepPartial<VerdantOrderParams>;
@@ -434,22 +448,37 @@ export interface VerdantLeaf {
   nodeSheathRatio: number;
   /** Node sheaths up to this fraction of the axis. Range 0 .. 1. Default 1. */
   nodeSheathExtent01: number;
-  /** Colour: abaxial. Default [0.0648, 0.1441, 0.06125]. */
-  abaxialColor: VerdantRgb;
-  /** Colour: leaf spring. Read for the whole plant: set on orders[0] only. Default [0.06301, 0.3419, 0.03955]. */
-  springColor: VerdantRgb;
-  /** Colour: leaf summer. Read for the whole plant: set on orders[0] only. Default [0.02217, 0.162, 0.02416]. */
-  summerColor: VerdantRgb;
-  /** Colour: leaf autumn. Default [0.6376, 0.1195, 0.01161]. */
-  autumnColor: VerdantRgb;
-  /** Colour: variegation. Default [0.7084, 0.7913, 0.3663]. */
-  variegationColor: VerdantRgb;
-  /** Colour: sheath. Read for the whole plant: set on orders[0] only. Default [0.4793, 0.3712, 0.1441]. */
-  sheathColor: VerdantRgb;
-  /** Colour: stipe. Default [0.147, 0.1022, 0.04231]. */
-  stipeColor: VerdantRgb;
-  /** Colour: midrib; null = the leaf's, paler. Default null. */
-  midribColor: VerdantRgb | null;
+  /** Albedo: abaxial.
+   * Measured, a leaf's underside: as its upper side or paler, up to 0.5 where hairs or wax
+   * whiten it (whitebeam, olive). Range 0.01 .. 0.5 each channel. Default [0.065, 0.144, 0.061]. */
+  abaxialAlbedo: VerdantAlbedo;
+  /** Albedo: leaf spring.
+   * Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
+   * (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Read for the whole plant: set on orders[0] only. Range 0.01 .. 0.3 each channel. Default [0.055, 0.3, 0.035]. */
+  springAlbedo: VerdantAlbedo;
+  /** Albedo: leaf summer.
+   * Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
+   * (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Read for the whole plant: set on orders[0] only. Range 0.01 .. 0.3 each channel. Default [0.022, 0.162, 0.024]. */
+  summerAlbedo: VerdantAlbedo;
+  /** Albedo: leaf autumn.
+   * Measured, autumn leaves: carotenoid yellows about 0.3 .. 0.6 of red and green light,
+   * anthocyanin reds about 0.2 .. 0.5 of red light; blue 0.01 .. 0.08. Range 0.01 .. 0.65 each channel. Default [0.638, 0.12, 0.012]. */
+  autumnAlbedo: VerdantAlbedo;
+  /** Albedo: variegation.
+   * Measured, tissue without chlorophyll (white or cream variegation): about 0.5 .. 0.8. Range 0.02 .. 0.8 each channel. Default [0.708, 0.791, 0.366]. */
+  variegationAlbedo: VerdantAlbedo;
+  /** Albedo: sheath.
+   * Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
+   * straw. Read for the whole plant: set on orders[0] only. Range 0.02 .. 0.6 each channel. Default [0.479, 0.371, 0.144]. */
+  sheathAlbedo: VerdantAlbedo;
+  /** Albedo: stipe.
+   * Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
+   * straw. Range 0.02 .. 0.6 each channel. Default [0.147, 0.102, 0.042]. */
+  stipeAlbedo: VerdantAlbedo;
+  /** Albedo: midrib; null = the leaf's, paler.
+   * Measured, green tissue: about 0.03 .. 0.20 of green light, 0.02 .. 0.08 of red and blue; a
+   * pale midrib or vein up to 0.4. Range 0.01 .. 0.4 each channel. Default null. */
+  midribAlbedo: VerdantAlbedo | null;
 }
 
 /** Needles (leaf.complexity Needle). */
@@ -502,12 +531,15 @@ export interface VerdantSpines {
   baseWidthRatio: number;
   /** Areole Felt Pad (of spine length). Range 0 .. 0.5. Default 0. */
   areoleRatio: number;
-  /** Colour: spine. Default [0.6724, 0.6038, 0.3916]. */
-  radialColor: VerdantRgb;
-  /** Colour: central spine. Default [0.147, 0.09306, 0.05781]. */
-  centralColor: VerdantRgb;
-  /** Colour: areole. Default [0.3231, 0.2831, 0.2122]. */
-  areoleColor: VerdantRgb;
+  /** Albedo: spine.
+   * Measured, spines and hairs: dark brown about 0.05, white up to about 0.7. Range 0.02 .. 0.8 each channel. Default [0.672, 0.604, 0.392]. */
+  radialAlbedo: VerdantAlbedo;
+  /** Albedo: central spine.
+   * Measured, spines and hairs: dark brown about 0.05, white up to about 0.7. Range 0.02 .. 0.8 each channel. Default [0.147, 0.093, 0.058]. */
+  centralAlbedo: VerdantAlbedo;
+  /** Albedo: areole.
+   * Measured, spines and hairs: dark brown about 0.05, white up to about 0.7. Range 0.02 .. 0.8 each channel. Default [0.323, 0.283, 0.212]. */
+  areoleAlbedo: VerdantAlbedo;
 }
 
 /** The stem's armature: stipular spines in pairs at the nodes (acacias), prickles from the
@@ -523,8 +555,9 @@ export interface VerdantArmature {
   prickleLengthM: number;
   /** Prickle Angle to the Stem's Tip (over 90: hooked back). Range 30 .. 160. Default 110. */
   prickleAngleDeg: number;
-  /** Colour: spines and prickles on the stem. Default [0.4793, 0.3968, 0.2542]. */
-  color: VerdantRgb;
+  /** Albedo: spines and prickles on the stem.
+   * Measured, spines and hairs: dark brown about 0.05, white up to about 0.7. Range 0.02 .. 0.8 each channel. Default [0.479, 0.397, 0.254]. */
+  albedo: VerdantAlbedo;
 }
 
 /** Where the plant grows: gravity, light, wind, water. */
@@ -626,8 +659,9 @@ export interface VerdantSupport {
   lowestWireM: number;
   /** Post Radius. Range 0.005 .. 0.1. Default 0.025. */
   postRadiusM: number;
-  /** Colour of the support (post, wires, wall). Default [0.2542, 0.1714, 0.09306]. */
-  color: VerdantRgb;
+  /** Albedo of the support (post, wires, wall).
+   * Weathered wood about 0.1 .. 0.3, galvanised wire and painted posts up to 0.85. Range 0.02 .. 0.85 each channel. Default [0.254, 0.171, 0.093]. */
+  albedo: VerdantAlbedo;
 }
 
 /** Time: years to maturity, seasons of foliage. */
@@ -666,7 +700,7 @@ export interface VerdantGrowth {
    * shed leaf stays in place till the next takes it, so the plant is in leaf all year. Default 0.65. */
   leafFallTimeYears: number;
   /** A herbaceous plant's shoots die down: from this time of year its green stems turn to
-   * wood.deadBarkColor over the next 0.08, standing dead till spring (PlantOutput.tubes.dieDown).
+   * wood.deadBarkAlbedo over the next 0.08, standing dead till spring (PlantOutput.tubes.dieDown).
    * null = never (a woody or evergreen plant). Range 0 .. 1. Default null. */
   shootDieDownTimeYears: number | null;
 }
@@ -753,10 +787,13 @@ export interface VerdantWood {
   jointConstriction01: number;
   /** Radius Smoothing at Junctions. Range 0 .. 4. Default 1. */
   junctionRadiusSmoothing: number;
-  /** Colour: bark. Default [0.09531, 0.04667, 0.02416]. */
-  barkColor: VerdantRgb;
-  /** Colour: dead bark. Default [0.1779, 0.162, 0.1329]. */
-  deadBarkColor: VerdantRgb;
+  /** Albedo: bark.
+   * Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.095, 0.047, 0.024]. */
+  barkAlbedo: VerdantAlbedo;
+  /** Albedo: dead bark.
+   * Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
+   * straw. Range 0.02 .. 0.6 each channel. Default [0.178, 0.162, 0.133]. */
+  deadBarkAlbedo: VerdantAlbedo;
   /** Bark Pattern: what the bark's surface is, for the shader (the wood material's
    * extras.bark; the tubes' geometry does not change). Smooth: none. Furrowed: long ridges
    * and furrows along the stem (oak, ash, poplar). Plated: plates longer than wide between
@@ -773,19 +810,23 @@ export interface VerdantWood {
   barkPatternScaleM: number;
   /** Bark Relief: how deep the pattern is, 0 colour alone. Range 0 .. 1. Default 0.5. */
   barkRelief01: number;
-  /** Colour: the bark pattern's second colour: furrows and fissures, the fresh bark under
-   * shed patches, lenticels, scars. Default [0.02732, 0.016, 0.009134]. */
-  barkSecondaryColor: VerdantRgb;
+  /** Albedo: the bark pattern's second albedo: furrows and fissures, the fresh bark under
+   * shed patches, lenticels, scars.
+   * Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.027, 0.02, 0.02]. */
+  barkSecondaryAlbedo: VerdantAlbedo;
   /** Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0:
    * one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper
    * trunk). Range 0 .. 1. Default 0. */
   oldBarkFromRadiusM: number;
   /** Old Bark Pattern. Default "Furrowed". */
   oldBarkPattern: VerdantBarkPattern;
-  /** Colour: old bark. Default [0.04231, 0.0319, 0.02416]. */
-  oldBarkColor: VerdantRgb;
-  /** Colour: stem green. Default [0.03955, 0.1946, 0.03955]. */
-  greenStemColor: VerdantRgb;
+  /** Albedo: old bark.
+   * Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.042, 0.032, 0.024]. */
+  oldBarkAlbedo: VerdantAlbedo;
+  /** Albedo: stem green.
+   * Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
+   * (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.04, 0.195, 0.04]. */
+  greenStemAlbedo: VerdantAlbedo;
 }
 
 /** Roots above ground and below. */
@@ -822,8 +863,9 @@ export interface VerdantRoots {
   vigorBareRooted01: number;
   /** Aerial Roots Far Out on Limbs (null = First Found). Range 0 .. 1. Default null. */
   aerialRootSpread01: number | null;
-  /** Colour: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Default [0.3419, 0.4179, 0.2747]. */
-  velamenColor: VerdantRgb;
+  /** Albedo: velamen (an epiphyte's aerial roots), and a tuber plant's stolons.
+   * Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry). Range 0.02 .. 0.7 each channel. Default [0.342, 0.418, 0.275]. */
+  velamenAlbedo: VerdantAlbedo;
 }
 
 /** What the species tolerates of a site (environment.warmestMonthMeanC and the values beside
@@ -874,8 +916,9 @@ export interface VerdantTubers {
   /** When a stolon's tip starts to swell, as a fraction of the time to maturity; the tuber is full
    * size at maturity. Its size follows the plant's age, not the season. Range 0 .. 0.95. Default 0.4. */
   initiation01: number;
-  /** Colour: the tuber's skin (periderm). The stolons take roots.velamenColor. Default [0.5776, 0.3916, 0.1384]. */
-  skinColor: VerdantRgb;
+  /** Albedo: the tuber's skin (periderm). The stolons take roots.velamenAlbedo.
+   * Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry). Range 0.02 .. 0.7 each channel. Default [0.578, 0.392, 0.138]. */
+  skinAlbedo: VerdantAlbedo;
 }
 
 /** The pollen-bearing structures of a plant that bears them apart from its seed-bearing ones
@@ -899,8 +942,10 @@ export interface VerdantStaminate {
   radiusM: number;
   /** How far it hangs: 0 stands out as its bud points, 1 hangs plumb (less with less gravity). Range 0 .. 1. Default 1. */
   pendulous01: number;
-  /** Its colour in flower. Default [0.5841, 0.4564, 0.09759]. */
-  color: VerdantRgb;
+  /** Its albedo in flower.
+   * Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+   * reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.584, 0.456, 0.098]. */
+  albedo: VerdantAlbedo;
   /** When they are fully out (fraction of the year). Range 0 .. 1. Default 0.12. */
   bloomTimeYears: number;
   /** When they are shed. Range 0 .. 1.5. Default 0.24. */
@@ -953,8 +998,9 @@ export interface VerdantRosette {
   stolonInterval01: number;
   /** A stolon's radius (m). Range 0.0005 .. 0.01. Default 0.002. */
   stolonRadiusM: number;
-  /** A stolon's colour. Default [0.3231, 0.1022, 0.05781]. */
-  stolonColor: VerdantRgb;
+  /** A stolon's albedo.
+   * Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry). Range 0.02 .. 0.7 each channel. Default [0.323, 0.102, 0.058]. */
+  stolonAlbedo: VerdantAlbedo;
   /** Share (0..1) of leaves that float on the water surface. Default 0. */
   floatingLeaves01: number;
   /** Head Leaves: fraction closing into a head. Range 0 .. 0.9. Default 0. */
@@ -969,8 +1015,10 @@ export interface VerdantRosette {
   headBlanch01: number;
   /** Leaf Sheath (pseudostem), × leaf size. Range 0 .. 1.5. Default 0. */
   leafSheathRatio: number;
-  /** Colour: senescent. Default [0.2542, 0.147, 0.04667]. */
-  deadLeafColor: VerdantRgb;
+  /** Albedo: senescent.
+   * Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
+   * straw. Range 0.02 .. 0.6 each channel. Default [0.254, 0.147, 0.047]. */
+  deadLeafAlbedo: VerdantAlbedo;
 }
 
 /** Where and how flowers are borne. */
@@ -1027,8 +1075,8 @@ export interface VerdantInflorescence {
   /** How far a spike narrows toward its tip (0 a cylinder, 1 to a point). Range 0 .. 1. Default 0.3. */
   spikeTaper01: number;
   /** What a spike's florets are. Scale: overlapping bracts (a catkin, a cattail). Spikelet:
-   * plump grains, awned by spikeAwnLengthM (a cereal ear). Both take spikeletColor, turning
-   * to spikeletRipeColor at growth.ripeTimeYears, and stand till the fruit's fall. Flower:
+   * plump grains, awned by spikeAwnLengthM (a cereal ear). Both take spikeletAlbedo, turning
+   * to spikeletRipeAlbedo at growth.ripeTimeYears, and stand till the fruit's fall. Flower:
    * the flower of the `flower` group at each floret (60 a spike at most), over a calyx
    * that stays on after (lavender, plantain). Default "Spikelet". */
   spikeFloret: VerdantSpikeFloret;
@@ -1052,14 +1100,22 @@ export interface VerdantInflorescence {
   apexFlowerProb01: number;
   /** Spathe Wrap. Range 0 .. 1. Default 0. */
   spatheWrap01: number;
-  /** Colour: bract. Default [0.107, 0.007499, 0.02732]. */
-  bractColor: VerdantRgb;
-  /** Colour: stalk. Default [0.06301, 0.1946, 0.0331]. */
-  stalkColor: VerdantRgb;
-  /** Colour: spikelet. Default [0.5711, 0.5395, 0.2747]. */
-  spikeletColor: VerdantRgb;
-  /** Colour: spikelet ripe. Default [0.6939, 0.4793, 0.162]. */
-  spikeletRipeColor: VerdantRgb;
+  /** Albedo: bract.
+   * Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+   * reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.107, 0.01, 0.027]. */
+  bractAlbedo: VerdantAlbedo;
+  /** Albedo: stalk.
+   * Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
+   * (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.063, 0.195, 0.033]. */
+  stalkAlbedo: VerdantAlbedo;
+  /** Albedo: spikelet.
+   * Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
+   * straw. Range 0.02 .. 0.6 each channel. Default [0.571, 0.539, 0.275]. */
+  spikeletAlbedo: VerdantAlbedo;
+  /** Albedo: spikelet ripe.
+   * Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
+   * straw. Range 0.02 .. 0.6 each channel. Default [0.6, 0.414, 0.14]. */
+  spikeletRipeAlbedo: VerdantAlbedo;
 }
 
 /** The flower. */
@@ -1106,18 +1162,30 @@ export interface VerdantFlower {
   capitulumRadiusM: number | null;
   /** Ray Length (× disc radius). Range 0.2 .. 4. Default 2.2. */
   rayLengthRatio: number;
-  /** Colour: petal. Default [0.956, 0.807, 0.855]. */
-  petalColor: VerdantRgb;
-  /** Colour of the lip (zygomorphic flowers); null = the petal colour. Default null. */
-  labellumColor: VerdantRgb | null;
-  /** Colour: calyx. Default [0.03955, 0.1779, 0.02217]. */
-  calyxColor: VerdantRgb;
-  /** Colour: floral center. Default [0.8879, 0.5711, 0.02732]. */
-  centerColor: VerdantRgb;
-  /** Colour: disc. Default [0.2623, 0.08438, 0.01033]. */
-  discColor: VerdantRgb;
-  /** Colour: ray. Default [0.9131, 0.4179, 0.0137]. */
-  rayColor: VerdantRgb;
+  /** Albedo: petal.
+   * Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+   * reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.85, 0.717, 0.76]. */
+  petalAlbedo: VerdantAlbedo;
+  /** Albedo of the lip (zygomorphic flowers); null = the petal albedo.
+   * Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+   * reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default null. */
+  labellumAlbedo: VerdantAlbedo | null;
+  /** Albedo: calyx.
+   * Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
+   * (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.04, 0.178, 0.022]. */
+  calyxAlbedo: VerdantAlbedo;
+  /** Albedo: floral center.
+   * Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+   * reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.85, 0.547, 0.026]. */
+  centerAlbedo: VerdantAlbedo;
+  /** Albedo: disc.
+   * Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+   * reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.262, 0.084, 0.01]. */
+  discAlbedo: VerdantAlbedo;
+  /** Albedo: ray.
+   * Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+   * reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.85, 0.389, 0.013]. */
+  rayAlbedo: VerdantAlbedo;
 }
 
 /** The fruit. */
@@ -1177,36 +1245,42 @@ export interface VerdantFruit {
   cupuleCover01: number;
   /** Cupule Spines (0 a smooth cup .. 1 a chestnut's burr). Range 0 .. 1. Default 0. */
   cupuleSpines01: number;
-  /** Colour: fruit immature. Default [0.04667, 0.2232, 0.02217]. */
-  immatureColor: VerdantRgb;
-  /** Colour: fruit mature. Default [0.7157, 0.01938, 0.01938]. */
-  matureColor: VerdantRgb;
+  /** Albedo: fruit immature.
+   * Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
+   * (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.047, 0.223, 0.022]. */
+  immatureAlbedo: VerdantAlbedo;
+  /** Albedo: fruit mature.
+   * Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
+   * light, a lemon about 0.7 of red and green). Range 0.01 .. 0.8 each channel. Default [0.716, 0.019, 0.019]. */
+  matureAlbedo: VerdantAlbedo;
 }
 
 /** Surface values per mesh part, output as glTF 2.0 materials (PlantOutput.materials):
- * roughness is pbrMetallicRoughness.roughnessFactor, translucency and its colour
- * KHR_materials_diffuse_transmission. Wood and supports are closed solids; flowers and
- * fruit are drawn from both sides. */
+ * roughness is pbrMetallicRoughness.roughnessFactor (a GGX microfacet distribution, its
+ * alpha the square), transmittance KHR_materials_diffuse_transmission (its factor the
+ * greatest channel, its colour the channels over that). Wood and supports are closed
+ * solids; flowers and fruit are drawn from both sides. */
 export interface VerdantMaterial {
   /** Bark Roughness. 0 mirror .. 1 matte. Range 0 .. 1. Default 0.85. */
   woodRoughness01: number;
   /** Leaf Roughness. Waxy leaves about 0.35, hairy 0.8. Range 0 .. 1. Default 0.55. */
   leafRoughness01: number;
-  /** Leaf Translucency. The share of light through a leaf, diffused (diffuseTransmissionFactor):
-   * thin leaves about 0.45, leathery or succulent 0.1 .. 0.2. Range 0 .. 1. Default 0.4. */
-  leafTranslucency01: number;
+  /** Leaf Transmittance, as a multiple of the leaf's albedo at the season: in the visible a
+   * leaf passes light of much the same colour as it reflects. Measured: thin mesophytic
+   * leaves about 0.5 .. 0.9, leathery or succulent 0.1 .. 0.3, needles 0. Range 0 .. 1. Default 0.6. */
+  leafTransmittanceRatio: number;
   /** Leaves Two-Sided. A sheet seen from both sides (false: closed solids such as needles). Default true. */
   leafTwoSided: boolean;
-  /** Leaf Subsurface Tint. The colour of light through a leaf (diffuseTransmissionColorFactor,
-   * linear in the output); null = the leaf's own colour at the season, brightened. Default null. */
-  leafSubsurfaceColor: VerdantRgb | null;
+  /** Leaf Transmittance, given: the share of light through a leaf in each primary; null = the
+   * leaf's albedo at the season times leafTransmittanceRatio. Measured: a green leaf passes
+   * about 0.05 .. 0.15 of green light and under 0.05 of red and blue. Range 0 .. 0.5 each channel. Default null. */
+  leafTransmittance: VerdantTransmittance | null;
   /** Flower & Fruit Roughness. Glossy fruit about 0.25, petals 0.6, cones 0.85. Range 0 .. 1. Default 0.5. */
   reproductiveRoughness01: number;
-  /** Flower & Fruit Translucency. Petals about 0.4, cones 0. Range 0 .. 1. Default 0.3. */
-  reproductiveTranslucency01: number;
-  /** Flower & Fruit Subsurface Tint. The colour of light through petals and fruit skin
-   * (diffuseTransmissionColorFactor). Default [0.8714, 0.6867, 0.4793]. */
-  reproductiveSubsurfaceColor: VerdantRgb;
+  /** Flower & Fruit Transmittance: the share of light through petals and thin fruit skin in
+   * each primary. Measured: white petals about 0.2 .. 0.4, pigmented ones their own colour
+   * at up to that; cones and thick fruit 0. Range 0 .. 0.6 each channel. Default [0.26, 0.206, 0.144]. */
+  reproductiveTransmittance: VerdantTransmittance;
   /** Leaf Pubescence. How densely hairs (trichomes) cover the leaf: a soft silvery sheen at grazing
    * angles (KHR_materials_sheen). Glabrous 0; tomato about 0.45, sunflower (hispid) 0.6, lamb's ear
    * 0.9. Range 0 .. 1. Default 0. */

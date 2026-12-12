@@ -18,7 +18,7 @@
   "fruit.setFraction01": 0.8,
   "flower.petalLengthM": 0.03,
   "material.leafRoughness01": 0.6,
-  "material.leafTranslucency01": 0.45,
+  "material.leafTransmittanceRatio": 0.675,
   "fruit.densityKgPerM3": 600,
   "habit.meristemLayout": "CaespitoseTussock",
   "habit.basalCrownRadiusM": 0.07,
@@ -38,16 +38,16 @@
   "inflorescence.peduncleGravitropism": 0.35,
   "fruit.radiusM": 0.002,
   "fruit.elongation": 6,
-  "fruit.immatureColor": "#d8d2b4",
-  "fruit.matureColor": "#e6dfc2",
+  "fruit.immatureAlbedo": [0.3, 0.282, 0.199],
+  "fruit.matureAlbedo": [0.791, 0.738, 0.539],
   "view.distanceM": 2.33,
   "view.targetHeightM": 0.45,
-  "orders[0].leaf.springColor": "#a8b47a",
-  "orders[0].leaf.summerColor": "#9aa672",
-  "orders[0].leaf.autumnColor": "#cfc08a",
+  "orders[0].leaf.springAlbedo": [0.257, 0.3, 0.128],
+  "orders[0].leaf.summerAlbedo": [0.254, 0.3, 0.132],
+  "orders[0].leaf.autumnAlbedo": [0.624, 0.527, 0.254],
   "inflorescence.scapeHeightRatio": 1.5,
   "inflorescence.scapeCount": 9,
   "inflorescence.scapeRadiusM": 0.0012,
-  "flower.petalColor": "#ece6d0"
+  "flower.petalAlbedo": [0.839, 0.791, 0.631]
  }
 }

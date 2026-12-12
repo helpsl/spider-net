@@ -1,7 +1,7 @@
 {
  "notes": [
   "ecology.warmestMonthMaxC: its site: a cool-season root crop of rich soil",
-  "orders[0].leaf.midribColor: glossy leaves on crimson stalks; a round dark-red root half out of the ground",
+  "orders[0].leaf.midribAlbedo: glossy leaves on crimson stalks; a round dark-red root half out of the ground",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
@@ -21,7 +21,7 @@
   "fruit.radiusM": 0.04,
   "fruit.elongation": 1.2,
   "material.leafRoughness01": 0.3,
-  "material.leafTranslucency01": 0.15,
+  "material.leafTransmittanceRatio": 0.225,
   "habit.meristemLayout": "BasalRosette",
   "habit.basalCrownRadiusM": 0.03,
   "orders[0].tropism.gravitropism": -0.2,
@@ -40,15 +40,15 @@
   "view.distanceM": 1.47,
   "view.targetHeightM": 0.2,
   "habit.subterraneanOrgan": "Taproot",
-  "fruit.matureColor": "#6a1030",
+  "fruit.matureAlbedo": [0.144, 0.01, 0.03],
   "inflorescence.layout": "None",
-  "orders[0].leaf.midribColor": "#a81840",
+  "orders[0].leaf.midribAlbedo": [0.392, 0.01, 0.051],
   "orders[0].leaf.midribRadiusRatio": 0.012,
   "orders[0].leaf.marginRuffle01": 0.25,
   "orders[0].leaf.marginRuffleWaves": 6,
   "material.leafCuticleGloss01": 0.6,
-  "orders[0].leaf.springColor": "#4f8a3a",
-  "orders[0].leaf.summerColor": "#2f6a34",
+  "orders[0].leaf.springAlbedo": [0.078, 0.254, 0.042],
+  "orders[0].leaf.summerAlbedo": [0.028, 0.144, 0.034],
   "rosette.innerLeafAngleDeg": 10,
   "rosette.outerLeafAngleDeg": 60
  }

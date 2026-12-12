@@ -19,7 +19,7 @@
   "roots.vigorInWaterCulture01": 1,
   "roots.vigorInMist01": 1,
   "material.leafRoughness01": 0.5,
-  "material.leafTranslucency01": 0.45,
+  "material.leafTransmittanceRatio": 0.675,
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].phyllotaxis": "Distichous",
   "orders[0].apicalDominance01": 1,
@@ -50,7 +50,7 @@
   "orders[0].leaf.leafDensity": 1,
   "orders[0].leaf.foliageStart01": 0.6,
   "orders[0].leaf.abscission01": 0,
-  "orders[0].leaf.summerColor": "#7aa84a",
+  "orders[0].leaf.summerAlbedo": [0.149, 0.3, 0.052],
   "inflorescence.layout": "None",
   "inflorescence.position": "Terminal",
   "inflorescence.maxCount": 7,
@@ -59,7 +59,7 @@
   "inflorescence.peduncleLengthM": 0.4,
   "inflorescence.peduncleGravitropism": -0.6,
   "flower.petalLengthM": 0.006,
-  "flower.petalColor": "#d8d0c0",
+  "flower.petalAlbedo": [0.687, 0.631, 0.527],
   "fruit.setFraction01": 0,
   "environment.season01": 0.4,
   "growth.bloomTimeYears": 0.3,
@@ -70,8 +70,8 @@
   "habit.basalStemCount": 7,
   "habit.basalCrownRadiusM": 0.15,
   "habit.basalSpreadAngleDeg": 8,
-  "orders[0].leaf.springColor": "#7aa84a",
-  "orders[0].leaf.autumnColor": "#c8b868",
-  "wood.greenStemColor": "#9a9a4a"
+  "orders[0].leaf.springAlbedo": [0.149, 0.3, 0.052],
+  "orders[0].leaf.autumnAlbedo": [0.578, 0.479, 0.138],
+  "wood.greenStemAlbedo": [0.3, 0.3, 0.064]
  }
 }

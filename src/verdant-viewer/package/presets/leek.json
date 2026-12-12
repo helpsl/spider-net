@@ -21,8 +21,8 @@
   "fruit.asymmetry01": 0.35,
   "flower.petalLengthM": 0.0528,
   "material.leafRoughness01": 0.45,
-  "material.leafTranslucency01": 0.45,
-  "material.reproductiveTranslucency01": 0.1,
+  "material.leafTransmittanceRatio": 0.675,
+  "material.reproductiveTransmittance": [0.087, 0.069, 0.048],
   "fruit.densityKgPerM3": 950,
   "habit.meristemLayout": "ApicalRosette",
   "orders[0].branchingHabit": "Monopodial",
@@ -47,7 +47,7 @@
   "orders[0].leaf.laminaApexRoundness01": 0.85,
   "orders[0].leaf.laminaBaseRoundness01": 0.5,
   "rosette.leafSheathRatio": 0.5,
-  "orders[0].leaf.sheathColor": "#eef0e0",
+  "orders[0].leaf.sheathAlbedo": [0.589, 0.6, 0.513],
   "rosette.deadLeaves01": 0,
   "rosette.deadLeafCollapse01": 0.85,
   "rosette.furledLeaves": 0,
@@ -77,11 +77,11 @@
   "fruit.ribDepth01": 0.08,
   "fruit.gravitropism": -0.45,
   "fruit.curvature01": 0.22,
-  "fruit.immatureColor": "#488824",
-  "fruit.matureColor": "#f2ce26",
+  "fruit.immatureAlbedo": [0.065, 0.246, 0.018],
+  "fruit.matureAlbedo": [0.8, 0.556, 0.017],
   "view.distanceM": 1.72,
   "view.targetHeightM": 0.4,
-  "orders[0].leaf.springColor": "#5a8a7a",
-  "orders[0].leaf.summerColor": "#3f7a6a"
+  "orders[0].leaf.springAlbedo": [0.102, 0.254, 0.195],
+  "orders[0].leaf.summerAlbedo": [0.05, 0.195, 0.144]
  }
 }

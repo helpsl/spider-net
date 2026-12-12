@@ -27,9 +27,9 @@
   "material.leafCuticleGloss01": 0.3,
   "material.woodRoughness01": 0.8,
   "material.leafRoughness01": 0.4,
-  "material.leafTranslucency01": 0.3,
+  "material.leafTransmittanceRatio": 0.45,
   "material.reproductiveRoughness01": 0.6,
-  "material.reproductiveTranslucency01": 0,
+  "material.reproductiveTransmittance": [0, 0, 0],
   "fruit.densityKgPerM3": 400,
   "habit.meristemLayout": "ApicalRosette",
   "orders[0].branchingHabit": "Monopodial",
@@ -54,7 +54,7 @@
   "orders[0].leaf.rachisRadiusRatio": 0.006,
   "rosette.crownDroopDeg": 100,
   "rosette.deadLeaves01": 0.25,
-  "wood.barkColor": "#7a6a58",
+  "wood.barkAlbedo": [0.195, 0.144, 0.098],
   "wood.barkPattern": "LeafBases",
   "wood.barkPatternScaleM": 0.09,
   "wood.barkRelief01": 0.9,
@@ -76,13 +76,13 @@
   "fruit.peakPos01": 0.5,
   "fruit.distalTaper01": 0.05,
   "fruit.gravitropism": 0.6,
-  "fruit.immatureColor": "#c9a02a",
-  "fruit.matureColor": "#6a3a1a",
+  "fruit.immatureAlbedo": [0.3, 0.181, 0.012],
+  "fruit.matureAlbedo": [0.144, 0.042, 0.01],
   "environment.season01": 0.7,
   "growth.bloomTimeYears": 0.3,
   "growth.floweringTimeYears": 0.1,
   "growth.ripeTimeYears": 1.3,
-  "orders[0].leaf.springColor": "#7f9a70",
-  "orders[0].leaf.summerColor": "#62805c"
+  "orders[0].leaf.springAlbedo": [0.197, 0.3, 0.15],
+  "orders[0].leaf.summerAlbedo": [0.122, 0.216, 0.107]
  }
 }

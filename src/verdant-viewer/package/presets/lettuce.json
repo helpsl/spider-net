@@ -24,7 +24,7 @@
   "fruit.elongation": 1.5,
   "flower.petalLengthM": 0.008,
   "material.leafRoughness01": 0.45,
-  "material.leafTranslucency01": 0.5,
+  "material.leafTransmittanceRatio": 0.75,
   "fruit.densityKgPerM3": 150,
   "seed": 44128,
   "habit.meristemLayout": "BasalRosette",

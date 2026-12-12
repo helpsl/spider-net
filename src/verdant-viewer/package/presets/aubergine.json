@@ -28,7 +28,7 @@
   "material.reproductiveCuticleGloss01": 0.8,
   "material.leafRoughness01": 0.8,
   "material.reproductiveRoughness01": 0.2,
-  "material.reproductiveTranslucency01": 0.2,
+  "material.reproductiveTransmittance": [0.174, 0.137, 0.096],
   "fruit.densityKgPerM3": 550,
   "wood.disusedPipesPerYear": 0,
   "wood.woodAreaPerLeafArea": 0.0001,
@@ -77,15 +77,15 @@
   "fruit.distalTaper01": 0.05,
   "fruit.gravitropism": 0.85,
   "fruit.curvature01": 0.08,
-  "fruit.immatureColor": "#5a3a6a",
-  "fruit.matureColor": "#2a1830",
+  "fruit.immatureAlbedo": [0.102, 0.042, 0.144],
+  "fruit.matureAlbedo": [0.023, 0.01, 0.03],
   "view.distanceM": 2.2,
   "view.targetHeightM": 0.56,
   "orders[0].leaf.marginRuffle01": 0.2,
   "orders[0].leaf.marginRuffleWaves": 5,
-  "orders[0].leaf.springColor": "#7a9a5a",
-  "orders[0].leaf.summerColor": "#4a7a44",
-  "flower.petalColor": "#9a6ac8",
-  "flower.centerColor": "#f0c830"
+  "orders[0].leaf.springAlbedo": [0.181, 0.3, 0.095],
+  "orders[0].leaf.summerAlbedo": [0.068, 0.195, 0.058],
+  "flower.petalAlbedo": [0.323, 0.144, 0.578],
+  "flower.centerAlbedo": [0.85, 0.563, 0.029]
  }
 }

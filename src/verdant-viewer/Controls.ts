@@ -29,6 +29,8 @@ export interface HeadItem {
   type: 'head';
   /** The heading's text. */
   lbl: string;
+  /** A paragraph under it. */
+  note?: string;
 }
 
 /** What every slider has. */
@@ -397,7 +399,7 @@ export const Sections: Section[] = [
       { type: 'range', k: 'supportWireSpacing', lbl: 'Wire / Rafter Spacing', min: 0.05, max: 1, step: 0.01, fmt: v => v.toFixed(2) + ' m' },
       { type: 'range', k: 'supportWireStart', lbl: 'Lowest Wire', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
       { type: 'range', k: 'supportRadius', lbl: 'Post Radius', min: 0.005, max: 0.1, step: 0.001, fmt: v => (v * 100).toFixed(1) + ' cm' },
-      { type: 'colors', lbl: 'Support Colour', k0: 'supportColor' }
+      { type: 'colors', lbl: 'Support Albedo', k0: 'supportAlbedo' }
     ]
   },
   {
@@ -662,7 +664,7 @@ export const Sections: Section[] = [
       { type: 'range', k: 'staminatePendulous', lbl: 'Hanging (0 Stiff .. 1 Plumb)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'staminateBloomTime', lbl: 'Catkins Out (Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'staminateShedTime', lbl: 'Catkins Shed (Year)', min: 0, max: 1.5, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'colors', lbl: 'Catkin Colour', k0: 'staminateColor' },
+      { type: 'colors', lbl: 'Catkin Albedo', k0: 'staminateAlbedo' },
       { type: 'head', lbl: 'Ribs & Locules' },
       { type: 'range', k: 'fruitRibCount', lbl: 'Fruit Rib Count', min: 0, max: 16, step: 1, fmt: v => String(Math.round(v)) },
       { type: 'range', k: 'fruitRibDepth', lbl: 'Fruit Rib Depth', min: 0, max: 0.45, step: 0.02, fmt: v => v.toFixed(2) },
@@ -676,52 +678,51 @@ export const Sections: Section[] = [
     ]
   },
   {
-    title: 'Surfaces & Colours', items: [
-      { type: 'head', lbl: 'Stem & Root' },
+    title: 'Surfaces: Measured Albedo & Transmittance', items: [
+      { type: 'head', lbl: 'Stem & Root', note: 'Every colour here is physical: an albedo, the share of light the surface reflects (measured diffuse reflectance), or a transmittance, the share it lets through; each in linear sRGB [r, g, b], 0..1, as ρ shows under the well. A pick is held to the range measured for that tissue (green leaves 0.01 .. 0.3, white petals up to 0.85, …).' },
       { type: 'range', k: 'woodRoughness', lbl: 'Bark Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'colors', lbl: 'Bark & Dead Wood', k0: 'barkColor', k1: 'deadBarkColor' },
+      { type: 'colors', lbl: 'Bark & Dead Wood Albedo', k0: 'barkAlbedo', k1: 'deadBarkAlbedo' },
       { type: 'select', k: 'barkPattern', lbl: 'Bark Pattern', opts: [['smooth', 'Smooth'], ['furrowed', 'Furrowed (Oak, Ash)'], ['plated', 'Plated (Pine)'], ['scaly', 'Scaly (Spruce, Apple)'], ['peeling_papery', 'Peeling, Papery (Birch)'], ['exfoliating_patches', 'Exfoliating Patches (Plane)'], ['fibrous', 'Fibrous (Redwood, Juniper)'], ['lenticellate', 'Lenticellate (Cherry)'], ['ring_scarred', 'Ring-Scarred (Palm, Bamboo)'], ['leaf_bases', 'Leaf Bases (Date Palm, Cycad)']] },
       { type: 'range', k: 'barkPatternScale', lbl: 'Bark Pattern Size (m)', min: 0.002, max: 0.5, step: 0.002, regen: liveMaterials, fmt: v => v.toFixed(3) },
       { type: 'range', k: 'barkRelief', lbl: 'Bark Relief', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'colors', lbl: 'Bark Pattern Second Colour', k0: 'barkSecondaryColor' },
+      { type: 'colors', lbl: 'Bark Pattern Second Albedo', k0: 'barkSecondaryAlbedo' },
       { type: 'range', k: 'oldBarkFromRadius', lbl: 'Old Bark From Stem Radius (0 = None)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v > 0 ? v.toFixed(2) + ' m' : 'none' },
       { type: 'select', k: 'oldBarkPattern', lbl: 'Old Bark Pattern', opts: [['smooth', 'Smooth'], ['furrowed', 'Furrowed (Oak, Ash)'], ['plated', 'Plated (Pine)'], ['scaly', 'Scaly (Spruce, Apple)'], ['peeling_papery', 'Peeling, Papery (Birch)'], ['exfoliating_patches', 'Exfoliating Patches (Plane)'], ['fibrous', 'Fibrous (Redwood, Juniper)'], ['lenticellate', 'Lenticellate (Cherry)'], ['ring_scarred', 'Ring-Scarred (Palm, Bamboo)'], ['leaf_bases', 'Leaf Bases (Date Palm, Cycad)']] },
-      { type: 'colors', lbl: 'Old Bark', k0: 'oldBarkColor' },
-      { type: 'colors', lbl: 'Green Stem & Velamen Roots / Tuber Stolons', k0: 'stemGreenColor', k1: 'velamenColor' },
-      { type: 'colors', lbl: 'Armature (Stipular Spines & Prickles)', k0: 'armatureColor' },
-      { type: 'colors', lbl: 'Stolons (Runners) & Tuber Skin', k0: 'stolonColor', k1: 'tuberColor' },
+      { type: 'colors', lbl: 'Old Bark Albedo', k0: 'oldBarkAlbedo' },
+      { type: 'colors', lbl: 'Green Stem & Velamen Roots / Tuber Stolons Albedo', k0: 'stemGreenAlbedo', k1: 'velamenAlbedo' },
+      { type: 'colors', lbl: 'Armature (Stipular Spines & Prickles) Albedo', k0: 'armatureAlbedo' },
+      { type: 'colors', lbl: 'Stolons (Runners) & Tuber Skin Albedo', k0: 'stolonAlbedo', k1: 'tuberAlbedo' },
       { type: 'head', lbl: 'Leaf Surface' },
       { type: 'range', k: 'leafRoughness', lbl: 'Leaf Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafCuticleGloss', lbl: 'Leaf Cuticle Gloss', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafGlaucousness', lbl: 'Leaf Glaucousness (Wax Bloom)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafPubescence', lbl: 'Leaf Pubescence (Hairs)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'leafTranslucency', lbl: 'Leaf Translucency', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'colors', lbl: 'Leaf Subsurface Tint', k0: 'leafSubsurfaceColor' },
+      { type: 'range', k: 'leafTransmittanceRatio', lbl: 'Leaf Transmittance (× Its Albedo)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
+      { type: 'colors', lbl: 'Leaf Transmittance, Given (Grey: × Albedo)', k0: 'leafTransmittance' },
       { type: 'check', k: 'leafTwoSided', lbl: 'Leaves Two-Sided (Sheets)' },
       { type: 'range', k: 'normalBias', lbl: 'Canopy Normal Up-Bias', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
-      { type: 'head', lbl: 'Leaf Colours' },
-      { type: 'colors', lbl: 'Leaf Spring & Summer', k0: 'leafSpringColor', k1: 'leafSummerColor' },
-      { type: 'colors', lbl: 'Leaf Autumn & Variegation', k0: 'leafAutumnColor', k1: 'variegationColor' },
+      { type: 'head', lbl: 'Leaf Albedo' },
+      { type: 'colors', lbl: 'Leaf Spring & Summer', k0: 'leafSpringAlbedo', k1: 'leafSummerAlbedo' },
+      { type: 'colors', lbl: 'Leaf Autumn & Variegation', k0: 'leafAutumnAlbedo', k1: 'variegationAlbedo' },
       { type: 'range', k: 'variegation', lbl: 'Margin Variegation', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
-      { type: 'colors', lbl: 'Leaf Underside (Abaxial)', k0: 'abaxialColor' },
-      { type: 'colors', lbl: 'Leaf Sheath & Stipe / Rachis', k0: 'sheathColor', k1: 'stipeColor' },
-      { type: 'colors', lbl: 'Dead (Marcescent) Leaves', k0: 'senescentColor' },
-      { type: 'colors', lbl: 'Radial Spines', k0: 'spineColor' },
-      { type: 'colors', lbl: 'Central Spines & Areole Felt', k0: 'centralSpineColor', k1: 'areoleColor' },
+      { type: 'colors', lbl: 'Leaf Underside (Abaxial)', k0: 'abaxialAlbedo' },
+      { type: 'colors', lbl: 'Leaf Sheath & Stipe / Rachis', k0: 'sheathAlbedo', k1: 'stipeAlbedo' },
+      { type: 'colors', lbl: 'Dead (Marcescent) Leaves', k0: 'senescentAlbedo' },
+      { type: 'colors', lbl: 'Radial Spines', k0: 'spineAlbedo' },
+      { type: 'colors', lbl: 'Central Spines & Areole Felt', k0: 'centralSpineAlbedo', k1: 'areoleAlbedo' },
       { type: 'head', lbl: 'Flower & Fruit Surface' },
       { type: 'range', k: 'reproRoughness', lbl: 'Flower & Fruit Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'reproCuticleGloss', lbl: 'Fruit & Petal Cuticle Gloss', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'reproBloom', lbl: 'Fruit Bloom (Wax)', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'reproTranslucency', lbl: 'Flower & Fruit Translucency', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
-      { type: 'colors', lbl: 'Flower & Fruit Subsurface Tint', k0: 'reproSubsurfaceColor' },
-      { type: 'head', lbl: 'Inflorescence & Flower Colours' },
-      { type: 'colors', lbl: 'Peduncle & Pedicels', k0: 'stalkColor' },
-      { type: 'colors', lbl: 'Bracts & Petals', k0: 'bractColor', k1: 'petalColor' },
-      { type: 'colors', lbl: 'Androecium & Gynoecium (Centre) & Calyx', k0: 'floralCenterColor', k1: 'calyxColor' },
-      { type: 'colors', lbl: 'Ray Florets & Disc', k0: 'rayColor', k1: 'discColor' },
-      { type: 'colors', lbl: 'Spikelets & Ripe Spikelets', k0: 'spikeletColor', k1: 'spikeletRipeColor' },
-      { type: 'head', lbl: 'Fruit Colours' },
-      { type: 'colors', lbl: 'Unripe & Ripe Fruit', k0: 'fruitImmatureColor', k1: 'fruitMatureColor' }
+      { type: 'colors', lbl: 'Flower & Fruit Transmittance', k0: 'reproTransmittance' },
+      { type: 'head', lbl: 'Inflorescence & Flower Albedo' },
+      { type: 'colors', lbl: 'Peduncle & Pedicels', k0: 'stalkAlbedo' },
+      { type: 'colors', lbl: 'Bracts & Petals', k0: 'bractAlbedo', k1: 'petalAlbedo' },
+      { type: 'colors', lbl: 'Androecium & Gynoecium (Centre) & Calyx', k0: 'floralCenterAlbedo', k1: 'calyxAlbedo' },
+      { type: 'colors', lbl: 'Ray Florets & Disc', k0: 'rayAlbedo', k1: 'discAlbedo' },
+      { type: 'colors', lbl: 'Spikelets & Ripe Spikelets', k0: 'spikeletAlbedo', k1: 'spikeletRipeAlbedo' },
+      { type: 'head', lbl: 'Fruit Albedo' },
+      { type: 'colors', lbl: 'Unripe & Ripe Fruit', k0: 'fruitImmatureAlbedo', k1: 'fruitMatureAlbedo' }
     ]
   },
   {

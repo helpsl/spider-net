@@ -9,7 +9,7 @@
  "params": {
   "inflorescence.layout": "Solitary",
   "flower.petalLengthM": 0.003,
-  "flower.petalColor": "#8a9a40",
+  "flower.petalAlbedo": [0.254, 0.323, 0.051],
   "fruit.variantCount": 2,
   "fruit.asymmetry01": 0.15,
   "inflorescence.maxCount": 1500,
@@ -26,8 +26,8 @@
   "fruit.wingLengthRatio": 2.4,
   "fruit.wingWidthRatio": 0.22,
   "fruit.wingSpreadDeg": 0,
-  "fruit.immatureColor": "#8aa84a",
-  "fruit.matureColor": "#a88a54",
+  "fruit.immatureAlbedo": [0.195, 0.3, 0.052],
+  "fruit.matureAlbedo": [0.392, 0.254, 0.089],
   "ecology.warmestMonthMinC": 14,
   "ecology.warmestMonthMaxC": 27,
   "ecology.coldestMonthMinC": -25,
@@ -46,7 +46,7 @@
   "wood.woodAreaPerLeafArea": 0.00012,
   "material.woodRoughness01": 0.9,
   "material.leafRoughness01": 0.5,
-  "material.leafTranslucency01": 0.35,
+  "material.leafTransmittanceRatio": 0.525,
   "growth.leafOutTimeYears": 0.16,
   "wood.disusedPipesPerYear": 0.04,
   "growth.yearsToMaturity": 100,
@@ -87,7 +87,7 @@
   "orders[0].phyllotaxis": "Decussate",
   "orders[0].shadeTolerance01": 0.35,
   "orders[3].tropism.gravitropism": -0.6,
-  "wood.barkColor": "#8d8a80",
+  "wood.barkAlbedo": [0.266, 0.254, 0.216],
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.035,
   "wood.barkRelief01": 0.6,
@@ -97,8 +97,8 @@
   "orders[0].leaf.pinnaLengthRatio": 0.3,
   "orders[0].leaf.marginSerration01": 0.15,
   "orders[0].leaf.marginToothCount": 16,
-  "orders[0].leaf.springColor": "#8ab848",
-  "orders[0].leaf.summerColor": "#4a8436",
-  "orders[0].leaf.autumnColor": "#c9b84a"
+  "orders[0].leaf.springAlbedo": [0.159, 0.3, 0.041],
+  "orders[0].leaf.summerAlbedo": [0.068, 0.231, 0.037],
+  "orders[0].leaf.autumnAlbedo": [0.584, 0.479, 0.068]
  }
 }

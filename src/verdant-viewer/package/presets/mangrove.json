@@ -23,7 +23,7 @@
   "material.leafCuticleGloss01": 0.6,
   "material.woodRoughness01": 0.7,
   "material.leafRoughness01": 0.3,
-  "material.leafTranslucency01": 0.25,
+  "material.leafTransmittanceRatio": 0.375,
   "wood.disusedPipesPerYear": 0.22,
   "growth.yearsToMaturity": 30,
   "growth.foliageSeasons": 2,
@@ -64,11 +64,11 @@
   "view.distanceM": 13.26,
   "view.targetHeightM": 3.03,
   "orders[0].branchingStart01": 0.2,
-  "wood.barkColor": "#6a5e54",
+  "wood.barkAlbedo": [0.144, 0.112, 0.089],
   "orders[0].leaf.laminaPeakPos01": 0.5,
   "orders[0].leaf.laminaApexRoundness01": 0.4,
   "orders[0].leaf.petioleLengthRatio": 0.15,
-  "orders[0].leaf.springColor": "#5a9a40",
-  "orders[0].leaf.summerColor": "#2f6430"
+  "orders[0].leaf.springAlbedo": [0.095, 0.3, 0.048],
+  "orders[0].leaf.summerAlbedo": [0.028, 0.127, 0.03]
  }
 }

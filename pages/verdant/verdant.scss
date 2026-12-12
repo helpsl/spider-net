@@ -422,6 +422,23 @@
     }
 }
 
+.verdant .ctrl-albedo {
+    display: flex;
+    justify-content: flex-end;
+    gap: 1em;
+    font-size: .9em;
+
+    output {
+        margin-left: 0;
+    }
+}
+
+.verdant .ctrl-note {
+    margin: 0 0 .7em;
+    font-size: .8em;
+    line-height: 1.4;
+}
+
 .verdant .ctrl-check {
     display: flex;
     align-items: center;

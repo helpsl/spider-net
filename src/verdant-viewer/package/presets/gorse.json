@@ -77,16 +77,16 @@
   "orders[3].leaf.foliageStart01": 0,
   "orders[4].leaf.bearsLeaves": "Yes",
   "orders[4].leaf.foliageStart01": 0,
-  "orders[0].leaf.springColor": "#5f8a3e",
-  "orders[0].leaf.summerColor": "#4a7434",
+  "orders[0].leaf.springAlbedo": [0.114, 0.254, 0.048],
+  "orders[0].leaf.summerAlbedo": [0.068, 0.175, 0.034],
   "orders[0].armature.stipularSpineLengthM": 0.02,
   "orders[0].armature.stipularSpineAngleDeg": 75,
-  "orders[0].armature.color": "#5a7a3a",
-  "wood.barkColor": "#6a5a44",
+  "orders[0].armature.albedo": [0.102, 0.195, 0.042],
+  "wood.barkAlbedo": [0.144, 0.102, 0.058],
   "flower.petalCount": 5,
-  "flower.petalColor": "#f2c81a",
-  "fruit.immatureColor": "#5a6a3a",
-  "fruit.matureColor": "#3a2e22",
+  "flower.petalAlbedo": [0.85, 0.553, 0.01],
+  "fruit.immatureAlbedo": [0.102, 0.144, 0.042],
+  "fruit.matureAlbedo": [0.042, 0.027, 0.016],
   "inflorescence.peduncleLengthM": 0.004
  }
 }

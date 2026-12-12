@@ -20,7 +20,7 @@
   "roots.vigorInWaterCulture01": 1,
   "roots.vigorInMist01": 1,
   "material.leafRoughness01": 0.5,
-  "material.leafTranslucency01": 0.45,
+  "material.leafTransmittanceRatio": 0.675,
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].phyllotaxis": "Distichous",
   "orders[0].apicalDominance01": 1,
@@ -51,7 +51,7 @@
   "orders[0].leaf.leafDensity": 1,
   "orders[0].leaf.foliageStart01": 0.1,
   "orders[0].leaf.abscission01": 0,
-  "orders[0].leaf.summerColor": "#7a9a7a",
+  "orders[0].leaf.summerAlbedo": [0.181, 0.3, 0.181],
   "inflorescence.layout": "Spike",
   "inflorescence.position": "Terminal",
   "inflorescence.maxCount": 5,
@@ -66,9 +66,9 @@
   "habit.basalStemCount": 5,
   "habit.basalCrownRadiusM": 0.03,
   "habit.basalSpreadAngleDeg": 6,
-  "orders[0].leaf.springColor": "#7a9a7a",
-  "orders[0].leaf.autumnColor": "#cfc088",
-  "wood.greenStemColor": "#7a9a7a",
+  "orders[0].leaf.springAlbedo": [0.181, 0.3, 0.181],
+  "orders[0].leaf.autumnAlbedo": [0.624, 0.527, 0.246],
+  "wood.greenStemAlbedo": [0.181, 0.3, 0.181],
   "inflorescence.spikeLengthM": 0.13,
   "inflorescence.spikeRadiusM": 0.005,
   "inflorescence.spikeFloretsPerM": 280,
@@ -76,7 +76,7 @@
   "inflorescence.spikeFloret": "Spikelet",
   "inflorescence.spikeRowCount": 2,
   "inflorescence.spikeAwnLengthM": 0.05,
-  "inflorescence.spikeletColor": "#8aa878",
-  "inflorescence.spikeletRipeColor": "#c8b070"
+  "inflorescence.spikeletAlbedo": [0.254, 0.392, 0.188],
+  "inflorescence.spikeletRipeAlbedo": [0.578, 0.434, 0.162]
  }
 }

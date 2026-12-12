@@ -13,7 +13,7 @@
   "staminate.lengthM": 0.012,
   "staminate.radiusM": 0.003,
   "staminate.pendulous01": 0,
-  "staminate.color": "#c8b050",
+  "staminate.albedo": [0.578, 0.434, 0.08],
   "staminate.bloomTimeYears": 0.16,
   "staminate.sheddingTimeYears": 0.24,
   "ecology.warmestMonthMinC": 3,
@@ -85,9 +85,9 @@
   "orders[0].leaf.marginSerration01": 0.1,
   "orders[0].leaf.marginToothCount": 12,
   "material.leafCuticleGloss01": 0.5,
-  "orders[0].leaf.springColor": "#6aa844",
-  "orders[0].leaf.summerColor": "#4a8a36",
-  "orders[0].leaf.autumnColor": "#d8b83a",
-  "wood.barkColor": "#5a4a3a"
+  "orders[0].leaf.springAlbedo": [0.11, 0.3, 0.044],
+  "orders[0].leaf.summerAlbedo": [0.068, 0.254, 0.037],
+  "orders[0].leaf.autumnAlbedo": [0.65, 0.454, 0.04],
+  "wood.barkAlbedo": [0.102, 0.068, 0.042]
  }
 }

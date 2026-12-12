@@ -1,7 +1,7 @@
 {
  "notes": [
   "ecology.warmestMonthMinC: its site: temperate orchards and hedges",
-  "fruit.matureColor: a small twiggy tree; oval fruit with a bloom on the skin",
+  "fruit.matureAlbedo: a small twiggy tree; oval fruit with a bloom on the skin",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "wood.barkPattern: dark, with pale lenticels"
  ],
@@ -29,9 +29,9 @@
   "flower.petalLengthM": 0.011,
   "material.reproductiveCuticleGloss01": 0.6,
   "material.leafRoughness01": 0.6,
-  "material.leafTranslucency01": 0.35,
+  "material.leafTransmittanceRatio": 0.525,
   "material.reproductiveRoughness01": 0.7,
-  "material.reproductiveTranslucency01": 0.15,
+  "material.reproductiveTransmittance": [0.131, 0.103, 0.072],
   "fruit.densityKgPerM3": 800,
   "growth.leafOutTimeYears": 0.1,
   "growth.leafAutumnTimeYears": 0.6,
@@ -50,11 +50,11 @@
   "orders[0].lengthM": 2.4,
   "orders[0].radiusScaleM": 0.13,
   "orders[0].insertionAngleDeg": 68,
-  "wood.barkColor": "#4a3e38",
+  "wood.barkAlbedo": [0.068, 0.048, 0.04],
   "wood.barkPattern": "Lenticellate",
   "wood.barkPatternScaleM": 0.03,
   "wood.barkRelief01": 0.3,
-  "wood.barkSecondaryColor": "#b8a080",
+  "wood.barkSecondaryAlbedo": [0.479, 0.352, 0.216],
   "orders[0].leaf.sizeM": 0.07,
   "orders[0].leaf.laminaAspect": 0.55,
   "orders[0].leaf.laminaPeakPos01": 0.55,
@@ -92,13 +92,13 @@
   "fruit.radiusM": 0.02,
   "fruit.elongation": 1.25,
   "fruit.gravitropism": 0.9,
-  "fruit.immatureColor": "#8aa84a",
-  "fruit.matureColor": "#4a2a5a",
+  "fruit.immatureAlbedo": [0.195, 0.3, 0.052],
+  "fruit.matureAlbedo": [0.068, 0.023, 0.102],
   "view.distanceM": 7.32,
   "view.targetHeightM": 1.86,
-  "orders[0].leaf.springColor": "#7fae44",
-  "orders[0].leaf.summerColor": "#3f7630",
-  "orders[0].leaf.autumnColor": "#c8a23a",
-  "flower.petalColor": "#f8f6f0"
+  "orders[0].leaf.springAlbedo": [0.15, 0.3, 0.041],
+  "orders[0].leaf.summerAlbedo": [0.05, 0.181, 0.03],
+  "orders[0].leaf.autumnAlbedo": [0.578, 0.361, 0.042],
+  "flower.petalAlbedo": [0.85, 0.835, 0.789]
  }
 }

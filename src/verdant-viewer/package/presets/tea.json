@@ -69,14 +69,14 @@
   "view.targetHeightM": 0.53,
   "material.leafCuticleGloss01": 0.6,
   "material.leafRoughness01": 0.3,
-  "material.leafTranslucency01": 0.15,
-  "wood.barkColor": "#7a7262",
+  "material.leafTransmittanceRatio": 0.225,
+  "wood.barkAlbedo": [0.195, 0.168, 0.122],
   "orders[0].leaf.laminaAspect": 0.4,
   "orders[0].leaf.laminaPeakPos01": 0.5,
   "orders[0].leaf.laminaApexRoundness01": 0,
   "orders[0].leaf.marginSerration01": 0.15,
   "orders[0].leaf.marginToothCount": 20,
-  "orders[0].leaf.springColor": "#9ac84a",
-  "orders[0].leaf.summerColor": "#2a622a"
+  "orders[0].leaf.springAlbedo": [0.168, 0.3, 0.036],
+  "orders[0].leaf.summerAlbedo": [0.023, 0.122, 0.023]
  }
 }
