@@ -40,7 +40,7 @@
   "inflorescence.peduncleGravitropism": -0.2,
   "fruit.radiusM": 0.003,
   "fruit.elongation": 2.6,
-  "fruit.immatureAlbedo": [0.248, 0.3, 0.1],
+  "fruit.immatureAlbedo": [0.165, 0.2, 0.067],
   "fruit.matureAlbedo": [0.584, 0.456, 0.195],
   "view.distanceM": 3.2,
   "view.targetHeightM": 0.65

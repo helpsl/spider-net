@@ -75,7 +75,7 @@
   "orders[0].leaf.complexity": "Palmate",
   "orders[0].leaf.pinnaPairCount": 5,
   "orders[0].leaf.palmateHalfSpreadDeg": 75,
-  "orders[0].leaf.springAlbedo": [0.11, 0.3, 0.044],
-  "orders[0].leaf.summerAlbedo": [0.05, 0.202, 0.034]
+  "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.086, 0.191, 0.038]
  }
 }

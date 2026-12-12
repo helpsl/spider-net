@@ -50,7 +50,7 @@
   "orders[0].leaf.leafDensity": 1,
   "orders[0].leaf.foliageStart01": 0.1,
   "orders[0].leaf.abscission01": 0,
-  "orders[0].leaf.summerAlbedo": [0.149, 0.3, 0.078],
+  "orders[0].leaf.summerAlbedo": [0.099, 0.2, 0.052],
   "inflorescence.layout": "Panicle",
   "inflorescence.position": "Terminal",
   "inflorescence.maxCount": 4,
@@ -69,8 +69,8 @@
   "habit.basalStemCount": 4,
   "habit.basalCrownRadiusM": 0.03,
   "habit.basalSpreadAngleDeg": 6,
-  "orders[0].leaf.springAlbedo": [0.149, 0.3, 0.078],
+  "orders[0].leaf.springAlbedo": [0.099, 0.2, 0.052],
   "orders[0].leaf.autumnAlbedo": [0.65, 0.547, 0.233],
-  "wood.greenStemAlbedo": [0.149, 0.3, 0.078]
+  "wood.greenStemAlbedo": [0.099, 0.2, 0.052]
  }
 }

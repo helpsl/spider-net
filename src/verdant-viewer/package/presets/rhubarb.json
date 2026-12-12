@@ -47,8 +47,8 @@
   "orders[0].leaf.midribAlbedo": [0.4, 0.012, 0.035],
   "orders[0].leaf.midribRadiusRatio": 0.012,
   "orders[0].leaf.petioleThicknessRatio": 0.03,
-  "orders[0].leaf.springAlbedo": [0.095, 0.3, 0.039],
-  "orders[0].leaf.summerAlbedo": [0.028, 0.159, 0.03],
+  "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.067, 0.148, 0.03],
   "rosette.innerLeafAngleDeg": 15,
   "rosette.outerLeafAngleDeg": 62
  }

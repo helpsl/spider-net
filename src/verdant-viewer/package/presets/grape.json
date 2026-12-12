@@ -144,7 +144,7 @@
   "fruit.elongation": 1.18,
   "fruit.distalTaper01": 0.05,
   "fruit.gravitropism": 0.85,
-  "fruit.immatureAlbedo": [0.118, 0.3, 0.023],
+  "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
   "fruit.matureAlbedo": [0.065, 0.011, 0.138],
   "view.distanceM": 5,
   "view.targetHeightM": 1.2

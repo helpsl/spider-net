@@ -81,7 +81,7 @@
   "orders[3].leaf.foliageStart01": 0,
   "orders[4].leaf.bearsLeaves": "Yes",
   "orders[4].leaf.foliageStart01": 0,
-  "orders[0].leaf.springAlbedo": [0.181, 0.3, 0.221],
+  "orders[0].leaf.springAlbedo": [0.121, 0.2, 0.147],
   "orders[3].stemChlorophyll01": 0.9,
   "orders[4].stemChlorophyll01": 0.9,
   "wood.greenStemAlbedo": [0.068, 0.144, 0.093],

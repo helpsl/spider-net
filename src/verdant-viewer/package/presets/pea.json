@@ -80,7 +80,7 @@
   "fruit.elongation": 5,
   "fruit.curvature01": 0.1,
   "fruit.gravitropism": 0.95,
-  "fruit.immatureAlbedo": [0.11, 0.3, 0.032],
+  "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
   "fruit.matureAlbedo": [0.195, 0.434, 0.068],
   "view.distanceM": 2.87,
   "view.targetHeightM": 0.75,
@@ -88,8 +88,8 @@
   "orders[0].climbing.tendrilProb01": 0.8,
   "orders[0].climbing.tendrilLengthRatio": 0.5,
   "orders[0].climbing.tendrilCoilTurns": 4,
-  "orders[0].leaf.springAlbedo": [0.176, 0.3, 0.149],
-  "orders[0].leaf.summerAlbedo": [0.134, 0.3, 0.134],
+  "orders[0].leaf.springAlbedo": [0.117, 0.2, 0.099],
+  "orders[0].leaf.summerAlbedo": [0.09, 0.2, 0.089],
   "growth.leafAutumnTimeYears": 0.75
  }
 }

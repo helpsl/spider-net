@@ -26,7 +26,7 @@
   "fruit.wingLengthRatio": 2.4,
   "fruit.wingWidthRatio": 0.22,
   "fruit.wingSpreadDeg": 0,
-  "fruit.immatureAlbedo": [0.195, 0.3, 0.052],
+  "fruit.immatureAlbedo": [0.13, 0.2, 0.04],
   "fruit.matureAlbedo": [0.392, 0.254, 0.089],
   "ecology.warmestMonthMinC": 14,
   "ecology.warmestMonthMaxC": 27,
@@ -97,8 +97,8 @@
   "orders[0].leaf.pinnaLengthRatio": 0.3,
   "orders[0].leaf.marginSerration01": 0.15,
   "orders[0].leaf.marginToothCount": 16,
-  "orders[0].leaf.springAlbedo": [0.159, 0.3, 0.041],
-  "orders[0].leaf.summerAlbedo": [0.068, 0.231, 0.037],
+  "orders[0].leaf.springAlbedo": [0.106, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.09, 0.2, 0.04],
   "orders[0].leaf.autumnAlbedo": [0.584, 0.479, 0.068]
  }
 }

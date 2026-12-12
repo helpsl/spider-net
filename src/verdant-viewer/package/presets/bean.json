@@ -84,7 +84,7 @@
   "fruit.elongation": 14,
   "fruit.curvature01": 0.2,
   "fruit.gravitropism": 0.95,
-  "fruit.immatureAlbedo": [0.095, 0.3, 0.03],
+  "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
   "fruit.matureAlbedo": [0.144, 0.323, 0.042],
   "view.distanceM": 3.6,
   "view.targetHeightM": 1.2

@@ -70,7 +70,7 @@
   "fruit.elongation": 1.7,
   "fruit.peakPos01": 0.6,
   "fruit.gravitropism": 0.6,
-  "fruit.immatureAlbedo": [0.05, 0.195, 0.025],
+  "fruit.immatureAlbedo": [0.083, 0.184, 0.037],
   "fruit.matureAlbedo": [0.8, 0.388, 0.023],
   "environment.season01": 0.7,
   "growth.bloomTimeYears": 0.3,
@@ -78,7 +78,7 @@
   "growth.ripeTimeYears": 1.3,
   "growth.yearsToMaturity": 3,
   "orders[0].stemChlorophyll01": 0.3,
-  "orders[0].leaf.springAlbedo": [0.11, 0.3, 0.032],
-  "orders[0].leaf.summerAlbedo": [0.042, 0.195, 0.03]
+  "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.082, 0.182, 0.036]
  }
 }

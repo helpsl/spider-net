@@ -20,8 +20,8 @@
   "fruit.gravitropism": 0.4,
   "fruit.cupuleCover01": 0.92,
   "fruit.cupuleSpines01": 0.55,
-  "flower.calyxAlbedo": [0.254, 0.144, 0.042],
-  "fruit.immatureAlbedo": [0.181, 0.3, 0.039],
+  "flower.calyxAlbedo": [0.2, 0.113, 0.033],
+  "fruit.immatureAlbedo": [0.121, 0.2, 0.04],
   "fruit.matureAlbedo": [0.195, 0.068, 0.016],
   "ecology.warmestMonthMinC": 14,
   "ecology.warmestMonthMaxC": 26,
@@ -84,8 +84,8 @@
   "orders[1].phyllotaxis": "Distichous",
   "orders[1].distichousPlane": "Horizontal",
   "wood.barkAlbedo": [0.323, 0.323, 0.296],
-  "orders[0].leaf.springAlbedo": [0.159, 0.3, 0.039],
-  "orders[0].leaf.summerAlbedo": [0.05, 0.195, 0.03],
+  "orders[0].leaf.springAlbedo": [0.106, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.083, 0.184, 0.037],
   "orders[0].leaf.autumnAlbedo": [0.479, 0.171, 0.023]
  }
 }

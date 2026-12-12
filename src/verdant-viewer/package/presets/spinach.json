@@ -43,8 +43,8 @@
   "view.distanceM": 1.26,
   "view.targetHeightM": 0.12,
   "inflorescence.layout": "None",
-  "orders[0].leaf.springAlbedo": [0.05, 0.254, 0.034],
-  "orders[0].leaf.summerAlbedo": [0.014, 0.114, 0.023],
+  "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.047, 0.104, 0.021],
   "rosette.innerLeafAngleDeg": 15,
   "rosette.outerLeafAngleDeg": 65
  }

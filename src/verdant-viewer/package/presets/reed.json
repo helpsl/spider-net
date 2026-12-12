@@ -69,8 +69,8 @@
   "habit.basalStemCount": 24,
   "habit.basalCrownRadiusM": 0.55,
   "habit.basalSpreadAngleDeg": 4,
-  "orders[0].leaf.springAlbedo": [0.173, 0.3, 0.061],
-  "orders[0].leaf.summerAlbedo": [0.148, 0.3, 0.064],
+  "orders[0].leaf.springAlbedo": [0.115, 0.2, 0.041],
+  "orders[0].leaf.summerAlbedo": [0.099, 0.2, 0.043],
   "orders[0].leaf.autumnAlbedo": [0.584, 0.434, 0.144]
  }
 }

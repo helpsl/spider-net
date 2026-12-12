@@ -63,7 +63,7 @@
   "orders[0].leaf.marginSerration01": 0.45,
   "orders[0].leaf.circinateCoil": 7,
   "rosette.emergingLeaves01": 0.14,
-  "orders[0].leaf.springAlbedo": [0.11, 0.3, 0.039],
-  "orders[0].leaf.summerAlbedo": [0.042, 0.195, 0.03]
+  "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.082, 0.182, 0.036]
  }
 }

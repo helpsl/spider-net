@@ -111,7 +111,7 @@
   "growth.ripeTimeYears": 0.35,
   "growth.phenologySpread01": 0.26,
   "fruit.elongation": 1.5,
-  "fruit.immatureAlbedo": [0.114, 0.254, 0.042],
+  "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
   "fruit.matureAlbedo": [0.539, 0.02, 0.026]
  }
 }

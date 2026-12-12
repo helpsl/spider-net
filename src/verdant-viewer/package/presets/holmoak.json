@@ -21,8 +21,8 @@
   "fruit.distalTaper01": 0.25,
   "fruit.gravitropism": 0.5,
   "fruit.cupuleCover01": 0.4,
-  "flower.calyxAlbedo": [0.3, 0.243, 0.15],
-  "fruit.immatureAlbedo": [0.181, 0.3, 0.039],
+  "flower.calyxAlbedo": [0.2, 0.162, 0.1],
+  "fruit.immatureAlbedo": [0.121, 0.2, 0.04],
   "fruit.matureAlbedo": [0.144, 0.058, 0.018],
   "staminate.layout": "Catkin",
   "staminate.position": "Axillary",
@@ -99,6 +99,6 @@
   "orders[0].leaf.marginToothCount": 10,
   "orders[0].leaf.abaxialAlbedo": [0.323, 0.376, 0.292],
   "orders[0].leaf.springAlbedo": [0.084, 0.162, 0.068],
-  "orders[0].leaf.summerAlbedo": [0.025, 0.068, 0.03]
+  "orders[0].leaf.summerAlbedo": [0.03, 0.067, 0.029]
  }
 }

@@ -44,8 +44,8 @@
   "fruit.matureAlbedo": [0.479, 0.238, 0.023],
   "inflorescence.layout": "None",
   "orders[0].leaf.laminaThicknessM": 0.012,
-  "orders[0].leaf.springAlbedo": [0.134, 0.3, 0.181],
-  "orders[0].leaf.summerAlbedo": [0.078, 0.254, 0.144],
+  "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.121],
+  "orders[0].leaf.summerAlbedo": [0.09, 0.2, 0.113],
   "rosette.innerLeafAngleDeg": 3,
   "rosette.outerLeafAngleDeg": 28
  }

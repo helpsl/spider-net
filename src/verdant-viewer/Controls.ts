@@ -679,7 +679,7 @@ export const Sections: Section[] = [
   },
   {
     title: 'Surfaces: Measured Albedo & Transmittance', items: [
-      { type: 'head', lbl: 'Stem & Root', note: 'Every colour here is physical: an albedo, the share of light the surface reflects (measured diffuse reflectance), or a transmittance, the share it lets through; each in linear sRGB [r, g, b], 0..1, as ρ shows under the well. A pick is held to the range measured for that tissue (green leaves 0.01 .. 0.3, white petals up to 0.85, …).' },
+      { type: 'head', lbl: 'Stem & Root', note: 'Every colour here is physical: an albedo, the share of light the surface reflects (measured diffuse reflectance), or a transmittance, the share it lets through; each in linear sRGB [r, g, b], 0..1, as ρ shows under the well. A pick is held to the range measured for that tissue (green leaves at most 0.2, their red and blue a share of the green as chlorophyll leaves it; white petals up to 0.85, …).' },
       { type: 'range', k: 'woodRoughness', lbl: 'Bark Roughness', min: 0, max: 1, step: 0.01, regen: liveMaterials, fmt: v => v.toFixed(2) },
       { type: 'colors', lbl: 'Bark & Dead Wood Albedo', k0: 'barkAlbedo', k1: 'deadBarkAlbedo' },
       { type: 'select', k: 'barkPattern', lbl: 'Bark Pattern', opts: [['smooth', 'Smooth'], ['furrowed', 'Furrowed (Oak, Ash)'], ['plated', 'Plated (Pine)'], ['scaly', 'Scaly (Spruce, Apple)'], ['peeling_papery', 'Peeling, Papery (Birch)'], ['exfoliating_patches', 'Exfoliating Patches (Plane)'], ['fibrous', 'Fibrous (Redwood, Juniper)'], ['lenticellate', 'Lenticellate (Cherry)'], ['ring_scarred', 'Ring-Scarred (Palm, Bamboo)'], ['leaf_bases', 'Leaf Bases (Date Palm, Cycad)']] },

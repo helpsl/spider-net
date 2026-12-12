@@ -44,8 +44,8 @@
   "inflorescence.layout": "None",
   "orders[0].leaf.marginLobeCount": 3,
   "orders[0].leaf.marginLobeDepth01": 0.4,
-  "orders[0].leaf.springAlbedo": [0.11, 0.3, 0.032],
-  "orders[0].leaf.summerAlbedo": [0.05, 0.254, 0.03],
+  "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.09, 0.2, 0.04],
   "rosette.innerLeafAngleDeg": 10,
   "rosette.outerLeafAngleDeg": 55
  }

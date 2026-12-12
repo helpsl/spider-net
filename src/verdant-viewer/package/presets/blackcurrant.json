@@ -77,8 +77,8 @@
   "orders[0].leaf.laminaPeakPos01": 0.45,
   "orders[0].leaf.laminaBaseRoundness01": 0.9,
   "orders[0].leaf.marginSerration01": 0.15,
-  "orders[0].leaf.springAlbedo": [0.149, 0.3, 0.044],
-  "orders[0].leaf.summerAlbedo": [0.05, 0.195, 0.03],
+  "orders[0].leaf.springAlbedo": [0.099, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.083, 0.184, 0.037],
   "orders[0].leaf.autumnAlbedo": [0.578, 0.392, 0.042],
   "inflorescence.position": "Axillary",
   "inflorescence.tierCount": 9,
@@ -86,7 +86,7 @@
   "inflorescence.peduncleGravitropism": 0.9,
   "flower.petalAlbedo": [0.479, 0.392, 0.188],
   "fruit.elongation": 1,
-  "fruit.immatureAlbedo": [0.134, 0.3, 0.039],
+  "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
   "fruit.matureAlbedo": [0.01, 0.01, 0.014]
  }
 }

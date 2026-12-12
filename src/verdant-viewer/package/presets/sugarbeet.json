@@ -45,8 +45,8 @@
   "orders[0].leaf.marginRuffle01": 0.35,
   "orders[0].leaf.marginRuffleWaves": 7,
   "material.leafCuticleGloss01": 0.6,
-  "orders[0].leaf.springAlbedo": [0.095, 0.3, 0.039],
-  "orders[0].leaf.summerAlbedo": [0.028, 0.159, 0.03],
+  "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.067, 0.148, 0.03],
   "rosette.innerLeafAngleDeg": 12,
   "rosette.outerLeafAngleDeg": 65
  }

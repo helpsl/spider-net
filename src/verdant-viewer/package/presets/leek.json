@@ -77,11 +77,11 @@
   "fruit.ribDepth01": 0.08,
   "fruit.gravitropism": -0.45,
   "fruit.curvature01": 0.22,
-  "fruit.immatureAlbedo": [0.065, 0.246, 0.018],
+  "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
   "fruit.matureAlbedo": [0.8, 0.556, 0.017],
   "view.distanceM": 1.72,
   "view.targetHeightM": 0.4,
-  "orders[0].leaf.springAlbedo": [0.102, 0.254, 0.195],
-  "orders[0].leaf.summerAlbedo": [0.05, 0.195, 0.144]
+  "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.154],
+  "orders[0].leaf.summerAlbedo": [0.084, 0.186, 0.137]
  }
 }

@@ -49,7 +49,7 @@
   "orders[0].leaf.bladeArch": 0.35,
   "orders[0].divergenceAngleDeg": 180,
   "orders[0].leaf.variegation01": 0.26,
-  "orders[0].leaf.abaxialAlbedo": [0.109, 0.254, 0.102],
+  "orders[0].leaf.abaxialAlbedo": [0.114, 0.253, 0.101],
   "orders[0].leaf.leafDensity": 0.34,
   "orders[0].leaf.abscission01": 0,
   "environment.season01": 0.95,

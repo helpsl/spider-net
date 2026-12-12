@@ -90,7 +90,7 @@
   "fruit.radiusM": 0.008,
   "fruit.elongation": 1.4,
   "fruit.gravitropism": 0.9,
-  "fruit.immatureAlbedo": [0.181, 0.3, 0.039],
+  "fruit.immatureAlbedo": [0.121, 0.2, 0.04],
   "fruit.matureAlbedo": [0.023, 0.014, 0.03],
   "view.distanceM": 10.77,
   "view.targetHeightM": 3.21,
@@ -98,8 +98,8 @@
   "wood.buttressFlangeCount": 5,
   "wood.buttressReachRatio": 0.16,
   "wood.rootFlareRatio": 1.5,
-  "orders[0].leaf.abaxialAlbedo": [0.457, 0.5, 0.436],
-  "orders[0].leaf.springAlbedo": [0.236, 0.3, 0.174],
+  "orders[0].leaf.abaxialAlbedo": [0.45, 0.5, 0.4],
+  "orders[0].leaf.springAlbedo": [0.157, 0.2, 0.116],
   "orders[0].leaf.summerAlbedo": [0.133, 0.188, 0.102],
   "flower.petalAlbedo": [0.85, 0.818, 0.656]
  }

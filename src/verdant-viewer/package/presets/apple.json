@@ -96,7 +96,7 @@
   "fruit.elongation": 1,
   "fruit.polarIndent01": 0.12,
   "fruit.gravitropism": 0.9,
-  "fruit.immatureAlbedo": [0.183, 0.3, 0.028],
+  "fruit.immatureAlbedo": [0.122, 0.2, 0.04],
   "fruit.matureAlbedo": [0.578, 0.021, 0.023],
   "view.distanceM": 8,
   "view.targetHeightM": 2.4

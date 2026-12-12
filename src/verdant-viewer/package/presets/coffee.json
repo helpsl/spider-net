@@ -81,13 +81,13 @@
   "orders[0].leaf.laminaApexRoundness01": 0,
   "orders[0].leaf.marginRuffle01": 0.25,
   "orders[0].leaf.marginRuffleWaves": 8,
-  "orders[0].leaf.springAlbedo": [0.11, 0.3, 0.032],
-  "orders[0].leaf.summerAlbedo": [0.014, 0.091, 0.019],
+  "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.038, 0.084, 0.018],
   "flower.petalAlbedo": [0.85, 0.842, 0.797],
   "inflorescence.position": "Axillary",
   "inflorescence.peduncleLengthM": 0.005,
   "fruit.elongation": 1.2,
-  "fruit.immatureAlbedo": [0.095, 0.3, 0.039],
+  "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
   "fruit.matureAlbedo": [0.479, 0.014, 0.012]
  }
 }

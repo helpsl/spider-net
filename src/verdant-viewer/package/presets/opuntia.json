@@ -60,7 +60,7 @@
   "wood.junctionWeld": 0,
   "wood.rootFlareRatio": 1,
   "orders[0].stemChlorophyll01": 0.95,
-  "wood.greenStemAlbedo": [0.114, 0.254, 0.058],
+  "wood.greenStemAlbedo": [0.09, 0.2, 0.046],
   "orders[0].tropism.gravitropism": -0.5,
   "orders[0].tropism.selfWeightSag": 0.02,
   "orders[0].tropism.phototropism": 0.3,
@@ -104,7 +104,7 @@
   "growth.floweringTimeYears": 0.08,
   "growth.ripeTimeYears": 0.5,
   "fruit.elongation": 1.4,
-  "fruit.immatureAlbedo": [0.134, 0.3, 0.039],
+  "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
   "fruit.matureAlbedo": [0.434, 0.014, 0.042],
   "view.distanceM": 3.2,
   "view.targetHeightM": 0.75

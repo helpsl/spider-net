@@ -96,7 +96,7 @@
   "fruit.ribCount": 12,
   "fruit.ribDepth01": 0.14,
   "fruit.gravitropism": 0.85,
-  "fruit.immatureAlbedo": [0.027, 0.133, 0.014],
+  "fruit.immatureAlbedo": [0.056, 0.123, 0.025],
   "fruit.matureAlbedo": [0.8, 0.143, 0.01],
   "view.distanceM": 5.2,
   "view.targetHeightM": 0.65

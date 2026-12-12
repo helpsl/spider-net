@@ -81,14 +81,14 @@
   "fruit.elongation": 5.5,
   "fruit.curvature01": 0.08,
   "fruit.gravitropism": 0.95,
-  "fruit.immatureAlbedo": [0.05, 0.195, 0.025],
+  "fruit.immatureAlbedo": [0.083, 0.184, 0.037],
   "fruit.matureAlbedo": [0.023, 0.102, 0.016],
   "view.distanceM": 4.19,
   "view.targetHeightM": 1.15,
   "orders[0].leaf.laminaPeakPos01": 0.4,
   "orders[0].leaf.laminaBaseRoundness01": 0.9,
-  "orders[0].leaf.springAlbedo": [0.11, 0.3, 0.032],
-  "orders[0].leaf.summerAlbedo": [0.05, 0.195, 0.025],
+  "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.083, 0.184, 0.037],
   "fruit.distalTaper01": 0.05,
   "growth.leafAutumnTimeYears": 0.8
  }

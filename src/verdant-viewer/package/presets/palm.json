@@ -80,7 +80,7 @@
   "fruit.peakPos01": 0.5,
   "fruit.distalTaper01": 0.05,
   "fruit.gravitropism": 0.6,
-  "fruit.immatureAlbedo": [0.147, 0.254, 0.025],
+  "fruit.immatureAlbedo": [0.116, 0.2, 0.04],
   "fruit.matureAlbedo": [0.254, 0.144, 0.034],
   "environment.season01": 0.7,
   "growth.bloomTimeYears": 0.3,

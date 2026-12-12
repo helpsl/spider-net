@@ -79,8 +79,8 @@
   "wood.buttressReachRatio": 0.14,
   "orders[0].leaf.marginSerration01": 0.25,
   "orders[0].leaf.marginToothCount": 14,
-  "orders[0].leaf.springAlbedo": [0.16, 0.3, 0.038],
-  "orders[0].leaf.summerAlbedo": [0.061, 0.212, 0.03],
+  "orders[0].leaf.springAlbedo": [0.107, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.09, 0.2, 0.04],
   "orders[0].leaf.autumnAlbedo": [0.65, 0.42, 0.041]
  }
 }

@@ -33,7 +33,7 @@
   "orders[0].acrotony01": 0.52,
   "wood.pipeModelExponent": 2.15,
   "orders[0].stemChlorophyll01": 0.75,
-  "wood.greenStemAlbedo": [0.23, 0.3, 0.037],
+  "wood.greenStemAlbedo": [0.153, 0.2, 0.04],
   "wood.barkAlbedo": [0.451, 0.323, 0.084],
   "orders[0].tropism.gravitropism": -0.78,
   "orders[0].tropism.selfWeightSag": 0.3,

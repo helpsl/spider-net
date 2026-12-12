@@ -85,8 +85,8 @@
   "orders[0].leaf.marginSerration01": 0.1,
   "orders[0].leaf.marginToothCount": 12,
   "material.leafCuticleGloss01": 0.5,
-  "orders[0].leaf.springAlbedo": [0.11, 0.3, 0.044],
-  "orders[0].leaf.summerAlbedo": [0.068, 0.254, 0.037],
+  "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
+  "orders[0].leaf.summerAlbedo": [0.09, 0.2, 0.04],
   "orders[0].leaf.autumnAlbedo": [0.65, 0.454, 0.04],
   "wood.barkAlbedo": [0.102, 0.068, 0.042]
  }

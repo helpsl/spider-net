@@ -453,12 +453,14 @@ export interface VerdantLeaf {
    * whiten it (whitebeam, olive). Range 0.01 .. 0.5 each channel. Default [0.065, 0.144, 0.061]. */
   abaxialAlbedo: VerdantAlbedo;
   /** Albedo: leaf spring.
-   * Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
-   * (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Read for the whole plant: set on orders[0] only. Range 0.01 .. 0.3 each channel. Default [0.055, 0.3, 0.035]. */
+   * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
+   * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
+   * red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Read for the whole plant: set on orders[0] only. Range 0.01 .. 0.2 each channel. Default [0.09, 0.2, 0.04]. */
   springAlbedo: VerdantAlbedo;
   /** Albedo: leaf summer.
-   * Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
-   * (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Read for the whole plant: set on orders[0] only. Range 0.01 .. 0.3 each channel. Default [0.022, 0.162, 0.024]. */
+   * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
+   * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
+   * red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Read for the whole plant: set on orders[0] only. Range 0.01 .. 0.2 each channel. Default [0.067, 0.148, 0.03]. */
   summerAlbedo: VerdantAlbedo;
   /** Albedo: leaf autumn.
    * Measured, autumn leaves: carotenoid yellows about 0.3 .. 0.6 of red and green light,
@@ -476,8 +478,8 @@ export interface VerdantLeaf {
    * straw. Range 0.02 .. 0.6 each channel. Default [0.147, 0.102, 0.042]. */
   stipeAlbedo: VerdantAlbedo;
   /** Albedo: midrib; null = the leaf's, paler.
-   * Measured, green tissue: about 0.03 .. 0.20 of green light, 0.02 .. 0.08 of red and blue; a
-   * pale midrib or vein up to 0.4. Range 0.01 .. 0.4 each channel. Default null. */
+   * Measured, green tissue: as the leaf's (red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the
+   * green), a pale midrib or vein up to 0.4. Range 0.01 .. 0.4 each channel. Default null. */
   midribAlbedo: VerdantAlbedo | null;
 }
 
@@ -824,8 +826,9 @@ export interface VerdantWood {
    * Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.042, 0.032, 0.024]. */
   oldBarkAlbedo: VerdantAlbedo;
   /** Albedo: stem green.
-   * Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
-   * (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.04, 0.195, 0.04]. */
+   * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
+   * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
+   * red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.082, 0.183, 0.037]. */
   greenStemAlbedo: VerdantAlbedo;
 }
 
@@ -1105,8 +1108,9 @@ export interface VerdantInflorescence {
    * reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.107, 0.01, 0.027]. */
   bractAlbedo: VerdantAlbedo;
   /** Albedo: stalk.
-   * Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
-   * (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.063, 0.195, 0.033]. */
+   * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
+   * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
+   * red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.085, 0.188, 0.038]. */
   stalkAlbedo: VerdantAlbedo;
   /** Albedo: spikelet.
    * Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
@@ -1171,8 +1175,9 @@ export interface VerdantFlower {
    * reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default null. */
   labellumAlbedo: VerdantAlbedo | null;
   /** Albedo: calyx.
-   * Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
-   * (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.04, 0.178, 0.022]. */
+   * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
+   * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
+   * red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.075, 0.166, 0.033]. */
   calyxAlbedo: VerdantAlbedo;
   /** Albedo: floral center.
    * Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
@@ -1246,8 +1251,9 @@ export interface VerdantFruit {
   /** Cupule Spines (0 a smooth cup .. 1 a chestnut's burr). Range 0 .. 1. Default 0. */
   cupuleSpines01: number;
   /** Albedo: fruit immature.
-   * Measured, green tissue: about 0.03 .. 0.20 of green light and 0.02 .. 0.08 of red and blue
-   * (chlorophyll absorbs most of the rest); pale young growth up to 0.3. Range 0.01 .. 0.3 each channel. Default [0.047, 0.223, 0.022]. */
+   * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
+   * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;
+   * red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green (chlorophyll absorbs them, not all). Range 0.01 .. 0.2 each channel. Default [0.09, 0.2, 0.04]. */
   immatureAlbedo: VerdantAlbedo;
   /** Albedo: fruit mature.
    * Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red
