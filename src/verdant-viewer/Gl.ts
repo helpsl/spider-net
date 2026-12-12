@@ -1,4 +1,4 @@
-import type { MeshStream, TemplateMesh } from './package/Verdant';
+import type { MeshStream, TemplateMesh } from '@helpsl/verdant';
 import { scene } from './Scene';
 
 /** The Verdant viewer's WebGL helpers: shaders compiled and linked, a mesh's streams put in buffers. */
@@ -45,12 +45,16 @@ export function Compile(type: number, src: string): WebGLShader {
   return s;
 }
 
-/** A program linked from a vertex and a fragment shader's source; throws with the linker's log. */
-export function MakeProg(vs: string, fs: string): WebGLProgram {
+/**
+ * A program linked from a vertex and a fragment shader's source; throws with the linker's log.
+ * `feedback`: the vertex shader's outputs it records (transform feedback, one buffer).
+ */
+export function MakeProg(vs: string, fs: string, feedback?: string[]): WebGLProgram {
   const gl = scene.gl;
   const p = gl.createProgram()!;
   gl.attachShader(p, Compile(gl.VERTEX_SHADER, vs));
   gl.attachShader(p, Compile(gl.FRAGMENT_SHADER, fs));
+  if (feedback) gl.transformFeedbackVaryings(p, feedback, gl.INTERLEAVED_ATTRIBS);
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(String(gl.getProgramInfoLog(p)));
   return p;

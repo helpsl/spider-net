@@ -1,5 +1,5 @@
 import { PresetGroups, PresetList, RangeText, RangeValue, Sections, type ControlItem } from '../../src/verdant-viewer/Controls';
-import { ApplyPreset, PresetParams } from '../../src/verdant-viewer/Preset';
+import { AlbedoText, ApplyPreset, PresetParams } from '../../src/verdant-viewer/Preset';
 import { scene, state } from '../../src/verdant-viewer/Scene';
 import { ThumbOf } from '../../src/verdant-viewer/Sliders';
 import './verdant.scss';
@@ -21,7 +21,10 @@ const Gravities: [string, string][] = [['9.81', '1g'], ['3.72', 'Mars'], ['1.62'
  */
 function Control({ it, at }: { it: ControlItem, at: string }) {
   if (it.type === 'head')
-    return <h3>{it.lbl}</h3>;
+    return <>
+      <h3>{it.lbl}</h3>
+      {it.note && <p className="ctrl-note">{it.note}</p>}
+    </>;
   if (it.type === 'range') {
     const v = RangeValue(it, state);
     return <label className="ctrl" data-item={at}>
@@ -50,6 +53,7 @@ function Control({ it, at }: { it: ControlItem, at: string }) {
           {[it.k0, it.k1].map((k) => k && <input type="color" name={k} aria-label={it.lbl} value={(values[k] as string | null) || '#808080'} />)}
         </span>
       </span>
+      <span className="ctrl-albedo">{[it.k0, it.k1].map((k) => k && <output data-for={k}>{AlbedoText(k, values[k] as string | null)}</output>)}</span>
     </div>;
   }
   if (it.type === 'check') {

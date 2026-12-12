@@ -1,9 +1,9 @@
 import { Applies } from './Applies';
 import { RangeText, RangeValue, Sections } from './Controls';
-import type { PlantParams } from './package/Verdant';
-import { DEFAULTS, paramsToFlat } from './package/params';
+import type { PlantParams } from '@helpsl/verdant';
+import { DEFAULTS, paramsToFlat } from './host/params';
 import { Regenerate, RegenerateIfPending, RegenerateLive } from './Plant';
-import { ApplyPreset, PresetParams } from './Preset';
+import { AlbedoText, ApplyPreset, HeldColour, PresetParams } from './Preset';
 import { cam, scene, state, type ViewerState } from './Scene';
 import { ThumbOf, ValueAt } from './Sliders';
 import { SetTime, TimeFromState, TimeMax } from './Time';
@@ -210,15 +210,23 @@ export function InitUi(form: HTMLElement) {
       uiBindings.push(() => { sel.value = String(values[it.k]); });
     } else if (it.type === 'colors') {
       const wells = [...row.querySelectorAll<HTMLInputElement>('input[type="color"]')];
+      const shown = (name: string) => row.querySelector<HTMLOutputElement>(`output[data-for="${name}"]`)!;
       for (const well of wells) {
         well.addEventListener('input', () => {
-          values[well.name] = well.value;
+          values[well.name] = HeldColour(well.name, well.value);
+          shown(well.name).textContent = AlbedoText(well.name, values[well.name] as string);
           RegenerateLive();
         });
-        well.addEventListener('change', RegenerateIfPending);
+        // the pick as held: within the range measured for that tissue
+        well.addEventListener('change', () => { well.value = values[well.name] as string; RegenerateIfPending(); });
       }
       // (null: the core's own)
-      uiBindings.push(() => { for (const well of wells) well.value = (values[well.name] as string | null) || '#808080'; });
+      uiBindings.push(() => {
+        for (const well of wells) {
+          well.value = (values[well.name] as string | null) || '#808080';
+          shown(well.name).textContent = AlbedoText(well.name, values[well.name] as string | null);
+        }
+      });
     } else if (it.type === 'check') {
       const box = row.querySelector('input')!;
       box.addEventListener('change', () => {

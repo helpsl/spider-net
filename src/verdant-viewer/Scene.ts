@@ -1,7 +1,7 @@
-import type { PlantOutput } from './package/Verdant';
-import type { VerdantCore } from './package/core';
-import type { FlatParams } from './package/params';
-import { DEFAULTS } from './package/params';
+import type { PlantOutput } from '@helpsl/verdant';
+import type { VerdantModule } from '@helpsl/verdant';
+import type { FlatParams } from './host/params';
+import { DEFAULTS } from './host/params';
 import type { MeshGl } from './Gl';
 import type { InstMesh } from './Instances';
 import type { FrondGl, LinearGl, OrganGl, RecGl } from './Organs';
@@ -32,7 +32,7 @@ export const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1, panX: 0, 
 
 export const scene = {
   /** The generator on the page's own thread (null: its module did not load). */
-  pageCore: null as VerdantCore | null,
+  pageCore: null as VerdantModule | null,
   gl: null as unknown as WebGL2RenderingContext,
   progMain: null as unknown as WebGLProgram,
   progInst: null as unknown as WebGLProgram,
@@ -42,6 +42,9 @@ export const scene = {
   progOrgan: null as unknown as WebGLProgram,
   progFrond: null as unknown as WebGLProgram,
   progTubeBake: null as WebGLProgram | null,
+  progTubeSel: null as unknown as WebGLProgram,
+  /** The instances' level pick (VsInstPick); null where it failed: picked on the CPU. */
+  progInstPick: null as WebGLProgram | null,
   supportGL: null as MeshGl | null,
   instMeshes: [] as (InstMesh | null)[],
   organGL: [] as OrganGl[],
@@ -52,8 +55,6 @@ export const scene = {
   lineCount: 0,
   /** The plant's tubes on the GPU. */
   tubeGL: null as TubeGl | null,
-  /** The tube points' values baked a growth time (BakeTubes); off: worked out at each vertex (to compare). */
-  bakeOn: true,
   /** Off: everything drawn, to compare. */
   cullOn: true,
   /** The performance report: wood drawn without its bark's pattern. */

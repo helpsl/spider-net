@@ -1,0 +1,10 @@
+{
+  // The host scripts (plain JavaScript with JSDoc) against the package's types.
+  "compilerOptions": {
+    "target": "es2022", "module": "esnext", "moduleResolution": "bundler",
+    "lib": ["es2022", "dom"], "types": [],
+    "allowJs": true, "checkJs": true, "strict": true, "noEmit": true, "skipLibCheck": false,
+    "noUnusedLocals": true, "noUnusedParameters": true
+  },
+  "files": ["VerdantOutput.js", "../src/verdant-viewer/package/VerdantConstants.d.ts", "VerdantFlatParams.d.ts"]
+}

@@ -1,13 +1,9 @@
-import type { MeshStream, PlantOutput, PlantParams, Template, TemplateId } from './package/Verdant';
-import type { FlatParams } from './package/params';
-import { VerdantClient } from './package/client';
-import { load } from './package/core';
-import { supportMesh } from './package/mesh';
-import { DEFAULTS, DEFAULT_PARAMS, mergeParams, paramsToFlat } from './package/params';
+import { CancelledError, VerdantClient, load, type MeshStream, type PlantOutput, type PlantParams, type PlantResult, type Template, type TemplateId } from '@helpsl/verdant';
+import { supportMesh } from './host/mesh';
 import ModuleUrl from './package/verdant-core.wasm?url';
-import VerdantWorkerUrl from './VerdantWorker.ts?worker';
+import VerdantWorkerUrl from './VerdantWorker.ts?moduleworker';
 import { UploadMesh, type MeshGl } from './Gl';
-import { UploadInstanced, type InstMesh, type InstSet } from './Instances';
+import { DeletePick, UploadInstanced, type InstMesh, type InstSet } from './Instances';
 import { BuildLines } from './Lines';
 import { DeleteFronds, DeleteOrgans, DeleteRecorded, UploadFronds, UploadLinearOrgans, UploadOrgans, UploadRecorded } from './Organs';
 import { PresetParams } from './Preset';
@@ -21,44 +17,59 @@ import { RefreshApplies, SetStat, ShowError } from './Ui';
  * worker runs) as the controls change, and put on the GPU.
  */
 
-// Plants are built by the worker. Without workers (an old browser) the page builds on its own
-// thread.
-let verdant: VerdantClient | false | null = null, lastRequested = '';
-// A worker that fails before saying anything can't load here (a sandbox, a host without the
-// file): build on the page from then on, and hand the client inert workers so it stops
-// making new ones
-let workerBroken = false;
-function makeVerdantWorker(): Worker {
-  // (inert: only what the client touches of a worker)
-  if (workerBroken) return { postMessage() { /* inert */ }, terminate() { /* inert */ }, onmessage: null, onerror: null } as unknown as Worker;
-  const w = new Worker(VerdantWorkerUrl);
-  let heard = false;
-  w.addEventListener('message', () => { heard = true; });
-  w.addEventListener('error', () => {
-    if (heard || workerBroken) return;
-    workerBroken = true;
-    console.warn('the generator worker did not load; building on the page');
-    setTimeout(() => {
-      verdant = false;
-      lastRequested = '';
-      Regenerate();
-    }, 0);
-  });
-  return w;
+/** A build that a newer request is waiting behind is abandoned after this long (the worker restarted). */
+const ABANDON_AFTER_MS = 300;
+/** Cluster pools kept for a restarted worker (the newest). */
+const POOLS_KEPT = 3;
+
+// Plants are built by the worker, one at a time: the newest request waits (replacing any
+// other waiting), and a build it waits behind for ABANDON_AFTER_MS is abandoned. Without a
+// worker (an old browser, a worker that can't load) the page builds on its own thread.
+let client: VerdantClient | null = null, pageOnly = false, lastRequested = '';
+let building: { started: number, cancel: () => void } | null = null;
+let waiting: { params: PlantParams, playback: boolean } | null = null;
+let abandonTimer: ReturnType<typeof setTimeout> | null = null;
+/** How long the shown plant took to build, as the page waited for it. */
+let buildMs = 0;
+/** Every template the shown plant uses (the worker sends each once: knownTemplates). */
+const templates = new Map<TemplateId, Template>();
+/** The pools of twig clusters the worker baked, for a new worker to adopt. */
+const pools = new Map<string, ArrayBuffer>();
+
+function workerFailed(why: string) {
+  if (pageOnly) return;
+  pageOnly = true;
+  console.warn('the generator worker did not load (' + why + '); building on the page');
+  dropClient();
+  lastRequested = '';
+  Regenerate();
 }
-function verdantClient() {
-  if (verdant === null) {
+function dropClient() {
+  if (abandonTimer) clearTimeout(abandonTimer);
+  abandonTimer = null;
+  if (building) building.cancel();
+  building = null;
+  if (client) client.terminate();
+  client = null;
+}
+function verdantClient(): VerdantClient | null {
+  if (pageOnly) return null;
+  if (!client) {
     try {
-      verdant = new VerdantClient(makeVerdantWorker);
+      const wasm = new URL(ModuleUrl, self.location.href).href;
+      const worker = new Worker(VerdantWorkerUrl + '?wasm=' + encodeURIComponent(wasm), { type: 'module' });
+      const made = client = new VerdantClient(worker);
+      made.ready.catch((err: Error) => { if (client === made) workerFailed(err.message); });
+      for (const [key, pool] of pools) void made.adoptPool(key, pool.slice(0)).catch(() => { /* (its build will bake it again) */ });
     } catch (err) {
-      verdant = false;
-      console.warn('no generator worker; building on the page:', (err as Error).message);
+      workerFailed((err as Error).message);
+      return null;
     }
   }
-  return verdant;
+  return client;
 }
 /** The worker is building a plant (false where the page builds on its own thread). */
-export const ClientBusy = () => !!(verdant && verdant.busy);
+export const ClientBusy = () => !!(building || waiting);
 // Everything a build depends on. Not the season, which is drawn live, so moving Time within
 // a year never rebuilds; and when playing growth back, not the age either.
 const buildKey = () => JSON.stringify({ ...state, season: 0, ...(PlaybackOn() ? { ontogenyAge: 1, clusterSizeRatio: 0 } : {}) });
@@ -74,58 +85,94 @@ export function Regenerate() {
   // growth playback: the plant at full age, played back to the Time (no rebuild as it moves)
   // (and no twig clusters: each twig plays back on its own, leaf by leaf; drawn, clusters
   // saved nothing here: the oak 5.4M triangles without, 5.6M with)
-  const pb = PlaybackOn();
-  if (pb) {
+  const playback = PlaybackOn();
+  if (playback) {
     params.age01 = 1;
     params.habit = { ...(params.habit || {}), clusterMaxSizeRatio: 0 };
   }
-  const client = verdantClient();
-  if (!client) {
+  if (!verdantClient()) {
     try {
-      ApplyPlant(localPlant(params), pb);
+      if (!scene.pageCore) throw new Error('the core\'s module did not load');
+      const started = performance.now(), result = scene.pageCore.generate(params, true, [...templates.keys()]);
+      buildMs = performance.now() - started;
+      ApplyPlant(kept(result), playback);
     } catch (err) {
       ShowError('Generation Error: ' + (err as Error).message);
     }
     return;
   }
+  waiting = { params, playback };
+  if (!building) startWaiting();
+  else scheduleAbandon();
+}
+function startWaiting() {
+  const c = verdantClient();
+  if (!c || !waiting) return;
+  const { params, playback } = waiting;
+  waiting = null;
   SetStat('ms', 'building');
-  client.generate({ params, onProgress: (pass, f) => { SetStat('ms', pass + ' ' + Math.round(f * 100) + '%'); } })
-    .then((p) => ApplyPlant(p, pb), (err: Error) => { if (err.name !== 'VerdantCancelled' && !workerBroken) ShowError('Generation Error: ' + err.message); });
+  const call = c.generate(params, true, [...templates.keys()], {
+    progress: (pass, f) => { SetStat('ms', pass + ' ' + Math.round(f * 100) + '%'); },
+    clusterPool: (key, pool) => {
+      pools.delete(key);
+      pools.set(key, pool);
+      while (pools.size > POOLS_KEPT) pools.delete(pools.keys().next().value as string);
+    },
+  });
+  let done = false;
+  const ended = () => {
+    if (done) return false;
+    done = true;
+    building = null;
+    if (abandonTimer) clearTimeout(abandonTimer);
+    abandonTimer = null;
+    return true;
+  };
+  const started = performance.now();
+  building = { started, cancel: ended };
+  call.then((result) => {
+    if (!ended()) return;
+    buildMs = performance.now() - started;
+    ApplyPlant(kept(result), playback);
+    startWaiting();
+  }, (err: Error) => {
+    if (!ended()) return;
+    if (!(err instanceof CancelledError) && !pageOnly) ShowError('Generation Error: ' + err.message);
+    startWaiting();
+  });
 }
-// the page's own build (no worker): packed as the worker packs it, its templates
-// kept here as the client keeps them
-const localTemplates = new Map<TemplateId, Template>(), localSent = new Set<TemplateId>();
-/** Parameter structs (a request's) as the core's flat parameters, onto the defaults. */
-export const FlatOf = (params: PlantParams): FlatParams => ({ ...DEFAULTS, ...paramsToFlat(mergeParams(DEFAULT_PARAMS, params)) });
-function localPlant(params: PlantParams) {
-  if (!scene.pageCore) throw new Error('the core\'s module did not load');
-  const { plant, templates } = scene.pageCore.generate(FlatOf(params), localSent);
-  for (const t of templates) localTemplates.set(t.id, t);
-  return plant;
+// a build a newer request waits behind, running too long: abandoned (the worker restarted,
+// its pools adopted again)
+function scheduleAbandon() {
+  if (abandonTimer || !building) return;
+  abandonTimer = setTimeout(() => {
+    abandonTimer = null;
+    if (!building || !waiting) return;
+    dropClient();
+    startWaiting();
+  }, Math.max(0, building.started + ABANDON_AFTER_MS - performance.now()));
 }
-/** Where the templates live: the client's, or the page's own. */
-export const TemplateOf = (id: TemplateId) => (verdant ? verdant.template(id) : localTemplates.get(id));
+/** A result's templates kept (with those it reuses), its plant given. */
+function kept(result: PlantResult): PlantOutput {
+  for (const t of result.templates) templates.set(t.id, t);
+  return result.plant;
+}
+/** A template the shown plant's instance sets place. */
+export const TemplateOf = (id: TemplateId) => templates.get(id);
 // templates the shown plant doesn't use are dropped (each build of a changed leaf
-// makes new ones)
+// makes new ones; a later plant that uses one again gets it again)
 function forgetUnused(plant: PlantOutput) {
   const used = new Set(plant.instanceSets.map(s => s.template));
-  if (verdant) verdant.forget([...verdant.templates.keys()].filter(id => !used.has(id)));
-  else {
-    for (const id of [...localTemplates.keys()]) {
-      if (!used.has(id)) {
-        localTemplates.delete(id);
-        localSent.delete(id);
-      }
-    }
-  }
+  for (const id of [...templates.keys()]) if (!used.has(id)) templates.delete(id);
 }
 /** A built plant put on the GPU in place of the one shown (`playback`: built at full age, to play back). */
 export function ApplyPlant(plant: PlantOutput, playback = false) {
   const gl = scene.gl;
   try {
     scene.curPlayback = playback && !!(plant.tubes && plant.tubes.tubeCount);
-    scene.curTop = plant.tubes ? plant.tubes.age : 0;
-    scene.curYears = plant.tubes ? plant.tubes.years : 1;
+    scene.curTop = plant.age;
+    scene.curYears = plant.years;
+    for (const im of scene.instMeshes) if (im && im.lod) DeletePick(im);
     for (const m of [scene.supportGL, ...scene.instMeshes.flatMap<MeshGl | null>(im => (im && im.lod ? im.lods : [im]))]) {
       if (!m) continue;
       gl.deleteVertexArray(m.vao);
@@ -177,7 +224,7 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
     SetStat('br', String(plant.stats.branches));
     SetStat('lf', String(plant.stats.leaves));
     SetStat('vg', plant.site.vigor.toFixed(2) + (plant.site.limitedBy ? ' (' + plant.site.limitedBy + (plant.site.dead ? ', dead' : '') + ')' : ''));
-    SetStat('ms', plant.stats.ms.toFixed(1) + 'ms');
+    SetStat('ms', buildMs.toFixed(1) + 'ms');
   } catch (err) {
     ShowError('Display Error: ' + (err as Error).message);
   }
@@ -185,20 +232,18 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
 
 /** The surface sliders change only how the plant is drawn: no rebuild (false). */
 export function LiveMaterials() {
-  if (scene.pageCore) scene.curMaterials = scene.pageCore.materials(FlatOf(PresetParams()));
+  if (scene.pageCore) scene.curMaterials = scene.pageCore.materials(PresetParams());
   return false;
 }
 
 /**
- * A module on the page's thread too (scene.pageCore): it evaluates recorded organ sets as their time
- * moves, gives materials as their controls move, and builds when there is no worker. Fetched from
- * where the build put it; where the build inlined it (a data URL), its bytes handed over as they
- * are, since a page's content security policy may not let it fetch a data URL.
+ * The module on the page's thread too (scene.pageCore): it evaluates recorded organ sets as
+ * their time moves, gives materials as their controls move, and builds when there is no
+ * worker. Fetched from where the build put it.
  */
 export async function LoadPageCore(): Promise<void> {
   try {
-    const inlined = /^data:[^,]*;base64,/.exec(ModuleUrl);
-    scene.pageCore = await load(inlined ? Uint8Array.from(atob(ModuleUrl.slice(inlined[0].length)), (c) => c.charCodeAt(0)) : fetch(ModuleUrl));
+    scene.pageCore = await load(fetch(ModuleUrl));
   } catch (err) {
     console.warn('the core\'s module did not load on the page:', (err as Error).message);
   }

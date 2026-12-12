@@ -1,6 +1,6 @@
-import type { PlantParams } from './package/Verdant';
-import { DEFAULTS, flatToParams, hexToRgb, paramsToFlat } from './package/params';
-import PresetData from './package/presets.json';
+import type { PlantParams } from '@helpsl/verdant';
+import { DEFAULTS, flatToParams, hexToRgb, holdColour, paramsToFlat, rgbToHex } from './host/params';
+import PresetData from './host/presets.json';
 import { cam, scene, state, type ViewerState } from './Scene';
 import { TimeFromState } from './Time';
 
@@ -10,11 +10,11 @@ import { TimeFromState } from './Time';
  * structs) and the shown values on their way back to that form.
  */
 
-/** {'environment.gravityMps2': 0, 'orders[1].leaf.sizeM': 0.2, ...} as nested structs (colours from "#rrggbb" to linear RGB). */
+/** {'environment.gravityMps2': 0, 'orders[1].leaf.sizeM': 0.2, ...} as nested structs (colours are linear [r, g, b] in both). */
 function FromPaths(paths: Record<string, unknown>): PlantParams {
   const params: Record<string, unknown> = {};
   for (const [key, given] of Object.entries(paths)) {
-    const value = typeof given === 'string' && /^#[0-9a-fA-F]{6}$/.test(given) ? hexToRgb(given) : given;
+    const value = given;
     const parts = key.split('.');
     let at = params;
     for (let i = 0; i < parts.length - 1; i++) {
@@ -31,6 +31,19 @@ function FromPaths(paths: Record<string, unknown>): PlantParams {
     at[parts[parts.length - 1]] = value;
   }
   return params as unknown as PlantParams;
+}
+
+/** A colour well's physical value as sent to the core: ρ albedo (reflectance) or τ transmittance, linear [r, g, b], held to its measured range. */
+export function AlbedoText(key: string, hex: string | null): string {
+  const symbol = key.endsWith('Transmittance') ? 'τ' : 'ρ';
+  if (!hex)
+    return symbol + ' auto';
+  return symbol + ' ' + holdColour(key, hexToRgb(hex)).map((x) => x.toFixed(3)).join(' · ');
+}
+
+/** A picked "#rrggbb" moved into its key's measured range (and a green onto its measured shares of red and blue), as the core will take it. */
+export function HeldColour(key: string, hex: string): string {
+  return rgbToHex(holdColour(key, hexToRgb(hex)));
 }
 
 const paths = (PresetData as { presets: Record<string, Record<string, unknown>> }).presets;
