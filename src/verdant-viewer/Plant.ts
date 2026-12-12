@@ -216,6 +216,7 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
     });
     forgetUnused(plant);
     scene.curLightDir = plant.lightDir;
+    scene.curBounds = plant.bounds;
     scene.curSeasonKeys = plant.seasonKeys;
     scene.curMaterials = plant.materials;
     scene.curCropLoad = plant.cropLoad || null;

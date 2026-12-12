@@ -1,4 +1,5 @@
 import { scene, state, type ViewerState } from './Scene';
+import { sky } from './Sky';
 import { SetTime } from './Time';
 
 /**
@@ -67,10 +68,10 @@ export type ParamRangeItem<K extends NumberKey = NumberKey> = K extends NumberKe
   maxFn?: undefined;
 } : never;
 
-/** A slider bound to a value of the page, not a parameter: Time (scene.timeYears). */
+/** A slider bound to a value of the page, not a parameter: Time (scene.timeYears), the sky and the camera (Sky.ts). */
 export interface PageRangeItem extends RangeBase {
   /** The value's name (no key of the state; Time's three sliders refresh together by it). */
-  k: 'timeYears';
+  k: 'timeYears' | 'skyTurbidity' | 'exposureCompensation';
   /** The value as the readout's text. */
   fmt: (v: number) => string;
   /** A Play / Pause button beside the readout (it runs Time). */
@@ -740,6 +741,15 @@ export const Sections: Section[] = [
     title: 'Per-Order Overrides & Preset JSON', items: [
       { type: 'json', k: 'perOrder', lbl: 'Orders 1, 2, …: [ {order 1}, {order 2}, … ] — each entry sets values for that order and the orders above it, e.g. [{"phyllotaxis": "Distichous", "tropism": {"gravitropism": 0}}]', rows: 6 },
       { type: 'json', k: null, lbl: 'Preset (the parameter structs, values that differ from the defaults): edit and Apply, or paste one', rows: 10 }
+    ]
+  },
+  {
+    title: 'Daylight & Camera', items: [
+      // (the sun is the plant's light: Light Azimuth and Elevation)
+      { type: 'range', k: 'skyTurbidity', lbl: 'Sky Turbidity (2 Very Clear, 3 Clear, 6 Hazy)', min: 2, max: 10, step: 0.1, regen: false,
+        get: () => sky.turbidity, set: (v) => { sky.turbidity = v; }, fmt: v => v.toFixed(1) },
+      { type: 'range', k: 'exposureCompensation', lbl: 'Exposure Compensation (Metered on the Ground\'s Light; Linear, No Tone Curve)', min: -4, max: 4, step: 0.1, regen: false,
+        get: () => sky.compensation, set: (v) => { sky.compensation = v; }, fmt: v => (v > 0 ? '+' : '') + v.toFixed(1) + ' EV' + (sky.light ? ' (EV100 ' + sky.light.ev100.toFixed(1) + ')' : '') },
     ]
   },
   {

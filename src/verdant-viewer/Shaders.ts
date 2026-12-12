@@ -27,6 +27,98 @@ export const SeasonGlsl = `
     if (uKeys < 2.5) return c1;
     return uSeason < uSeasonKeys.z ? mix(c1, c2, ramp(uSeasonKeys.x, uSeasonKeys.y, uSeason)) : mix(c2, c3, ramp(uSeasonKeys.z, uSeasonKeys.w, uSeason));
   }`;
+/** The shadow map's texture unit (above those the passes bind). */
+export const ShadowUnit = 12;
+/**
+ * Daylight (Sky.ts), already × the exposure: the picture's linear value is radiance ×
+ * exposure, so these give it directly. The sky's radiance (Preetham's), the irradiance of
+ * sky and ground on a surface (spherical harmonics), the sun's visibility from its shadow
+ * map, and the picture's encoding: clipped at 1 (a linear sensor's response) and sRGB.
+ */
+export const LightGlsl = `
+  uniform vec3 uSunDir, uSunE;         // toward the sun; its illuminance on a surface facing it
+  uniform vec3 uSunAt;                 // the sun as the sky model takes it (at or above the horizon)
+  uniform vec3 uSH[9];                 // irradiance: Σ uSH[k] · Y_k(n)
+  uniform vec3 uPerez[5];              // Perez's A..E, each for (Y, x, y)
+  uniform vec3 uZenith;                // the zenith's luminance and chromaticity over Perez's value there
+  uniform vec3 uGroundL;               // the ground's radiance
+  uniform highp sampler2DShadow uShadow;
+  uniform mat4 uShadowVP;
+  uniform vec3 uShadowTexel;           // on: 1; a texel's width in metres; in the map's units
+  const float PI = 3.14159265358979;
+  vec3 irradiance(vec3 n) {
+    vec3 e = uSH[0] * 0.282095 + (uSH[1] * n.y + uSH[2] * n.z + uSH[3] * n.x) * 0.488603
+      + (uSH[4] * (n.x * n.y) + uSH[5] * (n.y * n.z) + uSH[7] * (n.x * n.z)) * 1.092548
+      + uSH[6] * (0.315392 * (3.0 * n.z * n.z - 1.0)) + uSH[8] * (0.546274 * (n.x * n.x - n.y * n.y));
+    return max(e, vec3(0.0));
+  }
+  vec3 perez(float cosTheta, float gamma) {
+    return (1.0 + uPerez[0] * exp(uPerez[1] / max(cosTheta, 0.01))) * (1.0 + uPerez[2] * exp(uPerez[3] * gamma) + uPerez[4] * cos(gamma) * cos(gamma));
+  }
+  vec3 skyRadiance(vec3 d) {
+    if (d.y <= 0.0) return uGroundL;
+    vec3 Yxy = uZenith * perez(d.y, acos(clamp(dot(d, uSunAt), -1.0, 1.0)));
+    vec3 XYZ = vec3(Yxy.y / Yxy.z * Yxy.x, Yxy.x, (1.0 - Yxy.y - Yxy.z) / Yxy.z * Yxy.x);
+    return max(mat3(3.2406, -0.9689, 0.0557, -1.5372, 1.8758, -0.204, -0.4986, 0.0415, 1.057) * XYZ, vec3(0.0));
+  }
+  // the sun seen from p, its face toward the sun nLit: a 3 x 3 filter of compared texels
+  float sunVisibility(vec3 p, vec3 nLit) {
+    if (uShadowTexel.x < 0.5) return 1.0;
+    vec4 s = uShadowVP * vec4(p + nLit * (1.5 * uShadowTexel.y), 1.0);
+    vec3 c = s.xyz * 0.5 + 0.5;
+    if (c.x < 0.0 || c.y < 0.0 || c.x > 1.0 || c.y > 1.0) return 1.0;
+    float v = 0.0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) v += texture(uShadow, vec3(c.xy + vec2(x, y) * uShadowTexel.z, c.z));
+    return v / 9.0;
+  }
+  // a linear sensor's response, clipped, encoded sRGB
+  vec3 encode(vec3 v) {
+    v = clamp(v, 0.0, 1.0);
+    return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), v));
+  }`;
+
+/**
+ * The sky behind the plant, and the soil's surface (y = 0) under it: each pixel's ray, the
+ * sky's radiance and the sun's disc above the horizon; below, the ground it meets, lit as
+ * the plant is (the sun's shadow map and the sky), at its own depth so the plant's roots
+ * stay under it.
+ */
+export const VsSky = `#version 300 es
+  out vec2 vNdc;
+  void main() { vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); vNdc = p; gl_Position = vec4(p, 1.0, 1.0); }`;
+export const FsSky = `#version 300 es
+  precision highp float;
+  in vec2 vNdc;
+  uniform mat4 uInvVP, uVP;
+  uniform vec3 uEye, uSunDisc;          // the sun's radiance across its disc
+  uniform float uSunCos;                // the cosine of its angular radius
+  uniform vec3 uGroundAlbedo;
+  uniform float uGround;                // 1: the soil's surface is drawn
+  out vec4 oCol;
+  ${LightGlsl}
+  void main() {
+    vec4 far = uInvVP * vec4(vNdc, 1.0, 1.0);
+    vec3 d = normalize(far.xyz / far.w - uEye);
+    vec3 L;
+    gl_FragDepth = 1.0;
+    if (d.y < 0.0 && uGround > 0.5 && uEye.y > 0.0) {
+      // the ground as FsMain lights a rough, level surface (roughness 0.9)
+      vec3 p = uEye + d * (-uEye.y / d.y), n = vec3(0.0, 1.0, 0.0), V = -d;
+      vec4 c = uVP * vec4(p, 1.0);
+      gl_FragDepth = clamp(c.z / c.w * 0.5 + 0.5, 0.0, 1.0);
+      vec3 rhoD = max(uGroundAlbedo - 0.04, vec3(0.0)) / 0.96;
+      L = rhoD / PI * (uSunE * (max(uSunDir.y, 0.0) * sunVisibility(p, n)) + irradiance(n));
+      float NoV = max(V.y, 1e-3);
+      vec4 r4 = 0.9 * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+      vec2 ab = vec2(-1.04, 1.04) * (min(r4.x * r4.x, exp2(-9.28 * NoV)) * r4.x + r4.y) + r4.zw;
+      L += irradiance(n) / PI * (0.04 * ab.x + ab.y);
+    } else {
+      L = skyRadiance(d);
+      if (dot(d, uSunDir) > uSunCos && d.y > 0.0) L += uSunDisc;
+    }
+    oCol = vec4(encode(L), 1.0);
+  }`;
+
 export const VsMain = `#version 300 es
   layout(location=0) in vec3 aPos;
   layout(location=1) in vec3 aNorm;
@@ -95,6 +187,7 @@ export const VsInst = `#version 300 es
   uniform vec2 uTplFlutter;            // (least, range)
   uniform float uTplColMax;
   uniform vec4 uTplTMin, uTplTRange;
+  uniform float uVary;                 // 1: leaves, each its own chlorophyll
   vec4 times(vec4 unorm, vec4 lo, vec4 range) {   // codes 0 always (-2), 255 never (3), 1..254 over the ranges
     vec4 tc = floor(unorm * 255.0 + 0.5);
     return mix(mix(lo + (tc - 1.0) / 253.0 * range, vec4(-2.0), step(tc, vec4(0.5))), vec4(3.0), step(vec4(254.5), tc));
@@ -166,6 +259,14 @@ export const VsInst = `#version 300 es
     gl_Position = uVP * vec4(p, 1.0);
     vP = p;
     vec3 col = uKind > 1.5 ? mix(templateColour(aCol), templateColour(aCol2), ripe) : keyedColour(templateColour(aCol), templateColour(aCol2), templateColour(aCol3));
+    if (uVary > 0.5) {
+      // each leaf's own chlorophyll (about the spread measured within a crown): more of it
+      // takes more of the channels it already absorbs (red, blue) than of the green; its
+      // brightness a little apart from that
+      float h1 = fract(sin(dot(iPos, vec3(12.9898, 78.233, 37.719))) * 43758.5453), h2 = fract(h1 * 113.17 + 0.37);
+      float most = max(col.r, max(col.g, col.b));
+      if (most > 1e-4) col *= pow(max(col / most, vec3(1e-3)), vec3(0.5 * (h1 - 0.5))) * (1.0 + 0.1 * (h2 - 0.5));
+    }
     vN = wn; vC = clamp(col * mix(uColRange.x, uColRange.y, iMisc.y), 0.0, 1.0); vW = w; vOrd = iPhOrd.z / 20.0; vAO = iMisc.x * aAO;
   }`;
 
@@ -937,7 +1038,9 @@ export const FsMainOf = (bark: boolean | 'far') => `#version 300 es
   uniform vec4 uSheen;                 // KHR_materials_sheen: colour (linear), roughness
   uniform vec2 uCoat;                  // KHR_materials_clearcoat: factor, roughness
   uniform float uNormalUp;             // instances: their normals' tilt to the sky for diffuse light (InstanceSet.normalUp)
+  uniform vec4 uAbaxial;               // leaves: the underside's albedo over the upper's (rgb), on (a)
   out vec4 oCol;
+  ${LightGlsl}
   ${bark === 'far' ? 'in vec4 vBark; uniform vec3 uBark, uBark2; uniform vec4 uBarkOld; uniform float uBarkOldKind;' : bark ? BarkGlsl : ''}
   vec3 V0() { return normalize(uEye - vP); }
   void main() {
@@ -994,44 +1097,55 @@ export const FsMainOf = (bark: boolean | 'far') => `#version 300 es
       vec3 c = vOrd < 0.5 ? c0 : (vOrd < 1.5 ? c1 : (vOrd < 2.5 ? c2 : c3));
       oCol = vec4(c * (0.55 + 0.45 * max(dot(n, uLightDir), 0.0)), 1.0); return;
     }
-    float ndl = max(dot(n, uLightDir), 0.0);
-    float wrap = clamp((dot(n, uLightDir) + 0.35) / 1.35, 0.0, 1.0);
-    vec3 hemi = mix(vec3(0.18, 0.20, 0.26), vec3(0.42, 0.50, 0.62), n.y * 0.5 + 0.5);
-    vec3 sun = vec3(1.05, 0.99, 0.90) * (0.35 + 0.65 * vAO);
-    // diffuse: the vertex colour (COLOR_0, linear) reflected; KHR_materials_diffuse_transmission
-    // mixes in, by its factor, the light through the sheet from behind, of its own colour
-    vec3 lit = albedo * cavity * (hemi * (0.45 + 0.55 * vAO) + sun * (ndl * 0.72 + wrap * 0.22));
-    float back = max(-dot(n, uLightDir), 0.0), into = pow(max(dot(-V0(), uLightDir), 0.0), 4.0);
-    vec3 hemiB = mix(vec3(0.18, 0.20, 0.26), vec3(0.42, 0.50, 0.62), -n.y * 0.5 + 0.5);
-    vec3 thru = uSSS * (hemiB * (0.45 + 0.55 * vAO) * 0.5 + sun * (back * 0.75 + into * 0.25));
-    lit = mix(lit, thru, uMat.y);
-    // specular: a normalised Blinn-Phong lobe matched to the roughness, Fresnel
-    // (Schlick) from the 4% of a dielectric
-    vec3 V = normalize(uEye - vP), H = normalize(uLightDir + V);
-    float r2 = max(uMat.x * uMat.x, 0.03), shin = clamp(2.0 / (r2 * r2) - 2.0, 1.0, 2048.0);
-    float F = 0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-    float ndlS = max(dot(ns, uLightDir), 0.0);
-    lit += sun * F * (shin + 8.0) / 8.0 * pow(max(dot(ns, H), 0.0), shin) * ndlS * 0.6;
-    float NoV = max(dot(ns, V), 1e-3), NoH = max(dot(ns, H), 0.0);
+    // Physical units (LightGlsl): reflected radiance is albedo / π × the irradiance. The
+    // measured albedo is all the light a surface returns, its cuticle's or skin's specular
+    // part among it (about F0 at the incidence it is measured at): the diffuse part is the
+    // rest, and the specular part is drawn as its own lobe (GGX, Smith, Schlick)
+    const float F0 = 0.04;
+    vec3 V = normalize(uEye - vP), L = uSunDir;
+    float rough = uMat.x;
+    // a leaf's underside (a sheet seen from behind): its own albedo, matte without the upper cuticle
+    if (backFace && uAbaxial.a > 0.5) { albedo *= uAbaxial.rgb; rough = mix(rough, 1.0, 0.5); }
+    vec3 rhoD = max(albedo * cavity - F0, vec3(0.0)) / (1.0 - F0);
+    // the sun's visibility, looked up from the side of the surface it lights
+    float ng = dot(ns, L);
+    float vis = sunVisibility(vP, ng >= 0.0 ? ns : -ns);
+    vec3 sunFront = uSunE * (max(dot(n, L), 0.0) * vis), sunBack = uSunE * (max(-dot(n, L), 0.0) * vis);
+    vec3 skyFront = irradiance(n) * vAO, skyBack = irradiance(-n) * vAO;   // (the canopy's light: the sky it sees)
+    vec3 lit = rhoD / PI * (sunFront + skyFront);
+    // a sheet's transmittance (diffuse transmission: factor × colour, the light through it from behind)
+    lit += uMat.y * uSSS / PI * (sunBack + skyBack);
+    // specular: the sun's lobe, and the sky's in the mirror direction (blurred by the roughness)
+    float a = max(rough * rough, 0.002), a2 = a * a;
+    vec3 H = normalize(L + V);
+    float NoV = max(dot(ns, V), 1e-3), NoL = max(dot(ns, L), 0.0), NoH = max(dot(ns, H), 0.0), VoH = max(dot(V, H), 0.0);
+    float dd = NoH * NoH * (a2 - 1.0) + 1.0, D = a2 / (PI * dd * dd);
+    float Vis = 0.5 / (NoL * sqrt(NoV * NoV * (1.0 - a2) + a2) + NoV * sqrt(NoL * NoL * (1.0 - a2) + a2) + 1e-5);
+    float F = F0 + (1.0 - F0) * pow(1.0 - VoH, 5.0);
+    lit += uSunE * (D * Vis * F * NoL * vis);
+    vec4 r4 = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);   // (Karis's fit of the split-sum's terms)
+    vec2 ab = vec2(-1.04, 1.04) * (min(r4.x * r4.x, exp2(-9.28 * NoV)) * r4.x + r4.y) + r4.zw;
+    vec3 R = reflect(-V, ns);
+    vec3 env = mix(skyRadiance(R), irradiance(R) / PI, clamp(rough * 1.4, 0.0, 1.0));
+    lit += env * (F0 * ab.x + ab.y) * vAO;
     // sheen (hairs, a wax bloom): the Charlie lobe and Neubelt's visibility, as glTF's
     // sheen; the layer under it loses what the sheen takes
     float sMax = max(uSheen.r, max(uSheen.g, uSheen.b));
     if (sMax > 0.0) {
-      float a = max(uSheen.a * uSheen.a, 0.07), sinH = sqrt(max(1.0 - NoH * NoH, 0.0));
-      float D = (2.0 + 1.0 / a) * pow(sinH, 1.0 / a) / 6.2832;
-      float Vis = 1.0 / (4.0 * (ndlS + NoV - ndlS * NoV) + 1e-3);
-      float rim = pow(1.0 - NoV, 3.0);
-      lit = lit * (1.0 - 0.25 * sMax) + uSheen.rgb * (sun * D * Vis * ndlS * 3.1416 + hemi * (0.45 + 0.55 * vAO) * rim * 0.6);
+      float sa = max(uSheen.a * uSheen.a, 0.07), sinH = sqrt(max(1.0 - NoH * NoH, 0.0));
+      float sD = (2.0 + 1.0 / sa) * pow(sinH, 1.0 / sa) / (2.0 * PI);
+      float sV = 1.0 / (4.0 * (NoL + NoV - NoL * NoV) + 1e-3);
+      lit = lit * (1.0 - 0.25 * sMax) + uSheen.rgb * (uSunE * (sD * sV * NoL * vis) + irradiance(ns) * vAO / PI * pow(1.0 - NoV, 3.0) * 0.6);
     }
-    // clear coat (a smooth cuticle): a second, glossier specular lobe on top; the colour
-    // under it dims by the coat's Fresnel
+    // clear coat (a smooth cuticle): a second, glossier lobe on top; what is under it loses the coat's Fresnel
     if (uCoat.x > 0.0) {
-      float Fv = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
-      float c2 = max(uCoat.y * uCoat.y, 0.003), cs = clamp(2.0 / (c2 * c2) - 2.0, 1.0, 4096.0);
-      float Fc = 0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-      lit = lit * (1.0 - uCoat.x * Fv) + uCoat.x * (sun * Fc * (cs + 8.0) / 8.0 * pow(NoH, cs) * ndlS * 0.6 + hemi * Fv * 0.5);
+      float ca = max(uCoat.y * uCoat.y, 0.002), ca2 = ca * ca, cd = NoH * NoH * (ca2 - 1.0) + 1.0;
+      float cD = ca2 / (PI * cd * cd);
+      float cV = 0.5 / (NoL * sqrt(NoV * NoV * (1.0 - ca2) + ca2) + NoV * sqrt(NoL * NoL * (1.0 - ca2) + ca2) + 1e-5);
+      float Fv = F0 + (1.0 - F0) * pow(1.0 - NoV, 5.0);
+      lit = lit * (1.0 - uCoat.x * Fv) + uCoat.x * (uSunE * (cD * cV * F * NoL * vis) + mix(skyRadiance(R), irradiance(R) / PI, uCoat.y) * Fv * vAO);
     }
-    oCol = vec4(pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+    oCol = vec4(encode(lit), 1.0);
   }`;
 export const FsMain = FsMainOf(false);
 
@@ -1040,7 +1154,8 @@ export const VsLine = `#version 300 es
   layout(location=1) in vec3 aCol;
   uniform mat4 uVP;
   out vec3 vC;
-  void main() { gl_Position = uVP * vec4(aPos, 1.0); vC = aCol; }`;
+  // (a little toward the eye: the grid lies on the ground's surface)
+  void main() { gl_Position = uVP * vec4(aPos, 1.0); gl_Position.z -= 2e-4 * gl_Position.w; vC = aCol; }`;
 
 export const FsLine = `#version 300 es
   precision mediump float;
