@@ -8,7 +8,7 @@ const { load, overrides } = require('./VerdantNode.js');
 const { plantMesh } = require('../VerdantMesh.js');
 
 const args = process.argv.slice(2);
-const V = load();
+load().then((V) => {
 const over = overrides(args.filter((a) => a.includes('=')));
 if (process.env.AGE) over.ontogenyAge = +process.env.AGE;
 if (process.env.G) over.gravity = +process.env.G;
@@ -41,3 +41,4 @@ for (const name of names.length ? names : V.presets) {
     'NaN', n, 'degen', M.reduce((a, m) => a + degen(m), 0), 'lowest', ...M.map(low)].join(' '));
 }
 process.exit(fails ? 1 : 0);
+});

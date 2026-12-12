@@ -24,3 +24,5 @@ declare module '*?url' { const url: string; export default url; }
 
 // `?worker` imports are the URL of the file bundled as a worker script (see scripts/build.ts).
 declare module '*?worker' { const url: string; export default url; }
+// `?moduleworker`: the same, bundled as an ES module (new Worker(url, { type: 'module' })).
+declare module '*?moduleworker' { const url: string; export default url; }

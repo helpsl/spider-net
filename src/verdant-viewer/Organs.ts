@@ -1,5 +1,5 @@
-import type { BladeOrganSet, BladeShape, FrondOrganSet, FrondShape, LinearOrganSet, MeshStream, OrganSet, RecordedOrganSet } from './package/Verdant';
-import { ORGAN_STRIDE } from './package/output';
+import type { BladeOrganSet, BladeShape, FrondOrganSet, FrondShape, LinearOrganSet, MeshStream, OrganSet, RecordedOrganSet, VerdantModule } from '@helpsl/verdant';
+import { ORGAN_STRIDE } from './host/output';
 import { UploadMesh, type MeshGl } from './Gl';
 import { Clamp } from './Math';
 import { scene } from './Scene';
@@ -11,10 +11,7 @@ import { GrowNow } from './Time';
  * sets (VsMain) and the recorded sets the core's module evaluates.
  */
 
-/**
- * A RecordedOrganSet's form as the core's module holds it (VerdantWasm's form(bytes)).
- * The *Place rows are views of module memory: read them before the next call.
- */
+/** A RecordedOrganSet's form as the core's module holds it (its Form* functions, by handle). */
 export interface FormHandle {
   /** The set's mesh at the age fraction x. */
   evaluate(x: number): MeshStream | null;
@@ -29,9 +26,18 @@ export interface FormHandle {
   free(): void;
 }
 
-/** The core's module as UploadRecorded uses it (Viewer.js's pageCore). */
-export interface FormCore {
-  form(bytes: Uint8Array): FormHandle | null;
+/** A recorded set's form, loaded into the page's module (its handle's calls, as FormHandle). */
+function FormOf(core: VerdantModule, bytes: Uint8Array): FormHandle | null {
+  const handle = core.formLoad(bytes);
+  if (!handle) return null;
+  return {
+    evaluate: (x) => core.formEvaluate(handle, x),
+    axis: () => core.formAxis(handle),
+    axisPlace: (x) => core.formAxisPlace(handle, x),
+    crown: () => { const crown = core.formCrown(handle); return crown ? crown.groups : null; },
+    crownPlace: (g, x) => core.formCrownPlace(handle, g, x) ?? new Float32Array(0),
+    free: () => core.formFree(handle),
+  };
 }
 
 /** A BladeOrganSet on the GPU (an entry of scene.organGL). */
@@ -265,9 +271,9 @@ export const RecX = (os: { years: number }) => Clamp(OrganNow() / Math.max(0.05,
  * (each set's form held by the page's module: e.h)
  * `pageCore`: the core's module loaded on the page (null: it did not load).
  */
-export function UploadRecorded(sets: readonly OrganSet[] | null | undefined, pageCore: FormCore | null): RecGl[] {
+export function UploadRecorded(sets: readonly OrganSet[] | null | undefined, pageCore: VerdantModule | null): RecGl[] {
   return (sets || []).filter((os): os is RecordedOrganSet => os.kind === 'recorded').map((os): RecGl | null => {
-    const h = pageCore && pageCore.form(os.form);
+    const h = pageCore && FormOf(pageCore, os.form);
     if (!h) { console.warn('a recorded organ set the page\'s module does not read'); return null; }
     const e: RecGl = { os, h, m: null, x: -1, ms: 0, at: 0, gpu: null, blades: null };
     try { e.blades = UploadAxisBlades(h); } catch (err) { console.warn(err); }

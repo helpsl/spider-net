@@ -1,4 +1,4 @@
-import type { InstanceSet, Template, TemplateMesh, TubeSet } from './package/Verdant';
+import type { InstanceSet, Template, TemplateMesh, TubeSet } from '@helpsl/verdant';
 import { Clamp } from './Math';
 import { scene } from './Scene';
 import { BladeLodPx, HullLodPx, NeedleLodSteps, OctahedronLodPx, PruneSteps } from './Shaders';

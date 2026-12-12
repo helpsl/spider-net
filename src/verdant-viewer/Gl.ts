@@ -1,4 +1,4 @@
-import type { MeshStream, TemplateMesh } from './package/Verdant';
+import type { MeshStream, TemplateMesh } from '@helpsl/verdant';
 import { scene } from './Scene';
 
 /** The Verdant viewer's WebGL helpers: shaders compiled and linked, a mesh's streams put in buffers. */

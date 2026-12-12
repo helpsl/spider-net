@@ -1,4 +1,4 @@
-import { orderSettings, type LeafComplexity, type OrderOverride } from './package/params';
+import { orderSettings, type LeafComplexity, type OrderOverride } from './host/params';
 import type { ViewerState } from './Scene';
 import { Playable } from './Time';
 

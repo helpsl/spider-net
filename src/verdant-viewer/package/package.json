@@ -1,0 +1,20 @@
+{
+  "name": "@helpsl/verdant",
+  "version": "0.0.0-local",
+  "description": "Procedural plants grown by a botanical model, as tubes, organ sets and instances: the generator as a WebAssembly module, with its types.",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/helpsl/Verdant.git" },
+  "types": "Verdant.d.ts",
+  "exports": {
+    ".": { "types": "./Verdant.d.ts", "default": "./Verdant.mjs" },
+    "./worker": "./VerdantWorker.mjs",
+    "./verdant-core.wasm": "./verdant-core.wasm",
+    "./output": { "types": "./PlantOutput.d.ts", "default": "./PlantOutput.mjs" },
+    "./params": { "types": "./PlantParams.d.ts" },
+    "./constants": { "types": "./VerdantConstants.d.ts" },
+    "./constants.json": "./VerdantConstants.json",
+    "./presets/*.json": "./presets/*.json"
+  },
+  "files": ["*.wasm", "*.d.ts", "*.mjs", "*.h", "*.json", "presets", "LICENSE*", "README.md"],
+  "publishConfig": { "access": "public" }
+}

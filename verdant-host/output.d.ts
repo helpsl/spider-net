@@ -1,5 +1,5 @@
 // The package's ./output: readers of a PlantOutput (the reference decoders).
-import type { InstanceSet, MeshStream, TemplateMesh, TubeSet } from './Verdant';
+import type { InstanceSet, MeshStream, TemplateMesh, TubeSet } from '@helpsl/verdant';
 
 /** Floats per organ (OrganSet.organs) and per frond (FrondOrganSet.organs). */
 export const ORGAN_STRIDE: number;

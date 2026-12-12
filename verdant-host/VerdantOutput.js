@@ -1,66 +1,18 @@
 // @ts-check
-// Helpers over PlantOutput and Templates: template content ids, the plant key, reference
-// decoders for quantised instances and tubes (what a viewer's shaders do), crop weight.
-/** @typedef {import('../src/verdant-viewer/package/Verdant').InstanceSet} InstanceSet */
-/** @typedef {import('../src/verdant-viewer/package/Verdant').TubeSet} TubeSet */
-/** @typedef {import('../src/verdant-viewer/package/Verdant').Template} Template */
-/** @typedef {import('../src/verdant-viewer/package/Verdant').TemplateId} TemplateId */
+// Helpers over PlantOutput and Templates: reference decoders for quantised instances and
+// tubes (what a viewer's shaders do), crop weight.
+/** @typedef {import('@helpsl/verdant').InstanceSet} InstanceSet */
+/** @typedef {import('@helpsl/verdant').TubeSet} TubeSet */
 'use strict';
 
 (() => {
-  // FNV-1a 64 as two 32-bit halves; prime 2^40 + 0x1b3
-  /** @param {{ hi: number, lo: number }} h @param {Uint8Array} bytes */
-  function fnvBytes(h, bytes) {
-    let hi = h.hi, lo = h.lo;
-    for (let i = 0; i < bytes.length; i++) {
-      lo = (lo ^ bytes[i]) >>> 0;
-      const t = lo * 0x1b3;                       // < 2^41: exact in a double
-      const carry = Math.floor(t / 4294967296);
-      hi = (hi * 0x1b3 + carry + ((lo << 8) >>> 0)) >>> 0;
-      lo = t >>> 0;
-    }
-    h.hi = hi; h.lo = lo;
-  }
-  /** @param {{ hi: number, lo: number }} h @param {string} s */
-  const fnvString = (h, s) => fnvBytes(h, new TextEncoder().encode(s));
-  /** @param {{ hi: number, lo: number }} h @param {ArrayBufferView} a */
-  const fnvView = (h, a) => fnvBytes(h, new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
-  const fnvStart = () => ({ hi: 0xcbf29ce4, lo: 0x84222325 });
-  /** @param {{ hi: number, lo: number }} h */
-  const fnvHex = (h) => h.hi.toString(16).padStart(8, '0') + h.lo.toString(16).padStart(8, '0');
-
-  const STREAMS = /** @type {const} */ (['position', 'normal', 'uv', 'color', 'color2', 'color3', 'timeline', 'origin', 'loadOffset', 'wind', 'order', 'ao', 'index']);
-
-  /** Content id: kind and LOD settings, then every level's streams byte for byte. Optional
-   * fields are hashed only when present so other templates' ids stay stable. Bounds are
-   * omitted: they follow from the streams. @param {Omit<Template, 'id' | 'bounds'>} t @returns {TemplateId} */
-  function templateId(t) {
-    const h = fnvStart();
-    fnvString(h, JSON.stringify(/** @type {unknown[]} */ ([t.kind, t.lodKind, t.lodRows || null, t.needleWidth == null ? null : t.needleWidth, t.parts.length])
-      .concat(t.lodSize == null ? [] : [t.lodSize])
-      .concat(t.timeline == null ? [] : [t.timeline, t.collider || null])));
-    for (const p of t.parts) {
-      fnvString(h, p.material + ':' + p.lods.length);
-      for (const s of p.lods) {
-        if (!s) { fnvString(h, 'null'); continue; }
-        fnvString(h, 'v' + s.vertexCount + JSON.stringify([s.positionMin, s.positionRange, s.uvMin, s.uvRange, s.colorMax, s.windMin, s.windRange, s.timelineMin || null, s.timelineRange || null]));
-        for (const k of STREAMS) {
-          const a = s[k];
-          if ((k === 'color2' || k === 'color3' || k === 'timeline' || k === 'origin') && !a) continue;
-          fnvString(h, k + ':' + (a ? a.length : -1)); if (a) fnvView(h, a);
-        }
-      }
-    }
-    return fnvHex(h);
-  }
-
   const { TIME_ALWAYS, TIME_NEVER } = VerdantConstants;
 
-  /** @type {WeakMap<object, import('../src/verdant-viewer/package/Verdant').MeshStream>} */
+  /** @type {WeakMap<object, import('@helpsl/verdant').MeshStream>} */
   const decodedLevels = new WeakMap();
   /** A template level decoded to floats (what a viewer's shader does with a TemplateMesh):
    * the same streams as a MeshStream. Decoded once a level and kept while the level is.
-   * @param {import('../src/verdant-viewer/package/Verdant').TemplateMesh} level @returns {import('../src/verdant-viewer/package/Verdant').MeshStream} */
+   * @param {import('@helpsl/verdant').TemplateMesh} level @returns {import('@helpsl/verdant').MeshStream} */
   function decodeTemplateMesh(level) {
     const kept = decodedLevels.get(level);
     if (kept) return kept;
@@ -83,7 +35,7 @@
       order[i] = level.order[i] / 20;
       ao[i] = level.ao[i] / 255;
     }
-    /** @type {import('../src/verdant-viewer/package/Verdant').MeshStream} */
+    /** @type {import('@helpsl/verdant').MeshStream} */
     const mesh = { vertexCount: n, position, normal, uv, color: colours(level.color), wind, order, ao, index: level.index instanceof Uint32Array ? level.index : Uint32Array.from(level.index) };
     if (level.color2) mesh.color2 = colours(level.color2);
     if (level.color3) mesh.color3 = colours(level.color3);
@@ -252,113 +204,6 @@
     return at;
   }
 
-  /** JSON with sorted object keys, for hashing
-   * @param {unknown} v @returns {string} */
-  const canonical = (v) => {
-    if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
-    if (v && typeof v === 'object') {
-      const o = /** @type {Record<string, unknown>} */ (v);
-      return '{' + Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => JSON.stringify(k) + ':' + canonical(o[k])).join(',') + '}';
-    }
-    return JSON.stringify(v === undefined ? null : v);
-  };
-  /** FNV-1a 64 of everything the output depends on (plant parameters and build version):
-   * equal keys mean the same plant, e.g. for a variant cache or impostor bake. Season is
-   * excluded: every timeline is in the output, so it only affects drawing.
-   * @param {Record<string, unknown>} flat
-   * @param {string[]} viewOnly  keys that don't affect the plant (VerdantParams.VIEW_ONLY)
-   * @param {number} build  VerdantBuildVersion()
-   * @param {OutputSelect} [select]  what selectOutput left out, if anything
-   * @returns {string} */
-  function plantKey(flat, viewOnly, build, select) {
-    /** @type {Record<string, unknown>} */
-    const p = { ...flat };
-    for (const k of viewOnly) delete p[k];
-    p.season = 0;
-    const h = fnvStart();
-    fnvString(h, canonical({ build, params: p, select }));
-    return fnvHex(h);
-  }
-
-  /** @typedef {{ playback?: boolean }} OutputSelect */
-  /** Streams of an instance set, one row per instance: [key, values a row]. */
-  const INSTANCE_STREAMS = /** @type {const} */ ([['instances', 24], ['timeline', 4], ['bend', 4], ['loadOffset', 3]]);
-  const GONE = 65535;
-  /** A tube's `parent` when it has none. */
-  const NO_TUBE = 0xffffffff;
-  /**
-   * Leaves out of a plant (in place) what GenerateOptions turns off. playback false: the
-   * instances gone at the plant's age (InstanceSet.life), then life and anchorTube, sets
-   * left empty, and the tubes dead by then. Returns the template indices the kept sets use.
-   * @param {any} plant  as the tape holds it (instance sets' `template` an index)
-   * @param {OutputSelect} select
-   * @returns {Set<number>}
-   */
-  function selectOutput(plant, select) {
-    if (select.playback === false) {
-      const kept = [];
-      for (const set of plant.instanceSets) {
-        if (set.life) {
-          const rows = [];
-          for (let i = 0; i < set.count; i++) if (set.life[i * 2 + 1] === GONE) rows.push(i);
-          if (rows.length < set.count) {
-            for (const [key, width] of INSTANCE_STREAMS) {
-              const from = set[key];
-              if (!from) continue;
-              const to = new from.constructor(rows.length * width);
-              rows.forEach((row, k) => to.set(from.subarray(row * width, (row + 1) * width), k * width));
-              set[key] = to;
-            }
-            set.count = rows.length;
-          }
-        }
-        delete set.life; delete set.lifeMax; delete set.anchorTube;
-        if (set.count > 0) kept.push(set);
-      }
-      plant.instanceSets = kept;
-      if (plant.tubes) standingTubes(plant.tubes);
-    }
-    return new Set(plant.instanceSets.map((/** @type {any} */ s) => s.template));
-  }
-
-  /**
-   * Leaves out of a tube set (in place) its growth stream, and with it the tubes it draws
-   * no point of (shed by the plant's age) and their points; the rest keep their order. A
-   * standing tube's parent stands (a tube dies with its parent), so `parent` only needs
-   * the new index.
-   * @param {TubeSet} set
-   */
-  function standingTubes(set) {
-    if (!set.growth) return;
-    delete set.growth;
-    const from = new DataView(set.tubes.buffer, set.tubes.byteOffset, set.tubes.byteLength);
-    const newIndex = new Uint32Array(set.tubeCount).fill(NO_TUBE);
-    let tubeCount = 0, pointCount = 0;
-    for (let i = 0; i < set.tubeCount; i++) {
-      const count = from.getUint16(i * TUBE_BYTES + 4, true);
-      if (!count) continue;
-      newIndex[i] = tubeCount++;
-      pointCount += count;
-    }
-    if (tubeCount === set.tubeCount && pointCount === set.pointCount) return;
-    const tubes = new Uint8Array(tubeCount * TUBE_BYTES), to = new DataView(tubes.buffer);
-    const points = new Uint8Array(pointCount * TUBE_POINT_BYTES);
-    const loadOffset = set.loadOffset && new Int16Array(pointCount * 3);
-    let first = 0;
-    for (let i = 0; i < set.tubeCount; i++) {
-      if (newIndex[i] === NO_TUBE) continue;
-      const b = i * TUBE_BYTES, at = newIndex[i] * TUBE_BYTES, oldFirst = from.getUint32(b, true), count = from.getUint16(b + 4, true), parent = from.getUint32(b + 6, true);
-      tubes.set(set.tubes.subarray(b, b + TUBE_BYTES), at);
-      to.setUint32(at, first, true);
-      if (parent !== NO_TUBE) to.setUint32(at + 6, newIndex[parent], true);
-      points.set(set.points.subarray(oldFirst * TUBE_POINT_BYTES, (oldFirst + count) * TUBE_POINT_BYTES), first * TUBE_POINT_BYTES);
-      if (loadOffset) loadOffset.set(/** @type {Int16Array} */ (set.loadOffset).subarray(oldFirst * 3, (oldFirst + count) * 3), first * 3);
-      first += count;
-    }
-    set.tubes = tubes; set.points = points; set.tubeCount = tubeCount; set.pointCount = pointCount;
-    if (loadOffset) set.loadOffset = loadOffset;
-  }
-
   /** Crop weight at season s, interpolating PlantOutput.cropLoad's steps (wrapping over the
    * year). 0 without one. @param {Float32Array | number[] | null | undefined} cropLoad @param {number} s */
   function cropWeightAt(cropLoad, s) {
@@ -373,5 +218,5 @@
   /** Floats per frond (FrondOrganSet.organs). */
   const { FROND_STRIDE } = VerdantConstants;
 
-  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, templateId, plantKey, selectOutput, cropWeightAt, decodeInstance, decodeTemplateMesh, lifeYears, decodeTube, decodeTubePoint, decodeTubeGrowthPoint, tubeRadius, tubesAt };
+  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, cropWeightAt, decodeInstance, decodeTemplateMesh, lifeYears, decodeTube, decodeTubePoint, decodeTubeGrowthPoint, tubeRadius, tubesAt };
 })();

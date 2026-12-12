@@ -134,7 +134,8 @@ const fileUrlPlugin: esbuild.Plugin = {
 
 /**
  * `import url from './x.ts?worker'`: x.ts bundled on its own (with what it
- * imports) as a classic worker script, written to assets/workers/ under a
+ * imports) as a classic worker script (`?moduleworker`: as an ES module, for
+ * `new Worker(url, { type: 'module' })`), written to assets/workers/ under a
  * hashed name; the import is its URL, for `new Worker(url)`. A separate file,
  * so a big worker (e.g. Verdant's plant generator) only downloads when it's
  * started, not with the page's script.
@@ -142,15 +143,16 @@ const fileUrlPlugin: esbuild.Plugin = {
 const workerPlugin: esbuild.Plugin = {
   name: 'worker',
   setup(build) {
-    build.onResolve({ filter: /\?worker$/ }, (args) => ({
-      path: resolve(args.resolveDir, args.path.slice(0, -'?worker'.length)),
+    build.onResolve({ filter: /\?(module)?worker$/ }, (args) => ({
+      path: resolve(args.resolveDir, args.path.replace(/\?(module)?worker$/, '')),
       namespace: 'worker',
+      pluginData: { module: args.path.endsWith('?moduleworker') },
     }));
     build.onLoad({ filter: /.*/, namespace: 'worker' }, async (args) => {
       const result = await esbuild.build({
         entryPoints: [args.path],
         bundle: true,
-        format: 'iife',
+        format: (args.pluginData as { module: boolean }).module ? 'esm' : 'iife',
         platform: 'browser',
         target: 'es2020',
         minify: true,

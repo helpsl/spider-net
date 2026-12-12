@@ -1,5 +1,5 @@
 // The package's ./mesh: a plant as triangles, for export and for the supports.
-import type { PlantOutput, Supports, Template } from './Verdant';
+import type { PlantOutput, Supports, Template } from '@helpsl/verdant';
 
 /** A mesh's streams, as the meshers return them. */
 export interface PlainMesh { pos: number[] | Float32Array, norm: number[] | Float32Array, col: number[] | Float32Array, ao: number[] | Float32Array, idx: number[] | Uint32Array, [stream: string]: unknown }

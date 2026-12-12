@@ -1,9 +1,8 @@
 // node verdant-host/tools/ParamsCheck.js: checks the parameters' flat form (VerdantParams.js)
 // against Verdant's own (src/verdant-viewer/package: its module, PlantParams.d.ts, presets).
 //
-// The module: it grows the same plant from DEFAULTS as from no parameters at all (so the
-// defaults here are its own), knows every flat key's documented name, and has no parameter
-// the flat form lacks; a colour survives the trip through linear RGB.
+// The module: its defaults (Defaults()) are DEFAULTS, key for key, and it reads DEFAULTS as
+// it reads no parameters at all; a colour survives the trip through linear RGB.
 // The types: DEFAULT_PARAMS complete against PlantParams.d.ts's VerdantPlantParams, every
 // preset a VerdantPreset; DEFAULTS complete against VerdantFlatParams.d.ts, and every
 // preset's flat form. Every key known, every value of its type (enum names, colours,
@@ -16,21 +15,28 @@ const fs = require('fs'), os = require('os'), path = require('path'), { execFile
 const { load, packageDir } = require('./VerdantNode.js');
 const host = path.join(__dirname, '..');
 const API_TYPES = path.join(packageDir, 'PlantParams.d.ts'), FLAT_TYPES = path.join(host, 'VerdantFlatParams.d.ts');
-const V = load(), P = V.params;
+load().then((V) => {
+const P = V.params;
 const { DEFAULTS, PRESETS, DEFAULT_PARAMS, PRESET_PARAMS, VIEW_ONLY: VIEW } = P;
 const defaults = { ...DEFAULTS };
 for (const k of VIEW) delete defaults[k];
 
 // the module's parameters are the flat form's
 const fault = (text) => { console.error(text); process.exitCode = 1; };
-const OPTION_COUNT = 2;   // organsAsMesh and bladeLod: a host's options, not in DEFAULTS
 try {
-  const ofDefaults = V.core.packParams(defaults), ofNothing = V.core.packParams({});
-  if (ofNothing[1] !== Object.keys(defaults).filter((k) => k !== 'perOrder').length + OPTION_COUNT)
-    fault('the module has ' + (ofNothing[1] - OPTION_COUNT) + ' parameters, VerdantParams.js DEFAULTS ' + Object.keys(defaults).filter((k) => k !== 'perOrder').length);
-  else if (ofDefaults.length !== ofNothing.length || ofDefaults.some((v, i) => !Object.is(v, ofNothing[i])))
-    fault("VerdantParams.js DEFAULTS are not the module's defaults (Verdant's cpp/src/ParamList.inc): packed value " + ofDefaults.findIndex((v, i) => !Object.is(v, ofNothing[i])) + ' differs');
-  else console.log("module OK: DEFAULTS' " + (ofNothing[1] - OPTION_COUNT) + " keys are the module's parameters, with its defaults");
+  // the module's own defaults (Defaults(): every parameter, nested) in the flat form
+  const own = P.paramsToFlat(V.core.defaults()), keys = Object.keys(defaults).filter((k) => k !== 'perOrder');
+  const missing = keys.filter((k) => !(k in own)), extra = Object.keys(own).filter((k) => k !== 'perOrder' && !(k in defaults));
+  const differ = keys.filter((k) => k in own && !Object.is(own[k], defaults[k]));
+  if (missing.length || extra.length)
+    fault('the module has ' + Object.keys(own).filter((k) => k !== 'perOrder').length + ' parameters, VerdantParams.js DEFAULTS ' + keys.length + (missing.length ? '; not the module\'s: ' + missing.join(', ') : '') + (extra.length ? '; not in DEFAULTS: ' + extra.join(', ') : ''));
+  else if (differ.length)
+    fault("VerdantParams.js DEFAULTS are not the module's defaults (Verdant's api/PlantParams.vdef): " + differ.map((k) => k + ' ' + JSON.stringify(defaults[k]) + ' / ' + JSON.stringify(own[k])).join(', '));
+  else console.log("module OK: DEFAULTS' " + keys.length + " keys are the module's parameters, with its defaults");
+  // and it reads the flat form's structs: the same plant (its key) from DEFAULTS as from nothing
+  const keyOf = (params) => V.core.generate(params, false).plant.key;
+  if (keyOf(P.flatToParams(defaults)) !== keyOf({}))
+    fault('the module reads DEFAULTS (as structs) otherwise than its own defaults');
 } catch (e) { fault('the module does not read the flat form: ' + (e instanceof Error ? e.message : e)); }
 for (let level = 0; level < 256; level++) {
   const hex = '#' + level.toString(16).padStart(2, '0').repeat(3);
@@ -137,3 +143,4 @@ try {
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }
+});

@@ -1,5 +1,5 @@
-import type { TubeSet } from './package/Verdant';
-import { tubesAt } from './package/output';
+import type { TubeSet } from '@helpsl/verdant';
+import { tubesAt } from './host/output';
 import { Clamp, Deg2Rad, V3, type Vec3 } from './Math';
 import { scene } from './Scene';
 import { RibFadeReach, TubeTexW } from './Shaders';

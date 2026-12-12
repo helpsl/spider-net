@@ -4,7 +4,7 @@
 const fs=require('fs'), zlib=require('zlib');
 const [preset,out,ovr,yawS,pitchS]=process.argv.slice(2);
 // instances at their finest level, or coarser past 20M triangles; LOD=n draws all at level n
-const V=require(__dirname+'/VerdantNode.js').load();
+require(__dirname+'/VerdantNode.js').load().then((V)=>{
 const cfg=V.flat(preset,{...(ovr?JSON.parse(ovr):{}),organsAsMesh:true});
 const out0=V.build(cfg);
 const r=require(__dirname+'/../VerdantMesh.js').plantMesh(out0.plant,out0.templates,process.env.LOD?{lod:+process.env.LOD}:{maxTris:2e7});
@@ -37,3 +37,4 @@ const chunk=(t,d)=>{const l=Buffer.alloc(4);l.writeUInt32BE(d.length);const td=B
 const ih=Buffer.alloc(13);ih.writeUInt32BE(W,0);ih.writeUInt32BE(H,4);ih[8]=8;ih[9]=2;
 fs.writeFileSync(out,Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ih),chunk('IDAT',zlib.deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]));
 console.log(preset,JSON.stringify(r.stats),'extent',(mx[0]-mn[0]).toFixed(2),(mx[1]-mn[1]).toFixed(2),(mx[2]-mn[2]).toFixed(2));
+});

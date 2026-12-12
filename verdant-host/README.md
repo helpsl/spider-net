@@ -1,32 +1,32 @@
 # verdant-host
 
-The JavaScript around [Verdant](https://github.com/helpsl/verdant)'s plant generator. Verdant
-itself is C++ and ships no script: its package holds the generator as a WebAssembly module
-(`verdant-core.wasm`), its types (`Verdant.d.ts`, `PlantParams.d.ts`, `VerdantConstants.d.ts`),
-its constants (`VerdantConstants.json`) and the example plants (`presets/`). What a page needs to
-run the module lives here.
+What the Verdant page needs around [Verdant](https://github.com/helpsl/verdant)'s plant
+generator besides Verdant's own package. The package (`@helpsl/verdant`) holds the generator
+as a WebAssembly module with the JavaScript that runs it: `load()` for this thread, the module
+worker (`@helpsl/verdant/worker`) and its `VerdantClient`, the output's readers, and their
+types. `scripts/update-verdant.ts` copies it, as released, to `src/verdant-viewer/package/`, and
+`package.json` links it by its name, so the site imports `@helpsl/verdant`. The page's own
+policy over it (one build at a time, a build overtaken by newer input abandoned and its worker
+restarted) is in `src/verdant-viewer/Plant.ts`.
 
 | File | For |
 |---|---|
-| `VerdantWorker.js` | the worker: the message API of `Verdant.d.ts` over the module |
-| `VerdantClient.js`, `client.d.ts` | the page's side of the worker: requests, progress, cancelling |
-| `VerdantWasm.js`, `core.d.ts` | the module loaded and called: parameters in (as JSON, which the module reads itself), the plant out |
 | `VerdantParams.js`, `params.d.ts`, `VerdantFlatParams.d.ts` | the parameters as a page of controls holds them: one flat object, and its mapping to and from `PlantParams` |
-| `VerdantOutput.js`, `output.d.ts` | readers of the plant's packed streams (tubes, instances, organ rows) |
+| `VerdantOutput.js`, `output.d.ts` | reference decoders of the plant's quantised streams (tubes, instances, template levels), tubes at a growth time, the crop's weight |
 | `VerdantMesh.js`, `tubes-to-mesh.js`, `mesh.d.ts` | the plant as triangles, and as a `.glb` |
 
 The scripts are plain JavaScript with JSDoc types, each defining one global (or a CommonJS
-module in Node). `scripts/update-verdant.ts` joins them with Verdant's package into
-`src/verdant-viewer/package/`, which is what the site imports; rerun it after changing anything
-here:
+module in Node). `scripts/update-verdant.ts --viewer` also joins them into ES modules in
+`src/verdant-viewer/host/` (with the example plants in one file, `presets.json`), which is
+what the page imports; rerun it after changing anything here:
 
     node scripts/update-verdant.ts --viewer --from ../Verdant   # a checkout, configured with cmake --preset wasm
     node scripts/update-verdant.ts --viewer v1.2.3              # a release
 
-The parameter names exist twice: in Verdant (`cpp/src/ParamList.inc`, documented in
+The parameter names exist twice: in Verdant (`api/PlantParams.vdef`, generated into
 `PlantParams.d.ts`) and here (`VerdantParams.js`, for the controls). `npm run check` holds them
-together: `tools/ParamsCheck.js` compares the keys and defaults here with the module's, and the
-defaults and every preset with the documented types and ranges.
+together: `tools/ParamsCheck.js` compares the keys and defaults here with the module's own (its
+`defaults()`), and the defaults and every preset with the documented types and ranges.
 
 ## Tools
 

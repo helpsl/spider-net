@@ -2,7 +2,7 @@
 // Export .glb button writes it (src/VerdantMesh.js plantGlb). Not part of the API.
 'use strict';
 const fs = require('fs');
-const V = require('./VerdantNode.js').load();
+require('./VerdantNode.js').load().then((V) => {
 const { plantGlb } = require('../VerdantMesh.js');
 
 const [preset, out, ageS, seasonS] = process.argv.slice(2);
@@ -14,3 +14,4 @@ const { plant, templates } = V.build(flat);
 const glb = plantGlb(plant, templates, preset);
 fs.writeFileSync(out, glb);
 console.log(`${out}: ${(glb.length / 1048576).toFixed(1)} MB`);
+});

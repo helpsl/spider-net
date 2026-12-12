@@ -2,7 +2,8 @@
 // high, base, densest repro cluster, a crown leaf, age 0.5 (same frame as whole)
 const fs=require('fs'), zlib=require('zlib');
 const [preset,out]=process.argv.slice(2);
-const V=require(__dirname+'/VerdantNode.js').load(), {plantMesh}=require(__dirname+'/../VerdantMesh.js');
+const {plantMesh}=require(__dirname+'/../VerdantMesh.js');
+require(__dirname+'/VerdantNode.js').load().then((V)=>{
 const cfg=V.flat(preset,{organsAsMesh:true});
 const gen=(c)=>{const o=V.build(c);return plantMesh(o.plant,o.templates,{maxTris:2e7});};
 const r=gen(cfg), rY=gen({...cfg,ontogenyAge:0.5});
@@ -55,3 +56,4 @@ const chunk=(t,d)=>{const l=Buffer.alloc(4);l.writeUInt32BE(d.length);const td=B
 const ih=Buffer.alloc(13);ih.writeUInt32BE(W,0);ih.writeUInt32BE(H,4);ih[8]=8;ih[9]=2;
 fs.writeFileSync(out,Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ih),chunk('IDAT',zlib.deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]));
 console.log(preset,'size',size.toFixed(2),'repro',rc?rc.map(v=>v.toFixed(2)).join(','):'none','leaf',lp?lp.map(v=>v.toFixed(2)).join(','):'none');
+});

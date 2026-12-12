@@ -1,6 +1,6 @@
 // The package's ./params: the parameters' flat form (the core's own keys, one value each,
 // as a page of controls holds them) and its mapping onto the structs of PlantParams.d.ts.
-import type { PlantParams } from './Verdant';
+import type { PlantParams } from '@helpsl/verdant';
 import type { FlatParams } from './VerdantFlatParams';
 export type * from './VerdantFlatParams';
 

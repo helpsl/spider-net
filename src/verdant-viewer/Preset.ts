@@ -1,6 +1,6 @@
-import type { PlantParams } from './package/Verdant';
-import { DEFAULTS, flatToParams, hexToRgb, paramsToFlat } from './package/params';
-import PresetData from './package/presets.json';
+import type { PlantParams } from '@helpsl/verdant';
+import { DEFAULTS, flatToParams, hexToRgb, paramsToFlat } from './host/params';
+import PresetData from './host/presets.json';
 import { cam, scene, state, type ViewerState } from './Scene';
 import { TimeFromState } from './Time';
 

@@ -1,28 +1,23 @@
 /**
  * Builds this site's copies of Verdant's plant generator
- * (https://github.com/helpsl/verdant) from two halves:
+ * (https://github.com/helpsl/verdant):
  *
- *   Verdant's package (@helpsl/verdant, published with each release): the generator as a
- *   WebAssembly module, its types (Verdant.d.ts, PlantParams.d.ts, VerdantConstants.d.ts), its
- *   constants (VerdantConstants.json) and the example plants (presets/).
+ *   Verdant's package (@helpsl/verdant, published with each release), as it is: the generator
+ *   as a WebAssembly module, the JavaScript that runs it on the caller's thread or in a worker
+ *   (Verdant.mjs, VerdantWorker.mjs, the output's readers PlantOutput.mjs), their types, its
+ *   constants and the example plants (presets/). The site imports it by its name, linked from
+ *   package.json ("@helpsl/verdant": "file:src/verdant-viewer/package").
  *
- *   verdant-host/ in this repository: the JavaScript around the module (the worker and its
- *   client, the parameters' flat form, the output's decoders, the meshers).
+ *   verdant-host/ in this repository (--viewer): what a page of controls and a viewer need
+ *   besides (the parameters' flat form, the output's decoders, the meshers, the example
+ *   plants in one file), as ES modules in src/verdant-viewer/host/.
  *
- * Verdant builds plants in a worker, through a typed message API (Verdant.d.ts): the page or
- * game sends parameters and options and gets back a PlantOutput (typed-array meshes, instance
- * sets, organ sets, tubes). The site holds two copies, since each is tied to the code that
- * draws its plants:
+ * The site holds two copies of the package, since each is tied to the code that draws its
+ * plants:
  *
- *   src/verdant/package/          the game's: the worker, the module and the API's types
- *   src/verdant-viewer/package/   the Verdant page's (--viewer): those, and what a page of
- *                                 controls and a viewer need (the worker's client, the generator
- *                                 on the page's thread, the parameters' flat form, the output's
- *                                 decoders, the meshers, the example plants)
- *
- * Each copy's worker entry (VerdantWorker.ts beside it) bundles the worker with where the site
- * serves the module (WasmUrl.ts). verdant-host/ must speak the API version of the Verdant it is
- * paired with (the module refuses another's packed parameters).
+ *   src/verdant/package/          the game's
+ *   src/verdant-viewer/package/   the Verdant page's (--viewer), newer than the game's when
+ *                                 the page shows what no release holds yet
  *
  *   node scripts/update-verdant.ts [--viewer] TAG          TAG: the release, e.g. v0.2.0 (needs curl and tar)
  *   node scripts/update-verdant.ts [--viewer] --from DIR   a checkout of Verdant with its module configured
@@ -30,17 +25,17 @@
  *                                                          for what no release holds yet (needs cmake)
  */
 import { createHash } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const Host = fileURLToPath(new URL('../verdant-host/', import.meta.url));
-/** Copied from Verdant's package as they are, beside the module. */
-const GameCopied = ['Verdant.d.ts', 'PlantParams.d.ts', 'VerdantConstants.d.ts', 'LICENSE', 'LICENSE.v8'];
 /** Copied from verdant-host/ as they are. */
-const ViewerHostCopied = ['VerdantFlatParams.d.ts', 'client.d.ts', 'core.d.ts', 'params.d.ts', 'output.d.ts', 'mesh.d.ts'];
+const HostCopied = ['VerdantFlatParams.d.ts', 'params.d.ts', 'output.d.ts', 'mesh.d.ts'];
+/** Text files of the package, kept with LF line ends. */
+const Text = /\.(d\.ts|mjs|json|h|md)$|^LICENSE/;
 
 const args = process.argv.slice(2);
 const viewer = args.includes('--viewer');
@@ -52,6 +47,8 @@ if (checkout ? tag !== undefined : !tag || !/^v\d+\.\d+\.\d+$/.test(tag))
 
 const folder = viewer ? 'src/verdant-viewer/package/' : 'src/verdant/package/';
 const Output = new URL(`../${folder}`, import.meta.url);
+const HostFolder = 'src/verdant-viewer/host/';
+const HostOutput = new URL(`../${HostFolder}`, import.meta.url);
 
 const host = async (file: string) => (await readFile(join(Host, file), 'utf8')).replace(/\r\n/g, '\n');
 
@@ -100,43 +97,47 @@ try {
     source = `@helpsl/verdant ${version}: ${url}\nsha256 ${sha256}`;
   }
 
-  const constants = (await readFile(join(from, 'VerdantConstants.json'), 'utf8')).replace(/\r\n/g, '\n');
-  const files: Record<string, string> = {
-    'VerdantWorker.js': [
-      '// verdant-host/VerdantWorker.js with the scripts it needs.',
-      "self.VERDANT_WASM_URL ??= new URL('verdant-core.wasm', self.location.href).href;",
-      await scriptsText(constants, ['VerdantParams.js', 'VerdantOutput.js', 'VerdantWasm.js', 'VerdantWorker.js']),
-    ].join('\n'),
-  };
+  // the package as it is (its presets/ too)
+  await rm(Output, { recursive: true, force: true });
+  await mkdir(Output, { recursive: true });
+  const copied: string[] = [];
+  for (const entry of await readdir(from, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const at = join(entry.parentPath, entry.name), file = at.slice(from.length + 1).replace(/\\/g, '/');
+    const to = new URL(file, Output);
+    await mkdir(new URL('.', to), { recursive: true });
+    if (Text.test(entry.name)) await writeFile(to, (await readFile(at, 'utf8')).replace(/\r\n/g, '\n'));
+    else await cp(at, to);
+    copied.push(file);
+  }
+  await writeFile(new URL('RELEASE.txt', Output),
+    `${source}\nCopied by scripts/update-verdant.ts${viewer ? ' --viewer' : ''}. Don't edit these files: change Verdant, then rerun the script.\n`);
+  console.log(`Wrote ${folder}: ${copied.filter((file) => !file.startsWith('presets/')).join(', ')} and presets/`);
+
   if (viewer) {
+    const constants = (await readFile(join(from, 'VerdantConstants.json'), 'utf8')).replace(/\r\n/g, '\n');
+    const files: Record<string, string> = {};
     files['params.mjs'] = await moduleOf(constants, ['VerdantParams.js'], 'VerdantParams',
       ['DEFAULTS', 'DEFAULT_PARAMS', 'VIEW_ONLY', 'PARAM_ENUMS', 'paramsToFlat', 'flatToParams', 'mergeParams', 'orderSettings', 'hexToRgb', 'rgbToHex']);
     files['output.mjs'] = await moduleOf(constants, ['VerdantOutput.js'], 'VerdantOutput',
-      ['ORGAN_STRIDE', 'FROND_STRIDE', 'cropWeightAt', 'lifeYears', 'decodeInstance', 'decodeTube', 'decodeTubePoint', 'decodeTubeGrowthPoint', 'tubeRadius', 'tubesAt'])
+      ['ORGAN_STRIDE', 'FROND_STRIDE', 'cropWeightAt', 'lifeYears', 'decodeInstance', 'decodeTemplateMesh', 'decodeTube', 'decodeTubePoint', 'decodeTubeGrowthPoint', 'tubeRadius', 'tubesAt'])
       + 'export const YEARS_NEVER = globalThis.VerdantConstants.YEARS_NEVER;\n';
     files['mesh.mjs'] = await moduleOf(constants, ['VerdantOutput.js', 'tubes-to-mesh.js', 'VerdantMesh.js'], 'VerdantMesh', ['supportMesh', 'plantGlb']);
-    files['client.mjs'] = await moduleOf(constants, ['VerdantClient.js'], '', ['VerdantClient', 'VerdantCancelled']);
-    files['core.mjs'] = await moduleOf(constants, ['VerdantParams.js', 'VerdantOutput.js', 'VerdantWasm.js'], 'VerdantWasm', ['load', 'loadSync']);
-    files['VerdantConstants.json'] = constants;
     const order = JSON.parse(await readFile(join(from, 'presets/index.json'), 'utf8')) as string[];
     const presets: Record<string, unknown> = {};
     for (const name of order)
       presets[name] = (JSON.parse(await readFile(join(from, `presets/${name}.json`), 'utf8')) as { params: unknown }).params;
     files['presets.json'] = JSON.stringify({ order, presets }) + '\n';
-  }
+    for (const file of HostCopied) files[file] = await host(file);
 
-  await rm(Output, { recursive: true, force: true });
-  await mkdir(Output, { recursive: true });
-  await cp(join(from, 'verdant-core.wasm'), new URL('verdant-core.wasm', Output));
-  for (const file of GameCopied)
-    await writeFile(new URL(file, Output), (await readFile(join(from, file), 'utf8')).replace(/\r\n/g, '\n'));
-  for (const file of viewer ? ViewerHostCopied : [])
-    await writeFile(new URL(file, Output), await host(file));
-  for (const [file, text] of Object.entries(files))
-    await writeFile(new URL(file, Output), text);
-  console.log(`Wrote ${folder}: ${['verdant-core.wasm', ...GameCopied, ...(viewer ? ViewerHostCopied : []), ...Object.keys(files)].join(', ')}`);
-  await writeFile(new URL('RELEASE.txt', Output),
-    `${source}\nBuilt by scripts/update-verdant.ts${viewer ? ' --viewer' : ''}. Don't edit these files: change Verdant or verdant-host/, then rerun the script.\n`);
+    await rm(HostOutput, { recursive: true, force: true });
+    await mkdir(HostOutput, { recursive: true });
+    for (const [file, text] of Object.entries(files))
+      await writeFile(new URL(file, HostOutput), text);
+    await writeFile(new URL('RELEASE.txt', HostOutput),
+      `verdant-host/ over ${source}\nBuilt by scripts/update-verdant.ts --viewer. Don't edit these files: change verdant-host/, then rerun the script.\n`);
+    console.log(`Wrote ${HostFolder}: ${Object.keys(files).join(', ')}`);
+  }
 } finally {
   await rm(work, { recursive: true, force: true });
 }

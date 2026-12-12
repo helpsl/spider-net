@@ -1,12 +1,12 @@
-import type { TubeSet } from './package/Verdant';
-import { plantGlb } from './package/mesh';
-import { cropWeightAt } from './package/output';
+import type { TubeSet } from '@helpsl/verdant';
+import { plantGlb } from './host/mesh';
+import { cropWeightAt } from './host/output';
 import { InitCamera } from './Camera';
 import { MakeProg } from './Gl';
 import { BindInstanceStreams, BucketLods, DrawRanges, MoveAnchored, PickLods, PickMin, SortMs } from './Instances';
 import { Clamp, M4 } from './Math';
 import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, PlaceCrownFronds, RecX, type AxisBladesGl, type CrownFrondGl } from './Organs';
-import { ClientBusy, FlatOf, Regenerate, RegenerateLive } from './Plant';
+import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
 import { BarkPatterns, FsLine, FsMain, FsMainOf, FsNone, FsTubeBake, FsTubeSel, VsFrond, VsInst, VsInstPick, VsLine, VsMain, VsOrgan, VsTube, VsTubeBake } from './Shaders';
@@ -102,7 +102,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     el('export-glb').addEventListener('click', () => {
       try {
         if (!scene.pageCore) throw new Error('the core\'s module did not load');
-        const { plant, templates } = scene.pageCore.generate({ ...FlatOf(PresetParams()), organsAsMesh: true }, new Set());
+        const { plant, templates } = scene.pageCore.generate({ ...PresetParams(), organsAsMesh: true });
         const glb = plantGlb(plant, new Map(templates.map((t) => [t.id, t])), scene.activePreset);
         const name = ActivePresetName() + '.glb';
         const a = document.createElement('a');

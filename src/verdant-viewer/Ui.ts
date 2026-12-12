@@ -1,7 +1,7 @@
 import { Applies } from './Applies';
 import { RangeText, RangeValue, Sections } from './Controls';
-import type { PlantParams } from './package/Verdant';
-import { DEFAULTS, paramsToFlat } from './package/params';
+import type { PlantParams } from '@helpsl/verdant';
+import { DEFAULTS, paramsToFlat } from './host/params';
 import { Regenerate, RegenerateIfPending, RegenerateLive } from './Plant';
 import { ApplyPreset, PresetParams } from './Preset';
 import { cam, scene, state, type ViewerState } from './Scene';
