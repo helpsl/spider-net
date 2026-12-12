@@ -647,6 +647,15 @@ export default class NearTrees {
   ForestDrawn = [0, 0];
   private placed: Placed[] = [];
   /**
+   * The placed trees a block at a time (`count` of them from `first`): the
+   * middle of where they stand, how far from it the furthest does (`spread`),
+   * and the largest's size: so a block all off screen and far off is passed
+   * over at once each frame (see Prepare).
+   */
+  private groups: { first: number, count: number, centre: number[], spread: number, size: number, close: boolean }[] = [];
+  /** The placed trees whose crowns the exposure counts (see Crowns). */
+  private crowned: Placed[] = [];
+  /**
    * Each block of cells' trees (see PlaceTrees), as the worker found them,
    * for the chart's version `blocksFor`; null while it's working them out.
    */
@@ -1476,11 +1485,34 @@ export default class NearTrees {
     }
     this.standNew.clear();
     gl.bindTexture(gl.TEXTURE_2D, null);
+    // (A block's after each other, and where each block's are: see `groups`. The crowns the exposure counts are those in reach with pictures too.)
+    const crownReach = Settings.TreeDistance3D + 6;
     this.placed = [];
-    for (const trees of this.blocks.values())
-      for (const tree of trees ?? [])
-        if (Math.hypot(tree.u - pu, tree.v - pv) <= drawn)
+    this.groups = [];
+    this.crowned = [];
+    for (const trees of this.blocks.values()) {
+      const first = this.placed.length;
+      for (const tree of trees ?? []) {
+        const from = Math.hypot(tree.u - pu, tree.v - pv);
+        if (from <= drawn)
           this.placed.push(tree);
+        if (from <= Math.min(drawn, crownReach))
+          this.crowned.push(tree);
+      }
+      const count = this.placed.length - first;
+      if (!count)
+        continue;
+      const centre = [0, 0, 0];
+      let spread = 0, size = 0;
+      for (let i = first; i < first + count; i++)
+        for (let k = 0; k < 3; k++)
+          centre[k] += this.placed[i].base[k] / count;
+      for (let i = first; i < first + count; i++) {
+        spread = Math.max(spread, vec3.distance(this.placed[i].base, centre as unknown as vec3));
+        size = Math.max(size, this.placed[i].size);
+      }
+      this.groups.push({ first, count, centre, spread, size, close: false });
+    }
   }
 
   /** A block of trees back from the worker (see place): kept, if it's for the chart as it is and the species it was last asked for with. */
@@ -1603,11 +1635,11 @@ export default class NearTrees {
     }
 
     // The trees whose kind is ready to draw (a slot's tree may be on its way: see BakeTree).
-    const placed = this.placed.filter((tree) => this.species[tree.species]);
+    const placed = this.placed;
 
     // The crowns, for the exposure: each a sphere round the upper part of
     // its box, relative to the camera.
-    for (const tree of placed) {
+    for (const tree of this.crowned) {
       const kind = this.species[tree.species];
       if (!kind)
         continue;
@@ -1631,17 +1663,41 @@ export default class NearTrees {
     }
     const { onScreen, whole: isWhole, nearest: nearestOf, rank: ranks, band: bandsOf } = this.eachTree;
     const planes = ScreenPlanes(viewProjection), centre = [0, 0, 0];
-    placed.forEach((tree, i) => {
-      const kind = this.species[tree.species]!;
-      const half = kind.height / 2 * tree.size, radius = Math.max(half, kind.radius * tree.size) * 1.1;
-      centre[0] = tree.base[0] + tree.up[0] * half - eye[0];
-      centre[1] = tree.base[1] + tree.up[1] * half - eye[1];
-      centre[2] = tree.base[2] + tree.up[2] * half - eye[2];
-      onScreen[i] = SphereInside(planes, centre, radius) ? 1 : 0;
-      isWhole[i] = 0;
-      // (Its nearest point, about: its trunk and limbs are within its box's spread of its foot's upright.)
-      nearestOf[i] = Math.hypot(centre[0], centre[1], centre[2]) - Math.max(kind.height / 2, kind.radius) * tree.size;
-    });
+    // (How far a tree of size 1 reaches from its foot at most: twice its box's, as `rank` below has it.)
+    let kindReach = 0;
+    for (const kind of this.species)
+      if (kind)
+        kindReach = Math.max(kindReach, 2 * Math.hypot(Math.max(-kind.box[0], kind.box[3]), Math.max(-kind.box[1], kind.box[4]), Math.max(-kind.box[2], kind.box[5])), kind.height / 2 + 1.1 * Math.max(kind.height / 2, kind.radius));
+    isWhole.fill(0, 0, placed.length);
+    ranks.fill(Infinity, 0, placed.length);
+    for (const group of this.groups) {
+      // A block all off screen and too far to be drawn whole or uploaded: none of its trees looked at.
+      const reach = group.spread + group.size * kindReach, end = group.first + group.count;
+      centre[0] = group.centre[0] - eye[0];
+      centre[1] = group.centre[1] - eye[1];
+      centre[2] = group.centre[2] - eye[2];
+      const seen = SphereInside(planes, centre, reach);
+      group.close = Math.min(Math.hypot(centre[0], centre[1], centre[2]), vec3.distance(group.centre as unknown as vec3, around)) - reach < DetailPrefetch + StickyMetres;
+      if (!seen) {
+        onScreen.fill(0, group.first, end);
+        continue;
+      }
+      for (let i = group.first; i < end; i++) {
+        const tree = placed[i], kind = this.species[tree.species];
+        // (A slot's tree may be on its way: not drawn till then.)
+        if (!kind) {
+          onScreen[i] = 0;
+          continue;
+        }
+        const half = kind.height / 2 * tree.size, radius = Math.max(half, kind.radius * tree.size) * 1.1;
+        centre[0] = tree.base[0] + tree.up[0] * half - eye[0];
+        centre[1] = tree.base[1] + tree.up[1] * half - eye[1];
+        centre[2] = tree.base[2] + tree.up[2] * half - eye[2];
+        onScreen[i] = SphereInside(planes, centre, radius) ? 1 : 0;
+        // (Its nearest point, about: its trunk and limbs are within its box's spread of its foot's upright.)
+        nearestOf[i] = Math.hypot(centre[0], centre[1], centre[2]) - Math.max(kind.height / 2, kind.radius) * tree.size;
+      }
+    }
     // Every tree on screen whose crown is within DetailRange of the camera
     // or the player (the ship, or on foot: the chase camera is well behind
     // the ship), drawn whole (if there's data for it), nearest first; those
@@ -1667,8 +1723,11 @@ export default class NearTrees {
           return -100 + toTrunk * 0.01;   // inside it: first
         return fromCrown + toTrunk * 0.01 - (wasWhole.has(TreeKey(tree)) ? StickyMetres : 0);
       };
-      for (let i = 0; i < placed.length; i++)
-        ranks[i] = rank(placed[i]);
+      for (const group of this.groups)
+        if (group.close)
+          for (let i = group.first; i < group.first + group.count; i++)
+            if (this.species[placed[i].species])
+              ranks[i] = rank(placed[i]);
       // At most one kind uploaded a frame (megabytes: more at once held up
       // the frame); a tree of a kind not uploaded yet stays as the others.
       let uploaded = false;
@@ -1811,7 +1870,7 @@ export default class NearTrees {
     vec3.normalize(x, x);
     const z = vec3.cross(vec3.create(), x, up);
     const c = Math.cos(yaw), s = Math.sin(yaw);
-    const thinScale = this.thinScale();
+    const thinScale = this.thinScale(), planes = ScreenPlanes(viewProjection);
     /** How far the part `k` of `chunks` is from the camera (to its nearest), or -1 off screen (or none). */
     const distance = (chunks: Float32Array, k: number) => {
       const o = k * 4, radius = chunks[o + 3] * size;
@@ -1819,7 +1878,7 @@ export default class NearTrees {
         return -1;
       const px = chunks[o], py = chunks[o + 1], pz = chunks[o + 2];
       const centre = [0, 1, 2].map((a) => base[a] + (x[a] * (px * c + pz * s) + up[a] * py + z[a] * (pz * c - px * s)) * size);
-      if (this.Cull && !SphereOnScreen(viewProjection, centre, radius))
+      if (this.Cull && !SphereInside(planes, centre, radius))
         return -1;
       return Math.max(Math.hypot(centre[0], centre[1], centre[2]) - radius, 1e-3);
     };
@@ -2236,10 +2295,6 @@ interface TemplatePart {
   indexType: number;
   min: number[];
   range: number[];
-}
-
-function SphereOnScreen(m: ReadonlyMat4, centre: readonly number[], radius: number) {
-  return SphereInside(ScreenPlanes(m), centre, radius);
 }
 
 /** The screen's sides and near plane from a view-projection matrix (each a unit normal and offset, pointing in), for testing many spheres: see SphereInside. */
