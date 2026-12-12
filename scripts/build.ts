@@ -159,6 +159,7 @@ const workerPlugin: esbuild.Plugin = {
         write: false,
         metafile: true,
         logLevel: 'warning',
+        resolveExtensions: sharedOptions.resolveExtensions,
         plugins: [rawTextPlugin, fileUrlPlugin],
       });
       const code = result.outputFiles[0].contents;

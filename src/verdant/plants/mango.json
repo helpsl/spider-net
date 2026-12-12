@@ -30,15 +30,15 @@
     "abscission01": 0,
     "laminaApexRoundness01": 0,
     "droopDeg": 40,
-    "springColor": [
-     0.25415209433082675,
-     0.1022417330881013,
-     0.042311410620809675
+    "springAlbedo": [
+     0.2,
+     0.08,
+     0.033
     ],
-    "summerColor": [
-     0.013702083047289686,
-     0.07818742180518633,
-     0.019382360956935723
+    "summerAlbedo": [
+     0.033,
+     0.073,
+     0.018
     ]
    },
    "branchingHabit": "Sympodial",
@@ -84,10 +84,10 @@
   "variantCount": 3,
   "petalJitter01": 0.3,
   "petalLengthM": 0.004,
-  "petalColor": [
-   0.8069522576692516,
-   0.6866853124353134,
-   0.35153259950043936
+  "petalAlbedo": [
+   0.807,
+   0.687,
+   0.352
   ]
  },
  "fruit": {
@@ -98,15 +98,15 @@
   "radiusM": 0.045,
   "elongation": 1.45,
   "gravitropism": 0.9,
-  "immatureColor": [
-   0.07818742180518633,
-   0.25415209433082675,
-   0.03433980680868217
+  "immatureAlbedo": [
+   0.09,
+   0.2,
+   0.04
   ],
-  "matureColor": [
-   0.8069522576692516,
-   0.35153259950043936,
-   0.0295568344378088
+  "matureAlbedo": [
+   0.8,
+   0.349,
+   0.029
   ],
   "peakPos01": 0.4,
   "curvature01": 0.15
@@ -123,9 +123,13 @@
  "material": {
   "reproductiveCuticleGloss01": 0.6,
   "leafRoughness01": 0.3,
-  "leafTranslucency01": 0.15,
+  "leafTransmittanceRatio": 0.225,
   "reproductiveRoughness01": 0.35,
-  "reproductiveTranslucency01": 0.15,
+  "reproductiveTransmittance": [
+   0.131,
+   0.103,
+   0.072
+  ],
   "leafCuticleGloss01": 0.6
  },
  "growth": {
@@ -138,10 +142,10 @@
  },
  "wood": {
   "disusedPipesPerYear": 0.1,
-  "barkColor": [
-   0.1022417330881013,
-   0.08021982031446831,
-   0.06480326669290577
+  "barkAlbedo": [
+   0.102,
+   0.08,
+   0.065
   ],
   "barkPattern": "Furrowed",
   "barkPatternScaleM": 0.03,

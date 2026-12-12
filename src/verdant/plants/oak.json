@@ -6,15 +6,15 @@
  },
  "flower": {
   "petalLengthM": 0.003,
-  "petalColor": [
-   0.25415209433082675,
-   0.32314320911295075,
-   0.05126945837404324
+  "petalAlbedo": [
+   0.254,
+   0.323,
+   0.051
   ],
-  "calyxColor": [
-   0.25415209433082675,
-   0.19461783044157582,
-   0.1022417330881013
+  "calyxAlbedo": [
+   0.2,
+   0.154,
+   0.08
   ]
  },
  "fruit": {
@@ -25,15 +25,15 @@
   "distalTaper01": 0.2,
   "gravitropism": 0.6,
   "cupuleCover01": 0.35,
-  "immatureColor": [
-   0.19461783044157582,
-   0.32314320911295075,
-   0.042311410620809675
+  "immatureAlbedo": [
+   0.121,
+   0.2,
+   0.04
   ],
-  "matureColor": [
-   0.25415209433082675,
-   0.1022417330881013,
-   0.02315336617811041
+  "matureAlbedo": [
+   0.254,
+   0.102,
+   0.023
   ]
  },
  "growth": {
@@ -51,10 +51,10 @@
   "lengthM": 0.06,
   "radiusM": 0.002,
   "pendulous01": 1,
-  "color": [
-   0.4851499400560704,
-   0.45641102318040466,
-   0.08437621154414882
+  "albedo": [
+   0.485,
+   0.456,
+   0.084
   ],
   "bloomTimeYears": 0.13,
   "sheddingTimeYears": 0.21
@@ -130,10 +130,10 @@
  "wood": {
   "woodAreaPerLeafArea": 0.00012,
   "disusedPipesPerYear": 0.04,
-  "barkColor": [
-   0.1559264637078274,
-   0.13286832155381798,
-   0.1022417330881013
+  "barkAlbedo": [
+   0.156,
+   0.133,
+   0.102
   ],
   "barkPattern": "Furrowed",
   "barkPatternScaleM": 0.04,
@@ -142,7 +142,7 @@
  "material": {
   "woodRoughness01": 0.9,
   "leafRoughness01": 0.5,
-  "leafTranslucency01": 0.35
+  "leafTransmittanceRatio": 0.525
  },
  "seed": 40921,
  "orderCount": 6,

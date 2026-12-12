@@ -2,26 +2,26 @@
  "wood": {
   "oldBarkFromRadiusM": 0.14,
   "oldBarkPattern": "Furrowed",
-  "oldBarkColor": [
-   0.06847816984440017,
-   0.06301001765316767,
-   0.05126945837404324
+  "oldBarkAlbedo": [
+   0.068,
+   0.063,
+   0.051
   ],
   "woodAreaPerLeafArea": 0.00009,
   "pipeModelExponent": 2.4,
   "disusedPipesPerYear": 0.01,
-  "barkColor": [
-   0.5394794890121071,
-   0.5647115057049292,
-   0.44520119451622786
+  "barkAlbedo": [
+   0.539,
+   0.565,
+   0.445
   ],
   "barkPattern": "Lenticellate",
   "barkPatternScaleM": 0.05,
   "barkRelief01": 0.2,
-  "barkSecondaryColor": [
-   0.02315336617811041,
-   0.02315336617811041,
-   0.019382360956935723
+  "barkSecondaryAlbedo": [
+   0.023,
+   0.023,
+   0.02
   ]
  },
  "staminate": {
@@ -32,10 +32,10 @@
   "lengthM": 0.06,
   "radiusM": 0.005,
   "pendulous01": 1,
-  "color": [
-   0.32314320911295075,
-   0.19461783044157582,
-   0.21586050011389923
+  "albedo": [
+   0.323,
+   0.195,
+   0.216
   ],
   "bloomTimeYears": 0.08,
   "sheddingTimeYears": 0.16
@@ -73,21 +73,21 @@
     "petioleLengthRatio": 0.65,
     "leafDensity": 1.3,
     "leavesPerCluster": 1,
-    "springColor": [
-     0.27467731206038465,
-     0.467783796112159,
-     0.06480326669290577
+    "springAlbedo": [
+     0.117,
+     0.2,
+     0.04
     ],
-    "summerColor": [
-     0.10702310297826761,
-     0.27467731206038465,
-     0.042311410620809675
+    "summerAlbedo": [
+     0.09,
+     0.2,
+     0.04
     ],
     "laminaBaseRoundness01": 0.7,
-    "autumnColor": [
-     0.7681511472475071,
-     0.467783796112159,
-     0.02315336617811041
+    "autumnAlbedo": [
+     0.65,
+     0.396,
+     0.02
     ]
    },
    "branchingHabit": "Monopodial",
@@ -135,7 +135,7 @@
  ],
  "material": {
   "woodRoughness01": 0.6,
-  "leafTranslucency01": 0.45
+  "leafTransmittanceRatio": 0.675
  },
  "growth": {
   "leafOutTimeYears": 0.09,

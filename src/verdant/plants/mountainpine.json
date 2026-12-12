@@ -7,10 +7,10 @@
   "lengthM": 0.012,
   "radiusM": 0.003,
   "pendulous01": 0,
-  "color": [
-   0.6866853124353134,
-   0.5271151257058131,
-   0.11697066775851084
+  "albedo": [
+   0.687,
+   0.527,
+   0.117
   ],
   "bloomTimeYears": 0.2,
   "sheddingTimeYears": 0.28
@@ -47,24 +47,24 @@
   "elongation": 1.8,
   "distalTaper01": 0.4,
   "gravitropism": 0.7,
-  "immatureColor": [
-   0.1022417330881013,
-   0.14412847085805777,
-   0.042311410620809675
+  "immatureAlbedo": [
+   0.102,
+   0.144,
+   0.042
   ],
-  "matureColor": [
-   0.19461783044157582,
-   0.1022417330881013,
-   0.042311410620809675
+  "matureAlbedo": [
+   0.195,
+   0.102,
+   0.042
   ]
  },
  "wood": {
   "woodAreaPerLeafArea": 0.00009,
   "disusedPipesPerYear": 0.02,
-  "barkColor": [
-   0.1022417330881013,
-   0.06847816984440017,
-   0.05126945837404324
+  "barkAlbedo": [
+   0.102,
+   0.068,
+   0.051
   ],
   "barkPattern": "Scaly",
   "barkPatternScaleM": 0.02,
@@ -76,10 +76,14 @@
  "material": {
   "woodRoughness01": 0.9,
   "leafRoughness01": 0.45,
-  "leafTranslucency01": 0.1,
+  "leafTransmittanceRatio": 0.15,
   "leafTwoSided": false,
   "reproductiveRoughness01": 0.85,
-  "reproductiveTranslucency01": 0
+  "reproductiveTransmittance": [
+   0,
+   0,
+   0
+  ]
  },
  "orders": [
   {
@@ -89,15 +93,15 @@
     "sizeM": 0.045,
     "laminaAspect": 0.04,
     "leafDensity": 1.6,
-    "springColor": [
-     0.04970656598412723,
-     0.14412847085805777,
-     0.05780543019106723
+    "springAlbedo": [
+     0.063,
+     0.14,
+     0.056
     ],
-    "summerColor": [
-     0.02315336617811041,
-     0.08437621154414882,
-     0.03688945040110004
+    "summerAlbedo": [
+     0.036,
+     0.08,
+     0.035
     ],
     "clumpingIndex01": 0.5
    },

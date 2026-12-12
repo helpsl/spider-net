@@ -71,7 +71,7 @@
   "leafCuticleGloss01": 0.35,
   "woodRoughness01": 0.7,
   "leafRoughness01": 0.35,
-  "leafTranslucency01": 0.25
+  "leafTransmittanceRatio": 0.375
  },
  "wood": {
   "disusedPipesPerYear": 0.22,

@@ -21,7 +21,7 @@
  },
  "material": {
   "leafRoughness01": 0.55,
-  "leafTranslucency01": 0.3,
+  "leafTransmittanceRatio": 0.45,
   "woodRoughness01": 0.4
  },
  "growth": {
@@ -49,10 +49,10 @@
     "laminaAspect": 0.6,
     "leafDensity": 0.9,
     "clumpingIndex01": 0.5,
-    "summerColor": [
-     0.1022417330881013,
-     0.19461783044157582,
-     0.042311410620809675
+    "summerAlbedo": [
+     0.102,
+     0.195,
+     0.042
     ]
    },
    "shortShoots": {
@@ -62,10 +62,10 @@
    "armature": {
     "stipularSpineLengthM": 0.05,
     "stipularSpineAngleDeg": 55,
-    "color": [
-     0.8069522576692516,
-     0.7605245046752924,
-     0.6583748172794486
+    "albedo": [
+     0.8,
+     0.754,
+     0.653
     ]
    }
   },
@@ -107,10 +107,10 @@
  "wood": {
   "woodAreaPerLeafArea": 0.00015,
   "disusedPipesPerYear": 0.06,
-  "barkColor": [
-   0.4793201831008268,
-   0.5271151257058131,
-   0.1022417330881013
+  "barkAlbedo": [
+   0.479,
+   0.527,
+   0.102
   ]
  },
  "inflorescence": {

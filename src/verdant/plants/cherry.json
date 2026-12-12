@@ -31,20 +31,20 @@
     "clumpingIndex01": 0.7,
     "laminaApexRoundness01": 0,
     "droopDeg": 25,
-    "springColor": [
-     0.25415209433082675,
-     0.4793201831008268,
-     0.06480326669290577
+    "springAlbedo": [
+     0.106,
+     0.2,
+     0.04
     ],
-    "summerColor": [
-     0.04970656598412723,
-     0.19461783044157582,
-     0.027320891639074897
+    "summerAlbedo": [
+     0.083,
+     0.184,
+     0.037
     ],
-    "autumnColor": [
-     0.6866853124353134,
-     0.17464740365558504,
-     0.02315336617811041
+    "autumnAlbedo": [
+     0.65,
+     0.165,
+     0.022
     ]
    },
    "branchingHabit": "Sympodial",
@@ -90,10 +90,10 @@
   "variantCount": 3,
   "petalJitter01": 0.3,
   "petalLengthM": 0.014,
-  "petalColor": [
-   0.9646862478944651,
-   0.938685728457888,
-   0.9046611743911496
+  "petalAlbedo": [
+   0.85,
+   0.827,
+   0.797
   ]
  },
  "fruit": {
@@ -104,15 +104,15 @@
   "radiusM": 0.011,
   "elongation": 1,
   "gravitropism": 0.9,
-  "immatureColor": [
-   0.5775804404296506,
-   0.6866853124353134,
-   0.14412847085805777
+  "immatureAlbedo": [
+   0.168,
+   0.2,
+   0.042
   ],
-  "matureColor": [
-   0.39157247774972326,
-   0.006048833022857055,
-   0.011612245179743887
+  "matureAlbedo": [
+   0.392,
+   0.01,
+   0.012
   ]
  },
  "inflorescence": {
@@ -127,9 +127,13 @@
  "material": {
   "reproductiveCuticleGloss01": 0.6,
   "leafRoughness01": 0.6,
-  "leafTranslucency01": 0.35,
+  "leafTransmittanceRatio": 0.525,
   "reproductiveRoughness01": 0.35,
-  "reproductiveTranslucency01": 0.15,
+  "reproductiveTransmittance": [
+   0.131,
+   0.103,
+   0.072
+  ],
   "woodRoughness01": 0.45
  },
  "growth": {
@@ -143,18 +147,18 @@
  },
  "wood": {
   "disusedPipesPerYear": 0.1,
-  "barkColor": [
-   0.14412847085805777,
-   0.042311410620809675,
-   0.0295568344378088
+  "barkAlbedo": [
+   0.144,
+   0.042,
+   0.03
   ],
   "barkPattern": "Lenticellate",
   "barkPatternScaleM": 0.04,
   "barkRelief01": 0.4,
-  "barkSecondaryColor": [
-   0.5775804404296506,
-   0.35153259950043936,
-   0.18782077230067787
+  "barkSecondaryAlbedo": [
+   0.578,
+   0.352,
+   0.188
   ]
  },
  "orderCount": 5,

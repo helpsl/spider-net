@@ -25,10 +25,10 @@
   "corollaTubeWidthRatio": 0.4,
   "corollaCup": 1.5,
   "petalCount": 6,
-  "petalColor": [
-   0.9473065367331999,
-   0.1714411007328226,
-   0.008023192985384994
+  "petalAlbedo": [
+   0.85,
+   0.154,
+   0.01
   ],
   "petalLengthM": 0.025
  },
@@ -44,7 +44,7 @@
  "material": {
   "leafGlaucousness01": 0.3,
   "leafRoughness01": 0.45,
-  "leafTranslucency01": 0.15
+  "leafTransmittanceRatio": 0.225
  },
  "seed": 55213,
  "habit": {
@@ -72,10 +72,10 @@
     "leafDensity": 0.95,
     "abscission01": 0,
     "normalUpBias01": 0.35,
-    "abaxialColor": [
-     0.11443537382697373,
-     0.26225065752969623,
-     0.12477181756095049
+    "abaxialAlbedo": [
+     0.118,
+     0.261,
+     0.125
     ],
     "sizeM": 0.5
    }

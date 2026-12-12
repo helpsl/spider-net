@@ -7,10 +7,10 @@
   "lengthM": 0.07,
   "radiusM": 0.005,
   "pendulous01": 1,
-  "color": [
-   0.35153259950043936,
-   0.06847816984440017,
-   0.08437621154414882
+  "albedo": [
+   0.352,
+   0.068,
+   0.084
   ],
   "bloomTimeYears": 0.08,
   "sheddingTimeYears": 0.16
@@ -32,7 +32,7 @@
  },
  "material": {
   "leafRoughness01": 0.45,
-  "leafTranslucency01": 0.35
+  "leafTransmittanceRatio": 0.525
  },
  "seed": 18233,
  "growth": {
@@ -64,10 +64,10 @@
     "laminaBaseRoundness01": 0.2,
     "petioleLengthRatio": 0.35,
     "leafDensity": 1.6,
-    "summerColor": [
-     0.04970656598412723,
-     0.19461783044157582,
-     0.03433980680868217
+    "summerAlbedo": [
+     0.084,
+     0.185,
+     0.037
     ]
    },
    "shortShoots": {
@@ -106,10 +106,10 @@
  "wood": {
   "woodAreaPerLeafArea": 0.0001,
   "disusedPipesPerYear": 0.03,
-  "barkColor": [
-   0.1559264637078274,
-   0.13563332965520566,
-   0.1119324278369056
+  "barkAlbedo": [
+   0.156,
+   0.136,
+   0.112
   ],
   "barkPattern": "Furrowed",
   "barkPatternScaleM": 0.05,

@@ -59,68 +59,38 @@ const TubeColour = (c: number[]) => [0, 1, 2].reduce((v, k) => v * 256 + Math.ro
 export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance = 0, fromOrder = 0, toOrder = Infinity): TubeRings {
   const tv = new DataView(set.tubes.buffer, set.tubes.byteOffset, set.tubes.byteLength);
   const pv = new DataView(set.points.buffer, set.points.byteOffset, set.points.byteLength);
-  const pb = set.points, t = set.age;
+  const pb = set.points;
   const pos = (j: number) => {
-    const c = j * 28, p = [0, 1, 2].map((k) => set.positionMin[k] + pv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]);
+    const c = j * 16, p = [0, 1, 2].map((k) => set.positionMin[k] + pv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]);
     if (crop && set.loadOffset && set.loadOffsetMax)
       for (let k = 0; k < 3; k++)
         p[k] += Math.max(-1, set.loadOffset[j * 3 + k] / 32767) * set.loadOffsetMax * crop;
     return p;
   };
-  const formed = (j: number) => pv.getUint16(j * 28 + 8, true) / 65535 * set.timeMax;
   const s8 = (b: number) => Math.max(-1, b / 127);
   const frameNormal = (j: number) => {
-    const u = s8(pv.getInt8(j * 28 + 6)), v = s8(pv.getInt8(j * 28 + 7)), z = 1 - Math.abs(u) - Math.abs(v);
+    const u = s8(pv.getInt8(j * 16 + 6)), v = s8(pv.getInt8(j * 16 + 7)), z = 1 - Math.abs(u) - Math.abs(v);
     return norm(z < 0 ? [(1 - Math.abs(v)) * Math.sign(u || 1), (1 - Math.abs(u)) * Math.sign(v || 1), z] : [u, v, z]);
   };
-  // The radius at t from the point's six keys: linear between them, held outside.
-  const radius = (j: number, end: number) => {
-    const c = j * 28, f = formed(j), span = Math.max(0, end - f);
-    const top = pv.getUint16(c + 10, true) / 65535 * set.radiusMax;
-    const T = [f], R = [17, 18, 19, 20, 21, 27].map((b) => top * (pb[c + b] / 255) ** 2);
-    for (let k = 1; k < 6; k++)
-      T.push(f + pb[c + 11 + k] / 255 * span);
-    if (t <= T[0])
-      return R[0];
-    for (let k = 0; k < 5; k++)
-      if (t <= T[k + 1])
-        return T[k + 1] > T[k] ? R[k] + (R[k + 1] - R[k]) * (t - T[k]) / (T[k + 1] - T[k]) : R[k + 1];
-    return R[5];
-  };
+  // (The set is the plant at its age: a radius a point.)
+  const radius = (j: number) => pv.getUint16(j * 16 + 8, true) / 65535 * set.radiusMax;
   const stops = set.tintColors;
   const colour = (x: number) => {
     const s = Math.min(1, Math.max(0, x)) * (stops.length - 1), k = Math.min(Math.floor(s), stops.length - 2), u = s - k;
     return [0, 1, 2].map((a) => (stops[k][a] + (stops[k + 1][a] - stops[k][a]) * u) * tint);
   };
-  /** A tube's end: the age, or its death if before. */
-  const deathOf = (i: number) => {
-    const d = tv.getUint16(i * 16 + 12, true);
-    return d === 65535 ? Infinity : d / 65534 * set.age;
-  };
-  const endOf = (i: number) => Math.min(set.age, deathOf(i));
-
   const rings: number[] = [];
   const segments: TubePiece[] = [], tips: TubePiece[] = [];
   for (let i = 0; i < set.tubeCount; i++) {
     const b = i * 16, order = set.tubes[b + 14], flags = set.tubes[b + 15], capEnd = (flags >> 2) & 3;
-    const first = tv.getUint32(b, true), last = first + tv.getUint16(b + 4, true) - 1, end = endOf(i);
-    if (order < fromOrder || order > toOrder || deathOf(i) <= t || formed(first) > t)
-      continue;   // other orders, not yet grown, or shed
-    // Its points formed by t, and the growing tip towards the next.
-    let k = first;
-    while (k < last && formed(k + 1) <= t)
-      k++;
+    // (Its points drawn: none for a tube shed or not begun, which only a set with its growth holds.)
+    const first = tv.getUint32(b, true), drawn = tv.getUint16(b + 4, true), last = first + drawn - 1, k = last;
+    if (order < fromOrder || order > toOrder || drawn < 2)
+      continue;
     const tangentAt = (j: number) => norm(sub(pos(Math.min(j + 1, last)), pos(j > first ? j - 1 : j)));
     const along: { c: number[], tan: number[], j: number }[] = [];
-    for (let j = first; j <= k; j++)
+    for (let j = first; j <= last; j++)
       along.push({ c: pos(j), tan: tangentAt(j), j });
-    if (k < last) {
-      const f0 = formed(k), f1 = formed(k + 1), grow = f1 > f0 ? Math.min(1, Math.max(0, (t - f0) / (f1 - f0))) : 1;
-      if (grow > 0) {
-        const a = pos(k), c = pos(k + 1);
-        along.push({ c: lerp(a, c, grow), tan: norm(sub(c, a)), j: k + 1 });
-      }
-    }
     if (along.length < 2)
       continue;
     // Where it leaves its parent's bark: the collar and the fillet into it
@@ -132,14 +102,14 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
     if (swell > 0 && parent !== 0xffffffff) {
       const pb16 = parent * 16, parentFirst = tv.getUint32(pb16, true), parentLast = parentFirst + tv.getUint16(pb16 + 4, true) - 1;
       const parentPoint = parentFirst + tv.getUint16(b + 10, true);
-      const at = pos(parentPoint), rp = radius(parentPoint, endOf(parent));
+      const at = pos(parentPoint), rp = radius(parentPoint);
       if (Math.hypot(...sub(pos(first), at)) < rp * 0.75 + 1e-4) {
         const axis = norm(sub(pos(Math.min(parentPoint + 1, parentLast)), pos(parentPoint > parentFirst ? parentPoint - 1 : parentPoint)));
         junction = {
           at, axis, atTip: parentPoint === parentLast,
           // (The bark of a ribbed parent: its ribs' valleys, so the collar starts where the tube first shows.)
           bark: rp * (set.tubes[pb16 + 15] & 32 ? 1 - set.crossSection.ribDepth : 1),
-          base: radius(first, end),
+          base: radius(first),
           // (A branch leaving along its parent swells less: its collar lies in the parent's wood.)
           lean: dot(norm(sub(pos(Math.min(first + 1, last)), pos(first))), axis),
         };
@@ -153,7 +123,7 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
     const profile = flags & 32 ? Profiled | (order === 0 ? Trunk : 0) : 0;
     const ribs: number[] = [], seated: boolean[] = [];
     const radii = along.map((g, q) => {
-      let r = radius(g.j, end), ribsIn = 1, near = false;
+      let r = radius(g.j), ribsIn = 1, near = false;
       if (junction && Math.min(g.j, k) - first < 12) {
         const d = fromAxis(g.c), x = Math.min(1, Math.max(0, (d - junction.bark) / Math.max(1e-6, 1.5 * junction.base)));
         // (A fork swells no wider than its parent; within the parent, under its bark.)
@@ -180,8 +150,8 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
       let n = frameNormal(g.j);
       n = sub(n, g.tan.map((v) => v * dot(n, g.tan)));
       n = dot(n, n) > 1e-8 ? norm(n) : norm(cross(g.tan, Math.abs(g.tan[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
-      const c = g.j * 28;
-      rings.push(g.c[0], g.c[1], g.c[2], r, n[0], n[1], n[2], pb[c + 22] / 255, g.tan[0], g.tan[1], g.tan[2], TubeColour(colour(pb[c + 23] / 255)),
+      const c = g.j * 16;
+      rings.push(g.c[0], g.c[1], g.c[2], r, n[0], n[1], n[2], pb[c + 10] / 255, g.tan[0], g.tan[1], g.tan[2], TubeColour(colour(pb[c + 11] / 255)),
         profile + 4 * Math.round(ribs[q] * 255), (g.j - first) / Math.max(1, last - first), root ? 1 : 0, seated[q] ? seat : 0);
       if (kept > 0) {
         const o = (firstRing + kept - 1) * TubeTexels * 4, p = [rings[o], rings[o + 1], rings[o + 2]];

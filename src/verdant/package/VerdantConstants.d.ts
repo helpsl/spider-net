@@ -1,30 +1,9 @@
-// GENERATED from cpp/include/VerdantConstants.hpp by cpp/tools/GenerateConstants.mjs.
+// Generated from api/VerdantConstants.vdef by verdant-gen. Do not modify: edit the definition
+// and rebuild.
+//
+// The constants and enums the core shares with its hosts.
 
 export interface Constants {
-  /** An op on the tape. A value is one op and what follows it: Number its number; String its offset and length in the characters; Array its element count, then the elements; Object its key count, then each key (a String's operands) and value; Numbers a count, then plain numbers (a number[]); Buffer a buffer's index; Concat a count of values, joined as JavaScript's String() writes them. */
-  readonly TapeOp: {
-    readonly Null: 0;
-    readonly False: 1;
-    readonly True: 2;
-    readonly Undefined: 3;
-    readonly Number: 4;
-    readonly String: 5;
-    readonly Array: 6;
-    readonly Object: 7;
-    readonly Numbers: 8;
-    readonly Buffer: 9;
-    readonly Concat: 10;
-  };
-  /** A tape buffer's element type. */
-  readonly BufferType: {
-    readonly F32: 0;
-    readonly U8: 1;
-    readonly U16: 2;
-    readonly I16: 3;
-    readonly U32: 4;
-    readonly I8: 5;
-    readonly F64: 6;
-  };
   /** Why packed parameters were not read. */
   readonly DecodeError: {
     readonly None: 0;
@@ -52,12 +31,6 @@ export interface Constants {
   /** A fall or death time that never comes (fruit that never falls). */
   readonly YEARS_NEVER: 1000000000;
 }
-
-/** An op on the tape. A value is one op and what follows it: Number its number; String its offset and length in the characters; Array its element count, then the elements; Object its key count, then each key (a String's operands) and value; Numbers a count, then plain numbers (a number[]); Buffer a buffer's index; Concat a count of values, joined as JavaScript's String() writes them. */
-export type TapeOp = Constants['TapeOp'][keyof Constants['TapeOp']];
-
-/** A tape buffer's element type. */
-export type BufferType = Constants['BufferType'][keyof Constants['BufferType']];
 
 /** Why packed parameters were not read. */
 export type DecodeError = Constants['DecodeError'][keyof Constants['DecodeError']];

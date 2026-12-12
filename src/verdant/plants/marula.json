@@ -35,20 +35,20 @@
     "pinnaPairCount": 5,
     "terminalLeaflet": true,
     "pinnaLengthRatio": 0.3,
-    "springColor": [
-     0.25415209433082675,
-     0.4341536361747489,
-     0.06847816984440017
+    "springAlbedo": [
+     0.117,
+     0.2,
+     0.04
     ],
-    "summerColor": [
-     0.1022417330881013,
-     0.25415209433082675,
-     0.042311410620809675
+    "summerAlbedo": [
+     0.09,
+     0.2,
+     0.04
     ],
-    "autumnColor": [
-     0.5840784178911641,
-     0.39157247774972326,
-     0.042311410620809675
+    "autumnAlbedo": [
+     0.584,
+     0.392,
+     0.042
     ]
    },
    "branchingHabit": "Sympodial",
@@ -92,24 +92,24 @@
  "wood": {
   "woodAreaPerLeafArea": 0.00012,
   "disusedPipesPerYear": 0.04,
-  "barkColor": [
-   0.32314320911295075,
-   0.2961382707983211,
-   0.25415209433082675
+  "barkAlbedo": [
+   0.323,
+   0.296,
+   0.254
   ],
   "barkPattern": "ExfoliatingPatches",
   "barkPatternScaleM": 0.08,
   "barkRelief01": 0.3,
-  "barkSecondaryColor": [
-   0.4341536361747489,
-   0.3712376804741491,
-   0.24620132670783548
+  "barkSecondaryAlbedo": [
+   0.434,
+   0.371,
+   0.246
   ]
  },
  "material": {
   "woodRoughness01": 0.9,
   "leafRoughness01": 0.5,
-  "leafTranslucency01": 0.35
+  "leafTransmittanceRatio": 0.525
  },
  "growth": {
   "leafOutTimeYears": 0.16,
@@ -132,23 +132,23 @@
  "flower": {
   "petalCount": 5,
   "petalLengthM": 0.004,
-  "petalColor": [
-   0.5271151257058131,
-   0.1022417330881013,
-   0.1022417330881013
+  "petalAlbedo": [
+   0.527,
+   0.102,
+   0.102
   ]
  },
  "fruit": {
   "radiusM": 0.017,
-  "immatureColor": [
-   0.19461783044157582,
-   0.32314320911295075,
-   0.042311410620809675
+  "immatureAlbedo": [
+   0.121,
+   0.2,
+   0.04
   ],
-  "matureColor": [
-   0.6938717612919899,
-   0.5775804404296506,
-   0.06847816984440017
+  "matureAlbedo": [
+   0.694,
+   0.578,
+   0.068
   ],
   "setFraction01": 0.35,
   "gravitropism": 0.9

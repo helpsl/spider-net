@@ -11,7 +11,7 @@
  },
  "material": {
   "leafRoughness01": 0.6,
-  "leafTranslucency01": 0.5
+  "leafTransmittanceRatio": 0.75
  },
  "seed": 22911,
  "habit": {

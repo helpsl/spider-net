@@ -21,10 +21,10 @@
   "variantCount": 3,
   "petalJitter01": 0.25,
   "petalLengthM": 0.008,
-  "petalColor": [
-   0.8879231178819663,
-   0.25415209433082675,
-   0.06847816984440017
+  "petalAlbedo": [
+   0.85,
+   0.243,
+   0.066
   ]
  },
  "fruit": {
@@ -38,7 +38,7 @@
  "material": {
   "leafGlaucousness01": 0.6,
   "leafRoughness01": 0.5,
-  "leafTranslucency01": 0.15
+  "leafTransmittanceRatio": 0.225
  },
  "seed": 70771,
  "habit": {
@@ -64,20 +64,20 @@
     "abscission01": 0,
     "sizeM": 0.07,
     "normalUpBias01": 0.4,
-    "springColor": [
-     0.1589608350608804,
-     0.32314320911295075,
-     0.2874408377269175
+    "springAlbedo": [
+     0.099,
+     0.2,
+     0.16
     ],
-    "summerColor": [
-     0.12213877222960187,
-     0.26225065752969623,
-     0.24620132670783548
+    "summerAlbedo": [
+     0.093,
+     0.2,
+     0.16
     ],
-    "abaxialColor": [
-     0.21223075741405523,
-     0.2961382707983211,
-     0.2961382707983211
+    "abaxialAlbedo": [
+     0.215,
+     0.301,
+     0.24
     ]
    }
   }

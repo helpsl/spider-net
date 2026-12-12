@@ -1,10 +1,10 @@
 {
  "flower": {
   "petalLengthM": 0.003,
-  "petalColor": [
-   0.25415209433082675,
-   0.32314320911295075,
-   0.05126945837404324
+  "petalAlbedo": [
+   0.254,
+   0.323,
+   0.051
   ]
  },
  "fruit": {
@@ -18,15 +18,15 @@
   "wingLengthRatio": 2.4,
   "wingWidthRatio": 0.34,
   "wingSpreadDeg": 55,
-  "immatureColor": [
-   0.4793201831008268,
-   0.05448027644244237,
-   0.06847816984440017
+  "immatureAlbedo": [
+   0.2,
+   0.023,
+   0.029
   ],
-  "matureColor": [
-   0.4793201831008268,
-   0.32314320911295075,
-   0.1022417330881013
+  "matureAlbedo": [
+   0.479,
+   0.323,
+   0.102
   ]
  },
  "inflorescence": {
@@ -75,20 +75,20 @@
     "marginToothCount": 10,
     "petioleLengthRatio": 0.4,
     "leafDensity": 1.4,
-    "springColor": [
-     0.4793201831008268,
-     0.03433980680868217,
-     0.042311410620809675
+    "springAlbedo": [
+     0.2,
+     0.014,
+     0.017
     ],
-    "summerColor": [
-     0.25415209433082675,
-     0.01599629336550963,
-     0.03189603307301153
+    "summerAlbedo": [
+     0.2,
+     0.013,
+     0.025
     ],
-    "autumnColor": [
-     0.6866853124353134,
-     0.042311410620809675,
-     0.011612245179743887
+    "autumnAlbedo": [
+     0.65,
+     0.04,
+     0.011
     ]
    },
    "branchingHabit": "Monopodial",
@@ -131,7 +131,7 @@
  ],
  "material": {
   "leafRoughness01": 0.5,
-  "leafTranslucency01": 0.5,
+  "leafTransmittanceRatio": 0.75,
   "woodRoughness01": 0.5
  },
  "seed": 60212,
@@ -140,10 +140,10 @@
  "wood": {
   "woodAreaPerLeafArea": 0.00008,
   "disusedPipesPerYear": 0.05,
-  "barkColor": [
-   0.1559264637078274,
-   0.11443537382697373,
-   0.09758734714186246
+  "barkAlbedo": [
+   0.156,
+   0.114,
+   0.098
   ],
   "barkPattern": "Furrowed",
   "barkPatternScaleM": 0.03,

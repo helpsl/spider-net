@@ -1,4 +1,5 @@
-import type { FromWorker, GenerateOptions, MeshStream, OrganSet, ParamsPatch, PlantOutput, Preset, Template, TemplateId, TemplateMesh, ToWorker } from "./package/Verdant";
+import { readMeshStream, readPlantResult, type MeshStream, type OrganSet, type ParamsPatch, type PlantOutput, type Preset, type Template, type TemplateId, type TemplateMesh } from "./package/Verdant";
+import type { FromWorker, ToWorker } from "./VerdantWorker";
 import type { PlantWithRecorded, RecordedMesh } from "./RecordedMeshes";
 import VerdantWorkerUrl from "./VerdantWorker.ts?worker";
 
@@ -68,23 +69,23 @@ class VerdantGenerator {
    * small branches shared by every seed of the same settings), handed to the
    * next worker (this one stops when idle) so it needn't grow them again.
    */
-  private readonly clusterPools = new Map<string, unknown>();
+  private readonly clusterPools = new Map<string, ArrayBuffer>();
 
   /**
    * A plant from parameters (only what differs from Verdant's defaults: its
    * structs, package/PlantParams.d.ts), as the plant stands at its age (no
-   * growth playback: GenerateOptions.playback), with `options` (Verdant's).
-   * Lower
-   * `priority` goes first: cheap plants the player sees first (grass) needn't
+   * growth playback). Lower `priority` goes first: cheap plants the player sees first (grass) needn't
    * wait behind slow ones (trees). Its colours on the sRGB curve (see
    * ToSrgb).
    */
-  Generate(params: ParamsPatch, options: GenerateOptions = {}, priority = 0): Promise<Plant> {
-    const sent: GenerateOptions = { progress: false, playback: false, ...options };
-    return this.request<Plant>((id) => ({ type: 'generate', id, params, options: sent }), (message) => {
-      if (message.type !== 'result')
+  Generate(params: ParamsPatch, priority = 0): Promise<Plant> {
+    return this.request<Plant>((id) => ({ type: 'generate', id, params, knownTemplates: [...this.templates.keys()] }), (message) => {
+      if (message.type !== 'plant')
         return null;
-      for (const template of message.templates) {
+      // (Arrays that are views of the message's blocks: the plant's own, which go where the plant goes, see PlantBuffers.
+      // The templates' levels are decoded to arrays of their own, kept here.)
+      const result = readPlantResult(message.block);
+      for (const template of result.templates) {
         const parts = template.parts.map((part) => ({ material: part.material, lods: part.lods.map((level) => {
           const mesh = level && DecodeTemplateMesh(level);
           if (mesh)
@@ -93,15 +94,17 @@ class VerdantGenerator {
         }) }));
         this.templates.set(template.id, { ...template, parts });
       }
-      PlantToSrgb(message.plant);
+      const plant = result.plant as PlantWithRecorded;
+      plant.recordedMeshes = message.recorded.map((recorded) => ({ material: recorded.material, mesh: readMeshStream(recorded.block) }));
+      PlantToSrgb(plant);
       const templates = new Map<TemplateId, PlantTemplate>();
-      for (const set of message.plant.instanceSets) {
+      for (const set of plant.instanceSets) {
         const template = this.templates.get(set.template);
         if (!template)
           throw new Error(`Verdant: template ${set.template} was never sent`);
         templates.set(set.template, template);
       }
-      return { ...message.plant, templates, recordedMeshes: (message.plant as PlantWithRecorded).recordedMeshes ?? [] };
+      return { ...plant, templates, recordedMeshes: plant.recordedMeshes };
     }, priority);
   }
 
@@ -113,8 +116,6 @@ class VerdantGenerator {
         const worker = this.start();
         const id = this.nextId++;
         this.replies.set(id, (message) => {
-          if (message.type === 'progress')
-            return;
           this.replies.delete(id);
           this.sending = false;
           this.done();
@@ -149,8 +150,10 @@ class VerdantGenerator {
     if (this.worker)
       return this.worker;
     const worker = this.worker = new Worker(VerdantWorkerUrl);
+    // (A new worker holds no templates: it sends each again.)
+    this.templates.clear();
     if (this.clusterPools.size)
-      worker.postMessage({ type: 'clusterPools', pools: [...this.clusterPools].map(([key, pool]) => ({ key, pool })) } satisfies ToWorker);
+      worker.postMessage({ type: 'adoptPools', pools: [...this.clusterPools].map(([key, pool]) => ({ key, pool })) } satisfies ToWorker);
     worker.onmessage = (event: MessageEvent<FromWorker>) => {
       const message = event.data;
       if (message.type === 'clusterPool') {
@@ -228,10 +231,14 @@ export function PlantBuffers(plant: PlantOutput): ArrayBuffer[] {
 const ToSrgb = (c: number) => c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
 
 function MeshToSrgb(mesh: MeshStream) {
-  for (const colours of new Set([mesh.color, mesh.color2, mesh.color3]))
-    if (colours)
+  // (Two of its keys may be the same bytes of its block: turned once.)
+  const turned: Float32Array[] = [];
+  for (const colours of [mesh.color, mesh.color2, mesh.color3])
+    if (colours && !turned.some((other) => other.buffer === colours.buffer && other.byteOffset === colours.byteOffset)) {
+      turned.push(colours);
       for (let i = 0; i < colours.length; i++)
         colours[i] = ToSrgb(colours[i]);
+    }
 }
 
 /** Verdant's TIME_ALWAYS and TIME_NEVER (as Instances.ts). */
@@ -262,7 +269,7 @@ function DecodeTemplateMesh(level: TemplateMesh): MeshStream {
     order[i] = level.order[i] / 20;
     ao[i] = level.ao[i] / 255;
   }
-  const mesh: MeshStream = { vertexCount: n, position, normal, uv, color: colours(level.color), wind, order, ao, index: level.index instanceof Uint32Array ? level.index : Uint32Array.from(level.index) };
+  const mesh: MeshStream = { vertexCount: n, position, normal, uv, color: colours(level.color), wind, order, ao, index: Uint32Array.from(level.index) };
   if (level.color2)
     mesh.color2 = colours(level.color2);
   if (level.color3)
@@ -272,9 +279,9 @@ function DecodeTemplateMesh(level: TemplateMesh): MeshStream {
     mesh.timeline = Float32Array.from(level.timeline, (code, j) => code === 0 ? TimeAlways : code === 255 ? TimeNever : low[j % 4] + (code - 1) / 253 * span[j % 4]);
   }
   if (level.origin)
-    mesh.origin = level.origin;
+    mesh.origin = level.origin.slice();
   if (level.loadOffset)
-    mesh.loadOffset = level.loadOffset;
+    mesh.loadOffset = level.loadOffset.slice();
   return mesh;
 }
 

@@ -15,15 +15,15 @@
     "sizeM": 0.012,
     "complexity": "Needle",
     "laminaAspect": 0.2,
-    "springColor": [
-     0.238397573812271,
-     0.3712376804741491,
-     0.2232279573168085
+    "springAlbedo": [
+     0.129,
+     0.2,
+     0.12
     ],
-    "summerColor": [
-     0.14995978981060856,
-     0.25415209433082675,
-     0.14995978981060856
+    "summerAlbedo": [
+     0.118,
+     0.2,
+     0.118
     ]
    },
    "tipRadiusRatio": 0.012,
@@ -103,10 +103,10 @@
   "petalJitter01": 0.35,
   "petalLengthM": 0.003,
   "petalCount": 5,
-  "petalColor": [
-   0.7912979403326302,
-   0.3712376804741491,
-   0.5028864580325687
+  "petalAlbedo": [
+   0.791,
+   0.371,
+   0.503
   ]
  },
  "fruit": {
@@ -115,15 +115,15 @@
   "setFraction01": 0.7,
   "densityKgPerM3": 1000,
   "radiusM": 0.002,
-  "immatureColor": [
-   0.25415209433082675,
-   0.25415209433082675,
-   0.14412847085805777
+  "immatureAlbedo": [
+   0.18,
+   0.2,
+   0.113
   ],
-  "matureColor": [
-   0.25415209433082675,
-   0.19461783044157582,
-   0.1022417330881013
+  "matureAlbedo": [
+   0.254,
+   0.195,
+   0.102
   ]
  },
  "inflorescence": {
@@ -135,15 +135,15 @@
  "wood": {
   "disusedPipesPerYear": 0.04,
   "woodAreaPerLeafArea": 0.0001,
-  "greenStemColor": [
-   0.14995978981060856,
-   0.25415209433082675,
-   0.14995978981060856
+  "greenStemAlbedo": [
+   0.118,
+   0.2,
+   0.118
   ],
-  "barkColor": [
-   0.14412847085805777,
-   0.06847816984440017,
-   0.05126945837404324
+  "barkAlbedo": [
+   0.144,
+   0.068,
+   0.051
   ],
   "barkPattern": "Furrowed",
   "barkPatternScaleM": 0.02,

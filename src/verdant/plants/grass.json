@@ -15,15 +15,15 @@
   "densityKgPerM3": 600,
   "radiusM": 0.003,
   "elongation": 2.6,
-  "immatureColor": [
-   0.32314320911295075,
-   0.39157247774972326,
-   0.1301364766903643
+  "immatureAlbedo": [
+   0.165,
+   0.2,
+   0.067
   ],
-  "matureColor": [
-   0.5840784178911641,
-   0.45641102318040466,
-   0.19461783044157582
+  "matureAlbedo": [
+   0.584,
+   0.456,
+   0.195
   ]
  },
  "flower": {
@@ -31,7 +31,7 @@
  },
  "material": {
   "leafRoughness01": 0.6,
-  "leafTranslucency01": 0.45
+  "leafTransmittanceRatio": 0.675
  },
  "seed": 31044,
  "habit": {

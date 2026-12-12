@@ -33,15 +33,15 @@
   "petalCount": 20,
   "corollaWhorlCount": 2,
   "corollaFusion01": 0.5,
-  "petalColor": [
-   0.938685728457888,
-   0.9046611743911496,
-   0.7912979403326302
+  "petalAlbedo": [
+   0.85,
+   0.819,
+   0.717
   ],
-  "centerColor": [
-   0.8879231178819663,
-   0.6724431569576875,
-   0.07036009569659588
+  "centerAlbedo": [
+   0.85,
+   0.644,
+   0.067
   ]
  },
  "fruit": {
@@ -52,22 +52,26 @@
   "radiusM": 0.025,
   "gravitropism": 0,
   "elongation": 1.5,
-  "immatureColor": [
-   0.11443537382697373,
-   0.25415209433082675,
-   0.042311410620809675
+  "immatureAlbedo": [
+   0.09,
+   0.2,
+   0.04
   ],
-  "matureColor": [
-   0.5394794890121071,
-   0.0202885630566524,
-   0.026241221894849898
+  "matureAlbedo": [
+   0.539,
+   0.02,
+   0.026
   ]
  },
  "material": {
   "woodRoughness01": 0.5,
   "leafRoughness01": 0.6,
-  "leafTranslucency01": 0.05,
-  "reproductiveTranslucency01": 0.4
+  "leafTransmittanceRatio": 0.075,
+  "reproductiveTransmittance": [
+   0.348,
+   0.274,
+   0.192
+  ]
  },
  "seed": 99,
  "orders": [
@@ -103,20 +107,20 @@
     "lengthJitter01": 0.45,
     "baseWidthRatio": 0.05,
     "areoleRatio": 0.16,
-    "radialColor": [
-     0.27467731206038465,
-     0.24228112246555486,
-     0.18782077230067787
+    "radialAlbedo": [
+     0.275,
+     0.242,
+     0.188
     ],
-    "centralColor": [
-     0.06847816984440017,
-     0.04518620438567554,
-     0.0295568344378088
+    "centralAlbedo": [
+     0.068,
+     0.045,
+     0.03
     ],
-    "areoleColor": [
-     0.23455058216100522,
-     0.20507873639031693,
-     0.1559264637078274
+    "areoleAlbedo": [
+     0.235,
+     0.205,
+     0.156
     ]
    },
    "phyllotaxis": "Spiral",

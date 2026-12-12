@@ -187,5 +187,6 @@ export function MeanBladeColours(sets: BladeOrganSet[]): MeshStream {
     }
   }
   sums.forEach((sum) => sum.forEach((_, c) => { sum[c] /= Math.max(1, count); }));
-  return { vertexCount: 1, position: new Float32Array(3), normal: new Float32Array(3), uv: new Float32Array(2), index: new Uint32Array(0), color: sums[0], color2: sums[1], color3: sums[2] };
+  return { vertexCount: 1, position: new Float32Array(3), normal: new Float32Array(3), uv: new Float32Array(2), index: new Uint32Array(0), color: sums[0], color2: sums[1], color3: sums[2],
+    wind: new Float32Array(3), order: new Float32Array(1), ao: new Float32Array(1) };
 }

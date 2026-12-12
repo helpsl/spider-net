@@ -7,10 +7,10 @@
   "lengthM": 0.05,
   "radiusM": 0.004,
   "pendulous01": 1,
-  "color": [
-   0.4341536361747489,
-   0.3049873140698863,
-   0.04970656598412723
+  "albedo": [
+   0.434,
+   0.305,
+   0.05
   ],
   "bloomTimeYears": 0.13,
   "sheddingTimeYears": 0.21
@@ -52,20 +52,20 @@
     "laminaApexRoundness01": 0.1,
     "marginSerration01": 0.3,
     "marginToothCount": 26,
-    "springColor": [
-     0.14412847085805777,
-     0.39157247774972326,
-     0.042311410620809675
+    "springAlbedo": [
+     0.09,
+     0.2,
+     0.04
     ],
-    "summerColor": [
-     0.04970656598412723,
-     0.20155625379439707,
-     0.025186859627361627
+    "summerAlbedo": [
+     0.086,
+     0.19,
+     0.038
     ],
-    "autumnColor": [
-     0.1022417330881013,
-     0.19461783044157582,
-     0.0295568344378088
+    "autumnAlbedo": [
+     0.102,
+     0.195,
+     0.03
     ]
    },
    "tipRadiusRatio": 0.012,
@@ -116,10 +116,10 @@
  "wood": {
   "disusedPipesPerYear": 0.04,
   "woodAreaPerLeafArea": 0.0001,
-  "barkColor": [
-   0.14412847085805777,
-   0.12213877222960187,
-   0.09758734714186246
+  "barkAlbedo": [
+   0.144,
+   0.122,
+   0.098
   ]
  },
  "growth": {

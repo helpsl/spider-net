@@ -41,10 +41,10 @@
     "palmateHalfSpreadDeg": 80,
     "sizeM": 0.26,
     "leafDensity": 1.1,
-    "autumnColor": [
-     0.4851499400560704,
-     0.3813260114325301,
-     0.05126945837404324
+    "autumnAlbedo": [
+     0.485,
+     0.381,
+     0.051
     ]
    },
    "shortShoots": {

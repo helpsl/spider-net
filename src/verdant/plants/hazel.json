@@ -1,14 +1,14 @@
 {
  "flower": {
-  "petalColor": [
-   0.25415209433082675,
-   0.32314320911295075,
-   0.05126945837404324
+  "petalAlbedo": [
+   0.254,
+   0.323,
+   0.051
   ],
-  "calyxColor": [
-   0.19461783044157582,
-   0.32314320911295075,
-   0.06480326669290577
+  "calyxAlbedo": [
+   0.121,
+   0.2,
+   0.04
   ],
   "variantCount": 3,
   "petalJitter01": 0.35,
@@ -23,15 +23,15 @@
   "elongation": 1.15,
   "gravitropism": 0.5,
   "cupuleCover01": 0.7,
-  "immatureColor": [
-   0.39157247774972326,
-   0.45641102318040466,
-   0.14412847085805777
+  "immatureAlbedo": [
+   0.171,
+   0.2,
+   0.063
   ],
-  "matureColor": [
-   0.32314320911295075,
-   0.14412847085805777,
-   0.03433980680868217
+  "matureAlbedo": [
+   0.323,
+   0.144,
+   0.034
   ],
   "variantCount": 2,
   "asymmetry01": 0.15,
@@ -47,10 +47,10 @@
   "lengthM": 0.06,
   "radiusM": 0.0035,
   "pendulous01": 1,
-  "color": [
-   0.6724431569576875,
-   0.5394794890121071,
-   0.1022417330881013
+  "albedo": [
+   0.672,
+   0.539,
+   0.102
   ],
   "bloomTimeYears": 0.04,
   "sheddingTimeYears": 0.13
@@ -93,20 +93,20 @@
     "laminaApexRoundness01": 0.1,
     "marginSerration01": 0.3,
     "marginToothCount": 22,
-    "springColor": [
-     0.26225065752969623,
-     0.5028864580325687,
-     0.06480326669290577
+    "springAlbedo": [
+     0.104,
+     0.2,
+     0.04
     ],
-    "summerColor": [
-     0.07818742180518633,
-     0.25415209433082675,
-     0.03433980680868217
+    "summerAlbedo": [
+     0.09,
+     0.2,
+     0.04
     ],
-    "autumnColor": [
-     0.6866853124353134,
-     0.4793201831008268,
-     0.042311410620809675
+    "autumnAlbedo": [
+     0.65,
+     0.454,
+     0.04
     ]
    },
    "tipRadiusRatio": 0.012,
@@ -142,18 +142,18 @@
  "wood": {
   "disusedPipesPerYear": 0.04,
   "woodAreaPerLeafArea": 0.0001,
-  "barkColor": [
-   0.19461783044157582,
-   0.14412847085805777,
-   0.09758734714186246
+  "barkAlbedo": [
+   0.195,
+   0.144,
+   0.098
   ],
   "barkPattern": "Lenticellate",
   "barkPatternScaleM": 0.02,
   "barkRelief01": 0.3,
-  "barkSecondaryColor": [
-   0.4793201831008268,
-   0.35153259950043936,
-   0.21586050011389923
+  "barkSecondaryAlbedo": [
+   0.479,
+   0.352,
+   0.216
   ]
  },
  "growth": {

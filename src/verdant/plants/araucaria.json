@@ -15,7 +15,7 @@
  },
  "material": {
   "leafRoughness01": 0.4,
-  "leafTranslucency01": 0.05,
+  "leafTransmittanceRatio": 0.075,
   "leafTwoSided": false
  },
  "seed": 44771,
@@ -49,15 +49,15 @@
     "foliageStart01": 0,
     "bearsLeaves": "Yes",
     "abscission01": 0,
-    "springColor": [
-     0.048171824226889426,
-     0.14412847085805777,
-     0.042311410620809675
+    "springAlbedo": [
+     0.063,
+     0.14,
+     0.041
     ],
-    "summerColor": [
-     0.028426039504420793,
-     0.1022417330881013,
-     0.03189603307301153
+    "summerAlbedo": [
+     0.044,
+     0.097,
+     0.031
     ]
    },
    "needles": {
@@ -96,18 +96,18 @@
  "maxAxes": 3000,
  "wood": {
   "woodAreaPerLeafArea": 0.00012,
-  "barkColor": [
-   0.19461783044157582,
-   0.14412847085805777,
-   0.1119324278369056
+  "barkAlbedo": [
+   0.195,
+   0.144,
+   0.112
   ],
   "barkPattern": "RingScarred",
   "barkPatternScaleM": 0.06,
   "barkRelief01": 0.5,
-  "barkSecondaryColor": [
-   0.042311410620809675,
-   0.0295568344378088,
-   0.019382360956935723
+  "barkSecondaryAlbedo": [
+   0.042,
+   0.03,
+   0.02
   ]
  },
  "inflorescence": {

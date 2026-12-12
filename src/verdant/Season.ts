@@ -47,7 +47,7 @@ export function Ramp(season: number, a: number, b: number) {
 export function TimelineAt(timeline: ArrayLike<number>, at: number, kind: 'organ' | 'fruit', season: number) {
   const t0 = timeline[at], t1 = timeline[at + 1], t2 = timeline[at + 2], t3 = timeline[at + 3];
   if (kind === 'fruit')
-    return { size: season >= t3 ? 0 : Ramp(season, t0, t1), ripeness: Ramp(season, t0, t2) };
+    return { size: season >= t3 ? 0 : Ramp(season, t0, t1), ripeness: Ramp(season, t1, t2) };
   return { size: season < t2 ? Ramp(season, t0, t1) : 1 - Ramp(season, t2, t3), ripeness: 0 };
 }
 

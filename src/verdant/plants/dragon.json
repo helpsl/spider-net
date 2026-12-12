@@ -21,24 +21,24 @@
   "pipeModelExponent": 2,
   "disusedPipesPerYear": 0,
   "rootFlareRatio": 1.4,
-  "barkColor": [
-   0.32314320911295075,
-   0.2874408377269175,
-   0.238397573812271
+  "barkAlbedo": [
+   0.323,
+   0.287,
+   0.238
   ],
   "barkPattern": "RingScarred",
   "barkPatternScaleM": 0.03,
   "barkRelief01": 0.3,
-  "barkSecondaryColor": [
-   0.06847816984440017,
-   0.05448027644244237,
-   0.03954623527673283
+  "barkSecondaryAlbedo": [
+   0.068,
+   0.054,
+   0.04
   ]
  },
  "material": {
   "leafGlaucousness01": 0.55,
   "leafRoughness01": 0.45,
-  "leafTranslucency01": 0.15,
+  "leafTransmittanceRatio": 0.225,
   "woodRoughness01": 0.7
  },
  "seed": 31447,
@@ -76,15 +76,15 @@
     "bladeArch": 0.25,
     "bladeVFoldDeg": 20,
     "abscission01": 0,
-    "springColor": [
-     0.1119324278369056,
-     0.25415209433082675,
-     0.14412847085805777
+    "springAlbedo": [
+     0.09,
+     0.2,
+     0.113
     ],
-    "summerColor": [
-     0.07818742180518633,
-     0.19461783044157582,
-     0.1119324278369056
+    "summerAlbedo": [
+     0.087,
+     0.193,
+     0.111
     ]
    }
   }

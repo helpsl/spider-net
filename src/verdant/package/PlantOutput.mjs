@@ -1,0 +1,550 @@
+// Generated from api/PlantOutput.vdef by verdant-gen. Do not modify: edit the definition
+// and rebuild.
+//
+// What the library returns: each call's output is one block of bytes, a record at its root
+// and everything it holds after it, found by offsets from the block's start (no pointers),
+// so the block can be copied, sent to another thread or saved as it is
+// (docs/definitions.md: how a record is laid out). C reads it through the structs and
+// accessors of VerdantOutput.h, TypeScript through PlantOutput.mjs's readers, which give
+// these records as objects and their arrays as views of the block.
+//
+// Units: metres and radians, in the plant's own frame, +Y up.
+
+const text = new TextDecoder();
+const hex8 = (n) => n.toString(16).padStart(8, '0');
+const hash = (v, a) => hex8(v.getUint32(a + 4, true)) + hex8(v.getUint32(a, true));
+const at = (v, a) => v.getUint32(a, true);
+const string = (v, a) => text.decode(new Uint8Array(v.buffer, v.byteOffset + at(v, a), v.getUint32(a + 4, true)));
+const typed = (v, a, Type) => new Type(v.buffer, v.byteOffset + at(v, a), v.getUint32(a + 4, true));
+const index = (v, a) => (v.getUint32(a + 8, true) === 2 ? typed(v, a, Uint16Array) : typed(v, a, Uint32Array));
+const offset = (v, a, read) => (at(v, a) ? read(v, at(v, a)) : null);
+const union = (v, a, readers) => (v.getUint32(a + 4, true) ? readers[v.getUint32(a, true)](v, v.getUint32(a + 4, true)) : null);
+function fixed(v, a, count, size, read) {
+  const out = new Array(count);
+  for (let i = 0; i < count; i++) out[i] = read(v, a + i * size);
+  return out;
+}
+function list(v, a, size, read) {
+  return fixed(v, at(v, a), v.getUint32(a + 4, true), size, read);
+}
+function blockView(block) {
+  const v = ArrayBuffer.isView(block) ? new DataView(block.buffer, block.byteOffset, block.byteLength) : new DataView(block);
+  if (v.byteLength < 8 || v.getUint32(0, true) > v.byteLength) throw new Error('not a whole block: ' + v.byteLength + ' bytes');
+  return v;
+}
+const TemplateKindNames = ['leaf', 'needles', 'cluster', 'flower', 'fruit'];
+const PartMaterialNames = ['wood', 'leaves', 'reproductive'];
+const LodKindNames = ['rows', 'needles', 'hull', 'none', 'distance'];
+const TimelineKindNames = ['organ', 'fruit'];
+const MaterialNameNames = ['wood', 'leaves', 'reproductive', 'support'];
+const AlphaModeNames = ['OPAQUE'];
+const BarkPatternNames = ['Smooth', 'Furrowed', 'Plated', 'Scaly', 'PeelingPapery', 'ExfoliatingPatches', 'Fibrous', 'Lenticellate', 'RingScarred', 'LeafBases'];
+const ColliderTypeNames = ['capsule', 'cylinder'];
+const OrganMaterialNames = ['leaves', 'reproductive'];
+const SiteLimitNames = ['RootMedium', 'CoolSummer', 'HotSummer', 'Frost', 'MildWinter', 'Drought', 'Waterlogging', 'ThinSoil', 'PoorSoil', 'AcidSoil', 'LimySoil'];
+
+function readPlantResultAt(v, a) {
+  const o = {};
+  o.plant = readPlantOutputAt(v, a);
+  o.templates = list(v, a + 744, 96, readTemplateAt);
+  return o;
+}
+
+function readCrownAt(v, a) {
+  const o = {};
+  o.groups = list(v, a, 408, readFrondOrganSetAt);
+  return o;
+}
+
+function readPlantMaterialsAt(v, a) {
+  const o = {};
+  o.wood = readMaterialAt(v, a);
+  o.leaves = readMaterialAt(v, a + 72);
+  o.reproductive = readMaterialAt(v, a + 144);
+  o.support = readMaterialAt(v, a + 216);
+  return o;
+}
+
+function readBoundsAt(v, a) {
+  const o = {};
+  o.min = fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.max = fixed(v, a + 24, 3, 8, (v, a) => v.getFloat64(a, true));
+  return o;
+}
+
+function readMeshStreamAt(v, a) {
+  const o = {};
+  o.vertexCount = v.getUint32(a, true);
+  o.position = typed(v, a + 4, Float32Array);
+  o.normal = typed(v, a + 12, Float32Array);
+  o.uv = typed(v, a + 20, Float32Array);
+  o.color = typed(v, a + 28, Float32Array);
+  let x;
+  x = (v.getUint32(a + 36, true) ? typed(v, a + 36, Float32Array) : null);
+  if (x !== null) o.color2 = x;
+  x = (v.getUint32(a + 44, true) ? typed(v, a + 44, Float32Array) : null);
+  if (x !== null) o.color3 = x;
+  x = (v.getUint32(a + 52, true) ? typed(v, a + 52, Float32Array) : null);
+  if (x !== null) o.timeline = x;
+  x = (v.getUint32(a + 60, true) ? typed(v, a + 60, Float32Array) : null);
+  if (x !== null) o.origin = x;
+  x = (v.getUint32(a + 68, true) ? typed(v, a + 68, Float32Array) : null);
+  if (x !== null) o.loadOffset = x;
+  o.wind = typed(v, a + 76, Float32Array);
+  o.order = typed(v, a + 84, Float32Array);
+  o.ao = typed(v, a + 92, Float32Array);
+  o.index = typed(v, a + 100, Uint32Array);
+  return o;
+}
+
+function readTemplateMeshAt(v, a) {
+  const o = {};
+  o.vertexCount = v.getUint32(a, true);
+  o.position = typed(v, a + 4, Uint16Array);
+  o.positionMin = fixed(v, a + 16, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.positionRange = fixed(v, a + 40, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.normal = typed(v, a + 64, Int8Array);
+  o.uv = typed(v, a + 72, Uint16Array);
+  o.uvMin = fixed(v, a + 80, 2, 8, (v, a) => v.getFloat64(a, true));
+  o.uvRange = fixed(v, a + 96, 2, 8, (v, a) => v.getFloat64(a, true));
+  o.color = typed(v, a + 112, Uint8Array);
+  let x;
+  x = (v.getUint32(a + 120, true) ? typed(v, a + 120, Uint8Array) : null);
+  if (x !== null) o.color2 = x;
+  x = (v.getUint32(a + 128, true) ? typed(v, a + 128, Uint8Array) : null);
+  if (x !== null) o.color3 = x;
+  o.colorMax = v.getFloat64(a + 136, true);
+  o.wind = typed(v, a + 144, Uint8Array);
+  o.windMin = fixed(v, a + 152, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.windRange = fixed(v, a + 176, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.order = typed(v, a + 200, Uint8Array);
+  o.ao = typed(v, a + 208, Uint8Array);
+  x = (v.getUint32(a + 216, true) ? typed(v, a + 216, Uint8Array) : null);
+  if (x !== null) o.timeline = x;
+  x = offset(v, a + 224, (v, a) => fixed(v, a, 4, 8, (v, a) => v.getFloat64(a, true)));
+  if (x !== null) o.timelineMin = x;
+  x = offset(v, a + 228, (v, a) => fixed(v, a, 4, 8, (v, a) => v.getFloat64(a, true)));
+  if (x !== null) o.timelineRange = x;
+  x = (v.getUint32(a + 232, true) ? typed(v, a + 232, Float32Array) : null);
+  if (x !== null) o.origin = x;
+  x = (v.getUint32(a + 240, true) ? typed(v, a + 240, Float32Array) : null);
+  if (x !== null) o.loadOffset = x;
+  o.index = index(v, a + 248);
+  return o;
+}
+
+function readTemplateAt(v, a) {
+  const o = {};
+  o.id = hash(v, a);
+  o.kind = TemplateKindNames[v.getUint8(a + 8)];
+  o.parts = list(v, a + 12, 12, readTemplatePartAt);
+  o.lodKind = LodKindNames[v.getUint8(a + 20)];
+  let x;
+  x = (v.getUint32(a + 24, true) ? Array.from(typed(v, a + 24, Float64Array)) : null);
+  if (x !== null) o.lodRows = x;
+  x = offset(v, a + 32, (v, a) => v.getFloat64(a, true));
+  if (x !== null) o.needleWidth = x;
+  x = offset(v, a + 36, (v, a) => v.getFloat64(a, true));
+  if (x !== null) o.lodSize = x;
+  x = offset(v, a + 40, (v, a) => TimelineKindNames[v.getUint8(a)]);
+  if (x !== null) o.timeline = x;
+  x = offset(v, a + 44, readFruitColliderAt);
+  if (x !== null) o.collider = x;
+  o.bounds = readBoundsAt(v, a + 48);
+  return o;
+}
+
+function readTemplatePartAt(v, a) {
+  const o = {};
+  o.material = PartMaterialNames[v.getUint8(a)];
+  o.lods = list(v, a + 4, 4, (v, a) => offset(v, a, readTemplateMeshAt));
+  return o;
+}
+
+function readFruitColliderAt(v, a) {
+  const o = {};
+  o.type = 'capsule';
+  o.radius = v.getFloat64(a, true);
+  o.height = v.getFloat64(a + 8, true);
+  o.massKg = v.getFloat64(a + 16, true);
+  return o;
+}
+
+function readInstanceSetAt(v, a) {
+  const o = {};
+  o.template = hash(v, a);
+  o.count = v.getUint32(a + 8, true);
+  o.instances = typed(v, a + 12, Uint8Array);
+  o.positionMin = fixed(v, a + 24, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.positionRange = fixed(v, a + 48, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.colorRange = fixed(v, a + 72, 2, 8, (v, a) => v.getFloat64(a, true));
+  o.swayMax = v.getFloat64(a + 88, true);
+  o.phaseRange = fixed(v, a + 96, 2, 8, (v, a) => v.getFloat64(a, true));
+  o.normalUp = v.getFloat64(a + 112, true);
+  let x;
+  x = (v.getUint32(a + 120, true) ? typed(v, a + 120, Uint8Array) : null);
+  if (x !== null) o.timeline = x;
+  x = offset(v, a + 128, (v, a) => fixed(v, a, 4, 8, (v, a) => v.getFloat64(a, true)));
+  if (x !== null) o.timelineMin = x;
+  x = offset(v, a + 132, (v, a) => fixed(v, a, 4, 8, (v, a) => v.getFloat64(a, true)));
+  if (x !== null) o.timelineRange = x;
+  x = (v.getUint32(a + 136, true) ? typed(v, a + 136, Uint8Array) : null);
+  if (x !== null) o.bend = x;
+  x = offset(v, a + 144, (v, a) => v.getFloat64(a, true));
+  if (x !== null) o.bendMax = x;
+  x = (v.getUint32(a + 148, true) ? typed(v, a + 148, Int16Array) : null);
+  if (x !== null) o.loadOffset = x;
+  x = offset(v, a + 156, (v, a) => v.getFloat64(a, true));
+  if (x !== null) o.loadOffsetMax = x;
+  x = (v.getUint32(a + 160, true) ? typed(v, a + 160, Uint16Array) : null);
+  if (x !== null) o.life = x;
+  x = offset(v, a + 168, (v, a) => v.getFloat64(a, true));
+  if (x !== null) o.lifeMax = x;
+  o.swells = v.getUint8(a + 172) !== 0;
+  x = (v.getUint32(a + 176, true) ? typed(v, a + 176, Uint32Array) : null);
+  if (x !== null) o.anchorTube = x;
+  return o;
+}
+
+function readTubeSetAt(v, a) {
+  const o = {};
+  o.tubeCount = v.getUint32(a, true);
+  o.pointCount = v.getUint32(a + 4, true);
+  o.tubes = typed(v, a + 8, Uint8Array);
+  o.points = typed(v, a + 16, Uint8Array);
+  o.positionMin = fixed(v, a + 24, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.positionRange = fixed(v, a + 48, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.radiusMax = v.getFloat64(a + 72, true);
+  o.swayMax = v.getFloat64(a + 80, true);
+  o.phaseRange = fixed(v, a + 88, 2, 8, (v, a) => v.getFloat64(a, true));
+  o.junctionSwell = v.getFloat64(a + 104, true);
+  o.rootJunctionSwell = v.getFloat64(a + 112, true);
+  o.crossSection = readTubeCrossSectionAt(v, a + 120);
+  o.tintColors = list(v, a + 176, 24, (v, a) => fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true)));
+  o.dieDown = offset(v, a + 184, (v, a) => fixed(v, a, 2, 8, (v, a) => v.getFloat64(a, true)));
+  let x;
+  x = (v.getUint32(a + 188, true) ? typed(v, a + 188, Int16Array) : null);
+  if (x !== null) o.loadOffset = x;
+  x = offset(v, a + 196, (v, a) => v.getFloat64(a, true));
+  if (x !== null) o.loadOffsetMax = x;
+  x = offset(v, a + 200, readTubeGrowthAt);
+  if (x !== null) o.growth = x;
+  return o;
+}
+
+function readTubeCrossSectionAt(v, a) {
+  const o = {};
+  o.ribCount = v.getFloat64(a, true);
+  o.ribDepth = v.getFloat64(a + 8, true);
+  o.padWidth = v.getFloat64(a + 16, true);
+  o.padThickness = v.getFloat64(a + 24, true);
+  o.padRadius = v.getFloat64(a + 32, true);
+  o.buttressCount = v.getFloat64(a + 40, true);
+  o.buttressReach = v.getFloat64(a + 48, true);
+  return o;
+}
+
+function readTubeGrowthAt(v, a) {
+  const o = {};
+  o.age = v.getFloat64(a, true);
+  o.timeMax = v.getFloat64(a + 8, true);
+  o.radiusMax = v.getFloat64(a + 16, true);
+  o.tubes = typed(v, a + 24, Uint8Array);
+  o.points = typed(v, a + 32, Uint8Array);
+  let x;
+  x = (v.getUint32(a + 40, true) ? typed(v, a + 40, Uint8Array) : null);
+  if (x !== null) o.aoKeys = x;
+  return o;
+}
+
+function readMaterialAt(v, a) {
+  const o = {};
+  o.name = MaterialNameNames[v.getUint8(a)];
+  o.pbrMetallicRoughness = readPbrMetallicRoughnessAt(v, a + 8);
+  o.doubleSided = v.getUint8(a + 56) !== 0;
+  o.alphaMode = AlphaModeNames[v.getUint8(a + 57)];
+  let x;
+  x = offset(v, a + 60, readMaterialExtrasAt);
+  if (x !== null) o.extras = x;
+  x = offset(v, a + 64, readMaterialExtensionsAt);
+  if (x !== null) o.extensions = x;
+  return o;
+}
+
+function readPbrMetallicRoughnessAt(v, a) {
+  const o = {};
+  o.baseColorFactor = fixed(v, a, 4, 8, (v, a) => v.getFloat64(a, true));
+  o.metallicFactor = v.getFloat64(a + 32, true);
+  o.roughnessFactor = v.getFloat64(a + 40, true);
+  return o;
+}
+
+function readMaterialExtrasAt(v, a) {
+  const o = {};
+  o.bark = readBarkExtrasAt(v, a);
+  return o;
+}
+
+function readBarkExtrasAt(v, a) {
+  const o = {};
+  o.pattern = BarkPatternNames[v.getUint8(a)];
+  o.scaleM = v.getFloat64(a + 8, true);
+  o.relief01 = v.getFloat64(a + 16, true);
+  o.secondaryColor = fixed(v, a + 24, 3, 8, (v, a) => v.getFloat64(a, true));
+  let x;
+  x = offset(v, a + 48, readOldBarkAt);
+  if (x !== null) o.old = x;
+  return o;
+}
+
+function readOldBarkAt(v, a) {
+  const o = {};
+  o.pattern = BarkPatternNames[v.getUint8(a)];
+  o.fromRadiusM = v.getFloat64(a + 8, true);
+  o.color = fixed(v, a + 16, 3, 8, (v, a) => v.getFloat64(a, true));
+  return o;
+}
+
+function readMaterialExtensionsAt(v, a) {
+  const o = {};
+  let x;
+  x = offset(v, a, readDiffuseTransmissionAt);
+  if (x !== null) o.KHR_materials_diffuse_transmission = x;
+  x = offset(v, a + 4, readSheenAt);
+  if (x !== null) o.KHR_materials_sheen = x;
+  x = offset(v, a + 8, readClearcoatAt);
+  if (x !== null) o.KHR_materials_clearcoat = x;
+  return o;
+}
+
+function readDiffuseTransmissionAt(v, a) {
+  const o = {};
+  o.diffuseTransmissionFactor = v.getFloat64(a, true);
+  o.diffuseTransmissionColorFactor = fixed(v, a + 8, 3, 8, (v, a) => v.getFloat64(a, true));
+  return o;
+}
+
+function readSheenAt(v, a) {
+  const o = {};
+  o.sheenColorFactor = fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.sheenRoughnessFactor = v.getFloat64(a + 24, true);
+  return o;
+}
+
+function readClearcoatAt(v, a) {
+  const o = {};
+  o.clearcoatFactor = v.getFloat64(a, true);
+  o.clearcoatRoughnessFactor = v.getFloat64(a + 8, true);
+  return o;
+}
+
+function readColliderAt(v, a) {
+  const o = {};
+  o.type = ColliderTypeNames[v.getUint8(a)];
+  o.radius = v.getFloat64(a + 8, true);
+  o.height = v.getFloat64(a + 16, true);
+  return o;
+}
+
+function readPlantStatsAt(v, a) {
+  const o = {};
+  o.triangles = v.getUint32(a, true);
+  o.branches = v.getUint32(a + 4, true);
+  o.leaves = v.getUint32(a + 8, true);
+  return o;
+}
+
+function readBladeShapeAt(v, a) {
+  const o = {};
+  o.peakPow = v.getFloat64(a, true);
+  o.vFoldRad = v.getFloat64(a + 8, true);
+  o.normalBias = v.getFloat64(a + 16, true);
+  o.sag = v.getFloat64(a + 24, true);
+  o.apexShape = v.getFloat64(a + 32, true);
+  o.baseShape = v.getFloat64(a + 40, true);
+  o.lobes = v.getFloat64(a + 48, true);
+  o.lobeDepth = v.getFloat64(a + 56, true);
+  o.serration = v.getFloat64(a + 64, true);
+  o.teeth = v.getFloat64(a + 72, true);
+  o.ruffleRad = v.getFloat64(a + 80, true);
+  o.bendDeg = v.getFloat64(a + 88, true);
+  o.variegation = v.getFloat64(a + 96, true);
+  o.variegationColor = fixed(v, a + 104, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.coil = v.getFloat64(a + 128, true);
+  o.gravity = v.getFloat64(a + 136, true);
+  o.gravityDir = fixed(v, a + 144, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.up = fixed(v, a + 168, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.floor = v.getFloat64(a + 192, true);
+  o.thickness = v.getFloat64(a + 200, true);
+  o.abaxialColor = fixed(v, a + 208, 3, 8, (v, a) => v.getFloat64(a, true));
+  return o;
+}
+
+function readFrondShapeAt(v, a) {
+  const o = {};
+  o.pairs = v.getFloat64(a, true);
+  o.bipinnate = v.getUint8(a + 8) !== 0;
+  o.subPairs = v.getFloat64(a + 16, true);
+  o.terminal = v.getUint8(a + 24) !== 0;
+  o.pinnaLength = v.getFloat64(a + 32, true);
+  o.angleDeg = v.getFloat64(a + 40, true);
+  o.apexSweepDeg = v.getFloat64(a + 48, true);
+  o.droopDeg = v.getFloat64(a + 56, true);
+  o.circinateCoil = v.getFloat64(a + 64, true);
+  o.rachisRadius = v.getFloat64(a + 72, true);
+  o.aspect = v.getFloat64(a + 80, true);
+  o.stipe = v.getFloat64(a + 88, true);
+  o.segments = v.getFloat64(a + 96, true);
+  o.stipeEnd = v.getFloat64(a + 104, true);
+  o.stipeColor = fixed(v, a + 112, 3, 8, (v, a) => v.getFloat64(a, true));
+  return o;
+}
+
+function readFrondOrganSetAt(v, a) {
+  const o = {};
+  o.kind = 'frond';
+  o.material = 'leaves';
+  o.years = v.getFloat64(a, true);
+  o.blade = readBladeShapeAt(v, a + 8);
+  o.frond = readFrondShapeAt(v, a + 240);
+  o.blades = list(v, a + 376, 24, readFrondBladeAt);
+  o.organCount = v.getUint32(a + 384, true);
+  o.organs = typed(v, a + 388, Float32Array);
+  o.drawCount = v.getUint32(a + 396, true);
+  o.draws = typed(v, a + 400, Float32Array);
+  return o;
+}
+
+function readFrondBladeAt(v, a) {
+  const o = {};
+  o.pinna = v.getInt32(a, true);
+  o.side = v.getInt32(a + 4, true);
+  o.sub = v.getInt32(a + 8, true);
+  o.subSide = v.getInt32(a + 12, true);
+  o.rows = v.getInt32(a + 16, true);
+  o.cols = v.getInt32(a + 20, true);
+  return o;
+}
+
+function readRecordedOrganSetAt(v, a) {
+  const o = {};
+  o.kind = 'recorded';
+  o.material = OrganMaterialNames[v.getUint8(a)];
+  o.years = v.getFloat64(a + 8, true);
+  o.form = typed(v, a + 16, Uint8Array);
+  return o;
+}
+
+function readLinearOrganSetAt(v, a) {
+  const o = {};
+  o.kind = 'linear';
+  o.material = OrganMaterialNames[v.getUint8(a)];
+  o.years = v.getFloat64(a + 8, true);
+  o.mesh = readMeshStreamAt(v, a + 16);
+  o.rate = typed(v, a + 124, Float32Array);
+  return o;
+}
+
+function readBladeOrganSetAt(v, a) {
+  const o = {};
+  o.kind = 'blade';
+  o.material = 'leaves';
+  o.rows = v.getUint32(a, true);
+  o.cols = v.getUint32(a + 4, true);
+  o.years = v.getFloat64(a + 8, true);
+  o.blade = readBladeShapeAt(v, a + 16);
+  o.organCount = v.getUint32(a + 248, true);
+  o.organs = typed(v, a + 252, Float32Array);
+  return o;
+}
+
+function readPlantOutputAt(v, a) {
+  const o = {};
+  o.key = hash(v, a);
+  o.supports = readSupportsAt(v, a + 8);
+  o.age = v.getFloat64(a + 24, true);
+  o.years = v.getFloat64(a + 32, true);
+  o.tubes = readTubeSetAt(v, a + 40);
+  o.instanceSets = list(v, a + 248, 184, readInstanceSetAt);
+  o.organSets = list(v, a + 256, 8, (v, a) => union(v, a, OrganSetReaders));
+  o.season = v.getFloat64(a + 264, true);
+  o.seasonKeys = fixed(v, a + 272, 4, 8, (v, a) => v.getFloat64(a, true));
+  o.seasonChanges = list(v, a + 304, 16, (v, a) => fixed(v, a, 2, 8, (v, a) => v.getFloat64(a, true)));
+  o.lightDir = fixed(v, a + 312, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.collider = readColliderAt(v, a + 336);
+  let x;
+  x = (v.getUint32(a + 360, true) ? Array.from(typed(v, a + 360, Float64Array)) : null);
+  if (x !== null) o.cropLoad = x;
+  x = offset(v, a + 368, (v, a) => v.getFloat64(a, true));
+  if (x !== null) o.cropMassKg = x;
+  o.materials = readPlantMaterialsAt(v, a + 376);
+  o.site = readSiteVigorAt(v, a + 664);
+  o.bounds = readBoundsAt(v, a + 680);
+  o.stats = readPlantStatsAt(v, a + 728);
+  x = offset(v, a + 740, readMeshStreamAt);
+  if (x !== null) o.organMesh = x;
+  return o;
+}
+
+function readSupportsAt(v, a) {
+  const o = {};
+  o.capsules = list(v, a, 80, readSupportCapsuleAt);
+  o.boxes = list(v, a + 8, 120, readSupportBoxAt);
+  return o;
+}
+
+function readSupportCapsuleAt(v, a) {
+  const o = {};
+  o.start = fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.end = fixed(v, a + 24, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.radius = v.getFloat64(a + 48, true);
+  o.color = fixed(v, a + 56, 3, 8, (v, a) => v.getFloat64(a, true));
+  return o;
+}
+
+function readSupportBoxAt(v, a) {
+  const o = {};
+  o.center = fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.halfAxes = fixed(v, a + 24, 3, 24, (v, a) => fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true)));
+  o.color = fixed(v, a + 96, 3, 8, (v, a) => v.getFloat64(a, true));
+  return o;
+}
+
+function readSiteVigorAt(v, a) {
+  const o = {};
+  o.vigor = v.getFloat64(a, true);
+  o.limitedBy = offset(v, a + 8, (v, a) => SiteLimitNames[v.getUint8(a)]);
+  o.dead = v.getUint8(a + 12) !== 0;
+  return o;
+}
+const OrganSetReaders = [readBladeOrganSetAt, readLinearOrganSetAt, readFrondOrganSetAt, readRecordedOrganSetAt];
+
+export function readPlantResult(block) {
+  const v = blockView(block);
+  return readPlantResultAt(v, at(v, 4));
+}
+
+export function readCrown(block) {
+  const v = blockView(block);
+  return readCrownAt(v, at(v, 4));
+}
+
+export function readPlantMaterials(block) {
+  const v = blockView(block);
+  return readPlantMaterialsAt(v, at(v, 4));
+}
+
+export function readMeshStream(block) {
+  const v = blockView(block);
+  return readMeshStreamAt(v, at(v, 4));
+}
+
+export function readBladeOrganSet(block) {
+  const v = blockView(block);
+  return readBladeOrganSetAt(v, at(v, 4));
+}
+
+export function readSiteVigor(block) {
+  const v = blockView(block);
+  return readSiteVigorAt(v, at(v, 4));
+}

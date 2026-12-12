@@ -26,24 +26,28 @@
   "peakPos01": 0.5,
   "distalTaper01": 0.05,
   "gravitropism": 0.6,
-  "immatureColor": [
-   0.14702726649759498,
-   0.25415209433082675,
-   0.025186859627361627
+  "immatureAlbedo": [
+   0.116,
+   0.2,
+   0.04
   ],
-  "matureColor": [
-   0.25415209433082675,
-   0.14412847085805777,
-   0.03433980680868217
+  "matureAlbedo": [
+   0.254,
+   0.144,
+   0.034
   ]
  },
  "material": {
   "leafCuticleGloss01": 0.3,
   "woodRoughness01": 0.8,
   "leafRoughness01": 0.4,
-  "leafTranslucency01": 0.3,
+  "leafTransmittanceRatio": 0.45,
   "reproductiveRoughness01": 0.6,
-  "reproductiveTranslucency01": 0
+  "reproductiveTransmittance": [
+   0,
+   0,
+   0
+  ]
  },
  "seed": 88412,
  "habit": {
@@ -81,18 +85,18 @@
  "orderCount": 1,
  "wood": {
   "pipeModel": "Tips",
-  "barkColor": [
-   0.1589608350608804,
-   0.12743768043564743,
-   0.09084171118340767
+  "barkAlbedo": [
+   0.159,
+   0.127,
+   0.091
   ],
   "barkPattern": "RingScarred",
   "barkPatternScaleM": 0.07,
   "barkRelief01": 0.4,
-  "barkSecondaryColor": [
-   0.042311410620809675,
-   0.03433980680868217,
-   0.025186859627361627
+  "barkSecondaryAlbedo": [
+   0.042,
+   0.034,
+   0.025
   ],
   "rootFlareRatio": 1.7
  },

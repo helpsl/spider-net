@@ -589,7 +589,7 @@ export default class HerbRenderer {
     void (async () => {
       const herb = Herbs[s];
       const plants = await Promise.all(Array.from({ length: Variants }, (_, v) =>
-        Verdant.Generate(WithSettings(Plants[herb.preset], { seed: 300 + s * 31 + v * 17, ...herb.settings }), {}, 1)));
+        Verdant.Generate(WithSettings(Plants[herb.preset], { seed: 300 + s * 31 + v * 17, ...herb.settings }), 1)));
       const sets = plants.map((plant) => plant.organSets.find((set): set is BladeOrganSet => set.kind === 'blade') ?? null);
       const held = sets.filter((set): set is BladeOrganSet => !!set);
       this.grown[s] = {

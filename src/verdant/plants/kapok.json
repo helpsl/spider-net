@@ -32,15 +32,15 @@
     "complexity": "Palmate",
     "pinnaPairCount": 5,
     "palmateHalfSpreadDeg": 75,
-    "springColor": [
-     0.14412847085805777,
-     0.39157247774972326,
-     0.05780543019106723
+    "springAlbedo": [
+     0.09,
+     0.2,
+     0.04
     ],
-    "summerColor": [
-     0.04970656598412723,
-     0.20155625379439707,
-     0.03433980680868217
+    "summerAlbedo": [
+     0.086,
+     0.191,
+     0.039
     ]
    },
    "branchingHabit": "Monopodial",
@@ -96,16 +96,16 @@
   "buttressFlangeCount": 6,
   "buttressReachRatio": 0.75,
   "rootFlareRatio": 1.5,
-  "barkColor": [
-   0.39157247774972326,
-   0.3712376804741491,
-   0.31398871337571754
+  "barkAlbedo": [
+   0.392,
+   0.371,
+   0.314
   ]
  },
  "material": {
   "woodRoughness01": 0.6,
   "leafRoughness01": 0.5,
-  "leafTranslucency01": 0.35
+  "leafTransmittanceRatio": 0.525
  },
  "growth": {
   "leafOutTimeYears": 0.16,

@@ -852,7 +852,7 @@ export default class TreeCards {
       const factor = TreeDetailFactor[Settings.TreeDetail] ?? 1;
       const kind = Flora[species];
       const plant = await Verdant.Generate(AtDetail(WithSettings(Plants[kind.preset],
-        { ...kind.settings, environment: { season01: GrowSeason }, habit: { clusterTemplateCount: ClusterTemplates } }), factor), {}, 1);
+        { ...kind.settings, environment: { season01: GrowSeason }, habit: { clusterTemplateCount: ClusterTemplates } }), factor), 1);
       worker.postMessage({ plant, index: slot, species: { ...kind, leafScale: kind.leafScale / Math.pow(factor, 0.25) } } satisfies TreeRequest, PlantBuffers(plant));
       // As the others are (the season's step may have moved on since: followSeason then renders them all again).
       const step = Number.isNaN(this.bakedSeason) ? SeasonStep(season) : this.bakedSeason;

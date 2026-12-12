@@ -17,7 +17,7 @@
  },
  "material": {
   "woodRoughness01": 0.35,
-  "leafTranslucency01": 0.45
+  "leafTransmittanceRatio": 0.675
  },
  "seed": 11842,
  "orders": [
@@ -38,10 +38,10 @@
     "leafDensity": 1.2,
     "abscission01": 0,
     "sizeM": 0.13,
-    "sheathColor": [
-     0.5394794890121071,
-     0.4178850708481375,
-     0.18782077230067787
+    "sheathAlbedo": [
+     0.539,
+     0.418,
+     0.188
     ],
     "nodeSheathRatio": 0.35,
     "nodeSheathExtent01": 0.45
@@ -85,15 +85,15 @@
  "wood": {
   "pipeModel": "Tips",
   "pipeModelExponent": 2.15,
-  "greenStemColor": [
-   0.26225065752969623,
-   0.341914424908661,
-   0.042311410620809675
+  "greenStemAlbedo": [
+   0.153,
+   0.2,
+   0.04
   ],
-  "barkColor": [
-   0.45078578283822346,
-   0.32314320911295075,
-   0.08437621154414882
+  "barkAlbedo": [
+   0.451,
+   0.323,
+   0.084
   ]
  },
  "environment": {

@@ -30,17 +30,17 @@
     "laminaBaseRoundness01": 0.2,
     "petioleLengthRatio": 0.35,
     "leafDensity": 1.6,
-    "summerColor": [
-     0.09758734714186246,
-     0.19461783044157582,
-     0.13843161503245183
+    "summerAlbedo": [
+     0.098,
+     0.195,
+     0.138
     ],
     "complexity": "Needle",
     "abscission01": 0,
-    "springColor": [
-     0.19461783044157582,
-     0.32314320911295075,
-     0.238397573812271
+    "springAlbedo": [
+     0.121,
+     0.2,
+     0.147
     ]
    }
   },
@@ -109,7 +109,7 @@
  },
  "material": {
   "leafRoughness01": 0.45,
-  "leafTranslucency01": 0.1
+  "leafTransmittanceRatio": 0.15
  },
  "growth": {
   "yearsToMaturity": 40,
@@ -120,18 +120,18 @@
  "wood": {
   "woodAreaPerLeafArea": 0.0001,
   "disusedPipesPerYear": 0.03,
-  "barkColor": [
-   0.14412847085805777,
-   0.08865558628577294,
-   0.06480326669290577
+  "barkAlbedo": [
+   0.144,
+   0.089,
+   0.065
   ],
   "barkPattern": "Fibrous",
   "barkPatternScaleM": 0.015,
   "barkRelief01": 0.6,
-  "greenStemColor": [
-   0.06847816984440017,
-   0.14412847085805777,
-   0.09305896284668747
+  "greenStemAlbedo": [
+   0.068,
+   0.144,
+   0.093
   ]
  },
  "inflorescence": {

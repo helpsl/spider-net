@@ -7,10 +7,10 @@
   "lengthM": 0.045,
   "radiusM": 0.004,
   "pendulous01": 1,
-  "color": [
-   0.4793201831008268,
-   0.4341536361747489,
-   0.11697066775851084
+  "albedo": [
+   0.479,
+   0.434,
+   0.117
   ],
   "bloomTimeYears": 0.12,
   "sheddingTimeYears": 0.2
@@ -49,20 +49,20 @@
     "petioleLengthRatio": 0.12,
     "marginSerration01": 0.25,
     "marginToothCount": 14,
-    "springColor": [
-     0.27467731206038465,
-     0.5149176653765214,
-     0.06480326669290577
+    "springAlbedo": [
+     0.107,
+     0.2,
+     0.04
     ],
-    "summerColor": [
-     0.06124605423161761,
-     0.21223075741405523,
-     0.0295568344378088
+    "summerAlbedo": [
+     0.09,
+     0.2,
+     0.04
     ],
-    "autumnColor": [
-     0.6724431569576875,
-     0.4341536361747489,
-     0.042311410620809675
+    "autumnAlbedo": [
+     0.65,
+     0.42,
+     0.041
     ]
    },
    "branchingHabit": "Sympodial",
@@ -107,10 +107,10 @@
  "wood": {
   "woodAreaPerLeafArea": 0.00012,
   "disusedPipesPerYear": 0.04,
-  "barkColor": [
-   0.21223075741405523,
-   0.21223075741405523,
-   0.19461783044157582
+  "barkAlbedo": [
+   0.212,
+   0.212,
+   0.195
   ],
   "buttressFlangeCount": 5,
   "buttressReachRatio": 0.14
@@ -118,7 +118,7 @@
  "material": {
   "woodRoughness01": 0.55,
   "leafRoughness01": 0.5,
-  "leafTranslucency01": 0.35
+  "leafTransmittanceRatio": 0.525
  },
  "growth": {
   "leafOutTimeYears": 0.16,

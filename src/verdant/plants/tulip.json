@@ -11,9 +11,13 @@
  "material": {
   "leafGlaucousness01": 0.45,
   "leafRoughness01": 0.45,
-  "leafTranslucency01": 0.25,
+  "leafTransmittanceRatio": 0.375,
   "reproductiveRoughness01": 0.45,
-  "reproductiveTranslucency01": 0.45
+  "reproductiveTransmittance": [
+   0.392,
+   0.309,
+   0.216
+  ]
  },
  "fruit": {
   "densityKgPerM3": 350,
@@ -42,20 +46,20 @@
     "leafDensity": 0.25,
     "abscission01": 0,
     "sizeM": 0.25,
-    "abaxialColor": [
-     0.1589608350608804,
-     0.32314320911295075,
-     0.19461783044157582
+    "abaxialAlbedo": [
+     0.159,
+     0.323,
+     0.195
     ],
-    "springColor": [
-     0.1589608350608804,
-     0.32314320911295075,
-     0.16826940018969075
+    "springAlbedo": [
+     0.099,
+     0.2,
+     0.104
     ],
-    "summerColor": [
-     0.1022417330881013,
-     0.25415209433082675,
-     0.13286832155381798
+    "summerAlbedo": [
+     0.09,
+     0.2,
+     0.105
     ]
    }
   }
@@ -81,15 +85,15 @@
   "petalApexRoundness01": 1,
   "petalCurl01": 0.5,
   "petalLengthM": 0.075,
-  "petalColor": [
-   0.6866853124353134,
-   0.014443843596092545,
-   0.02315336617811041
+  "petalAlbedo": [
+   0.687,
+   0.014,
+   0.023
   ],
-  "centerColor": [
-   0.1022417330881013,
-   0.25415209433082675,
-   0.06124605423161761
+  "centerAlbedo": [
+   0.102,
+   0.254,
+   0.061
   ]
  },
  "view": {

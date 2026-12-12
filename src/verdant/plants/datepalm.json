@@ -30,24 +30,28 @@
   "peakPos01": 0.5,
   "distalTaper01": 0.05,
   "gravitropism": 0.6,
-  "immatureColor": [
-   0.5840784178911641,
-   0.35153259950043936,
-   0.02315336617811041
+  "immatureAlbedo": [
+   0.2,
+   0.121,
+   0.01
   ],
-  "matureColor": [
-   0.14412847085805777,
-   0.042311410620809675,
-   0.010329823029626938
+  "matureAlbedo": [
+   0.144,
+   0.042,
+   0.01
   ]
  },
  "material": {
   "leafCuticleGloss01": 0.3,
   "woodRoughness01": 0.8,
   "leafRoughness01": 0.4,
-  "leafTranslucency01": 0.3,
+  "leafTransmittanceRatio": 0.45,
   "reproductiveRoughness01": 0.6,
-  "reproductiveTranslucency01": 0
+  "reproductiveTransmittance": [
+   0,
+   0,
+   0
+  ]
  },
  "habit": {
   "meristemLayout": "ApicalRosette"
@@ -76,15 +80,15 @@
     "pinnaDroopDeg": 12,
     "rachisRadiusRatio": 0.006,
     "sizeM": 4,
-    "springColor": [
-     0.21223075741405523,
-     0.32314320911295075,
-     0.16202937563911096
+    "springAlbedo": [
+     0.131,
+     0.2,
+     0.1
     ],
-    "summerColor": [
-     0.12213877222960187,
-     0.21586050011389923,
-     0.10702310297826761
+    "summerAlbedo": [
+     0.113,
+     0.2,
+     0.099
     ]
    },
    "lengthM": 12,
@@ -94,10 +98,10 @@
  "orderCount": 1,
  "wood": {
   "pipeModel": "Tips",
-  "barkColor": [
-   0.19461783044157582,
-   0.14412847085805777,
-   0.09758734714186246
+  "barkAlbedo": [
+   0.195,
+   0.144,
+   0.098
   ],
   "barkPattern": "LeafBases",
   "barkPatternScaleM": 0.09,
