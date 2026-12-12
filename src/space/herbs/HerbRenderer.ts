@@ -63,6 +63,8 @@ const Levels = [
   { until: 14, rows: 4, cols: 2 },
   { until: Infinity, rows: 2, cols: 2 },
 ];
+/** A template of rows (Verdant's Template.lodRows; 0: all its rows) at each of Levels. */
+const LevelRows = [0, 8, 4];
 const LevelMargin = 1.5;
 /** Plants leave one by one over the last of their reach, each shrinking into the ground over FadeWidth metres. */
 const OuterBand = 8, FadeWidth = 1.5;
@@ -711,9 +713,11 @@ export default class HerbRenderer {
       gl.bindVertexArray(null);
       return { vao, indexCount: held.indexCount };
     };
-    // (A level a template hasn't: the next finer it has.)
-    const levelsOf = (lods: (MeshStream | null)[]) => Levels.map((_, l) => {
-      for (let k = Math.min(l, lods.length - 1); k >= 0; k--)
+    // (A level a template hasn't: the next finer it has. A template of rows, a blade:
+    // its full shape, then its levels of 8 and 4 rows, wherever Verdant lists them.)
+    const levelsOf = (lods: (MeshStream | null)[], lodRows?: number[]) => Levels.map((_, l) => {
+      const wanted = lodRows ? (l ? Math.max(0, lodRows.findLastIndex((rows) => rows >= LevelRows[l])) : 0) : l;
+      for (let k = Math.min(wanted, lods.length - 1); k >= 0; k--)
         if (lods[k]?.vertexCount)
           return upload(lods[k]!);
       return null;
@@ -734,7 +738,7 @@ export default class HerbRenderer {
             ...(timeline ? timeline.subarray(i * 4, i * 4 + 4) : [-2, -2, 3, 3]));
         }
         for (const part of template.parts) {
-          const levels = levelsOf(part.lods);
+          const levels = levelsOf(part.lods, template.lodKind === 'rows' ? template.lodRows : undefined);
           if (levels.every((level) => level))
             parts.push({ variant, levels: levels as Part['levels'], copyRow, copyCount: set.count, keys: template.kind === 'fruit' ? 1 : part.lods[0]?.color3 ? 2 : 0,
               ownTimes: false, fruit: template.timeline === 'fruit', normalUp: set.normalUp });
