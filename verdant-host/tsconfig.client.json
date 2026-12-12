@@ -1,0 +1,10 @@
+{
+  // The worker's client (plain JavaScript with JSDoc) against the API's types: the page's globals, not the worker's.
+  "compilerOptions": {
+    "target": "es2022", "module": "esnext", "moduleResolution": "bundler",
+    "lib": ["es2022", "dom"], "types": [],
+    "allowJs": true, "checkJs": true, "strict": true, "noEmit": true, "skipLibCheck": false,
+    "noUnusedLocals": true, "noUnusedParameters": true
+  },
+  "files": ["VerdantClient.js", "../src/verdant-viewer/package/Verdant.d.ts", "../src/verdant-viewer/package/PlantParams.d.ts", "VerdantFlatParams.d.ts"]
+}

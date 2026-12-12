@@ -1,6 +1,7 @@
-// The core's flat parameters, one typed key each. Internal: hosts use api/PlantParams.d.ts.
-// cpp/tools/GenerateParams.mjs generates Params.hpp and the packer from this file (by regex:
-// keep one `  key: Type;` per line); tools/ParamsCheck.js checks DEFAULTS and presets against it.
+// The flat form of Verdant's parameters, one typed key each: what the page's controls hold
+// (VerdantParams.js maps it to the documented structs, PlantParams.d.ts). Keep one
+// `  key: Type;` per line: tools/ParamsCheck.js checks DEFAULTS and the presets against it,
+// and scripts/check-controls.ts each slider against its Range.
 
 /** A colour, "#rrggbb" (sRGB). */
 export type HexColor = `#${string}`;
@@ -270,7 +271,7 @@ export interface FlatParams {
   inflPos: InflPos;
   /** Terminal Organ. Default "none". */
   terminalOrgan: TerminalOrgan;
-  /** Growth dates (the plant's year, see api/PlantParams.d.ts VerdantGrowth). */
+  /** Growth dates (the plant's year, see PlantParams.d.ts VerdantGrowth). */
   bloomTime: number;
   floweringTime: number;
   ripeTime: number;

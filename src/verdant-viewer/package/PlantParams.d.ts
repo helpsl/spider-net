@@ -1,5 +1,5 @@
-// Verdant's plant parameters. Hand-maintained; tools/ParamsCheck.js checks the defaults and
-// every preset against it, and src/VerdantParams.js maps it to the core's flat keys.
+// Verdant's plant parameters. Hand-maintained beside cpp/src/ParamList.inc, the list the
+// core reads them by: a field here is a row there, with the same name and default.
 //
 // Units are in the names: M metres, Deg degrees, Mps2, Mps, Gpa, Years, K; 01 a value in
 // 0..1 (Pos01 a position along, Prob01 a probability); Ratio a multiple of the length the

@@ -1,0 +1,10 @@
+{
+  // The worker's scripts (plain JavaScript with JSDoc) against the API's types.
+  "compilerOptions": {
+    "target": "es2022", "module": "esnext", "moduleResolution": "bundler",
+    "lib": ["es2022", "webworker"], "types": [],
+    "allowJs": true, "checkJs": true, "strict": true, "noEmit": true, "skipLibCheck": false,
+    "noUnusedLocals": true, "noUnusedParameters": true
+  },
+  "files": ["VerdantWorker.js", "VerdantOutput.js", "VerdantWasm.js", "../src/verdant-viewer/package/VerdantConstants.d.ts", "../src/verdant-viewer/package/Verdant.d.ts", "../src/verdant-viewer/package/PlantParams.d.ts", "VerdantFlatParams.d.ts"]
+}

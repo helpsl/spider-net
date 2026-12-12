@@ -25,7 +25,7 @@ export interface FormHandle {
   /** FrondOrganSets (one per layout), or null when the frond shader can't draw them. */
   crown(): FrondOrganSet[] | null;
   /** Group g's frond rows at x. */
-  crownPlace(g: number, x: number, count: number): Float32Array;
+  crownPlace(g: number, x: number): Float32Array;
   free(): void;
 }
 
@@ -340,7 +340,7 @@ export function PlaceAxisBlades(u: AxisBladesGl, x: number) {
 export function PlaceCrownFronds(u: CrownFrondGl, x: number) {
   const gl = scene.gl;
   if (Math.abs(x - u.x) < 1e-7) return;
-  const r = u.h.crownPlace(u.g, x, u.count);
+  const r = u.h.crownPlace(u.g, x);
   gl.bindTexture(gl.TEXTURE_2D, u.tex);
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 5, u.count, gl.RGBA, gl.FLOAT, r);
   gl.bindTexture(gl.TEXTURE_2D, null);

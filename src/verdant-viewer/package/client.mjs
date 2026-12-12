@@ -1,22 +1,34 @@
-// Verdant 0.0.0-local.84410db: src/VerdantClient.js as an ES module.
+// verdant-host/: VerdantClient.js as an ES module.
 // (the scripts' CommonJS ways out, for Node, find nothing here: a bundler must not follow them)
 const module = undefined, require = undefined;
-// ---- src/VerdantClient.js
+// ---- VerdantConstants.json
+globalThis.VerdantConstants = Object.freeze({
+  "TapeOp": { "Null": 0, "False": 1, "True": 2, "Undefined": 3, "Number": 4, "String": 5, "Array": 6, "Object": 7, "Numbers": 8, "Buffer": 9, "Concat": 10 },
+  "BufferType": { "F32": 0, "U8": 1, "U16": 2, "I16": 3, "U32": 4, "I8": 5, "F64": 6 },
+  "DecodeError": { "None": 0, "Short": 1, "Hash": 2, "Count": 3, "Value": 4, "Field": 5 },
+  "ORGAN_STRIDE": 44,
+  "FROND_STRIDE": 40,
+  "CROWN_PLACE_STRIDE": 20,
+  "TIME_ALWAYS": -2,
+  "TIME_NEVER": 3,
+  "YEARS_NEVER": 1000000000
+});
+// ---- verdant-host/VerdantClient.js
 // @ts-check
-// Client side of src/VerdantWorker.js. At most one build in the worker and one (the newest)
+// Client side of VerdantWorker.js. At most one build in the worker and one (the newest)
 // waiting here. A replaced build is abandoned after abandonAfterMs by restarting the worker,
 // since the engine can't stop mid-build: dragging a slider over a slow plant builds the value
 // released, while a quick plant keeps up live.
 //
 // Templates arrive once, with the first plant that uses them, and are kept until forget(ids).
-/** @typedef {import('../api/Verdant').ToWorker} ToWorker */
-/** @typedef {import('../api/Verdant').FromWorker} FromWorker */
-/** @typedef {import('../api/Verdant').ParamsPatch} ParamsPatch */
-/** @typedef {import('../api/Verdant').PlantOutput} PlantOutput */
-/** @typedef {import('../api/Verdant').GenerateOptions} GenerateOptions */
-/** @typedef {import('../api/Verdant').Described} Described */
-/** @typedef {import('../api/Verdant').Template} Template */
-/** @typedef {import('../api/Verdant').TemplateId} TemplateId */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').ToWorker} ToWorker */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').FromWorker} FromWorker */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').ParamsPatch} ParamsPatch */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').PlantOutput} PlantOutput */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').GenerateOptions} GenerateOptions */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').Described} Described */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').Template} Template */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').TemplateId} TemplateId */
 'use strict';
 
 /**
@@ -52,7 +64,7 @@ class VerdantClient {
     /** @type {Pending | null} */ this.waiting = null;
     /** @type {Map<number, { resolve: (d: Described) => void, reject: (e: Error) => void }>} */
     this.describes = new Map();
-    /** @type {Map<number, { resolve: (s: import('../api/Verdant').SiteVigor) => void, reject: (e: Error) => void }>} */
+    /** @type {Map<number, { resolve: (s: import('../src/verdant-viewer/package/Verdant').SiteVigor) => void, reject: (e: Error) => void }>} */
     this.sites = new Map();
     /** @type {ReturnType<typeof setTimeout> | null} */ this.abandonTimer = null;
     /** @type {Map<TemplateId, Template>} */ this.templates = new Map();
@@ -67,8 +79,8 @@ class VerdantClient {
   get busy() { return !!(this.running || this.waiting); }
 
   /** The plant's vigor on its site and in its rooting medium, without growing it: what a world asks to
-   * choose which species grow where. @param {import('../api/Verdant').ParamsPatch} params
-   * @returns {Promise<import('../api/Verdant').SiteVigor>} */
+   * choose which species grow where. @param {import('../src/verdant-viewer/package/Verdant').ParamsPatch} params
+   * @returns {Promise<import('../src/verdant-viewer/package/Verdant').SiteVigor>} */
   site(params) {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {

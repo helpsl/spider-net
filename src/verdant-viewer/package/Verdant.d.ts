@@ -27,7 +27,7 @@
  * material.reproductiveSubsurfaceColor; coverings as KHR_materials_sheen and
  * KHR_materials_clearcoat.
  * 16: Template.bounds, PlantOutput.bounds.
- * 17: RecordedOrganSet.form is the module's bytes, evaluated by src/VerdantWasm.js
+ * 17: RecordedOrganSet.form is the module's bytes, evaluated by spider-net's verdant-host/VerdantWasm.js
  * form(bytes).
  * 18: GenerateOptions.organs, bladeLod, playback and tubes.
  * 19: no meshes: the wood is tubes, foliage and flowers instances and organ sets
@@ -776,7 +776,7 @@ export interface FrondOrganSet {
  * tip; and the flower and fruit stalks (material 'reproductive': each a Bézier tube from
  * its flowering on, with its season's timeline and its site's sway). `form` is the core's organ set as bytes (inputs as a + b x, each leaf's random
  * draws, a crown's anchor: the trunk's nodes, and its light field between node times),
- * read only by the same build of the core's module: src/VerdantWasm.js form(bytes) gives
+ * read only by the same build of the core's module: spider-net's verdant-host/VerdantWasm.js form(bytes) gives
  * its mesh at any age fraction (evaluate(x), a MeshStream), and for leaves on axes or a
  * crown's fronds their Blade/FrondOrganSets with each organ's row at x.
  * docs/parametric-organs.md. */

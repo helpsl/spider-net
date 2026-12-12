@@ -1,4 +1,4 @@
-// GENERATED from cpp/include/VerdantConstants.hpp by cpp/tools/GenerateConstants.mjs.
+// GENERATED from cpp/include/VerdantConstants.hpp by cpp/cmake/GenerateConstants.cmake.
 
 export interface Constants {
   /** An op on the tape. A value is one op and what follows it: Number its number; String its offset and length in the characters; Array its element count, then the elements; Object its key count, then each key (a String's operands) and value; Numbers a count, then plain numbers (a number[]); Buffer a buffer's index; Concat a count of values, joined as JavaScript's String() writes them. */

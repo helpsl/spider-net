@@ -1,66 +1,22 @@
-// Verdant 0.0.0-local.84410db: cpp/build/generated/js/VerdantConstants.js, src/VerdantParams.js as an ES module.
+// verdant-host/: VerdantParams.js as an ES module.
 // (the scripts' CommonJS ways out, for Node, find nothing here: a bundler must not follow them)
 const module = undefined, require = undefined;
-// ---- cpp/build/generated/js/VerdantConstants.js
-// GENERATED from cpp/include/VerdantConstants.hpp by cpp/tools/GenerateConstants.mjs.
-'use strict';
-
-/** @type {any} */ (globalThis).VerdantConstants = Object.freeze({
-  /** An op on the tape. A value is one op and what follows it: Number its number; String its offset and length in the characters; Array its element count, then the elements; Object its key count, then each key (a String's operands) and value; Numbers a count, then plain numbers (a number[]); Buffer a buffer's index; Concat a count of values, joined as JavaScript's String() writes them. */
-  TapeOp: Object.freeze({
-    Null: 0,
-    False: 1,
-    True: 2,
-    Undefined: 3,
-    Number: 4,
-    String: 5,
-    Array: 6,
-    Object: 7,
-    Numbers: 8,
-    Buffer: 9,
-    Concat: 10,
-  }),
-  /** A tape buffer's element type. */
-  BufferType: Object.freeze({
-    F32: 0,
-    U8: 1,
-    U16: 2,
-    I16: 3,
-    U32: 4,
-    I8: 5,
-    F64: 6,
-  }),
-  /** Why packed parameters were not read. */
-  DecodeError: Object.freeze({
-    None: 0,
-    /** fewer numbers than the layout needs */
-    Short: 1,
-    /** packed for another set of parameters (the field hash differs) */
-    Hash: 2,
-    /** packed with another number of fields */
-    Count: 3,
-    /** a value out of its range */
-    Value: 4,
-    /** a per-order override of a field that doesn't exist */
-    Field: 5,
-  }),
-  /** Floats per organ row: a BladeOrganSet's organs, and VerdantFormAxisPlace's rows. */
-  ORGAN_STRIDE: 44,
-  /** Floats per frond row: a FrondOrganSet's organs. */
-  FROND_STRIDE: 40,
-  /** Floats per placed frond (VerdantFormCrownPlace). */
-  CROWN_PLACE_STRIDE: 20,
-  /** An InstanceSet.timeline code's decoded time for code 0: there from before the year. */
-  TIME_ALWAYS: -2,
-  /** An InstanceSet.timeline code's decoded time for code 255: not decided (never, this year). */
-  TIME_NEVER: 3,
-  /** A fall or death time that never comes (fruit that never falls). */
-  YEARS_NEVER: 1000000000,
+// ---- VerdantConstants.json
+globalThis.VerdantConstants = Object.freeze({
+  "TapeOp": { "Null": 0, "False": 1, "True": 2, "Undefined": 3, "Number": 4, "String": 5, "Array": 6, "Object": 7, "Numbers": 8, "Buffer": 9, "Concat": 10 },
+  "BufferType": { "F32": 0, "U8": 1, "U16": 2, "I16": 3, "U32": 4, "I8": 5, "F64": 6 },
+  "DecodeError": { "None": 0, "Short": 1, "Hash": 2, "Count": 3, "Value": 4, "Field": 5 },
+  "ORGAN_STRIDE": 44,
+  "FROND_STRIDE": 40,
+  "CROWN_PLACE_STRIDE": 20,
+  "TIME_ALWAYS": -2,
+  "TIME_NEVER": 3,
+  "YEARS_NEVER": 1000000000
 });
-
-// ---- src/VerdantParams.js
-// Converts between the nested parameter structs (api/PlantParams.d.ts), which hosts use, and
-// the core's flat parameters (DEFAULTS' keys plus perOrder), which ParamsPack.js packs.
+// ---- verdant-host/VerdantParams.js
+// Converts between Verdant's nested parameter structs (PlantParams.d.ts), which the
+// generator reads, and their flat form (DEFAULTS' keys plus perOrder): one key a control,
+// what the Verdant page's controls and saved plants hold.
 //
 // orders[k] is a sparse array inherited by the orders above; orders[0] is the flat form's own
 // values, orders[k >= 1] is perOrder[k]. An unset lateral gravitropism is derived from order
@@ -72,7 +28,8 @@ const module = undefined, require = undefined;
 'use strict';
 
 (() => {
-// Also the C++ core's defaults: cpp/tools/GenerateParams.mjs generates Params.hpp from these.
+// The generator's defaults (Verdant's cpp/src/ParamList.inc), in the flat form: tools/ParamsCheck.js
+// checks that the module gives the same plant for these as for no parameters at all.
 const DEFAULTS = {
   seed: 40921, gravity: 9.81, gravSenseHalfG: 0.1, gravimorphism: 0, gravimorphFloorG: 0.25, lightAz: 45, lightEl: 62, wind: 0.25,
   juvenileFoliageFraction: 0.15, supportMode: 'none', supportHeight: 2.0, supportOffset: 0.12, supportSpan: 2.0, supportWireSpacing: 0.3, supportWireStart: 0.6,
@@ -118,7 +75,7 @@ const DEFAULTS = {
   fruitImmatureColor: '#3d8229', fruitMatureColor: '#dc2626', bractColor: '#5c152e',
   subterranean: 'none', tuberCount: 8, tuberStolonLength: 0.12, tuberDepth: 0.08, tuberLength: 0.08, tuberElongation: 1.3, tuberInitiation: 0.4, tuberColor: '#c8a868',
   debugMode: 0, showCollider: false, showLightDirection: false,
-  // perOrder[k] overrides any key for order k and up. null = automatic (AUTO in cpp/src/Grower.cpp).
+  // perOrder[k] overrides any key for order k and up. null = automatic (the generator derives it).
   perOrder: [], maxBranches: 240,
   // Twig clusters: subtrees whose axes total at most clusterSizeRatio of the main axis become
   // instances of clusterTemplates shapes, baked at the age rounded to clusterAgeStep. 0 = off.

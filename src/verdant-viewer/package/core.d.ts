@@ -15,7 +15,7 @@ export interface RecordedForm {
   /** FrondOrganSets (one per layout), or null when the frond shader can't draw them. */
   crown(): FrondOrganSet[] | null;
   /** Group g's frond rows at x (CROWN_PLACE_STRIDE floats each): a view of module memory. */
-  crownPlace(g: number, x: number, count: number): Float32Array;
+  crownPlace(g: number, x: number): Float32Array;
   free(): void;
 }
 
@@ -35,6 +35,8 @@ export interface VerdantCore {
   materials(flat: FlatParams): PlantOutput['materials'];
   /** PlantOutput.site of these flat parameters, without growing the plant. */
   site(flat: FlatParams): SiteVigor;
+  /** The module's packed form of these flat parameters (it reads them as JSON); throws with its message when it refuses them. */
+  packParams(flat: FlatParams & { organsAsMesh?: boolean, bladeLod?: number }): Float64Array;
 }
 
 /** The module (verdant-core.wasm: its bytes, or a fetch of it), ready to build. */

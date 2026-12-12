@@ -1,71 +1,26 @@
-// Verdant 0.0.0-local.84410db: cpp/build/generated/js/VerdantConstants.js, src/VerdantOutput.js as an ES module.
+// verdant-host/: VerdantOutput.js as an ES module.
 // (the scripts' CommonJS ways out, for Node, find nothing here: a bundler must not follow them)
 const module = undefined, require = undefined;
-// ---- cpp/build/generated/js/VerdantConstants.js
-// GENERATED from cpp/include/VerdantConstants.hpp by cpp/tools/GenerateConstants.mjs.
-'use strict';
-
-/** @type {any} */ (globalThis).VerdantConstants = Object.freeze({
-  /** An op on the tape. A value is one op and what follows it: Number its number; String its offset and length in the characters; Array its element count, then the elements; Object its key count, then each key (a String's operands) and value; Numbers a count, then plain numbers (a number[]); Buffer a buffer's index; Concat a count of values, joined as JavaScript's String() writes them. */
-  TapeOp: Object.freeze({
-    Null: 0,
-    False: 1,
-    True: 2,
-    Undefined: 3,
-    Number: 4,
-    String: 5,
-    Array: 6,
-    Object: 7,
-    Numbers: 8,
-    Buffer: 9,
-    Concat: 10,
-  }),
-  /** A tape buffer's element type. */
-  BufferType: Object.freeze({
-    F32: 0,
-    U8: 1,
-    U16: 2,
-    I16: 3,
-    U32: 4,
-    I8: 5,
-    F64: 6,
-  }),
-  /** Why packed parameters were not read. */
-  DecodeError: Object.freeze({
-    None: 0,
-    /** fewer numbers than the layout needs */
-    Short: 1,
-    /** packed for another set of parameters (the field hash differs) */
-    Hash: 2,
-    /** packed with another number of fields */
-    Count: 3,
-    /** a value out of its range */
-    Value: 4,
-    /** a per-order override of a field that doesn't exist */
-    Field: 5,
-  }),
-  /** Floats per organ row: a BladeOrganSet's organs, and VerdantFormAxisPlace's rows. */
-  ORGAN_STRIDE: 44,
-  /** Floats per frond row: a FrondOrganSet's organs. */
-  FROND_STRIDE: 40,
-  /** Floats per placed frond (VerdantFormCrownPlace). */
-  CROWN_PLACE_STRIDE: 20,
-  /** An InstanceSet.timeline code's decoded time for code 0: there from before the year. */
-  TIME_ALWAYS: -2,
-  /** An InstanceSet.timeline code's decoded time for code 255: not decided (never, this year). */
-  TIME_NEVER: 3,
-  /** A fall or death time that never comes (fruit that never falls). */
-  YEARS_NEVER: 1000000000,
+// ---- VerdantConstants.json
+globalThis.VerdantConstants = Object.freeze({
+  "TapeOp": { "Null": 0, "False": 1, "True": 2, "Undefined": 3, "Number": 4, "String": 5, "Array": 6, "Object": 7, "Numbers": 8, "Buffer": 9, "Concat": 10 },
+  "BufferType": { "F32": 0, "U8": 1, "U16": 2, "I16": 3, "U32": 4, "I8": 5, "F64": 6 },
+  "DecodeError": { "None": 0, "Short": 1, "Hash": 2, "Count": 3, "Value": 4, "Field": 5 },
+  "ORGAN_STRIDE": 44,
+  "FROND_STRIDE": 40,
+  "CROWN_PLACE_STRIDE": 20,
+  "TIME_ALWAYS": -2,
+  "TIME_NEVER": 3,
+  "YEARS_NEVER": 1000000000
 });
-
-// ---- src/VerdantOutput.js
+// ---- verdant-host/VerdantOutput.js
 // @ts-check
 // Helpers over PlantOutput and Templates: template content ids, the plant key, reference
 // decoders for quantised instances and tubes (what a viewer's shaders do), crop weight.
-/** @typedef {import('../api/Verdant').InstanceSet} InstanceSet */
-/** @typedef {import('../api/Verdant').TubeSet} TubeSet */
-/** @typedef {import('../api/Verdant').Template} Template */
-/** @typedef {import('../api/Verdant').TemplateId} TemplateId */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').InstanceSet} InstanceSet */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').TubeSet} TubeSet */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').Template} Template */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').TemplateId} TemplateId */
 'use strict';
 
 (() => {
@@ -117,11 +72,11 @@ const module = undefined, require = undefined;
 
   const { TIME_ALWAYS, TIME_NEVER } = VerdantConstants;
 
-  /** @type {WeakMap<object, import('../api/Verdant').MeshStream>} */
+  /** @type {WeakMap<object, import('../src/verdant-viewer/package/Verdant').MeshStream>} */
   const decodedLevels = new WeakMap();
   /** A template level decoded to floats (what a viewer's shader does with a TemplateMesh):
    * the same streams as a MeshStream. Decoded once a level and kept while the level is.
-   * @param {import('../api/Verdant').TemplateMesh} level @returns {import('../api/Verdant').MeshStream} */
+   * @param {import('../src/verdant-viewer/package/Verdant').TemplateMesh} level @returns {import('../src/verdant-viewer/package/Verdant').MeshStream} */
   function decodeTemplateMesh(level) {
     const kept = decodedLevels.get(level);
     if (kept) return kept;
@@ -144,7 +99,7 @@ const module = undefined, require = undefined;
       order[i] = level.order[i] / 20;
       ao[i] = level.ao[i] / 255;
     }
-    /** @type {import('../api/Verdant').MeshStream} */
+    /** @type {import('../src/verdant-viewer/package/Verdant').MeshStream} */
     const mesh = { vertexCount: n, position, normal, uv, color: colours(level.color), wind, order, ao, index: level.index instanceof Uint32Array ? level.index : Uint32Array.from(level.index) };
     if (level.color2) mesh.color2 = colours(level.color2);
     if (level.color3) mesh.color3 = colours(level.color3);
@@ -429,7 +384,7 @@ const module = undefined, require = undefined;
     return W[i] + (W[(i + 1) % W.length] - W[i]) * f;
   }
 
-  /** Floats per organ (OrganSet.organs; layout in api/Verdant.d.ts). */
+  /** Floats per organ (OrganSet.organs; layout in Verdant.d.ts). */
   const { ORGAN_STRIDE } = VerdantConstants;
   /** Floats per frond (FrondOrganSet.organs). */
   const { FROND_STRIDE } = VerdantConstants;

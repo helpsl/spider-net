@@ -1,0 +1,11 @@
+{
+  "TapeOp": { "Null": 0, "False": 1, "True": 2, "Undefined": 3, "Number": 4, "String": 5, "Array": 6, "Object": 7, "Numbers": 8, "Buffer": 9, "Concat": 10 },
+  "BufferType": { "F32": 0, "U8": 1, "U16": 2, "I16": 3, "U32": 4, "I8": 5, "F64": 6 },
+  "DecodeError": { "None": 0, "Short": 1, "Hash": 2, "Count": 3, "Value": 4, "Field": 5 },
+  "ORGAN_STRIDE": 44,
+  "FROND_STRIDE": 40,
+  "CROWN_PLACE_STRIDE": 20,
+  "TIME_ALWAYS": -2,
+  "TIME_NEVER": 3,
+  "YEARS_NEVER": 1000000000
+}

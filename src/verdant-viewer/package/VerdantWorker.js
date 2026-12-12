@@ -1,65 +1,21 @@
-// Verdant 0.0.0-local.84410db: src/VerdantWorker.js with the scripts it imports.
+// verdant-host/VerdantWorker.js with the scripts it needs.
 self.VERDANT_WASM_URL ??= new URL('verdant-core.wasm', self.location.href).href;
-// ---- cpp/build/generated/js/VerdantConstants.js
-// GENERATED from cpp/include/VerdantConstants.hpp by cpp/tools/GenerateConstants.mjs.
-'use strict';
-
-/** @type {any} */ (globalThis).VerdantConstants = Object.freeze({
-  /** An op on the tape. A value is one op and what follows it: Number its number; String its offset and length in the characters; Array its element count, then the elements; Object its key count, then each key (a String's operands) and value; Numbers a count, then plain numbers (a number[]); Buffer a buffer's index; Concat a count of values, joined as JavaScript's String() writes them. */
-  TapeOp: Object.freeze({
-    Null: 0,
-    False: 1,
-    True: 2,
-    Undefined: 3,
-    Number: 4,
-    String: 5,
-    Array: 6,
-    Object: 7,
-    Numbers: 8,
-    Buffer: 9,
-    Concat: 10,
-  }),
-  /** A tape buffer's element type. */
-  BufferType: Object.freeze({
-    F32: 0,
-    U8: 1,
-    U16: 2,
-    I16: 3,
-    U32: 4,
-    I8: 5,
-    F64: 6,
-  }),
-  /** Why packed parameters were not read. */
-  DecodeError: Object.freeze({
-    None: 0,
-    /** fewer numbers than the layout needs */
-    Short: 1,
-    /** packed for another set of parameters (the field hash differs) */
-    Hash: 2,
-    /** packed with another number of fields */
-    Count: 3,
-    /** a value out of its range */
-    Value: 4,
-    /** a per-order override of a field that doesn't exist */
-    Field: 5,
-  }),
-  /** Floats per organ row: a BladeOrganSet's organs, and VerdantFormAxisPlace's rows. */
-  ORGAN_STRIDE: 44,
-  /** Floats per frond row: a FrondOrganSet's organs. */
-  FROND_STRIDE: 40,
-  /** Floats per placed frond (VerdantFormCrownPlace). */
-  CROWN_PLACE_STRIDE: 20,
-  /** An InstanceSet.timeline code's decoded time for code 0: there from before the year. */
-  TIME_ALWAYS: -2,
-  /** An InstanceSet.timeline code's decoded time for code 255: not decided (never, this year). */
-  TIME_NEVER: 3,
-  /** A fall or death time that never comes (fruit that never falls). */
-  YEARS_NEVER: 1000000000,
+// ---- VerdantConstants.json
+globalThis.VerdantConstants = Object.freeze({
+  "TapeOp": { "Null": 0, "False": 1, "True": 2, "Undefined": 3, "Number": 4, "String": 5, "Array": 6, "Object": 7, "Numbers": 8, "Buffer": 9, "Concat": 10 },
+  "BufferType": { "F32": 0, "U8": 1, "U16": 2, "I16": 3, "U32": 4, "I8": 5, "F64": 6 },
+  "DecodeError": { "None": 0, "Short": 1, "Hash": 2, "Count": 3, "Value": 4, "Field": 5 },
+  "ORGAN_STRIDE": 44,
+  "FROND_STRIDE": 40,
+  "CROWN_PLACE_STRIDE": 20,
+  "TIME_ALWAYS": -2,
+  "TIME_NEVER": 3,
+  "YEARS_NEVER": 1000000000
 });
-
-// ---- src/VerdantParams.js
-// Converts between the nested parameter structs (api/PlantParams.d.ts), which hosts use, and
-// the core's flat parameters (DEFAULTS' keys plus perOrder), which ParamsPack.js packs.
+// ---- verdant-host/VerdantParams.js
+// Converts between Verdant's nested parameter structs (PlantParams.d.ts), which the
+// generator reads, and their flat form (DEFAULTS' keys plus perOrder): one key a control,
+// what the Verdant page's controls and saved plants hold.
 //
 // orders[k] is a sparse array inherited by the orders above; orders[0] is the flat form's own
 // values, orders[k >= 1] is perOrder[k]. An unset lateral gravitropism is derived from order
@@ -71,7 +27,8 @@ self.VERDANT_WASM_URL ??= new URL('verdant-core.wasm', self.location.href).href;
 'use strict';
 
 (() => {
-// Also the C++ core's defaults: cpp/tools/GenerateParams.mjs generates Params.hpp from these.
+// The generator's defaults (Verdant's cpp/src/ParamList.inc), in the flat form: tools/ParamsCheck.js
+// checks that the module gives the same plant for these as for no parameters at all.
 const DEFAULTS = {
   seed: 40921, gravity: 9.81, gravSenseHalfG: 0.1, gravimorphism: 0, gravimorphFloorG: 0.25, lightAz: 45, lightEl: 62, wind: 0.25,
   juvenileFoliageFraction: 0.15, supportMode: 'none', supportHeight: 2.0, supportOffset: 0.12, supportSpan: 2.0, supportWireSpacing: 0.3, supportWireStart: 0.6,
@@ -117,7 +74,7 @@ const DEFAULTS = {
   fruitImmatureColor: '#3d8229', fruitMatureColor: '#dc2626', bractColor: '#5c152e',
   subterranean: 'none', tuberCount: 8, tuberStolonLength: 0.12, tuberDepth: 0.08, tuberLength: 0.08, tuberElongation: 1.3, tuberInitiation: 0.4, tuberColor: '#c8a868',
   debugMode: 0, showCollider: false, showLightDirection: false,
-  // perOrder[k] overrides any key for order k and up. null = automatic (AUTO in cpp/src/Grower.cpp).
+  // perOrder[k] overrides any key for order k and up. null = automatic (the generator derives it).
   perOrder: [], maxBranches: 240,
   // Twig clusters: subtrees whose axes total at most clusterSizeRatio of the main axis become
   // instances of clusterTemplates shapes, baked at the age rounded to clusterAgeStep. 0 = off.
@@ -789,14 +746,14 @@ delete DEFAULT_PARAMS.view;
 globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, orderSettings, PARAM_ENUMS: ENUMS, paramsToFlat, flatToParams, mergeParams, hexToRgb, rgbToHex };
 })();
 
-// ---- src/VerdantOutput.js
+// ---- verdant-host/VerdantOutput.js
 // @ts-check
 // Helpers over PlantOutput and Templates: template content ids, the plant key, reference
 // decoders for quantised instances and tubes (what a viewer's shaders do), crop weight.
-/** @typedef {import('../api/Verdant').InstanceSet} InstanceSet */
-/** @typedef {import('../api/Verdant').TubeSet} TubeSet */
-/** @typedef {import('../api/Verdant').Template} Template */
-/** @typedef {import('../api/Verdant').TemplateId} TemplateId */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').InstanceSet} InstanceSet */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').TubeSet} TubeSet */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').Template} Template */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').TemplateId} TemplateId */
 'use strict';
 
 (() => {
@@ -848,11 +805,11 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
 
   const { TIME_ALWAYS, TIME_NEVER } = VerdantConstants;
 
-  /** @type {WeakMap<object, import('../api/Verdant').MeshStream>} */
+  /** @type {WeakMap<object, import('../src/verdant-viewer/package/Verdant').MeshStream>} */
   const decodedLevels = new WeakMap();
   /** A template level decoded to floats (what a viewer's shader does with a TemplateMesh):
    * the same streams as a MeshStream. Decoded once a level and kept while the level is.
-   * @param {import('../api/Verdant').TemplateMesh} level @returns {import('../api/Verdant').MeshStream} */
+   * @param {import('../src/verdant-viewer/package/Verdant').TemplateMesh} level @returns {import('../src/verdant-viewer/package/Verdant').MeshStream} */
   function decodeTemplateMesh(level) {
     const kept = decodedLevels.get(level);
     if (kept) return kept;
@@ -875,7 +832,7 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
       order[i] = level.order[i] / 20;
       ao[i] = level.ao[i] / 255;
     }
-    /** @type {import('../api/Verdant').MeshStream} */
+    /** @type {import('../src/verdant-viewer/package/Verdant').MeshStream} */
     const mesh = { vertexCount: n, position, normal, uv, color: colours(level.color), wind, order, ao, index: level.index instanceof Uint32Array ? level.index : Uint32Array.from(level.index) };
     if (level.color2) mesh.color2 = colours(level.color2);
     if (level.color3) mesh.color3 = colours(level.color3);
@@ -1160,7 +1117,7 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
     return W[i] + (W[(i + 1) % W.length] - W[i]) * f;
   }
 
-  /** Floats per organ (OrganSet.organs; layout in api/Verdant.d.ts). */
+  /** Floats per organ (OrganSet.organs; layout in Verdant.d.ts). */
   const { ORGAN_STRIDE } = VerdantConstants;
   /** Floats per frond (FrondOrganSet.organs). */
   const { FROND_STRIDE } = VerdantConstants;
@@ -1168,11 +1125,12 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
   /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, templateId, plantKey, selectOutput, cropWeightAt, decodeInstance, decodeTemplateMesh, lifeYears, decodeTube, decodeTubePoint, decodeTubeGrowthPoint, tubeRadius, tubesAt };
 })();
 
-// ---- src/VerdantWasm.js
+// ---- verdant-host/VerdantWasm.js
 // @ts-check
-// The worker's generator: the C++ core (cpp/build/verdant-core.wasm), its output read off the
-// module's tape into PlantOutput and Templates. Adds each template's content id and the plant
-// key (VerdantOutput.js), drops templates the receiver already holds, and times the build.
+// The worker's generator: Verdant's module (verdant-core.wasm, the C++ core), given the flat
+// parameters under their documented names as JSON, its output read off the module's tape
+// into PlantOutput and Templates. Adds each template's content id and the plant key
+// (VerdantOutput.js), drops templates the receiver already holds, and times the build.
 //
 //   const gen = await VerdantWasm.load(bytesOrResponse);
 //   const { plant, templates, transfer } = gen.generate(flat, sent, { onPass, onClusterPool });
@@ -1230,7 +1188,7 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
       const buffers = [];
       for (let index = 0, bufferCount = W.VerdantTapeBufferCount(); index < bufferCount; index++) {
         const bytesPointer = W.VerdantTapeBuffer(index, scratch, scratch + 4) >>> 0;
-        const words = u32(), type = /** @type {import('../cpp/build/generated/api/VerdantConstants').BufferType} */ (words[scratch >> 2]), count = words[(scratch >> 2) + 1];
+        const words = u32(), type = /** @type {import('../src/verdant-viewer/package/VerdantConstants').BufferType} */ (words[scratch >> 2]), count = words[(scratch >> 2) + 1];
         const TypedArray = TYPED_ARRAY_OF_BUFFER_TYPE[type];
         buffers.push(new TypedArray(W.memory.buffer.slice(bytesPointer, bytesPointer + count * TypedArray.BYTES_PER_ELEMENT)));
       }
@@ -1289,8 +1247,38 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
       else if (v && typeof v === 'object') for (const x of Object.values(v)) if (x && typeof x === 'object') buffersOf(x, out);
     };
 
+    /** A value as JSON, as JSON.stringify writes it but for -0, which keeps its sign. @param {unknown} value @returns {string} */
+    function jsonOf(value) {
+      if (typeof value === 'number') return Object.is(value, -0) ? '-0' : Number.isFinite(value) ? String(value) : 'null';
+      if (Array.isArray(value)) return '[' + value.map((item) => jsonOf(item === undefined ? null : item)).join(',') + ']';
+      if (value !== null && typeof value === 'object') {
+        return '{' + Object.entries(value).filter(([, member]) => member !== undefined).map(([name, member]) => JSON.stringify(name) + ':' + jsonOf(member)).join(',') + '}';
+      }
+      return JSON.stringify(value === undefined ? null : value);
+    }
     /**
-     * The plant from the flat parameters, as api/Verdant.d.ts describes it: the plant,
+     * The module's packed parameters of the flat form: the module reads them by their
+     * documented names (VerdantParams.flatToParams gives those), with a host's options beside.
+     * @param {Record<string, unknown>} flat @returns {Float64Array}
+     */
+    function packParams(flat) {
+      const { organsAsMesh, bladeLod, ...plantKeys } = flat;
+      const params = root.VerdantParams.flatToParams(plantKeys);
+      if (organsAsMesh !== undefined) params.organsAsMesh = organsAsMesh;
+      if (bladeLod !== undefined) params.bladeLod = bladeLod;
+      const json = new TextEncoder().encode(jsonOf(params));
+      const p = put(json);
+      const packedPointer = W.VerdantParamsFromJson(p, json.length, scratch) >>> 0;
+      W.VerdantFree(p);
+      if (!packedPointer) {
+        const messagePointer = W.VerdantParamsError(scratch) >>> 0;
+        throw new Error('Verdant wasm: ' + String.fromCharCode.apply(null, /** @type {any} */ (new Uint8Array(W.memory.buffer, messagePointer, u32()[scratch >> 2]))));
+      }
+      return new Float64Array(W.memory.buffer, packedPointer, u32()[scratch >> 2]).slice();
+    }
+
+    /**
+     * The plant from the flat parameters, as Verdant.d.ts describes it: the plant,
      * the templates `sent` doesn't hold yet (added to it), the buffers to transfer.
      * `select` leaves parts out (VerdantOutput.selectOutput; GenerateOptions).
      * @param {Record<string, unknown>} flat
@@ -1298,10 +1286,10 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
      * @param {{ onPass?: (pass: string, fraction: number) => void, onClusterPool?: (key: string, pool: ArrayBuffer) => void }} [hooks]
      *   each pass as it starts; each twig-cluster pool baked (adoptPool takes it back)
      * @param {{ playback?: boolean }} [select]
-     * @returns {{ plant: import('../api/Verdant').PlantOutput, templates: import('../api/Verdant').Template[], transfer: ArrayBuffer[] }}
+     * @returns {{ plant: import('../src/verdant-viewer/package/Verdant').PlantOutput, templates: import('../src/verdant-viewer/package/Verdant').Template[], transfer: ArrayBuffer[] }}
      */
     function generate(flat, sent, hooks, select) {
-      const output = root.VerdantOutput, packParams = root.packParams;
+      const output = root.VerdantOutput;
       const t0 = Date.now();
       const packed = packParams(flat);
       const p = W.VerdantAlloc(packed.byteLength) >>> 0;
@@ -1315,7 +1303,7 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
       const used = selecting ? output.selectOutput(out.plant, selecting) : null;
       const ms = Date.now() - t0;
       const ids = out.templates.map((/** @type {any} */ t) => output.templateId(t));
-      /** @type {import('../api/Verdant').Template[]} */
+      /** @type {import('../src/verdant-viewer/package/Verdant').Template[]} */
       const templates = [];
       out.templates.forEach((/** @type {any} */ t, /** @type {number} */ k) => {
         const id = ids[k];
@@ -1326,7 +1314,7 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
       const plant0 = out.plant;
       for (const s of plant0.instanceSets) s.template = ids[s.template];
       plant0.stats.ms = ms;
-      /** @type {import('../api/Verdant').PlantOutput} */
+      /** @type {import('../src/verdant-viewer/package/Verdant').PlantOutput} */
       const plant = { key: output.plantKey(flat, root.VerdantParams.VIEW_ONLY, W.VerdantBuildVersion(), selecting && { playback: false }), ...plant0 };
       const transfer = new Set();
       buffersOf(plant, transfer);
@@ -1373,14 +1361,17 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
         },
         /** FrondOrganSets (one per layout), or null when the frond shader can't draw them */
         crown: () => (W.VerdantFormCrown(h) ? readTape() : null),
-        /** group g's frond rows at x (CROWN_PLACE_STRIDE floats each) @param {number} g @param {number} x @param {number} count */
-        crownPlace: (g, x, count) => new Float32Array(W.memory.buffer, W.VerdantFormCrownPlace(h, g, x) >>> 0, count * VerdantConstants.CROWN_PLACE_STRIDE),
+        /** group g's frond rows at x (CROWN_PLACE_STRIDE floats each) @param {number} g @param {number} x */
+        crownPlace: (g, x) => {
+          const p = W.VerdantFormCrownPlace(h, g, x, scratch) >>> 0, n = u32()[scratch >> 2];
+          return new Float32Array(W.memory.buffer, p, n * VerdantConstants.CROWN_PLACE_STRIDE);
+        },
         free: () => { if (!freed) W.VerdantFormFree(h); freed = true; }
       };
     }
     /** PlantOutput.materials of these flat parameters @param {Record<string, unknown>} flat */
     function materials(flat) {
-      const packed = root.packParams(flat), p = put(packed);
+      const packed = packParams(flat), p = put(packed);
       const e = W.VerdantMaterials(p, packed.length);
       W.VerdantFree(p);
       if (e !== DecodeError.None) throw parametersNotReadError(e);
@@ -1388,13 +1379,13 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
     }
     /** PlantOutput.site of these flat parameters, without growing the plant @param {Record<string, unknown>} flat */
     function site(flat) {
-      const packed = root.packParams(flat), p = put(packed);
+      const packed = packParams(flat), p = put(packed);
       const e = W.VerdantSite(p, packed.length);
       W.VerdantFree(p);
       if (e !== DecodeError.None) throw parametersNotReadError(e);
       return readTape();
     }
-    return { generate, adoptPool, form, materials, site, exports: W };
+    return { generate, adoptPool, form, materials, site, packParams, exports: W };
   }
 
   /** @param {BufferSource | Response | Promise<Response>} src */
@@ -1410,76 +1401,22 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
   root.VerdantWasm = { load, loadSync };
 })(/** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : this));
 
-// ---- cpp/build/generated/js/ParamsPack.js
-// GENERATED by cpp/tools/GenerateParams.mjs. Do not edit.
-// packParams(cfg): the core's flat parameters (generatePlant's cfg, perOrder included)
-// as the C++ core's input, one Float64Array (layout: cpp/tools/GenerateParams.mjs).
-// Throws on a key the core doesn't take or a value of the wrong kind.
-(function (root) {
-  'use strict';
-  const FIELD_HASH = 0x50a092ff;
-  const FIELDS = [["seed","num",0],["gravity","num",0],["gravSenseHalfG","num",0],["gravimorphism","num",0],["gravimorphFloorG","num",0],["lightAz","num",0],["lightEl","num",0],["wind","num",0],["juvenileFoliageFraction","num",0],["supportMode","enum",["none","stake","trellis","mesh","pergola","pillar","wall","pod"]],["supportHeight","num",0],["supportOffset","num",0],["supportSpan","num",0],["supportWireSpacing","num",0],["supportWireStart","num",0],["supportRadius","num",0],["supportColor","str",0],["ontogenyAge","num",0],["yearsToMaturity","num",0],["foliageSeasons","num",0],["waterLevel","num",0],["buoyancy","num",0],["fluidCurrent","num",0],["substrateTilt","num",0],["groundSlope","num",0],["groundAspect","num",0],["rootMedium","enum",["soil","water_culture","mist","none"]],["warmestMonthC","numN",0],["coldestMonthC","numN",0],["soilMoisture","numN",0],["soilDepth","numN",0],["soilFertility","numN",0],["soilPH","numN",0],["meristemLayout","enum",["branching_axes","basal_rosette","apical_rosette","caespitose_tussock"]],["habit","enum",["monopodial","sympodial","dichotomous"]],["phyllo","enum",["spiral","distichous","decussate","whorled"]],["divAngle","num",0],["apical","num",0],["orders","num",0],["stemCount","num",0],["crownRadius","num",0],["stemRowLength","num",0],["basalSpread","num",0],["acrotony","num",0],["pipeExp","num",0],["shadeTol","num",0],["spaceComp","num",0],["crossSectionMode","enum",["circular","ribbed","cladode_flat"]],["ribCount","num",0],["ribDepth","num",0],["stemChlorophyll","num",0],["caudexSwelling","num",0],["stemWaterStorage","num",0],["caudexPeak","num",0],["buttressCount","num",0],["buttressReach","num",0],["internodeConstriction","num",0],["nodalRingBulge","num",0],["aerialRootDensity","num",0],["lateralRootCount","num",0],["lateralRootLength","num",0],["lateralRootDipDeg","num",0],["vigorInSoil","num",0],["vigorInWaterCulture","num",0],["vigorInMist","num",0],["vigorBareRooted","num",0],["rootsBelowGround","bool",0],["warmestMonthMin","numN",0],["warmestMonthMax","numN",0],["coldestMonthMin","numN",0],["coldestMonthMax","numN",0],["soilMoistureMin","numN",0],["soilMoistureMax","numN",0],["soilDepthNeeded","num",0],["soilFertilityNeeded","num",0],["soilPHMin","numN",0],["soilPHMax","numN",0],["windFlagging","num",0],["dieback","num",0],["gravTrop","num",0],["sag","num",0],["photo","num",0],["auto","num",0],["torsion","num",0],["climbingMode","enum",["none","twining","adventitious_cling","tied"]],["thigmoWeight","num",0],["climbContactGap","num",0],["circumnutationRadius","num",0],["selfSupportLength","num",0],["prostrate","num",0],["leafComplexity","enum",["simple","pinnate","palmate","needle","spine_cluster"]],["compoundOrder","num",0],["laminaAspect","num",0],["laminaPeak","num",0],["petioleRatio","num",0],["petioleThickness","num",0],["petioleInsertion","num",0],["laminaThickness","num",0],["laminaClosure","num",0],["marginSerration","num",0],["variegation","num",0],["abaxialColor","str",0],["pinnaePairs","num",0],["bladeArch","num",0],["bladeVFold","num",0],["laminaCamber","num",0],["marginRuffle","num",0],["rosetteHeading","num",0],["leafDensity","num",0],["abscission","num",0],["season","num",0],["normalBias","num",0],["trunkHeight","num",0],["trunkRadius","num",0],["flare","num",0],["insertionAngle","num",0],["forkProb","num",0],["leafSize","num",0],["inflorescenceType","enum",["none","solitary","raceme","tiered_whorl","panicle","umbel","capitulum","strobilus","spike"]],["inflPos","enum",["terminal","axillary","cauliflorous"]],["terminalOrgan","enum",["none","bract_bud","vegetative_crown"]],["bloomTime","num",0],["floweringTime","num",0],["ripeTime","num",0],["fruitFallTime","numN",0],["leafOutTime","num",0],["leafAutumnTime","num",0],["leafFallTime","num",0],["shootDieDownTime","numN",0],["petalCount","num",0],["petalLength","num",0],["flowerVariants","num",0],["petalJitter","num",0],["corollaWhorls","num",0],["corollaFusion","num",0],["floralSymmetry","enum",["actinomorphic","zygomorphic"]],["spatheWrap","num",0],["petalColor","str",0],["peduncleLen","num",0],["scapeHeightRatio","numN",0],["scapeCount","numN",0],["scapeRadius","num",0],["peduncleGrav","num",0],["whorlTiers","num",0],["unitsPerTier","num",0],["panicleClusterSize","num",0],["spikeLength","num",0],["spikeRadius","num",0],["spikeFloretsPerM","num",0],["spikeTaper","num",0],["spikeFloret","enum",["scale","spikelet","flower"]],["spikeRows","numN",0],["spikeAwnLength","num",0],["fruitAggregation","enum",["simple","packed_drupelets"]],["fruitScale","num",0],["fruitElongation","num",0],["fruitDensity","num",0],["fruitSet","num",0],["fruitVariants","num",0],["fruitAsymmetry","num",0],["woodRoughness","num",0],["leafRoughness","num",0],["leafTranslucency","num",0],["leafTwoSided","bool",0],["leafSubsurfaceColor","str",0],["reproRoughness","num",0],["reproTranslucency","num",0],["reproSubsurfaceColor","str",0],["leafPubescence","num",0],["leafGlaucousness","num",0],["leafCuticleGloss","num",0],["reproBloom","num",0],["reproCuticleGloss","num",0],["fruitPeak","num",0],["fruitTaper","num",0],["fruitPolarIndent","num",0],["fruitRibCount","num",0],["fruitRibDepth","num",0],["fruitFlatness","num",0],["fruitLoment","num",0],["fruitGrav","num",0],["fruitCurve","num",0],["fruitWingCount","num",0],["fruitWingLength","num",0],["fruitWingWidth","num",0],["fruitWingSpreadDeg","num",0],["fruitCupuleCover","num",0],["fruitCupuleSpines","num",0],["fruitImmatureColor","str",0],["fruitMatureColor","str",0],["bractColor","str",0],["subterranean","enum",["none","taproot","stolon_tubers"]],["staminateLayout","enum",["none","catkin"]],["staminatePosition","enum",["terminal","axillary"]],["staminateCount","num",0],["staminateShootShare","num",0],["staminateLength","num",0],["staminateRadius","num",0],["staminatePendulous","num",0],["staminateColor","str",0],["staminateBloomTime","num",0],["staminateShedTime","num",0],["tuberCount","num",0],["tuberStolonLength","num",0],["tuberDepth","num",0],["tuberLength","num",0],["tuberElongation","num",0],["tuberInitiation","num",0],["tuberColor","str",0],["maxBranches","num",0],["clusterSizeRatio","num",0],["clusterTemplates","num",0],["clusterAgeStep","num",0],["whorlCount","num",0],["whorlTwist","numN",0],["pairTwist","num",0],["rankJitter","num",0],["azimuthJitter","num",0],["insertionJitter","num",0],["lateralLengthMin","num",0],["lateralLengthMax","num",0],["forkLengthMin","num",0],["forkLengthMax","num",0],["forkCount","numN",0],["forkContinuesAxis","bool",0],["segsPerM","numN",0],["flexCompliance","numN",0],["nutationDegPerM","num",0],["nodeDeflectionDeg","num",0],["bendLimit","numN",0],["windFlagWeight","numN",0],["spawnStart","numN",0],["earlyShootStart","numN",0],["budBreakProb","numN",0],["lengthRatio","numN",0],["forkAngle","numN",0],["foliageStart","numN",0],["leafCluster","numN",0],["laminaSag","numN",0],["leafDroopDeg","num",0],["leafAngleJitterDeg","num",0],["bearsLeaves","boolN",0],["internodeLength","numN",0],["nutationWavelength","numN",0],["minNodesPerAxis","num",0],["junctionCap","num",0],["tipTaper","num",0],["junctionBlend","num",0],["branchCollar","num",0],["knotSize","num",0],["burlDensity","num",0],["burlSize","num",0],["jointConstriction","num",0],["radiusSmoothing","num",0],["stemModulusGPa","num",0],["windRefSpeed","num",0],["tipRadiusFraction","numN",0],["gravTropOnset","num",0],["pinnaLengthFrac","numN",0],["pinnaTerminal","bool",0],["pinnaAngleDeg","num",0],["pinnaApexSweepDeg","num",0],["pinnaDroopDeg","num",0],["interjectedLeafletRatio","num",0],["circinateCoil","num",0],["rachisRadiusFrac","num",0],["rosetteYoungFraction","num",0],["rosetteDeadFraction","num",0],["crownDroopDeg","numN",0],["furledLeaves","num",0],["deadLeafCollapse","num",0],["suckerCount","num",0],["suckerEmergence","num",0],["suckerInterval","num",0],["suckerSpacing","num",0],["suckerLeanDeg","num",0],["stolonCount","num",0],["stolonLength","num",0],["stolonEmergence","num",0],["stolonInterval","num",0],["stolonRadius","num",0],["stolonColor","str",0],["senescentColor","str",0],["stipeColor","str",0],["branchComplement","num",0],["complementSpreadDeg","num",0],["distichousPlane","enum",["random","horizontal"]],["lateralLengthTaper","num",0],["marginRuffleCycles","numN",0],["marginTeeth","numN",0],["laminaApexShape","num",0],["laminaBaseShape","num",0],["laminaTears","num",0],["cladodeWidth","num",0],["cladodeThickness","num",0],["cladodeProfile","num",0],["laminaHoles","num",0],["laminaHoleSize","num",0],["laminaHolePosition","num",0],["laminaTearDepth","num",0],["laminaTearDroop","num",0],["laminaTearGap","num",0],["laminaBendDeg","num",0],["inflHeightBias","numN",0],["skyLightFraction","num",0],["marginLobes","num",0],["marginLobeDepth","num",0],["lobing","enum",["pinnate","palmate"]],["lobeTaper","num",0],["palmateFusion","num",0],["plicationDeg","num",0],["leafVariants","num",0],["leafOutlineJitter","num",0],["padSinusDeg","numN",0],["corollaCup","num",0],["petalApexShape","num",0],["floatingLeafFraction","num",0],["rosetteInnerDeg","numN",0],["rosetteOuterDeg","numN",0],["unitArcDeg","num",0],["unitSplay","num",0],["unitAlong","num",0],["tendrilProb","num",0],["tendrilLength","num",0],["tendrilCoils","num",0],["nodeSheathLength","num",0],["nodeSheathExtent","num",0],["leafSheathLength","num",0],["sheathColor","str",0],["pitcherHood","num",0],["pitcherWing","num",0],["pitcherLip","num",0],["aerialRootSpread","numN",0],["labellumScale","numN",0],["labellumColor","str",0],["midribRadius","num",0],["midribColor","str",0],["corollaTubeWidth","num",0],["fruitBluntness","numN",0],["petalCurl","num",0],["pitcherMouthSlope","num",0],["leafSizeApical","num",0],["inflHeightMin","num",0],["lightExtinction","num",0],["headLeaves","num",0],["headElongation","num",0],["headWrapDeg","num",0],["headPeel","num",0],["headBlanch","num",0],["pipeModel","enum",["tips","leaf_area"]],["woodAreaPerLeafArea","num",0],["disusedPipesPerYear","num",0],["needlesPerM","num",0],["needleAngleDeg","num",0],["fascicleSize","num",0],["needleSegmentLength","num",0],["scaleShootWidth","num",0],["sprayFlatness","num",0],["clumpingIndex","num",0],["shortShootFraction","num",0],["shortShootLeaves","num",0],["shortShootLengthFrac","num",0],["shortShootAngleDeg","num",0],["shortShootLeafAngleDeg","num",0],["spineCount","num",0],["spineSpreadDeg","num",0],["centralSpineCount","num",0],["centralSpineSpreadDeg","num",0],["centralSpineLength","num",0],["spineLengthJitter","num",0],["spineWidth","num",0],["areoleSize","num",0],["stipularSpineLength","num",0],["stipularSpineAngleDeg","num",0],["prickleDensity","num",0],["prickleLength","num",0],["prickleAngleDeg","num",0],["phenologySpread","num",0],["subPinnaePairs","num",0],["subunitCount","num",0],["rayCount","num",0],["rayWhorls","num",0],["rayWidthRatio","num",0],["rayInnerCupDeg","num",0],["capitulumRadius","numN",0],["rayLengthRatio","num",0],["palmateSpreadDeg","num",0],["maxInflorescences","numN",0],["flowersPerApex","num",0],["apexFlowerAngleDeg","num",0],["apexFlowerTiltDeg","num",0],["apexFlowerProb","num",0],["barkColor","str",0],["deadBarkColor","str",0],["barkPattern","enum",["smooth","furrowed","plated","scaly","peeling_papery","exfoliating_patches","fibrous","lenticellate","ring_scarred","leaf_bases"]],["barkPatternScale","num",0],["barkRelief","num",0],["barkSecondaryColor","str",0],["oldBarkFromRadius","num",0],["oldBarkPattern","enum",["smooth","furrowed","plated","scaly","peeling_papery","exfoliating_patches","fibrous","lenticellate","ring_scarred","leaf_bases"]],["oldBarkColor","str",0],["stemGreenColor","str",0],["velamenColor","str",0],["leafSpringColor","str",0],["leafSummerColor","str",0],["leafAutumnColor","str",0],["variegationColor","str",0],["spineColor","str",0],["centralSpineColor","str",0],["areoleColor","str",0],["armatureColor","str",0],["calyxColor","str",0],["stalkColor","str",0],["floralCenterColor","str",0],["discColor","str",0],["rayColor","str",0],["spikeletColor","str",0],["spikeletRipeColor","str",0],["organsAsMesh","bool",0],["bladeLod","numN",0]];
-  const INDEX = new Map(FIELDS.map((f, i) => [f[0], i]));
-  // keys a flat cfg may carry that the core never reads
-  const IGNORED = new Set(['perOrder', 'debugMode', 'showCollider', 'showLightDirection', 'camDist', 'camTargetY']);
-  function packParams(cfg) {
-    const out = [FIELD_HASH, FIELDS.length], strs = [];
-    const val = (f, v, key) => {
-      const [name, kind, en] = f;
-      const bad = () => { throw new Error('packParams: ' + key + ' = ' + JSON.stringify(v) + ' (' + kind + ')'); };
-      if (kind === 'num') { if (typeof v !== 'number') bad(); return v; }
-      if (kind === 'numN') { if (v === null || v === undefined) return NaN; if (typeof v !== 'number') bad(); return v; }
-      if (kind === 'bool') { if (typeof v !== 'boolean') bad(); return v ? 1 : 0; }
-      if (kind === 'boolN') { if (v === null || v === undefined) return -1; if (typeof v !== 'boolean') bad(); return v ? 1 : 0; }
-      if (kind === 'str') { if (v === null || v === undefined) return NaN; if (typeof v !== 'string') bad(); strs.push(v); return strs.length - 1; }
-      const k = en.indexOf(v); if (k < 0) bad(); return k;
-    };
-    for (const f of FIELDS) {
-      let v = cfg[f[0]];
-      if (v === undefined && (f[1] === 'bool')) v = false;   // options left out
-      if (v === undefined && f[1] !== 'numN' && f[1] !== 'boolN' && f[1] !== 'str') throw new Error('packParams: missing ' + f[0]);
-      out.push(val(f, v, f[0]));
-    }
-    for (const k of Object.keys(cfg)) if (!INDEX.has(k) && !IGNORED.has(k)) throw new Error('packParams: unknown key ' + k);
-    const po = cfg.perOrder || [];
-    out.push(po.length);
-    for (const o of po) {
-      if (!o) { out.push(-1); continue; }
-      const keys = Object.keys(o);
-      out.push(keys.length);
-      for (const k of keys) {
-        const i = INDEX.get(k);
-        if (i === undefined) throw new Error('packParams: unknown perOrder key ' + k);
-        out.push(i, val(FIELDS[i], o[k], 'perOrder.' + k));
-      }
-    }
-    out.push(strs.length);
-    for (const s of strs) { out.push(s.length); for (let i = 0; i < s.length; i++) out.push(s.charCodeAt(i)); }
-    return new Float64Array(out);
-  }
-  root.packParams = packParams;
-  if (typeof module === 'object' && module.exports) module.exports = { packParams, FIELD_HASH };
-})(typeof globalThis !== 'undefined' ? globalThis : this);
-
-// ---- src/VerdantWorker.js
+// ---- verdant-host/VerdantWorker.js
 // @ts-check
-// The generator worker: answers the messages in api/Verdant.d.ts. The module comes from
-// self.VERDANT_WASM_BASE64 (a page that inlines it), else is fetched from
-// self.VERDANT_WASM_URL (default ../cpp/build/verdant-core.wasm). If it fails to load, every
-// build answers `error`. One build at a time; only the newest waiting request is kept.
-/** @typedef {import('../api/Verdant').ToWorker} ToWorker */
-/** @typedef {import('../api/Verdant').FromWorker} FromWorker */
+// The generator worker: answers the messages in Verdant.d.ts. scripts/update-verdant.ts
+// builds it into one script with the scripts it needs (the constants, VerdantParams.js,
+// VerdantOutput.js, VerdantWasm.js). The module comes from self.VERDANT_WASM_BASE64 (a page
+// that inlines it), else is fetched from self.VERDANT_WASM_URL (default: verdant-core.wasm
+// beside the worker). If it fails to load, every build answers `error`. One build at a time;
+// only the newest waiting request is kept.
+/** @typedef {import('../src/verdant-viewer/package/Verdant').ToWorker} ToWorker */
+/** @typedef {import('../src/verdant-viewer/package/Verdant').FromWorker} FromWorker */
 // (TemplateId is a typedef in VerdantOutput.js)
 'use strict';
 
 (() => {
   const scope = /** @type {DedicatedWorkerGlobalScope} */ (/** @type {unknown} */ (self));
   const g = /** @type {any} */ (scope);
-  if (!g.VerdantConstants) scope.importScripts('../cpp/build/generated/js/VerdantConstants.js');
-  if (!g.VerdantParams) scope.importScripts('VerdantParams.js');
-  if (!g.VerdantOutput) scope.importScripts('VerdantOutput.js');
-  if (!g.VerdantWasm) scope.importScripts('VerdantWasm.js');
-  if (!g.packParams) scope.importScripts('../cpp/build/generated/js/ParamsPack.js');
   const P = g.VerdantParams;
   const ENGINE = 'VerdantWasm';
   /** @type {any} */
@@ -1489,7 +1426,7 @@ globalThis.VerdantParams = { DEFAULTS, DEFAULT_PARAMS, VIEW_ONLY, LATERAL, order
   const loaded = (async () => {
     try {
       const b64 = g.VERDANT_WASM_BASE64;
-      const src = b64 ? Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) : fetch(g.VERDANT_WASM_URL || new URL('../cpp/build/verdant-core.wasm', scope.location.href).href);
+      const src = b64 ? Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) : fetch(g.VERDANT_WASM_URL || new URL('verdant-core.wasm', scope.location.href).href);
       wasm = await g.VerdantWasm.load(src);
     } catch (err) {
       failed = err instanceof Error ? err.message : String(err);

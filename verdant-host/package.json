@@ -1,0 +1,6 @@
+{
+  "name": "verdant-host",
+  "private": true,
+  "description": "What runs Verdant's module in a browser: the worker, its client, the output's readers, a mesher, and the parameters' flat form. Scripts, not ES modules.",
+  "type": "commonjs"
+}

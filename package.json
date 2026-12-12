@@ -1,7 +1,7 @@
 {
   "scripts": {
     "build": "npm run check && node scripts/build.ts",
-    "check": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && node scripts/check-controls.ts",
+    "check": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && tsc -p verdant-host/tsconfig.worker.json && tsc -p verdant-host/tsconfig.client.json && node scripts/check-controls.ts && node verdant-host/tools/ParamsCheck.js",
     "start": "node scripts/build.ts --dev",
     "preview": "node scripts/build.ts --preview"
   },
