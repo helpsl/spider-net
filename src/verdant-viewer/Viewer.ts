@@ -5,11 +5,14 @@ import { InitCamera } from './Camera';
 import { MakeProg } from './Gl';
 import { BindInstanceStreams, BucketLods, DrawRanges, MoveAnchored, PickLods, PickMin, SortMs } from './Instances';
 import { Clamp, M4 } from './Math';
+import { hexToRgb } from './host/params';
+import { AimShadowMap, MakeShadowMap } from './Shadow';
+import { DaylightNow, GroundAlbedo } from './Sky';
 import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, PlaceCrownFronds, RecX, type AxisBladesGl, type CrownFrondGl } from './Organs';
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { BarkPatterns, FsLine, FsMain, FsMainOf, FsNone, FsTubeBake, FsTubeSel, VsFrond, VsInst, VsInstPick, VsLine, VsMain, VsOrgan, VsTube, VsTubeBake } from './Shaders';
+import { BarkPatterns, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, ShadowUnit, VsFrond, VsInst, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
 import { BakeTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
@@ -51,6 +54,13 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     try { scene.progInstPick = MakeProg(VsInstPick, FsNone, ['vLevel']); } catch { scene.progInstPick = null; }
     const progOrgan = scene.progOrgan = MakeProg(VsOrgan, FsMain);
     const progFrond = scene.progFrond = MakeProg(VsFrond, FsMain);
+    // the sun's shadow map: each pass's vertex shader with no colour
+    const shadowProgs = new Map<WebGLProgram, WebGLProgram>([
+      [progMain, MakeProg(VsMain, FsNone)], [progInst, MakeProg(VsInst, FsNone)], [progTube, MakeProg(VsTube, FsNone)],
+      [progTubeFar, MakeProg(VsTube, FsNone)], [progOrgan, MakeProg(VsOrgan, FsNone)], [progFrond, MakeProg(VsFrond, FsNone)],
+    ]);
+    const shadowMap = MakeShadowMap();
+    const progSky = MakeProg(VsSky, FsSky);
     gl.enable(gl.DEPTH_TEST);
 
     // The canvas draws at the screen's own resolution: one drawn pixel for each device
@@ -289,26 +299,67 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         PickTubes(tubeGL, view, pxPerRad, GrowNow());
         TubeRanges(tubeGL, view, pxPerRad, GrowNow() < curTop);
       }
-      // (after the bake and the pick: no other target is drawn to once the frame's has begun)
-      gl.clearColor(0.055, 0.075, 0.115, 1.0);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      // the daylight, × the exposure (Sky.ts), for the lit passes and the sky
+      const day = DaylightNow(curLightDir), k = day.exposure;
+      const ex = (v: readonly number[]) => v.map(x => x * k);
+      const daylightUniforms = (prog: WebGLProgram, shadowed: boolean) => {
+        const u = (name: string) => gl.getUniformLocation(prog, name);
+        gl.uniform3fv(u('uSunDir'), day.sunDir);
+        gl.uniform3fv(u('uSunE'), ex(day.sun));
+        const at = [day.sunDir[0], Math.max(day.sunDir[1], 0.01), day.sunDir[2]], al = Math.hypot(at[0], at[1], at[2]);
+        gl.uniform3fv(u('uSunAt'), at.map(v => v / al));
+        gl.uniform3fv(u('uSH[0]'), ex(day.sh));
+        gl.uniform3fv(u('uPerez[0]'), day.perez);
+        gl.uniform3f(u('uZenith'), day.zenith[0] * k, day.zenith[1], day.zenith[2]);
+        gl.uniform3fv(u('uGroundL'), ex(day.ground));
+        gl.uniform1i(u('uShadow'), ShadowUnit);
+        gl.uniformMatrix4fv(u('uShadowVP'), false, shadowMap.vp);
+        gl.uniform3f(u('uShadowTexel'), shadowed ? 1 : 0, shadowMap.texelM, 1 / shadowMap.size);
+      };
+      // the leaves' underside: its albedo over the upper side's (the parameters')
+      let abaxial = [1, 1, 1];
+      try {
+        const under = hexToRgb(state.abaxialAlbedo), upper = hexToRgb(state.leafSummerAlbedo);
+        abaxial = under.map((v, c) => v / Math.max(1e-4, upper[c]));
+      } catch { /* (a colour not given: the upper side's) */ }
+      // the sun's shadow map, drawn by the passes from the sun (its own pass below, the frame's after)
+      const shadowsOn = day.sun[1] > 0 && state.debugMode === 0;
+      if (shadowsOn) AimShadowMap(shadowMap, day.sunDir, scene.curBounds.min, scene.curBounds.max);
+
 
       // (only: one pass alone, or none of them; else all)
-      const drawPasses = (only?: WebGLProgram | null) => {
-        if (only === undefined && lineVAO && lineCount > 0) {
+      const drawPasses = (only?: WebGLProgram | null, shadow = false) => {
+        if (!shadow && only === undefined) {
+          // the sky behind it all, and the ground (its depth written: the roots stay under it)
+          gl.depthFunc(gl.ALWAYS);
+          gl.useProgram(progSky);
+          daylightUniforms(progSky, shadowsOn);
+          gl.uniformMatrix4fv(gl.getUniformLocation(progSky, 'uInvVP'), false, M4.invert(vp));
+          gl.uniformMatrix4fv(gl.getUniformLocation(progSky, 'uVP'), false, vp);
+          gl.uniform3fv(gl.getUniformLocation(progSky, 'uGroundAlbedo'), GroundAlbedo);
+          gl.uniform1f(gl.getUniformLocation(progSky, 'uGround'), state.rootMedium === 'soil' ? 1 : 0);
+          gl.uniform3fv(gl.getUniformLocation(progSky, 'uEye'), eye);
+          gl.uniform3fv(gl.getUniformLocation(progSky, 'uSunDisc'), ex(day.sunDisc));
+          gl.uniform1f(gl.getUniformLocation(progSky, 'uSunCos'), Math.cos(0.004654));
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.depthFunc(gl.LESS);
+        }
+        if (!shadow && only === undefined && lineVAO && lineCount > 0) {
           gl.useProgram(progLine);
           gl.uniformMatrix4fv(gl.getUniformLocation(progLine, 'uVP'), false, vp);
           gl.bindVertexArray(lineVAO);
           gl.drawArrays(gl.LINES, 0, lineCount);
         }
-        for (const prog of [progMain, progInst, progTube, progTubeFar, progOrgan, progFrond]) {
-          const tubePass = prog === progTube || prog === progTubeFar;
-          if (only !== undefined && (tubePass ? progTube : prog) !== only) continue;
+        for (const base of [progMain, progInst, progTube, progTubeFar, progOrgan, progFrond]) {
+          const prog = shadow ? shadowProgs.get(base)! : base;
+          const tubePass = base === progTube || base === progTubeFar;
+          if (only !== undefined && (tubePass ? progTube : base) !== only) continue;
           if (tubePass && !tubeGL) continue;
-          if (prog === progOrgan && !organGL.length && !recGL.some(e => e.blades)) continue;
-          if (prog === progFrond && !frondGL.length && !recGL.some(e => e.gpu)) continue;
+          if (base === progOrgan && !organGL.length && !recGL.some(e => e.blades)) continue;
+          if (base === progFrond && !frondGL.length && !recGL.some(e => e.gpu)) continue;
           gl.useProgram(prog);
-          gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, vp);
+          gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, shadow ? shadowMap.vp : vp);
+          if (!shadow) daylightUniforms(prog, shadowsOn);
           gl.uniform1f(gl.getUniformLocation(prog, 'uTime'), now * 0.001);
           gl.uniform1f(gl.getUniformLocation(prog, 'uWind'), state.wind);
           gl.uniform3fv(gl.getUniformLocation(prog, 'uLightDir'), curLightDir);
@@ -321,6 +372,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           gl.uniform3fv(gl.getUniformLocation(prog, 'uEye'), eye);
           const uMatLoc = gl.getUniformLocation(prog, 'uMat'), uSSSLoc = gl.getUniformLocation(prog, 'uSSS');
           const uSheenLoc = gl.getUniformLocation(prog, 'uSheen'), uCoatLoc = gl.getUniformLocation(prog, 'uCoat');
+          const uAbaxialLoc = gl.getUniformLocation(prog, 'uAbaxial'), uVaryLoc = gl.getUniformLocation(prog, 'uVary');
           const setMat = (name: string | undefined) => {
             // (a mesh without a material's name: drawn as without materials)
             const q = curMaterials && curMaterials[name as keyof typeof curMaterials];
@@ -331,6 +383,8 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             const sheen: readonly [number, number, number] = sh ? sh.sheenColorFactor : [0, 0, 0];
             gl.uniform4f(uSheenLoc, ...sheen, sh ? sh.sheenRoughnessFactor : 0);
             gl.uniform2f(uCoatLoc, cc ? cc.clearcoatFactor : 0, cc ? cc.clearcoatRoughnessFactor : 0);
+            gl.uniform4f(uAbaxialLoc, abaxial[0], abaxial[1], abaxial[2], name === 'leaves' && (!q || q.doubleSided) ? 1 : 0);
+            gl.uniform1f(uVaryLoc, name === 'leaves' ? 1 : 0);
           };
           if (tubePass && tubeGL) {
             const ts = tubeGL.set, u = (k: string) => gl.getUniformLocation(prog, k);
@@ -366,7 +420,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             gl.uniform4f(u('uRib'), cs.ribCount || 0, cs.ribDepth || 0, cs.buttressCount || 0, cs.buttressReach || 0);
             gl.uniform3f(u('uPad'), cs.padWidth || 1, cs.padThickness || 1, cs.padRadius || 0);
             for (const d of tubeGL.draws) {
-              if (!d.ranges.length || (d.sides <= TubeFarSides) !== (prog === progTubeFar)) continue;
+              if (!d.ranges.length || (d.sides <= TubeFarSides) !== (base === progTubeFar)) continue;
               gl.uniform1i(u('uSides'), d.sides);
               gl.uniform1i(u('uTip'), d.tip);
               gl.uniform1i(u('uClass'), d.cls + 1);
@@ -382,7 +436,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
               }
             }
             gl.activeTexture(gl.TEXTURE0);
-          } else if (prog === progOrgan) {
+          } else if (base === progOrgan) {
             const u = (k: string) => gl.getUniformLocation(prog, k);
             setMat('leaves');
             gl.uniform1f(uKeysLoc, 3);
@@ -401,7 +455,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
               drawnTris += o.count / 3 * o.n;
             }
             gl.bindTexture(gl.TEXTURE_2D, null);
-          } else if (prog === progFrond) {
+          } else if (base === progFrond) {
             const u = (k: string) => gl.getUniformLocation(prog, k);
             setMat('leaves');
             gl.uniform1f(uKeysLoc, 3);
@@ -429,7 +483,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             gl.bindTexture(gl.TEXTURE_2D, null);
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, null);
-          } else if (prog === progMain) {
+          } else if (base === progMain) {
             if (supportGL) {
               const m = supportGL;
               setMat(m.mat);
@@ -485,13 +539,14 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
               gl.uniform4f(gl.getUniformLocation(prog, 'uCullC'), VF.cV, VF.sV, VF.cH, VF.sH);
             }
             scene.jobUntil = performance.now() + SortMs;
-            if (scene.progInstPick) {
+            // (the shadow's pass: the levels the view picked)
+            if (scene.progInstPick && !shadow) {
               for (const im of instMeshes) if (im && im.lod) PickLods(im, view, pxPerRad, 0.12);
               gl.useProgram(prog);
             }
             for (const im of instMeshes) {
               if (!im) continue;
-              if (im.lod) BucketLods(im, view, pxPerRad, 0.12);
+              if (im.lod && !shadow) BucketLods(im, view, pxPerRad, 0.12);
               setMat(im.mat);
               const u = im.u;
               if (!u) continue;
@@ -515,7 +570,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
                 if (!m || !m.instances) continue;
                 gl.uniform1f(U.uLeafScale, (u.foliage && curPlayback ? leafK : 1) * (m.prune || 1));
                 // (its reach at the scale it is drawn at; the sets without levels are few: not tested)
-                gl.uniform2f(uCullBound, VF && im.lod ? im.reach * Math.max(1, (u.foliage && curPlayback ? leafK : 1) * (m.prune || 1)) : -1, im.lod ? im.give : 0);
+                gl.uniform2f(uCullBound, VF && im.lod && !shadow ? im.reach * Math.max(1, (u.foliage && curPlayback ? leafK : 1) * (m.prune || 1)) : -1, im.lod ? im.give : 0);
                 let nI = m.instances;
                 const first = 0;
                 if (m.anch) MoveAnchored(m, curPlayback ? g : curTop);
@@ -557,6 +612,25 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           }
         }
       };
+      // the sun's view of the plant into the shadow map, then the map bound for the frame's passes
+      const shadowPass = (w: number, h: number) => {
+        gl.activeTexture(gl.TEXTURE0 + ShadowUnit);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        if (shadowsOn) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, shadowMap.fbo);
+          gl.viewport(0, 0, shadowMap.size, shadowMap.size);
+          gl.clear(gl.DEPTH_BUFFER_BIT);
+          gl.enable(gl.POLYGON_OFFSET_FILL);
+          gl.polygonOffset(1.5, 2);
+          drawPasses(undefined, true);
+          gl.disable(gl.POLYGON_OFFSET_FILL);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.viewport(0, 0, w, h);
+          gl.activeTexture(gl.TEXTURE0 + ShadowUnit);   // (the passes leave another unit active)
+          gl.bindTexture(gl.TEXTURE_2D, shadowMap.tex);
+        }
+        gl.activeTexture(gl.TEXTURE0);
+      };
       // a plant new on screen, once it stands still: measured over the next frames
       if (tubeGL !== gpuFor) {
         gpuFor = tubeGL;
@@ -568,8 +642,10 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);   // (what was under way: done)
         const t0 = performance.now();
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        gl.viewport(0, 0, Math.max(1, Math.floor(canvas.width * job.scale)), Math.max(1, Math.floor(canvas.height * job.scale)));
+        const jw = Math.max(1, Math.floor(canvas.width * job.scale)), jh = Math.max(1, Math.floor(canvas.height * job.scale));
+        gl.viewport(0, 0, jw, jh);
         scene.perfNoBark = job.noBark;
+        if (job.only === undefined) shadowPass(jw, jh);
         drawPasses(job.only);
         scene.perfNoBark = false;
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
@@ -582,6 +658,8 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           job.done(median(job.times));
         }
       }
+      shadowPass(canvas.width, canvas.height);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       drawPasses();
       gl.bindVertexArray(null);
       if (!gpuJobs.length && cpuTimes.push(performance.now() - cpuFrom) > 600) cpuTimes = [];
