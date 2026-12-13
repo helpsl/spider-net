@@ -241,8 +241,9 @@ ${ShadePrecision} vec3 leafGloss(highp vec3 ns, highp vec3 up, highp vec3 toEye,
   // (A lobe narrower than the normals turn across a pixel would flicker: widened by that much.)
   highp vec3 dx = dFdx(ns), dy = dFdy(ns);
   highp float a2 = min(max(rough * rough, 0.05) * max(rough * rough, 0.05) + min(0.5 * (dot(dx, dx) + dot(dy, dy)), 0.18), 1.0);
-  highp vec3 h = normalize(u_toSun + toEye);
-  highp float NoV = max(dot(ns, toEye), 1e-3), NoL = max(dot(ns, u_toSun), 0.0), NoH = max(dot(ns, h), 0.0), VoH = max(dot(toEye, h), 0.0);
+  highp vec3 h = u_toSun + toEye;
+  h = dot(h, h) > 1e-8 ? normalize(h) : ns;   // (the sun straight behind the leaf: no half-way direction)
+  highp float NoV = clamp(dot(ns, toEye), 1e-3, 1.0), NoL = max(dot(ns, u_toSun), 0.0), NoH = max(dot(ns, h), 0.0), VoH = clamp(dot(toEye, h), 0.0, 1.0);
   highp float dd = NoH * NoH * (a2 - 1.0) + 1.0, D = a2 / (3.14159265 * dd * dd);
   highp float Vis = 0.5 / (NoL * sqrt(NoV * NoV * (1.0 - a2) + a2) + NoV * sqrt(NoL * NoL * (1.0 - a2) + a2) + 1e-5);
   highp float F = 0.04 + 0.96 * pow(1.0 - VoH, 5.0);
@@ -551,8 +552,8 @@ void main() {
   place(local, min(colour, vec3(1.0)) * u_tint, open);
   // (A direction: treePoint's turn, without its place and size.)
   v_smooth = mix((treePoint(normal) - u_base) / u_tree.y, u_up, u_leaf.x);
-  // (The surface's own normal, for its gloss, its length how open it is to the sky: the fragment shader takes the two apart.)
-  v_bark = vec4((treePoint(normal) - u_base) / u_tree.y * (0.45 + 0.55 * open), -1.0);
+  // (The surface's own normal, for its gloss; a sheet: below -1, by how open it is to the sky.)
+  v_bark = vec4((treePoint(normal) - u_base) / u_tree.y, -1.0 - (0.45 + 0.55 * open));
 }`;
 
 /**
@@ -650,7 +651,7 @@ void main() {
   // (A template's: its own normals, a sheet lit on the side seen.)
   bool sheet = v_bark.w < -0.5;
   if (sheet)
-    n = normalize(v_smooth) * (gl_FrontFacing ? 1.0 : -1.0);
+    n = (dot(v_smooth, v_smooth) > 1e-4 ? normalize(v_smooth) : normalize(v_up)) * (gl_FrontFacing ? 1.0 : -1.0);   // (normals that cancel between a face's corners: up)
   else if (dot(v_smooth, v_smooth) > 0.25)
     n = normalize(v_smooth);
   else {
@@ -665,7 +666,7 @@ void main() {
   ${ShadePrecision} vec3 colour = v_color;
   if (sheet) {
     ${ShadePrecision} vec3 leaf = albedo(colour);
-    ${ShadePrecision} float open = length(v_bark.xyz);
+    ${ShadePrecision} float open = -1.0 - v_bark.w;
     // (A leaf's underside: its own albedo.)
     bool under = !gl_FrontFacing && u_under.a > 0.5;
     if (under)
@@ -674,8 +675,10 @@ void main() {
     if (u_gloss > 0.0) {
       // The measured albedo holds the cuticle's gloss (about F0 of it): the rest is the diffuse part.
       // The gloss by the surface's own normal, the underside matte without the upper cuticle.
-      vec3 ns = normalize(v_bark.xyz) * (gl_FrontFacing ? 1.0 : -1.0);
-      seen = leafLight(max(leaf - 0.04, 0.0) / 0.96, n, normalize(v_up), u_through, open)
+      // (Its own normals may cancel between a face's corners: the softened one then.)
+      vec3 ns = dot(v_bark.xyz, v_bark.xyz) > 1e-4 ? normalize(v_bark.xyz) * (gl_FrontFacing ? 1.0 : -1.0) : n;
+      // (The colour holds the shade the others cast, 'open': the share is taken from the albedo without it.)
+      seen = leafLight(max(leaf / open - 0.04, 0.0) / 0.96 * open, n, normalize(v_up), u_through, open)
         + leafGloss(ns, normalize(v_up), toEye, under ? mix(u_gloss, 1.0, 0.5) : u_gloss, v_bark.x);
     } else
       seen = leafLight(leaf, n, normalize(v_up), u_through, open);
@@ -1476,8 +1479,12 @@ export default class NearTrees {
   TwigBudget = false;
   /** LeafPrunePixels (a field, so a test can try others on one view). */
   LeafPrune = LeafPrunePixels;
-  /** Whether the gloss of the leaves' cuticle is drawn (a field, so a test can compare on one view). */
-  LeafGloss = true;
+  /**
+   * Whether the gloss of the leaves' cuticle is drawn (a field, so a test can
+   * compare on one view). Off for now: dark leaves (a pine's needles) come out
+   * black with it, their albedo here under the share taken for the gloss.
+   */
+  LeafGloss = false;
   /** How far (metres) something `length` metres long is LeafPrunePixels long on screen: leaves that long are all drawn within it (1e6 with Thin off). */
   private thinNear(length: number, viewProjection: ReadonlyMat4) {
     if (!this.Thin)
