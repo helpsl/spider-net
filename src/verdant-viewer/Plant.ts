@@ -181,7 +181,7 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
     scene.supportGL = UploadMesh(supportMesh(plant.supports) as unknown as MeshStream);
     if (scene.supportGL) scene.supportGL.mat = 'support';
     DeleteTubes(scene.tubeGL);
-    scene.tubeGL = UploadTubes(plant.tubes);
+    scene.tubeGL = UploadTubes(plant.tubes, plant.windRig);
     DeleteOrgans(scene.organGL);
     scene.organGL = UploadOrgans(plant.organSets);
     DeleteFronds(scene.frondGL);
@@ -203,7 +203,7 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
     InstanceBatchStart();
     scene.instMeshes = plant.instanceSets.flatMap(set0 => {
       const t = TemplateOf(set0.template);
-      const set = { ...set0, tkind: t ? t.kind : null, tubes: plant.tubes };
+      const set = { ...set0, tkind: t ? t.kind : null, tubes: plant.tubes, windReach: scene.tubeGL ? scene.tubeGL.windReach : 0 };
       if (!t) throw new Error('template ' + set.template + ' missing');
       if (t.kind === 'cluster') {
         return t.parts.map(part => tagged(UploadInstanced({ ...set, lods: part.lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.lodSize, lodSize: t.lodSize, perScale: true }), part.material));

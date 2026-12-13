@@ -238,7 +238,7 @@ export interface FruitCollider {
  * | 8..15  | snorm16 × 4 | rotation, a unit quaternion x, y, z, w (w ≥ 0) |
  * | 16     | unorm8 | ambient occlusion (multiplies the template's) |
  * | 17     | unorm8 | colour scale: colorRange[0] + value × (colorRange[1] - colorRange[0]), multiplies the template's colour |
- * | 18     | unorm8 | wind sway: value × swayMax |
+ * | 18     | unorm8 | wind sway of its own (beyond its attachPoint; with none, from the plant's base): value × swayMax |
  * | 19     | unorm8 | wind flutter (added to the template's, at most 1) |
  * | 20..21 | unorm16 | wind phase: phaseRange[0] + value × (phaseRange[1] - phaseRange[0]) (radians) |
  * | 22     | uint8 | branch order × 20 (leaves at order + 0.5, flowers at + 0.8) |
@@ -323,11 +323,15 @@ export interface InstanceSet {
    * tip(x) the tube's growing tip at x (TubeGrowth: the last point formed, or partway
    * to the next), so it stays on the shoot as the shoot grows. Absent: none moves. */
   anchorTube?: Uint32Array;
+  /** The tube point (PlantOutput.tubes, its index) each instance moves with, 0xffffffff none:
+   * as the wood bends (WindRig, or an engine's own), an instance is carried by its point's
+   * move and turn, and sways on its own only by its sway byte. Absent: none has one. */
+  attachPoint?: Uint32Array;
 }
 
 /** Tubes: curves through points, each point with a radius, a tube starting at a point of
  * its parent (children follow their parents: a viewer that bends them moves a child by
- * its parent's move there). A plant's wood comes as tubes, and nothing in a set is a
+ * its parent's move there). Only shapes: how a plant's tubes sway is PlantOutput.windRig. A plant's wood comes as tubes, and nothing in a set is a
  * plant's alone: wires, pipes and ropes are tubes too. Engines tessellate tubes
  * themselves (on the GPU, or once to a mesh on the CPU); Verdant ships a reference for
  * both beside the API (docs/tubes.md).
@@ -363,10 +367,7 @@ export interface InstanceSet {
  * | 8..9   | unorm16 | radius: value / 65535 × radiusMax (m) |
  * | 10     | unorm8 | ambient occlusion |
  * | 11     | unorm8 | tint: 0..1 along tintColors (stops evenly spaced) |
- * | 12     | unorm8 | wind sway: value × swayMax |
- * | 13     | unorm8 | wind flutter |
- * | 14     | unorm8 | wind phase: phaseRange[0] + value × (phaseRange[1] - phaseRange[0]) (radians) |
- * | 15     | | 0 |
+ * | 12..15 | | 0 |
  *
  * The last point of an axis still growing is its tip where it has got to, not a node. */
 export interface TubeSet {
@@ -379,8 +380,6 @@ export interface TubeSet {
   positionMin: [number, number, number];
   positionRange: [number, number, number];
   radiusMax: number;
-  swayMax: number;
-  phaseRange: [number, number];
   /** A tube whose base lies within its parent's radius of the parent's point (a branch, or a
    * lateral root from its stem's base) swells where it leaves the parent's bark, its collar
    * and the fillet joining the two: its radius × (1 + junctionSwell × (1 - c²) × (1 - x)²),
@@ -431,6 +430,40 @@ export interface TubeSet {
   /** How the tubes came to be, for growth playback (Generate's playback). Absent:
    * the set is all there is. */
   growth?: TubeGrowth;
+}
+
+/** How a plant's tubes sway in the wind, tube for tube and point for point with its TubeSet.
+ * The wood is a beam (orders.tropism.stemModulusGpa) under the wind's pressure on its bark
+ * and its leaves; each tube bends from where it leaves its parent and is carried by its
+ * parent's move and turn there, as a skin follows its bones.
+ *
+ * Tube records, 4 bytes each:
+ *
+ * | bytes | type | meaning |
+ * |---|---|---|
+ * | 0..1 | unorm16 | frequency: value / 65535 × frequencyMax (Hz), the tube's first bending mode with all it bears; 0: none of its own (a spur, a root: it moves as its parent does where it leaves it) |
+ * | 2    | unorm8 | phase: value / 255 × 2π (radians) |
+ * | 3    | | 0 |
+ *
+ * Point records, 4 bytes each:
+ *
+ * | bytes | type | meaning |
+ * |---|---|---|
+ * | 0..1 | unorm16 | turn: value / 65535 × turnMax (radians), the tube's own bend at the point from its base under the reference wind (a point's segment to the next turns by the next point's turn less its own, about the axis across it and the wind) |
+ * | 2    | unorm8 | free: value / 255; 0 where a support holds the point (it stays where it is, and what it bears moves from there) |
+ * | 3    | | 0 |
+ *
+ * A viewer scales the turns by the wind's pressure, (speed / referenceSpeedMps)², and moves
+ * them about that with each tube's frequency and phase (docs/tubes.md). */
+export interface WindRig {
+  /** The wind speed the turns are for (m/s). */
+  referenceSpeedMps: number;
+  /** tubeCount × 4 bytes. */
+  tubes: Uint8Array;
+  frequencyMax: number;
+  /** pointCount × 4 bytes. */
+  points: Uint8Array;
+  turnMax: number;
 }
 
 export interface TubeCrossSection {
@@ -806,6 +839,8 @@ export interface PlantOutput {
   years: number;
   /** The wood as tubes (twig clusters' wood is in their templates). */
   tubes: TubeSet;
+  /** How the tubes sway in the wind. Absent: no tubes. */
+  windRig?: WindRig;
   /** Instanced leaves, needles, twig clusters, node sheaths, spines, flowers and fruit, one
    * set per template (and per variant: leaf.variantCount, flower.variantCount,
    * fruit.variantCount). */

@@ -207,6 +207,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
   vec4 iBend;                          // bytes: direction (int8 x 2), curvature (unorm16); or its years (uLifeMode 1)
   vec3 iLoad;                          // snorm16 x 3 (x uLoadMax); 0 when absent
   vec4 iTime;                          // unorm8 x 4 over uTMin + uTRange; 0 when absent
+  uint iAttach;                        // the tube point it moves with (InstanceSet.attachPoint); none: 0xffffffff
   ${FrameGlsl}
   uniform highp usampler2D uInst;      // the instances (InstanceTexels)
   layout(std140) uniform Draws { highp vec4 uD[${cap * 13}]; };
@@ -248,7 +249,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
   // instance out of view, sent because its level was picked for a wider view, costs no more
   uniform vec3 uCullO, uCullF, uCullR, uCullU; uniform vec4 uCullC; vec2 uCullBound;
   float swelling(float at, float appear) { float s = clamp((at - appear) / max(1e-6, uSwellUntil - appear), 0.0, 1.0); return s * s * (3.0 - 2.0 * s); }
-  vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+  ${WindGlsl}
   ${SeasonGlsl}
   out vec3 vN, vC, vW, vP;
   out float vOrd, vAO;
@@ -276,8 +277,8 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
     iPhOrd = bytes(b.y);
     iBend = uLifeMode > 0.5 && uLifeMode < 1.5 ? vec4(float(b.z & 65535u), float(b.z >> 16), 0.0, 1.0) : bytes(b.z);
     iTime = bytes(b.w) / 255.0;
-    iLoad = vec3(0.0);
-    if (stride > 2) { uvec4 c = texel(t + 2); iLoad = vec3(unpackSnorm2x16(c.x), unpackSnorm2x16(c.y).x); }
+    iLoad = vec3(0.0); iAttach = 0xffffffffu;
+    if (stride > 2) { uvec4 c = texel(t + 2); iLoad = vec3(unpackSnorm2x16(c.x), unpackSnorm2x16(c.y).x); iAttach = c.z; }
   }
   void main() {
     entry();
@@ -316,6 +317,13 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
     vec4 qt = normalize(iQuat);
     vec3 p = uPosMin + iPos * uPosRange + iLoad * (uLoadMax * uCrop) + qrot(qt, q) * (iScale * size);
     vec3 wn = normalize(qrot(qt, n));
+    // carried by its tube point as the wind bends the wood (FsTubeWind), then its own sway
+    if (iAttach != 0xffffffffu) {
+      ivec2 c = ivec2(int(iAttach % ${TubeTexW}u), int(iAttach / ${TubeTexW}u));
+      vec4 R = texelFetch(uWindR, c, 0);
+      p = texelFetch(uWindA, c, 0).xyz + qrot(R, p - texelFetch(uWindRest, c, 0).xyz);
+      wn = qrot(R, wn);
+    }
     float phase = uPhRange.x + (iPhOrd.x + iPhOrd.y * 256.0) / 65535.0 * (uPhRange.y - uPhRange.x);
     vec3 w = vec3(iMisc.z * uSwayMax, min(iMisc.w + uTplFlutter.x + aWind.y * uTplFlutter.y, 1.0), phase);
     float sway = w.x * uWind;
@@ -347,7 +355,8 @@ export const TubeTexW = 2048;   // texels a row in the tube textures (VsTube, Up
  * is baked a point (FsTubeBake: place, radius, AO), and what each tube is drawn as is
  * picked a tube (FsTubeSel: its sides, the points a segment spans, its tip, its points
  * now): VsTube reads both, and hides an instance whose tube was not picked for its draw.
- * Wind as VsMain. The helpers that read a point (VsTube, FsTubeBake):
+ * The wind bends the points (FsTubeWind) before the rings are made of them. The helpers
+ * that read a point (VsTube, FsTubeBake):
  */
 /**
  * An instance set's level pick (PickStart): a point an instance, its level for the view
@@ -405,6 +414,86 @@ export const FsNone = `#version 300 es
   precision mediump float;
   void main() {}`;
 
+/**
+ * The wind's factor for a tube (FsTubeWind, docs/tubes.md of Verdant): the wind's pressure
+ * (speed over the rig's reference speed, squared) times a steady push that gusts (WindMean,
+ * WindGust: one gust over the plant, at two slow rates), and the tube's swing at its own
+ * frequency (WindSwing), a stiff tube's less: it follows the gusts' push more than it
+ * rings (its response falls past WindSwingHz).
+ */
+export const WindMean = 0.75, WindGust = 0.25, WindSwing = 0.25, WindSwingHz = 2;
+/** The most the factor reaches at the reference speed (the gusts at their peak, 1.5). */
+export const WindFactorMax = WindMean * (1 + WindGust * 1.5) + WindSwing;
+/** The wind's direction (level; Verdant's for the generator's flagging). */
+export const WindDir = [1 / Math.hypot(1, 0.25), 0, 0.25 / Math.hypot(1, 0.25)];
+/** The units the wind's result is bound to for the frame (WindTubes): each point's place, its rotation, and its place at rest. */
+export const WindUnitA = 13, WindUnitR = 14, WindUnitRest = 15;
+const WindGlsl = `
+  uniform highp sampler2D uWindA, uWindR, uWindRest;   // each tube point bent (FsTubeWind): its place, its rotation; its place at rest (FsTubeBake)
+  vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+`;
+/**
+ * The wind bending the tubes (WindTubes), as skinning: a pass a depth in the tree (a tube's
+ * parents' count), parents first, a pixel a point. Its tube walked from its base to it,
+ * each segment turned by the factor times its turn's change about the axis across it and
+ * the wind (times the sine between them: a segment along the wind is pushed along its
+ * length, not bent); a held point (free 0) stands where it is and its tube bends from there; then
+ * carried by its parent's point's move and rotation (the last pass's). The other points
+ * keep the last pass's.
+ */
+export const FsTubeWind = `#version 300 es
+  precision highp float; precision highp int;
+  precision highp usampler2D; precision highp sampler2D;
+  uniform usampler2D uTubes;               // tube records
+  uniform sampler2D uBakeA;                // the points now (FsTubeBake): at rest
+  uniform sampler2D uPrevA, uPrevR;        // the last pass's: each point's place and rotation
+  uniform sampler2D uWT, uWP;              // a tube's frequency, phase, depth; a point's turn, free, tube, 1 (0: no point)
+  uniform int uDepth;
+  uniform float uT, uPush;                 // seconds; the wind's pressure over the reference's
+  uniform vec3 uDir;
+  layout(location=0) out vec4 oA;
+  layout(location=1) out vec4 oR;
+  const int TW = ${TubeTexW};
+  ivec2 at(uint i) { return ivec2(int(i % uint(TW)), int(i / uint(TW))); }
+  vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+  vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+  void main() {
+    ivec2 c = ivec2(gl_FragCoord.xy);
+    uint i = uint(c.y * TW + c.x);
+    vec4 wp = texelFetch(uWP, c, 0);
+    if (wp.w < 0.5) { oA = vec4(0.0); oR = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    uint tube = uint(wp.z);
+    vec4 wt = texelFetch(uWT, at(tube), 0);
+    if (int(wt.z) != uDepth) { oA = texelFetch(uPrevA, c, 0); oR = texelFetch(uPrevR, c, 0); return; }
+    uvec4 T = texelFetch(uTubes, at(tube), 0);
+    uint first = T.x;
+    float f = wt.x, gust = sin(6.28318530718 * 0.11 * uT) + 0.5 * sin(6.28318530718 * 0.27 * uT + 1.3);
+    float b = uPush * (${WindMean.toFixed(4)} * (1.0 + ${WindGust.toFixed(4)} * gust) + ${WindSwing.toFixed(4)} / (1.0 + (f / ${WindSwingHz.toFixed(4)}) * (f / ${WindSwingHz.toFixed(4)})) * sin(6.28318530718 * f * uT + wt.y));
+    vec4 R = vec4(0.0, 0.0, 0.0, 1.0);
+    vec3 rest = texelFetch(uBakeA, at(first), 0).xyz, own = rest;
+    vec4 w0 = texelFetch(uWP, at(first), 0);
+    float turn = w0.x;
+    bool held = w0.y < 0.5;
+    for (uint k = first; k < i; k++) {
+      vec3 next = texelFetch(uBakeA, at(k + 1u), 0).xyz, seg = next - rest, ax = cross(normalize(seg + vec3(0.0, 1e-12, 0.0)), uDir);
+      vec4 w1 = texelFetch(uWP, at(k + 1u), 0);
+      float l = length(ax);   // (the sine between it and the wind: what of the push bends it)
+      if (l > 1e-6) { float h = 0.5 * b * (w1.x - turn) * l; R = normalize(qmul(vec4(ax / l * sin(h), cos(h)), R)); }
+      own += qrot(R, seg);
+      if (w1.y < 0.5) { R = vec4(0.0, 0.0, 0.0, 1.0); own = next; held = true; }
+      rest = next; turn = w1.x;
+    }
+    uint parent = (T.y >> 16) | ((T.z & 0xffffu) << 16);
+    if (!held && parent != 0xffffffffu) {
+      uint q = texelFetch(uTubes, at(parent), 0).x + (T.z >> 16);
+      vec4 Rq = texelFetch(uPrevR, at(q), 0);
+      own = texelFetch(uPrevA, at(q), 0).xyz + qrot(Rq, own - texelFetch(uBakeA, at(q), 0).xyz);
+      R = qmul(Rq, R);
+    }
+    oA = vec4(own, texelFetch(uBakeA, c, 0).w);
+    oR = R;
+  }`;
+
 export const TubeFuncs = `
   uniform usampler2D uPts;                 // point records
   const int TW = ${TubeTexW};
@@ -427,8 +516,7 @@ export const VsTube = `#version 300 es
   uniform vec3 uPad;                       // and padWidth, padThickness, padRadius
   uniform vec3 uTint[4];
   uniform vec2 uDieDown;                   // tubes.dieDown, or a span past the year's end
-  uniform vec2 uPhRange;
-  uniform float uSwayMax;
+  ${WindGlsl}
   ${FrameGlsl}
   uniform float uThin;  // the thinnest a tube is drawn, in radians at the eye (TUBE_THIN_PX)
   out vec3 vN, vC, vW, vP;
@@ -436,14 +524,14 @@ export const VsTube = `#version 300 es
   out vec4 vBark;                          // for the bark's pattern (BARK_GLSL)
   ${TubeFuncs}
   float bLen(uint i) { return texelFetch(uLen, at(i), 0).x; }
-  vec3 bPos(uint i) { return texelFetch(uBakeA, at(i), 0).xyz; }
+  vec3 bPos(uint i) { return texelFetch(uWindA, at(i), 0).xyz; }   // (bent by the wind, FsTubeWind)
   float bRadius(uint i) { return texelFetch(uBakeA, at(i), 0).w; }
   float bAO(uint i) { return texelFetch(uBakeB, at(i), 0).x; }
   vec3 frameNormal(uint i) {   // octahedral
     uvec4 a = P(i);
     float u = s8((a.y >> 16) & 0xffu), v = s8(a.y >> 24), z = 1.0 - abs(u) - abs(v);
     vec3 n = z < 0.0 ? vec3((1.0 - abs(v)) * (u < 0.0 ? -1.0 : 1.0), (1.0 - abs(u)) * (v < 0.0 ? -1.0 : 1.0), z) : vec3(u, v, z);
-    return normalize(n);
+    return normalize(qrot(texelFetch(uWindR, at(i), 0), n));
   }
   vec3 tintColour(float x) { float s = clamp(x, 0.0, 1.0) * 3.0; int k = min(int(s), 2); return mix(uTint[k], uTint[k + 1], s - float(k)); }
   void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; vBark = vec4(0.0); }
@@ -468,7 +556,7 @@ export const VsTube = `#version 300 es
       k = ring == 0 ? k0 : min(k0 + sel.y, last);
     }
     vec3 pk, c, tan; float r;
-    { vec4 baked = texelFetch(uBakeA, at(k), 0); pk = baked.xyz; r = baked.w; }
+    pk = bPos(k); r = bRadius(k);
     c = pk;
     uint kp = k;   // (the point whose wind, tint and AO the ring takes; between, both mixed)
     if (s > 0.0 && s < 1.0) {
@@ -581,10 +669,6 @@ export const VsTube = `#version 300 es
     uvec4 b = P(kp), b1 = b;
     if (kp != k) b1 = P(k);
     float w = kp == k ? 0.0 : s;
-    float sway = mix(float(b.w & 0xffu), float(b1.w & 0xffu), w) / 255.0 * uSwayMax, flut = mix(float((b.w >> 8) & 0xffu), float((b1.w >> 8) & 0xffu), w) / 255.0;
-    float ph = uPhRange.x + mix(float((b.w >> 16) & 0xffu), float((b1.w >> 16) & 0xffu), w) / 255.0 * (uPhRange.y - uPhRange.x);
-    p.x += sin(uTime * 1.7 + ph + p.y * 0.08) * sway * uWind * 0.22 + sin(uTime * 5.2 + ph * 2.0) * flut * uWind * 0.03;
-    p.z += cos(uTime * 1.3 + ph * 1.4) * sway * uWind * 0.16;
     gl_Position = uVP * vec4(p, 1.0);
     vP = p; vN = n;
     float tint = mix(float(b.z >> 24), float(b1.z >> 24), w) / 255.0;
@@ -595,7 +679,7 @@ export const VsTube = `#version 300 es
     float along = 0.0;   // (three sides or fewer: no pattern to place, progTubeFar)
     if (uSides > 3) { along = bLen(kp); if (kp != k) along = mix(along, bLen(k), w); }
     vBark = vec4(ct * rx, st * ry, along + float(tube % 89u) * 0.731, 1.0 - smoothstep(0.38, 0.6, tint));
-    vW = vec3(sway, flut, ph); vOrd = float((T.w >> 16) & 0xffu);
+    vW = vec3(0.0); vOrd = float((T.w >> 16) & 0xffu);
     vAO = bAO(kp);
     if (kp != k) vAO = mix(vAO, bAO(k), w);
   }`;

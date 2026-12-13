@@ -1,5 +1,4 @@
 import type { InstanceSet, Template, TemplateMesh, TubeSet } from '@helpsl/verdant';
-import { Clamp } from './Math';
 import { scene } from './Scene';
 import { BladeLodPx, DrawsBinding, DrawVec4s, HullLodPx, InstTexW, InstUnit, NeedleLodSteps, OctahedronLodPx, PruneSteps } from './Shaders';
 import { Loc, type TemplateRanges } from './Gl';
@@ -12,15 +11,16 @@ import { CullFrustum, InFrustum, TubeTip, ViewMoved, type View } from './Tubes';
  */
 
 /** An instance stream's array (InstanceSet's instances, bend, timeline; loadOffset; life). */
-export type StreamArray = Uint8Array | Int16Array | Uint16Array;
-export type InstStreamKey = 'rec' | 'bend' | 'load' | 'time' | 'life';
+export type StreamArray = Uint8Array | Int16Array | Uint16Array | Uint32Array;
+export type InstStreamKey = 'rec' | 'bend' | 'load' | 'time' | 'life' | 'attach';
 
 /** An InstanceSet with its template's levels and settings (the renderer's form: applyPlant makes it). */
 export type InstSet = InstanceSet & {
   /** Its template's kind. */
   tkind: Template['kind'] | null;
-  /** The plant's tubes (the tips anchored instances ride). */
+  /** The plant's tubes (the tips anchored instances ride, the points attached ones move with), and the farthest the wind takes a point of them (m). */
   tubes?: TubeSet | null;
+  windReach?: number;
   /** The levels drawn (a template part's). */
   lods: (TemplateMesh | null)[];
   lodKind?: Template['lodKind'];
@@ -39,6 +39,7 @@ export interface InstData {
   time?: Uint8Array | null;
   life?: Uint16Array | null;
   anchor?: Uint32Array;
+  attach?: Uint32Array | null;
 }
 
 /** A template's level in the plant's atlas (InstanceBatch): its indices there, and what VsInst decodes it with. */
@@ -119,14 +120,12 @@ export interface InstAnchor {
   dv: DataView;
   lo: number[];
   rng: number[];
-  /** Each instance: x, y, z, then its wind sway and phase. */
+  /** Each instance: x, y, z. */
   base: number[][];
   tube: Uint32Array;
   ts: TubeSet;
   /** The growth time they are at (null: not moved yet). */
   at: number | null;
-  swayMax: number;
-  phaseRange: [number, number];
   /** Each tube's tip at the plant's age. */
   topTip?: Map<number, number[]>;
 }
@@ -225,13 +224,14 @@ const sameKind = <T extends StreamArray | Uint32Array>(a: T, length: number) => 
 /**
  * A set's instances as the instances' texture holds them (VsInst): each its 24-byte record
  * (InstanceSet.instances), then its bend (or in growth playback, for a set with no bend,
- * its years: lifeMode 1) and its times, in 4 words; then, for a set with a crop move, that
- * (snorm16 x 3) in a third texel. 0 where a stream is absent.
+ * its years: lifeMode 1) and its times, in 4 words; then, for a set with a crop move or
+ * attached to tube points, the move (snorm16 x 3) and the point (0xffffffff: none) in a
+ * third texel. 0 where a stream is absent.
  */
 export function InstanceTexels(d: InstData, n: number): { words: Uint32Array; stride: number } {
   const view = (a: ArrayBufferView | null | undefined) => (a ? new DataView(a.buffer, a.byteOffset, a.byteLength) : null);
-  const rec = view(d.rec) as DataView, slot = view(d.bend || d.life), time = view(d.time), load = d.load || null;
-  const stride = load ? 3 : 2, W = stride * 4, words = new Uint32Array(n * W);
+  const rec = view(d.rec) as DataView, slot = view(d.bend || d.life), time = view(d.time), load = d.load || null, attach = d.attach || null;
+  const stride = load || attach ? 3 : 2, W = stride * 4, words = new Uint32Array(n * W);
   for (let j = 0; j < n; j++) {
     const o = j * W;
     for (let k = 0; k < 6; k++) words[o + k] = rec.getUint32(j * 24 + k * 4, true);
@@ -241,6 +241,7 @@ export function InstanceTexels(d: InstData, n: number): { words: Uint32Array; st
       words[o + 8] = (load[j * 3] & 0xffff) | ((load[j * 3 + 1] & 0xffff) << 16);
       words[o + 9] = load[j * 3 + 2] & 0xffff;
     }
+    if (stride > 2) words[o + 10] = attach ? attach[j] : 0xffffffff;
   }
   return { words, stride };
 }
@@ -303,6 +304,9 @@ function decodePlaces(set: InstanceSet) {
   return { P, Sc };
 }
 
+/** The tube point each instance moves with in the wind (InstanceSet.attachPoint): with the plant's tubes on the GPU. */
+const attachOf = (set: InstSet) => (set.attachPoint && set.tubes && set.tubes.tubeCount ? set.attachPoint : null);
+
 /** A level of the set's (null where it has none), its share of the instances empty until the first sort. */
 function lodOf(set: InstSet, t: TemplateMesh | null, prune?: number): InstLod | null {
   const lvl = AtlasLevelOf(t);
@@ -315,7 +319,7 @@ export function UploadLods(set: InstSet): InstLodSet {
   const lods: (InstLod | null)[] = set.lods.map(t => lodOf(set, t));
   const n = set.count, { P, Sc } = decodePlaces(set);
   // each stream: the set's array, its share per instance, and the sorted copy
-  const all: [InstStreamKey, StreamArray | null | undefined, number][] = [['rec', withAppearByte(set), 24], ['bend', set.bend, 4], ['load', set.loadOffset, 3], ['time', set.timeline, 4], ['life', lifeStream(set), 2]];
+  const all: [InstStreamKey, StreamArray | null | undefined, number][] = [['rec', withAppearByte(set), 24], ['bend', set.bend, 4], ['load', set.loadOffset, 3], ['time', set.timeline, 4], ['life', lifeStream(set), 2], ['attach', attachOf(set), 1]];
   const streams = all
     .filter((s): s is [InstStreamKey, StreamArray, number] => !!s[1]).map(([k, a, per]) => ({ k, src: a, per }));
   // growth playback: each instance's years (la appear, lg gone), and every stream put in
@@ -350,7 +354,7 @@ export function UploadLods(set: InstSet): InstLodSet {
   }
   // (packed as the texture holds them: copied an instance at a time in the sort)
   const by = (k: InstStreamKey) => { const st = streams.find(x => x.k === k); return st ? st.src : null; };
-  const { words: src, stride } = InstanceTexels({ rec: by('rec') as Uint8Array, bend: by('bend') as Uint8Array | null, life: by('life') as Uint16Array | null, load: by('load') as Int16Array | null, time: by('time') as Uint8Array | null }, n);
+  const { words: src, stride } = InstanceTexels({ rec: by('rec') as Uint8Array, bend: by('bend') as Uint8Array | null, life: by('life') as Uint16Array | null, load: by('load') as Int16Array | null, time: by('time') as Uint8Array | null, attach: by('attach') as Uint32Array | null }, n);
   // (and each instance's lifespan class: LifeClass)
   let lc: Uint8Array | null = null;
   if (la && lg) {
@@ -365,7 +369,7 @@ export function UploadLods(set: InstSet): InstLodSet {
     const tp = t0.position, lo = t0.positionMin, range = t0.positionRange;
     for (let i = 0; i < tp.length; i += 3) reach = Math.max(reach, Math.hypot(lo[0] + tp[i] / 65535 * range[0], lo[1] + tp[i + 1] / 65535 * range[1], lo[2] + tp[i + 2] / 65535 * range[2]));
   }
-  const give = (set.loadOffset ? set.loadOffsetMax as number : 0) + set.swayMax * 0.5 + 0.05;
+  const give = (set.loadOffset ? set.loadOffsetMax as number : 0) + set.swayMax * 0.5 + (attachOf(set) ? set.windReach || 0 : 0) + 0.05;
   // pruning (PrunePx): each level again for each share kept, at nReal + L × PruneSteps +
   // q - 1 (a leaf or a needle shoot; not a twig cluster, whose foliage is one part of it)
   const nReal = lods.length, prunes = set.tkind !== 'cluster' && set.lodKind !== 'hull' && nReal > 1;
@@ -678,7 +682,7 @@ export function UploadInstanced(set: InstSet): InstMesh | null {
   const m: InstSingle = { lvl, count: lvl.count, u: SetUniforms(set), instances: set.count, pk: new Uint32Array(0), stride: 2, base: 0 };
   // growth playback: in the order they appear, so those there by the growth time are a
   // prefix, drawn alone (the vertex shader hides the gone among them)
-  let data: InstData = { rec: withAppearByte(set), bend: set.bend, load: set.loadOffset, time: set.timeline, life: set.life };
+  let data: InstData = { rec: withAppearByte(set), bend: set.bend, load: set.loadOffset, time: set.timeline, life: set.life, attach: attachOf(set) };
   if (LifeMode(set)) {
     // (LifeMode: it has its years)
     const life = set.life as Uint16Array, lifeMax = set.lifeMax as number;
@@ -690,7 +694,7 @@ export function UploadInstanced(set: InstSet): InstMesh | null {
       ord.forEach((j, k) => o.set(arr.subarray(j * per, j * per + per), k * per));
       return o;
     };
-    data = { rec: perm(data.rec, 24) as Uint8Array, bend: perm(data.bend, 4), load: perm(data.load, 3), time: perm(data.time, 4), life: perm(data.life, 2), anchor: perm(set.anchorTube, 1) || undefined };
+    data = { rec: perm(data.rec, 24) as Uint8Array, bend: perm(data.bend, 4), load: perm(data.load, 3), time: perm(data.time, 4), life: perm(data.life, 2), anchor: perm(set.anchorTube, 1) || undefined, attach: perm(data.attach, 1) };
     m.appear = Float32Array.from(ord, (j) => a(j) / 65534 * lifeMax);
   }
   if (LifeMode(set) !== 1) data.life = null;
@@ -701,16 +705,14 @@ export function UploadInstanced(set: InstSet): InstMesh | null {
     const ts = set.tubes, n = set.count, rec = data.rec === set.instances ? data.rec.slice() : data.rec;
     const lo = [0, 1, 2].map(k => Math.min(set.positionMin[k], ts.positionMin[k])), hi = [0, 1, 2].map(k => Math.max(set.positionMin[k] + set.positionRange[k], ts.positionMin[k] + ts.positionRange[k]));
     const rng = [0, 1, 2].map(k => Math.max(1e-9, hi[k] - lo[k])), dv = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
-    const anchors: number[][] = [], phaseSpan = set.phaseRange[1] - set.phaseRange[0];
+    const anchors: number[][] = [];
     for (let k = 0; k < n; k++) {
       const p = [0, 1, 2].map(a => set.positionMin[a] + dv.getUint16(k * 24 + a * 2, true) / 65535 * set.positionRange[a]);
       for (let a = 0; a < 3; a++) dv.setUint16(k * 24 + a * 2, Math.round((p[a] - lo[a]) / rng[a] * 65535), true);
-      // and its wind: it sways as the tip it rides does
-      p.push(dv.getUint8(k * 24 + 18) / 255 * set.swayMax, set.phaseRange[0] + dv.getUint16(k * 24 + 20, true) / 65535 * phaseSpan);
       anchors.push(p);
     }
     data.rec = rec;
-    m.anch = { rec, dv, lo, rng, base: anchors, tube: data.anchor || set.anchorTube, ts, at: null, swayMax: set.swayMax, phaseRange: set.phaseRange };
+    m.anch = { rec, dv, lo, rng, base: anchors, tube: data.anchor || set.anchorTube, ts, at: null };
   }
   const { words, stride } = InstanceTexels(data, set.count);
   m.pk = words;
@@ -722,8 +724,8 @@ export function UploadInstanced(set: InstSet): InstMesh | null {
 }
 
 /**
- * The anchored instances of a set moved to growth time g: by tip(g) - tip(age), their
- * wind sway and phase by the tip's change too (each tube's shift once; the tip at the age kept)
+ * The anchored instances of a set moved to growth time g: by tip(g) - tip(age), each
+ * tube's shift found once (the tip at the age kept)
  */
 export function MoveAnchored(m: InstSingle, g: number) {
   const A = m.anch;
@@ -732,7 +734,7 @@ export function MoveAnchored(m: InstSingle, g: number) {
   const top = A.ts.growth ? A.ts.growth.age : 0;
   if (!A.topTip) A.topTip = new Map();
   const topTip = A.topTip;
-  const shifts = new Map<number, number[]>(), a = [0, 0, 0, 0, 0], ZERO = [0, 0, 0, 0, 0];
+  const shifts = new Map<number, number[]>(), a = [0, 0, 0], ZERO = [0, 0, 0];
   const shift = (ti: number) => {
     let d = shifts.get(ti);
     if (d) return d;
@@ -754,9 +756,6 @@ export function MoveAnchored(m: InstSingle, g: number) {
       const v = (bk[q] + d[q] - lo[q]) / rng[q];
       dv.setUint16(k * 24 + q * 2, Math.round((v < 0 ? 0 : v > 1 ? 1 : v) * 65535), true);
     }
-    if (A.swayMax > 0) dv.setUint8(k * 24 + 18, Math.round(Clamp((bk[3] + d[3]) / A.swayMax, 0, 1) * 255));
-    const phaseSpan = A.phaseRange[1] - A.phaseRange[0];
-    if (phaseSpan > 0) dv.setUint16(k * 24 + 20, Math.round(Clamp((bk[4] + d[4] - A.phaseRange[0]) / phaseSpan, 0, 1) * 65535), true);
   }
   const W = m.stride * 4;
   for (let k = 0; k < base.length; k++) for (let q = 0; q < 6; q++) m.pk[k * W + q] = dv.getUint32(k * 24 + q * 4, true);
