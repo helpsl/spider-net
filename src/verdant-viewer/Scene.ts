@@ -71,6 +71,8 @@ export const scene = {
   curTop: 0,
   curYears: 1,
   curLightDir: [0.5, 0.8, 0.3] as number[],
+  /** The plant's bounds (PlantOutput.bounds): the sun's shadow map covers them. */
+  curBounds: { min: [-1, 0, -1], max: [1, 2, 1] } as { min: readonly number[]; max: readonly number[] },
   /** The plant's (PlantOutput.seasonKeys). */
   curSeasonKeys: [0, 1 / 2.2, 0.42, 0.78] as number[],
   /** The plant's (PlantOutput.materials). */
