@@ -2,8 +2,8 @@ import { CancelledError, VerdantClient, load, type MeshStream, type PlantOutput,
 import { supportMesh } from './host/mesh';
 import ModuleUrl from './package/verdant-core.wasm?url';
 import VerdantWorkerUrl from './VerdantWorker.ts?moduleworker';
-import { UploadMesh, type MeshGl } from './Gl';
-import { DeletePick, UploadInstanced, type InstMesh, type InstSet } from './Instances';
+import { UploadMesh } from './Gl';
+import { DeletePick, InstanceBatchEnd, InstanceBatchStart, UploadInstanced, type InstMesh, type InstSet } from './Instances';
 import { BuildLines } from './Lines';
 import { DeleteFronds, DeleteOrgans, DeleteRecorded, UploadFronds, UploadLinearOrgans, UploadOrgans, UploadRecorded } from './Organs';
 import { PresetParams } from './Preset';
@@ -173,10 +173,9 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
     scene.curTop = plant.age;
     scene.curYears = plant.years;
     for (const im of scene.instMeshes) if (im && im.lod) DeletePick(im);
-    for (const m of [scene.supportGL, ...scene.instMeshes.flatMap<MeshGl | null>(im => (im && im.lod ? im.lods : [im]))]) {
-      if (!m) continue;
-      gl.deleteVertexArray(m.vao);
-      m.vbos.forEach(b => gl.deleteBuffer(b));
+    if (scene.supportGL) {
+      gl.deleteVertexArray(scene.supportGL.vao);
+      scene.supportGL.vbos.forEach(b => gl.deleteBuffer(b));
     }
     // (the streams' form at runtime, though mesh.d.ts says PlainMesh)
     scene.supportGL = UploadMesh(supportMesh(plant.supports) as unknown as MeshStream);
@@ -201,6 +200,7 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
     // each set with its template's levels and settings (the renderer's form)
     // (a twig cluster: its foliage at the level its leaves or needles read at, lodSize
     // times the instance's scale, and its wood at the same level)
+    InstanceBatchStart();
     scene.instMeshes = plant.instanceSets.flatMap(set0 => {
       const t = TemplateOf(set0.template);
       const set = { ...set0, tkind: t ? t.kind : null, tubes: plant.tubes };
@@ -214,6 +214,7 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
       const leaf: InstSet = { ...set, lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, lodSize: t.lodSize, perScale: t.lodSize != null, timelineKind: t.timeline ? 'leaf' : null };
       return [tagged(UploadInstanced(leaf), t.parts[0].material)];
     });
+    InstanceBatchEnd(scene.instMeshes);
     forgetUnused(plant);
     scene.curLightDir = plant.lightDir;
     scene.curBounds = plant.bounds;

@@ -3,7 +3,7 @@ import { plantGlb } from './host/mesh';
 import { cropWeightAt } from './host/output';
 import { InitCamera } from './Camera';
 import { BindBlock, Loc, MakeProg } from './Gl';
-import { BindInstanceStreams, BucketLods, DrawRanges, MoveAnchored, PickLods, PickMin, SortMs } from './Instances';
+import { BucketLods, DrawInstances, MoveAnchored, PickLods, PickMin, SortMs } from './Instances';
 import { Clamp, M4 } from './Math';
 import { hexToRgb } from './host/params';
 import { AimShadowMap, MakeShadowMap } from './Shadow';
@@ -12,7 +12,7 @@ import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, 
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, ShadowUnit, VsFrond, VsInst, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
+import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
 import { BakeTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
@@ -45,7 +45,15 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const gl = scene.gl = context;
 
     const progMain = scene.progMain = MakeProg(VsMain, FsMain);
-    const progInst = scene.progInst = MakeProg(VsInst, FsMain);
+    // the instances' draws (VsInstOf): the draw table's entries a binding, and a multi-draw where there is one
+    {
+      const B = scene.instBatchGpu, align = gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT) as number;
+      B.cap = Math.max(1, Math.min(256, Math.floor((gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) as number) / (DrawVec4s * 16))));
+      B.chunkBytes = Math.ceil(B.cap * DrawVec4s * 16 / align) * align;
+      B.multi = gl.getExtension('WEBGL_multi_draw');
+    }
+    const vsInst = VsInstOf(scene.instBatchGpu.cap, !!scene.instBatchGpu.multi);
+    const progInst = scene.progInst = MakeProg(vsInst, FsMainOf(false, true));
     const progLine = scene.progLine = MakeProg(VsLine, FsLine);
     const progTube = scene.progTube = MakeProg(VsTube, FsMainOf(true));
     const progTubeFar = scene.progTubeFar = MakeProg(VsTube, FsMainOf('far'));   // (tubes of TubeFarSides or fewer)
@@ -56,7 +64,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const progFrond = scene.progFrond = MakeProg(VsFrond, FsMain);
     // the sun's shadow map: each pass's vertex shader with no colour
     const shadowProgs = new Map<WebGLProgram, WebGLProgram>([
-      [progMain, MakeProg(VsMain, FsNone)], [progInst, MakeProg(VsInst, FsNone)], [progTube, MakeProg(VsTube, FsNone)],
+      [progMain, MakeProg(VsMain, FsNone)], [progInst, MakeProg(vsInst, FsNone)], [progTube, MakeProg(VsTube, FsNone)],
       [progTubeFar, MakeProg(VsTube, FsNone)], [progOrgan, MakeProg(VsOrgan, FsNone)], [progFrond, MakeProg(VsFrond, FsNone)],
     ]);
     const shadowMap = MakeShadowMap();
@@ -64,6 +72,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     // the frame's shared uniforms (FrameGlsl): one buffer for the view, one for the sun's
     for (const p of [progMain, progInst, progLine, progTube, progTubeFar, progOrgan, progFrond, progSky, ...shadowProgs.values()]) {
       BindBlock(p, 'Frame', FrameBinding);
+      BindBlock(p, 'Draws', DrawsBinding);
       gl.useProgram(p);
       gl.uniform1i(Loc(p, 'uShadow'), ShadowUnit);
     }
@@ -533,13 +542,9 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             }
           } else {
             const pxPerRad = LodPxPerRad(canvas);
-            const uKindLoc = Loc(prog, 'uKind');
-            const U: Record<string, WebGLUniformLocation | null> = {};
-            for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn', 'uSwellUntil', 'uTplMin', 'uTplRange', 'uTplFlutter', 'uTplColMax', 'uTplTMin', 'uTplTRange']) U[k] = Loc(prog, k);
             const g = GrowNow();
-            const leafK = LeafMul(g) / LeafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
             gl.uniform1f(Loc(prog, 'uGrow'), g);
-            const VF = ViewFrustum(view), uCullBound = Loc(prog, 'uCullBound');
+            const VF = ViewFrustum(view);
             if (VF) {
               gl.uniform3fv(Loc(prog, 'uCullO'), VF.o);
               gl.uniform3fv(Loc(prog, 'uCullF'), VF.f);
@@ -549,75 +554,16 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             }
             scene.jobUntil = performance.now() + SortMs;
             // (the shadow's pass: the levels the view picked)
-            if (scene.progInstPick && !shadow) {
-              for (const im of instMeshes) if (im && im.lod) PickLods(im, view, pxPerRad, 0.12);
-              gl.useProgram(prog);
-            }
-            for (const im of instMeshes) {
-              if (!im) continue;
-              if (im.lod && !shadow) BucketLods(im, view, pxPerRad, 0.12);
-              setMat(im.mat);
-              const u = im.u;
-              if (!u) continue;
-              gl.uniform3fv(U.uPosMin, u.posMin);
-              gl.uniform3fv(U.uPosRange, u.posRange);
-              gl.uniform2fv(U.uColRange, u.colRange);
-              gl.uniform2fv(U.uPhRange, u.phRange);
-              gl.uniform1f(U.uSwayMax, u.swayMax);
-              gl.uniform1f(U.uNormalUp, u.normalUp);
-              gl.uniform1f(U.uBendMax, u.bendMax);
-              gl.uniform1f(U.uLoadMax, u.loadMax);
-              gl.uniform4fv(U.uTMin, u.tMin);
-              gl.uniform4fv(U.uTRange, u.tRange);
-              gl.uniform1f(U.uTStream, u.tStream);
-              gl.uniform1f(U.uLifeMode, u.lifeMode);
-              gl.uniform1f(U.uLifeMax, u.lifeMax);
-              gl.uniform1f(U.uLeafScale, u.foliage && curPlayback ? leafK : 1);
-              gl.uniform1f(U.uGrowIn, u.cluster && curPlayback ? growIn : 0);
-              gl.uniform1f(U.uSwellUntil, u.swells && curPlayback ? curYears : 0);
-              for (const m of im.lod ? im.lods : [im]) {
-                if (!m || !m.instances) continue;
-                gl.uniform1f(U.uLeafScale, (u.foliage && curPlayback ? leafK : 1) * (m.prune || 1));
-                // (its reach at the scale it is drawn at; the sets without levels are few: not tested)
-                gl.uniform2f(uCullBound, VF && im.lod && !shadow ? im.reach * Math.max(1, (u.foliage && curPlayback ? leafK : 1) * (m.prune || 1)) : -1, im.lod ? im.give : 0);
-                let nI = m.instances;
-                const first = 0;
-                if (m.anch) MoveAnchored(m, curPlayback ? g : curTop);
-                if (m.appear) {
-                  let lo = 0, hi = nI;
-                  while (lo < hi) {
-                    const mid = (lo + hi) >> 1;
-                    if (m.appear[mid] <= g) lo = mid + 1;
-                    else hi = mid;
-                  }
-                  nI = lo;
-                  if (!nI) continue;
-                }
-                const ranges: [number, number][] = m.parts ? DrawRanges(m, g) : [[first, nI]];
-                if (!ranges.length) continue;
-                gl.uniform1f(uKindLoc, m.kind || 0);
-                gl.uniform1f(uKeysLoc, m.keys);
-                gl.uniform1f(uVTimeLoc, m.vtime);
-                const tpl = m.tpl;
-                if (tpl) {
-                  gl.uniform3fv(U.uTplMin, tpl.posMin);
-                  gl.uniform3fv(U.uTplRange, tpl.posRange);
-                  gl.uniform2fv(U.uTplFlutter, tpl.flutter);
-                  gl.uniform1f(U.uTplColMax, tpl.colorMax);
-                  gl.uniform4fv(U.uTplTMin, tpl.tMin);
-                  gl.uniform4fv(U.uTplTRange, tpl.tRange);
-                }
-                gl.bindVertexArray(m.vao);
-                for (const [r0, r1] of ranges) {
-                  if (m.parts && m.first !== r0) {
-                    BindInstanceStreams(m.ib, r0);
-                    m.first = r0;
-                  }
-                  gl.drawElementsInstanced(gl.TRIANGLES, m.count, m.indexType || gl.UNSIGNED_INT, 0, r1 - r0);
-                  drawnTris += (m.count / 3) * (r1 - r0);
-                }
+            if (!shadow) {
+              if (scene.progInstPick) {
+                for (const im of instMeshes) if (im && im.lod) PickLods(im, view, pxPerRad, 0.12);
+                gl.useProgram(prog);
               }
+              for (const im of instMeshes) if (im && im.lod) BucketLods(im, view, pxPerRad, 0.12);
             }
+            for (const im of instMeshes) if (im && !im.lod && im.anch) MoveAnchored(im, curPlayback ? g : curTop);
+            const pass = { g, leafK: LeafMul(g) / LeafMul(curTop), growIn: Math.max(0.5, 0.1 * curYears), years: curYears, playback: curPlayback, cull: !!VF && !shadow };
+            drawnTris += DrawInstances(prog, instMeshes, pass, setMat);
           }
         }
       };

@@ -3,7 +3,7 @@ import type { VerdantModule } from '@helpsl/verdant';
 import type { FlatParams } from './host/params';
 import { DEFAULTS } from './host/params';
 import type { MeshGl } from './Gl';
-import type { InstMesh } from './Instances';
+import type { InstBatch, InstMesh } from './Instances';
 import type { FrondGl, LinearGl, OrganGl, RecGl } from './Organs';
 import type { TubeGl } from './Tubes';
 
@@ -47,6 +47,9 @@ export const scene = {
   progInstPick: null as WebGLProgram | null,
   supportGL: null as MeshGl | null,
   instMeshes: [] as (InstMesh | null)[],
+  /** The plant's instances on the GPU (InstanceBatchEnd), and what the context gives them: the draw table's entries a binding, its bytes, multi-draw. */
+  instBatch: null as InstBatch | null,
+  instBatchGpu: { cap: 1, chunkBytes: 256, multi: null as WEBGL_multi_draw | null },
   organGL: [] as OrganGl[],
   frondGL: [] as FrondGl[],
   linearGL: [] as LinearGl[],

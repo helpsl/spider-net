@@ -169,12 +169,26 @@ export const VsMain = `#version 300 es
     vN = normalize(aNorm); vC = keyedColour(aCol, aCol2, aCol3); vW = aWind; vOrd = aUVOA.z; vAO = aUVOA.w;
   }`;
 
+/** The instances' texture's width in texels (InstanceTexels: an instance is 2 or 3 of them). */
+export const InstTexW = 2048;
+/** Its texture unit. */
+export const InstUnit = 11;
+/** The draw table's binding point (InstanceDraws), and its vec4s an entry. */
+export const DrawsBinding = 1;
+export const DrawVec4s = 13;
+
 /**
- * Instances (InstanceSet, quantised): decoded with the set's ranges, the template
- * vertex bent (a flower's or fruit's droop) and placed by the instance's turn and
- * scale; the rest matches VsMain
+ * Instances (InstanceSet, quantised), every set of a material in one multi-draw (or a run of
+ * bare draws where there is none): the template's level from the plant's atlas, the
+ * instance from the instances' texture (its record, then its bend or years and its
+ * times, then its crop move where it has one), the set's and the level's ranges from the
+ * draw's entry of the table (uD, DrawVec4s each: InstanceDraws). Decoded with those
+ * ranges, the template vertex bent (a flower's or fruit's droop) and placed by the
+ * instance's turn and scale; the rest matches VsMain. `cap`: the table's entries.
  */
-export const VsInst = `#version 300 es
+export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
+  ${multi ? '#extension GL_ANGLE_multi_draw : require' : ''}
+  precision highp float; precision highp int; precision highp usampler2D;
   // the template's level (TemplateMesh), integers normalised and decoded with its ranges
   layout(location=0) in vec3 aPos;     // unorm16 x 3 over uTplMin + uTplRange
   layout(location=1) in vec2 aNorm;    // snorm8 x 2, octahedral
@@ -184,26 +198,32 @@ export const VsInst = `#version 300 es
   layout(location=5) in vec4 aTL;      // per-vertex timeline (a cluster's leaves): codes as iTime over uTplTMin + uTplTRange
   layout(location=6) in vec3 aCol2;    // a keyed colour's second key (summer; a fruit's ripe)
   layout(location=15) in vec3 aCol3;   // its third (autumn)
-  layout(location=7) in vec3 iPos;     // unorm16 x 3 over uPosMin + uPosRange
-  layout(location=8) in float iScale;  // float16
-  layout(location=9) in vec4 iQuat;    // snorm16 x 4
-  layout(location=10) in vec4 iMisc;   // unorm8: AO, colour, sway, flutter
-  layout(location=11) in vec4 iPhOrd;  // bytes: phase (unorm16, low byte first), order x 20, 0
-  layout(location=12) in vec4 iBend;   // bytes: direction (int8 x 2), curvature (unorm16)
-  layout(location=13) in vec3 iLoad;   // snorm16 x 3 (x uLoadMax); 0 when absent
-  layout(location=14) in vec4 iTime;   // unorm8 x 4 over uTMin + uTRange; 0 when absent
+  // the instance (InstanceSet's streams)
+  vec3 iPos;                           // unorm16 x 3 over uPosMin + uPosRange
+  float iScale;                        // float16
+  vec4 iQuat;                          // snorm16 x 4
+  vec4 iMisc;                          // unorm8: AO, colour, sway, flutter
+  vec4 iPhOrd;                         // bytes: phase (unorm16, low byte first), order x 20, 0
+  vec4 iBend;                          // bytes: direction (int8 x 2), curvature (unorm16); or its years (uLifeMode 1)
+  vec3 iLoad;                          // snorm16 x 3 (x uLoadMax); 0 when absent
+  vec4 iTime;                          // unorm8 x 4 over uTMin + uTRange; 0 when absent
   ${FrameGlsl}
-  uniform float uKind;                 // the instances' timelines: 0 none, 1 organ, 2 fruit (by season)
-  uniform vec3 uPosMin, uPosRange;     // the set's ranges (InstanceSet)
-  uniform vec2 uColRange, uPhRange;
-  uniform float uSwayMax, uNormalUp, uBendMax, uLoadMax;
-  uniform vec4 uTMin, uTRange;
-  uniform float uTStream;              // 1: per-instance times (iTime), 0: the set's (uTMin)
-  uniform vec3 uTplMin, uTplRange;     // the level's ranges (TemplateMesh)
-  uniform vec2 uTplFlutter;            // (least, range)
-  uniform float uTplColMax;
-  uniform vec4 uTplTMin, uTplTRange;
+  uniform highp usampler2D uInst;      // the instances (InstanceTexels)
+  layout(std140) uniform Draws { highp vec4 uD[${cap * 13}]; };
+  uniform int uDrawBase;               // the draw's entry (with a multi-draw: its first's)
   uniform float uVary;                 // 1: leaves, each its own chlorophyll
+  // the draw's entry
+  float uKind;                         // the instances' timelines: 0 none, 1 organ, 2 fruit (by season)
+  vec3 uPosMin, uPosRange;             // the set's ranges (InstanceSet)
+  vec2 uColRange, uPhRange;
+  float uSwayMax, uNormalUp, uBendMax, uLoadMax;
+  vec4 uTMin, uTRange;
+  float uTStream;                      // 1: per-instance times (iTime), 0: the set's (uTMin)
+  vec3 uTplMin, uTplRange;             // the level's ranges (TemplateMesh)
+  vec2 uTplFlutter;                    // (least, range)
+  float uTplColMax;
+  vec4 uTplTMin, uTplTRange;
+  float uDrawKeys, uDrawVTime;
   vec4 times(vec4 unorm, vec4 lo, vec4 range) {   // codes 0 always (-2), 255 never (3), 1..254 over the ranges
     vec4 tc = floor(unorm * 255.0 + 0.5);
     return mix(mix(lo + (tc - 1.0) / 253.0 * range, vec4(-2.0), step(tc, vec4(0.5))), vec4(3.0), step(vec4(254.5), tc));
@@ -221,17 +241,47 @@ export const VsInst = `#version 300 es
   // byte 23 (iPhOrd.w, x uLifeMax / 255: flowers and fruit that bend). uLeafScale: the
   // leaves' size for the age; uGrowIn (years): a twig cluster grows in over this;
   // uSwellUntil (years, 0: off): InstanceSet.swells
-  uniform float uGrow, uLifeMode, uLifeMax, uLeafScale, uGrowIn, uSwellUntil;
+  uniform float uGrow;
+  float uLifeMode, uLifeMax, uLeafScale, uGrowIn, uSwellUntil;
   // the view's frustum (ViewFrustum: apex, axes, half angles' cosines and sines) and the
   // instances' bound (its radius a unit of scale, and what is added; under 0: none): an
   // instance out of view, sent because its level was picked for a wider view, costs no more
-  uniform vec3 uCullO, uCullF, uCullR, uCullU; uniform vec4 uCullC; uniform vec2 uCullBound;
+  uniform vec3 uCullO, uCullF, uCullR, uCullU; uniform vec4 uCullC; vec2 uCullBound;
   float swelling(float at, float appear) { float s = clamp((at - appear) / max(1e-6, uSwellUntil - appear), 0.0, 1.0); return s * s * (3.0 - 2.0 * s); }
   vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
   ${SeasonGlsl}
   out vec3 vN, vC, vW, vP;
   out float vOrd, vAO;
+  flat out float vNormalUp;
+  uvec4 texel(int t) { return texelFetch(uInst, ivec2(t % ${InstTexW}, t / ${InstTexW}), 0); }
+  vec4 bytes(uint w) { return vec4(float(w & 255u), float((w >> 8) & 255u), float((w >> 16) & 255u), float(w >> 24)); }
+  void entry() {
+    int e = (uDrawBase + ${multi ? 'gl_DrawID' : '0'}) * 13;
+    vec4 d0 = uD[e], d1 = uD[e + 1], d2 = uD[e + 2], d5 = uD[e + 5], d6 = uD[e + 6], d7 = uD[e + 7], d8 = uD[e + 8], d11 = uD[e + 11], d12 = uD[e + 12];
+    uPosMin = d0.xyz; uSwayMax = d0.w; uPosRange = d1.xyz; uNormalUp = d1.w;
+    uColRange = d2.xy; uPhRange = d2.zw; uTMin = uD[e + 3]; uTRange = uD[e + 4];
+    uBendMax = d5.x; uLoadMax = d5.y; uTStream = d5.z; uLifeMode = d5.w;
+    uLifeMax = d6.x; uLeafScale = d6.y; uGrowIn = d6.z; uSwellUntil = d6.w;
+    uTplMin = d7.xyz; uTplColMax = d7.w; uTplRange = d8.xyz; uDrawVTime = d8.w;
+    uTplTMin = uD[e + 9]; uTplTRange = uD[e + 10];
+    uTplFlutter = d11.xy; uKind = d11.z; uDrawKeys = d11.w;
+    uCullBound = d12.xy;
+    // the instance: its record (24 bytes), its bend or years and its times, its crop move
+    int stride = int(d12.w), t = int(d12.z) + gl_InstanceID * stride;
+    uvec4 a = texel(t), b = texel(t + 1);
+    iPos = vec3(unpackUnorm2x16(a.x), float(a.y & 65535u) / 65535.0);
+    iScale = unpackHalf2x16(a.y >> 16).x;
+    iQuat = vec4(unpackSnorm2x16(a.z), unpackSnorm2x16(a.w));
+    iMisc = bytes(b.x) / 255.0;
+    iPhOrd = bytes(b.y);
+    iBend = uLifeMode > 0.5 && uLifeMode < 1.5 ? vec4(float(b.z & 65535u), float(b.z >> 16), 0.0, 1.0) : bytes(b.z);
+    iTime = bytes(b.w) / 255.0;
+    iLoad = vec3(0.0);
+    if (stride > 2) { uvec4 c = texel(t + 2); iLoad = vec3(unpackSnorm2x16(c.x), unpackSnorm2x16(c.y).x); }
+  }
   void main() {
+    entry();
+    vNormalUp = uNormalUp;
     if (uCullBound.x >= 0.0) {
       vec3 d = uPosMin + iPos * uPosRange + iLoad * (uLoadMax * uCrop) - uCullO;
       float r = iScale * uCullBound.x + uCullBound.y, z = dot(d, uCullF);
@@ -247,7 +297,7 @@ export const VsInst = `#version 300 es
     if (uLifeMode > 0.5 && (appear > uGrow || gone <= uGrow)) size = 0.0;
     else if (uKind > 1.5) { size = uSeason >= tl.w ? 0.0 : ramp(tl.x, tl.y, uSeason); ripe = ramp(tl.y, tl.z, uSeason); }
     else if (uKind > 0.5) size = organSize(tl, uSeason);
-    if (uVTime > 0.5) size *= organSize(times(aTL, uTplTMin, uTplTRange), uSeason) > 0.0 ? 1.0 : 0.0;
+    if (uDrawVTime > 0.5) size *= organSize(times(aTL, uTplTMin, uTplTRange), uSeason) > 0.0 ? 1.0 : 0.0;
     size *= uLeafScale;
     if (uGrowIn > 0.0) size *= clamp((uGrow - appear) / uGrowIn, 0.15, 1.0);
     if (uSwellUntil > 0.0) { float now = swelling(uGrow, appear); size *= now < 0.05 ? 0.0 : now / max(1e-6, swelling(uLifeMax, appear)); }
@@ -274,7 +324,7 @@ export const VsInst = `#version 300 es
     p.z += cos(uTime * 1.3 + w.z * 1.4) * sway * 0.16;
     gl_Position = uVP * vec4(p, 1.0);
     vP = p;
-    vec3 col = uKind > 1.5 ? mix(templateColour(aCol), templateColour(aCol2), ripe) : keyedColour(templateColour(aCol), templateColour(aCol2), templateColour(aCol3));
+    vec3 col = uKind > 1.5 ? mix(templateColour(aCol), templateColour(aCol2), ripe) : keyedColour(templateColour(aCol), templateColour(aCol2), templateColour(aCol3), uDrawKeys);
     if (uVary > 0.5) {
       // each leaf's own chlorophyll (about the spread measured within a crown): more of it
       // takes more of the channels it already absorbs (red, blue) than of the green; its
@@ -1041,7 +1091,7 @@ export const BarkGlsl = `
   }
 `;
 
-export const FsMainOf = (bark: boolean | 'far') => `#version 300 es
+export const FsMainOf = (bark: boolean | 'far', inst = false) => `#version 300 es
   precision highp float;
   in vec3 vN, vC, vW, vP;
   in float vOrd, vAO;
@@ -1050,7 +1100,7 @@ export const FsMainOf = (bark: boolean | 'far') => `#version 300 es
   uniform vec3 uSSS;                   // diffuseTransmissionColorFactor (linear)
   uniform vec4 uSheen;                 // KHR_materials_sheen: colour (linear), roughness
   uniform vec2 uCoat;                  // KHR_materials_clearcoat: factor, roughness
-  uniform float uNormalUp;             // instances: their normals' tilt to the sky for diffuse light (InstanceSet.normalUp)
+  ${inst ? 'flat in float vNormalUp;\n  #define uNormalUp vNormalUp' : 'uniform float uNormalUp;'}   // instances: their normals' tilt to the sky for diffuse light (InstanceSet.normalUp)
   uniform vec4 uAbaxial;               // leaves: the underside's albedo over the upper's (rgb), on (a)
   out vec4 oCol;
   ${LightGlsl}
