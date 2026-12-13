@@ -32,7 +32,7 @@ export const FrameGlsl = `
     highp vec4 uSeasonKeys;
     highp vec3 uZenith; highp int uDebug;      // the zenith's luminance and chromaticity over Perez's value there
     highp vec3 uGroundL; highp float uFrameSpare0;   // the ground's radiance
-    highp vec3 uShadowTexel; highp float uFrameSpare1;   // on: 1; a texel's width in metres; in the map's units
+    highp vec3 uShadowTexel; highp float uFrameSpare1;   // the sun's volume (SunVolume): on: 1; its layers
     highp vec3 uLightDir; highp float uFrameSpare2;
     highp vec3 uSH[9];                         // irradiance: Σ uSH[k] · Y_k(n)
     highp vec3 uPerez[5];                      // Perez's A..E, each for (Y, x, y)
@@ -52,16 +52,16 @@ export const SeasonGlsl = `
     return uSeason < uSeasonKeys.z ? mix(c1, c2, ramp(uSeasonKeys.x, uSeasonKeys.y, uSeason)) : mix(c2, c3, ramp(uSeasonKeys.z, uSeasonKeys.w, uSeason));
   }
   vec3 keyedColour(vec3 c1, vec3 c2, vec3 c3) { return keyedColour(c1, c2, c3, uKeys); }`;
-/** The shadow map's texture unit (above those the passes bind). */
+/** The sun's volume's texture unit (SunVolume; above those the passes bind). */
 export const ShadowUnit = 12;
 /**
  * Daylight (Sky.ts), already × the exposure: the picture's linear value is radiance ×
  * exposure, so these give it directly. The sky's radiance (Preetham's), the irradiance of
- * sky and ground on a surface (spherical harmonics), the sun's visibility from its shadow
- * map, and the picture's encoding: clipped at 1 (a linear sensor's response) and sRGB.
+ * sky and ground on a surface (spherical harmonics), the sun's visibility through its
+ * volume (SunVolume), and the picture's encoding: clipped at 1 (a linear sensor's response) and sRGB.
  */
 export const LightGlsl = `
-  uniform highp sampler2DShadow uShadow;
+  uniform highp sampler3D uShadow;
   const float PI = 3.14159265358979;
   vec3 irradiance(vec3 n) {
     vec3 e = uSH[0] * 0.282095 + (uSH[1] * n.y + uSH[2] * n.z + uSH[3] * n.x) * 0.488603
@@ -78,15 +78,17 @@ export const LightGlsl = `
     vec3 XYZ = vec3(Yxy.y / Yxy.z * Yxy.x, Yxy.x, (1.0 - Yxy.y - Yxy.z) / Yxy.z * Yxy.x);
     return max(mat3(3.2406, -0.9689, 0.0557, -1.5372, 1.8758, -0.204, -0.4986, 0.0415, 1.057) * XYZ, vec3(0.0));
   }
-  // the sun seen from p, its face toward the sun nLit: a 3 x 3 filter of compared texels
+  // the sun seen from p, its face toward the sun nLit (SunVolume): the light left a layer
+  // toward the sun from p's depth along its rays (what p's own layer holds is p's surface
+  // itself as much as what is before it), between the layers' boundaries (uShadowTexel: on,
+  // layers)
   float sunVisibility(vec3 p, vec3 nLit) {
     if (uShadowTexel.x < 0.5) return 1.0;
-    vec4 s = uShadowVP * vec4(p + nLit * (1.5 * uShadowTexel.y), 1.0);
+    vec4 s = uShadowVP * vec4(p, 1.0);
     vec3 c = s.xyz * 0.5 + 0.5;
     if (c.x < 0.0 || c.y < 0.0 || c.x > 1.0 || c.y > 1.0) return 1.0;
-    float v = 0.0;
-    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) v += texture(uShadow, vec3(c.xy + vec2(x, y) * uShadowTexel.z, c.z));
-    return v / 9.0;
+    float n = uShadowTexel.y;
+    return texture(uShadow, vec3(c.xy, (clamp(c.z * n - 1.0, 0.0, n) + 0.5) / (n + 1.0))).r;
   }
   // a linear sensor's response, clipped, encoded sRGB
   vec3 encode(vec3 v) {
@@ -97,7 +99,7 @@ export const LightGlsl = `
 /**
  * The sky behind the plant, and the soil's surface (y = 0) under it: each pixel's ray, the
  * sky's radiance and the sun's disc above the horizon; below, the ground it meets, lit as
- * the plant is (the sun's shadow map and the sky), at its own depth so the plant's roots
+ * the plant is (the sun through its volume, and the sky), at its own depth so the plant's roots
  * stay under it.
  */
 export const VsSky = `#version 300 es

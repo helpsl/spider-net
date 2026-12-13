@@ -3,10 +3,10 @@ import { plantGlb } from './host/mesh';
 import { cropWeightAt } from './host/output';
 import { InitCamera } from './Camera';
 import { BindBlock, Loc, MakeProg } from './Gl';
-import { BucketLods, DrawInstances, MoveAnchored, PickLods, PickMin, SortMs } from './Instances';
-import { Clamp, M4, V3 } from './Math';
+import { BucketLods, DrawInstances, MoveAnchored, PickLods, PickMin, SlotsBusy, SortMs } from './Instances';
+import { Clamp, M4 } from './Math';
 import { hexToRgb } from './host/params';
-import { AimShadowMap, MakeShadowMap, ShadowView } from './Shadow';
+import { AimSunVolume, FsSunCountOf, MakeSunVolume, SunCountEnd, SunCountStart, SunDraws, SunView } from './SunVolume';
 import { DaylightNow, GroundAlbedo } from './Sky';
 import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, PlaceCrownFronds, RecX, type AxisBladesGl, type CrownFrondGl } from './Organs';
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
@@ -14,7 +14,7 @@ import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
 import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, FsTubeWindOwn, FsTubeWindCarry, WindUnitA, WindUnitR, WindUnitT, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
-import { BakeTubes, WindTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
+import { BakeTubes, BindWind, WindTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
 
 /** A measurement of the GPU's time under way (gpuTime): a part of the frame drawn alone, a few times. */
@@ -64,12 +64,12 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     try { scene.progInstPick = MakeProg(VsInstPick, FsNone, ['vLevel']); } catch { scene.progInstPick = null; }
     const progOrgan = scene.progOrgan = MakeProg(VsOrgan, FsMain);
     const progFrond = scene.progFrond = MakeProg(VsFrond, FsMain);
-    // the sun's shadow map: each pass's vertex shader with no colour
+    // the sun's volume (SunVolume): each pass's vertex shader, its fragments counted by depth
+    const sunVol = MakeSunVolume(), fsCount = FsSunCountOf(sunVol.targets);
     const shadowProgs = new Map<WebGLProgram, WebGLProgram>([
-      [progMain, MakeProg(VsMain, FsNone)], [progInst, MakeProg(vsInst, FsNone)], [progTube, MakeProg(VsTube, FsNone)],
-      [progTubeFar, MakeProg(VsTube, FsNone)], [progOrgan, MakeProg(VsOrgan, FsNone)], [progFrond, MakeProg(VsFrond, FsNone)],
+      [progMain, MakeProg(VsMain, fsCount)], [progInst, MakeProg(vsInst, fsCount)], [progTube, MakeProg(VsTube, fsCount)],
+      [progTubeFar, MakeProg(VsTube, fsCount)], [progOrgan, MakeProg(VsOrgan, fsCount)], [progFrond, MakeProg(VsFrond, fsCount)],
     ]);
-    const shadowMap = MakeShadowMap();
     const progSky = MakeProg(VsSky, FsSky);
     // the frame's shared uniforms (FrameGlsl): one buffer for the view, one for the sun's
     for (const p of [progMain, progInst, progLine, progTube, progTubeFar, progOrgan, progFrond, progSky, ...shadowProgs.values()]) {
@@ -170,7 +170,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const median = (a: number[]) => a.slice().sort((x, y) => x - y)[a.length >> 1];
     // (in the stats bar: once for each plant shown, and again on a click)
     let gpuFor: TubeGl | null = null, gpuWait = 0, reporting = false;
-    let shadowDrawn: string | null = null;   // (the shadow map's key: shadowPass)
+    let sunDrawn: string | null = null;   // (what the sun's volume shows: sunKey)
     const showGpu = async () => {
       const none = await gpuTime(null), leaves = await gpuTime(progInst), wood = await gpuTime(progTube), all = await gpuTime(undefined);
       if (gpuEl) gpuEl.textContent = 'leaves ' + Math.max(0, leaves - none).toFixed(1) + ', wood ' + Math.max(0, wood - none).toFixed(1) + ', frame ' + all.toFixed(1) + ' ms';
@@ -324,13 +324,13 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       const view = ViewOf(eye, target, canvas.width / canvas.height, cam.dist);
       // the daylight, × the exposure (Sky.ts), for the lit passes and the sky
       const day = DaylightNow(curLightDir), k = day.exposure;
-      // the sun's shadow map, drawn by the passes from the sun (its own pass below, the frame's after),
-      // its levels of detail picked for its own texels (ShadowView)
+      // the sun's volume, drawn by the passes from the sun when what it shows changes (below),
+      // its levels of detail picked for its own pixels (SunView)
       const shadowsOn = day.sun[1] > 0 && state.debugMode === 0;
-      if (shadowsOn) AimShadowMap(shadowMap, day.sunDir, scene.curBounds.min, scene.curBounds.max);
+      if (shadowsOn) AimSunVolume(sunVol, day.sunDir, scene.curBounds.min, scene.curBounds.max);
       const pxPerRad = LodPxPerRad(canvas);
-      const sunView = ShadowView(shadowMap, Math.hypot(...V3.sub(eye, shadowMap.centre)) / pxPerRad);
-      // the tubes' sides by size on screen (and in the sun's map), and what's in view: picked on the GPU
+      const sunView = SunView(sunVol);
+      // the tubes' sides by size on screen (and in the sun's volume), and what's in view: picked on the GPU
       if (tubeGL) {
         PickTubes(tubeGL, tubeGL.slots[0], view, pxPerRad, GrowNow());
         TubeRanges(tubeGL, tubeGL.slots[0], view, pxPerRad, GrowNow() < curTop);
@@ -351,7 +351,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       {
         const F = frameData, put = (at: number, v: ArrayLike<number>) => F.set(v, at);
         const at = [day.sunDir[0], Math.max(day.sunDir[1], 0.01), day.sunDir[2]], al = Math.hypot(at[0], at[1], at[2]);
-        put(16, shadowMap.vp);
+        put(16, sunVol.vp);
         put(32, eye); F[35] = now * 0.001;
         put(36, day.sunDir); F[39] = state.wind;
         put(40, ex(day.sun)); F[43] = cropW;
@@ -359,14 +359,15 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         put(48, curSeasonKeys);
         put(52, [day.zenith[0] * k, day.zenith[1], day.zenith[2]]); frameInts[55] = state.debugMode;
         put(56, ex(day.ground));
-        put(60, [shadowsOn ? 1 : 0, shadowMap.texelM, 1 / shadowMap.size]);
+        put(60, [shadowsOn ? 1 : 0, sunVol.layers, 0]);
         put(64, curLightDir);
         const sh = ex(day.sh);
         for (let q = 0; q < 9; q++) put(68 + q * 4, sh.slice(q * 3, q * 3 + 3));
         for (let q = 0; q < 5; q++) put(104 + q * 4, day.perez.slice(q * 3, q * 3 + 3));
-        [vp, shadowMap.vp].forEach((m, q) => {
+        [vp, sunVol.vp].forEach((m, q) => {
           put(0, m);
           put(32, q ? sunView.eye : eye);
+          F[39] = q ? 0 : state.wind;   // (the sun's volume: at rest)
           gl.bindBuffer(gl.UNIFORM_BUFFER, frameBufs[q]);
           gl.bufferSubData(gl.UNIFORM_BUFFER, 0, F);
         });
@@ -579,31 +580,27 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           }
         }
       };
-      // the sun's view of the plant into the shadow map, then the map bound for the frame's passes
-      // what the shadow map shows: unchanged, the last one stands
-      const shadowKey = shadowsOn ? JSON.stringify([
-        Array.from(shadowMap.vp), shadowMap.size, scene.shadowVer, GrowNow(), OrganNow(), cropW, state.wind > 0 ? now : 0, state,
+      // the sun's view of the plant into its volume when what it shows has changed (not the wind:
+      // drawn at rest), and while its levels are still being picked; then bound for the frame's passes
+      const sunKey = shadowsOn ? JSON.stringify([
+        Array.from(sunVol.vp), scene.shadowVer, GrowNow(), OrganNow(), cropW, { ...state, wind: 0 },
         tubeGL?.bake.key, tubeGL?.slots[1].selKey, tubeGL?.slots[1].ver]) : null;
-      const shadowPass = (w: number, h: number, force = false) => {
-        gl.activeTexture(gl.TEXTURE0 + ShadowUnit);
-        gl.bindTexture(gl.TEXTURE_2D, null);
-        if (shadowsOn && !force && shadowKey === shadowDrawn) gl.bindTexture(gl.TEXTURE_2D, shadowMap.tex);
-        else if (shadowsOn) {
-          shadowDrawn = force ? null : shadowKey;
-          gl.bindFramebuffer(gl.FRAMEBUFFER, shadowMap.fbo);
-          gl.viewport(0, 0, shadowMap.size, shadowMap.size);
-          gl.clear(gl.DEPTH_BUFFER_BIT);
-          gl.enable(gl.POLYGON_OFFSET_FILL);
-          gl.polygonOffset(1.5, 2);
+      if (shadowsOn && (sunKey !== sunDrawn || SlotsBusy(instMeshes, 1))) {
+        sunDrawn = sunKey;
+        const shown = drawnTris;
+        BindWind(tubeGL, false);
+        for (let d = 0; d < SunDraws; d++) {
+          SunCountStart(sunVol, d, shadowProgs.values());
           drawPasses(undefined, true);
-          gl.disable(gl.POLYGON_OFFSET_FILL);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-          gl.viewport(0, 0, w, h);
-          gl.activeTexture(gl.TEXTURE0 + ShadowUnit);   // (the passes leave another unit active)
-          gl.bindTexture(gl.TEXTURE_2D, shadowMap.tex);
         }
-        gl.activeTexture(gl.TEXTURE0);
-      };
+        SunCountEnd(sunVol);
+        BindWind(tubeGL, true);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        drawnTris = shown;
+      }
+      gl.activeTexture(gl.TEXTURE0 + ShadowUnit);
+      gl.bindTexture(gl.TEXTURE_3D, shadowsOn ? sunVol.tex : null);
+      gl.activeTexture(gl.TEXTURE0);
       // a plant new on screen, once it stands still: measured over the next frames
       if (tubeGL !== gpuFor) {
         gpuFor = tubeGL;
@@ -618,7 +615,6 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         const jw = Math.max(1, Math.floor(canvas.width * job.scale)), jh = Math.max(1, Math.floor(canvas.height * job.scale));
         gl.viewport(0, 0, jw, jh);
         scene.perfNoBark = job.noBark;
-        if (job.only === undefined) shadowPass(jw, jh, true);
         drawPasses(job.only);
         scene.perfNoBark = false;
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
@@ -631,7 +627,6 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           job.done(median(job.times));
         }
       }
-      shadowPass(canvas.width, canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       drawPasses();
       gl.bindVertexArray(null);

@@ -651,6 +651,10 @@ export function PickLods(nm: InstLodSet, sl: InstSlot, view: View, pxPerRad: num
   if (sl.view && !sl.job && nm.set.count >= PickMin && ViewMoved(view, sl.view) >= moved) PickStart(nm, sl, view, pxPerRad);
 }
 
+/** A slot's levels still being picked or sorted in some set (what was drawn of them is not yet their last). */
+export const SlotsBusy = (meshes: readonly (InstMesh | null)[], slot: number) =>
+  meshes.some(im => im && im.lod && (im.slots[slot].job || im.slots[slot].pick?.sync));
+
 /** Frees a set's pick. */
 export function DeletePick(nm: InstLodSet) {
   const gl = scene.gl;

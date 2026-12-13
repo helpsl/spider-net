@@ -52,7 +52,7 @@ export const scene = {
   /** The plant's instances on the GPU (InstanceBatchEnd), and what the context gives them: the draw table's entries a binding, its bytes, multi-draw. */
   instBatch: null as InstBatch | null,
   instBatchGpu: { cap: 1, chunkBytes: 256, multi: null as WEBGL_multi_draw | null },
-  /** Bumped whenever what the sun's shadow map shows may have changed outside the frame's own inputs (a sort for its view, anchored instances moved, a new plant). */
+  /** Bumped whenever what the sun's volume (SunVolume) shows may have changed outside the frame's own inputs (a sort for its view, anchored instances moved, a new plant). */
   shadowVer: 0,
   organGL: [] as OrganGl[],
   frondGL: [] as FrondGl[],
@@ -82,7 +82,7 @@ export const scene = {
   curTop: 0,
   curYears: 1,
   curLightDir: [0.5, 0.8, 0.3] as number[],
-  /** The plant's bounds (PlantOutput.bounds): the sun's shadow map covers them. */
+  /** The plant's bounds (PlantOutput.bounds): the sun's volume covers them. */
   curBounds: { min: [-1, 0, -1], max: [1, 2, 1] } as { min: readonly number[]; max: readonly number[] },
   /** The plant's (PlantOutput.seasonKeys). */
   curSeasonKeys: [0, 1 / 2.2, 0.42, 0.78] as number[],

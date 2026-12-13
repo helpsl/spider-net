@@ -59,7 +59,7 @@ export interface TubeDraw {
 }
 
 /**
- * What a view draws of a TubeGl (the camera's, and the sun's for its shadow map): each
+ * What a view draws of a TubeGl (the camera's, and the sun's for its volume): each
  * tube's class picked for it (FsTubeSel), and each draw's stretches of one of its lists
  * (TubeRanges) copied together into a list of its own (CompactTubes), drawn in one call.
  */
@@ -994,6 +994,12 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number) {
       gl.activeTexture(gl.TEXTURE0);
     }
   }
+  BindWind(tg, true);
+}
+
+/** The tubes' points for the draws (WindUnitA, WindUnitR, WindUnitT): bent by the wind (WindTubes), or at rest. */
+export function BindWind(tg: TubeGl | null, bent: boolean) {
+  const gl = scene.gl, w = tg && bent ? tg.wind : null;
   const bound: [number, WebGLTexture | null][] = [
     [WindUnitA, tg ? (w ? w.a : tg.bake.a) : null], [WindUnitR, tg ? (w ? w.r : tg.still) : null], [WindUnitT, tg ? (w ? w.t : tg.zero) : null]];
   for (const [unit, x] of bound) {
