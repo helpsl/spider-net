@@ -16,17 +16,42 @@ export const HullLodPx = 12;
 export const OctahedronLodPx = 4;
 
 /** Leaves' colour over the year (PlantOutput.seasonKeys): spring, summer, autumn keys */
+/**
+ * What every lit pass shares in a frame (FrameBlock: one buffer for the view, one for the
+ * sun's): the view, the season, the wind and the daylight (Sky.ts, already × the exposure).
+ * std140; FrameData fills it in this order.
+ */
+export const FrameGlsl = `
+  layout(std140) uniform Frame {
+    highp mat4 uVP;
+    highp mat4 uShadowVP;
+    highp vec3 uEye; highp float uTime;
+    highp vec3 uSunDir; highp float uWind;     // toward the sun
+    highp vec3 uSunE; highp float uCrop;       // the sun's illuminance on a surface facing it; the crop's weight now (PlantOutput.cropLoad)
+    highp vec3 uSunAt; highp float uSeason;    // the sun as the sky model takes it (at or above the horizon); the season drawn
+    highp vec4 uSeasonKeys;
+    highp vec3 uZenith; highp int uDebug;      // the zenith's luminance and chromaticity over Perez's value there
+    highp vec3 uGroundL; highp float uFrameSpare0;   // the ground's radiance
+    highp vec3 uShadowTexel; highp float uFrameSpare1;   // on: 1; a texel's width in metres; in the map's units
+    highp vec3 uLightDir; highp float uFrameSpare2;
+    highp vec3 uSH[9];                         // irradiance: Σ uSH[k] · Y_k(n)
+    highp vec3 uPerez[5];                      // Perez's A..E, each for (Y, x, y)
+  };`;
+/** FrameGlsl's binding point, and its size in floats. */
+export const FrameBinding = 0;
+export const FrameFloats = 16 * 2 + 4 * 9 + 4 * 9 + 4 * 5;
+
 export const SeasonGlsl = `
-  uniform float uSeason, uKeys;        // the season drawn; this mesh's colour keys (1..3)
+  uniform float uKeys;                 // this mesh's colour keys (1..3)
   uniform float uVTime;                // 1: the mesh has per-vertex timelines (aTL)
-  uniform vec4 uSeasonKeys;
   float ramp(float a, float b, float x) { return b > a ? clamp((x - a) / (b - a), 0.0, 1.0) : (x >= a ? 1.0 : 0.0); }
   // an organ's size at x from its timeline (InstanceSet.timeline): grows .x..y, goes .z..w
   float organSize(vec4 t, float x) { return x < t.z ? ramp(t.x, t.y, x) : 1.0 - ramp(t.z, t.w, x); }
-  vec3 keyedColour(vec3 c1, vec3 c2, vec3 c3) {
-    if (uKeys < 2.5) return c1;
+  vec3 keyedColour(vec3 c1, vec3 c2, vec3 c3, float keys) {
+    if (keys < 2.5) return c1;
     return uSeason < uSeasonKeys.z ? mix(c1, c2, ramp(uSeasonKeys.x, uSeasonKeys.y, uSeason)) : mix(c2, c3, ramp(uSeasonKeys.z, uSeasonKeys.w, uSeason));
-  }`;
+  }
+  vec3 keyedColour(vec3 c1, vec3 c2, vec3 c3) { return keyedColour(c1, c2, c3, uKeys); }`;
 /** The shadow map's texture unit (above those the passes bind). */
 export const ShadowUnit = 12;
 /**
@@ -36,15 +61,7 @@ export const ShadowUnit = 12;
  * map, and the picture's encoding: clipped at 1 (a linear sensor's response) and sRGB.
  */
 export const LightGlsl = `
-  uniform vec3 uSunDir, uSunE;         // toward the sun; its illuminance on a surface facing it
-  uniform vec3 uSunAt;                 // the sun as the sky model takes it (at or above the horizon)
-  uniform vec3 uSH[9];                 // irradiance: Σ uSH[k] · Y_k(n)
-  uniform vec3 uPerez[5];              // Perez's A..E, each for (Y, x, y)
-  uniform vec3 uZenith;                // the zenith's luminance and chromaticity over Perez's value there
-  uniform vec3 uGroundL;               // the ground's radiance
   uniform highp sampler2DShadow uShadow;
-  uniform mat4 uShadowVP;
-  uniform vec3 uShadowTexel;           // on: 1; a texel's width in metres; in the map's units
   const float PI = 3.14159265358979;
   vec3 irradiance(vec3 n) {
     vec3 e = uSH[0] * 0.282095 + (uSH[1] * n.y + uSH[2] * n.z + uSH[3] * n.x) * 0.488603
@@ -89,8 +106,9 @@ export const VsSky = `#version 300 es
 export const FsSky = `#version 300 es
   precision highp float;
   in vec2 vNdc;
-  uniform mat4 uInvVP, uVP;
-  uniform vec3 uEye, uSunDisc;          // the sun's radiance across its disc
+  ${FrameGlsl}
+  uniform mat4 uInvVP;
+  uniform vec3 uSunDisc;                // the sun's radiance across its disc
   uniform float uSunCos;                // the cosine of its angular radius
   uniform vec3 uGroundAlbedo;
   uniform float uGround;                // 1: the soil's surface is drawn
@@ -131,10 +149,9 @@ export const VsMain = `#version 300 es
   layout(location=7) in vec3 aOrigin;  // growth origin (a stalk's site)
   layout(location=8) in vec3 aLoad;    // its move under the full crop (MeshStream.loadOffset; 0 when absent)
   layout(location=9) in vec3 aRate;    // a linear organ set's rate (LinearOrganSet; 0 when absent)
-  uniform float uOrigin, uCrop;        // uCrop: the crop's weight now (PlantOutput.cropLoad)
+  ${FrameGlsl}
+  uniform float uOrigin;
   uniform float uRateX;                // a linear organ set's x - 1 (0 for other meshes)
-  uniform mat4 uVP;
-  uniform float uTime, uWind;
   ${SeasonGlsl}
   out vec3 vN, vC, vW, vP;
   out float vOrd, vAO;
@@ -175,8 +192,7 @@ export const VsInst = `#version 300 es
   layout(location=12) in vec4 iBend;   // bytes: direction (int8 x 2), curvature (unorm16)
   layout(location=13) in vec3 iLoad;   // snorm16 x 3 (x uLoadMax); 0 when absent
   layout(location=14) in vec4 iTime;   // unorm8 x 4 over uTMin + uTRange; 0 when absent
-  uniform mat4 uVP;
-  uniform float uTime, uWind, uCrop;
+  ${FrameGlsl}
   uniform float uKind;                 // the instances' timelines: 0 none, 1 organ, 2 fruit (by season)
   uniform vec3 uPosMin, uPosRange;     // the set's ranges (InstanceSet)
   uniform vec2 uColRange, uPhRange;
@@ -360,12 +376,11 @@ export const VsTube = `#version 300 es
   uniform vec4 uRib;                       // TubeSet.crossSection: ribCount, ribDepth, buttressCount, buttressReach
   uniform vec3 uPad;                       // and padWidth, padThickness, padRadius
   uniform vec3 uTint[4];
-  uniform float uSeason; uniform vec2 uDieDown;   // tubes.dieDown, or a span past the year's end
+  uniform vec2 uDieDown;                   // tubes.dieDown, or a span past the year's end
   uniform vec2 uPhRange;
   uniform float uSwayMax;
-  uniform mat4 uVP;
-  uniform float uTime, uWind;
-  uniform vec3 uEye; uniform float uThin;  // the thinnest a tube is drawn, in radians at the eye (TUBE_THIN_PX)
+  ${FrameGlsl}
+  uniform float uThin;  // the thinnest a tube is drawn, in radians at the eye (TUBE_THIN_PX)
   out vec3 vN, vC, vW, vP;
   out float vOrd, vAO;
   out vec4 vBark;                          // for the bark's pattern (BARK_GLSL)
@@ -703,8 +718,7 @@ export const BladeGlsl = `
   uniform float uX;
   uniform float uPeakPow, uVFold, uNBias, uSag, uApex, uBase, uLobes, uLobeDepth, uSerr, uTeeth, uRuffleRad, uBendDeg, uVarieg, uCoil, uGrav, uFloor, uThick;
   uniform vec3 uVarCol, uGravDir, uUp, uAbax;
-  uniform mat4 uVP;
-  uniform float uTime, uWind;
+  ${FrameGlsl}
   ${SeasonGlsl}
   out vec3 vN, vC, vW, vP;
   out float vOrd, vAO;
@@ -1031,8 +1045,7 @@ export const FsMainOf = (bark: boolean | 'far') => `#version 300 es
   precision highp float;
   in vec3 vN, vC, vW, vP;
   in float vOrd, vAO;
-  uniform vec3 uLightDir, uEye;
-  uniform int uDebug;
+  ${FrameGlsl}
   uniform vec4 uMat;                   // the part's glTF material (PlantOutput.materials): roughness, diffuse transmission, double-sided
   uniform vec3 uSSS;                   // diffuseTransmissionColorFactor (linear)
   uniform vec4 uSheen;                 // KHR_materials_sheen: colour (linear), roughness
@@ -1152,7 +1165,7 @@ export const FsMain = FsMainOf(false);
 export const VsLine = `#version 300 es
   layout(location=0) in vec3 aPos;
   layout(location=1) in vec3 aCol;
-  uniform mat4 uVP;
+  ${FrameGlsl}
   out vec3 vC;
   // (a little toward the eye: the grid lies on the ground's surface)
   void main() { gl_Position = uVP * vec4(aPos, 1.0); gl_Position.z -= 2e-4 * gl_Position.w; vC = aCol; }`;

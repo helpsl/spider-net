@@ -1,6 +1,7 @@
 import type { TubeSet } from '@helpsl/verdant';
 import { tubesAt } from './host/output';
 import { Clamp, Deg2Rad, V3, type Vec3 } from './Math';
+import { Loc } from './Gl';
 import { scene } from './Scene';
 import { RibFadeReach, TubeTexW } from './Shaders';
 
@@ -652,7 +653,7 @@ export function PickTubes(tg: TubeGl, view: View | null, pxPerRad: number, t: nu
   const key = JSON.stringify([view, pxPerRad, t, tg.bake.key, !!F]);
   if (tg.selKey === key) return;
   tg.selKey = key;
-  const prog = scene.progTubeSel, u = (k: string) => gl.getUniformLocation(prog, k);
+  const prog = scene.progTubeSel, u = (k: string) => Loc(prog, k);
   gl.useProgram(prog);
   const units = [tg.tubesTex, tg.growPtsTex, tg.growTubesTex, tg.bake.a, tg.selA, tg.selB, tg.stepTex];
   units.forEach((x, i) => {
@@ -729,7 +730,7 @@ export function BakeTubes(tg: TubeGl, t: number, cropW: number) {
     return;
   }
   // (the bake's program: made with the float targets a bake needs)
-  const prog = scene.progTubeBake as WebGLProgram, u = (k: string) => gl.getUniformLocation(prog, k);
+  const prog = scene.progTubeBake as WebGLProgram, u = (k: string) => Loc(prog, k);
   gl.useProgram(prog);
   const units = [tg.ptsTex, tg.loadTex, tg.growPtsTex, tg.aoTex, bk.endTex];
   units.forEach((x, i) => {

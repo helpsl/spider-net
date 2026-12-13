@@ -144,3 +144,19 @@ export function UploadTemplateMesh(level: TemplateMesh | null | undefined): Mesh
     },
   };
 }
+
+const locs = new WeakMap<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
+/** A uniform's location in a program, looked up once. */
+export function Loc(prog: WebGLProgram, name: string): WebGLUniformLocation | null {
+  let m = locs.get(prog);
+  if (!m) locs.set(prog, m = new Map());
+  let l = m.get(name);
+  if (l === undefined) m.set(name, l = scene.gl.getUniformLocation(prog, name));
+  return l;
+}
+
+/** A program's uniform block `name` read from binding point `binding` (nothing where it has none). */
+export function BindBlock(prog: WebGLProgram, name: string, binding: number) {
+  const gl = scene.gl, i = gl.getUniformBlockIndex(prog, name);
+  if (i !== gl.INVALID_INDEX) gl.uniformBlockBinding(prog, i, binding);
+}

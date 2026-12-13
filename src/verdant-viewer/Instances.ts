@@ -2,7 +2,7 @@ import type { InstanceSet, Template, TemplateMesh, TubeSet } from '@helpsl/verda
 import { Clamp } from './Math';
 import { scene } from './Scene';
 import { BladeLodPx, HullLodPx, NeedleLodSteps, OctahedronLodPx, PruneSteps } from './Shaders';
-import { UploadTemplateMesh, type MeshGl } from './Gl';
+import { Loc, UploadTemplateMesh, type MeshGl } from './Gl';
 import { CullFrustum, InFrustum, TubeTip, ViewMoved, type View } from './Tubes';
 
 /**
@@ -590,7 +590,7 @@ function PickStart(nm: InstLodSet, view: View, pxPerRad: number) {
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     nm.pick = { vao, inBuf, outBuf, sync: null, view: null, pxPerRad: 0, frames: 0 };
   }
-  const pk = nm.pick, F = CullFrustum(view), u = (k: string) => gl.getUniformLocation(prog, k);
+  const pk = nm.pick, F = CullFrustum(view), u = (k: string) => Loc(prog, k);
   gl.useProgram(prog);
   gl.uniform3fv(u('uEye'), view.eye);
   gl.uniform1f(u('uCull'), F ? 1 : 0);

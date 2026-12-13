@@ -2,7 +2,7 @@ import type { TubeSet } from '@helpsl/verdant';
 import { plantGlb } from './host/mesh';
 import { cropWeightAt } from './host/output';
 import { InitCamera } from './Camera';
-import { MakeProg } from './Gl';
+import { BindBlock, Loc, MakeProg } from './Gl';
 import { BindInstanceStreams, BucketLods, DrawRanges, MoveAnchored, PickLods, PickMin, SortMs } from './Instances';
 import { Clamp, M4 } from './Math';
 import { hexToRgb } from './host/params';
@@ -12,7 +12,7 @@ import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, 
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { BarkPatterns, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, ShadowUnit, VsFrond, VsInst, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
+import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, ShadowUnit, VsFrond, VsInst, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
 import { BakeTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
@@ -61,6 +61,19 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     ]);
     const shadowMap = MakeShadowMap();
     const progSky = MakeProg(VsSky, FsSky);
+    // the frame's shared uniforms (FrameGlsl): one buffer for the view, one for the sun's
+    for (const p of [progMain, progInst, progLine, progTube, progTubeFar, progOrgan, progFrond, progSky, ...shadowProgs.values()]) {
+      BindBlock(p, 'Frame', FrameBinding);
+      gl.useProgram(p);
+      gl.uniform1i(Loc(p, 'uShadow'), ShadowUnit);
+    }
+    const frameBufs = [gl.createBuffer()!, gl.createBuffer()!];
+    for (const b of frameBufs) {
+      gl.bindBuffer(gl.UNIFORM_BUFFER, b);
+      gl.bufferData(gl.UNIFORM_BUFFER, FrameFloats * 4, gl.DYNAMIC_DRAW);
+    }
+    gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+    const frameData = new Float32Array(FrameFloats), frameInts = new Int32Array(frameData.buffer);
     gl.enable(gl.DEPTH_TEST);
 
     // The canvas draws at the screen's own resolution: one drawn pixel for each device
@@ -302,20 +315,6 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       // the daylight, × the exposure (Sky.ts), for the lit passes and the sky
       const day = DaylightNow(curLightDir), k = day.exposure;
       const ex = (v: readonly number[]) => v.map(x => x * k);
-      const daylightUniforms = (prog: WebGLProgram, shadowed: boolean) => {
-        const u = (name: string) => gl.getUniformLocation(prog, name);
-        gl.uniform3fv(u('uSunDir'), day.sunDir);
-        gl.uniform3fv(u('uSunE'), ex(day.sun));
-        const at = [day.sunDir[0], Math.max(day.sunDir[1], 0.01), day.sunDir[2]], al = Math.hypot(at[0], at[1], at[2]);
-        gl.uniform3fv(u('uSunAt'), at.map(v => v / al));
-        gl.uniform3fv(u('uSH[0]'), ex(day.sh));
-        gl.uniform3fv(u('uPerez[0]'), day.perez);
-        gl.uniform3f(u('uZenith'), day.zenith[0] * k, day.zenith[1], day.zenith[2]);
-        gl.uniform3fv(u('uGroundL'), ex(day.ground));
-        gl.uniform1i(u('uShadow'), ShadowUnit);
-        gl.uniformMatrix4fv(u('uShadowVP'), false, shadowMap.vp);
-        gl.uniform3f(u('uShadowTexel'), shadowed ? 1 : 0, shadowMap.texelM, 1 / shadowMap.size);
-      };
       // the leaves' underside: its albedo over the upper side's (the parameters')
       let abaxial = [1, 1, 1];
       try {
@@ -325,28 +324,50 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       // the sun's shadow map, drawn by the passes from the sun (its own pass below, the frame's after)
       const shadowsOn = day.sun[1] > 0 && state.debugMode === 0;
       if (shadowsOn) AimShadowMap(shadowMap, day.sunDir, scene.curBounds.min, scene.curBounds.max);
+      // the frame's shared uniforms (FrameGlsl's order)
+      const cropW = curCropLoad ? cropWeightAt(curCropLoad, state.season) : 0;
+      {
+        const F = frameData, put = (at: number, v: ArrayLike<number>) => F.set(v, at);
+        const at = [day.sunDir[0], Math.max(day.sunDir[1], 0.01), day.sunDir[2]], al = Math.hypot(at[0], at[1], at[2]);
+        put(16, shadowMap.vp);
+        put(32, eye); F[35] = now * 0.001;
+        put(36, day.sunDir); F[39] = state.wind;
+        put(40, ex(day.sun)); F[43] = cropW;
+        put(44, at.map(v => v / al)); F[47] = state.season;
+        put(48, curSeasonKeys);
+        put(52, [day.zenith[0] * k, day.zenith[1], day.zenith[2]]); frameInts[55] = state.debugMode;
+        put(56, ex(day.ground));
+        put(60, [shadowsOn ? 1 : 0, shadowMap.texelM, 1 / shadowMap.size]);
+        put(64, curLightDir);
+        const sh = ex(day.sh);
+        for (let q = 0; q < 9; q++) put(68 + q * 4, sh.slice(q * 3, q * 3 + 3));
+        for (let q = 0; q < 5; q++) put(104 + q * 4, day.perez.slice(q * 3, q * 3 + 3));
+        [vp, shadowMap.vp].forEach((m, q) => {
+          put(0, m);
+          gl.bindBuffer(gl.UNIFORM_BUFFER, frameBufs[q]);
+          gl.bufferSubData(gl.UNIFORM_BUFFER, 0, F);
+        });
+        gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+      }
 
 
       // (only: one pass alone, or none of them; else all)
       const drawPasses = (only?: WebGLProgram | null, shadow = false) => {
+        gl.bindBufferBase(gl.UNIFORM_BUFFER, FrameBinding, frameBufs[shadow ? 1 : 0]);
         if (!shadow && only === undefined) {
           // the sky behind it all, and the ground (its depth written: the roots stay under it)
           gl.depthFunc(gl.ALWAYS);
           gl.useProgram(progSky);
-          daylightUniforms(progSky, shadowsOn);
-          gl.uniformMatrix4fv(gl.getUniformLocation(progSky, 'uInvVP'), false, M4.invert(vp));
-          gl.uniformMatrix4fv(gl.getUniformLocation(progSky, 'uVP'), false, vp);
-          gl.uniform3fv(gl.getUniformLocation(progSky, 'uGroundAlbedo'), GroundAlbedo);
-          gl.uniform1f(gl.getUniformLocation(progSky, 'uGround'), state.rootMedium === 'soil' ? 1 : 0);
-          gl.uniform3fv(gl.getUniformLocation(progSky, 'uEye'), eye);
-          gl.uniform3fv(gl.getUniformLocation(progSky, 'uSunDisc'), ex(day.sunDisc));
-          gl.uniform1f(gl.getUniformLocation(progSky, 'uSunCos'), Math.cos(0.004654));
+          gl.uniformMatrix4fv(Loc(progSky, 'uInvVP'), false, M4.invert(vp));
+          gl.uniform3fv(Loc(progSky, 'uGroundAlbedo'), GroundAlbedo);
+          gl.uniform1f(Loc(progSky, 'uGround'), state.rootMedium === 'soil' ? 1 : 0);
+          gl.uniform3fv(Loc(progSky, 'uSunDisc'), ex(day.sunDisc));
+          gl.uniform1f(Loc(progSky, 'uSunCos'), Math.cos(0.004654));
           gl.drawArrays(gl.TRIANGLES, 0, 3);
           gl.depthFunc(gl.LESS);
         }
         if (!shadow && only === undefined && lineVAO && lineCount > 0) {
           gl.useProgram(progLine);
-          gl.uniformMatrix4fv(gl.getUniformLocation(progLine, 'uVP'), false, vp);
           gl.bindVertexArray(lineVAO);
           gl.drawArrays(gl.LINES, 0, lineCount);
         }
@@ -358,21 +379,10 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           if (base === progOrgan && !organGL.length && !recGL.some(e => e.blades)) continue;
           if (base === progFrond && !frondGL.length && !recGL.some(e => e.gpu)) continue;
           gl.useProgram(prog);
-          gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uVP'), false, shadow ? shadowMap.vp : vp);
-          if (!shadow) daylightUniforms(prog, shadowsOn);
-          gl.uniform1f(gl.getUniformLocation(prog, 'uTime'), now * 0.001);
-          gl.uniform1f(gl.getUniformLocation(prog, 'uWind'), state.wind);
-          gl.uniform3fv(gl.getUniformLocation(prog, 'uLightDir'), curLightDir);
-          gl.uniform1i(gl.getUniformLocation(prog, 'uDebug'), state.debugMode);
-          gl.uniform1f(gl.getUniformLocation(prog, 'uSeason'), state.season);
-          const cropW = curCropLoad ? cropWeightAt(curCropLoad, state.season) : 0;
-          gl.uniform1f(gl.getUniformLocation(prog, 'uCrop'), cropW);
-          gl.uniform4fv(gl.getUniformLocation(prog, 'uSeasonKeys'), curSeasonKeys);
-          const uKeysLoc = gl.getUniformLocation(prog, 'uKeys'), uVTimeLoc = gl.getUniformLocation(prog, 'uVTime');
-          gl.uniform3fv(gl.getUniformLocation(prog, 'uEye'), eye);
-          const uMatLoc = gl.getUniformLocation(prog, 'uMat'), uSSSLoc = gl.getUniformLocation(prog, 'uSSS');
-          const uSheenLoc = gl.getUniformLocation(prog, 'uSheen'), uCoatLoc = gl.getUniformLocation(prog, 'uCoat');
-          const uAbaxialLoc = gl.getUniformLocation(prog, 'uAbaxial'), uVaryLoc = gl.getUniformLocation(prog, 'uVary');
+          const uKeysLoc = Loc(prog, 'uKeys'), uVTimeLoc = Loc(prog, 'uVTime');
+          const uMatLoc = Loc(prog, 'uMat'), uSSSLoc = Loc(prog, 'uSSS');
+          const uSheenLoc = Loc(prog, 'uSheen'), uCoatLoc = Loc(prog, 'uCoat');
+          const uAbaxialLoc = Loc(prog, 'uAbaxial'), uVaryLoc = Loc(prog, 'uVary');
           const setMat = (name: string | undefined) => {
             // (a mesh without a material's name: drawn as without materials)
             const q = curMaterials && curMaterials[name as keyof typeof curMaterials];
@@ -387,7 +397,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             gl.uniform1f(uVaryLoc, name === 'leaves' ? 1 : 0);
           };
           if (tubePass && tubeGL) {
-            const ts = tubeGL.set, u = (k: string) => gl.getUniformLocation(prog, k);
+            const ts = tubeGL.set, u = (k: string) => Loc(prog, k);
             setMat('wood');
             const bk = tubeGL.bake;
             [tubeGL.ptsTex, tubeGL.tubesTex, tubeGL.selTex, tubeGL.borneTex, null, bk.a, bk.b, tubeGL.lenTex].forEach((t, i) => {
@@ -410,7 +420,6 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             gl.uniform1i(u('uBorne'), 3);
             gl.uniform3fv(u('uTint'), ts.tintColors.flat());
             gl.uniform2fv(u('uDieDown'), ts.dieDown || [2, 3]);
-            gl.uniform1f(u('uSeason'), state.season);
             gl.uniform2fv(u('uPhRange'), ts.phaseRange);
             gl.uniform1f(u('uSwayMax'), ts.swayMax);
             gl.uniform1f(u('uJunction'), ts.junctionSwell || 0);
@@ -437,7 +446,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             }
             gl.activeTexture(gl.TEXTURE0);
           } else if (base === progOrgan) {
-            const u = (k: string) => gl.getUniformLocation(prog, k);
+            const u = (k: string) => Loc(prog, k);
             setMat('leaves');
             gl.uniform1f(uKeysLoc, 3);
             gl.activeTexture(gl.TEXTURE0);
@@ -456,7 +465,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             }
             gl.bindTexture(gl.TEXTURE_2D, null);
           } else if (base === progFrond) {
-            const u = (k: string) => gl.getUniformLocation(prog, k);
+            const u = (k: string) => Loc(prog, k);
             setMat('leaves');
             gl.uniform1f(uKeysLoc, 3);
             gl.uniform1i(u('uOrg'), 0);
@@ -489,18 +498,18 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
               setMat(m.mat);
               gl.uniform1f(uKeysLoc, m.keys);
               gl.uniform1f(uVTimeLoc, m.vtime);
-              gl.uniform1f(gl.getUniformLocation(prog, 'uOrigin'), m.origin);
+              gl.uniform1f(Loc(prog, 'uOrigin'), m.origin);
               gl.bindVertexArray(m.vao);
               gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
               drawnTris += m.count / 3;
             }
             // linear organ sets: at the organs' growth time
-            const uRateXLoc = gl.getUniformLocation(prog, 'uRateX');
+            const uRateXLoc = Loc(prog, 'uRateX');
             for (const m of linearGL) {
               setMat(m.mat);
               gl.uniform1f(uKeysLoc, m.keys);
               gl.uniform1f(uVTimeLoc, m.vtime);
-              gl.uniform1f(gl.getUniformLocation(prog, 'uOrigin'), m.origin);
+              gl.uniform1f(Loc(prog, 'uOrigin'), m.origin);
               gl.uniform1f(uRateXLoc, Clamp(OrganNow() / Math.max(0.05, m.years), 0.08, 1) - 1);
               gl.bindVertexArray(m.vao);
               gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
@@ -517,26 +526,26 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
               setMat(m.mat);
               gl.uniform1f(uKeysLoc, m.keys);
               gl.uniform1f(uVTimeLoc, m.vtime);
-              gl.uniform1f(gl.getUniformLocation(prog, 'uOrigin'), m.origin);
+              gl.uniform1f(Loc(prog, 'uOrigin'), m.origin);
               gl.bindVertexArray(m.vao);
               gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
               drawnTris += m.count / 3;
             }
           } else {
             const pxPerRad = LodPxPerRad(canvas);
-            const uKindLoc = gl.getUniformLocation(prog, 'uKind');
+            const uKindLoc = Loc(prog, 'uKind');
             const U: Record<string, WebGLUniformLocation | null> = {};
-            for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn', 'uSwellUntil', 'uTplMin', 'uTplRange', 'uTplFlutter', 'uTplColMax', 'uTplTMin', 'uTplTRange']) U[k] = gl.getUniformLocation(prog, k);
+            for (const k of ['uPosMin', 'uPosRange', 'uColRange', 'uPhRange', 'uSwayMax', 'uNormalUp', 'uBendMax', 'uLoadMax', 'uTMin', 'uTRange', 'uTStream', 'uLifeMode', 'uLifeMax', 'uLeafScale', 'uGrowIn', 'uSwellUntil', 'uTplMin', 'uTplRange', 'uTplFlutter', 'uTplColMax', 'uTplTMin', 'uTplTRange']) U[k] = Loc(prog, k);
             const g = GrowNow();
             const leafK = LeafMul(g) / LeafMul(curTop), growIn = Math.max(0.5, 0.1 * curYears);
-            gl.uniform1f(gl.getUniformLocation(prog, 'uGrow'), g);
-            const VF = ViewFrustum(view), uCullBound = gl.getUniformLocation(prog, 'uCullBound');
+            gl.uniform1f(Loc(prog, 'uGrow'), g);
+            const VF = ViewFrustum(view), uCullBound = Loc(prog, 'uCullBound');
             if (VF) {
-              gl.uniform3fv(gl.getUniformLocation(prog, 'uCullO'), VF.o);
-              gl.uniform3fv(gl.getUniformLocation(prog, 'uCullF'), VF.f);
-              gl.uniform3fv(gl.getUniformLocation(prog, 'uCullR'), VF.rt);
-              gl.uniform3fv(gl.getUniformLocation(prog, 'uCullU'), VF.up);
-              gl.uniform4f(gl.getUniformLocation(prog, 'uCullC'), VF.cV, VF.sV, VF.cH, VF.sH);
+              gl.uniform3fv(Loc(prog, 'uCullO'), VF.o);
+              gl.uniform3fv(Loc(prog, 'uCullF'), VF.f);
+              gl.uniform3fv(Loc(prog, 'uCullR'), VF.rt);
+              gl.uniform3fv(Loc(prog, 'uCullU'), VF.up);
+              gl.uniform4f(Loc(prog, 'uCullC'), VF.cV, VF.sV, VF.cH, VF.sH);
             }
             scene.jobUntil = performance.now() + SortMs;
             // (the shadow's pass: the levels the view picked)
