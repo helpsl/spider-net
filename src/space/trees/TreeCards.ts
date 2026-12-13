@@ -245,7 +245,7 @@ void main() {
     treeVertex(a_position, a_color, a_ao, position, colour, ao);
   // Unlit (the cards are lit when drawn), with Verdant's ambient occlusion:
   // the inside of the crown darker.
-  v_color = colour * (0.45 + 0.55 * ao);
+  v_color = colour * pow(0.45 + 0.55 * ao, 1.0 / 2.2);   // (shade the others cast: times the colour as light, which albedo() makes of it)
   // The crown's normal, not the leaf's: a leaf's own normal is mostly the
   // angle it happens to hang at; the crown's (an ellipsoid round it, its
   // surface normal at this point's direction) lights the tree as a rounded

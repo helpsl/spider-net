@@ -211,6 +211,22 @@ ${ShadePrecision} vec3 light(${ShadePrecision} vec3 n, ${ShadePrecision} vec3 up
   ${ShadePrecision} vec3 through = vec3(1.05, 1.12, 0.55) * (pow(behind, 4.0) * 0.4 + behind * 0.06);
   return ambient * sky + sunColor * (sun + through) + moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
 }
+// Wood: no light comes through it.
+${ShadePrecision} vec3 woodLight(${ShadePrecision} vec3 n, ${ShadePrecision} vec3 up) {
+  ${ShadePrecision} vec3 ambient = min(u_ambient, ${ShadeMost}), sunColor = min(u_sunColor, ${ShadeMost}), moonColor = min(u_moonColor, ${ShadeMost});
+  return ambient * (0.8 + 0.3 * dot(n, up)) + sunColor * max(dot(n, u_toSun) * 0.6 + 0.4, 0.0) + moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
+}
+// A leaf, a sheet lit on the side seen (n: its normal on that side), as
+// Verdant's viewer lights one: the sun on it, and the share 'through' of
+// the light on its other side, yellower as light through a leaf is.
+${ShadePrecision} vec3 leafLight(${ShadePrecision} vec3 n, ${ShadePrecision} vec3 up, ${ShadePrecision} vec3 toEye, ${ShadePrecision} float through) {
+  ${ShadePrecision} vec3 ambient = min(u_ambient, ${ShadeMost}), sunColor = min(u_sunColor, ${ShadeMost}), moonColor = min(u_moonColor, ${ShadeMost});
+  ${ShadePrecision} float facing = dot(n, u_toSun), high = dot(n, up);
+  ${ShadePrecision} vec3 lit = ambient * (0.8 + 0.3 * high) + sunColor * (max(facing, 0.0) * 0.72 + clamp((facing + 0.35) / 1.35, 0.0, 1.0) * 0.22);
+  ${ShadePrecision} float into = pow(max(dot(-toEye, u_toSun), 0.0), 4.0);
+  ${ShadePrecision} vec3 behind = vec3(1.05, 1.12, 0.55) * (ambient * (0.8 - 0.3 * high) * 0.5 + sunColor * (max(-facing, 0.0) * 0.75 + into * 0.25));
+  return mix(lit, behind, through) + moonColor * 0.6 * (0.5 + 0.5 * max(high, 0.0));
+}
 bool covered(float alpha) {
   float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   return alpha >= (u_coverage > 0.5 ? 0.02 : dither);
@@ -328,7 +344,7 @@ void main() {
   vec3 world = treePoint(local, x, z);
   v_smooth = treeDirection(normal, x, z);
   v_bark = vec4(treeDirection(bark.xyz, x, z), bark.w);
-  v_color = colour * (0.45 + 0.55 * ao);
+  v_color = colour * pow(0.45 + 0.55 * ao, 1.0 / 2.2);   // (shade the others cast: times the colour as light, which albedo() makes of it)
   v_up = a_up;
   v_fromCamera = world;
   v_fade = a_tree.z;
@@ -363,7 +379,7 @@ void place(vec3 local, vec3 colour, float ao) {
   v_bark = vec4(0.0);
   v_smooth = vec3(0.0);
   vec3 world = treePoint(local);
-  v_color = colour * (0.45 + 0.55 * ao);
+  v_color = colour * pow(0.45 + 0.55 * ao, 1.0 / 2.2);   // (shade the others cast: times the colour as light, which albedo() makes of it)
   v_up = u_up;
   v_fromCamera = world;
   v_fade = 1.0;
@@ -429,6 +445,13 @@ uniform vec4 u_positionMin;                   // xyz; w: sizes times this
 uniform vec4 u_positionRange;                 // xyz; w: u_bendMax
 uniform vec2 u_colorRange;
 uniform vec2 u_thin;                          // thinned beyond x metres, to no fewer than y of them (see ThinNear)
+uniform vec2 u_leaf;                          // the set's normalUp (Verdant's InstanceSet: its normals lean so far to the tree's up), and the share of light through the part (its material's)
+// A template's normal from its two bytes (an octahedron unfolded, as Verdant's TemplateMesh.normal).
+vec3 templateNormal(vec2 e) {
+  vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+  n.xy -= sign(n.xy) * max(-n.z, 0.0);
+  return normalize(n);
+}
 ${detailShared}
 ${DetailedRankGLSL}
 float ramp(float a, float b) {
@@ -457,9 +480,17 @@ void main() {
   }
   uvec2 bytes = uvec2(a_bend.x & 255u, a_bend.x >> 8u);
   vec2 to = vec2(ivec2(bytes)) - vec2(greaterThanEqual(bytes, uvec2(128u))) * 256.0;   // signed
-  vec3 p = bend(u_templateMin + a_position.xyz * u_templateRange.xyz, vec3(max(to / 127.0, -1.0), float(a_bend.y) / 65535.0 * u_positionRange.w));
+  vec3 flat_ = u_templateMin + a_position.xyz * u_templateRange.xyz, bent = vec3(max(to / 127.0, -1.0), float(a_bend.y) / 65535.0 * u_positionRange.w);
+  vec3 p = bend(flat_, bent);
+  // (The normal bent with it: Verdant's own lines.)
+  vec3 normal = templateNormal(vec2(a_color.a, a_color2.a) * 2.0 - 1.0);
+  if (bent.z >= 1e-6) {
+    float ph = bent.z * flat_.z, c = cos(ph), s = sin(ph), nh = dot(normal.xy, bent.xy);
+    normal = vec3(normal.xy - nh * bent.xy + (normal.z * s + nh * c) * bent.xy, normal.z * c - nh * s);
+  }
   vec4 q = normalize(a_turn);
   p += 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p);
+  normal += 2.0 * cross(q.xyz, cross(q.xyz, normal) + q.w * normal);
   float scale = unpackHalf2x16(a_placing.w).x / sqrt(keep);
   vec3 local = anchor + p * (scale * a_look.z * u_positionMin.w);
   vec3 colour = u_fruit > 0.5 ? mix(a_color.rgb, a_color2.rgb, a_look.w)
@@ -467,6 +498,9 @@ void main() {
     : mix(a_color2.rgb, a_color3.rgb, ramp(u_seasonKeys.z, u_seasonKeys.w));
   float multiplier = mix(u_colorRange.x, u_colorRange.y, a_look.y) * u_templateRange.w;
   place(local, min(colour * multiplier, vec3(1.0)) * u_tint, a_look.x * a_position.w);
+  // (A direction: treePoint's turn, without its place and size.)
+  v_smooth = mix((treePoint(normal) - u_base) / u_tree.y, u_up, u_leaf.x);
+  v_bark = vec4(u_leaf.y, 0.0, 0.0, -1.0);
 }`;
 
 /**
@@ -532,7 +566,7 @@ void main() {
   vec3 world = treePoint(a_position, x, z);
   v_bark = vec4(0.0);
   v_smooth = vec3(0.0);
-  v_color = a_color * (0.45 + 0.55 * a_ao);
+  v_color = a_color * pow(0.45 + 0.55 * a_ao, 1.0 / 2.2);   // (shade the others cast: times the colour as light, which albedo() makes of it)
   v_up = a_up;
   v_fromCamera = world;
   v_fade = 1.0;
@@ -558,7 +592,11 @@ void main() {
   // across the pixel.
   vec3 toEye = normalize(-v_fromCamera);
   vec3 n;
-  if (dot(v_smooth, v_smooth) > 0.25)
+  // (A template's: its own normals, a sheet lit on the side seen.)
+  bool sheet = v_bark.w < -0.5;
+  if (sheet)
+    n = normalize(v_smooth) * (gl_FrontFacing ? 1.0 : -1.0);
+  else if (dot(v_smooth, v_smooth) > 0.25)
     n = normalize(v_smooth);
   else {
     n = normalize(cross(dFdx(v_fromCamera), dFdy(v_fromCamera)));
@@ -570,7 +608,8 @@ void main() {
   if (v_bark.w > 0.002)
     n = normalize(mix(n, normalize(v_bark.xyz), v_bark.w));
   ${ShadePrecision} vec3 colour = v_color;
-  outColor = vec4(display(albedo(colour) * light(n, normalize(v_up), toEye)), 1.0);
+  ${ShadePrecision} vec3 lit = sheet ? leafLight(n, normalize(v_up), toEye, v_bark.x) : dot(v_smooth, v_smooth) > 0.25 ? woodLight(n, normalize(v_up)) : light(n, normalize(v_up), toEye);
+  outColor = vec4(display(albedo(colour) * lit), 1.0);
 }`;
 
 const bakeVertexShader = `#version 300 es
@@ -593,7 +632,7 @@ void main() {
     tubeVertex(a_ring, gl_VertexID, position, smoothNormal, colour, ao, bark);
   else
     treeVertex(a_position, a_color, a_ao, position, colour, ao);
-  v_color = colour * (0.45 + 0.55 * ao);
+  v_color = colour * pow(0.45 + 0.55 * ao, 1.0 / 2.2);   // (shade the others cast: times the colour as light, which albedo() makes of it)
   gl_Position = u_viewProjection * vec4(position, 1.0);
 }`;
 
@@ -1285,7 +1324,7 @@ export default class NearTrees {
         fruit: data.Fruit,
         parts: data.Parts.map((part) => ({
           vertices: buffer(gl.ARRAY_BUFFER, part.Vertices), indices: buffer(gl.ELEMENT_ARRAY_BUFFER, part.Indices), count: part.Indices.length,
-          indexType: part.Indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, min: part.PositionMin, range: [...part.PositionRange, part.ColorMax],
+          indexType: part.Indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, min: part.PositionMin, range: [...part.PositionRange, part.ColorMax], through: part.Through,
         })),
       };
       this.templateBuffers.set(id, template);
@@ -2078,6 +2117,7 @@ export default class NearTrees {
           const of = set.parts[part];
           gl.uniform3fv(u.u_templateMin, of.min);
           gl.uniform4fv(u.u_templateRange, of.range);
+          gl.uniform2f(u.u_leaf, d.normalUp, of.through);
           for (let r = 0; r < drawn.length; r += 2) {
             // (No base instance in WebGL 2: the instances are pointed at from the run's first.)
             this.pointInstances(set, part, drawn[r]);
@@ -2246,6 +2286,7 @@ export default class NearTrees {
             gl.bindVertexArray(array);
             gl.uniform3fv(f.u_templateMin, of.min);
             gl.uniform4fv(f.u_templateRange, of.range);
+            gl.uniform2f(f.u_leaf, d.normalUp, of.through);
             gl.uniform3f(f.u_crown, species.radius, kind.copies, 0.5 * Math.hypot(of.range[0], of.range[1], of.range[2]));
             gl.drawElementsInstanced(gl.TRIANGLES, of.count, of.indexType, 0, low * band.count);
             this.ForestDrawn[1]++;
@@ -2295,6 +2336,8 @@ interface TemplatePart {
   indexType: number;
   min: number[];
   range: number[];
+  /** DetailedTemplate's Through. */
+  through: number;
 }
 
 /** The screen's sides and near plane from a view-projection matrix (each a unit normal and offset, pointing in), for testing many spheres: see SphereInside. */

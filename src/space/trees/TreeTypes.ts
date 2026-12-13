@@ -297,6 +297,8 @@ export interface DetailedSetDecode {
   /** Sizes times this (TreeSpecies.leafScale for leaves and needles; else 1). */
   scale: number;
   bendMax: number;
+  /** Verdant's InstanceSet.normalUp: how far the normals lean to the tree's up, for shading. */
+  normalUp: number;
 }
 
 /**
@@ -317,6 +319,8 @@ export interface DetailedTemplate {
     PositionMin: [number, number, number];
     PositionRange: [number, number, number];
     ColorMax: number;
+    /** The share of the light on its other side that comes through it (the leaves' material's; 0: wood, flowers and fruit). */
+    Through: number;
   }[];
 }
 
@@ -325,7 +329,7 @@ export interface DetailedTemplate {
  * third the size faster; as Verdant's own TemplateMesh): position 3 x 16
  * bits and ambient occlusion 16 bits (code / 65535), then colours 3 x 4
  * bytes (spring, summer, autumn; or unripe, ripe, ripe for fruit; the
- * fourth byte of each unused). Whole vectors of four on 4-byte boundaries,
+ * fourth bytes of the first two the normal, see TreeWorker's DetailedTemplateOf). Whole vectors of four on 4-byte boundaries,
  * as the instances' (see NearTrees.instanceAttributes).
  */
 export const DetailedTemplateBytes = 20;

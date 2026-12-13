@@ -424,7 +424,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     if (!template)
       continue;
     if (!templates.has(set.template))
-      templates.set(set.template, DetailedTemplateOf(template, season));
+      templates.set(set.template, DetailedTemplateOf(template, season, plant.materials.leaves.extensions?.KHR_materials_diffuse_transmission?.diffuseTransmissionFactor ?? 0));
     const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
     const reach = TemplateReach(template);
     const { instances: I, timeline, loadOffset } = DecodeInstances(set), load = crop && loadOffset;
@@ -510,7 +510,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
       Template: set.template, Instances: out, Count: kept.length, Ranges: ranges,
       Decode: {
         positionMin: [min[0], min[1], min[2]], positionRange: [range[0], range[1], range[2]], colorRange: [...set.colorRange],
-        scale, bendMax: bend ? set.bendMax ?? 0 : 0,
+        scale, bendMax: bend ? set.bendMax ?? 0 : 0, normalUp: set.normalUp ?? 0,
       },
     });
   }
@@ -659,7 +659,7 @@ function TemplateReach(template: Template) {
  * conifer's pollen cones, shed for most of the year, are half a twig
  * cluster's vertices).
  */
-function DetailedTemplateOf(template: Template, season: number): DetailedTemplate {
+function DetailedTemplateOf(template: Template, season: number, leafThrough: number): DetailedTemplate {
   const fruit = template.timeline === 'fruit';
   const parts: DetailedTemplate['Parts'] = [];
   for (const part of template.parts) {
@@ -705,10 +705,17 @@ function DetailedTemplateOf(template: Template, season: number): DetailedTemplat
         [first, second, third].forEach((colours, c) => view.setUint8(o + 8 + c * 4 + a, Math.round(Math.max(0, colours[v * 3 + a]) / colorMax * 255)));
       }
       view.setUint16(o + 6, Math.round(Math.min(1, Math.max(0, mesh.ao ? mesh.ao[v] : 1)) * 65535), true);
+      // The normal, folded onto an octahedron (as Verdant's TemplateMesh.normal), in the first two colours' spare bytes.
+      const nx = mesh.normal[v * 3], ny = mesh.normal[v * 3 + 1], nz = mesh.normal[v * 3 + 2], sum = Math.abs(nx) + Math.abs(ny) + Math.abs(nz) || 1;
+      let ex = nx / sum, ey = ny / sum;
+      if (nz < 0)
+        [ex, ey] = [(1 - Math.abs(ey)) * (ex >= 0 ? 1 : -1), (1 - Math.abs(ex)) * (ey >= 0 ? 1 : -1)];
+      view.setUint8(o + 11, Math.round((ex * 0.5 + 0.5) * 255));
+      view.setUint8(o + 15, Math.round((ey * 0.5 + 0.5) * 255));
     });
     parts.push({
       Vertices: new Uint8Array(vertices), Indices: kept.length > 0x10000 ? Uint32Array.from(triangles) : Uint16Array.from(triangles),
-      PositionMin: low as [number, number, number], PositionRange: range as [number, number, number], ColorMax: colorMax,
+      PositionMin: low as [number, number, number], PositionRange: range as [number, number, number], ColorMax: colorMax, Through: part.material === 'leaves' ? leafThrough : 0,
     });
   }
   return { Id: template.id, Fruit: fruit, Parts: parts };
