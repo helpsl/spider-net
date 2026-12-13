@@ -6,7 +6,7 @@ import { BindBlock, Loc, MakeProg } from './Gl';
 import { BucketLods, DrawInstances, MoveAnchored, PickLods, PickMin, SlotsBusy, SortMs } from './Instances';
 import { Clamp, M4 } from './Math';
 import { hexToRgb } from './host/params';
-import { AimSunVolume, FsSunCountOf, MakeSunVolume, SunCountEnd, SunCountStart, SunDraws, SunView } from './SunVolume';
+import { AimSunVolume, MakeSunVolume, SunDepthEnd, SunDepthStart, SunView } from './SunVolume';
 import { DaylightNow, GroundAlbedo } from './Sky';
 import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, PlaceCrownFronds, RecX, type AxisBladesGl, type CrownFrondGl } from './Organs';
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
@@ -20,6 +20,8 @@ import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from '.
 /** A measurement of the GPU's time under way (gpuTime): a part of the frame drawn alone, a few times. */
 interface GpuJob {
   only: WebGLProgram | null | undefined;
+  /** Instead of passes: the wind's pass (WindTubes), or the sun's volume drawn again. */
+  part?: 'wind' | 'sun';
   scale: number;
   noBark: boolean;
   times: number[];
@@ -64,11 +66,11 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     try { scene.progInstPick = MakeProg(VsInstPick, FsNone, ['vLevel']); } catch { scene.progInstPick = null; }
     const progOrgan = scene.progOrgan = MakeProg(VsOrgan, FsMain);
     const progFrond = scene.progFrond = MakeProg(VsFrond, FsMain);
-    // the sun's volume (SunVolume): each pass's vertex shader, its fragments counted by depth
-    const sunVol = MakeSunVolume(), fsCount = FsSunCountOf(sunVol.targets);
+    // the sun's volume (SunVolume): each pass's vertex shader with no colour, its depth from the sun
+    const sunVol = MakeSunVolume();
     const shadowProgs = new Map<WebGLProgram, WebGLProgram>([
-      [progMain, MakeProg(VsMain, fsCount)], [progInst, MakeProg(vsInst, fsCount)], [progTube, MakeProg(VsTube, fsCount)],
-      [progTubeFar, MakeProg(VsTube, fsCount)], [progOrgan, MakeProg(VsOrgan, fsCount)], [progFrond, MakeProg(VsFrond, fsCount)],
+      [progMain, MakeProg(VsMain, FsNone)], [progInst, MakeProg(vsInst, FsNone)], [progTube, MakeProg(VsTube, FsNone)],
+      [progTubeFar, MakeProg(VsTube, FsNone)], [progOrgan, MakeProg(VsOrgan, FsNone)], [progFrond, MakeProg(VsFrond, FsNone)],
     ]);
     const progSky = MakeProg(VsSky, FsSky);
     // the frame's shared uniforms (FrameGlsl): one buffer for the view, one for the sun's
@@ -166,11 +168,11 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const GPU_SAMPLES = 5, GPU_SETTLE_FRAMES = 90;
     const gpuEl = document.getElementById('st-gpu'), pixel = new Uint8Array(4);
     const gpuJobs: GpuJob[] = [];
-    const gpuTime = (only: WebGLProgram | null | undefined, scale = 1, noBark = false) => new Promise<number>((done) => { gpuJobs.push({ only, scale, noBark, times: [], done }); });
+    const gpuTime = (only: WebGLProgram | null | undefined, scale = 1, noBark = false, part?: GpuJob['part']) => new Promise<number>((done) => { gpuJobs.push({ only, scale, noBark, part, times: [], done }); });
     const median = (a: number[]) => a.slice().sort((x, y) => x - y)[a.length >> 1];
     // (in the stats bar: once for each plant shown, and again on a click)
     let gpuFor: TubeGl | null = null, gpuWait = 0, reporting = false;
-    let sunDrawn: string | null = null;   // (what the sun's volume shows: sunKey)
+    let sunDrawn: string | null = null, sunRedraws = 0;   // (what the sun's volume shows: sunKey; how often it was drawn)
     const showGpu = async () => {
       const none = await gpuTime(null), leaves = await gpuTime(progInst), wood = await gpuTime(progTube), all = await gpuTime(undefined);
       if (gpuEl) gpuEl.textContent = 'leaves ' + Math.max(0, leaves - none).toFixed(1) + ', wood ' + Math.max(0, wood - none).toFixed(1) + ', frame ' + all.toFixed(1) + ' ms';
@@ -221,9 +223,18 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         Object.assign(cam, keep, change);
         await settled();
         cpuTimes = [];
-        const fps = await fpsOver(2500), cpu = cpuTimes.slice();
+        const redraws0 = sunRedraws, fps = await fpsOver(2500), cpu = cpuTimes.slice(), redraws = sunRedraws - redraws0;
         L.push('', '== ' + label + ' (distance ' + f1(cam.dist) + ' m) ==');
         L.push('fps ' + f1(fps) + ' (shown: ' + text('st-fps') + '), canvas ' + canvas.width + ' x ' + canvas.height + '; frame callback cpu median ' + (cpu.length ? median(cpu).toFixed(2) : '?') + ' ms, max ' + (cpu.length ? Math.max(...cpu).toFixed(2) : '?') + ' ms');
+        L.push('sun volume drawn again ' + redraws + ' times in those ' + Math.round(fps * 2.5) + ' frames');
+        if (state.wind > 0) {
+          const wind = state.wind;
+          state.wind = 0;
+          await framesPass(5);
+          const still = await fpsOver(1500);
+          state.wind = wind;
+          L.push('fps with the wind off: ' + f1(still));
+        }
         L.push('drawn triangles ' + text('st-drawn'));
         const tubeGL = scene.tubeGL;
         if (tubeGL) {
@@ -244,6 +255,10 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           L.push('gpu ' + name + ': ' + f1(ms) + ' ms' + (only === undefined ? '' : ' (less the empty frame: ' + f1(Math.max(0, ms - none)) + ')'));
         };
         L.push('gpu empty frame (clear, read back): ' + f1(none) + ' ms');
+        for (const [name, part] of [['wind pass', 'wind'], ['sun volume drawn again', 'sun']] as const) {
+          const ms = await gpuTime(null, 1, false, part);
+          L.push('gpu ' + name + ': ' + f1(ms) + ' ms (less the empty frame: ' + f1(Math.max(0, ms - none)) + ')');
+        }
         await row('whole frame', undefined, 1, false);
         await row('whole frame over a quarter of the pixels', undefined, 0.5, false);
         await row('whole frame without bark pattern', undefined, 1, true);
@@ -286,7 +301,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const loop = (now: number) => {
       const cpuFrom = performance.now();
       const dt = Math.min(0.05, (now - lastT) * 0.001);
-      if (now > lastT && now - lastT < 250) showFps(now - lastT);   // (not a hidden tab's gap)
+      if (now > lastT && now - lastT < 2000) showFps(now - lastT);   // (not a hidden tab's gap)
       lastT = now;
       let drawnTris = 0;
       if (scene.ontogenyPlaying) {
@@ -585,18 +600,20 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       const sunKey = shadowsOn ? JSON.stringify([
         Array.from(sunVol.vp), scene.shadowVer, GrowNow(), OrganNow(), cropW, { ...state, wind: 0 },
         tubeGL?.bake.key, tubeGL?.slots[1].selKey, tubeGL?.slots[1].ver]) : null;
-      if (shadowsOn && (sunKey !== sunDrawn || SlotsBusy(instMeshes, 1))) {
-        sunDrawn = sunKey;
+      const drawSun = () => {
+        sunRedraws++;
         const shown = drawnTris;
         BindWind(tubeGL, false);
-        for (let d = 0; d < SunDraws; d++) {
-          SunCountStart(sunVol, d, shadowProgs.values());
-          drawPasses(undefined, true);
-        }
-        SunCountEnd(sunVol);
+        SunDepthStart(sunVol);
+        drawPasses(undefined, true);
+        SunDepthEnd(sunVol);
         BindWind(tubeGL, true);
         gl.viewport(0, 0, canvas.width, canvas.height);
         drawnTris = shown;
+      };
+      if (shadowsOn && (sunKey !== sunDrawn || SlotsBusy(instMeshes, 1))) {
+        sunDrawn = sunKey;
+        drawSun();
       }
       gl.activeTexture(gl.TEXTURE0 + ShadowUnit);
       gl.bindTexture(gl.TEXTURE_3D, shadowsOn ? sunVol.tex : null);
@@ -615,7 +632,13 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         const jw = Math.max(1, Math.floor(canvas.width * job.scale)), jh = Math.max(1, Math.floor(canvas.height * job.scale));
         gl.viewport(0, 0, jw, jh);
         scene.perfNoBark = job.noBark;
-        drawPasses(job.only);
+        if (job.part === 'sun') {
+          if (shadowsOn) drawSun();
+          gl.viewport(0, 0, jw, jh);
+        } else if (job.part === 'wind') {
+          if (tubeGL && tubeGL.wind) tubeGL.wind.key = '';
+          WindTubes(tubeGL, now * 0.001, Math.max(state.wind, 0.25) * state.windRefSpeed);
+        } else drawPasses(job.only);
         scene.perfNoBark = false;
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
         job.times.push(performance.now() - t0);

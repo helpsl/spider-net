@@ -524,7 +524,7 @@ export function SortStep(nm: InstLodSet, sl: InstSlot, budget: number) {
   });
   sl.view = J.view;
   sl.job = null;
-  scene.shadowVer++;
+  if (sl === nm.slots[1]) scene.shadowVer++;   // (the sun's: what its volume shows)
   return done;
 }
 
