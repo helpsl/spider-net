@@ -232,6 +232,27 @@ ${ShadePrecision} vec3 leafLight(${ShadePrecision} vec3 leaf, ${ShadePrecision} 
   ${ShadePrecision} vec3 back = ambient * (0.8 - 0.3 * high) + sunColor * max(-facing, 0.0);
   return leaf * front + through * (open * back);
 }
+// The gloss of a leaf's cuticle (Verdant's viewer's lines: GGX, F0 0.04):
+// the sun's lobe and the sky's in the mirror's direction. ns: the surface's
+// own normal on the side seen; 'open' stands for the sun's shadow among the
+// leaves (no shadow map here). In highp: the lobe's terms are far from 1.
+${ShadePrecision} vec3 leafGloss(highp vec3 ns, highp vec3 up, highp vec3 toEye, highp float rough, ${ShadePrecision} float open) {
+  ${ShadePrecision} vec3 ambient = min(u_ambient, ${ShadeMost}), sunColor = min(u_sunColor, ${ShadeMost});
+  // (A lobe narrower than the normals turn across a pixel would flicker: widened by that much.)
+  highp vec3 dx = dFdx(ns), dy = dFdy(ns);
+  highp float a2 = min(max(rough * rough, 0.05) * max(rough * rough, 0.05) + min(0.5 * (dot(dx, dx) + dot(dy, dy)), 0.18), 1.0);
+  highp vec3 h = normalize(u_toSun + toEye);
+  highp float NoV = max(dot(ns, toEye), 1e-3), NoL = max(dot(ns, u_toSun), 0.0), NoH = max(dot(ns, h), 0.0), VoH = max(dot(toEye, h), 0.0);
+  highp float dd = NoH * NoH * (a2 - 1.0) + 1.0, D = a2 / (3.14159265 * dd * dd);
+  highp float Vis = 0.5 / (NoL * sqrt(NoV * NoV * (1.0 - a2) + a2) + NoV * sqrt(NoL * NoL * (1.0 - a2) + a2) + 1e-5);
+  highp float F = 0.04 + 0.96 * pow(1.0 - VoH, 5.0);
+  // (The sun's colour here is its light over pi, as an albedo times it is what's seen.)
+  highp float sun = min(3.14159265 * D * Vis * F * NoL, 1.0);   // (capped: leaves smaller than a pixel would sparkle)
+  highp vec4 r4 = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);   // (Karis's fit of the split sum's terms)
+  highp vec2 ab = vec2(-1.04, 1.04) * (min(r4.x * r4.x, exp2(-9.28 * NoV)) * r4.x + r4.y) + r4.zw;
+  highp float sky = (0.04 * ab.x + ab.y) * (0.8 + 0.3 * dot(reflect(-toEye, ns), up));
+  return (sunColor * sun + ambient * sky) * open;
+}
 bool covered(float alpha) {
   float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   return alpha >= (u_coverage > 0.5 ? 0.02 : dither);
@@ -530,7 +551,8 @@ void main() {
   place(local, min(colour, vec3(1.0)) * u_tint, open);
   // (A direction: treePoint's turn, without its place and size.)
   v_smooth = mix((treePoint(normal) - u_base) / u_tree.y, u_up, u_leaf.x);
-  v_bark = vec4(0.45 + 0.55 * open, 0.0, 0.0, -1.0);
+  // (The surface's own normal, for its gloss, its length how open it is to the sky: the fragment shader takes the two apart.)
+  v_bark = vec4((treePoint(normal) - u_base) / u_tree.y * (0.45 + 0.55 * open), -1.0);
 }`;
 
 /**
@@ -617,6 +639,7 @@ in vec3 v_smooth;
 out vec4 outColor;
 uniform vec3 u_through;   // a template's part: the light through it (DetailedTemplate's Through)
 uniform vec4 u_under;     // and its underside (DetailedTemplate's Under)
+uniform float u_gloss;    // and its roughness (DetailedTemplate's Rough; 0: no gloss drawn)
 ${lightingGLSL}
 void main() {
   // Wood is round: its tubes' own normals, smooth across their sides.
@@ -642,10 +665,21 @@ void main() {
   ${ShadePrecision} vec3 colour = v_color;
   if (sheet) {
     ${ShadePrecision} vec3 leaf = albedo(colour);
+    ${ShadePrecision} float open = length(v_bark.xyz);
     // (A leaf's underside: its own albedo.)
-    if (!gl_FrontFacing && u_under.a > 0.5)
+    bool under = !gl_FrontFacing && u_under.a > 0.5;
+    if (under)
       leaf *= u_under.rgb;
-    outColor = vec4(display(leafLight(leaf, n, normalize(v_up), u_through, v_bark.x)), 1.0);
+    ${ShadePrecision} vec3 seen;
+    if (u_gloss > 0.0) {
+      // The measured albedo holds the cuticle's gloss (about F0 of it): the rest is the diffuse part.
+      // The gloss by the surface's own normal, the underside matte without the upper cuticle.
+      vec3 ns = normalize(v_bark.xyz) * (gl_FrontFacing ? 1.0 : -1.0);
+      seen = leafLight(max(leaf - 0.04, 0.0) / 0.96, n, normalize(v_up), u_through, open)
+        + leafGloss(ns, normalize(v_up), toEye, under ? mix(u_gloss, 1.0, 0.5) : u_gloss, v_bark.x);
+    } else
+      seen = leafLight(leaf, n, normalize(v_up), u_through, open);
+    outColor = vec4(display(seen), 1.0);
     return;
   }
   ${ShadePrecision} vec3 lit = dot(v_smooth, v_smooth) > 0.25 ? woodLight(n, normalize(v_up)) : light(n, normalize(v_up), toEye);
@@ -849,11 +883,11 @@ export default class NearTrees {
     gl.bindVertexArray(null);
     this.tubeGrids = TubeSides.map((sides) => TubeGrids(gl, sides));
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-    this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin', 'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under']
+    this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin', 'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_gloss']
       .map((name) => [name, GetUniformLocation(gl, this.detailTemplateProgram, name)]));
     this.forestProgram = CreateShaderProgram(gl, forestTemplateVertexShader, detailFragmentShader);
     this.forestUniforms = UniformsOf(gl, this.forestProgram, [...common, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin',
-      'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_copies', 'u_trees', 'u_copyCount', 'u_firstTree', 'u_crown']);
+      'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_gloss', 'u_copies', 'u_trees', 'u_copyCount', 'u_firstTree', 'u_crown']);
     this.forestOwnProgram = CreateShaderProgram(gl, forestOwnVertexShader, detailFragmentShader);
     this.forestOwnUniforms = UniformsOf(gl, this.forestOwnProgram, common);
     this.forestTrees = gl.createTexture()!;
@@ -1366,7 +1400,7 @@ export default class NearTrees {
         parts: data.Parts.map((part) => {
           const level = (of: typeof part.Finer[number]) => ({
             vertices: buffer(gl.ARRAY_BUFFER, of.Vertices), indices: buffer(gl.ELEMENT_ARRAY_BUFFER, of.Indices), count: of.Indices.length,
-            indexType: of.Indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, min: of.PositionMin, range: [...of.PositionRange, of.ColorMax], through: of.Through, under: of.Under, leaf: of.Leaf ? 1 : 0, rows: of.Rows,
+            indexType: of.Indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, min: of.PositionMin, range: [...of.PositionRange, of.ColorMax], through: of.Through, under: of.Under, rough: of.Rough, leaf: of.Leaf ? 1 : 0, rows: of.Rows,
           });
           return { ...level(part), finer: part.Finer.map(level) };
         }),
@@ -1442,6 +1476,8 @@ export default class NearTrees {
   TwigBudget = false;
   /** LeafPrunePixels (a field, so a test can try others on one view). */
   LeafPrune = LeafPrunePixels;
+  /** Whether the gloss of the leaves' cuticle is drawn (a field, so a test can compare on one view). */
+  LeafGloss = true;
   /** How far (metres) something `length` metres long is LeafPrunePixels long on screen: leaves that long are all drawn within it (1e6 with Thin off). */
   private thinNear(length: number, viewProjection: ReadonlyMat4) {
     if (!this.Thin)
@@ -2210,6 +2246,7 @@ export default class NearTrees {
           gl.uniform2f(u.u_leaf, d.normalUp, of.leaf);
           gl.uniform3fv(u.u_through, of.through);
           gl.uniform4fv(u.u_under, of.under);
+          gl.uniform1f(u.u_gloss, this.LeafGloss ? of.rough : 0);
           for (let r = 0; r < levelRuns.length; r += 2) {
             // (No base instance in WebGL 2: the instances are pointed at from the run's first.)
             if (!fine)
@@ -2387,6 +2424,7 @@ export default class NearTrees {
             gl.uniform2f(f.u_leaf, d.normalUp, of.leaf);
             gl.uniform3fv(f.u_through, of.through);
             gl.uniform4fv(f.u_under, of.under);
+            gl.uniform1f(f.u_gloss, this.LeafGloss ? of.rough : 0);
             gl.uniform3f(f.u_crown, species.radius, kind.copies, 0.5 * Math.hypot(of.range[0], of.range[1], of.range[2]));
             gl.drawElementsInstanced(gl.TRIANGLES, of.count, of.indexType, 0, low * band.count);
             this.ForestDrawn[1]++;
@@ -2444,6 +2482,8 @@ interface TemplatePart {
   /** DetailedTemplate's Through and Under. */
   through: number[];
   under: number[];
+  /** DetailedTemplate's Rough. */
+  rough: number;
   /** 1: leaves (DetailedTemplate's Leaf). */
   leaf: number;
   /** DetailedTemplate's Rows. */

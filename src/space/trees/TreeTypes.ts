@@ -325,12 +325,14 @@ export interface DetailedTemplate {
     Through: [number, number, number];
     /** Leaves seen from below: the albedo there over the upper side's (linear; Plant.leafUnder), and 1 where the part has an underside (a leaf's two-sided sheet), else 0. */
     Under: [number, number, number, number];
+    /** Leaves: the material's roughness, for the gloss of the cuticle (0: not leaves, none drawn). */
+    Rough: number;
     /** Leaves (the part's material), each drawn with its own chlorophyll. */
     Leaf: boolean;
     /** Rows of the blade's grid at this level (Verdant's Template.lodRows; Infinity: all of them, or not a template of blades). */
     Rows: number;
     /** A template of blades: its finer levels, finest first, for where its leaves are big on screen (as Verdant's viewer picks a level: NearTrees' BladeLevelPixels). */
-    Finer: { Vertices: Uint8Array, Indices: Uint16Array | Uint32Array, PositionMin: [number, number, number], PositionRange: [number, number, number], ColorMax: number, Through: [number, number, number], Under: [number, number, number, number], Leaf: boolean, Rows: number }[];
+    Finer: { Vertices: Uint8Array, Indices: Uint16Array | Uint32Array, PositionMin: [number, number, number], PositionRange: [number, number, number], ColorMax: number, Through: [number, number, number], Under: [number, number, number, number], Rough: number, Leaf: boolean, Rows: number }[];
   }[];
 }
 

@@ -720,7 +720,7 @@ function DetailedTemplateOf(template: Template, season: number, plant: Plant): D
     return {
       Vertices: new Uint8Array(vertices), Indices: kept.length > 0x10000 ? Uint32Array.from(triangles) : Uint16Array.from(triangles),
       PositionMin: low as [number, number, number], PositionRange: range as [number, number, number], ColorMax: colorMax,
-      Through: part.material === 'leaves' ? leafThrough : [0, 0, 0], Under: part.material === 'leaves' ? leafUnder : [1, 1, 1, 0], Leaf: part.material === 'leaves',
+      Through: part.material === 'leaves' ? leafThrough : [0, 0, 0], Under: part.material === 'leaves' ? leafUnder : [1, 1, 1, 0], Rough: part.material === 'leaves' ? leaves.pbrMetallicRoughness.roughnessFactor : 0, Leaf: part.material === 'leaves',
     };
   };
   for (const part of template.parts) {
