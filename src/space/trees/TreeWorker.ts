@@ -424,7 +424,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     if (!template)
       continue;
     if (!templates.has(set.template))
-      templates.set(set.template, DetailedTemplateOf(template, season, plant.materials.leaves.extensions?.KHR_materials_diffuse_transmission?.diffuseTransmissionFactor ?? 0));
+      templates.set(set.template, DetailedTemplateOf(template, season, plant));
     const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
     const reach = TemplateReach(template);
     const { instances: I, timeline, loadOffset } = DecodeInstances(set), load = crop && loadOffset;
@@ -661,7 +661,11 @@ function TemplateReach(template: Template) {
  * conifer's pollen cones, shed for most of the year, are half a twig
  * cluster's vertices).
  */
-function DetailedTemplateOf(template: Template, season: number, leafThrough: number): DetailedTemplate {
+function DetailedTemplateOf(template: Template, season: number, plant: Plant): DetailedTemplate {
+  // The leaves' material: the light through a leaf, and its underside.
+  const leaves = plant.materials.leaves, through = leaves.extensions?.KHR_materials_diffuse_transmission;
+  const leafThrough = (through?.diffuseTransmissionColorFactor ?? [1, 1, 1]).map((c) => c * (through?.diffuseTransmissionFactor ?? 0)) as [number, number, number];
+  const leafUnder: [number, number, number, number] = [...plant.leafUnder, leaves.doubleSided ? 1 : 0];
   const fruit = template.timeline === 'fruit';
   const parts: DetailedTemplate['Parts'] = [];
   type Level = Omit<DetailedTemplate['Parts'][number], 'Finer' | 'Rows'>;
@@ -715,7 +719,8 @@ function DetailedTemplateOf(template: Template, season: number, leafThrough: num
     });
     return {
       Vertices: new Uint8Array(vertices), Indices: kept.length > 0x10000 ? Uint32Array.from(triangles) : Uint16Array.from(triangles),
-      PositionMin: low as [number, number, number], PositionRange: range as [number, number, number], ColorMax: colorMax, Through: part.material === 'leaves' ? leafThrough : 0,
+      PositionMin: low as [number, number, number], PositionRange: range as [number, number, number], ColorMax: colorMax,
+      Through: part.material === 'leaves' ? leafThrough : [0, 0, 0], Under: part.material === 'leaves' ? leafUnder : [1, 1, 1, 0], Leaf: part.material === 'leaves',
     };
   };
   for (const part of template.parts) {

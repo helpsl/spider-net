@@ -12,6 +12,8 @@ export interface Plant extends PlantOutput {
   templates: Map<TemplateId, PlantTemplate>;
   /** Its recorded organ sets as they stand at its age (RecordedMeshes). */
   recordedMeshes: RecordedMesh[];
+  /** Its leaves' underside: the albedo there over the upper side's (linear; from its parameters, as Verdant's page takes it). */
+  leafUnder: [number, number, number];
 }
 
 /** A template of Verdant's with its levels' streams as floats (Verdant sends them as integers: DecodeTemplateMesh), colours on the sRGB curve. */
@@ -104,7 +106,7 @@ class VerdantGenerator {
           throw new Error(`Verdant: template ${set.template} was never sent`);
         templates.set(set.template, template);
       }
-      return { ...plant, templates, recordedMeshes: plant.recordedMeshes };
+      return { ...plant, templates, recordedMeshes: plant.recordedMeshes, leafUnder: message.leafUnder };
     }, priority);
   }
 

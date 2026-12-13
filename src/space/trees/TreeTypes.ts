@@ -321,12 +321,16 @@ export interface DetailedTemplate {
     PositionMin: [number, number, number];
     PositionRange: [number, number, number];
     ColorMax: number;
-    /** The share of the light on its other side that comes through it (the leaves' material's; 0: wood, flowers and fruit). */
-    Through: number;
+    /** The light on its other side that comes through it, each of red, green and blue (linear: the leaves' material's diffuse transmission, its factor times its colour; 0: wood, flowers and fruit). */
+    Through: [number, number, number];
+    /** Leaves seen from below: the albedo there over the upper side's (linear; Plant.leafUnder), and 1 where the part has an underside (a leaf's two-sided sheet), else 0. */
+    Under: [number, number, number, number];
+    /** Leaves (the part's material), each drawn with its own chlorophyll. */
+    Leaf: boolean;
     /** Rows of the blade's grid at this level (Verdant's Template.lodRows; Infinity: all of them, or not a template of blades). */
     Rows: number;
     /** A template of blades: its finer levels, finest first, for where its leaves are big on screen (as Verdant's viewer picks a level: NearTrees' BladeLevelPixels). */
-    Finer: { Vertices: Uint8Array, Indices: Uint16Array | Uint32Array, PositionMin: [number, number, number], PositionRange: [number, number, number], ColorMax: number, Through: number, Rows: number }[];
+    Finer: { Vertices: Uint8Array, Indices: Uint16Array | Uint32Array, PositionMin: [number, number, number], PositionRange: [number, number, number], ColorMax: number, Through: [number, number, number], Under: [number, number, number, number], Leaf: boolean, Rows: number }[];
   }[];
 }
 

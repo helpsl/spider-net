@@ -221,15 +221,16 @@ ${ShadePrecision} vec3 woodLight(${ShadePrecision} vec3 n, ${ShadePrecision} vec
   return ambient * (0.8 + 0.3 * dot(n, up)) + sunColor * max(dot(n, u_toSun) * 0.6 + 0.4, 0.0) + moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
 }
 // A leaf, a sheet lit on the side seen (n: its normal on that side), as
-// Verdant's viewer lights one: the sun on it, and the share 'through' of
-// the light on its other side, yellower as light through a leaf is.
-${ShadePrecision} vec3 leafLight(${ShadePrecision} vec3 n, ${ShadePrecision} vec3 up, ${ShadePrecision} vec3 toEye, ${ShadePrecision} float through) {
+// Verdant's viewer lights one: its albedo times the light on this side,
+// and the light on its other side that comes through it ('through': the
+// leaf material's transmission, each of red, green and blue; 'open': how
+// much of the sky and sun reaches it among the others).
+${ShadePrecision} vec3 leafLight(${ShadePrecision} vec3 leaf, ${ShadePrecision} vec3 n, ${ShadePrecision} vec3 up, ${ShadePrecision} vec3 through, ${ShadePrecision} float open) {
   ${ShadePrecision} vec3 ambient = min(u_ambient, ${ShadeMost}), sunColor = min(u_sunColor, ${ShadeMost}), moonColor = min(u_moonColor, ${ShadeMost});
   ${ShadePrecision} float facing = dot(n, u_toSun), high = dot(n, up);
-  ${ShadePrecision} vec3 lit = ambient * (0.8 + 0.3 * high) + sunColor * (max(facing, 0.0) * 0.72 + clamp((facing + 0.35) / 1.35, 0.0, 1.0) * 0.22);
-  ${ShadePrecision} float into = pow(max(dot(-toEye, u_toSun), 0.0), 4.0);
-  ${ShadePrecision} vec3 behind = vec3(1.05, 1.12, 0.55) * (ambient * (0.8 - 0.3 * high) * 0.5 + sunColor * (max(-facing, 0.0) * 0.75 + into * 0.25));
-  return mix(lit, behind, through) + moonColor * 0.6 * (0.5 + 0.5 * max(high, 0.0));
+  ${ShadePrecision} vec3 front = ambient * (0.8 + 0.3 * high) + sunColor * (max(facing, 0.0) * 0.72 + clamp((facing + 0.35) / 1.35, 0.0, 1.0) * 0.22) + moonColor * 0.6 * (0.5 + 0.5 * max(high, 0.0));
+  ${ShadePrecision} vec3 back = ambient * (0.8 - 0.3 * high) + sunColor * max(-facing, 0.0);
+  return leaf * front + through * (open * back);
 }
 bool covered(float alpha) {
   float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -461,7 +462,7 @@ uniform vec4 u_positionMin;                   // xyz; w: sizes times this
 uniform vec4 u_positionRange;                 // xyz; w: u_bendMax
 uniform vec2 u_colorRange;
 uniform vec2 u_thin;                          // thinned beyond x metres, to no fewer than y of them (see LeafPrunePixels)
-uniform vec2 u_leaf;                          // the set's normalUp (Verdant's InstanceSet: its normals lean so far to the tree's up), and the share of light through the part (its material's)
+uniform vec2 u_leaf;                          // the set's normalUp (Verdant's InstanceSet: its normals lean so far to the tree's up); 1: leaves, each with its own chlorophyll
 // A template's normal from its two bytes (an octahedron unfolded, as Verdant's TemplateMesh.normal).
 vec3 templateNormal(vec2 e) {
   vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
@@ -513,10 +514,23 @@ void main() {
     : u_season < u_seasonKeys.z ? mix(a_color.rgb, a_color2.rgb, ramp(u_seasonKeys.x, u_seasonKeys.y))
     : mix(a_color2.rgb, a_color3.rgb, ramp(u_seasonKeys.z, u_seasonKeys.w));
   float multiplier = mix(u_colorRange.x, u_colorRange.y, a_look.y) * u_templateRange.w;
-  place(local, min(colour * multiplier, vec3(1.0)) * u_tint, a_look.x * a_position.w);
+  colour *= multiplier;
+  if (u_leaf.y > 0.5) {
+    // Each leaf's own chlorophyll (Verdant's viewer's lines: more of it takes
+    // more of the red and blue than of the green; its brightness a little
+    // apart from that), by where it sits on its tree and which tree it is.
+    // (The colours here are on the sRGB curve: a power of a ratio is the
+    // same on it, and the brightness's factor is put on it.)
+    float h1 = fract(sin(dot(anchor + u_tree.x, vec3(12.9898, 78.233, 37.719))) * 43758.5453), h2 = fract(h1 * 113.17 + 0.37);
+    float most = max(colour.r, max(colour.g, colour.b));
+    if (most > 1e-4)
+      colour *= pow(max(colour / most, vec3(1e-3)), vec3(0.5 * (h1 - 0.5))) * pow(1.0 + 0.1 * (h2 - 0.5), 1.0 / 2.2);
+  }
+  float open = a_look.x * a_position.w;
+  place(local, min(colour, vec3(1.0)) * u_tint, open);
   // (A direction: treePoint's turn, without its place and size.)
   v_smooth = mix((treePoint(normal) - u_base) / u_tree.y, u_up, u_leaf.x);
-  v_bark = vec4(u_leaf.y, 0.0, 0.0, -1.0);
+  v_bark = vec4(0.45 + 0.55 * open, 0.0, 0.0, -1.0);
 }`;
 
 /**
@@ -601,6 +615,8 @@ in float v_fade;
 in vec4 v_bark;
 in vec3 v_smooth;
 out vec4 outColor;
+uniform vec3 u_through;   // a template's part: the light through it (DetailedTemplate's Through)
+uniform vec4 u_under;     // and its underside (DetailedTemplate's Under)
 ${lightingGLSL}
 void main() {
   // Wood is round: its tubes' own normals, smooth across their sides.
@@ -624,7 +640,15 @@ void main() {
   if (v_bark.w > 0.002)
     n = normalize(mix(n, normalize(v_bark.xyz), v_bark.w));
   ${ShadePrecision} vec3 colour = v_color;
-  ${ShadePrecision} vec3 lit = sheet ? leafLight(n, normalize(v_up), toEye, v_bark.x) : dot(v_smooth, v_smooth) > 0.25 ? woodLight(n, normalize(v_up)) : light(n, normalize(v_up), toEye);
+  if (sheet) {
+    ${ShadePrecision} vec3 leaf = albedo(colour);
+    // (A leaf's underside: its own albedo.)
+    if (!gl_FrontFacing && u_under.a > 0.5)
+      leaf *= u_under.rgb;
+    outColor = vec4(display(leafLight(leaf, n, normalize(v_up), u_through, v_bark.x)), 1.0);
+    return;
+  }
+  ${ShadePrecision} vec3 lit = dot(v_smooth, v_smooth) > 0.25 ? woodLight(n, normalize(v_up)) : light(n, normalize(v_up), toEye);
   outColor = vec4(display(albedo(colour) * lit), 1.0);
 }`;
 
@@ -825,11 +849,11 @@ export default class NearTrees {
     gl.bindVertexArray(null);
     this.tubeGrids = TubeSides.map((sides) => TubeGrids(gl, sides));
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-    this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin', 'u_templateMin', 'u_templateRange']
+    this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin', 'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under']
       .map((name) => [name, GetUniformLocation(gl, this.detailTemplateProgram, name)]));
     this.forestProgram = CreateShaderProgram(gl, forestTemplateVertexShader, detailFragmentShader);
     this.forestUniforms = UniformsOf(gl, this.forestProgram, [...common, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin',
-      'u_templateMin', 'u_templateRange', 'u_copies', 'u_trees', 'u_copyCount', 'u_firstTree', 'u_crown']);
+      'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_copies', 'u_trees', 'u_copyCount', 'u_firstTree', 'u_crown']);
     this.forestOwnProgram = CreateShaderProgram(gl, forestOwnVertexShader, detailFragmentShader);
     this.forestOwnUniforms = UniformsOf(gl, this.forestOwnProgram, common);
     this.forestTrees = gl.createTexture()!;
@@ -1342,7 +1366,7 @@ export default class NearTrees {
         parts: data.Parts.map((part) => {
           const level = (of: typeof part.Finer[number]) => ({
             vertices: buffer(gl.ARRAY_BUFFER, of.Vertices), indices: buffer(gl.ELEMENT_ARRAY_BUFFER, of.Indices), count: of.Indices.length,
-            indexType: of.Indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, min: of.PositionMin, range: [...of.PositionRange, of.ColorMax], through: of.Through, rows: of.Rows,
+            indexType: of.Indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, min: of.PositionMin, range: [...of.PositionRange, of.ColorMax], through: of.Through, under: of.Under, leaf: of.Leaf ? 1 : 0, rows: of.Rows,
           });
           return { ...level(part), finer: part.Finer.map(level) };
         }),
@@ -2183,7 +2207,9 @@ export default class NearTrees {
           gl.bindVertexArray(fine ? fine.array : array);
           gl.uniform3fv(u.u_templateMin, of.min);
           gl.uniform4fv(u.u_templateRange, of.range);
-          gl.uniform2f(u.u_leaf, d.normalUp, of.through);
+          gl.uniform2f(u.u_leaf, d.normalUp, of.leaf);
+          gl.uniform3fv(u.u_through, of.through);
+          gl.uniform4fv(u.u_under, of.under);
           for (let r = 0; r < levelRuns.length; r += 2) {
             // (No base instance in WebGL 2: the instances are pointed at from the run's first.)
             if (!fine)
@@ -2358,7 +2384,9 @@ export default class NearTrees {
             gl.bindVertexArray(array);
             gl.uniform3fv(f.u_templateMin, of.min);
             gl.uniform4fv(f.u_templateRange, of.range);
-            gl.uniform2f(f.u_leaf, d.normalUp, of.through);
+            gl.uniform2f(f.u_leaf, d.normalUp, of.leaf);
+            gl.uniform3fv(f.u_through, of.through);
+            gl.uniform4fv(f.u_under, of.under);
             gl.uniform3f(f.u_crown, species.radius, kind.copies, 0.5 * Math.hypot(of.range[0], of.range[1], of.range[2]));
             gl.drawElementsInstanced(gl.TRIANGLES, of.count, of.indexType, 0, low * band.count);
             this.ForestDrawn[1]++;
@@ -2413,8 +2441,11 @@ interface TemplatePart {
   indexType: number;
   min: number[];
   range: number[];
-  /** DetailedTemplate's Through. */
-  through: number;
+  /** DetailedTemplate's Through and Under. */
+  through: number[];
+  under: number[];
+  /** 1: leaves (DetailedTemplate's Leaf). */
+  leaf: number;
   /** DetailedTemplate's Rows. */
   rows: number;
 }
