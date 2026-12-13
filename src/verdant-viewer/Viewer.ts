@@ -12,7 +12,7 @@ import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, 
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, FsTubeWindOwn, FsTubeWindCarry, WindUnitA, WindUnitR, WindUnitT, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
+import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, WindUnitA, WindUnitR, WindUnitT, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
 import { BakeTubes, BindWind, WindTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
@@ -20,7 +20,7 @@ import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from '.
 /** A measurement of the GPU's time under way (gpuTime): a part of the frame drawn alone, a few times. */
 interface GpuJob {
   only: WebGLProgram | null | undefined;
-  /** Instead of passes: the wind's pass (WindTubes), or the sun's volume drawn again. */
+  /** Instead of passes: the wind's bend (WindTubes), or the sun's volume drawn again. */
   part?: 'wind' | 'sun';
   scale: number;
   noBark: boolean;
@@ -61,8 +61,6 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const progTubeFar = scene.progTubeFar = MakeProg(VsTube, FsMainOf('far'));   // (tubes of TubeFarSides or fewer)
     scene.progTubeBake = MakeProg(VsTubeBake, FsTubeBake);
     scene.progTubeSel = MakeProg(VsTubeBake, FsTubeSel);
-    scene.progTubeWindOwn = MakeProg(VsTubeBake, FsTubeWindOwn);
-    scene.progTubeWindCarry = MakeProg(VsTubeBake, FsTubeWindCarry);
     try { scene.progInstPick = MakeProg(VsInstPick, FsNone, ['vLevel']); } catch { scene.progInstPick = null; }
     const progOrgan = scene.progOrgan = MakeProg(VsOrgan, FsMain);
     const progFrond = scene.progFrond = MakeProg(VsFrond, FsMain);
@@ -172,10 +170,9 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const median = (a: number[]) => a.slice().sort((x, y) => x - y)[a.length >> 1];
     // (in the stats bar: once for each plant shown, and again on a click)
     let gpuFor: TubeGl | null = null, gpuWait = 0, reporting = false;
-    let sunDrawn: string | null = null, sunRedraws = 0;
-    // (the report's tries of the wind: its passes run but the plant drawn at rest; or bent, not run again)
+    let sunDrawn: string | null = null, sunRedraws = 0;   // (what the sun's volume shows: sunKey; how often it was drawn)
+    // (the report's tries of the wind: bent and sent but the plant drawn at rest; or bent, not again)
     let windTry: '' | 'rest' | 'hold' = '', windHeldT = 0;
-    const windPixel = new Float32Array(4);   // (what the sun's volume shows: sunKey; how often it was drawn)
     const showGpu = async () => {
       const none = await gpuTime(null), leaves = await gpuTime(progInst), wood = await gpuTime(progTube), all = await gpuTime(undefined);
       if (gpuEl) gpuEl.textContent = 'leaves ' + Math.max(0, leaves - none).toFixed(1) + ', wood ' + Math.max(0, wood - none).toFixed(1) + ', frame ' + all.toFixed(1) + ' ms';
@@ -237,7 +234,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           const still = await fpsOver(1500);
           state.wind = wind;
           L.push('fps with the wind off: ' + f1(still));
-          for (const [name, how] of [['its passes run, the plant drawn at rest', 'rest'], ['the plant bent, its passes not run again', 'hold']] as const) {
+          for (const [name, how] of [['bent and sent, the plant drawn at rest', 'rest'], ['the plant bent, not bent again', 'hold']] as const) {
             windTry = how;
             await framesPass(5);
             const ms = await fpsOver(1500);
@@ -265,7 +262,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           L.push('gpu ' + name + ': ' + f1(ms) + ' ms' + (only === undefined ? '' : ' (less the empty frame: ' + f1(Math.max(0, ms - none)) + ')'));
         };
         L.push('gpu empty frame (clear, read back): ' + f1(none) + ' ms');
-        for (const [name, part] of [['wind pass', 'wind'], ['sun volume drawn again', 'sun']] as const) {
+        for (const [name, part] of [['wind bent (on the cpu) and sent', 'wind'], ['sun volume drawn again', 'sun']] as const) {
           const ms = await gpuTime(null, 1, false, part);
           L.push('gpu ' + name + ': ' + f1(ms) + ' ms (less the empty frame: ' + f1(Math.max(0, ms - none)) + ')');
         }
@@ -650,14 +647,6 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         } else if (job.part === 'wind') {
           if (tubeGL && tubeGL.wind) tubeGL.wind.key = '';
           WindTubes(tubeGL, now * 0.001, Math.max(state.wind, 0.25) * state.windRefSpeed);
-          // (read back from its own target: the canvas's read back need not wait for it)
-          const w = tubeGL && tubeGL.wind;
-          if (w) {
-            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, w.sets[w.cur].fbo);
-            gl.readBuffer(gl.COLOR_ATTACHMENT0);
-            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, windPixel);
-            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-          }
         } else drawPasses(job.only);
         scene.perfNoBark = false;
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);

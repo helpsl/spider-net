@@ -417,7 +417,7 @@ export const FsNone = `#version 300 es
   void main() {}`;
 
 /**
- * The wind's factor for a tube (FsTubeWindOwn, docs/tubes.md of Verdant): the wind's pressure
+ * The wind's factor for a tube (Bend, docs/tubes.md of Verdant): the wind's pressure
  * (speed over the rig's reference speed, squared) times a steady push that gusts (WindMean,
  * WindGust: one gust over the plant, at two slow rates), and the tube's swing at its own
  * frequency (WindSwing), a stiff tube's less: it follows the gusts' push more than it
@@ -434,84 +434,6 @@ const WindGlsl = `
   uniform highp sampler2D uWindA, uWindR, uWindT;   // each tube point bent (WindTubes): its place, its rotation, and its move of what it carries (R x + T)
   vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 `;
-/**
- * The wind bending the tubes (WindTubes), as skinning, in two passes a pixel a point.
- * FsTubeWindOwn: the point's own bend in its tube, its tube walked from its base, each
- * segment turned by the factor times its turn's change about the axis across it and the
- * wind (times the sine between them: a segment along the wind is pushed along its length,
- * not bent); a held point (free 0) stands where it is and its tube bends from there. As a
- * rigid motion (R x + T) of the rest pose, and the point it is carried by (its tube's
- * parent's, -1: none, or held). FsTubeWindCarry: that composed up its ancestors' (a few).
- */
-const WindHead = `#version 300 es
-  precision highp float; precision highp int;
-  precision highp usampler2D; precision highp sampler2D;
-  uniform sampler2D uBakeA;                // the points now (FsTubeBake): at rest
-  const int TW = ${TubeTexW};
-  ivec2 at(uint i) { return ivec2(int(i % uint(TW)), int(i / uint(TW))); }
-  vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
-  vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
-`;
-export const FsTubeWindOwn = `${WindHead}
-  uniform usampler2D uTubes;               // tube records
-  uniform sampler2D uWT, uWP;              // a tube's frequency, phase; a point's turn, free, tube, 1 (0: no point)
-  uniform float uT, uPush;                 // seconds; the wind's pressure over the reference's
-  uniform vec3 uDir;
-  layout(location=0) out vec4 oT;          // T, and the point it is carried by (-1: none)
-  layout(location=1) out vec4 oR;          // R
-  void main() {
-    ivec2 c = ivec2(gl_FragCoord.xy);
-    uint i = uint(c.y * TW + c.x);
-    vec4 wp = texelFetch(uWP, c, 0);
-    if (wp.w < 0.5) { oT = vec4(0.0, 0.0, 0.0, -1.0); oR = vec4(0.0, 0.0, 0.0, 1.0); return; }
-    uint tube = uint(wp.z);
-    vec4 wt = texelFetch(uWT, at(tube), 0);
-    uvec4 T = texelFetch(uTubes, at(tube), 0);
-    uint first = T.x;
-    float f = wt.x, gust = sin(6.28318530718 * 0.11 * uT) + 0.5 * sin(6.28318530718 * 0.27 * uT + 1.3);
-    float b = uPush * (${WindMean.toFixed(4)} * (1.0 + ${WindGust.toFixed(4)} * gust) + ${WindSwing.toFixed(4)} / (1.0 + (f / ${WindSwingHz.toFixed(4)}) * (f / ${WindSwingHz.toFixed(4)})) * sin(6.28318530718 * f * uT + wt.y));
-    vec4 R = vec4(0.0, 0.0, 0.0, 1.0);
-    vec3 rest = texelFetch(uBakeA, at(first), 0).xyz, own = rest;
-    vec4 w0 = texelFetch(uWP, at(first), 0);
-    float turn = w0.x;
-    bool held = w0.y < 0.5;
-    for (uint k = first; k < i; k++) {
-      vec3 next = texelFetch(uBakeA, at(k + 1u), 0).xyz, seg = next - rest, ax = cross(normalize(seg + vec3(0.0, 1e-12, 0.0)), uDir);
-      vec4 w1 = texelFetch(uWP, at(k + 1u), 0);
-      float l = length(ax);   // (the sine between it and the wind: what of the push bends it)
-      if (l > 1e-6) { float h = 0.5 * b * (w1.x - turn) * l; R = normalize(qmul(vec4(ax / l * sin(h), cos(h)), R)); }
-      own += qrot(R, seg);
-      if (w1.y < 0.5) { R = vec4(0.0, 0.0, 0.0, 1.0); own = next; held = true; }
-      rest = next; turn = w1.x;
-    }
-    uint parent = (T.y >> 16) | ((T.z & 0xffffu) << 16);
-    float by = -1.0;
-    if (!held && parent != 0xffffffffu) by = float(texelFetch(uTubes, at(parent), 0).x + (T.z >> 16));
-    oT = vec4(own - qrot(R, rest), by);
-    oR = R;
-  }`;
-export const FsTubeWindCarry = `${WindHead}
-  uniform sampler2D uOwnT, uOwnR;          // FsTubeWindOwn's
-  layout(location=0) out vec4 oA;          // the bent point, and its radius
-  layout(location=1) out vec4 oR;          // its rotation
-  layout(location=2) out vec4 oT;          // what it carries moves by R x + T (VsInst)
-  void main() {
-    ivec2 c = ivec2(gl_FragCoord.xy);
-    vec4 here = texelFetch(uBakeA, c, 0), t = texelFetch(uOwnT, c, 0), R = texelFetch(uOwnR, c, 0);
-    vec3 x = qrot(R, here.xyz) + t.xyz;
-    float by = t.w;
-    for (int k = 0; k < 64 && by >= 0.0; k++) {
-      ivec2 q = at(uint(by));
-      vec4 tq = texelFetch(uOwnT, q, 0), Rq = texelFetch(uOwnR, q, 0);
-      x = qrot(Rq, x) + tq.xyz;
-      R = qmul(Rq, R);
-      by = tq.w;
-    }
-    oA = vec4(x, here.w);
-    oR = R;
-    oT = vec4(x - qrot(R, here.xyz), 0.0);
-  }`;
-
 export const TubeFuncs = `
   uniform usampler2D uPts;                 // point records
   const int TW = ${TubeTexW};

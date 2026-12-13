@@ -3,7 +3,7 @@ import { tubesAt } from './host/output';
 import { Clamp, Deg2Rad, V3, type Vec3 } from './Math';
 import { Loc } from './Gl';
 import { scene } from './Scene';
-import { RibFadeReach, TubeTexW, WindDir, WindFactorMax, WindSwing, WindSwingHz, WindUnitA, WindUnitR, WindUnitT } from './Shaders';
+import { RibFadeReach, TubeTexW, WindDir, WindFactorMax, WindGust, WindMean, WindSwing, WindSwingHz, WindUnitA, WindUnitR, WindUnitT } from './Shaders';
 
 /**
  * Tubes on the GPU: a TubeSet's records as textures (VsTube), its segments and tips as
@@ -89,35 +89,42 @@ export interface TubeBake {
   a: WebGLTexture;
   b: WebGLTexture;
   rows: number;
-  /** The growth time and crop weight baked. */
+  /** The growth time and crop weight baked, as a key and as they are. */
   key: string | null;
+  t: number;
+  cropW: number;
 }
 
-/** One set of the wind's targets (WindTubes): each point's own bend, then each point bent. */
+/** One set of the wind's targets (WindTubes): each point's place and radius, rotation, and move of what it carries (Bend). */
 export interface WindTargets {
-  /** Each point's own bend (FsTubeWindOwn: T and the point it is carried by; R), and its target. */
-  ownT: WebGLTexture;
-  ownR: WebGLTexture;
-  ownFbo: WebGLFramebuffer;
-  /** Each point bent (FsTubeWindCarry: its place, its rotation, its move of what it carries), and its target. */
   a: WebGLTexture;
   r: WebGLTexture;
   t: WebGLTexture;
-  fbo: WebGLFramebuffer;
 }
 /**
- * Sets of the wind's targets a frame each in turn: a frame's passes don't write what the
+ * Sets of the wind's targets a frame each in turn: a frame's upload doesn't write what the
  * frame before, perhaps still being drawn, reads (on a tiled GPU, a wait or a copy).
  */
 export const WindSets = 2;
 
-/** A plant's wind rig on the GPU (WindTubes): its inputs, and its targets. */
+/** A plant's wind rig (WindTubes): its inputs, its result on the CPU, and the result's targets. */
 export interface TubeWind {
   /** A tube's frequency and phase; a point's turn, free, tube and 1. */
-  tubeTex: WebGLTexture;
-  pointTex: WebGLTexture;
+  windT: Float32Array;
+  windP: Float32Array;
+  /** Each tube's first point and count, and its parent's point it is borne at (-1: none). */
+  first: Uint32Array;
+  count: Uint16Array;
+  by: Int32Array;
+  /** The points at rest (RestPoints: place, radius) and the bake they are of. */
+  rest: Float32Array | null;
+  restKey: string | null;
+  /** Bend's result. */
+  a: Float32Array;
+  r: Float32Array;
+  t: Float32Array;
   sets: WindTargets[];
-  /** The set last drawn into. */
+  /** The set last filled. */
   cur: number;
   /** The rig's reference wind speed (m/s). */
   speedRef: number;
@@ -322,7 +329,11 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
       for (let q = tFirst[i]; q < tFirst[i] + tCount[i]; q++) windP.set([rp.getUint16(q * 4, true) / 65535 * rig.turnMax, rig.points[q * 4 + 2] / 255, i, 1], q * 4);
     }
   }
-  const reach = hasRig ? WindReach(ts, tFirst, tCount, pts, windT, windP) : new Float32Array(nt);
+  const by = Int32Array.from({ length: nt }, (_, i) => {
+    const parent = tv.getUint32(i * 16 + 6, true);
+    return parent === 0xffffffff || parent >= i ? -1 : tFirst[parent] + tv.getUint16(i * 16 + 10, true);
+  });
+  const reach = hasRig ? WindReach(tFirst, tCount, by, pts, windT, windP) : new Float32Array(nt);
   // the pick's inputs a tube: its bounding sphere (its points', its radius, and as far
   // as the crop's move takes it; and the wind's reach at the reference speed, scaled by
   // the wind's pressure when picked); its radius, its most sides, its bends
@@ -358,7 +369,7 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
   });
   // the bake's targets (BakeTubes); without float targets (EXT_color_buffer_float) filled from the CPU
   const bakeA = tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, null, pr), bakeB = tex(gl.RG32F, gl.RG, gl.FLOAT, null, pr);
-  const bake: TubeBake = { fbo: null, endTex, a: bakeA, b: bakeB, rows: pr, key: null };
+  const bake: TubeBake = { fbo: null, endTex, a: bakeA, b: bakeB, rows: pr, key: null, t: 0, cropW: 0 };
   if (gl.getExtension('EXT_color_buffer_float')) {
     const fbo = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
@@ -369,25 +380,13 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
       fbos.push(fbo);
     } else gl.deleteFramebuffer(fbo);
   }
-  // the wind's targets; without float targets, or a rig, the points stand as baked
+  // the wind's targets; without a rig the points stand as baked
   let wind: TubeWind | null = null, still: WebGLTexture | null = null, zero: WebGLTexture | null = null;
-  if (hasRig && rig && bake.fbo) {
+  if (hasRig && rig) {
     const target = () => tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, null, pr);
-    const fboOf = (ts: WebGLTexture[]) => {
-      const f = gl.createFramebuffer()!;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, f);
-      ts.forEach((x, k) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + k, gl.TEXTURE_2D, x, 0));
-      fbos.push(f);
-      return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE ? f : null;
-    };
-    const sets: WindTargets[] = [];
-    for (let k = 0; k < WindSets; k++) {
-      const ownT = target(), ownR = target(), a = target(), r = target(), t = target(), ownFbo = fboOf([ownT, ownR]), fbo = fboOf([a, r, t]);
-      if (ownFbo && fbo) sets.push({ ownT, ownR, ownFbo, a, r, t, fbo });
-    }
-    if (sets.length === WindSets) {
-      wind = { tubeTex: tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, windT, tr), pointTex: tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, windP, pr), sets, cur: 0, speedRef: rig.referenceSpeedMps, key: null };
-    }
+    const sets = Array.from({ length: WindSets }, (): WindTargets => ({ a: target(), r: target(), t: target() }));
+    const out = () => new Float32Array(pr * W * 4);
+    wind = { windT, windP, first: tFirst, count: tCount, by, rest: null, restKey: null, a: out(), r: out(), t: out(), sets, cur: 0, speedRef: rig.referenceSpeedMps, key: null };
   }
   if (!wind) {
     const q = new Float32Array(pr * W * 4);
@@ -844,18 +843,11 @@ export function BakeTubes(tg: TubeGl, t: number, cropW: number) {
   const key = (play ? t : 'now') + ',' + (tg.loadTex ? cropW : 0);
   if (bk.key === key) return;
   bk.key = key;
+  bk.t = t;
+  bk.cropW = cropW;
   if (!bk.fbo) {
-    // (no float targets: the set of that time made here, output's tubesAt)
-    const at = play ? tubesAt(ts, t) : ts, n = ts.pointCount, pv = new DataView(at.points.buffer, at.points.byteOffset);
-    const a = new Float32Array(bk.rows * TubeTexW * 4), b = new Float32Array(bk.rows * TubeTexW * 2);
-    for (let i = 0; i < n; i++) {
-      for (let k = 0; k < 3; k++) {
-        a[i * 4 + k] = ts.positionMin[k] + pv.getUint16(i * 16 + k * 2, true) / 65535 * ts.positionRange[k]
-          + (ts.loadOffset ? Math.max(-1, ts.loadOffset[i * 3 + k] / 32767) * (ts.loadOffsetMax || 0) * cropW : 0);
-      }
-      a[i * 4 + 3] = pv.getUint16(i * 16 + 8, true) / 65535 * at.radiusMax;
-      b[i * 2] = at.points[i * 16 + 10] / 255;
-    }
+    // (no float targets: made here)
+    const { a, b } = RestPoints(tg, t, cropW);
     gl.bindTexture(gl.TEXTURE_2D, bk.a);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TubeTexW, bk.rows, gl.RGBA, gl.FLOAT, a);
     gl.bindTexture(gl.TEXTURE_2D, bk.b);
@@ -900,73 +892,107 @@ export function BakeTubes(tg: TubeGl, t: number, cropW: number) {
   gl.activeTexture(gl.TEXTURE0);
 }
 
-/** Hamilton product a b of quaternions (x, y, z, w) at a[ia], b[ib], into out[io]. */
-function qmul(a: ArrayLike<number>, ia: number, b: ArrayLike<number>, ib: number, out: Float64Array, io: number) {
-  const ax = a[ia], ay = a[ia + 1], az = a[ia + 2], aw = a[ia + 3], bx = b[ib], by = b[ib + 1], bz = b[ib + 2], bw = b[ib + 3];
-  out[io] = aw * bx + bw * ax + ay * bz - az * by;
-  out[io + 1] = aw * by + bw * ay + az * bx - ax * bz;
-  out[io + 2] = aw * bz + bw * az + ax * by - ay * bx;
-  out[io + 3] = aw * bw - ax * bx - ay * by - az * bz;
-}
-/** v rotated by the quaternion at q[iq], into out[io]. */
-function qrot(q: ArrayLike<number>, iq: number, v: ArrayLike<number>, iv: number, out: Float64Array, io: number) {
-  const x = q[iq], y = q[iq + 1], z = q[iq + 2], w = q[iq + 3], vx = v[iv], vy = v[iv + 1], vz = v[iv + 2];
+/** What Bend leaves: v rotated by a quaternion (Rot). */
+let RX = 0, RY = 0, RZ = 0;
+function Rot(x: number, y: number, z: number, w: number, vx: number, vy: number, vz: number) {
   const cx = y * vz - z * vy + w * vx, cy = z * vx - x * vz + w * vy, cz = x * vy - y * vx + w * vz;
-  out[io] = vx + 2 * (y * cz - z * cy);
-  out[io + 1] = vy + 2 * (z * cx - x * cz);
-  out[io + 2] = vz + 2 * (x * cy - y * cx);
+  RX = vx + 2 * (y * cz - z * cy);
+  RY = vy + 2 * (z * cx - x * cz);
+  RZ = vz + 2 * (x * cy - y * cx);
 }
 /**
- * How far the wind takes each tube's points at most (m): WindTubes' bend on the CPU, at
- * the rig's reference speed with each tube's factor at its most (the gusts at their peak,
- * its swing at its crest), the set as it is.
+ * The wind bending the tubes (docs/tubes.md of Verdant), as skinning: each tube walked from
+ * its base, each segment turned by the tube's factor (factor) times its turn's change about
+ * the axis across it and the wind (times the sine between them: a segment along the wind
+ * is pushed along its length, not bent); a held point (free 0) stands where it is and its
+ * tube bends from there. A tube not held is carried by its parent's point it is borne at
+ * (by; -1: none), bent first: the tubes in their order, a parent before what it bears.
+ * Into each point's place (a: and its radius, of rest's fourth if stride 4), rotation (r),
+ * and move of what it carries (t: R x + t) from rest, its places stride apart.
  */
-function WindReach(ts: TubeSet, tFirst: Uint32Array, tCount: Uint16Array, pts: Float32Array, windT: Float32Array, windP: Float32Array) {
-  const nt = ts.tubeCount, tv = new DataView(ts.tubes.buffer, ts.tubes.byteOffset), out = new Float32Array(nt);
-  const pos = new Float64Array(ts.pointCount * 3), rot = new Float64Array(ts.pointCount * 4);
-  const R = new Float64Array(4), h = new Float64Array(4), own = new Float64Array(3), d = new Float64Array(3), seg = new Float64Array(3);
-  for (let i = 0; i < nt; i++) {
-    const first = tFirst[i], n = tCount[i], parent = tv.getUint32(i * 16 + 6, true), f = windT[i * 4];
+function Bend(first: Uint32Array, count: Uint16Array, by: Int32Array, rest: Float32Array, stride: number,
+  windP: Float32Array, factor: (tube: number) => number, a: Float32Array, r: Float32Array, t: Float32Array) {
+  const dx = WindDir[0], dy = WindDir[1], dz = WindDir[2];
+  for (let i = 0; i < first.length; i++) {
+    const q0 = first[i], n = count[i];
     if (!n) continue;
-    const b = WindFactorMax - WindSwing + WindSwing / (1 + (f / WindSwingHz) ** 2);
-    R.set([0, 0, 0, 1]);
-    own.set(pts.subarray(first * 3, first * 3 + 3));
-    let held = windP[first * 4 + 1] < 0.5;
-    const q = parent === 0xffffffff || parent >= i ? -1 : tFirst[parent] + tv.getUint16(i * 16 + 10, true);
-    for (let k = first; k < first + n; k++) {
-      if (k > first) {
-        for (let c = 0; c < 3; c++) seg[c] = pts[k * 3 + c] - pts[k * 3 - 3 + c];
-        const ls = Math.hypot(seg[0], seg[1], seg[2]) || 1;
-        const ax = [(seg[1] * WindDir[2] - seg[2] * WindDir[1]) / ls, (seg[2] * WindDir[0] - seg[0] * WindDir[2]) / ls, (seg[0] * WindDir[1] - seg[1] * WindDir[0]) / ls], l = Math.hypot(ax[0], ax[1], ax[2]);
+    const b = factor(i), up = by[i];
+    let rx = 0, ry = 0, rz = 0, rw = 1;
+    let ox = rest[q0 * stride], oy = rest[q0 * stride + 1], oz = rest[q0 * stride + 2];
+    let held = windP[q0 * 4 + 1] < 0.5, turn = windP[q0 * 4];
+    for (let q = q0; q < q0 + n; q++) {
+      const px = rest[q * stride], py = rest[q * stride + 1], pz = rest[q * stride + 2];
+      if (q > q0) {
+        const sx = px - rest[q * stride - stride], sy = py - rest[q * stride - stride + 1], sz = pz - rest[q * stride - stride + 2];
+        const ey0 = sy + 1e-12, sl = Math.sqrt(sx * sx + ey0 * ey0 + sz * sz) || 1, nx = sx / sl, ny = ey0 / sl, nz = sz / sl;
+        const ax = ny * dz - nz * dy, ay = nz * dx - nx * dz, az = nx * dy - ny * dx, l = Math.sqrt(ax * ax + ay * ay + az * az);
+        const turn1 = windP[q * 4];
         if (l > 1e-6) {
-          const half = 0.5 * b * (windP[k * 4] - windP[k * 4 - 4]) * l, s = Math.sin(half) / l;
-          h.set([ax[0] * s, ax[1] * s, ax[2] * s, Math.cos(half)]);
-          qmul(h, 0, R, 0, R, 0);
+          const h = 0.5 * b * (turn1 - turn) * l, sn = Math.sin(h) / l, ex = ax * sn, ey = ay * sn, ez = az * sn, ew = Math.cos(h);
+          const x = ew * rx + rw * ex + ey * rz - ez * ry, y = ew * ry + rw * ey + ez * rx - ex * rz;
+          const z = ew * rz + rw * ez + ex * ry - ey * rx, w = ew * rw - ex * rx - ey * ry - ez * rz, m = Math.sqrt(x * x + y * y + z * z + w * w);
+          rx = x / m; ry = y / m; rz = z / m; rw = w / m;
         }
-        qrot(R, 0, seg, 0, d, 0);
-        for (let c = 0; c < 3; c++) own[c] += d[c];
-        if (windP[k * 4 + 1] < 0.5) { R.set([0, 0, 0, 1]); own.set(pts.subarray(k * 3, k * 3 + 3)); held = true; }
+        Rot(rx, ry, rz, rw, sx, sy, sz);
+        ox += RX; oy += RY; oz += RZ;
+        if (windP[q * 4 + 1] < 0.5) { rx = 0; ry = 0; rz = 0; rw = 1; ox = px; oy = py; oz = pz; held = true; }
+        turn = turn1;
       }
-      if (!held && q >= 0) {
-        for (let c = 0; c < 3; c++) d[c] = own[c] - pts[q * 3 + c];
-        qrot(rot, q * 4, d, 0, pos, k * 3);
-        for (let c = 0; c < 3; c++) pos[k * 3 + c] += pos[q * 3 + c];
-        qmul(rot, q * 4, R, 0, rot, k * 4);
-      } else {
-        pos.set(own, k * 3);
-        rot.set(R, k * 4);
+      let x = ox, y = oy, z = oz, qx = rx, qy = ry, qz = rz, qw = rw;
+      if (!held && up >= 0) {
+        // (carried: its parent's point's motion after its own)
+        const ux = r[up * 4], uy = r[up * 4 + 1], uz = r[up * 4 + 2], uw = r[up * 4 + 3];
+        Rot(ux, uy, uz, uw, ox, oy, oz);
+        x = RX + t[up * 4]; y = RY + t[up * 4 + 1]; z = RZ + t[up * 4 + 2];
+        qx = uw * rx + rw * ux + uy * rz - uz * ry; qy = uw * ry + rw * uy + uz * rx - ux * rz;
+        qz = uw * rz + rw * uz + ux * ry - uy * rx; qw = uw * rw - ux * rx - uy * ry - uz * rz;
       }
-      out[i] = Math.max(out[i], Math.hypot(pos[k * 3] - pts[k * 3], pos[k * 3 + 1] - pts[k * 3 + 1], pos[k * 3 + 2] - pts[k * 3 + 2]));
+      a[q * 4] = x; a[q * 4 + 1] = y; a[q * 4 + 2] = z; a[q * 4 + 3] = stride === 4 ? rest[q * 4 + 3] : 0;
+      r[q * 4] = qx; r[q * 4 + 1] = qy; r[q * 4 + 2] = qz; r[q * 4 + 3] = qw;
+      Rot(qx, qy, qz, qw, px, py, pz);
+      t[q * 4] = x - RX; t[q * 4 + 1] = y - RY; t[q * 4 + 2] = z - RZ; t[q * 4 + 3] = 0;
     }
+  }
+}
+/**
+ * How far the wind takes each tube's points at most (m): Bend at the rig's reference speed
+ * with each tube's factor at its most (the gusts at their peak, its swing at its crest),
+ * the set as it is.
+ */
+function WindReach(tFirst: Uint32Array, tCount: Uint16Array, by: Int32Array, pts: Float32Array, windT: Float32Array, windP: Float32Array) {
+  const nt = tFirst.length, np = pts.length / 3, out = new Float32Array(nt);
+  const a = new Float32Array(np * 4), r = new Float32Array(np * 4), t = new Float32Array(np * 4);
+  Bend(tFirst, tCount, by, pts, 3, windP, i => WindFactorMax - WindSwing + WindSwing / (1 + (windT[i * 4] / WindSwingHz) ** 2), a, r, t);
+  for (let i = 0; i < nt; i++) for (let q = tFirst[i]; q < tFirst[i] + tCount[i]; q++) {
+    out[i] = Math.max(out[i], Math.hypot(a[q * 4] - pts[q * 3], a[q * 4 + 1] - pts[q * 3 + 1], a[q * 4 + 2] - pts[q * 3 + 2]));
   }
   return out;
 }
 
 /**
- * The wind bending the tubes at time t (seconds) for a wind of speed mps (FsTubeWindOwn,
- * FsTubeWindCarry), when either or the bake has changed; then the result bound
- * for the frame's draws (WindUnitA, WindUnitR; the rest pose WindUnitRest). Still air,
- * or no rig: the points as baked.
+ * The points at growth time t under the crop's weight cropW, as BakeTubes bakes them (the
+ * set of that time, output's tubesAt): each one's place and radius (a), and its AO (b).
+ */
+function RestPoints(tg: TubeGl, t: number, cropW: number) {
+  const ts = tg.set, grow = ts.growth, play = !!grow && t < grow.age;
+  const at = play ? tubesAt(ts, t) : ts, n = ts.pointCount, pv = new DataView(at.points.buffer, at.points.byteOffset);
+  const a = new Float32Array(tg.bake.rows * TubeTexW * 4), b = new Float32Array(tg.bake.rows * TubeTexW * 2);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 3; k++) {
+      a[i * 4 + k] = ts.positionMin[k] + pv.getUint16(i * 16 + k * 2, true) / 65535 * ts.positionRange[k]
+        + (ts.loadOffset ? Math.max(-1, ts.loadOffset[i * 3 + k] / 32767) * (ts.loadOffsetMax || 0) * cropW : 0);
+    }
+    a[i * 4 + 3] = pv.getUint16(i * 16 + 8, true) / 65535 * at.radiusMax;
+    b[i * 2] = at.points[i * 16 + 10] / 255;
+  }
+  return { a, b };
+}
+
+/**
+ * The wind bending the tubes at time t (seconds) for a wind of speed mps (Bend, on the CPU:
+ * a walk down the plant, where the GPU would walk each point's tube from its base), when
+ * either or the bake has changed, into the next of its sets; then the result bound for
+ * the frame's draws (WindUnitA, WindUnitR, WindUnitT). No rig: the points as baked.
  */
 export function WindTubes(tg: TubeGl | null, t: number, mps: number) {
   const gl = scene.gl, w = tg && tg.wind;
@@ -977,39 +1003,24 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number) {
     const push = scene.windPush, key = (push > 0 ? t + ',' + push : 'still') + ',' + tg.bake.key;
     if (w.key !== key) {
       w.key = key;
+      if (w.restKey !== tg.bake.key) {
+        w.rest = RestPoints(tg, tg.bake.t, tg.bake.cropW).a;
+        w.restKey = tg.bake.key;
+      }
+      // the factor a tube: the pressure times a steady push that gusts, and its swing
+      const tau = 2 * Math.PI, gust = Math.sin(tau * 0.11 * t) + 0.5 * Math.sin(tau * 0.27 * t + 1.3), steady = WindMean * (1 + WindGust * gust);
+      const wt = w.windT;
+      Bend(w.first, w.count, w.by, w.rest as Float32Array, 4, w.windP, i => {
+        const f = wt[i * 4] / WindSwingHz;
+        return push * (steady + WindSwing / (1 + f * f) * Math.sin(tau * wt[i * 4] * t + wt[i * 4 + 1]));
+      }, w.a, w.r, w.t);
       w.cur = (w.cur + 1) % w.sets.length;
-      const ws = w.sets[w.cur];
-      const rows = tg.bake.rows;
-      gl.disable(gl.DEPTH_TEST);
-      gl.bindVertexArray(null);
-      gl.viewport(0, 0, TubeTexW, rows);
-      const pass = (prog: WebGLProgram, units: [string, WebGLTexture][], fbo: WebGLFramebuffer, outs: number) => {
-        gl.useProgram(prog);
-        units.forEach(([k, x], i) => {
-          gl.activeTexture(gl.TEXTURE0 + i);
-          gl.bindTexture(gl.TEXTURE_2D, x);
-          gl.uniform1i(Loc(prog, k), i);
-        });
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2].slice(0, outs));
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        units.forEach((_, i) => {
-          gl.activeTexture(gl.TEXTURE0 + i);
-          gl.bindTexture(gl.TEXTURE_2D, null);
-        });
-      };
-      // each point's own bend, then carried up its ancestors'
-      const own = scene.progTubeWindOwn as WebGLProgram;
-      gl.useProgram(own);
-      gl.uniform1f(Loc(own, 'uT'), t);
-      gl.uniform1f(Loc(own, 'uPush'), push);
-      gl.uniform3fv(Loc(own, 'uDir'), WindDir);
-      pass(own, [['uTubes', tg.tubesTex], ['uBakeA', tg.bake.a], ['uWT', w.tubeTex], ['uWP', w.pointTex]], ws.ownFbo, 2);
-      pass(scene.progTubeWindCarry as WebGLProgram, [['uBakeA', tg.bake.a], ['uOwnT', ws.ownT], ['uOwnR', ws.ownR]], ws.fbo, 3);
-      gl.enable(gl.DEPTH_TEST);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
-      gl.activeTexture(gl.TEXTURE0);
+      const ws = w.sets[w.cur], rows = tg.bake.rows;
+      for (const [x, data] of [[ws.a, w.a], [ws.r, w.r], [ws.t, w.t]] as const) {
+        gl.bindTexture(gl.TEXTURE_2D, x);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TubeTexW, rows, gl.RGBA, gl.FLOAT, data);
+      }
+      gl.bindTexture(gl.TEXTURE_2D, null);
     }
   }
   BindWind(tg, true);
