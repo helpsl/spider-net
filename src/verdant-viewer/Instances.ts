@@ -18,9 +18,8 @@ export type InstStreamKey = 'rec' | 'bend' | 'load' | 'time' | 'life' | 'attach'
 export type InstSet = InstanceSet & {
   /** Its template's kind. */
   tkind: Template['kind'] | null;
-  /** The plant's tubes (the tips anchored instances ride, the points attached ones move with), and the farthest the wind takes a point of them (m). */
+  /** The plant's tubes (the tips anchored instances ride, the points attached ones move with). */
   tubes?: TubeSet | null;
-  windReach?: number;
   /** The levels drawn (a template part's). */
   lods: (TemplateMesh | null)[];
   lodKind?: Template['lodKind'];
@@ -147,6 +146,8 @@ export interface InstSingle {
   /** Its instances packed (InstanceTexels): their texels an instance, and their first texel in the plant's texture (InstanceBatch). */
   pk: Uint32Array;
   stride: number;
+  /** Where its instances' tube points are (InstanceTexels' AttachIn). */
+  attachIn: number;
   base: number;
   prune?: undefined;
 }
@@ -202,6 +203,7 @@ export interface InstLodSet {
   /** Its instances packed (InstanceTexels; in appear order with years), and their texels an instance. */
   src: Uint32Array;
   stride: number;
+  attachIn: number;
   /** Sorted for the camera's view (0) and the sun's (1). */
   slots: InstSlot[];
   u: InstUniforms;
@@ -224,14 +226,16 @@ const sameKind = <T extends StreamArray | Uint32Array>(a: T, length: number) => 
 /**
  * A set's instances as the instances' texture holds them (VsInst): each its 24-byte record
  * (InstanceSet.instances), then its bend (or in growth playback, for a set with no bend,
- * its years: lifeMode 1) and its times, in 4 words; then, for a set with a crop move or
- * attached to tube points, the move (snorm16 x 3) and the point (0xffffffff: none) in a
- * third texel. 0 where a stream is absent.
+ * its years: lifeMode 1) and its times, in 4 words; then, for a set with a crop move, that
+ * (snorm16 x 3) in a third texel. 0 where a stream is absent. The tube point each instance
+ * rides (InstanceSet.attachPoint) in a word its set leaves free, so most sets keep two
+ * texels an instance: `attachIn` (AttachIn) says which.
  */
-export function InstanceTexels(d: InstData, n: number): { words: Uint32Array; stride: number } {
+export function InstanceTexels(d: InstData, n: number): { words: Uint32Array; stride: number; attachIn: number } {
   const view = (a: ArrayBufferView | null | undefined) => (a ? new DataView(a.buffer, a.byteOffset, a.byteLength) : null);
   const rec = view(d.rec) as DataView, slot = view(d.bend || d.life), time = view(d.time), load = d.load || null, attach = d.attach || null;
-  const stride = load || attach ? 3 : 2, W = stride * 4, words = new Uint32Array(n * W);
+  const attachIn = !attach ? AttachIn.None : !time ? AttachIn.Time : !slot ? AttachIn.Bend : AttachIn.Third;
+  const stride = load || attachIn === AttachIn.Third ? 3 : 2, W = stride * 4, words = new Uint32Array(n * W), at = [0, 7, 6, 10][attachIn];
   for (let j = 0; j < n; j++) {
     const o = j * W;
     for (let k = 0; k < 6; k++) words[o + k] = rec.getUint32(j * 24 + k * 4, true);
@@ -241,10 +245,13 @@ export function InstanceTexels(d: InstData, n: number): { words: Uint32Array; st
       words[o + 8] = (load[j * 3] & 0xffff) | ((load[j * 3 + 1] & 0xffff) << 16);
       words[o + 9] = load[j * 3 + 2] & 0xffff;
     }
-    if (stride > 2) words[o + 10] = attach ? attach[j] : 0xffffffff;
+    if (attach) words[o + at] = attach[j];
   }
-  return { words, stride };
+  return { words, stride, attachIn };
 }
+
+/** Where an instance's tube point is in its texels (VsInst): none, its times' word or its bend's (a set without), or the third texel's third word. */
+export const enum AttachIn { None = 0, Time = 1, Bend = 2, Third = 3 }
 
 /** Packed instances into the plant's instances' texture from its texel `base` (a row's first). */
 export function UploadTexels(words: Uint32Array, base: number) {
@@ -354,7 +361,7 @@ export function UploadLods(set: InstSet): InstLodSet {
   }
   // (packed as the texture holds them: copied an instance at a time in the sort)
   const by = (k: InstStreamKey) => { const st = streams.find(x => x.k === k); return st ? st.src : null; };
-  const { words: src, stride } = InstanceTexels({ rec: by('rec') as Uint8Array, bend: by('bend') as Uint8Array | null, life: by('life') as Uint16Array | null, load: by('load') as Int16Array | null, time: by('time') as Uint8Array | null, attach: by('attach') as Uint32Array | null }, n);
+  const { words: src, stride, attachIn } = InstanceTexels({ rec: by('rec') as Uint8Array, bend: by('bend') as Uint8Array | null, life: by('life') as Uint16Array | null, load: by('load') as Int16Array | null, time: by('time') as Uint8Array | null, attach: by('attach') as Uint32Array | null }, n);
   // (and each instance's lifespan class: LifeClass)
   let lc: Uint8Array | null = null;
   if (la && lg) {
@@ -369,7 +376,7 @@ export function UploadLods(set: InstSet): InstLodSet {
     const tp = t0.position, lo = t0.positionMin, range = t0.positionRange;
     for (let i = 0; i < tp.length; i += 3) reach = Math.max(reach, Math.hypot(lo[0] + tp[i] / 65535 * range[0], lo[1] + tp[i + 1] / 65535 * range[1], lo[2] + tp[i + 2] / 65535 * range[2]));
   }
-  const give = (set.loadOffset ? set.loadOffsetMax as number : 0) + set.swayMax * 0.5 + (attachOf(set) ? set.windReach || 0 : 0) + 0.05;
+  const give = (set.loadOffset ? set.loadOffsetMax as number : 0) + set.swayMax * 0.5 + 0.05;
   // pruning (PrunePx): each level again for each share kept, at nReal + L × PruneSteps +
   // q - 1 (a leaf or a needle shoot; not a twig cluster, whose foliage is one part of it)
   const nReal = lods.length, prunes = set.tkind !== 'cluster' && set.lodKind !== 'hull' && nReal > 1;
@@ -378,7 +385,7 @@ export function UploadLods(set: InstSet): InstLodSet {
   if (prunes) for (let L = 0; L < nReal; L++) for (let q = 1; q <= PruneSteps; q++) {
     lods.push(lods[L] ? lodOf(set, set.lods[L], Math.SQRT2 ** q) : null);   // (its size: a share of 2^-q keeps the area)
   }
-  return { lod: true, set, lods, nReal, prunes, last, P: P2, Sc: Sc2, src, stride, u: SetUniforms(set), la, lg, lc, reach, give,
+  return { lod: true, set, lods, nReal, prunes, last, P: P2, Sc: Sc2, src, stride, attachIn, u: SetUniforms(set), la, lg, lc, reach, give,
     slots: [0, 1].map(() => ({ pk: new Uint32Array(src.length), base: 0, shares: lods.map(() => ({ instances: 0, at0: 0, parts: null })), view: null, job: null })) };
 }
 
@@ -439,7 +446,7 @@ export function SortStep(nm: InstLodSet, sl: InstSlot, budget: number) {
       // that turns before the next sort lands sees coarse foliage there, not none; where
       // a set doesn't prune, all of them at its coarsest level)
       if (pick) L = Math.min(pick[j], K);
-      else if (!InFrustum(F, P[j * 3], P[j * 3 + 1], P[j * 3 + 2], Sc[j] * nm.reach + nm.give)) L = !nm.prunes ? nm.last : ((j * Phi) % 1) < 2 ** -PruneSteps ? KR + nm.last * PruneSteps + PruneSteps - 1 : K;
+      else if (!InFrustum(F, P[j * 3], P[j * 3 + 1], P[j * 3 + 2], Sc[j] * nm.reach + nm.give + (nm.attachIn ? scene.windGive : 0))) L = !nm.prunes ? nm.last : ((j * Phi) % 1) < 2 ** -PruneSteps ? KR + nm.last * PruneSteps + PruneSteps - 1 : K;
       else {
         // (small: one of a share kept, scaled up, or not drawn)
         let q = 0;
@@ -583,7 +590,7 @@ function PickStart(nm: InstLodSet, sl: InstSlot, view: View, pxPerRad: number) {
   }
   gl.uniform1f(u('uPx'), pxPerRad);
   gl.uniform1f(u('uReach'), nm.reach);
-  gl.uniform1f(u('uGive'), nm.give);
+  gl.uniform1f(u('uGive'), nm.give + (nm.attachIn ? scene.windGive : 0));
   gl.uniform1f(u('uPrunePx'), set.tkind === 'leaf' ? LeafPrunePx : PrunePx);
   gl.uniform1f(u('uLodSize'), set.lodSize || 0);
   gl.uniform1f(u('uNeedleWidth'), set.needleWidth || 0);
@@ -679,7 +686,7 @@ export function UploadInstanced(set: InstSet): InstMesh | null {
   if (set.lods.length > 1 && set.count > 0) return UploadLods(set);
   const lvl = AtlasLevelOf(set.lods[0]);
   if (!lvl || set.count === 0) return null;
-  const m: InstSingle = { lvl, count: lvl.count, u: SetUniforms(set), instances: set.count, pk: new Uint32Array(0), stride: 2, base: 0 };
+  const m: InstSingle = { lvl, count: lvl.count, u: SetUniforms(set), instances: set.count, pk: new Uint32Array(0), stride: 2, attachIn: 0, base: 0 };
   // growth playback: in the order they appear, so those there by the growth time are a
   // prefix, drawn alone (the vertex shader hides the gone among them)
   let data: InstData = { rec: withAppearByte(set), bend: set.bend, load: set.loadOffset, time: set.timeline, life: set.life, attach: attachOf(set) };
@@ -714,9 +721,10 @@ export function UploadInstanced(set: InstSet): InstMesh | null {
     data.rec = rec;
     m.anch = { rec, dv, lo, rng, base: anchors, tube: data.anchor || set.anchorTube, ts, at: null };
   }
-  const { words, stride } = InstanceTexels(data, set.count);
+  const { words, stride, attachIn } = InstanceTexels(data, set.count);
   m.pk = words;
   m.stride = stride;
+  m.attachIn = attachIn;
   // flowers, fruit and leaves: their times (a fruit's ripe colour is its second key, 6)
   if (set.timelineKind) m.kind = set.timelineKind === 'fruit' ? 2 : 1;
   if (m.anch) { m.u = { ...m.u, posMin: m.anch.lo, posRange: m.anch.rng }; }
@@ -968,8 +976,8 @@ export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P
         table.set(t.tMin, f + 36);
         table.set(t.tRange, f + 40);
         table.set(t.flutter, f + 44); table[f + 46] = d.m.kind || 0; table[f + 47] = l.keys;
-        table[f + 48] = P.cull && im.lod ? im.reach * Math.max(1, leafScale) : -1; table[f + 49] = im.lod ? im.give : 0;
-        table[f + 50] = d.first; table[f + 51] = im.stride;
+        table[f + 48] = P.cull && im.lod ? im.reach * Math.max(1, leafScale) : -1; table[f + 49] = im.lod ? im.give + (im.attachIn ? scene.windGive : 0) : 0;
+        table[f + 50] = d.first; table[f + 51] = im.stride + 4 * im.attachIn;
         run.push({ lvl: l, n: d.n });
       });
       runs.push({ mat, chunk: c, list: run });

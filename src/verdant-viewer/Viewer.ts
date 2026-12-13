@@ -12,7 +12,7 @@ import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, 
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, FsTubeWind, WindUnitA, WindUnitR, WindUnitRest, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
+import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, FsTubeWindOwn, FsTubeWindCarry, WindUnitA, WindUnitR, WindUnitT, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
 import { BakeTubes, WindTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
@@ -59,7 +59,8 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const progTubeFar = scene.progTubeFar = MakeProg(VsTube, FsMainOf('far'));   // (tubes of TubeFarSides or fewer)
     scene.progTubeBake = MakeProg(VsTubeBake, FsTubeBake);
     scene.progTubeSel = MakeProg(VsTubeBake, FsTubeSel);
-    scene.progTubeWind = MakeProg(VsTubeBake, FsTubeWind);
+    scene.progTubeWindOwn = MakeProg(VsTubeBake, FsTubeWindOwn);
+    scene.progTubeWindCarry = MakeProg(VsTubeBake, FsTubeWindCarry);
     try { scene.progInstPick = MakeProg(VsInstPick, FsNone, ['vLevel']); } catch { scene.progInstPick = null; }
     const progOrgan = scene.progOrgan = MakeProg(VsOrgan, FsMain);
     const progFrond = scene.progFrond = MakeProg(VsFrond, FsMain);
@@ -78,7 +79,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       gl.uniform1i(Loc(p, 'uShadow'), ShadowUnit);
       gl.uniform1i(Loc(p, 'uWindA'), WindUnitA);
       gl.uniform1i(Loc(p, 'uWindR'), WindUnitR);
-      gl.uniform1i(Loc(p, 'uWindRest'), WindUnitRest);
+      gl.uniform1i(Loc(p, 'uWindT'), WindUnitT);
     }
     const frameBufs = [gl.createBuffer()!, gl.createBuffer()!];
     for (const b of frameBufs) {

@@ -3,7 +3,7 @@ import { tubesAt } from './host/output';
 import { Clamp, Deg2Rad, V3, type Vec3 } from './Math';
 import { Loc } from './Gl';
 import { scene } from './Scene';
-import { RibFadeReach, TubeTexW, WindDir, WindFactorMax, WindSwing, WindSwingHz, WindUnitA, WindUnitR, WindUnitRest } from './Shaders';
+import { RibFadeReach, TubeTexW, WindDir, WindFactorMax, WindSwing, WindSwingHz, WindUnitA, WindUnitR, WindUnitT } from './Shaders';
 
 /**
  * Tubes on the GPU: a TubeSet's records as textures (VsTube), its segments and tips as
@@ -93,19 +93,23 @@ export interface TubeBake {
   key: string | null;
 }
 
-/** A plant's wind rig on the GPU (WindTubes): its inputs, and a pass's targets twice (each pass reads the last's). */
+/** A plant's wind rig on the GPU (WindTubes): its inputs, each point's own bend, and the result. */
 export interface TubeWind {
-  /** A tube's frequency, phase and depth in the tree; a point's turn, free, tube and 1. */
+  /** A tube's frequency and phase; a point's turn, free, tube and 1. */
   tubeTex: WebGLTexture;
   pointTex: WebGLTexture;
-  a: WebGLTexture[];
-  r: WebGLTexture[];
-  fbo: WebGLFramebuffer[];
-  depthMax: number;
+  /** Each point's own bend (FsTubeWindOwn: T and the point it is carried by; R), and its target. */
+  ownT: WebGLTexture;
+  ownR: WebGLTexture;
+  ownFbo: WebGLFramebuffer;
+  /** Each point bent (FsTubeWindCarry: its place, its rotation, its move of what it carries), and its target. */
+  a: WebGLTexture;
+  r: WebGLTexture;
+  t: WebGLTexture;
+  fbo: WebGLFramebuffer;
   /** The rig's reference wind speed (m/s). */
   speedRef: number;
-  /** The target the last pass wrote, and what it was made for. */
-  out: number;
+  /** What it was last made for. */
   key: string | null;
 }
 
@@ -130,10 +134,12 @@ export interface TubeGl {
   /** Each point's length along its tube. */
   lenTex: WebGLTexture;
   bake: TubeBake;
-  /** The wind (PlantOutput.windRig) and, without it, each point's rotation: none. */
+  /** The wind (PlantOutput.windRig) and, without it, each point's rotation and move: none. */
   wind: TubeWind | null;
   still: WebGLTexture | null;
-  /** The farthest the wind takes a point (m), at the rig's reference speed with gusts. */
+  zero: WebGLTexture | null;
+  /** The farthest the wind takes a point (m), at the rig's reference speed with gusts: of each tube, of all. */
+  reach: Float32Array;
   windReach: number;
   /** The pick's inputs a tube (FsTubeSel), its target and what it was last made for. */
   selA: WebGLTexture;
@@ -293,23 +299,21 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
     along[q] = along[q - 1] + Math.hypot(pts[q * 3] - pts[q * 3 - 3], pts[q * 3 + 1] - pts[q * 3 - 2], pts[q * 3 + 2] - pts[q * 3 - 1]);
   }
   const lenTex = tex(gl.R32F, gl.RED, gl.FLOAT, along, pr);
-  // the wind's inputs (WindTubes): a tube's frequency, phase and depth (its parents' count);
-  // a point's turn, free, tube, and 1 (0: a texel past the points)
+  // the wind's inputs (WindTubes): a tube's frequency and phase; a point's turn, free,
+  // tube, and 1 (0: a texel past the points)
   const hasRig = !!rig && rig.tubes.length >= nt * 4 && rig.points.length >= np * 4;
   const windT = new Float32Array(tr * W * 4), windP = new Float32Array(pr * W * 4);
-  let depthMax = 0;
   if (rig && hasRig) {
     const rt = new DataView(rig.tubes.buffer, rig.tubes.byteOffset), rp = new DataView(rig.points.buffer, rig.points.byteOffset);
     for (let i = 0; i < nt; i++) {
-      const parent = tv.getUint32(i * 16 + 6, true), depth = parent === 0xffffffff || parent >= i ? 0 : windT[parent * 4 + 2] + 1;
-      windT.set([rt.getUint16(i * 4, true) / 65535 * rig.frequencyMax, rig.tubes[i * 4 + 2] / 255 * 2 * Math.PI, depth, 0], i * 4);
-      depthMax = Math.max(depthMax, depth);
+      windT.set([rt.getUint16(i * 4, true) / 65535 * rig.frequencyMax, rig.tubes[i * 4 + 2] / 255 * 2 * Math.PI, 0, 0], i * 4);
       for (let q = tFirst[i]; q < tFirst[i] + tCount[i]; q++) windP.set([rp.getUint16(q * 4, true) / 65535 * rig.turnMax, rig.points[q * 4 + 2] / 255, i, 1], q * 4);
     }
   }
   const reach = hasRig ? WindReach(ts, tFirst, tCount, pts, windT, windP) : new Float32Array(nt);
   // the pick's inputs a tube: its bounding sphere (its points', its radius, and as far
-  // as the crop's move and the wind take it); its radius, its most sides, its bends
+  // as the crop's move takes it; and the wind's reach at the reference speed, scaled by
+  // the wind's pressure when picked); its radius, its most sides, its bends
   const selA = new Float32Array(tr * W * 4), selB = new Float32Array(tr * W * 4), give = (ts.loadOffsetMax || 0) + 0.05;
   const all = { lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] };
   for (let i = 0; i < nt; i++) {
@@ -325,8 +329,8 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
       all.lo[k] = Math.min(all.lo[k], lo[k]);
       all.hi[k] = Math.max(all.hi[k], hi[k]);
     }
-    selA[i * 4 + 3] = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + tR[i] + give + reach[i];
-    selB.set([tR[i], tMaxS[i], 0, 0], i * 4);
+    selA[i * 4 + 3] = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + tR[i] + give;
+    selB.set([tR[i], tMaxS[i], reach[i], 0], i * 4);
   }
   // (each tube's cell of the set's box, by its sphere's centre)
   const cellOf = Uint16Array.from({ length: nt }, (_, i) => [0, 1, 2].reduce((cell, k) =>
@@ -353,27 +357,27 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
       fbos.push(fbo);
     } else gl.deleteFramebuffer(fbo);
   }
-  // the wind's targets (a pass's, twice: each reads the last's); without float targets, or
-  // a rig, the points stand as baked
-  let wind: TubeWind | null = null, still: WebGLTexture | null = null;
+  // the wind's targets; without float targets, or a rig, the points stand as baked
+  let wind: TubeWind | null = null, still: WebGLTexture | null = null, zero: WebGLTexture | null = null;
   if (hasRig && rig && bake.fbo) {
-    const a = [0, 1].map(() => tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, null, pr)), r = [0, 1].map(() => tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, null, pr));
-    const fbo = [0, 1].map(k => {
+    const target = () => tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, null, pr);
+    const fboOf = (ts: WebGLTexture[]) => {
       const f = gl.createFramebuffer()!;
       gl.bindFramebuffer(gl.FRAMEBUFFER, f);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, a[k], 0);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, r[k], 0);
+      ts.forEach((x, k) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + k, gl.TEXTURE_2D, x, 0));
       fbos.push(f);
-      return f;
-    });
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
-      wind = { tubeTex: tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, windT, tr), pointTex: tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, windP, pr), a, r, fbo, depthMax, speedRef: rig.referenceSpeedMps, out: 0, key: null };
+      return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE ? f : null;
+    };
+    const ownT = target(), ownR = target(), a = target(), r = target(), t = target(), ownFbo = fboOf([ownT, ownR]), fbo = fboOf([a, r, t]);
+    if (ownFbo && fbo) {
+      wind = { tubeTex: tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, windT, tr), pointTex: tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, windP, pr), ownT, ownR, ownFbo, a, r, t, fbo, speedRef: rig.referenceSpeedMps, key: null };
     }
   }
   if (!wind) {
     const q = new Float32Array(pr * W * 4);
     for (let i = 3; i < q.length; i += 4) q[i] = 1;
     still = tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, q, pr);
+    zero = tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, null, pr);
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.bindTexture(gl.TEXTURE_2D, null);
@@ -462,7 +466,7 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
   });
   gl.bindVertexArray(null);
   return {
-    texs, bufs, vaos, fbos, draws, set: ts, ptsTex, tubesTex, loadTex, growPtsTex, growTubesTex, aoTex, borneTex, lenTex, bake, wind, still,
+    texs, bufs, vaos, fbos, draws, set: ts, ptsTex, tubesTex, loadTex, growPtsTex, growTubesTex, aoTex, borneTex, lenTex, bake, wind, still, zero, reach,
     windReach: reach.reduce((m, v) => Math.max(m, v), 0),
     selA: selATex, selB: selBTex, stepTex, slots, bound, radiusMin,
     rankRadius: Float32Array.from(byRadius[0], i => tR[i]), rankKey: Float32Array.from(byKey[0], i => key[i]), cellRanks: [byRadius[1], byKey[1]],
@@ -627,7 +631,7 @@ function ClassAt(rPx: number, most: number) {
  * being all it may be picked for within that move.
  */
 export function TubeRanges(tg: TubeGl, slot: TubeSlot, view: View | null, pxPerRad: number, playing: boolean) {
-  const held = pxPerRad + ',' + playing;
+  const held = pxPerRad + ',' + playing + ',' + scene.windPush;
   if (view && slot.rangeView && slot.rangeFor === held && ViewMoved(view, slot.rangeView) < TubeRangeMove) return;
   // (the same ranges again, as for a far set until it comes near: nothing to copy)
   const before = JSON.stringify([slot.use, slot.ranges]);
@@ -671,7 +675,7 @@ export function TubeRanges(tg: TubeGl, slot: TubeSlot, view: View | null, pxPerR
   const may = tg.may, Sp = tg.sphere, E = tg.ends, edge = 1.01, move = TubeRangeMove * view.dist;
   for (let i = 0; i < nt; i++) {
     may[i] = 0;
-    const r = Sp[i * 4 + 3];
+    const r = Sp[i * 4 + 3] + tg.reach[i] * scene.windPush;
     if (!(r > 0) || (!playing && !tg.shows[i]) || !InFrustum(F, Sp[i * 4], Sp[i * 4 + 1], Sp[i * 4 + 2], r * 1.001 + 1e-4)) continue;
     let dNear: number, dFar: number;
     if (playing) {
@@ -763,7 +767,7 @@ export function CompactTubes(tg: TubeGl, slot: TubeSlot) {
 export function PickTubes(tg: TubeGl, slot: TubeSlot, view: View | null, pxPerRad: number, t: number) {
   // (picked afresh for each view: against the view's own frustum, not the ranges' widened one)
   const gl = scene.gl, ts = tg.set, grow = ts.growth, F = view && ViewFrustum(view);
-  const key = JSON.stringify([view, pxPerRad, t, tg.bake.key, !!F]);
+  const key = JSON.stringify([view, pxPerRad, t, tg.bake.key, !!F, scene.windPush]);
   if (slot.selKey === key) return;
   slot.selKey = key;
   const prog = scene.progTubeSel, u = (k: string) => Loc(prog, k);
@@ -796,6 +800,7 @@ export function PickTubes(tg: TubeGl, slot: TubeSlot, view: View | null, pxPerRa
   gl.uniform2i(u('uOver'), TubeOverSides, TubeOverClass);
   gl.uniform3i(u('uSteps'), TubeSteps[0], TubeSteps[1], TubeSteps[2]);
   gl.uniform1f(u('uThinPx'), TubeThinPx);
+  gl.uniform1f(u('uWindPush'), scene.windPush);
   gl.uniform1f(u('uCapPx'), TubeCapPx);
   gl.bindFramebuffer(gl.FRAMEBUFFER, slot.selFbo);
   gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
@@ -896,7 +901,7 @@ function qrot(q: ArrayLike<number>, iq: number, v: ArrayLike<number>, iv: number
   out[io + 2] = vz + 2 * (x * cy - y * cx);
 }
 /**
- * How far the wind takes each tube's points at most (m): FsTubeWind's bend on the CPU, at
+ * How far the wind takes each tube's points at most (m): WindTubes' bend on the CPU, at
  * the rig's reference speed with each tube's factor at its most (the gusts at their peak,
  * its swing at its crest), the set as it is.
  */
@@ -942,54 +947,55 @@ function WindReach(ts: TubeSet, tFirst: Uint32Array, tCount: Uint16Array, pts: F
 }
 
 /**
- * The wind bending the tubes at time t (seconds) for a wind of speed mps (FsTubeWind: a
- * pass a depth in the tree), when either or the bake has changed; then the result bound
+ * The wind bending the tubes at time t (seconds) for a wind of speed mps (FsTubeWindOwn,
+ * FsTubeWindCarry), when either or the bake has changed; then the result bound
  * for the frame's draws (WindUnitA, WindUnitR; the rest pose WindUnitRest). Still air,
  * or no rig: the points as baked.
  */
 export function WindTubes(tg: TubeGl | null, t: number, mps: number) {
   const gl = scene.gl, w = tg && tg.wind;
+  // (how far it takes the points now: for the bounds the picks cull by)
+  scene.windPush = w ? (mps / Math.max(1e-6, w.speedRef)) ** 2 : 0;
+  scene.windGive = tg ? tg.windReach * scene.windPush : 0;
   if (tg && w) {
-    const push = (mps / Math.max(1e-6, w.speedRef)) ** 2, key = (push > 0 ? t + ',' + push : 'still') + ',' + tg.bake.key;
+    const push = scene.windPush, key = (push > 0 ? t + ',' + push : 'still') + ',' + tg.bake.key;
     if (w.key !== key) {
       w.key = key;
-      const prog = scene.progTubeWind as WebGLProgram, u = (k: string) => Loc(prog, k);
-      gl.useProgram(prog);
       const rows = tg.bake.rows;
-      [tg.tubesTex, tg.bake.a, w.tubeTex, w.pointTex].forEach((x, i) => {
-        gl.activeTexture(gl.TEXTURE0 + i);
-        gl.bindTexture(gl.TEXTURE_2D, x);
-      });
-      ['uTubes', 'uBakeA', 'uWT', 'uWP', 'uPrevA', 'uPrevR'].forEach((k, i) => gl.uniform1i(u(k), i));
-      gl.uniform1f(u('uT'), t);
-      gl.uniform1f(u('uPush'), push);
-      gl.uniform3fv(u('uDir'), WindDir);
       gl.disable(gl.DEPTH_TEST);
       gl.bindVertexArray(null);
       gl.viewport(0, 0, TubeTexW, rows);
-      for (let d = 0; d <= w.depthMax; d++) {
-        const to = d & 1, from = to ^ 1;
-        gl.activeTexture(gl.TEXTURE4);
-        gl.bindTexture(gl.TEXTURE_2D, w.a[from]);
-        gl.activeTexture(gl.TEXTURE5);
-        gl.bindTexture(gl.TEXTURE_2D, w.r[from]);
-        gl.uniform1i(u('uDepth'), d);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, w.fbo[to]);
-        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      const pass = (prog: WebGLProgram, units: [string, WebGLTexture][], fbo: WebGLFramebuffer, outs: number) => {
+        gl.useProgram(prog);
+        units.forEach(([k, x], i) => {
+          gl.activeTexture(gl.TEXTURE0 + i);
+          gl.bindTexture(gl.TEXTURE_2D, x);
+          gl.uniform1i(Loc(prog, k), i);
+        });
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2].slice(0, outs));
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-      }
-      w.out = w.depthMax & 1;
+        units.forEach((_, i) => {
+          gl.activeTexture(gl.TEXTURE0 + i);
+          gl.bindTexture(gl.TEXTURE_2D, null);
+        });
+      };
+      // each point's own bend, then carried up its ancestors'
+      const own = scene.progTubeWindOwn as WebGLProgram;
+      gl.useProgram(own);
+      gl.uniform1f(Loc(own, 'uT'), t);
+      gl.uniform1f(Loc(own, 'uPush'), push);
+      gl.uniform3fv(Loc(own, 'uDir'), WindDir);
+      pass(own, [['uTubes', tg.tubesTex], ['uBakeA', tg.bake.a], ['uWT', w.tubeTex], ['uWP', w.pointTex]], w.ownFbo, 2);
+      pass(scene.progTubeWindCarry as WebGLProgram, [['uBakeA', tg.bake.a], ['uOwnT', w.ownT], ['uOwnR', w.ownR]], w.fbo, 3);
       gl.enable(gl.DEPTH_TEST);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
-      for (let i = 0; i < 6; i++) {
-        gl.activeTexture(gl.TEXTURE0 + i);
-        gl.bindTexture(gl.TEXTURE_2D, null);
-      }
+      gl.activeTexture(gl.TEXTURE0);
     }
   }
   const bound: [number, WebGLTexture | null][] = [
-    [WindUnitA, tg ? (w ? w.a[w.out] : tg.bake.a) : null], [WindUnitR, tg ? (w ? w.r[w.out] : tg.still) : null], [WindUnitRest, tg ? tg.bake.a : null]];
+    [WindUnitA, tg ? (w ? w.a : tg.bake.a) : null], [WindUnitR, tg ? (w ? w.r : tg.still) : null], [WindUnitT, tg ? (w ? w.t : tg.zero) : null]];
   for (const [unit, x] of bound) {
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, x);

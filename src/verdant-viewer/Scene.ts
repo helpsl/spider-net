@@ -42,7 +42,8 @@ export const scene = {
   progOrgan: null as unknown as WebGLProgram,
   progFrond: null as unknown as WebGLProgram,
   progTubeBake: null as WebGLProgram | null,
-  progTubeWind: null as WebGLProgram | null,
+  progTubeWindOwn: null as WebGLProgram | null,
+  progTubeWindCarry: null as WebGLProgram | null,
   progTubeSel: null as unknown as WebGLProgram,
   /** The instances' level pick (VsInstPick); null where it failed: picked on the CPU. */
   progInstPick: null as WebGLProgram | null,
@@ -67,6 +68,10 @@ export const scene = {
   perfNoBark: false,
   /** This frame's deadline for the instance sort jobs (performance.now()). */
   jobUntil: 0,
+  /** How far the wind takes a tube point now (m): added to the bounds of the instances that ride them. */
+  windGive: 0,
+  /** The wind's pressure now over its rig's reference (WindTubes). */
+  windPush: 0,
   ontogenyPlaying: false,
   /** Years since germination (a preset loads at the season of its last year). */
   timeYears: 0,

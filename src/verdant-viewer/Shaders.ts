@@ -268,7 +268,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
     uTplFlutter = d11.xy; uKind = d11.z; uDrawKeys = d11.w;
     uCullBound = d12.xy;
     // the instance: its record (24 bytes), its bend or years and its times, its crop move
-    int stride = int(d12.w), t = int(d12.z) + gl_InstanceID * stride;
+    int packed = int(d12.w), stride = packed & 3, attachIn = packed >> 2, t = int(d12.z) + gl_InstanceID * stride;
     uvec4 a = texel(t), b = texel(t + 1);
     iPos = vec3(unpackUnorm2x16(a.x), float(a.y & 65535u) / 65535.0);
     iScale = unpackHalf2x16(a.y >> 16).x;
@@ -277,8 +277,8 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
     iPhOrd = bytes(b.y);
     iBend = uLifeMode > 0.5 && uLifeMode < 1.5 ? vec4(float(b.z & 65535u), float(b.z >> 16), 0.0, 1.0) : bytes(b.z);
     iTime = bytes(b.w) / 255.0;
-    iLoad = vec3(0.0); iAttach = 0xffffffffu;
-    if (stride > 2) { uvec4 c = texel(t + 2); iLoad = vec3(unpackSnorm2x16(c.x), unpackSnorm2x16(c.y).x); iAttach = c.z; }
+    iLoad = vec3(0.0); iAttach = attachIn == 1 ? b.w : attachIn == 2 ? b.z : 0xffffffffu;
+    if (stride > 2) { uvec4 c = texel(t + 2); iLoad = vec3(unpackSnorm2x16(c.x), unpackSnorm2x16(c.y).x); if (attachIn == 3) iAttach = c.z; }
   }
   void main() {
     entry();
@@ -317,11 +317,11 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
     vec4 qt = normalize(iQuat);
     vec3 p = uPosMin + iPos * uPosRange + iLoad * (uLoadMax * uCrop) + qrot(qt, q) * (iScale * size);
     vec3 wn = normalize(qrot(qt, n));
-    // carried by its tube point as the wind bends the wood (FsTubeWind), then its own sway
+    // carried by its tube point as the wind bends the wood (WindTubes), then its own sway
     if (iAttach != 0xffffffffu) {
       ivec2 c = ivec2(int(iAttach % ${TubeTexW}u), int(iAttach / ${TubeTexW}u));
       vec4 R = texelFetch(uWindR, c, 0);
-      p = texelFetch(uWindA, c, 0).xyz + qrot(R, p - texelFetch(uWindRest, c, 0).xyz);
+      p = qrot(R, p) + texelFetch(uWindT, c, 0).xyz;
       wn = qrot(R, wn);
     }
     float phase = uPhRange.x + (iPhOrd.x + iPhOrd.y * 256.0) / 65535.0 * (uPhRange.y - uPhRange.x);
@@ -355,7 +355,7 @@ export const TubeTexW = 2048;   // texels a row in the tube textures (VsTube, Up
  * is baked a point (FsTubeBake: place, radius, AO), and what each tube is drawn as is
  * picked a tube (FsTubeSel: its sides, the points a segment spans, its tip, its points
  * now): VsTube reads both, and hides an instance whose tube was not picked for its draw.
- * The wind bends the points (FsTubeWind) before the rings are made of them. The helpers
+ * The wind bends the points (WindTubes) before the rings are made of them. The helpers
  * that read a point (VsTube, FsTubeBake):
  */
 /**
@@ -415,7 +415,7 @@ export const FsNone = `#version 300 es
   void main() {}`;
 
 /**
- * The wind's factor for a tube (FsTubeWind, docs/tubes.md of Verdant): the wind's pressure
+ * The wind's factor for a tube (FsTubeWindOwn, docs/tubes.md of Verdant): the wind's pressure
  * (speed over the rig's reference speed, squared) times a steady push that gusts (WindMean,
  * WindGust: one gust over the plant, at two slow rates), and the tube's swing at its own
  * frequency (WindSwing), a stiff tube's less: it follows the gusts' push more than it
@@ -426,45 +426,44 @@ export const WindMean = 0.75, WindGust = 0.25, WindSwing = 0.25, WindSwingHz = 2
 export const WindFactorMax = WindMean * (1 + WindGust * 1.5) + WindSwing;
 /** The wind's direction (level; Verdant's for the generator's flagging). */
 export const WindDir = [1 / Math.hypot(1, 0.25), 0, 0.25 / Math.hypot(1, 0.25)];
-/** The units the wind's result is bound to for the frame (WindTubes): each point's place, its rotation, and its place at rest. */
-export const WindUnitA = 13, WindUnitR = 14, WindUnitRest = 15;
+/** The units the wind's result is bound to for the frame (WindTubes): each point's place, its rotation, and its move of what it carries. */
+export const WindUnitA = 13, WindUnitR = 14, WindUnitT = 15;
 const WindGlsl = `
-  uniform highp sampler2D uWindA, uWindR, uWindRest;   // each tube point bent (FsTubeWind): its place, its rotation; its place at rest (FsTubeBake)
+  uniform highp sampler2D uWindA, uWindR, uWindT;   // each tube point bent (WindTubes): its place, its rotation, and its move of what it carries (R x + T)
   vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 `;
 /**
- * The wind bending the tubes (WindTubes), as skinning: a pass a depth in the tree (a tube's
- * parents' count), parents first, a pixel a point. Its tube walked from its base to it,
- * each segment turned by the factor times its turn's change about the axis across it and
- * the wind (times the sine between them: a segment along the wind is pushed along its
- * length, not bent); a held point (free 0) stands where it is and its tube bends from there; then
- * carried by its parent's point's move and rotation (the last pass's). The other points
- * keep the last pass's.
+ * The wind bending the tubes (WindTubes), as skinning, in two passes a pixel a point.
+ * FsTubeWindOwn: the point's own bend in its tube, its tube walked from its base, each
+ * segment turned by the factor times its turn's change about the axis across it and the
+ * wind (times the sine between them: a segment along the wind is pushed along its length,
+ * not bent); a held point (free 0) stands where it is and its tube bends from there. As a
+ * rigid motion (R x + T) of the rest pose, and the point it is carried by (its tube's
+ * parent's, -1: none, or held). FsTubeWindCarry: that composed up its ancestors' (a few).
  */
-export const FsTubeWind = `#version 300 es
+const WindHead = `#version 300 es
   precision highp float; precision highp int;
   precision highp usampler2D; precision highp sampler2D;
-  uniform usampler2D uTubes;               // tube records
   uniform sampler2D uBakeA;                // the points now (FsTubeBake): at rest
-  uniform sampler2D uPrevA, uPrevR;        // the last pass's: each point's place and rotation
-  uniform sampler2D uWT, uWP;              // a tube's frequency, phase, depth; a point's turn, free, tube, 1 (0: no point)
-  uniform int uDepth;
-  uniform float uT, uPush;                 // seconds; the wind's pressure over the reference's
-  uniform vec3 uDir;
-  layout(location=0) out vec4 oA;
-  layout(location=1) out vec4 oR;
   const int TW = ${TubeTexW};
   ivec2 at(uint i) { return ivec2(int(i % uint(TW)), int(i / uint(TW))); }
   vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
   vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+`;
+export const FsTubeWindOwn = `${WindHead}
+  uniform usampler2D uTubes;               // tube records
+  uniform sampler2D uWT, uWP;              // a tube's frequency, phase; a point's turn, free, tube, 1 (0: no point)
+  uniform float uT, uPush;                 // seconds; the wind's pressure over the reference's
+  uniform vec3 uDir;
+  layout(location=0) out vec4 oT;          // T, and the point it is carried by (-1: none)
+  layout(location=1) out vec4 oR;          // R
   void main() {
     ivec2 c = ivec2(gl_FragCoord.xy);
     uint i = uint(c.y * TW + c.x);
     vec4 wp = texelFetch(uWP, c, 0);
-    if (wp.w < 0.5) { oA = vec4(0.0); oR = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    if (wp.w < 0.5) { oT = vec4(0.0, 0.0, 0.0, -1.0); oR = vec4(0.0, 0.0, 0.0, 1.0); return; }
     uint tube = uint(wp.z);
     vec4 wt = texelFetch(uWT, at(tube), 0);
-    if (int(wt.z) != uDepth) { oA = texelFetch(uPrevA, c, 0); oR = texelFetch(uPrevR, c, 0); return; }
     uvec4 T = texelFetch(uTubes, at(tube), 0);
     uint first = T.x;
     float f = wt.x, gust = sin(6.28318530718 * 0.11 * uT) + 0.5 * sin(6.28318530718 * 0.27 * uT + 1.3);
@@ -484,14 +483,31 @@ export const FsTubeWind = `#version 300 es
       rest = next; turn = w1.x;
     }
     uint parent = (T.y >> 16) | ((T.z & 0xffffu) << 16);
-    if (!held && parent != 0xffffffffu) {
-      uint q = texelFetch(uTubes, at(parent), 0).x + (T.z >> 16);
-      vec4 Rq = texelFetch(uPrevR, at(q), 0);
-      own = texelFetch(uPrevA, at(q), 0).xyz + qrot(Rq, own - texelFetch(uBakeA, at(q), 0).xyz);
-      R = qmul(Rq, R);
-    }
-    oA = vec4(own, texelFetch(uBakeA, c, 0).w);
+    float by = -1.0;
+    if (!held && parent != 0xffffffffu) by = float(texelFetch(uTubes, at(parent), 0).x + (T.z >> 16));
+    oT = vec4(own - qrot(R, rest), by);
     oR = R;
+  }`;
+export const FsTubeWindCarry = `${WindHead}
+  uniform sampler2D uOwnT, uOwnR;          // FsTubeWindOwn's
+  layout(location=0) out vec4 oA;          // the bent point, and its radius
+  layout(location=1) out vec4 oR;          // its rotation
+  layout(location=2) out vec4 oT;          // what it carries moves by R x + T (VsInst)
+  void main() {
+    ivec2 c = ivec2(gl_FragCoord.xy);
+    vec4 here = texelFetch(uBakeA, c, 0), t = texelFetch(uOwnT, c, 0), R = texelFetch(uOwnR, c, 0);
+    vec3 x = qrot(R, here.xyz) + t.xyz;
+    float by = t.w;
+    for (int k = 0; k < 64 && by >= 0.0; k++) {
+      ivec2 q = at(uint(by));
+      vec4 tq = texelFetch(uOwnT, q, 0), Rq = texelFetch(uOwnR, q, 0);
+      x = qrot(Rq, x) + tq.xyz;
+      R = qmul(Rq, R);
+      by = tq.w;
+    }
+    oA = vec4(x, here.w);
+    oR = R;
+    oT = vec4(x - qrot(R, here.xyz), 0.0);
   }`;
 
 export const TubeFuncs = `
@@ -524,7 +540,7 @@ export const VsTube = `#version 300 es
   out vec4 vBark;                          // for the bark's pattern (BARK_GLSL)
   ${TubeFuncs}
   float bLen(uint i) { return texelFetch(uLen, at(i), 0).x; }
-  vec3 bPos(uint i) { return texelFetch(uWindA, at(i), 0).xyz; }   // (bent by the wind, FsTubeWind)
+  vec3 bPos(uint i) { return texelFetch(uWindA, at(i), 0).xyz; }   // (bent by the wind, WindTubes)
   float bRadius(uint i) { return texelFetch(uBakeA, at(i), 0).w; }
   float bAO(uint i) { return texelFetch(uBakeB, at(i), 0).x; }
   vec3 frameNormal(uint i) {   // octahedral
@@ -777,7 +793,8 @@ export const FsTubeSel = `#version 300 es
   uniform usampler2D uTubes, uGrowPts, uGrowTubes;   // tube records; the growth stream's points and tubes
   uniform usampler2D uStepAt;              // a tube's step in each class, two bits a class (an index of uSteps)
   uniform sampler2D uBakeA;                // the points' places now
-  uniform sampler2D uSelA, uSelB;          // a tube: its bounding sphere; its radius (m), its most sides
+  uniform sampler2D uSelA, uSelB;          // a tube: its bounding sphere; its radius (m), its most sides, the wind's reach at its reference
+  uniform float uWindPush;                 // the wind's pressure now over the reference's
   uniform int uPlay, uLod, uCull;
   uniform float uGrow, uTimeMax, uAge;
   uniform float uPx;                       // pixels a radian
@@ -816,6 +833,7 @@ export const FsTubeSel = `#version 300 es
     oSel = uvec4(0u, 0u, 0u, count);
     if (count == 0u) return;
     vec4 B = texelFetch(uSelA, c, 0), D = texelFetch(uSelB, c, 0);
+    B.w += D.z * uWindPush;   // (as far as the wind takes it now)
     if (uCull == 1) {
       vec3 d = B.xyz - uFo;
       float z = dot(d, uFf);
