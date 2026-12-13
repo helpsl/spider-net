@@ -80,7 +80,7 @@ const DetailRange = 1.5;
  */
 const ForestFewest = 3, ForestFill = 2.2;
 /** With no pictures, a tree's finer branches (those in the clusters' pictures otherwise) are drawn too, down to this many pixels across. */
-const TwigMinPixels = 1;
+const TwigMinPixels = 0.6;
 /** Its trees are drawn in bands, each reaching this many times as far as the one before, from ForestBandNear metres: a band's trees with as many copies as its nearest could want. */
 const ForestBandNear = 6, ForestBandStep = 1.7;
 /** A tree's own meshes (its meshed leaves and stalks) are drawn within this many metres (on a screen ThinScreen high). */
@@ -103,11 +103,11 @@ const DetailedKept = 8;
 /**
  * Leaves, needles and the like are all drawn where each is at least this
  * many pixels long (DetailedSetDecode.leafSize), and thinned beyond, as the
- * square of the distance (as Verdant's viewer prunes them, from fewer
- * pixels: it draws one plant): as many to a part of the screen at any
+ * square of the distance (as Verdant's viewer prunes them, its
+ * LeafPrunePx): as many to a part of the screen at any
  * distance, each grown to make up the area of those left out.
  */
-const LeafPrunePixels = 14;
+const LeafPrunePixels = 3;
 /**
  * Twigs of trees drawn whole are left out further off too (by each part of
  * the crown's distance): branches of order OutsideOrders + 1 within this
@@ -1407,6 +1407,8 @@ export default class NearTrees {
   }
 
   /** FineWoodNear on this screen, over what they are on one ThinScreen high. */
+  /** Whether whole trees' finer twigs are left out by distance (OutsideOrders, FineWoodNear): off for now, while what a phone can draw is measured. */
+  TwigBudget = false;
   /** LeafPrunePixels (a field, so a test can try others on one view). */
   LeafPrune = LeafPrunePixels;
   /** How far (metres) something `length` metres long is LeafPrunePixels long on screen: leaves that long are all drawn within it (1e6 with Thin off). */
@@ -1977,9 +1979,11 @@ export default class NearTrees {
     const orders: number[] = [];
     for (let k = 0; k < DetailedChunks; k++) {
       const near = distance(tree.woodChunks, k);
-      let order = near < 0 ? -1 : OutsideOrders;
-      if (inside && near >= 0)
-        while (near < (this.Thin ? FineWoodNear * thinScale / (order + 1 - OutsideOrders) : Infinity) && order < 32)
+      // Every order, as far as its branches are TubeMinPixels across; with
+      // TwigBudget, the finer ones only close by and from inside the tree.
+      let order = near < 0 ? -1 : this.TwigBudget ? OutsideOrders : 32;
+      if (this.TwigBudget && inside && near >= 0)
+        while (near < FineWoodNear * thinScale / (order + 1 - OutsideOrders) && order < 32)
           order++;
       orders.push(order);
     }
