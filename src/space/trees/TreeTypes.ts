@@ -323,6 +323,10 @@ export interface DetailedTemplate {
     ColorMax: number;
     /** The share of the light on its other side that comes through it (the leaves' material's; 0: wood, flowers and fruit). */
     Through: number;
+    /** Rows of the blade's grid at this level (Verdant's Template.lodRows; Infinity: all of them, or not a template of blades). */
+    Rows: number;
+    /** A template of blades: its finer levels, finest first, for where its leaves are big on screen (as Verdant's viewer picks a level: NearTrees' BladeLevelPixels). */
+    Finer: { Vertices: Uint8Array, Indices: Uint16Array | Uint32Array, PositionMin: [number, number, number], PositionRange: [number, number, number], ColorMax: number, Through: number, Rows: number }[];
   }[];
 }
 

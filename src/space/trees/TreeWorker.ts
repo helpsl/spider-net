@@ -664,10 +664,8 @@ function TemplateReach(template: Template) {
 function DetailedTemplateOf(template: Template, season: number, leafThrough: number): DetailedTemplate {
   const fruit = template.timeline === 'fruit';
   const parts: DetailedTemplate['Parts'] = [];
-  for (const part of template.parts) {
-    const mesh = WholeLevel(template, part);
-    if (!mesh)
-      continue;
+  type Level = Omit<DetailedTemplate['Parts'][number], 'Finer' | 'Rows'>;
+  const levelOf = (part: Template['parts'][number], mesh: MeshStream): Level | undefined => {
     // The triangles there in the season (all three corners: the shader no
     // longer reads timelines), and the vertices they use, renumbered.
     const timeline = mesh.timeline;
@@ -687,7 +685,7 @@ function DetailedTemplateOf(template: Template, season: number, leafThrough: num
       }
     }
     if (!triangles.length)
-      continue;
+      return undefined;
     const grey = new Float32Array(mesh.vertexCount * 3).fill(0.3);
     const first = mesh.color ?? grey, second = mesh.color2 ?? first, third = fruit ? second : mesh.color3 ?? second;
     const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
@@ -715,10 +713,25 @@ function DetailedTemplateOf(template: Template, season: number, leafThrough: num
       view.setUint8(o + 11, Math.round((ex * 0.5 + 0.5) * 255));
       view.setUint8(o + 15, Math.round((ey * 0.5 + 0.5) * 255));
     });
-    parts.push({
+    return {
       Vertices: new Uint8Array(vertices), Indices: kept.length > 0x10000 ? Uint32Array.from(triangles) : Uint16Array.from(triangles),
       PositionMin: low as [number, number, number], PositionRange: range as [number, number, number], ColorMax: colorMax, Through: part.material === 'leaves' ? leafThrough : 0,
-    });
+    };
+  };
+  for (const part of template.parts) {
+    const mesh = WholeLevel(template, part), coarsest = mesh && levelOf(part, mesh);
+    if (!mesh || !coarsest)
+      continue;
+    // A template of blades: its finer levels too, each with its rows (Verdant's Template.lodRows; 0, all its rows: no number is as many).
+    const rows = template.lodKind === 'rows' ? template.lodRows : undefined, last = part.lods.lastIndexOf(mesh);
+    const finer: DetailedTemplate['Parts'][number]['Finer'] = [];
+    if (rows)
+      for (let l = 0; l < last; l++) {
+        const lod = part.lods[l], level = lod && lod.vertexCount > 0 ? levelOf(part, lod) : undefined;
+        if (level)
+          finer.push({ ...level, Rows: rows[l] || Infinity });
+      }
+    parts.push({ ...coarsest, Rows: rows ? rows[last] || Infinity : Infinity, Finer: finer });
   }
   return { Id: template.id, Fruit: fruit, Parts: parts };
 }
