@@ -467,7 +467,8 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     chunks[o + 3] = Math.max(chunks[o + 3], Math.hypot(k.at[0] - chunks[o], k.at[1] - chunks[o + 1], k.at[2] - chunks[o + 2]) + k.reach * ThinGrowth);
   }
   const sets: DetailedTree['Sets'] = [];
-  for (const { set, kept, scale } of found) {
+  for (const { set, template, kept, scale } of found) {
+    const reach = TemplateReach(template);
     // Verdant's instances as they are (see DetailedInstanceBytes): their
     // positions encoded again over a box that holds them with the crop's
     // bend, and the season's size and ripeness and the bend in the bytes
@@ -511,6 +512,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
       Decode: {
         positionMin: [min[0], min[1], min[2]], positionRange: [range[0], range[1], range[2]], colorRange: [...set.colorRange],
         scale, bendMax: bend ? set.bendMax ?? 0 : 0, normalUp: set.normalUp ?? 0,
+        leafSize: kept.reduce((sum, k) => sum + k.reach, 0) / Math.max(1, kept.length) * (reach > 0 && template.lodKind === 'rows' && template.lodSize ? Math.min(1, template.lodSize / reach) : 1),
       },
     });
   }

@@ -32,8 +32,15 @@ export const TubeRowRings = 512;
 export const RoundTip = 0x80000000;
 /** A ring's profile flags (its fourth texel's x): its tube is profiled (TubeSet.crossSection); and is a trunk (order 0: buttresses). */
 const Profiled = 1, Trunk = 2;
-/** Side counts a tube may be drawn with (as Verdant's viewer's TUBE_SIDES). */
-export const TubeSides = [3, 4, 6, 8, 12, 16, 24, 32, 48];
+/**
+ * Side counts a tube may be drawn with (as Verdant's viewer's TUBE_SIDES).
+ * 2: a ribbon, a strip as wide as the tube turned to face the eye, lit as
+ * a round stem (as its viewer draws a tube a pixel or two across: a third
+ * of the triangles of the fewest sides, and it looks the same that thin).
+ */
+export const TubeSides = [2, 3, 4, 6, 8, 12, 16, 24, 32, 48];
+/** A tube narrower than this many pixels is drawn as a ribbon. */
+export const RibbonPixels = 2;
 
 /** A segment or tip: its ring (a tip's with RoundTip for a round end), its tube's order, where it is (its middle) and its radius; whether its tube is a root. */
 export interface TubePiece { ring: number, order: number, at: number[], radius: number, root: boolean }
@@ -219,6 +226,9 @@ export const TipBands = (sides: number) => sides >= 8 ? 3 : 1;
 
 /** A segment's triangles (two rings of `sides`: vertex ring × sides + side; `tipBands` 0), or a tip's (`tipBands` bands up its dome: u_tip). */
 export function TubeGrid(sides: number, tipBands: number) {
+  // (A ribbon: one strip, and no tip.)
+  if (sides === 2)
+    return Uint16Array.from(tipBands ? [] : [0, 1, 3, 0, 3, 2]);
   const indices: number[] = [];
   for (let ring = 0; ring < Math.max(1, tipBands); ring++)
     for (let i = 0; i < sides; i++) {
@@ -244,6 +254,8 @@ export const TubeVertexGLSL = `
 uniform highp sampler2D u_rings;
 // A root's point (the tree's own frame) where it's drawn: each program that draws tubes says.
 vec3 rootOnGround(vec3 p);
+// The eye in the tree's own frame (for ribbons, u_sides 2): each program says too.
+vec3 eyeInTree();
 uniform int u_sides;
 uniform int u_tip;
 uniform vec4 u_crossSection;   // ribCount, ribDepth, buttressCount, buttressReach
@@ -299,8 +311,15 @@ void tubeVertex(uint word, int vertex, out vec3 p, out vec3 normal, out vec3 col
   p = u_tip > 0
     ? t0.xyz + tangent * (sin(phi) * max(rx, ry) * (dome ? 0.65 : 0.0)) + rim * max(1e-4, cos(phi))
     : t0.xyz + rim;
+  if (u_sides == 2) {
+    // A ribbon: across the tube as the eye sees it, its normals a round stem's.
+    vec3 toEye = eyeInTree() - t0.xyz;
+    vec3 across = normalize(cross(tangent, toEye)) * (side == 0 ? -1.0 : 1.0);
+    p = t0.xyz + across * t0.w;
+    normal = normalize(cross(across, tangent) * (side == 0 ? -1.0 : 1.0) + across * 0.8);
+  }
   bark = vec4(0.0);
-  if (t3.w > 0.5 && u_tip == 0) {
+  if (t3.w > 0.5 && u_tip == 0 && u_sides > 2) {
     vec4 seat = ringTexel(int(t3.w) - 1, 0), axis = ringTexel(int(t3.w) - 1, 1);
     vec3 q = p - seat.xyz;
     float past = dot(q, axis.xyz);
@@ -317,7 +336,9 @@ void tubeVertex(uint word, int vertex, out vec3 p, out vec3 normal, out vec3 col
 `;
 
 /** TubeVertexGLSL's rootOnGround for a tree on level ground, as it was grown. */
-export const RootsAsGrownGLSL = `vec3 rootOnGround(vec3 p) { return p; }`;
+export const RootsAsGrownGLSL = `vec3 rootOnGround(vec3 p) { return p; }
+// (Pictures have no ribbons: TubeVertexGLSL's eyeInTree isn't read.)
+vec3 eyeInTree() { return vec3(0.0, 0.0, 1e6); }`;
 
 /** The rings' texture (DecodeTubes' Rings: TubeVertexGLSL's u_rings). */
 export function UploadRings(gl: WebGL2RenderingContext, rings: Float32Array) {

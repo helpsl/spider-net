@@ -10,7 +10,7 @@ import { NearFade, Settings, TreePictures } from "../Settings";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { DrawTreeCopies, DrawTreeOwn, DrawTreeTubes, ReleaseTree, ReleaseTreeTemplates, TubeGrids, TubeInputGLSL, TubeTriangles, TubeUniformsOf, UploadTree, UploadTreeTemplates, type TemplatesOnGPU, type TubeUniforms } from "./TreeDraw";
-import { RootsAsGrownGLSL, TubeGrid, TubeSides, TubeTexels, TubeVertexGLSL, UploadRings } from "./Tubes";
+import { RibbonPixels, RootsAsGrownGLSL, TubeGrid, TubeSides, TubeTexels, TubeVertexGLSL, UploadRings } from "./Tubes";
 import { TreeSpacing } from "./Woods";
 import { FootBelowGround, PlaceBlock, type CensusReply, type CensusRequest, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
 import TreePlaceWorkerUrl from "./TreePlaceWorker.ts?worker";
@@ -74,11 +74,11 @@ const DetailRange = 1.5;
 /**
  * With no pictures, a tree's foliage is all drawn within this many metres
  * (on a screen ThinScreen high), and beyond it thinned as the square of the
- * distance (as trees drawn whole are, from ThinNear), down to
+ * distance (as trees drawn whole are: LeafPrunePixels), down to
  * ForestFewest copies a tree; each grown to make up for those left out,
  * until they'd fill the crown as seen ForestFill times over.
  */
-const ForestNear = 3, ForestFewest = 3, ForestFill = 2.2;
+const ForestFewest = 3, ForestFill = 2.2;
 /** With no pictures, a tree's finer branches (those in the clusters' pictures otherwise) are drawn too, down to this many pixels across. */
 const TwigMinPixels = 1;
 /** Its trees are drawn in bands, each reaching this many times as far as the one before, from ForestBandNear metres: a band's trees with as many copies as its nearest could want. */
@@ -101,13 +101,13 @@ const OutsideOrders = 2;
 const DetailedKept = 8;
 
 /**
- * Trees drawn whole are thinned out further off (each part of the crown by
- * how far it is: see the template shader's u_thin): all their leaves and
- * needles within this many metres, and beyond it fewer, as the square of
- * the distance, each grown to make up their area, so as many to a part of
- * the screen as within it; down to ThinBands[0] of them.
+ * Leaves, needles and the like are all drawn where each is at least this
+ * many pixels long (DetailedSetDecode.leafSize), and thinned beyond, as the
+ * square of the distance (as Verdant's viewer prunes them, from fewer
+ * pixels: it draws one plant): as many to a part of the screen at any
+ * distance, each grown to make up the area of those left out.
  */
-const ThinNear = 6;
+const LeafPrunePixels = 14;
 /**
  * Twigs of trees drawn whole are left out further off too (by each part of
  * the crown's distance): branches of order OutsideOrders + 1 within this
@@ -115,7 +115,7 @@ const ThinNear = 6;
  */
 const FineWoodNear = 6;
 /**
- * ThinNear and FineWoodNear are for a screen this many pixels high: on one
+ * FineWoodNear is for a screen this many pixels high: on one
  * of fewer, leaves and twigs are as many pixels across nearer by as much,
  * so they're thinned and left out from nearer by as much (as many to a part
  * of the screen on any; a phone's GPU has no more to spare for them).
@@ -333,6 +333,12 @@ layout (location = 7) in vec2 a_slope;   // instance: Placed.slope
 ${shared}
 ${TubeVertexGLSL}
 ${RootOnGroundGLSL('a_slope', 'a_tree.y')}
+// The eye (the origin: everything is camera-relative) in the tree's own frame: treePoint undone.
+vec3 eyeInTree() {
+  vec3 x = normalize(u_chartX - a_up * dot(u_chartX, a_up)), z = cross(x, a_up), d = -a_base / a_tree.y;
+  float c = cos(a_tree.x), s = sin(a_tree.x), dx = dot(d, x), dz = dot(d, z);
+  return vec3(dx * c - dz * s, dot(d, a_up), dx * s + dz * c);
+}
 void main() {
   int piece = gl_VertexID / u_pieceVertices;
   vec3 local, colour;
@@ -407,6 +413,12 @@ uniform vec2 u_slope;                   // Placed.slope
 ${detailShared}
 ${TubeVertexGLSL}
 ${RootOnGroundGLSL('u_slope', 'u_tree.y')}
+// The eye (the origin: everything is camera-relative) in the tree's own frame: treePoint undone.
+vec3 eyeInTree() {
+  vec3 x = normalize(u_chartX - u_up * dot(u_chartX, u_up)), z = cross(x, u_up), d = -u_base / u_tree.y;
+  float c = cos(u_tree.x), s = sin(u_tree.x), dx = dot(d, x), dz = dot(d, z);
+  return vec3(dx * c - dz * s, dot(d, u_up), dx * s + dz * c);
+}
 void main() {
   vec3 local, colour;
   float ao;
@@ -444,7 +456,7 @@ uniform float u_tint;
 uniform vec4 u_positionMin;                   // xyz; w: sizes times this
 uniform vec4 u_positionRange;                 // xyz; w: u_bendMax
 uniform vec2 u_colorRange;
-uniform vec2 u_thin;                          // thinned beyond x metres, to no fewer than y of them (see ThinNear)
+uniform vec2 u_thin;                          // thinned beyond x metres, to no fewer than y of them (see LeafPrunePixels)
 uniform vec2 u_leaf;                          // the set's normalUp (Verdant's InstanceSet: its normals lean so far to the tree's up), and the share of light through the part (its material's)
 // A template's normal from its two bytes (an octahedron unfolded, as Verdant's TemplateMesh.normal).
 vec3 templateNormal(vec2 e) {
@@ -1394,7 +1406,15 @@ export default class NearTrees {
     set.pointedAt[part] = first;
   }
 
-  /** ThinNear and FineWoodNear on this screen, over what they are on one ThinScreen high. */
+  /** FineWoodNear on this screen, over what they are on one ThinScreen high. */
+  /** How far (metres) something `length` metres long is LeafPrunePixels long on screen: leaves that long are all drawn within it (1e6 with Thin off). */
+  private thinNear(length: number, viewProjection: ReadonlyMat4) {
+    if (!this.Thin)
+      return 1e6;
+    // (Metres a pixel at a metre: the projection's vertical scale is the length of the view-projection's second row.)
+    const scaleY = Math.hypot(viewProjection[1], viewProjection[5], viewProjection[9]);
+    return length * scaleY * this.gl.drawingBufferHeight / (2 * LeafPrunePixels);
+  }
   private thinScale() {
     return Math.min(1, this.gl.drawingBufferHeight / ThinScreen);
   }
@@ -1858,7 +1878,7 @@ export default class NearTrees {
         // (Metres a pixel at the band's nearest; the first band's trees are drawn in full.)
         const across = band.band ? WoodBandNear * WoodBandStep ** (band.band - 1) * pixel : 0;
         const widest = Math.max(tubes.parts[0].radii[0] ?? 0, tubes.parts[1].radii[0] ?? 0);
-        const sides = TubeSides.find((count) => count >= tubes.sides || widest * band.size * (1 - Math.cos(Math.PI / count)) < across * 0.5) ?? tubes.sides;
+        const sides = TubeSides.find((count) => count >= tubes.sides || (count === 2 ? widest * band.size * 2 < across * RibbonPixels : widest * band.size * (1 - Math.cos(Math.PI / count)) < across * 0.5)) ?? tubes.sides;
         const pieces = tubes.parts.map((part) => {
           // (The limbs: thickest first, so the first too thin by halving.)
           const least = across * pixels / (2 * band.size);
@@ -1935,19 +1955,22 @@ export default class NearTrees {
       }
       return runs;
     };
-    // Per part of the crown, the bands it keeps (0: off screen).
-    const bands: number[] = [];
-    for (let k = 0; k < DetailedChunks; k++) {
-      const near = distance(tree.chunks, k);
-      const keep = near < 0 ? 0 : this.Thin ? Math.min(1, (ThinNear * thinScale / near) ** 2) : 1;
-      // The bands below what it keeps, and the one it's in.
-      let kept = keep > 0 ? 1 : 0;
-      while (kept && kept < ThinBands.length && ThinBands[kept - 1] < keep)
-        kept++;
-      bands.push(kept);
-    }
-    const runs = tree.sets.map((set) => set.instances * set.parts.reduce((a, part) => a + part.count, 0) < MinSplitVertices ? (bands.some((b) => b > 0) ? [0, set.instances] : [])
-      : joined(set.ranges, (band, k) => band < bands[k]));
+    // Per set and part of the crown, the bands it keeps (0: off screen):
+    // by how far its leaves are all drawn (this.thinNear).
+    const crownNears = Array.from({ length: DetailedChunks }, (_, k) => distance(tree.chunks, k));
+    const runs = tree.sets.map((set) => {
+      const all = this.thinNear(set.decode.leafSize * size, viewProjection);
+      const bands = crownNears.map((near) => {
+        const keep = near < 0 ? 0 : Math.min(1, (all / near) ** 2);
+        // The bands below what it keeps, and the one it's in.
+        let kept = keep > 0 ? 1 : 0;
+        while (kept && kept < ThinBands.length && ThinBands[kept - 1] < keep)
+          kept++;
+        return kept;
+      });
+      return set.instances * set.parts.reduce((a, part) => a + part.count, 0) < MinSplitVertices ? (bands.some((b) => b > 0) ? [0, set.instances] : [])
+        : joined(set.ranges, (band, k) => band < bands[k]);
+    });
     // Per part of the wood, the orders it keeps.
     const orders: number[] = [];
     for (let k = 0; k < DetailedChunks; k++) {
@@ -1975,7 +1998,9 @@ export default class NearTrees {
       if (order > trunkOrders && radius * 2 < across * TubeMinPixels)
         return 0;
       const most = order <= trunkOrders ? TubeSides[TubeSides.length - 1] : 6;
-      return TubeSides.find((sides) => sides === most || radius * (1 - Math.cos(Math.PI / sides)) < across * 0.5) ?? most;
+      if (order > trunkOrders && radius * 2 < across * RibbonPixels)
+        return 2;
+      return TubeSides.find((sides) => sides > 2 && (sides === most || radius * (1 - Math.cos(Math.PI / sides)) < across * 0.5)) ?? most;
     };
     const sides = Array.from({ length: radii.length }, (_, slot) => sidesOf(Math.floor(slot / DetailedChunks), slot % DetailedChunks));
     // (The trunk and limbs: each order the most any part on screen needs, all along it.)
@@ -2101,7 +2126,6 @@ export default class NearTrees {
       gl.uniform1f(u.u_season, this.detailed?.season ?? 0.35);
       gl.uniform4fv(u.u_seasonKeys, buffers.seasonKeys);
       gl.uniform1f(u.u_tint, buffers.tint);
-      gl.uniform2f(u.u_thin, ThinNear * this.thinScale(), this.Thin ? ThinBands[0] : 1);
       buffers.sets.forEach((set, s) => {
         const drawn = runs[s] ?? [];
         this.DetailedInstances[1] += set.instances;
@@ -2110,6 +2134,7 @@ export default class NearTrees {
         gl.uniform1f(u.u_fruit, set.fruit ? 1 : 0);
         const d = set.decode;
         gl.uniform4f(u.u_positionMin, d.positionMin[0], d.positionMin[1], d.positionMin[2], d.scale);
+        gl.uniform2f(u.u_thin, this.thinNear(d.leafSize * size, viewProjection), this.Thin ? ThinBands[0] : 1);
         gl.uniform4f(u.u_positionRange, d.positionRange[0], d.positionRange[1], d.positionRange[2], d.bendMax);
         gl.uniform2f(u.u_colorRange, d.colorRange[0], d.colorRange[1]);
         set.arrays.forEach((array, part) => {
@@ -2189,7 +2214,7 @@ export default class NearTrees {
       });
     }, Settings.FoliagePrepass);
     else {
-      this.drawForest(setCommon);
+      this.drawForest(setCommon, viewProjection);
       // (As DrawCutOut leaves it: the frame's clear writes alpha.)
       gl.colorMask(true, true, true, true);
     }
@@ -2203,10 +2228,10 @@ export default class NearTrees {
    * time, nearest first: each kind's own meshes (close up), then each of
    * its templates once for every copy the band's trees are drawn with.
    */
-  private drawForest(setCommon: (u: Record<string, WebGLUniformLocation | null>) => void) {
+  private drawForest(setCommon: (u: Record<string, WebGLUniformLocation | null>) => void, viewProjection: ReadonlyMat4) {
     const { gl } = this;
     this.ForestDrawn[0] = this.ForestDrawn[1] = 0;
-    const near = this.Thin ? ForestNear * this.thinScale() : 1e6, ownReach = ForestOwnReach * this.thinScale();
+    const ownReach = ForestOwnReach * this.thinScale();
     // Each kind's trees in bands (the wood's bands, joined into wider ones): the band's nearest, its first tree and how many.
     const groups = this.species.map((species, s) => {
       const kind = species && (this.drawCounts[s] ?? 0) > 0 ? this.forestKind(s) : undefined;
@@ -2258,12 +2283,13 @@ export default class NearTrees {
       gl.uniform1f(f.u_tint, kind.tree.Tint);
       // (No fewer than ForestFewest copies a tree, of them all.)
       const least = Math.min(1, ForestFewest / Math.max(1, kind.copies));
-      gl.uniform2f(f.u_thin, near, least);
       for (const set of kind.sets) {
         gl.bindTexture(gl.TEXTURE_2D, set.copies);
         gl.uniform1f(f.u_fruit, set.fruit ? 1 : 0);
         const d = set.decode;
         gl.uniform4f(f.u_positionMin, d.positionMin[0], d.positionMin[1], d.positionMin[2], d.scale);
+        const near = this.thinNear(d.leafSize, viewProjection);
+        gl.uniform2f(f.u_thin, near, least);
         gl.uniform4f(f.u_positionRange, d.positionRange[0], d.positionRange[1], d.positionRange[2], d.bendMax);
         gl.uniform2f(f.u_colorRange, d.colorRange[0], d.colorRange[1]);
         for (const band of bands) {

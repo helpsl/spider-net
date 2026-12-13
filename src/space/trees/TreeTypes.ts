@@ -299,6 +299,8 @@ export interface DetailedSetDecode {
   bendMax: number;
   /** Verdant's InstanceSet.normalUp: how far the normals lean to the tree's up, for shading. */
   normalUp: number;
+  /** How long one of its leaves (or needles, or what it holds) is, metres on a tree of size 1: what it's thinned by, as it is that many pixels on screen (a template of blades: Verdant's Template.lodSize, one leaf's length; any other, a shoot of needles say: how far it reaches; times its instances' mean scale). */
+  leafSize: number;
 }
 
 /**
@@ -368,10 +370,10 @@ export const DetailedChunks = 16;
  * the crown far enough off can leave out the bands above what it keeps:
  * thinned to the first then, at most (an eighth).
  */
-export const ThinBands = [1 / 8, 1 / 4, 1 / 2, 1];
+export const ThinBands = [1 / 64, 1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1];
 
 /** Grown by at most this much when thinned (to make up for those left out: the square root of 1 / ThinBands[0]). */
-export const ThinGrowth = Math.sqrt(8);
+export const ThinGrowth = 8;
 
 /**
  * An instance's rank, 0 to 1, from where it is (its position's three
