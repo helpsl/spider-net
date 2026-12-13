@@ -1407,13 +1407,15 @@ export default class NearTrees {
   }
 
   /** FineWoodNear on this screen, over what they are on one ThinScreen high. */
+  /** LeafPrunePixels (a field, so a test can try others on one view). */
+  LeafPrune = LeafPrunePixels;
   /** How far (metres) something `length` metres long is LeafPrunePixels long on screen: leaves that long are all drawn within it (1e6 with Thin off). */
   private thinNear(length: number, viewProjection: ReadonlyMat4) {
     if (!this.Thin)
       return 1e6;
     // (Metres a pixel at a metre: the projection's vertical scale is the length of the view-projection's second row.)
     const scaleY = Math.hypot(viewProjection[1], viewProjection[5], viewProjection[9]);
-    return length * scaleY * this.gl.drawingBufferHeight / (2 * LeafPrunePixels);
+    return length * scaleY * this.gl.drawingBufferHeight / (2 * this.LeafPrune);
   }
   private thinScale() {
     return Math.min(1, this.gl.drawingBufferHeight / ThinScreen);
