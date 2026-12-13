@@ -172,7 +172,10 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const median = (a: number[]) => a.slice().sort((x, y) => x - y)[a.length >> 1];
     // (in the stats bar: once for each plant shown, and again on a click)
     let gpuFor: TubeGl | null = null, gpuWait = 0, reporting = false;
-    let sunDrawn: string | null = null, sunRedraws = 0;   // (what the sun's volume shows: sunKey; how often it was drawn)
+    let sunDrawn: string | null = null, sunRedraws = 0;
+    // (the report's tries of the wind: its passes run but the plant drawn at rest; or bent, not run again)
+    let windTry: '' | 'rest' | 'hold' = '', windHeldT = 0;
+    const windPixel = new Float32Array(4);   // (what the sun's volume shows: sunKey; how often it was drawn)
     const showGpu = async () => {
       const none = await gpuTime(null), leaves = await gpuTime(progInst), wood = await gpuTime(progTube), all = await gpuTime(undefined);
       if (gpuEl) gpuEl.textContent = 'leaves ' + Math.max(0, leaves - none).toFixed(1) + ', wood ' + Math.max(0, wood - none).toFixed(1) + ', frame ' + all.toFixed(1) + ' ms';
@@ -234,6 +237,13 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           const still = await fpsOver(1500);
           state.wind = wind;
           L.push('fps with the wind off: ' + f1(still));
+          for (const [name, how] of [['its passes run, the plant drawn at rest', 'rest'], ['the plant bent, its passes not run again', 'hold']] as const) {
+            windTry = how;
+            await framesPass(5);
+            const ms = await fpsOver(1500);
+            windTry = '';
+            L.push('fps with the wind on, ' + name + ': ' + f1(ms));
+          }
         }
         L.push('drawn triangles ' + text('st-drawn'));
         const tubeGL = scene.tubeGL;
@@ -324,7 +334,9 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       const { tubeGL, organGL, frondGL, linearGL, recGL, supportGL, instMeshes, lineVAO, lineCount } = scene;
       const { curLightDir, curSeasonKeys, curMaterials, curCropLoad, curPlayback, curTop, curYears } = scene;
       if (tubeGL) BakeTubes(tubeGL, GrowNow(), curCropLoad ? cropWeightAt(curCropLoad, state.season) : 0);
-      WindTubes(tubeGL, now * 0.001, state.wind * state.windRefSpeed);
+      if (windTry !== 'hold') windHeldT = now * 0.001;
+      WindTubes(tubeGL, windHeldT, state.wind * state.windRefSpeed);
+      if (windTry === 'rest') BindWind(tubeGL, false);
 
       const target = CamTarget();
       const eye = [
@@ -638,6 +650,14 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         } else if (job.part === 'wind') {
           if (tubeGL && tubeGL.wind) tubeGL.wind.key = '';
           WindTubes(tubeGL, now * 0.001, Math.max(state.wind, 0.25) * state.windRefSpeed);
+          // (read back from its own target: the canvas's read back need not wait for it)
+          const w = tubeGL && tubeGL.wind;
+          if (w) {
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, w.sets[w.cur].fbo);
+            gl.readBuffer(gl.COLOR_ATTACHMENT0);
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, windPixel);
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+          }
         } else drawPasses(job.only);
         scene.perfNoBark = false;
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);

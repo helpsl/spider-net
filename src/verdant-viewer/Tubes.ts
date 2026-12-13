@@ -93,11 +93,8 @@ export interface TubeBake {
   key: string | null;
 }
 
-/** A plant's wind rig on the GPU (WindTubes): its inputs, each point's own bend, and the result. */
-export interface TubeWind {
-  /** A tube's frequency and phase; a point's turn, free, tube and 1. */
-  tubeTex: WebGLTexture;
-  pointTex: WebGLTexture;
+/** One set of the wind's targets (WindTubes): each point's own bend, then each point bent. */
+export interface WindTargets {
   /** Each point's own bend (FsTubeWindOwn: T and the point it is carried by; R), and its target. */
   ownT: WebGLTexture;
   ownR: WebGLTexture;
@@ -107,6 +104,21 @@ export interface TubeWind {
   r: WebGLTexture;
   t: WebGLTexture;
   fbo: WebGLFramebuffer;
+}
+/**
+ * Sets of the wind's targets a frame each in turn: a frame's passes don't write what the
+ * frame before, perhaps still being drawn, reads (on a tiled GPU, a wait or a copy).
+ */
+export const WindSets = 2;
+
+/** A plant's wind rig on the GPU (WindTubes): its inputs, and its targets. */
+export interface TubeWind {
+  /** A tube's frequency and phase; a point's turn, free, tube and 1. */
+  tubeTex: WebGLTexture;
+  pointTex: WebGLTexture;
+  sets: WindTargets[];
+  /** The set last drawn into. */
+  cur: number;
   /** The rig's reference wind speed (m/s). */
   speedRef: number;
   /** What it was last made for. */
@@ -368,9 +380,13 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
       fbos.push(f);
       return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE ? f : null;
     };
-    const ownT = target(), ownR = target(), a = target(), r = target(), t = target(), ownFbo = fboOf([ownT, ownR]), fbo = fboOf([a, r, t]);
-    if (ownFbo && fbo) {
-      wind = { tubeTex: tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, windT, tr), pointTex: tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, windP, pr), ownT, ownR, ownFbo, a, r, t, fbo, speedRef: rig.referenceSpeedMps, key: null };
+    const sets: WindTargets[] = [];
+    for (let k = 0; k < WindSets; k++) {
+      const ownT = target(), ownR = target(), a = target(), r = target(), t = target(), ownFbo = fboOf([ownT, ownR]), fbo = fboOf([a, r, t]);
+      if (ownFbo && fbo) sets.push({ ownT, ownR, ownFbo, a, r, t, fbo });
+    }
+    if (sets.length === WindSets) {
+      wind = { tubeTex: tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, windT, tr), pointTex: tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, windP, pr), sets, cur: 0, speedRef: rig.referenceSpeedMps, key: null };
     }
   }
   if (!wind) {
@@ -961,6 +977,8 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number) {
     const push = scene.windPush, key = (push > 0 ? t + ',' + push : 'still') + ',' + tg.bake.key;
     if (w.key !== key) {
       w.key = key;
+      w.cur = (w.cur + 1) % w.sets.length;
+      const ws = w.sets[w.cur];
       const rows = tg.bake.rows;
       gl.disable(gl.DEPTH_TEST);
       gl.bindVertexArray(null);
@@ -986,8 +1004,8 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number) {
       gl.uniform1f(Loc(own, 'uT'), t);
       gl.uniform1f(Loc(own, 'uPush'), push);
       gl.uniform3fv(Loc(own, 'uDir'), WindDir);
-      pass(own, [['uTubes', tg.tubesTex], ['uBakeA', tg.bake.a], ['uWT', w.tubeTex], ['uWP', w.pointTex]], w.ownFbo, 2);
-      pass(scene.progTubeWindCarry as WebGLProgram, [['uBakeA', tg.bake.a], ['uOwnT', w.ownT], ['uOwnR', w.ownR]], w.fbo, 3);
+      pass(own, [['uTubes', tg.tubesTex], ['uBakeA', tg.bake.a], ['uWT', w.tubeTex], ['uWP', w.pointTex]], ws.ownFbo, 2);
+      pass(scene.progTubeWindCarry as WebGLProgram, [['uBakeA', tg.bake.a], ['uOwnT', ws.ownT], ['uOwnR', ws.ownR]], ws.fbo, 3);
       gl.enable(gl.DEPTH_TEST);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
@@ -999,7 +1017,7 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number) {
 
 /** The tubes' points for the draws (WindUnitA, WindUnitR, WindUnitT): bent by the wind (WindTubes), or at rest. */
 export function BindWind(tg: TubeGl | null, bent: boolean) {
-  const gl = scene.gl, w = tg && bent ? tg.wind : null;
+  const gl = scene.gl, w = tg && bent && tg.wind ? tg.wind.sets[tg.wind.cur] : null;
   const bound: [number, WebGLTexture | null][] = [
     [WindUnitA, tg ? (w ? w.a : tg.bake.a) : null], [WindUnitR, tg ? (w ? w.r : tg.still) : null], [WindUnitT, tg ? (w ? w.t : tg.zero) : null]];
   for (const [unit, x] of bound) {
