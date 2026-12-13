@@ -80,20 +80,37 @@ export interface InstPart {
   gmax: Float32Array;
 }
 
-/** One level of a LOD set (a real level, or one of its pruned shares): its template's level, and its share of the set's sorted instances. */
+/** One level of a LOD set (a real level, or one of its pruned shares): its template's level. */
 export interface InstLod {
   lvl: AtlasLevel;
   /** Indices an instance. */
   count: number;
-  /** The instances in it now (its share of the last sort), from `at0` in the set's sorted order. */
-  instances: number;
-  at0: number;
   /** The instances' timelines (uKind): 1 organ, 2 fruit. */
   kind?: number;
   /** A pruned share's size (the root of the share's inverse). */
   prune?: number;
-  /** Growth playback: its lifespan classes (null: no years); set by a sort. */
-  parts?: InstPart[] | null;
+}
+
+/** A level's share of a view's sort: its instances, from `at0` in the sorted order. */
+export interface InstShare {
+  instances: number;
+  at0: number;
+  /** Growth playback: its lifespan classes (null: no years). */
+  parts: InstPart[] | null;
+}
+
+/**
+ * A LOD set's instances sorted for one view (the camera's, or the sun's for its shadow
+ * map): packed in level order, their first texel in the plant's texture, each level's
+ * share, the view of the last sort, the sort under way, and its level pick on the GPU.
+ */
+export interface InstSlot {
+  pk: Uint32Array;
+  base: number;
+  shares: InstShare[];
+  view: View | null;
+  job: InstJob | null;
+  pick?: InstPick;
 }
 
 /** The anchored instances of a set (flowers and fruit at an axis's apex): their places, kept to move with the tips (MoveAnchored). */
@@ -183,22 +200,16 @@ export interface InstLodSet {
   /** Each instance's position and scale (in appear order with years). */
   P: Float32Array;
   Sc: Float32Array;
-  /** Its instances packed (InstanceTexels; in appear order with years), and sorted by level for the view; their texels an instance, and their first texel in the plant's texture. */
+  /** Its instances packed (InstanceTexels; in appear order with years), and their texels an instance. */
   src: Uint32Array;
-  pk: Uint32Array;
   stride: number;
-  base: number;
+  /** Sorted for the camera's view (0) and the sun's (1). */
+  slots: InstSlot[];
   u: InstUniforms;
-  lv: Uint8Array | Uint16Array;
-  /** The view of the last sort (null: none yet). */
-  view: View | null;
   /** Growth playback: each instance's years (appear, gone) and lifespan class. */
   la: Float32Array | null;
   lg: Float32Array | null;
   lc: Uint8Array | null;
-  job: InstJob | null;
-  /** Its levels' pick on the GPU (PickLods), made at the first one. */
-  pick?: InstPick;
   reach: number;
   give: number;
   /** The material it is drawn with (applyPlant tags it). */
@@ -296,7 +307,7 @@ function decodePlaces(set: InstanceSet) {
 function lodOf(set: InstSet, t: TemplateMesh | null, prune?: number): InstLod | null {
   const lvl = AtlasLevelOf(t);
   if (!lvl) return null;
-  return { lvl, count: lvl.count, instances: 0, at0: 0, kind: set.timelineKind ? (set.timelineKind === 'fruit' ? 2 : 1) : undefined, prune };
+  return { lvl, count: lvl.count, kind: set.timelineKind ? (set.timelineKind === 'fruit' ? 2 : 1) : undefined, prune };
 }
 
 /** A set's levels (needles, leaves), each a share of its instances sorted for the view */
@@ -363,7 +374,8 @@ export function UploadLods(set: InstSet): InstLodSet {
   if (prunes) for (let L = 0; L < nReal; L++) for (let q = 1; q <= PruneSteps; q++) {
     lods.push(lods[L] ? lodOf(set, set.lods[L], Math.SQRT2 ** q) : null);   // (its size: a share of 2^-q keeps the area)
   }
-  return { lod: true, set, lods, nReal, prunes, last, P: P2, Sc: Sc2, src, pk: new Uint32Array(src.length), stride, base: 0, u: SetUniforms(set), lv: new Uint8Array(n), view: null, la, lg, lc, job: null, reach, give };
+  return { lod: true, set, lods, nReal, prunes, last, P: P2, Sc: Sc2, src, stride, u: SetUniforms(set), la, lg, lc, reach, give,
+    slots: [0, 1].map(() => ({ pk: new Uint32Array(src.length), base: 0, shares: lods.map(() => ({ instances: 0, at0: 0, parts: null })), view: null, job: null })) };
 }
 
 // Each instance drawn at its coarsest level that still reads at this distance
@@ -402,15 +414,15 @@ const lifeClass = (d: number) => {
 export const SortMs = 4;
 
 /** Starts a sort of the set's instances for the view. */
-export function SortStart(nm: InstLodSet, view: View, pxPerRad: number) {
+export function SortStart(nm: InstLodSet, sl: InstSlot, view: View, pxPerRad: number) {
   const NC = nm.lc ? Nlc : 1;
   // (one more level after the set's: those out of view, not drawn)
-  nm.job = { view, F: CullFrustum(view), pxPerRad, NC, j: 0, phase: 0, cnt: new Array<number>((nm.lods.length + 1) * NC).fill(0), lv: new Uint16Array(nm.set.count), fill: null, at: null };
+  sl.job = { view, F: CullFrustum(view), pxPerRad, NC, j: 0, phase: 0, cnt: new Array<number>((nm.lods.length + 1) * NC).fill(0), lv: new Uint16Array(nm.set.count), fill: null, at: null };
 }
 
 /** runs up to `budget` instances of the job; returns how many it ran */
-export function SortStep(nm: InstLodSet, budget: number) {
-  const J = nm.job as InstJob;   // (started: SortStart)
+export function SortStep(nm: InstLodSet, sl: InstSlot, budget: number) {
+  const J = sl.job as InstJob;   // (started: SortStart)
   const P = nm.P, Sc = nm.Sc, n = nm.set.count, K = nm.lods.length, KR = nm.nReal, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
   const eye = J.view.eye, F = J.F, pxPerRad = J.pxPerRad, lv = J.lv, cnt = J.cnt, NC = J.NC, lc = nm.lc, pick = J.pick;
   let done = 0;
@@ -470,7 +482,7 @@ export function SortStep(nm: InstLodSet, budget: number) {
   }
   // (phase 1: where each level and class starts and fills to, and with years the sorted years)
   const at = J.at as number[], fill = J.fill as number[], app = J.app, gone = J.gone, la = nm.la, lg = nm.lg;
-  const W = nm.stride * 4, src = nm.src, pk = nm.pk;
+  const W = nm.stride * 4, src = nm.src, pk = sl.pk;
   for (; J.j < n && done < budget; J.j++, done++) {
     const j = J.j, to = fill[lv[j]]++, f = j * W, t = to * W;
     for (let e = 0; e < W; e++) pk[t + e] = src[f + e];
@@ -480,10 +492,10 @@ export function SortStep(nm: InstLodSet, budget: number) {
     }
   }
   if (J.j < n) return done;
-  UploadTexels(nm.pk, nm.base);
-  nm.lods.forEach((m, L) => {
-    if (!m) return;
-    const a0 = at[L * NC], nL = at[L * NC + NC - 1] + cnt[L * NC + NC - 1] - a0;   // (the level's classes: one run)
+  UploadTexels(sl.pk, sl.base);
+  nm.lods.forEach((lod, L) => {
+    if (!lod) return;
+    const m = sl.shares[L], a0 = at[L * NC], nL = at[L * NC + NC - 1] + cnt[L * NC + NC - 1] - a0;   // (the level's classes: one run)
     m.at0 = a0;
     m.instances = nL;
     if (app && gone) {
@@ -499,9 +511,9 @@ export function SortStep(nm: InstLodSet, budget: number) {
       }
     } else m.parts = null;
   });
-  nm.lv = lv;
-  nm.view = J.view;
-  nm.job = null;
+  sl.view = J.view;
+  sl.job = null;
+  scene.shadowVer++;
   return done;
 }
 
@@ -509,7 +521,7 @@ export function SortStep(nm: InstLodSet, budget: number) {
  * A level's instances to draw at growth time g: a [first, end) range of its share per
  * lifespan class (one range of all without years)
  */
-export function DrawRanges(m: InstLod, g: number): [number, number][] {
+export function DrawRanges(m: InstShare, g: number): [number, number][] {
   if (!m.parts) return [[0, m.instances]];
   const out: [number, number][] = [];
   for (const { off, app: a, gmax: gm } of m.parts) {
@@ -535,10 +547,10 @@ export const PickMin = 4096;
 export const PickWaitFrames = 60;
 
 /** Starts a pick of the set's levels for the view on the GPU; false where there is none. */
-function PickStart(nm: InstLodSet, view: View, pxPerRad: number) {
+function PickStart(nm: InstLodSet, sl: InstSlot, view: View, pxPerRad: number) {
   const gl = scene.gl, prog = scene.progInstPick, set = nm.set, n = set.count;
   if (!prog) return false;
-  if (!nm.pick) {
+  if (!sl.pick) {
     const data = new Float32Array(n * 5);
     for (let j = 0; j < n; j++) data.set([nm.P[j * 3], nm.P[j * 3 + 1], nm.P[j * 3 + 2], nm.Sc[j], (j * Phi) % 1], j * 5);
     const vao = gl.createVertexArray()!, inBuf = gl.createBuffer()!, outBuf = gl.createBuffer()!;
@@ -552,9 +564,9 @@ function PickStart(nm: InstLodSet, view: View, pxPerRad: number) {
     gl.bindBuffer(gl.ARRAY_BUFFER, outBuf);
     gl.bufferData(gl.ARRAY_BUFFER, n * 4, gl.DYNAMIC_READ);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    nm.pick = { vao, inBuf, outBuf, sync: null, view: null, pxPerRad: 0, frames: 0 };
+    sl.pick = { vao, inBuf, outBuf, sync: null, view: null, pxPerRad: 0, frames: 0 };
   }
-  const pk = nm.pick, F = CullFrustum(view), u = (k: string) => Loc(prog, k);
+  const pk = sl.pick, F = CullFrustum(view), u = (k: string) => Loc(prog, k);
   gl.useProgram(prog);
   gl.uniform3fv(u('uEye'), view.eye);
   gl.uniform1f(u('uCull'), F ? 1 : 0);
@@ -608,8 +620,8 @@ function PickStart(nm: InstLodSet, view: View, pxPerRad: number) {
  * drawn meanwhile. Before the frame's draws: it binds its own program. A small set, the
  * first sort, and a set whose pick fails or never signals are picked here (BucketLods).
  */
-export function PickLods(nm: InstLodSet, view: View, pxPerRad: number, moved: number) {
-  const gl = scene.gl, pk = nm.pick;
+export function PickLods(nm: InstLodSet, sl: InstSlot, view: View, pxPerRad: number, moved: number) {
+  const gl = scene.gl, pk = sl.pick;
   if (pk && pk.sync) {
     const state = gl.clientWaitSync(pk.sync, 0, 0);
     if (state === gl.TIMEOUT_EXPIRED && ++pk.frames < PickWaitFrames) return;
@@ -620,23 +632,26 @@ export function PickLods(nm: InstLodSet, view: View, pxPerRad: number, moved: nu
       gl.bindBuffer(gl.COPY_READ_BUFFER, pk.outBuf);
       gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, levels);
       gl.bindBuffer(gl.COPY_READ_BUFFER, null);
-      SortStart(nm, pk.view as View, pk.pxPerRad);
-      (nm.job as InstJob).pick = levels;
+      SortStart(nm, sl, pk.view as View, pk.pxPerRad);
+      (sl.job as InstJob).pick = levels;
     } else scene.progInstPick = null;   // (failed, or never signalled: picked here from now on)
     return;
   }
-  if (nm.view && !nm.job && nm.set.count >= PickMin && ViewMoved(view, nm.view) >= moved) PickStart(nm, view, pxPerRad);
+  if (sl.view && !sl.job && nm.set.count >= PickMin && ViewMoved(view, sl.view) >= moved) PickStart(nm, sl, view, pxPerRad);
 }
 
 /** Frees a set's pick. */
 export function DeletePick(nm: InstLodSet) {
-  const gl = scene.gl, pk = nm.pick;
-  if (!pk) return;
-  if (pk.sync) gl.deleteSync(pk.sync);
-  gl.deleteVertexArray(pk.vao);
-  gl.deleteBuffer(pk.inBuf);
-  gl.deleteBuffer(pk.outBuf);
-  nm.pick = undefined;
+  const gl = scene.gl;
+  for (const sl of nm.slots) {
+    const pk = sl.pick;
+    if (!pk) continue;
+    if (pk.sync) gl.deleteSync(pk.sync);
+    gl.deleteVertexArray(pk.vao);
+    gl.deleteBuffer(pk.inBuf);
+    gl.deleteBuffer(pk.outBuf);
+    sl.pick = undefined;
+  }
 }
 
 /**
@@ -644,14 +659,14 @@ export function DeletePick(nm: InstLodSet) {
  * later ones as a job, a share each frame); returns the instances sorted this frame.
  * (What it culled is drawn sparse and coarse meanwhile: never a stall to catch up)
  */
-export function BucketLods(nm: InstLodSet, view: View, pxPerRad: number, moved: number) {
-  if (!nm.view) {
-    SortStart(nm, view, pxPerRad);
-    return SortStep(nm, Infinity);
+export function BucketLods(nm: InstLodSet, sl: InstSlot, view: View, pxPerRad: number, moved: number) {
+  if (!sl.view) {
+    SortStart(nm, sl, view, pxPerRad);
+    return SortStep(nm, sl, Infinity);
   }
-  if (!nm.job && !(nm.pick && nm.pick.sync) && ViewMoved(view, nm.view) >= moved) SortStart(nm, view, pxPerRad);
+  if (!sl.job && !(sl.pick && sl.pick.sync) && ViewMoved(view, sl.view) >= moved) SortStart(nm, sl, view, pxPerRad);
   let k = 0;
-  while (nm.job && performance.now() < scene.jobUntil) k += SortStep(nm, 4096);
+  while (sl.job && performance.now() < scene.jobUntil) k += SortStep(nm, sl, 4096);
   return k;
 }
 
@@ -746,6 +761,7 @@ export function MoveAnchored(m: InstSingle, g: number) {
   const W = m.stride * 4;
   for (let k = 0; k < base.length; k++) for (let q = 0; q < 6; q++) m.pk[k * W + q] = dv.getUint32(k * 24 + q * 4, true);
   UploadTexels(m.pk, m.base);
+  scene.shadowVer++;
 }
 
 /**
@@ -849,10 +865,9 @@ export function InstanceBatchEnd(meshes: (InstMesh | null)[]) {
   gl.bindVertexArray(null);
   // the instances' texture: each set from a row's start
   let rows = 0;
-  for (const im of meshes) {
-    if (!im) continue;
-    im.base = rows * InstTexW;
-    rows += Math.ceil(im.pk.length / 4 / InstTexW);
+  for (const im of meshes) for (const r of im ? (im.lod ? im.slots : [im]) : []) {
+    r.base = rows * InstTexW;
+    rows += Math.ceil(r.pk.length / 4 / InstTexW);
   }
   const tex = gl.createTexture()!;
   gl.activeTexture(gl.TEXTURE0 + InstUnit);
@@ -898,7 +913,7 @@ const entryFloats = DrawVec4s * 4;
  * for the growth time, DrawRanges); each material drawn with `setMat` and then its entries in
  * multi-draws of up to the table's entries a binding (or one by one). Returns the triangles.
  */
-export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P: InstPass, setMat: (name: string | undefined) => void): number {
+export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P: InstPass, slot: number, setMat: (name: string | undefined) => void): number {
   const gl = scene.gl, B = scene.instBatch;
   if (!B) return 0;
   type E = { lvl: AtlasLevel; n: number };
@@ -908,10 +923,12 @@ export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P
     const list = groups.get(im.mat || '') || [];
     groups.set(im.mat || '', list);
     if (im.lod) {
-      for (const m of im.lods) {
-        if (!m || !m.instances) continue;
-        for (const [r0, r1] of DrawRanges(m, P.g)) list.push({ im, m, first: m.at0 + r0, n: r1 - r0 });
-      }
+      const sl = im.slots[slot];
+      im.lods.forEach((m, L) => {
+        const sh = sl.shares[L];
+        if (!m || !sh.instances) return;
+        for (const [r0, r1] of DrawRanges(sh, P.g)) list.push({ im, m, first: sl.base + (sh.at0 + r0) * im.stride, n: r1 - r0 });
+      });
     } else {
       let nI = im.instances;
       if (im.appear) {
@@ -923,7 +940,7 @@ export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P
         }
         nI = lo;
       }
-      if (nI) list.push({ im, m: im, first: 0, n: nI });
+      if (nI) list.push({ im, m: im, first: im.base, n: nI });
     }
   }
   // the table: each material from a binding's start
@@ -953,7 +970,7 @@ export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P
         table.set(t.tRange, f + 40);
         table.set(t.flutter, f + 44); table[f + 46] = d.m.kind || 0; table[f + 47] = l.keys;
         table[f + 48] = P.cull && im.lod ? im.reach * Math.max(1, leafScale) : -1; table[f + 49] = im.lod ? im.give : 0;
-        table[f + 50] = im.base + d.first * im.stride; table[f + 51] = im.stride;
+        table[f + 50] = d.first; table[f + 51] = im.stride;
         run.push({ lvl: l, n: d.n });
       });
       runs.push({ mat, chunk: c, list: run });

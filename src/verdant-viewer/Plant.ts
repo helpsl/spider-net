@@ -215,6 +215,7 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
       return [tagged(UploadInstanced(leaf), t.parts[0].material)];
     });
     InstanceBatchEnd(scene.instMeshes);
+    scene.shadowVer++;
     forgetUnused(plant);
     scene.curLightDir = plant.lightDir;
     scene.curBounds = plant.bounds;

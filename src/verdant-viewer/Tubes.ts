@@ -56,9 +56,28 @@ export interface TubeDraw {
   count: number;
   /** Its instances with the tubes in one order over the set, and cell by cell of its box (TubeCells). */
   lists: TubeList[];
-  /** This frame's (TubeRanges): which of its lists, and the stretches of it to draw: first instance, count, in pairs. */
-  use: number;
-  ranges: number[];
+}
+
+/**
+ * What a view draws of a TubeGl (the camera's, and the sun's for its shadow map): each
+ * tube's class picked for it (FsTubeSel), and each draw's stretches of one of its lists
+ * (TubeRanges) copied together into a list of its own (CompactTubes), drawn in one call.
+ */
+export interface TubeSlot {
+  selTex: WebGLTexture;
+  selFbo: WebGLFramebuffer;
+  selKey: string | null;
+  /** Each draw's: which of its lists, and the stretches of it to draw (first instance, count, in pairs). */
+  use: number[];
+  ranges: number[][];
+  /** The view its tube-by-tube ranges were last found for (TubeRanges), and the rest they hold for. */
+  rangeView: View | null;
+  rangeFor: string;
+  /** Each draw's stretches copied together (made at its first), and its instances there; for the ranges of `ver`. */
+  compact: (WebGLBuffer | null)[];
+  count: number[];
+  ver: number;
+  compactVer: number;
 }
 
 /** The bake's targets (BakeTubes) and its input. */
@@ -100,9 +119,8 @@ export interface TubeGl {
   selB: WebGLTexture;
   /** Each tube's step in each class. */
   stepTex: WebGLTexture;
-  selTex: WebGLTexture;
-  selFbo: WebGLFramebuffer;
-  selKey: string | null;
+  /** The camera's view (0) and the sun's (1). */
+  slots: TubeSlot[];
   /** The set's bounding sphere, and the least of its tubes' radii. */
   bound: number[];
   radiusMin: number;
@@ -119,9 +137,6 @@ export interface TubeGl {
   may: Uint16Array;
   /** Whether a tube is drawn at the set's own time (not one shed, of a set with its growth). */
   shows: Uint8Array;
-  /** The view its tube-by-tube ranges were last found for (TubeRanges), and the rest they hold for. */
-  rangeView: View | null;
-  rangeFor: string;
 }
 
 /** A tube's points decoded (TubePath): formed times, places, wind sway and phase. */
@@ -282,12 +297,14 @@ export function UploadTubes(ts: TubeSet | null | undefined): TubeGl | null {
   const cellOf = Uint16Array.from({ length: nt }, (_, i) => [0, 1, 2].reduce((cell, k) =>
     cell * TubeCells + Math.min(TubeCells - 1, Math.max(0, Math.floor((selA[i * 4 + k] - all.lo[k]) / Math.max(1e-9, all.hi[k] - all.lo[k]) * TubeCells))), 0));
   const selATex = tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, selA, tr), selBTex = tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, selB, tr);
-  const selTex = tex(gl.RGBA16UI, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, null, tr);
   const fbos: WebGLFramebuffer[] = [];
-  const selFbo = gl.createFramebuffer()!;
-  fbos.push(selFbo);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, selFbo);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, selTex, 0);
+  const slots = [0, 1].map((): TubeSlot => {
+    const selTex = tex(gl.RGBA16UI, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, null, tr), selFbo = gl.createFramebuffer()!;
+    fbos.push(selFbo);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, selFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, selTex, 0);
+    return { selTex, selFbo, selKey: null, use: [], ranges: [], rangeView: null, rangeFor: '', compact: [], count: [], ver: 0, compactVer: -1 };
+  });
   // the bake's targets (BakeTubes); without float targets (EXT_color_buffer_float) filled from the CPU
   const bakeA = tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, null, pr), bakeB = tex(gl.RG32F, gl.RG, gl.FLOAT, null, pr);
   const bake: TubeBake = { fbo: null, endTex, a: bakeA, b: bakeB, rows: pr, key: null };
@@ -383,16 +400,16 @@ export function UploadTubes(ts: TubeSet | null | undefined): TubeGl | null {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eb);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
       const order = cls === TubeThinClass ? byKey : byRadius;
-      draws.push({ vao, cls, sides: S, tip, cone, rings, count: idx.length, lists: order.map(rank => list(rank, tip ? tips(c) : segments(c))), use: 0, ranges: [] });
+      draws.push({ vao, cls, sides: S, tip, cone, rings, count: idx.length, lists: order.map(rank => list(rank, tip ? tips(c) : segments(c))) });
     }
   });
   gl.bindVertexArray(null);
   return {
     texs, bufs, vaos, fbos, draws, set: ts, ptsTex, tubesTex, loadTex, growPtsTex, growTubesTex, aoTex, borneTex, lenTex, bake,
-    selA: selATex, selB: selBTex, stepTex, selTex, selFbo, selKey: null, bound, radiusMin,
+    selA: selATex, selB: selBTex, stepTex, slots, bound, radiusMin,
     rankRadius: Float32Array.from(byRadius[0], i => tR[i]), rankKey: Float32Array.from(byKey[0], i => key[i]), cellRanks: [byRadius[1], byKey[1]],
     sphere: selA, ends, radius: tR, most: tMaxS, may: new Uint16Array(nt),
-    shows: Uint8Array.from({ length: nt }, (_, i) => (tv.getUint16(i * 16 + 4, true) ? 1 : 0)), rangeView: null, rangeFor: '',
+    shows: Uint8Array.from({ length: nt }, (_, i) => (tv.getUint16(i * 16 + 4, true) ? 1 : 0)),
   };
 }
 
@@ -551,28 +568,32 @@ function ClassAt(rPx: number, most: number) {
  * again only once the view has moved TubeRangeMove (ViewMoved), each tube's classes
  * being all it may be picked for within that move.
  */
-export function TubeRanges(tg: TubeGl, view: View | null, pxPerRad: number, playing: boolean) {
+export function TubeRanges(tg: TubeGl, slot: TubeSlot, view: View | null, pxPerRad: number, playing: boolean) {
   const held = pxPerRad + ',' + playing;
-  if (view && tg.rangeView && tg.rangeFor === held && ViewMoved(view, tg.rangeView) < TubeRangeMove) return;
-  tg.rangeView = null;
-  for (const d of tg.draws) {
-    d.ranges = [];
-    d.use = 0;
-  }
+  if (view && slot.rangeView && slot.rangeFor === held && ViewMoved(view, slot.rangeView) < TubeRangeMove) return;
+  // (the same ranges again, as for a far set until it comes near: nothing to copy)
+  const before = JSON.stringify([slot.use, slot.ranges]);
+  slot.rangeView = null;
+  slot.ranges = tg.draws.map(() => []);
+  slot.use = tg.draws.map(() => 0);
+  const index = new Map(tg.draws.map((d, k) => [d, k]));
   const nt = tg.may.length;
   /** A stretch of a draw's list, joined to the one before where it follows on. */
   const add = (d: TubeDraw, from: number, to: number) => {
-    const off = d.lists[d.use].off, first = off[from], count = off[to] - first, R = d.ranges;
+    const k = index.get(d) as number, off = d.lists[slot.use[k]].off, first = off[from], count = off[to] - first, R = slot.ranges[k];
     if (count <= 0) return;
     if (R.length && R[R.length - 2] + R[R.length - 1] === first) R[R.length - 1] += count;
     else R.push(first, count);
   };
+  const changed = () => {
+    if (JSON.stringify([slot.use, slot.ranges]) !== before) slot.ver++;
+  };
   if (!view) {
     for (const d of tg.draws) add(d, 0, nt);
-    return;
+    return changed();
   }
   const F = CullFrustum(view), slack = 1.02, B = tg.bound, eye = view.eye;
-  if (!InFrustum(F, B[0], B[1], B[2], B[3])) return;
+  if (!InFrustum(F, B[0], B[1], B[2], B[3])) return changed();
   const centre = Math.hypot(eye[0] - B[0], eye[1] - B[1], eye[2] - B[2]), near = Math.max(0.05, centre - B[3]), far = centre + B[3];
   if (far <= near * TubeWholeWithin) {
     for (const d of tg.draws) {
@@ -584,11 +605,11 @@ export function TubeRanges(tg: TubeGl, view: View | null, pxPerRad: number, play
       if (d.cls === TubeThinClass) add(d, 0, FirstAtMost(tg.rankKey, 0, nt, TubeThinPx * near / pxPerRad / slack));
       else add(d, hi === Infinity ? 0 : FirstAtMost(tg.rankRadius, 0, nt, hi * far / pxPerRad * slack), FirstAtMost(tg.rankRadius, 0, nt, c.lo * near / pxPerRad / slack));
     }
-    return;
+    return changed();
   }
   // each tube's classes, within a move of the eye
-  tg.rangeView = view;
-  tg.rangeFor = held;
+  slot.rangeView = view;
+  slot.rangeFor = held;
   const may = tg.may, Sp = tg.sphere, E = tg.ends, edge = 1.01, move = TubeRangeMove * view.dist;
   for (let i = 0; i < nt; i++) {
     may[i] = 0;
@@ -618,7 +639,7 @@ export function TubeRanges(tg: TubeGl, view: View | null, pxPerRad: number, play
   for (const order of [0, 1]) {
     const rank = tg.cellRanks[order], mine = order ? 1 : ~1;
     const drawsOf = TubeClasses.map((_, cls) => tg.draws.filter(d => d.cls === cls && (cls === TubeThinClass) === (order === 1)));
-    for (const draws of drawsOf) for (const d of draws) d.use = 1;
+    for (const draws of drawsOf) for (const d of draws) slot.use[index.get(d) as number] = 1;
     const close = (cls: number) => { for (const d of drawsOf[cls]) add(d, open[cls], last[cls] + 1); };
     let opened = 0;
     for (let q = 0; q < nt; q++) {
@@ -640,6 +661,40 @@ export function TubeRanges(tg: TubeGl, view: View | null, pxPerRad: number, play
     }
     for (let set = opened; set; set &= set - 1) close(31 - Math.clz32(set & -set));
   }
+  changed();
+}
+
+/**
+ * The slot's stretches of each draw's list copied together, on the GPU (a buffer to buffer
+ * copy a stretch), when its ranges have changed: each draw is then one call.
+ */
+export function CompactTubes(tg: TubeGl, slot: TubeSlot) {
+  if (slot.compactVer === slot.ver) return;
+  slot.compactVer = slot.ver;
+  const gl = scene.gl;
+  tg.draws.forEach((d, k) => {
+    const R = slot.ranges[k] || [], src = d.lists[slot.use[k] || 0];
+    let n = 0;
+    for (let q = 1; q < R.length; q += 2) n += R[q];
+    slot.count[k] = n;
+    if (!n) return;
+    let buf = slot.compact[k];
+    if (!buf) {
+      buf = slot.compact[k] = gl.createBuffer()!;
+      tg.bufs.push(buf);
+      gl.bindBuffer(gl.COPY_WRITE_BUFFER, buf);
+      gl.bufferData(gl.COPY_WRITE_BUFFER, src.off[src.off.length - 1] * 8, gl.DYNAMIC_COPY);
+    }
+    gl.bindBuffer(gl.COPY_READ_BUFFER, src.buf);
+    gl.bindBuffer(gl.COPY_WRITE_BUFFER, buf);
+    let at = 0;
+    for (let q = 0; q < R.length; q += 2) {
+      gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, R[q] * 8, at * 8, R[q + 1] * 8);
+      at += R[q + 1];
+    }
+  });
+  gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+  gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
 }
 
 /**
@@ -647,12 +702,12 @@ export function TubeRanges(tg: TubeGl, view: View | null, pxPerRad: number, play
  * the most sides each may have) at growth time t, after the bake (its points' places):
  * when the view, the time or the bake has changed.
  */
-export function PickTubes(tg: TubeGl, view: View | null, pxPerRad: number, t: number) {
+export function PickTubes(tg: TubeGl, slot: TubeSlot, view: View | null, pxPerRad: number, t: number) {
   // (picked afresh for each view: against the view's own frustum, not the ranges' widened one)
   const gl = scene.gl, ts = tg.set, grow = ts.growth, F = view && ViewFrustum(view);
   const key = JSON.stringify([view, pxPerRad, t, tg.bake.key, !!F]);
-  if (tg.selKey === key) return;
-  tg.selKey = key;
+  if (slot.selKey === key) return;
+  slot.selKey = key;
   const prog = scene.progTubeSel, u = (k: string) => Loc(prog, k);
   gl.useProgram(prog);
   const units = [tg.tubesTex, tg.growPtsTex, tg.growTubesTex, tg.bake.a, tg.selA, tg.selB, tg.stepTex];
@@ -684,7 +739,7 @@ export function PickTubes(tg: TubeGl, view: View | null, pxPerRad: number, t: nu
   gl.uniform3i(u('uSteps'), TubeSteps[0], TubeSteps[1], TubeSteps[2]);
   gl.uniform1f(u('uThinPx'), TubeThinPx);
   gl.uniform1f(u('uCapPx'), TubeCapPx);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, tg.selFbo);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, slot.selFbo);
   gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
   gl.viewport(0, 0, TubeTexW, Math.max(1, Math.ceil(ts.tubeCount / TubeTexW)));
   gl.disable(gl.DEPTH_TEST);

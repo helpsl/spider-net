@@ -4,9 +4,9 @@ import { cropWeightAt } from './host/output';
 import { InitCamera } from './Camera';
 import { BindBlock, Loc, MakeProg } from './Gl';
 import { BucketLods, DrawInstances, MoveAnchored, PickLods, PickMin, SortMs } from './Instances';
-import { Clamp, M4 } from './Math';
+import { Clamp, M4, V3 } from './Math';
 import { hexToRgb } from './host/params';
-import { AimShadowMap, MakeShadowMap } from './Shadow';
+import { AimShadowMap, MakeShadowMap, ShadowView } from './Shadow';
 import { DaylightNow, GroundAlbedo } from './Sky';
 import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, PlaceCrownFronds, RecX, type AxisBladesGl, type CrownFrondGl } from './Organs';
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
@@ -14,7 +14,7 @@ import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
 import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
-import { BakeTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
+import { BakeTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
 
 /** A measurement of the GPU's time under way (gpuTime): a part of the frame drawn alone, a few times. */
@@ -165,6 +165,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const median = (a: number[]) => a.slice().sort((x, y) => x - y)[a.length >> 1];
     // (in the stats bar: once for each plant shown, and again on a click)
     let gpuFor: TubeGl | null = null, gpuWait = 0, reporting = false;
+    let shadowDrawn: string | null = null;   // (the shadow map's key: shadowPass)
     const showGpu = async () => {
       const none = await gpuTime(null), leaves = await gpuTime(progInst), wood = await gpuTime(progTube), all = await gpuTime(undefined);
       if (gpuEl) gpuEl.textContent = 'leaves ' + Math.max(0, leaves - none).toFixed(1) + ', wood ' + Math.max(0, wood - none).toFixed(1) + ', frame ' + all.toFixed(1) + ' ms';
@@ -184,7 +185,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const settled = async () => {
       for (let i = 0; i < 600; i++) {
         await framesPass(1);
-        if (i > 30 && !scene.instMeshes.some(m => m && m.lod && m.job)) break;
+        if (i > 30 && !scene.instMeshes.some(m => m && m.lod && m.slots.some(sl => sl.job))) break;
       }
       await framesPass(10);
     };
@@ -221,15 +222,15 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         L.push('drawn triangles ' + text('st-drawn'));
         const tubeGL = scene.tubeGL;
         if (tubeGL) {
-          const sent = (d: (typeof tubeGL.draws)[number]) => d.ranges.reduce((sum, v, q) => sum + (q & 1 ? v : 0), 0);
-          L.push('wood pieces sent, picked on the GPU from these (sides/tip/class: count): ' + tubeGL.draws.filter(sent).map(d => d.sides + '/' + d.tip + '/' + d.cls + ': ' + sent(d)).join(', '));
+          const sent = (k: number) => tubeGL.slots[0].count[k] || 0;
+          L.push('wood pieces sent, picked on the GPU from these (sides/tip/class: count): ' + tubeGL.draws.map((d, k) => [d, k] as const).filter(([, k]) => sent(k)).map(([d, k]) => d.sides + '/' + d.tip + '/' + d.cls + ': ' + sent(k)).join(', '));
         }
         L.push('leaf and other instance levels picked on the GPU: ' + (scene.progInstPick ? 'yes, sets of ' + PickMin + ' instances or more' : 'no (not there, or its read back failed)'));
         const byTris = new Map<number, number>();
         for (const im of scene.instMeshes) {
-          for (const m of im ? (im.lod ? im.lods : [im]) : []) {
-            if (m && m.instances) byTris.set(m.count / 3, (byTris.get(m.count / 3) || 0) + m.instances);
-          }
+          if (!im) continue;
+          const levels = im.lod ? im.lods.map((m, L) => [m, im.slots[0].shares[L].instances] as const) : [[im, im.instances] as const];
+          for (const [m, n] of levels) if (m && n) byTris.set(m.count / 3, (byTris.get(m.count / 3) || 0) + n);
         }
         L.push('instances in their levels (triangles each: count, before any not yet grown are left out): ' + [...byTris].sort((a, b) => a[0] - b[0]).map(([t, n]) => t + ': ' + n).join(', '));
         const none = await gpuTime(null);
@@ -315,14 +316,23 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       proj[9] = -scene.viewShift[1];
       const vp = M4.mul(proj, M4.lookAt(eye, target, [0, 1, 0]));
       const view = ViewOf(eye, target, canvas.width / canvas.height, cam.dist);
-      // the tubes' sides by size on screen, and what's in view: picked on the GPU
-      if (tubeGL) {
-        const pxPerRad = LodPxPerRad(canvas);
-        PickTubes(tubeGL, view, pxPerRad, GrowNow());
-        TubeRanges(tubeGL, view, pxPerRad, GrowNow() < curTop);
-      }
       // the daylight, × the exposure (Sky.ts), for the lit passes and the sky
       const day = DaylightNow(curLightDir), k = day.exposure;
+      // the sun's shadow map, drawn by the passes from the sun (its own pass below, the frame's after),
+      // its levels of detail picked for its own texels (ShadowView)
+      const shadowsOn = day.sun[1] > 0 && state.debugMode === 0;
+      if (shadowsOn) AimShadowMap(shadowMap, day.sunDir, scene.curBounds.min, scene.curBounds.max);
+      const pxPerRad = LodPxPerRad(canvas);
+      const sunView = ShadowView(shadowMap, Math.hypot(...V3.sub(eye, shadowMap.centre)) / pxPerRad);
+      // the tubes' sides by size on screen (and in the sun's map), and what's in view: picked on the GPU
+      if (tubeGL) {
+        PickTubes(tubeGL, tubeGL.slots[0], view, pxPerRad, GrowNow());
+        TubeRanges(tubeGL, tubeGL.slots[0], view, pxPerRad, GrowNow() < curTop);
+        if (shadowsOn) {
+          PickTubes(tubeGL, tubeGL.slots[1], sunView, sunView.pxPerRad, GrowNow());
+          TubeRanges(tubeGL, tubeGL.slots[1], sunView, sunView.pxPerRad, GrowNow() < curTop);
+        }
+      }
       const ex = (v: readonly number[]) => v.map(x => x * k);
       // the leaves' underside: its albedo over the upper side's (the parameters')
       let abaxial = [1, 1, 1];
@@ -330,9 +340,6 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         const under = hexToRgb(state.abaxialAlbedo), upper = hexToRgb(state.leafSummerAlbedo);
         abaxial = under.map((v, c) => v / Math.max(1e-4, upper[c]));
       } catch { /* (a colour not given: the upper side's) */ }
-      // the sun's shadow map, drawn by the passes from the sun (its own pass below, the frame's after)
-      const shadowsOn = day.sun[1] > 0 && state.debugMode === 0;
-      if (shadowsOn) AimShadowMap(shadowMap, day.sunDir, scene.curBounds.min, scene.curBounds.max);
       // the frame's shared uniforms (FrameGlsl's order)
       const cropW = curCropLoad ? cropWeightAt(curCropLoad, state.season) : 0;
       {
@@ -353,6 +360,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         for (let q = 0; q < 5; q++) put(104 + q * 4, day.perez.slice(q * 3, q * 3 + 3));
         [vp, shadowMap.vp].forEach((m, q) => {
           put(0, m);
+          put(32, q ? sunView.eye : eye);
           gl.bindBuffer(gl.UNIFORM_BUFFER, frameBufs[q]);
           gl.bufferSubData(gl.UNIFORM_BUFFER, 0, F);
         });
@@ -409,13 +417,15 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             const ts = tubeGL.set, u = (k: string) => Loc(prog, k);
             setMat('wood');
             const bk = tubeGL.bake;
-            [tubeGL.ptsTex, tubeGL.tubesTex, tubeGL.selTex, tubeGL.borneTex, null, bk.a, bk.b, tubeGL.lenTex].forEach((t, i) => {
+            const slot = tubeGL.slots[shadow ? 1 : 0];
+            CompactTubes(tubeGL, slot);
+            [tubeGL.ptsTex, tubeGL.tubesTex, slot.selTex, tubeGL.borneTex, null, bk.a, bk.b, tubeGL.lenTex].forEach((t, i) => {
               gl.activeTexture(gl.TEXTURE0 + i);
               gl.bindTexture(gl.TEXTURE_2D, t);
             });
             const bark = curMaterials && curMaterials.wood && curMaterials.wood.extras && curMaterials.wood.extras.bark;
             gl.uniform1i(u('uLen'), 7);
-            gl.uniform1f(u('uThin'), TubeThinPx / LodPxPerRad(canvas));
+            gl.uniform1f(u('uThin'), TubeThinPx / (shadow ? sunView.pxPerRad : LodPxPerRad(canvas)));
             gl.uniform3f(u('uBark'), bark && !scene.perfNoBark ? BarkPatterns.indexOf(bark.pattern) : 0, bark ? bark.scaleM : 1, bark ? bark.relief01 : 0);
             gl.uniform3fv(u('uBark2'), bark ? bark.secondaryColor : [0, 0, 0]);
             const oldBark = bark ? bark.old : undefined;
@@ -437,22 +447,20 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             const cs: Partial<TubeSet['crossSection']> = ts.crossSection || {};
             gl.uniform4f(u('uRib'), cs.ribCount || 0, cs.ribDepth || 0, cs.buttressCount || 0, cs.buttressReach || 0);
             gl.uniform3f(u('uPad'), cs.padWidth || 1, cs.padThickness || 1, cs.padRadius || 0);
-            for (const d of tubeGL.draws) {
-              if (!d.ranges.length || (d.sides <= TubeFarSides) !== (base === progTubeFar)) continue;
+            tubeGL.draws.forEach((d, k) => {
+              const n = slot.count[k];
+              if (!n || (d.sides <= TubeFarSides) !== (base === progTubeFar)) return;
               gl.uniform1i(u('uSides'), d.sides);
               gl.uniform1i(u('uTip'), d.tip);
               gl.uniform1i(u('uClass'), d.cls + 1);
               gl.uniform1i(u('uCone'), d.cone ? 1 : 0);
               gl.uniform1i(u('uRings'), d.rings);
               gl.bindVertexArray(d.vao);
-              gl.bindBuffer(gl.ARRAY_BUFFER, d.lists[d.use].buf);
-              // (a stretch of the list: WebGL has no first instance, so the attribute starts there)
-              for (let q = 0; q < d.ranges.length; q += 2) {
-                gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 8, d.ranges[q] * 8);
-                gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, d.ranges[q + 1]);
-                drawnTris += d.count / 3 * d.ranges[q + 1];
-              }
-            }
+              gl.bindBuffer(gl.ARRAY_BUFFER, slot.compact[k]);
+              gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 8, 0);
+              gl.drawElementsInstanced(gl.TRIANGLES, d.count, gl.UNSIGNED_SHORT, 0, n);
+              drawnTris += d.count / 3 * n;
+            });
             gl.activeTexture(gl.TEXTURE0);
           } else if (base === progOrgan) {
             const u = (k: string) => Loc(prog, k);
@@ -553,25 +561,31 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
               gl.uniform4f(Loc(prog, 'uCullC'), VF.cV, VF.sV, VF.cH, VF.sH);
             }
             scene.jobUntil = performance.now() + SortMs;
-            // (the shadow's pass: the levels the view picked)
-            if (!shadow) {
-              if (scene.progInstPick) {
-                for (const im of instMeshes) if (im && im.lod) PickLods(im, view, pxPerRad, 0.12);
-                gl.useProgram(prog);
-              }
-              for (const im of instMeshes) if (im && im.lod) BucketLods(im, view, pxPerRad, 0.12);
+            // (the shadow's pass: the levels picked for the sun's view, sorted on the GPU too)
+            const slot = shadow ? 1 : 0, at = shadow ? sunView : view, px = shadow ? sunView.pxPerRad : pxPerRad;
+            if (scene.progInstPick) {
+              for (const im of instMeshes) if (im && im.lod) PickLods(im, im.slots[slot], at, px, 0.12);
+              gl.useProgram(prog);
             }
+            for (const im of instMeshes) if (im && im.lod) BucketLods(im, im.slots[slot], at, px, 0.12);
             for (const im of instMeshes) if (im && !im.lod && im.anch) MoveAnchored(im, curPlayback ? g : curTop);
             const pass = { g, leafK: LeafMul(g) / LeafMul(curTop), growIn: Math.max(0.5, 0.1 * curYears), years: curYears, playback: curPlayback, cull: !!VF && !shadow };
-            drawnTris += DrawInstances(prog, instMeshes, pass, setMat);
+            const tris = DrawInstances(prog, instMeshes, pass, slot, setMat);
+            if (!shadow) drawnTris += tris;
           }
         }
       };
       // the sun's view of the plant into the shadow map, then the map bound for the frame's passes
-      const shadowPass = (w: number, h: number) => {
+      // what the shadow map shows: unchanged, the last one stands
+      const shadowKey = shadowsOn ? JSON.stringify([
+        Array.from(shadowMap.vp), shadowMap.size, scene.shadowVer, GrowNow(), OrganNow(), cropW, state.wind > 0 ? now : 0, state,
+        tubeGL?.bake.key, tubeGL?.slots[1].selKey, tubeGL?.slots[1].ver]) : null;
+      const shadowPass = (w: number, h: number, force = false) => {
         gl.activeTexture(gl.TEXTURE0 + ShadowUnit);
         gl.bindTexture(gl.TEXTURE_2D, null);
-        if (shadowsOn) {
+        if (shadowsOn && !force && shadowKey === shadowDrawn) gl.bindTexture(gl.TEXTURE_2D, shadowMap.tex);
+        else if (shadowsOn) {
+          shadowDrawn = force ? null : shadowKey;
           gl.bindFramebuffer(gl.FRAMEBUFFER, shadowMap.fbo);
           gl.viewport(0, 0, shadowMap.size, shadowMap.size);
           gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -600,7 +614,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         const jw = Math.max(1, Math.floor(canvas.width * job.scale)), jh = Math.max(1, Math.floor(canvas.height * job.scale));
         gl.viewport(0, 0, jw, jh);
         scene.perfNoBark = job.noBark;
-        if (job.only === undefined) shadowPass(jw, jh);
+        if (job.only === undefined) shadowPass(jw, jh, true);
         drawPasses(job.only);
         scene.perfNoBark = false;
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);

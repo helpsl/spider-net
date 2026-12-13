@@ -50,6 +50,8 @@ export const scene = {
   /** The plant's instances on the GPU (InstanceBatchEnd), and what the context gives them: the draw table's entries a binding, its bytes, multi-draw. */
   instBatch: null as InstBatch | null,
   instBatchGpu: { cap: 1, chunkBytes: 256, multi: null as WEBGL_multi_draw | null },
+  /** Bumped whenever what the sun's shadow map shows may have changed outside the frame's own inputs (a sort for its view, anchored instances moved, a new plant). */
+  shadowVer: 0,
   organGL: [] as OrganGl[],
   frondGL: [] as FrondGl[],
   linearGL: [] as LinearGl[],

@@ -13,6 +13,10 @@ export interface ShadowMap {
   /** The sun's view and projection, and its texel's width in metres. */
   vp: Float32Array;
   texelM: number;
+  /** The sphere it is aimed over (its centre, its radius), and the sun's direction. */
+  centre: number[];
+  radius: number;
+  toSun: number[];
 }
 
 /** The map, its side the largest of 4096 or 2048 the GPU takes. */
@@ -35,7 +39,7 @@ export function MakeShadowMap(): ShadowMap {
   gl.drawBuffers([gl.NONE]);
   gl.readBuffer(gl.NONE);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  return { fbo, tex, size, vp: new Float32Array(16), texelM: 0 };
+  return { fbo, tex, size, vp: new Float32Array(16), texelM: 0, centre: [0, 0, 0], radius: 1, toSun: [0, 1, 0] };
 }
 
 /**
@@ -49,4 +53,21 @@ export function AimShadowMap(map: ShadowMap, toSun: readonly number[], min: read
   const view = M4.lookAt(V3.addS(c, L, 2 * r), c, up);
   map.vp = M4.mul(M4.ortho(-r, r, -r, r, r, 3 * r), view);
   map.texelM = 2 * r / map.size;
+  map.centre = c;
+  map.radius = r;
+  map.toSun = L;
+}
+
+/**
+ * The sun's view as the levels of detail are picked for it (PickTubes, the instance sorts):
+ * an eye far along the sun's direction (ShadowFar of the sphere's radii), seen from that far
+ * every part of the plant about as far, as the orthographic map sees it. Its pixel is the
+ * smallest detail its shadow can show: the filter's width in texels (LightGlsl's 3x3), or
+ * the camera's pixel where the plant stands (`seenM`), the wider.
+ */
+export const ShadowFar = 1000;
+const ShadowFilterTexels = 3;
+export function ShadowView(map: ShadowMap, seenM: number) {
+  const D = ShadowFar * map.radius, pixelM = Math.max(ShadowFilterTexels * map.texelM, seenM);
+  return { eye: V3.addS(map.centre, map.toSun, D), target: [...map.centre], aspect: 1, dist: D, pxPerRad: D / pixelM };
 }
