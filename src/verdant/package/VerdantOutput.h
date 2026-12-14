@@ -174,6 +174,7 @@ typedef struct VerdantTemplatePart VerdantTemplatePart;
 typedef struct VerdantFruitCollider VerdantFruitCollider;
 typedef struct VerdantInstanceSet VerdantInstanceSet;
 typedef struct VerdantTubeSet VerdantTubeSet;
+typedef struct VerdantWindRig VerdantWindRig;
 typedef struct VerdantTubeCrossSection VerdantTubeCrossSection;
 typedef struct VerdantTubeGrowth VerdantTubeGrowth;
 typedef struct VerdantMaterial VerdantMaterial;
@@ -231,7 +232,7 @@ VERDANT_LAYOUT(offsetof(VerdantTubeCrossSection, buttressReach) == 48);
 
 /* Tubes: curves through points, each point with a radius, a tube starting at a point of
  * its parent (children follow their parents: a viewer that bends them moves a child by
- * its parent's move there). A plant's wood comes as tubes, and nothing in a set is a
+ * its parent's move there). Only shapes: how a plant's tubes sway is PlantOutput.windRig. A plant's wood comes as tubes, and nothing in a set is a
  * plant's alone: wires, pipes and ropes are tubes too. Engines tessellate tubes
  * themselves (on the GPU, or once to a mesh on the CPU); Verdant ships a reference for
  * both beside the API (docs/tubes.md).
@@ -267,10 +268,7 @@ VERDANT_LAYOUT(offsetof(VerdantTubeCrossSection, buttressReach) == 48);
  * | 8..9   | unorm16 | radius: value / 65535 × radiusMax (m) |
  * | 10     | unorm8 | ambient occlusion |
  * | 11     | unorm8 | tint: 0..1 along tintColors (stops evenly spaced) |
- * | 12     | unorm8 | wind sway: value × swayMax |
- * | 13     | unorm8 | wind flutter |
- * | 14     | unorm8 | wind phase: phaseRange[0] + value × (phaseRange[1] - phaseRange[0]) (radians) |
- * | 15     | | 0 |
+ * | 12..15 | | 0 |
  *
  * The last point of an axis still growing is its tip where it has got to, not a node. */
 struct VerdantTubeSet {
@@ -283,8 +281,6 @@ struct VerdantTubeSet {
   double positionMin[3];
   double positionRange[3];
   double radiusMax;
-  double swayMax;
-  double phaseRange[2];
   /* A tube whose base lies within its parent's radius of the parent's point (a branch, or a
    * lateral root from its stem's base) swells where it leaves the parent's bark, its collar
    * and the fillet joining the two: its radius × (1 + junctionSwell × (1 - c²) × (1 - x)²),
@@ -337,7 +333,7 @@ struct VerdantTubeSet {
   uint32_t growth; /* offset of VerdantTubeGrowth; 0: absent */
   uint8_t padding0[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantTubeSet) == 208);
+VERDANT_LAYOUT(sizeof(VerdantTubeSet) == 184);
 VERDANT_LAYOUT(offsetof(VerdantTubeSet, tubeCount) == 0);
 VERDANT_LAYOUT(offsetof(VerdantTubeSet, pointCount) == 4);
 VERDANT_LAYOUT(offsetof(VerdantTubeSet, tubes) == 8);
@@ -345,16 +341,14 @@ VERDANT_LAYOUT(offsetof(VerdantTubeSet, points) == 16);
 VERDANT_LAYOUT(offsetof(VerdantTubeSet, positionMin) == 24);
 VERDANT_LAYOUT(offsetof(VerdantTubeSet, positionRange) == 48);
 VERDANT_LAYOUT(offsetof(VerdantTubeSet, radiusMax) == 72);
-VERDANT_LAYOUT(offsetof(VerdantTubeSet, swayMax) == 80);
-VERDANT_LAYOUT(offsetof(VerdantTubeSet, phaseRange) == 88);
-VERDANT_LAYOUT(offsetof(VerdantTubeSet, junctionSwell) == 104);
-VERDANT_LAYOUT(offsetof(VerdantTubeSet, rootJunctionSwell) == 112);
-VERDANT_LAYOUT(offsetof(VerdantTubeSet, crossSection) == 120);
-VERDANT_LAYOUT(offsetof(VerdantTubeSet, tintColors) == 176);
-VERDANT_LAYOUT(offsetof(VerdantTubeSet, dieDown) == 184);
-VERDANT_LAYOUT(offsetof(VerdantTubeSet, loadOffset) == 188);
-VERDANT_LAYOUT(offsetof(VerdantTubeSet, loadOffsetMax) == 196);
-VERDANT_LAYOUT(offsetof(VerdantTubeSet, growth) == 200);
+VERDANT_LAYOUT(offsetof(VerdantTubeSet, junctionSwell) == 80);
+VERDANT_LAYOUT(offsetof(VerdantTubeSet, rootJunctionSwell) == 88);
+VERDANT_LAYOUT(offsetof(VerdantTubeSet, crossSection) == 96);
+VERDANT_LAYOUT(offsetof(VerdantTubeSet, tintColors) == 152);
+VERDANT_LAYOUT(offsetof(VerdantTubeSet, dieDown) == 160);
+VERDANT_LAYOUT(offsetof(VerdantTubeSet, loadOffset) == 164);
+VERDANT_LAYOUT(offsetof(VerdantTubeSet, loadOffsetMax) == 172);
+VERDANT_LAYOUT(offsetof(VerdantTubeSet, growth) == 176);
 
 /* A simple shape around the plant for physics. */
 struct VerdantCollider {
@@ -482,12 +476,15 @@ struct VerdantPlantOutput {
   double years;
   /* The wood as tubes (twig clusters' wood is in their templates). */
   VerdantTubeSet tubes;
+  /* How the tubes sway in the wind. Absent: no tubes. */
+  uint32_t windRig; /* offset of VerdantWindRig; 0: absent */
   /* Instanced leaves, needles, twig clusters, node sheaths, spines, flowers and fruit, one
    * set per template (and per variant: leaf.variantCount, flower.variantCount,
    * fruit.variantCount). */
   VerdantList instanceSets; /* of VerdantInstanceSet */
   /* Parametric organs (API 12): mesh foliage as its inputs over the growth time. */
   VerdantList organSets; /* of VerdantOrganSet */
+  uint8_t padding0[4];
   /* The season the plant was asked for (0 = start of spring .. 1 = end of winter): what
    * a viewer shows unless it moves it. */
   double season;
@@ -520,7 +517,7 @@ struct VerdantPlantOutput {
   VerdantList cropLoad; /* of double; offset 0: absent */
   /* The full crop's mass (kg). */
   uint32_t cropMassKg; /* offset of double; 0: absent */
-  uint8_t padding0[4];
+  uint8_t padding1[4];
   /* Each material's surface, by the names template parts and organ sets use. */
   VerdantPlantMaterials materials;
   /* How the plant fares where it grows. */
@@ -535,26 +532,27 @@ struct VerdantPlantOutput {
   /* With the option organsAsMesh (an exporter's): the organ sets built into one mesh. */
   uint32_t organMesh; /* offset of VerdantMeshStream; 0: absent */
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantOutput) == 744);
+VERDANT_LAYOUT(sizeof(VerdantPlantOutput) == 728);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, key) == 0);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, supports) == 8);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, age) == 24);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, years) == 32);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, tubes) == 40);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, instanceSets) == 248);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organSets) == 256);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, season) == 264);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, seasonKeys) == 272);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, seasonChanges) == 304);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, lightDir) == 312);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, collider) == 336);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, cropLoad) == 360);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, cropMassKg) == 368);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, materials) == 376);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, site) == 664);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, bounds) == 680);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, stats) == 728);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organMesh) == 740);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, windRig) == 224);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, instanceSets) == 228);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organSets) == 236);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, season) == 248);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, seasonKeys) == 256);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, seasonChanges) == 288);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, lightDir) == 296);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, collider) == 320);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, cropLoad) == 344);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, cropMassKg) == 352);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, materials) == 360);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, site) == 648);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, bounds) == 664);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, stats) == 712);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organMesh) == 724);
 
 /* The output of VerdantGenerate: the plant and the templates its instance sets place. */
 struct VerdantPlantResult {
@@ -563,9 +561,9 @@ struct VerdantPlantResult {
    * already holds. */
   VerdantList templates; /* of VerdantTemplate */
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantResult) == 752);
+VERDANT_LAYOUT(sizeof(VerdantPlantResult) == 736);
 VERDANT_LAYOUT(offsetof(VerdantPlantResult, plant) == 0);
-VERDANT_LAYOUT(offsetof(VerdantPlantResult, templates) == 744);
+VERDANT_LAYOUT(offsetof(VerdantPlantResult, templates) == 728);
 
 /* The output of VerdantFormCrown: a recorded crown's fronds as the frond shader draws
  * them, one set per layout and number of draws. */
@@ -817,7 +815,7 @@ VERDANT_LAYOUT(offsetof(VerdantFruitCollider, massKg) == 16);
  * | 8..15  | snorm16 × 4 | rotation, a unit quaternion x, y, z, w (w ≥ 0) |
  * | 16     | unorm8 | ambient occlusion (multiplies the template's) |
  * | 17     | unorm8 | colour scale: colorRange[0] + value × (colorRange[1] - colorRange[0]), multiplies the template's colour |
- * | 18     | unorm8 | wind sway: value × swayMax |
+ * | 18     | unorm8 | wind sway of its own (beyond its attachPoint; with none, from the plant's base): value × swayMax |
  * | 19     | unorm8 | wind flutter (added to the template's, at most 1) |
  * | 20..21 | unorm16 | wind phase: phaseRange[0] + value × (phaseRange[1] - phaseRange[0]) (radians) |
  * | 22     | uint8 | branch order × 20 (leaves at order + 0.5, flowers at + 0.8) |
@@ -904,8 +902,12 @@ struct VerdantInstanceSet {
    * tip(x) the tube's growing tip at x (TubeGrowth: the last point formed, or partway
    * to the next), so it stays on the shoot as the shoot grows. Absent: none moves. */
   VerdantList anchorTube; /* of uint32_t; offset 0: absent */
+  /* The tube point (PlantOutput.tubes, its index) each instance moves with, 0xffffffff none:
+   * as the wood bends (WindRig, or an engine's own), an instance is carried by its point's
+   * move and turn, and sways on its own only by its sway byte. Absent: none has one. */
+  VerdantList attachPoint; /* of uint32_t; offset 0: absent */
 };
-VERDANT_LAYOUT(sizeof(VerdantInstanceSet) == 184);
+VERDANT_LAYOUT(sizeof(VerdantInstanceSet) == 192);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, templateId) == 0);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, count) == 8);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, instances) == 12);
@@ -926,6 +928,47 @@ VERDANT_LAYOUT(offsetof(VerdantInstanceSet, life) == 160);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, lifeMax) == 168);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, swells) == 172);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, anchorTube) == 176);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, attachPoint) == 184);
+
+/* How a plant's tubes sway in the wind, tube for tube and point for point with its TubeSet.
+ * The wood is a beam (orders.tropism.stemModulusGpa) under the wind's pressure on its bark
+ * and its leaves; each tube bends from where it leaves its parent and is carried by its
+ * parent's move and turn there, as a skin follows its bones.
+ *
+ * Tube records, 4 bytes each:
+ *
+ * | bytes | type | meaning |
+ * |---|---|---|
+ * | 0..1 | unorm16 | frequency: value / 65535 × frequencyMax (Hz), the tube's first bending mode with all it bears; 0: none of its own (a spur, a root: it moves as its parent does where it leaves it) |
+ * | 2    | unorm8 | phase: value / 255 × 2π (radians) |
+ * | 3    | | 0 |
+ *
+ * Point records, 4 bytes each:
+ *
+ * | bytes | type | meaning |
+ * |---|---|---|
+ * | 0..1 | unorm16 | turn: value / 65535 × turnMax (radians), the tube's own bend at the point from its base under the reference wind (a point's segment to the next turns by the next point's turn less its own, about the axis across it and the wind) |
+ * | 2    | unorm8 | free: value / 255; 0 where a support holds the point (it stays where it is, and what it bears moves from there) |
+ * | 3    | | 0 |
+ *
+ * A viewer scales the turns by the wind's pressure, (speed / referenceSpeedMps)², and moves
+ * them about that with each tube's frequency and phase (docs/tubes.md). */
+struct VerdantWindRig {
+  /* The wind speed the turns are for (m/s). */
+  double referenceSpeedMps;
+  /* tubeCount × 4 bytes. */
+  VerdantList tubes; /* of uint8_t */
+  double frequencyMax;
+  /* pointCount × 4 bytes. */
+  VerdantList points; /* of uint8_t */
+  double turnMax;
+};
+VERDANT_LAYOUT(sizeof(VerdantWindRig) == 40);
+VERDANT_LAYOUT(offsetof(VerdantWindRig, referenceSpeedMps) == 0);
+VERDANT_LAYOUT(offsetof(VerdantWindRig, tubes) == 8);
+VERDANT_LAYOUT(offsetof(VerdantWindRig, frequencyMax) == 16);
+VERDANT_LAYOUT(offsetof(VerdantWindRig, points) == 24);
+VERDANT_LAYOUT(offsetof(VerdantWindRig, turnMax) == 32);
 
 /* A tube set's history: with it a viewer makes the set of any time t from 0 to `age`
  * (years since the plant began), and draws that as it draws any set (output.js tubesAt
@@ -1403,6 +1446,10 @@ static inline const uint8_t* VerdantSiteVigorGetLimitedBy(const void* block, con
 static inline const VerdantSiteVigor* VerdantSiteVigorOf(const void* block) {
   return (const VerdantSiteVigor*)VerdantBlockData(block, ((const VerdantBlock*)block)->root);
 }
+/* PlantOutput.windRig, or null */
+static inline const VerdantWindRig* VerdantPlantOutputGetWindRig(const void* block, const VerdantPlantOutput* record) {
+  return (const VerdantWindRig*)VerdantBlockData(block, record->windRig);
+}
 /* PlantOutput.instanceSets: *count elements (null where absent) */
 static inline const VerdantInstanceSet* VerdantPlantOutputGetInstanceSets(const void* block, const VerdantPlantOutput* record, uint32_t* count) {
   *count = record->instanceSets.count;
@@ -1672,6 +1719,21 @@ static inline const double* VerdantInstanceSetGetLifeMax(const void* block, cons
 static inline const uint32_t* VerdantInstanceSetGetAnchorTube(const void* block, const VerdantInstanceSet* record, uint32_t* count) {
   *count = record->anchorTube.count;
   return (const uint32_t*)VerdantBlockData(block, record->anchorTube.offset);
+}
+/* InstanceSet.attachPoint: *count elements (null where absent) */
+static inline const uint32_t* VerdantInstanceSetGetAttachPoint(const void* block, const VerdantInstanceSet* record, uint32_t* count) {
+  *count = record->attachPoint.count;
+  return (const uint32_t*)VerdantBlockData(block, record->attachPoint.offset);
+}
+/* WindRig.tubes: *count elements (null where absent) */
+static inline const uint8_t* VerdantWindRigGetTubes(const void* block, const VerdantWindRig* record, uint32_t* count) {
+  *count = record->tubes.count;
+  return (const uint8_t*)VerdantBlockData(block, record->tubes.offset);
+}
+/* WindRig.points: *count elements (null where absent) */
+static inline const uint8_t* VerdantWindRigGetPoints(const void* block, const VerdantWindRig* record, uint32_t* count) {
+  *count = record->points.count;
+  return (const uint8_t*)VerdantBlockData(block, record->points.offset);
 }
 /* TubeGrowth.tubes: *count elements (null where absent) */
 static inline const uint8_t* VerdantTubeGrowthGetTubes(const void* block, const VerdantTubeGrowth* record, uint32_t* count) {

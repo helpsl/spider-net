@@ -159,8 +159,13 @@ export type Preset = VerdantPreset;
  * most 0.2 with its red and blue the share of the green a leaf's spectrum gives (@chroma:
  * a green outside those shares is refused; another pigment, a red leaf, is not held to them).
  * A fruit's ripeness is ramp(t1, t2) of its timeline, not ramp(t0, t2): it keeps its unripe
- * colour while it grows, to full size (t1) about when its colour breaks. */
-export declare const API_VERSION: 35;
+ * colour while it grows, to full size (t1) about when its colour breaks.
+ * 36: the wind's sway apart from the tubes. A tube point's bytes 12..14 (sway, flutter, phase)
+ * are 0 and TubeSet has no swayMax or phaseRange: PlantOutput.windRig holds each tube's
+ * frequency and phase and each point's own turn under a reference wind, and
+ * InstanceSet.attachPoint the tube point each instance moves with. An instance's sway byte
+ * is its own beyond that point. */
+export declare const API_VERSION: 36;
 export type ApiVersion = typeof API_VERSION;
 
 /** A pass of the build as it starts: its name, and the fraction of the build done. */
