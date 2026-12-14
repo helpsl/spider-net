@@ -173,7 +173,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     // (in the stats bar: once for each plant shown, and again on a click)
     let gpuFor: TubeGl | null = null, gpuWait = 0, reporting = false;
     let sunDrawn: string | null = null, sunRedraws = 0;   // (what the sun's volume shows: sunKey; how often it was drawn)
-    // (the report's tries of the wind: bent and sent but the plant drawn at rest; or bent, not again)
+    // (the report's tries of the wind: bent each frame but the plant drawn at rest; or bent once, held)
     let windTry: '' | 'rest' | 'hold' = '', windHeldT = 0;
     const showGpu = async () => {
       const none = await gpuTime(null), leaves = await gpuTime(progInst), wood = await gpuTime(progTube), all = await gpuTime(undefined);
@@ -238,7 +238,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           const still = await fpsOver(1500);
           state.wind = wind;
           L.push('fps with the wind off: ' + f1(still));
-          for (const [name, how] of [['bent and sent, the plant drawn at rest', 'rest'], ['the plant bent, not bent again', 'hold']] as const) {
+          for (const [name, how] of [['bent each frame, the plant drawn at rest', 'rest'], ['the plant bent once and held', 'hold']] as const) {
             windTry = how;
             await framesPass(5);
             const ms = await fpsOver(1500);
