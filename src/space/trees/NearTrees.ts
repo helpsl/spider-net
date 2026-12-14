@@ -84,7 +84,7 @@ const PoseTurnUnit = 6, PoseMoveUnit = 7;
  */
 const ForestFewest = 3, ForestFill = 2.2;
 /** With no pictures, a tree's finer branches (those in the clusters' pictures otherwise) are drawn too, down to this many pixels across. */
-const TwigMinPixels = 0.6;
+const TwigMinPixels = 1, TwigMinPixelsUnbudgeted = 0.6;   // (the second with Settings.TreeBudget off)
 /** Its trees are drawn in bands, each reaching this many times as far as the one before, from ForestBandNear metres: a band's trees with as many copies as its nearest could want. */
 const ForestBandNear = 6, ForestBandStep = 1.7;
 /** A tree's own meshes (its meshed leaves and stalks) are drawn within this many metres (on a screen ThinScreen high). */
@@ -111,7 +111,7 @@ const DetailedKept = 8;
  * LeafPrunePx): as many to a part of the screen at any
  * distance, each grown to make up the area of those left out.
  */
-const LeafPrunePixels = 3;
+const LeafPrunePixels = 14, LeafPrunePixelsUnbudgeted = 3;   // (the second with Settings.TreeBudget off)
 /**
  * Twigs of trees drawn whole are left out further off too (by each part of
  * the crown's distance): branches of order OutsideOrders + 1 within this
@@ -1528,10 +1528,18 @@ export default class NearTrees {
     set.pointedAt[part] = first;
   }
 
-  /** Whether whole trees' finer twigs are left out by distance (OutsideOrders, FineWoodNear): off for now, while what a phone can draw is measured. */
-  TwigBudget = false;
-  /** LeafPrunePixels (a field, so a test can try others on one view). */
-  LeafPrune = LeafPrunePixels;
+  /** Whether whole trees' finer twigs are left out by distance (OutsideOrders, FineWoodNear): Settings.TreeBudget. */
+  get TwigBudget() {
+    return Settings.TreeBudget;
+  }
+  /** LeafPrunePixels as a test set it on one view (null: by Settings.TreeBudget). */
+  LeafPruneSet: number | null = null;
+  get LeafPrune() {
+    return this.LeafPruneSet ?? (Settings.TreeBudget ? LeafPrunePixels : LeafPrunePixelsUnbudgeted);
+  }
+  set LeafPrune(pixels: number) {
+    this.LeafPruneSet = pixels;
+  }
   /**
    * Whether the gloss of the leaves' cuticle is drawn (a field, so a test can
    * compare on one view). Off for now: dark leaves (a pine's needles) come out
@@ -2028,7 +2036,7 @@ export default class NearTrees {
       };
       for (const band of bands) {
         Object.assign(band, fit(wood, band, TubeMinPixels));
-        band.twigs = species.twigs ? fit(species.twigs, band, TwigMinPixels) : undefined;
+        band.twigs = species.twigs ? fit(species.twigs, band, Settings.TreeBudget ? TwigMinPixels : TwigMinPixelsUnbudgeted) : undefined;
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, species.instances);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, list.length * InstanceFloats);
