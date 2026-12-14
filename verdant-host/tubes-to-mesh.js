@@ -50,8 +50,7 @@
       misc(j) {
         const c = j * 16;
         return {
-          ao: pb[c + 10] / 255, tint: pb[c + 11] / 255, sway: pb[c + 12] / 255 * set.swayMax, flutter: pb[c + 13] / 255,
-          phase: set.phaseRange[0] + pb[c + 14] / 255 * (set.phaseRange[1] - set.phaseRange[0])
+          ao: pb[c + 10] / 255, tint: pb[c + 11] / 255, sway: 0, flutter: 0, phase: 0   // (the wood's sway: PlantOutput.windRig)
         };
       }
     };

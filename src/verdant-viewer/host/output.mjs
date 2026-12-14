@@ -17,6 +17,7 @@ globalThis.VerdantConstants = Object.freeze({
 // tubes (what a viewer's shaders do), crop weight.
 /** @typedef {import('@helpsl/verdant').InstanceSet} InstanceSet */
 /** @typedef {import('@helpsl/verdant').TubeSet} TubeSet */
+/** @typedef {import('@helpsl/verdant').WindRig} WindRig */
 'use strict';
 
 (() => {
@@ -97,7 +98,8 @@ globalThis.VerdantConstants = Object.freeze({
       sway: u8(18) * set.swayMax, flutter: u8(19), phase: set.phaseRange[0] + dv.getUint16(b + 20, true) / 65535 * (set.phaseRange[1] - set.phaseRange[0]),
       order: dv.getUint8(b + 22) / 20, normalUp: set.normalUp,
       /** @type {number[] | null} */ timeline: null, bend: [0, 0, 0], loadOffset: [0, 0, 0], life: lifeYears(set, i),
-      anchorTube: set.anchorTube && set.anchorTube[i] !== 0xffffffff ? set.anchorTube[i] : -1
+      anchorTube: set.anchorTube && set.anchorTube[i] !== 0xffffffff ? set.anchorTube[i] : -1,
+      attachPoint: set.attachPoint && set.attachPoint[i] !== 0xffffffff ? set.attachPoint[i] : -1
     };
     if (set.timelineMin && set.timelineRange) {
       const tm = set.timelineMin, tr = set.timelineRange, t8 = set.timeline;
@@ -152,9 +154,28 @@ globalThis.VerdantConstants = Object.freeze({
       pos: [0, 1, 2].map((k) => set.positionMin[k] + dv.getUint16(c + k * 2, true) / 65535 * set.positionRange[k]),
       normal: octDecode(dv.getInt8(c + 6), dv.getInt8(c + 7)), radius: dv.getUint16(c + 8, true) / 65535 * set.radiusMax,
       loadOffset: set.loadOffset && set.loadOffsetMax ? [0, 1, 2].map((k) => Math.max(-1, /** @type {Int16Array} */ (set.loadOffset)[j * 3 + k] / 32767) * /** @type {number} */ (set.loadOffsetMax)) : [0, 0, 0],
-      ao: pb[c + 10] / 255, tint: pb[c + 11] / 255, sway: pb[c + 12] / 255 * set.swayMax, flutter: pb[c + 13] / 255,
-      phase: set.phaseRange[0] + pb[c + 14] / 255 * (set.phaseRange[1] - set.phaseRange[0])
+      ao: pb[c + 10] / 255, tint: pb[c + 11] / 255
     };
+  }
+  /** A wind rig's tube record's bytes, and its point record's (WindRig). */
+  const WIND_TUBE_BYTES = 4, WIND_POINT_BYTES = 4;
+  /**
+   * Reference decoder: tube i's sway (PlantOutput.windRig): its first mode's frequency (Hz;
+   * 0: it moves only as its parent does) and its phase (radians).
+   * @param {WindRig} rig @param {number} i
+   */
+  function decodeWindTube(rig, i) {
+    const dv = new DataView(rig.tubes.buffer, rig.tubes.byteOffset), b = i * WIND_TUBE_BYTES;
+    return { frequency: dv.getUint16(b, true) / 65535 * rig.frequencyMax, phase: rig.tubes[b + 2] / 255 * 2 * Math.PI };
+  }
+  /**
+   * Reference decoder: point j's sway: its tube's own turn there from the tube's base under
+   * the reference wind (radians), and free (0: held by a support).
+   * @param {WindRig} rig @param {number} j
+   */
+  function decodeWindPoint(rig, j) {
+    const dv = new DataView(rig.points.buffer, rig.points.byteOffset), b = j * WIND_POINT_BYTES;
+    return { turn: dv.getUint16(b, true) / 65535 * rig.turnMax, free: rig.points[b + 2] / 255 };
   }
   /**
    * Reference decoder: point j's history (TubeGrowth) as plain numbers; `tube` its tube's
@@ -232,7 +253,7 @@ globalThis.VerdantConstants = Object.freeze({
   /** Floats per frond (FrondOrganSet.organs). */
   const { FROND_STRIDE } = VerdantConstants;
 
-  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, cropWeightAt, decodeInstance, decodeTemplateMesh, lifeYears, decodeTube, decodeTubePoint, decodeTubeGrowthPoint, tubeRadius, tubesAt };
+  /** @type {any} */ (globalThis).VerdantOutput = { ORGAN_STRIDE, FROND_STRIDE, cropWeightAt, decodeInstance, decodeTemplateMesh, lifeYears, decodeTube, decodeTubePoint, decodeTubeGrowthPoint, decodeWindTube, decodeWindPoint, tubeRadius, tubesAt };
 })();
 
 const exported = globalThis.VerdantOutput;

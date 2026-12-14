@@ -1,2 +1,3 @@
-@helpsl/verdant built from a checkout at commit c9e1ca1, with uncommitted changes (no release)
+@helpsl/verdant 0.12.0: https://github.com/helpsl/verdant/releases/download/v0.12.0/helpsl-verdant-0.12.0.tgz
+sha256 3d640f54098f037ed2ac0592dada4cbfe69528e3e8f636cd06b8b15c814f97e6
 Copied by scripts/update-verdant.ts --viewer. Don't edit these files: change Verdant, then rerun the script.

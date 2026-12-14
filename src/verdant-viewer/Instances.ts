@@ -1,8 +1,7 @@
 import type { InstanceSet, Template, TemplateMesh, TubeSet } from '@helpsl/verdant';
-import { Clamp } from './Math';
 import { scene } from './Scene';
-import { BladeLodPx, HullLodPx, NeedleLodSteps, OctahedronLodPx, PruneSteps } from './Shaders';
-import { UploadTemplateMesh, type MeshGl } from './Gl';
+import { BladeLodPx, DrawsBinding, DrawVec4s, HullLodPx, InstTexW, InstUnit, NeedleLodSteps, OctahedronLodPx, PruneSteps } from './Shaders';
+import { Loc, type TemplateRanges } from './Gl';
 import { CullFrustum, InFrustum, TubeTip, ViewMoved, type View } from './Tubes';
 
 /**
@@ -12,14 +11,14 @@ import { CullFrustum, InFrustum, TubeTip, ViewMoved, type View } from './Tubes';
  */
 
 /** An instance stream's array (InstanceSet's instances, bend, timeline; loadOffset; life). */
-export type StreamArray = Uint8Array | Int16Array | Uint16Array;
-export type InstStreamKey = 'rec' | 'bend' | 'load' | 'time' | 'life';
+export type StreamArray = Uint8Array | Int16Array | Uint16Array | Uint32Array;
+export type InstStreamKey = 'rec' | 'bend' | 'load' | 'time' | 'life' | 'attach';
 
 /** An InstanceSet with its template's levels and settings (the renderer's form: applyPlant makes it). */
 export type InstSet = InstanceSet & {
   /** Its template's kind. */
   tkind: Template['kind'] | null;
-  /** The plant's tubes (the tips anchored instances ride). */
+  /** The plant's tubes (the tips anchored instances ride, the points attached ones move with). */
   tubes?: TubeSet | null;
   /** The levels drawn (a template part's). */
   lods: (TemplateMesh | null)[];
@@ -31,16 +30,7 @@ export type InstSet = InstanceSet & {
   timelineKind?: 'organ' | 'fruit' | 'leaf' | null;
 };
 
-/** Each stream's buffer for one draw (null: the set has none). */
-export interface InstStreams {
-  rec: WebGLBuffer | null;
-  bend: WebGLBuffer | null;
-  load: WebGLBuffer | null;
-  time: WebGLBuffer | null;
-  life: WebGLBuffer | null;
-}
-
-/** The arrays the streams' buffers are filled from (InstanceBuffers). */
+/** The arrays a set's instances are packed from (InstanceTexels). */
 export interface InstData {
   rec: Uint8Array;
   bend?: Uint8Array | null;
@@ -48,6 +38,19 @@ export interface InstData {
   time?: Uint8Array | null;
   life?: Uint16Array | null;
   anchor?: Uint32Array;
+  attach?: Uint32Array | null;
+}
+
+/** A template's level in the plant's atlas (InstanceBatch): its indices there, and what VsInst decodes it with. */
+export interface AtlasLevel {
+  tm: TemplateMesh;
+  /** Its first index's byte offset in the atlas, and its indices. */
+  offset: number;
+  count: number;
+  /** Its colour keys (1..3); 1: it has per-vertex timelines. */
+  keys: number;
+  vtime: number;
+  tpl: TemplateRanges;
 }
 
 /** The set's ranges and settings, as the instance shader's uniforms take them (SetUniforms). */
@@ -77,22 +80,38 @@ export interface InstPart {
   gmax: Float32Array;
 }
 
-/** One level of a LOD set (a real level, or one of its pruned shares): a mesh with its own instance buffers. */
-export type InstLod = MeshGl & {
-  ib: InstStreams;
-  /** The instances in it now (its share of the last sort). */
-  instances: number;
+/** One level of a LOD set (a real level, or one of its pruned shares): its template's level. */
+export interface InstLod {
+  lvl: AtlasLevel;
+  /** Indices an instance. */
+  count: number;
   /** The instances' timelines (uKind): 1 organ, 2 fruit. */
   kind?: number;
   /** A pruned share's size (the root of the share's inverse). */
   prune?: number;
-  /** Growth playback: its lifespan classes (null: no years); set by a sort. */
-  parts?: InstPart[] | null;
-  /** The instance its streams are bound from (-1: to bind again). */
-  first?: number;
-  appear?: undefined;
-  anch?: undefined;
-};
+}
+
+/** A level's share of a view's sort: its instances, from `at0` in the sorted order. */
+export interface InstShare {
+  instances: number;
+  at0: number;
+  /** Growth playback: its lifespan classes (null: no years). */
+  parts: InstPart[] | null;
+}
+
+/**
+ * A LOD set's instances sorted for one view (the camera's, or the sun's for its shadow
+ * map): packed in level order, their first texel in the plant's texture, each level's
+ * share, the view of the last sort, the sort under way, and its level pick on the GPU.
+ */
+export interface InstSlot {
+  pk: Uint32Array;
+  base: number;
+  shares: InstShare[];
+  view: View | null;
+  job: InstJob | null;
+  pick?: InstPick;
+}
 
 /** The anchored instances of a set (flowers and fruit at an axis's apex): their places, kept to move with the tips (MoveAnchored). */
 export interface InstAnchor {
@@ -100,45 +119,37 @@ export interface InstAnchor {
   dv: DataView;
   lo: number[];
   rng: number[];
-  /** Each instance: x, y, z, then its wind sway and phase. */
+  /** Each instance: x, y, z. */
   base: number[][];
   tube: Uint32Array;
   ts: TubeSet;
   /** The growth time they are at (null: not moved yet). */
   at: number | null;
-  swayMax: number;
-  phaseRange: [number, number];
   /** Each tube's tip at the plant's age. */
   topTip?: Map<number, number[]>;
 }
 
-/** A template drawn at one level with all its instances (a set with no instances: the mesh alone, no `ib`, `u` or `instances`). */
-export type InstSingle = MeshGl & {
+/** A template drawn at one level with all its instances. */
+export interface InstSingle {
   lod?: undefined;
+  lvl: AtlasLevel;
+  /** Indices an instance. */
+  count: number;
   /** The material it is drawn with (applyPlant tags it). */
   mat?: string;
-  u?: InstUniforms;
-  ib?: InstStreams;
-  instances?: number;
+  u: InstUniforms;
+  instances: number;
   kind?: number;
   /** Growth playback: each instance's appear year, in the order drawn. */
   appear?: Float32Array;
   anch?: InstAnchor;
+  /** Its instances packed (InstanceTexels): their texels an instance, and their first texel in the plant's texture (InstanceBatch). */
+  pk: Uint32Array;
+  stride: number;
+  /** Where its instances' tube points are (InstanceTexels' AttachIn). */
+  attachIn: number;
+  base: number;
   prune?: undefined;
-  parts?: undefined;
-  first?: undefined;
-};
-
-/** A stream of a LOD set: the set's array, its share per instance, and the sorted copy. */
-export interface InstStream {
-  k: InstStreamKey;
-  src: StreamArray;
-  per: number;
-  out: StreamArray;
-  /** A record a whole number of words: the words in it, and both arrays as words. */
-  w32?: number;
-  s32?: Uint32Array;
-  o32?: Uint32Array;
 }
 
 /**
@@ -189,18 +200,17 @@ export interface InstLodSet {
   /** Each instance's position and scale (in appear order with years). */
   P: Float32Array;
   Sc: Float32Array;
-  streams: InstStream[];
+  /** Its instances packed (InstanceTexels; in appear order with years), and their texels an instance. */
+  src: Uint32Array;
+  stride: number;
+  attachIn: number;
+  /** Sorted for the camera's view (0) and the sun's (1). */
+  slots: InstSlot[];
   u: InstUniforms;
-  lv: Uint8Array | Uint16Array;
-  /** The view of the last sort (null: none yet). */
-  view: View | null;
   /** Growth playback: each instance's years (appear, gone) and lifespan class. */
   la: Float32Array | null;
   lg: Float32Array | null;
   lc: Uint8Array | null;
-  job: InstJob | null;
-  /** Its levels' pick on the GPU (PickLods), made at the first one. */
-  pick?: InstPick;
   reach: number;
   give: number;
   /** The material it is drawn with (applyPlant tags it). */
@@ -214,48 +224,45 @@ export type InstMesh = InstLodSet | InstSingle;
 const sameKind = <T extends StreamArray | Uint32Array>(a: T, length: number) => new (a.constructor as new (length: number) => T)(length);
 
 /**
- * An InstanceSet's streams as instanced attributes (VsInst): the 24-byte records
- * (7-11), and the optional bend (12), crop move (13) and times (14)
- * (from instance `first` on: WebGL 2 has no base instance, so a range that doesn't start
- * at 0 is drawn with its streams bound from there)
+ * A set's instances as the instances' texture holds them (VsInst): each its 24-byte record
+ * (InstanceSet.instances), then its bend (or in growth playback, for a set with no bend,
+ * its years: lifeMode 1) and its times, in 4 words; then, for a set with a crop move, that
+ * (snorm16 x 3) in a third texel. 0 where a stream is absent. The tube point each instance
+ * rides (InstanceSet.attachPoint) in a word its set leaves free, so most sets keep two
+ * texels an instance: `attachIn` (AttachIn) says which.
  */
-export function BindInstanceStreams(st: InstStreams, first = 0) {
-  const gl = scene.gl;
-  const attr = (buf: WebGLBuffer | null, loc: number, size: number, type: number, norm: boolean, stride: number, off: number) => {
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, size, type, norm, stride, off + first * stride);
-    gl.vertexAttribDivisor(loc, 1);
-  };
-  attr(st.rec, 7, 3, gl.UNSIGNED_SHORT, true, 24, 0);
-  attr(st.rec, 8, 1, gl.HALF_FLOAT, false, 24, 6);
-  attr(st.rec, 9, 4, gl.SHORT, true, 24, 8);
-  attr(st.rec, 10, 4, gl.UNSIGNED_BYTE, true, 24, 16);
-  attr(st.rec, 11, 4, gl.UNSIGNED_BYTE, false, 24, 20);
-  if (st.bend) attr(st.bend, 12, 4, gl.UNSIGNED_BYTE, false, 4, 0);
-  else if (st.life) attr(st.life, 12, 2, gl.UNSIGNED_SHORT, false, 4, 0);   // (growth playback: lifeMode 1)
-  if (st.load) attr(st.load, 13, 3, gl.SHORT, true, 6, 0);
-  if (st.time) attr(st.time, 14, 4, gl.UNSIGNED_BYTE, true, 4, 0);
+export function InstanceTexels(d: InstData, n: number): { words: Uint32Array; stride: number; attachIn: number } {
+  const view = (a: ArrayBufferView | null | undefined) => (a ? new DataView(a.buffer, a.byteOffset, a.byteLength) : null);
+  const rec = view(d.rec) as DataView, slot = view(d.bend || d.life), time = view(d.time), load = d.load || null, attach = d.attach || null;
+  const attachIn = !attach ? AttachIn.None : !time ? AttachIn.Time : !slot ? AttachIn.Bend : AttachIn.Third;
+  const stride = load || attachIn === AttachIn.Third ? 3 : 2, W = stride * 4, words = new Uint32Array(n * W), at = [0, 7, 6, 10][attachIn];
+  for (let j = 0; j < n; j++) {
+    const o = j * W;
+    for (let k = 0; k < 6; k++) words[o + k] = rec.getUint32(j * 24 + k * 4, true);
+    if (slot) words[o + 6] = slot.getUint32(j * 4, true);
+    if (time) words[o + 7] = time.getUint32(j * 4, true);
+    if (load) {
+      words[o + 8] = (load[j * 3] & 0xffff) | ((load[j * 3 + 1] & 0xffff) << 16);
+      words[o + 9] = load[j * 3 + 2] & 0xffff;
+    }
+    if (attach) words[o + at] = attach[j];
+  }
+  return { words, stride, attachIn };
 }
 
-/**
- * Each stream's buffers for one draw (one level, or the whole set), filled from `data`
- * (the set's arrays, or a level's share of them)
- */
-export function InstanceBuffers(m: MeshGl & { ib?: InstStreams }, data: InstData, usage: number) {
-  const gl = scene.gl;
-  const mk = (a: StreamArray | null | undefined) => {
-    if (!a) return null;
-    const b = gl.createBuffer()!;
-    m.vbos.push(b);
-    gl.bindBuffer(gl.ARRAY_BUFFER, b);
-    gl.bufferData(gl.ARRAY_BUFFER, a, usage);
-    return b;
-  };
-  m.ib = { rec: mk(data.rec), bend: mk(data.bend), load: mk(data.load), time: mk(data.time), life: mk(data.life) };
-  gl.bindVertexArray(m.vao);
-  BindInstanceStreams(m.ib);
-  gl.bindVertexArray(null);
+/** Where an instance's tube point is in its texels (VsInst): none, its times' word or its bend's (a set without), or the third texel's third word. */
+export const enum AttachIn { None = 0, Time = 1, Bend = 2, Third = 3 }
+
+/** Packed instances into the plant's instances' texture from its texel `base` (a row's first). */
+export function UploadTexels(words: Uint32Array, base: number) {
+  const gl = scene.gl, B = scene.instBatch;
+  if (!B || !words.length) return;
+  const texels = words.length / 4, row = base / InstTexW, full = Math.floor(texels / InstTexW), rest = texels - full * InstTexW;
+  gl.activeTexture(gl.TEXTURE0 + InstUnit);
+  gl.bindTexture(gl.TEXTURE_2D, B.tex);
+  if (full) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, InstTexW, full, gl.RGBA_INTEGER, gl.UNSIGNED_INT, words.subarray(0, full * InstTexW * 4));
+  if (rest) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row + full, rest, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, words.subarray(full * InstTexW * 4));
+  gl.activeTexture(gl.TEXTURE0);
 }
 
 // The set's ranges (uniforms) and, for picking levels, each instance's position and
@@ -304,24 +311,24 @@ function decodePlaces(set: InstanceSet) {
   return { P, Sc };
 }
 
-/** A set's LOD meshes (needles, leaves), each with its own instance buffers (filled per view) */
+/** The tube point each instance moves with in the wind (InstanceSet.attachPoint): with the plant's tubes on the GPU. */
+const attachOf = (set: InstSet) => (set.attachPoint && set.tubes && set.tubes.tubeCount ? set.attachPoint : null);
+
+/** A level of the set's (null where it has none), its share of the instances empty until the first sort. */
+function lodOf(set: InstSet, t: TemplateMesh | null, prune?: number): InstLod | null {
+  const lvl = AtlasLevelOf(t);
+  if (!lvl) return null;
+  return { lvl, count: lvl.count, kind: set.timelineKind ? (set.timelineKind === 'fruit' ? 2 : 1) : undefined, prune };
+}
+
+/** A set's levels (needles, leaves), each a share of its instances sorted for the view */
 export function UploadLods(set: InstSet): InstLodSet {
-  const gl = scene.gl;
-  const lods: (InstLod | null)[] = set.lods.map(t => {
-    const mesh = UploadTemplateMesh(t);
-    if (!mesh) return null;
-    const m = mesh as InstLod;   // (its streams and its count: set just below)
-    // (empty until the first sort: each level gets its share of every stream)
-    InstanceBuffers(m, { rec: new Uint8Array(0), bend: set.bend ? new Uint8Array(0) : null, load: set.loadOffset ? new Int16Array(0) : null, time: set.timeline ? new Uint8Array(0) : null, life: lifeStream(set) ? new Uint16Array(0) : null }, gl.DYNAMIC_DRAW);
-    if (set.timelineKind) m.kind = set.timelineKind === 'fruit' ? 2 : 1;
-    m.instances = 0;
-    return m;
-  });
+  const lods: (InstLod | null)[] = set.lods.map(t => lodOf(set, t));
   const n = set.count, { P, Sc } = decodePlaces(set);
   // each stream: the set's array, its share per instance, and the sorted copy
-  const all: [InstStreamKey, StreamArray | null | undefined, number][] = [['rec', withAppearByte(set), 24], ['bend', set.bend, 4], ['load', set.loadOffset, 3], ['time', set.timeline, 4], ['life', lifeStream(set), 2]];
-  const streams: InstStream[] = all
-    .filter((s): s is [InstStreamKey, StreamArray, number] => !!s[1]).map(([k, a, per]) => ({ k, src: a, per, out: sameKind(a, a.length) }));
+  const all: [InstStreamKey, StreamArray | null | undefined, number][] = [['rec', withAppearByte(set), 24], ['bend', set.bend, 4], ['load', set.loadOffset, 3], ['time', set.timeline, 4], ['life', lifeStream(set), 2], ['attach', attachOf(set), 1]];
+  const streams = all
+    .filter((s): s is [InstStreamKey, StreamArray, number] => !!s[1]).map(([k, a, per]) => ({ k, src: a, per }));
   // growth playback: each instance's years (la appear, lg gone), and every stream put in
   // the order they appear, so each level's share, filled in this order, is sorted by
   // appear year too: the instances there at a growth time are then one range of it
@@ -352,15 +359,9 @@ export function UploadLods(set: InstSet): InstLodSet {
       st.src = o;
     }
   }
-  // (records a whole number of words: copied as words in the sort)
-  for (const st of streams) {
-    const bytes = st.per * st.src.BYTES_PER_ELEMENT;
-    if (bytes % 4 === 0 && st.src.byteOffset % 4 === 0) {
-      st.w32 = bytes / 4;
-      st.s32 = new Uint32Array(st.src.buffer, st.src.byteOffset, st.src.byteLength / 4);
-      st.o32 = new Uint32Array(st.out.buffer, st.out.byteOffset, st.out.byteLength / 4);
-    }
-  }
+  // (packed as the texture holds them: copied an instance at a time in the sort)
+  const by = (k: InstStreamKey) => { const st = streams.find(x => x.k === k); return st ? st.src : null; };
+  const { words: src, stride, attachIn } = InstanceTexels({ rec: by('rec') as Uint8Array, bend: by('bend') as Uint8Array | null, life: by('life') as Uint16Array | null, load: by('load') as Int16Array | null, time: by('time') as Uint8Array | null, attach: by('attach') as Uint32Array | null }, n);
   // (and each instance's lifespan class: LifeClass)
   let lc: Uint8Array | null = null;
   if (la && lg) {
@@ -382,16 +383,10 @@ export function UploadLods(set: InstSet): InstLodSet {
   let last = nReal - 1;
   while (last > 0 && !lods[last]) last--;
   if (prunes) for (let L = 0; L < nReal; L++) for (let q = 1; q <= PruneSteps; q++) {
-    const m = (lods[L] && UploadTemplateMesh(set.lods[L])) as InstLod | null;   // (its streams and its count: set just below)
-    if (m) {
-      InstanceBuffers(m, { rec: new Uint8Array(0), bend: set.bend ? new Uint8Array(0) : null, load: set.loadOffset ? new Int16Array(0) : null, time: set.timeline ? new Uint8Array(0) : null, life: lifeStream(set) ? new Uint16Array(0) : null }, gl.DYNAMIC_DRAW);
-      if (set.timelineKind) m.kind = set.timelineKind === 'fruit' ? 2 : 1;
-      m.instances = 0;
-      m.prune = Math.SQRT2 ** q;   // (its size: a share of 2^-q keeps the area)
-    }
-    lods.push(m);
+    lods.push(lods[L] ? lodOf(set, set.lods[L], Math.SQRT2 ** q) : null);   // (its size: a share of 2^-q keeps the area)
   }
-  return { lod: true, set, lods, nReal, prunes, last, P: P2, Sc: Sc2, streams, u: SetUniforms(set), lv: new Uint8Array(n), view: null, la, lg, lc, job: null, reach, give };
+  return { lod: true, set, lods, nReal, prunes, last, P: P2, Sc: Sc2, src, stride, attachIn, u: SetUniforms(set), la, lg, lc, reach, give,
+    slots: [0, 1].map(() => ({ pk: new Uint32Array(src.length), base: 0, shares: lods.map(() => ({ instances: 0, at0: 0, parts: null })), view: null, job: null })) };
 }
 
 // Each instance drawn at its coarsest level that still reads at this distance
@@ -430,16 +425,15 @@ const lifeClass = (d: number) => {
 export const SortMs = 4;
 
 /** Starts a sort of the set's instances for the view. */
-export function SortStart(nm: InstLodSet, view: View, pxPerRad: number) {
+export function SortStart(nm: InstLodSet, sl: InstSlot, view: View, pxPerRad: number) {
   const NC = nm.lc ? Nlc : 1;
   // (one more level after the set's: those out of view, not drawn)
-  nm.job = { view, F: CullFrustum(view), pxPerRad, NC, j: 0, phase: 0, cnt: new Array<number>((nm.lods.length + 1) * NC).fill(0), lv: new Uint16Array(nm.set.count), fill: null, at: null };
+  sl.job = { view, F: CullFrustum(view), pxPerRad, NC, j: 0, phase: 0, cnt: new Array<number>((nm.lods.length + 1) * NC).fill(0), lv: new Uint16Array(nm.set.count), fill: null, at: null };
 }
 
 /** runs up to `budget` instances of the job; returns how many it ran */
-export function SortStep(nm: InstLodSet, budget: number) {
-  const gl = scene.gl;
-  const J = nm.job as InstJob;   // (started: SortStart)
+export function SortStep(nm: InstLodSet, sl: InstSlot, budget: number) {
+  const J = sl.job as InstJob;   // (started: SortStart)
   const P = nm.P, Sc = nm.Sc, n = nm.set.count, K = nm.lods.length, KR = nm.nReal, rows = nm.set.lodKind === 'rows' ? nm.set.lodRows : null;
   const eye = J.view.eye, F = J.F, pxPerRad = J.pxPerRad, lv = J.lv, cnt = J.cnt, NC = J.NC, lc = nm.lc, pick = J.pick;
   let done = 0;
@@ -452,7 +446,7 @@ export function SortStep(nm: InstLodSet, budget: number) {
       // that turns before the next sort lands sees coarse foliage there, not none; where
       // a set doesn't prune, all of them at its coarsest level)
       if (pick) L = Math.min(pick[j], K);
-      else if (!InFrustum(F, P[j * 3], P[j * 3 + 1], P[j * 3 + 2], Sc[j] * nm.reach + nm.give)) L = !nm.prunes ? nm.last : ((j * Phi) % 1) < 2 ** -PruneSteps ? KR + nm.last * PruneSteps + PruneSteps - 1 : K;
+      else if (!InFrustum(F, P[j * 3], P[j * 3 + 1], P[j * 3 + 2], Sc[j] * nm.reach + nm.give + (nm.attachIn ? scene.windGive : 0))) L = !nm.prunes ? nm.last : ((j * Phi) % 1) < 2 ** -PruneSteps ? KR + nm.last * PruneSteps + PruneSteps - 1 : K;
       else {
         // (small: one of a share kept, scaled up, or not drawn)
         let q = 0;
@@ -499,27 +493,21 @@ export function SortStep(nm: InstLodSet, budget: number) {
   }
   // (phase 1: where each level and class starts and fills to, and with years the sorted years)
   const at = J.at as number[], fill = J.fill as number[], app = J.app, gone = J.gone, la = nm.la, lg = nm.lg;
-  const S = nm.streams;
+  const W = nm.stride * 4, src = nm.src, pk = sl.pk;
   for (; J.j < n && done < budget; J.j++, done++) {
-    const j = J.j, to = fill[lv[j]]++;
-    // (whole words where a record is: no subarray an instance)
-    for (let k = 0; k < S.length; k++) {
-      const s = S[k], a = (s.w32 ? s.s32 : s.src) as StreamArray | Uint32Array, b = (s.w32 ? s.o32 : s.out) as StreamArray | Uint32Array, per = s.w32 || s.per, f = j * per, t = to * per;
-      for (let e = 0; e < per; e++) b[t + e] = a[f + e];
-    }
+    const j = J.j, to = fill[lv[j]]++, f = j * W, t = to * W;
+    for (let e = 0; e < W; e++) pk[t + e] = src[f + e];
     if (app && gone && la && lg) {
       app[to] = la[j];
       gone[to] = lg[j];
     }
   }
   if (J.j < n) return done;
-  nm.lods.forEach((m, L) => {
-    if (!m) return;
-    const a0 = at[L * NC], nL = at[L * NC + NC - 1] + cnt[L * NC + NC - 1] - a0;   // (the level's classes: one run)
-    for (const s of nm.streams) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, m.ib[s.k]);
-      gl.bufferData(gl.ARRAY_BUFFER, s.out.subarray(a0 * s.per, (a0 + nL) * s.per), gl.DYNAMIC_DRAW);
-    }
+  UploadTexels(sl.pk, sl.base);
+  nm.lods.forEach((lod, L) => {
+    if (!lod) return;
+    const m = sl.shares[L], a0 = at[L * NC], nL = at[L * NC + NC - 1] + cnt[L * NC + NC - 1] - a0;   // (the level's classes: one run)
+    m.at0 = a0;
     m.instances = nL;
     if (app && gone) {
       // each class: where it starts in the level, its appear years, and the latest gone
@@ -533,11 +521,10 @@ export function SortStep(nm: InstLodSet, budget: number) {
         m.parts.push({ off: from - a0, app: appC, gmax });
       }
     } else m.parts = null;
-    m.first = -1;   // (its streams to bind again: DrawRanges)
   });
-  nm.lv = lv;
-  nm.view = J.view;
-  nm.job = null;
+  sl.view = J.view;
+  sl.job = null;
+  if (sl === nm.slots[1]) scene.shadowVer++;   // (the sun's: what its volume shows)
   return done;
 }
 
@@ -545,7 +532,7 @@ export function SortStep(nm: InstLodSet, budget: number) {
  * A level's instances to draw at growth time g: a [first, end) range of its share per
  * lifespan class (one range of all without years)
  */
-export function DrawRanges(m: InstLod, g: number): [number, number][] {
+export function DrawRanges(m: InstShare, g: number): [number, number][] {
   if (!m.parts) return [[0, m.instances]];
   const out: [number, number][] = [];
   for (const { off, app: a, gmax: gm } of m.parts) {
@@ -571,10 +558,10 @@ export const PickMin = 4096;
 export const PickWaitFrames = 60;
 
 /** Starts a pick of the set's levels for the view on the GPU; false where there is none. */
-function PickStart(nm: InstLodSet, view: View, pxPerRad: number) {
+function PickStart(nm: InstLodSet, sl: InstSlot, view: View, pxPerRad: number) {
   const gl = scene.gl, prog = scene.progInstPick, set = nm.set, n = set.count;
   if (!prog) return false;
-  if (!nm.pick) {
+  if (!sl.pick) {
     const data = new Float32Array(n * 5);
     for (let j = 0; j < n; j++) data.set([nm.P[j * 3], nm.P[j * 3 + 1], nm.P[j * 3 + 2], nm.Sc[j], (j * Phi) % 1], j * 5);
     const vao = gl.createVertexArray()!, inBuf = gl.createBuffer()!, outBuf = gl.createBuffer()!;
@@ -588,9 +575,9 @@ function PickStart(nm: InstLodSet, view: View, pxPerRad: number) {
     gl.bindBuffer(gl.ARRAY_BUFFER, outBuf);
     gl.bufferData(gl.ARRAY_BUFFER, n * 4, gl.DYNAMIC_READ);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    nm.pick = { vao, inBuf, outBuf, sync: null, view: null, pxPerRad: 0, frames: 0 };
+    sl.pick = { vao, inBuf, outBuf, sync: null, view: null, pxPerRad: 0, frames: 0 };
   }
-  const pk = nm.pick, F = CullFrustum(view), u = (k: string) => gl.getUniformLocation(prog, k);
+  const pk = sl.pick, F = CullFrustum(view), u = (k: string) => Loc(prog, k);
   gl.useProgram(prog);
   gl.uniform3fv(u('uEye'), view.eye);
   gl.uniform1f(u('uCull'), F ? 1 : 0);
@@ -603,7 +590,7 @@ function PickStart(nm: InstLodSet, view: View, pxPerRad: number) {
   }
   gl.uniform1f(u('uPx'), pxPerRad);
   gl.uniform1f(u('uReach'), nm.reach);
-  gl.uniform1f(u('uGive'), nm.give);
+  gl.uniform1f(u('uGive'), nm.give + (nm.attachIn ? scene.windGive : 0));
   gl.uniform1f(u('uPrunePx'), set.tkind === 'leaf' ? LeafPrunePx : PrunePx);
   gl.uniform1f(u('uLodSize'), set.lodSize || 0);
   gl.uniform1f(u('uNeedleWidth'), set.needleWidth || 0);
@@ -644,8 +631,8 @@ function PickStart(nm: InstLodSet, view: View, pxPerRad: number) {
  * drawn meanwhile. Before the frame's draws: it binds its own program. A small set, the
  * first sort, and a set whose pick fails or never signals are picked here (BucketLods).
  */
-export function PickLods(nm: InstLodSet, view: View, pxPerRad: number, moved: number) {
-  const gl = scene.gl, pk = nm.pick;
+export function PickLods(nm: InstLodSet, sl: InstSlot, view: View, pxPerRad: number, moved: number) {
+  const gl = scene.gl, pk = sl.pick;
   if (pk && pk.sync) {
     const state = gl.clientWaitSync(pk.sync, 0, 0);
     if (state === gl.TIMEOUT_EXPIRED && ++pk.frames < PickWaitFrames) return;
@@ -656,23 +643,30 @@ export function PickLods(nm: InstLodSet, view: View, pxPerRad: number, moved: nu
       gl.bindBuffer(gl.COPY_READ_BUFFER, pk.outBuf);
       gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, levels);
       gl.bindBuffer(gl.COPY_READ_BUFFER, null);
-      SortStart(nm, pk.view as View, pk.pxPerRad);
-      (nm.job as InstJob).pick = levels;
+      SortStart(nm, sl, pk.view as View, pk.pxPerRad);
+      (sl.job as InstJob).pick = levels;
     } else scene.progInstPick = null;   // (failed, or never signalled: picked here from now on)
     return;
   }
-  if (nm.view && !nm.job && nm.set.count >= PickMin && ViewMoved(view, nm.view) >= moved) PickStart(nm, view, pxPerRad);
+  if (sl.view && !sl.job && nm.set.count >= PickMin && ViewMoved(view, sl.view) >= moved) PickStart(nm, sl, view, pxPerRad);
 }
+
+/** A slot's levels still being picked or sorted in some set (what was drawn of them is not yet their last). */
+export const SlotsBusy = (meshes: readonly (InstMesh | null)[], slot: number) =>
+  meshes.some(im => im && im.lod && (im.slots[slot].job || im.slots[slot].pick?.sync));
 
 /** Frees a set's pick. */
 export function DeletePick(nm: InstLodSet) {
-  const gl = scene.gl, pk = nm.pick;
-  if (!pk) return;
-  if (pk.sync) gl.deleteSync(pk.sync);
-  gl.deleteVertexArray(pk.vao);
-  gl.deleteBuffer(pk.inBuf);
-  gl.deleteBuffer(pk.outBuf);
-  nm.pick = undefined;
+  const gl = scene.gl;
+  for (const sl of nm.slots) {
+    const pk = sl.pick;
+    if (!pk) continue;
+    if (pk.sync) gl.deleteSync(pk.sync);
+    gl.deleteVertexArray(pk.vao);
+    gl.deleteBuffer(pk.inBuf);
+    gl.deleteBuffer(pk.outBuf);
+    sl.pick = undefined;
+  }
 }
 
 /**
@@ -680,26 +674,26 @@ export function DeletePick(nm: InstLodSet) {
  * later ones as a job, a share each frame); returns the instances sorted this frame.
  * (What it culled is drawn sparse and coarse meanwhile: never a stall to catch up)
  */
-export function BucketLods(nm: InstLodSet, view: View, pxPerRad: number, moved: number) {
-  if (!nm.view) {
-    SortStart(nm, view, pxPerRad);
-    return SortStep(nm, Infinity);
+export function BucketLods(nm: InstLodSet, sl: InstSlot, view: View, pxPerRad: number, moved: number) {
+  if (!sl.view) {
+    SortStart(nm, sl, view, pxPerRad);
+    return SortStep(nm, sl, Infinity);
   }
-  if (!nm.job && !(nm.pick && nm.pick.sync) && ViewMoved(view, nm.view) >= moved) SortStart(nm, view, pxPerRad);
+  if (!sl.job && !(sl.pick && sl.pick.sync) && ViewMoved(view, sl.view) >= moved) SortStart(nm, sl, view, pxPerRad);
   let k = 0;
-  while (nm.job && performance.now() < scene.jobUntil) k += SortStep(nm, 4096);
+  while (sl.job && performance.now() < scene.jobUntil) k += SortStep(nm, sl, 4096);
   return k;
 }
 
 /** A template drawn at one level with all its instances (InstanceSet's streams) */
 export function UploadInstanced(set: InstSet): InstMesh | null {
-  const gl = scene.gl;
   if (set.lods.length > 1 && set.count > 0) return UploadLods(set);
-  const m: InstSingle | null = UploadTemplateMesh(set.lods[0]);
-  if (!m || set.count === 0) return m;
+  const lvl = AtlasLevelOf(set.lods[0]);
+  if (!lvl || set.count === 0) return null;
+  const m: InstSingle = { lvl, count: lvl.count, u: SetUniforms(set), instances: set.count, pk: new Uint32Array(0), stride: 2, attachIn: 0, base: 0 };
   // growth playback: in the order they appear, so those there by the growth time are a
   // prefix, drawn alone (the vertex shader hides the gone among them)
-  let data: InstData = { rec: withAppearByte(set), bend: set.bend, load: set.loadOffset, time: set.timeline, life: set.life };
+  let data: InstData = { rec: withAppearByte(set), bend: set.bend, load: set.loadOffset, time: set.timeline, life: set.life, attach: attachOf(set) };
   if (LifeMode(set)) {
     // (LifeMode: it has its years)
     const life = set.life as Uint16Array, lifeMax = set.lifeMax as number;
@@ -711,7 +705,7 @@ export function UploadInstanced(set: InstSet): InstMesh | null {
       ord.forEach((j, k) => o.set(arr.subarray(j * per, j * per + per), k * per));
       return o;
     };
-    data = { rec: perm(data.rec, 24) as Uint8Array, bend: perm(data.bend, 4), load: perm(data.load, 3), time: perm(data.time, 4), life: perm(data.life, 2), anchor: perm(set.anchorTube, 1) || undefined };
+    data = { rec: perm(data.rec, 24) as Uint8Array, bend: perm(data.bend, 4), load: perm(data.load, 3), time: perm(data.time, 4), life: perm(data.life, 2), anchor: perm(set.anchorTube, 1) || undefined, attach: perm(data.attach, 1) };
     m.appear = Float32Array.from(ord, (j) => a(j) / 65534 * lifeMax);
   }
   if (LifeMode(set) !== 1) data.life = null;
@@ -722,39 +716,37 @@ export function UploadInstanced(set: InstSet): InstMesh | null {
     const ts = set.tubes, n = set.count, rec = data.rec === set.instances ? data.rec.slice() : data.rec;
     const lo = [0, 1, 2].map(k => Math.min(set.positionMin[k], ts.positionMin[k])), hi = [0, 1, 2].map(k => Math.max(set.positionMin[k] + set.positionRange[k], ts.positionMin[k] + ts.positionRange[k]));
     const rng = [0, 1, 2].map(k => Math.max(1e-9, hi[k] - lo[k])), dv = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
-    const anchors: number[][] = [], phaseSpan = set.phaseRange[1] - set.phaseRange[0];
+    const anchors: number[][] = [];
     for (let k = 0; k < n; k++) {
       const p = [0, 1, 2].map(a => set.positionMin[a] + dv.getUint16(k * 24 + a * 2, true) / 65535 * set.positionRange[a]);
       for (let a = 0; a < 3; a++) dv.setUint16(k * 24 + a * 2, Math.round((p[a] - lo[a]) / rng[a] * 65535), true);
-      // and its wind: it sways as the tip it rides does
-      p.push(dv.getUint8(k * 24 + 18) / 255 * set.swayMax, set.phaseRange[0] + dv.getUint16(k * 24 + 20, true) / 65535 * phaseSpan);
       anchors.push(p);
     }
     data.rec = rec;
-    m.anch = { rec, dv, lo, rng, base: anchors, tube: data.anchor || set.anchorTube, ts, at: null, swayMax: set.swayMax, phaseRange: set.phaseRange };
+    m.anch = { rec, dv, lo, rng, base: anchors, tube: data.anchor || set.anchorTube, ts, at: null };
   }
-  InstanceBuffers(m, data, gl.STATIC_DRAW);
+  const { words, stride, attachIn } = InstanceTexels(data, set.count);
+  m.pk = words;
+  m.stride = stride;
+  m.attachIn = attachIn;
   // flowers, fruit and leaves: their times (a fruit's ripe colour is its second key, 6)
   if (set.timelineKind) m.kind = set.timelineKind === 'fruit' ? 2 : 1;
-  m.u = SetUniforms(set);
   if (m.anch) { m.u = { ...m.u, posMin: m.anch.lo, posRange: m.anch.rng }; }
-  m.instances = set.count;
   return m;
 }
 
 /**
- * The anchored instances of a set moved to growth time g: by tip(g) - tip(age), their
- * wind sway and phase by the tip's change too (each tube's shift once; the tip at the age kept)
+ * The anchored instances of a set moved to growth time g: by tip(g) - tip(age), each
+ * tube's shift found once (the tip at the age kept)
  */
 export function MoveAnchored(m: InstSingle, g: number) {
-  const gl = scene.gl;
   const A = m.anch;
   if (!A || A.at === g) return;
   A.at = g;
   const top = A.ts.growth ? A.ts.growth.age : 0;
   if (!A.topTip) A.topTip = new Map();
   const topTip = A.topTip;
-  const shifts = new Map<number, number[]>(), a = [0, 0, 0, 0, 0], ZERO = [0, 0, 0, 0, 0];
+  const shifts = new Map<number, number[]>(), a = [0, 0, 0], ZERO = [0, 0, 0];
   const shift = (ti: number) => {
     let d = shifts.get(ti);
     if (d) return d;
@@ -776,11 +768,250 @@ export function MoveAnchored(m: InstSingle, g: number) {
       const v = (bk[q] + d[q] - lo[q]) / rng[q];
       dv.setUint16(k * 24 + q * 2, Math.round((v < 0 ? 0 : v > 1 ? 1 : v) * 65535), true);
     }
-    if (A.swayMax > 0) dv.setUint8(k * 24 + 18, Math.round(Clamp((bk[3] + d[3]) / A.swayMax, 0, 1) * 255));
-    const phaseSpan = A.phaseRange[1] - A.phaseRange[0];
-    if (phaseSpan > 0) dv.setUint16(k * 24 + 20, Math.round(Clamp((bk[4] + d[4] - A.phaseRange[0]) / phaseSpan, 0, 1) * 65535), true);
   }
-  // (anchored: its streams are there, UploadInstanced)
-  gl.bindBuffer(gl.ARRAY_BUFFER, (m.ib as InstStreams).rec);
-  gl.bufferSubData(gl.ARRAY_BUFFER, 0, A.rec);
+  const W = m.stride * 4;
+  for (let k = 0; k < base.length; k++) for (let q = 0; q < 6; q++) m.pk[k * W + q] = dv.getUint32(k * 24 + q * 4, true);
+  UploadTexels(m.pk, m.base);
+  scene.shadowVer++;
+}
+
+/**
+ * The plant's instances on the GPU, every set's in a few draws (VsInst): its templates'
+ * levels in one atlas (one vertex buffer, interleaved, and one index buffer, each level's
+ * indices offset to its vertices), its instances in one texture (each set from a row's
+ * start, a LOD set's sorted for the view in place), and a table of the draws' settings
+ * (a set's ranges and a level's, where its instances start) filled each pass.
+ */
+export interface InstBatch {
+  vao: WebGLVertexArrayObject;
+  vbo: WebGLBuffer;
+  ibo: WebGLBuffer;
+  tex: WebGLTexture;
+  /** The draw table's buffer and the entries it can hold at a binding (its block's size). */
+  ubo: WebGLBuffer;
+  cap: number;
+  /** A binding's bytes, a whole number of UNIFORM_BUFFER_OFFSET_ALIGNMENT. */
+  chunkBytes: number;
+  /** WEBGL_multi_draw where there is one. */
+  multi: WEBGL_multi_draw | null;
+}
+
+let atlasLevels = new Map<TemplateMesh, AtlasLevel>();
+/** A template's level in the atlas being made (InstanceBatchStart, InstanceBatchEnd); null where it has no triangles. */
+export function AtlasLevelOf(t: TemplateMesh | null | undefined): AtlasLevel | null {
+  if (!t || t.index.length === 0) return null;
+  let l = atlasLevels.get(t);
+  if (!l) {
+    l = {
+      tm: t, offset: 0, count: t.index.length, keys: t.color3 ? 3 : (t.color2 ? 2 : 1), vtime: t.timeline ? 1 : 0,
+      tpl: {
+        posMin: t.positionMin, posRange: t.positionRange, colorMax: t.colorMax, flutter: [t.windMin[1], t.windRange[1]],
+        tMin: t.timelineMin || [0, 0, 0, 0], tRange: t.timelineRange || [0, 0, 0, 0],
+      },
+    };
+    atlasLevels.set(t, l);
+  }
+  return l;
+}
+
+/** Before a plant's sets are made (UploadInstanced): a new atlas. */
+export function InstanceBatchStart() {
+  atlasLevels = new Map();
+}
+
+/** The atlas's vertex's bytes: position (unorm16 x 3), normal (snorm8 x 2), AO, colour, wind, a byte spare, timeline, the second and third colour keys (unorm8), 2 spare. */
+const AtlasStride = 28;
+
+/** After a plant's sets are made: the atlas, the instances' texture and the draw table on the GPU, and the single sets' instances in it. */
+export function InstanceBatchEnd(meshes: (InstMesh | null)[]) {
+  const gl = scene.gl;
+  DeleteInstanceBatch();
+  const levels = [...atlasLevels.values()];
+  let nv = 0, ni = 0;
+  for (const l of levels) {
+    nv += l.tm.position.length / 3;
+    ni += l.count;
+  }
+  const vb = new ArrayBuffer(Math.max(1, nv) * AtlasStride), v8 = new Uint8Array(vb), v16 = new Uint16Array(vb), ib = new Uint32Array(Math.max(1, ni));
+  let v0 = 0, i0 = 0;
+  for (const l of levels) {
+    const t = l.tm, n = t.position.length / 3;
+    for (let k = 0; k < n; k++) {
+      const o = (v0 + k) * AtlasStride;
+      for (let c = 0; c < 3; c++) v16[o / 2 + c] = t.position[k * 3 + c];
+      v8[o + 6] = t.normal[k * 2] & 255;
+      v8[o + 7] = t.normal[k * 2 + 1] & 255;
+      v8[o + 8] = t.ao[k];
+      for (let c = 0; c < 3; c++) {
+        v8[o + 9 + c] = t.color[k * 3 + c];
+        v8[o + 12 + c] = t.wind[k * 3 + c];
+        if (t.color2) v8[o + 20 + c] = t.color2[k * 3 + c];
+        if (t.color3) v8[o + 23 + c] = t.color3[k * 3 + c];
+      }
+      if (t.timeline) for (let c = 0; c < 4; c++) v8[o + 16 + c] = t.timeline[k * 4 + c];
+    }
+    for (let q = 0; q < l.count; q++) ib[i0 + q] = t.index[q] + v0;
+    l.offset = i0 * 4;
+    v0 += n;
+    i0 += l.count;
+  }
+  const vao = gl.createVertexArray()!, vbo = gl.createBuffer()!, ibo = gl.createBuffer()!;
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, vb, gl.STATIC_DRAW);
+  const attr = (loc: number, size: number, type: number, off: number) => {
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, type, true, AtlasStride, off);
+  };
+  attr(0, 3, gl.UNSIGNED_SHORT, 0);
+  attr(1, 2, gl.BYTE, 6);
+  attr(2, 1, gl.UNSIGNED_BYTE, 8);
+  attr(3, 3, gl.UNSIGNED_BYTE, 9);
+  attr(4, 3, gl.UNSIGNED_BYTE, 12);
+  attr(5, 4, gl.UNSIGNED_BYTE, 16);
+  attr(6, 3, gl.UNSIGNED_BYTE, 20);
+  attr(15, 3, gl.UNSIGNED_BYTE, 23);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ib, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  // the instances' texture: each set from a row's start
+  let rows = 0;
+  for (const im of meshes) for (const r of im ? (im.lod ? im.slots : [im]) : []) {
+    r.base = rows * InstTexW;
+    rows += Math.ceil(r.pk.length / 4 / InstTexW);
+  }
+  const tex = gl.createTexture()!;
+  gl.activeTexture(gl.TEXTURE0 + InstUnit);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, InstTexW, Math.max(1, rows));
+  gl.activeTexture(gl.TEXTURE0);
+  const B = scene.instBatchGpu;
+  scene.instBatch = { vao, vbo, ibo, tex, ubo: gl.createBuffer()!, cap: B.cap, chunkBytes: B.chunkBytes, multi: B.multi };
+  for (const im of meshes) if (im && !im.lod) UploadTexels(im.pk, im.base);
+}
+
+/** Frees the plant's batch (and the sets' picks). */
+export function DeleteInstanceBatch() {
+  const gl = scene.gl, B = scene.instBatch;
+  if (!B) return;
+  gl.deleteVertexArray(B.vao);
+  gl.deleteBuffer(B.vbo);
+  gl.deleteBuffer(B.ibo);
+  gl.deleteTexture(B.tex);
+  gl.deleteBuffer(B.ubo);
+  scene.instBatch = null;
+}
+
+/** What the draws of a pass depend on (InstanceDraws). */
+export interface InstPass {
+  /** The growth time, the leaves' size for it, a twig cluster's growing-in span, the plant's years. */
+  g: number;
+  leafK: number;
+  growIn: number;
+  years: number;
+  playback: boolean;
+  /** The instances out of the view hidden (the camera's pass). */
+  cull: boolean;
+}
+
+const entryFloats = DrawVec4s * 4;
+
+/**
+ * A pass's instances: the draw table's entries, a material's together, each a level's run of
+ * instances (a single set's: those there by the growth time; a LOD set's level: its runs
+ * for the growth time, DrawRanges); each material drawn with `setMat` and then its entries in
+ * multi-draws of up to the table's entries a binding (or one by one). Returns the triangles.
+ */
+export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P: InstPass, slot: number, setMat: (name: string | undefined) => void): number {
+  const gl = scene.gl, B = scene.instBatch;
+  if (!B) return 0;
+  type E = { lvl: AtlasLevel; n: number };
+  const groups = new Map<string, { im: InstMesh; m: InstLod | InstSingle; first: number; n: number }[]>();
+  for (const im of meshes) {
+    if (!im) continue;
+    const list = groups.get(im.mat || '') || [];
+    groups.set(im.mat || '', list);
+    if (im.lod) {
+      const sl = im.slots[slot];
+      im.lods.forEach((m, L) => {
+        const sh = sl.shares[L];
+        if (!m || !sh.instances) return;
+        for (const [r0, r1] of DrawRanges(sh, P.g)) list.push({ im, m, first: sl.base + (sh.at0 + r0) * im.stride, n: r1 - r0 });
+      });
+    } else {
+      let nI = im.instances;
+      if (im.appear) {
+        let lo = 0, hi = nI;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (im.appear[mid] <= P.g) lo = mid + 1;
+          else hi = mid;
+        }
+        nI = lo;
+      }
+      if (nI) list.push({ im, m: im, first: im.base, n: nI });
+    }
+  }
+  // the table: each material from a binding's start
+  const per = B.chunkBytes / 4;
+  let chunks = 0;
+  for (const list of groups.values()) chunks += Math.ceil(list.length / B.cap);
+  if (!chunks) return 0;
+  const table = new Float32Array(chunks * per);
+  const runs: { mat: string; chunk: number; list: E[] }[] = [];
+  let c = 0;
+  for (const [mat, list] of groups) {
+    for (let k0 = 0; k0 < list.length; k0 += B.cap, c++) {
+      const run: E[] = [];
+      list.slice(k0, k0 + B.cap).forEach((d, k) => {
+        const f = c * per + k * entryFloats, u = d.im.u, l = d.m.lvl, t = l.tpl, im = d.im;
+        const leafScale = (u.foliage && P.playback ? P.leafK : 1) * (d.m.prune || 1);
+        table.set(u.posMin, f); table[f + 3] = u.swayMax;
+        table.set(u.posRange, f + 4); table[f + 7] = u.normalUp;
+        table.set(u.colRange, f + 8); table.set(u.phRange, f + 10);
+        table.set(u.tMin, f + 12);
+        table.set(u.tRange, f + 16);
+        table[f + 20] = u.bendMax; table[f + 21] = u.loadMax; table[f + 22] = u.tStream; table[f + 23] = u.lifeMode;
+        table[f + 24] = u.lifeMax; table[f + 25] = leafScale; table[f + 26] = u.cluster && P.playback ? P.growIn : 0; table[f + 27] = u.swells && P.playback ? P.years : 0;
+        table.set(t.posMin, f + 28); table[f + 31] = t.colorMax;
+        table.set(t.posRange, f + 32); table[f + 35] = l.vtime;
+        table.set(t.tMin, f + 36);
+        table.set(t.tRange, f + 40);
+        table.set(t.flutter, f + 44); table[f + 46] = d.m.kind || 0; table[f + 47] = l.keys;
+        table[f + 48] = P.cull && im.lod ? im.reach * Math.max(1, leafScale) : -1; table[f + 49] = im.lod ? im.give + (im.attachIn ? scene.windGive : 0) : 0;
+        table[f + 50] = d.first; table[f + 51] = im.stride + 4 * im.attachIn;
+        run.push({ lvl: l, n: d.n });
+      });
+      runs.push({ mat, chunk: c, list: run });
+    }
+  }
+  gl.bindBuffer(gl.UNIFORM_BUFFER, B.ubo);
+  gl.bufferData(gl.UNIFORM_BUFFER, table, gl.STREAM_DRAW);
+  gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+  gl.activeTexture(gl.TEXTURE0 + InstUnit);
+  gl.bindTexture(gl.TEXTURE_2D, B.tex);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1i(Loc(prog, 'uInst'), InstUnit);
+  gl.bindVertexArray(B.vao);
+  const uBase = Loc(prog, 'uDrawBase');
+  let tris = 0, mat: string | null = null;
+  for (const r of runs) {
+    if (r.mat !== mat) {
+      mat = r.mat;
+      setMat(mat || undefined);
+    }
+    gl.bindBufferRange(gl.UNIFORM_BUFFER, DrawsBinding, B.ubo, r.chunk * B.chunkBytes, B.chunkBytes);
+    for (const e of r.list) tris += e.lvl.count / 3 * e.n;
+    if (B.multi) {
+      gl.uniform1i(uBase, 0);
+      B.multi.multiDrawElementsInstancedWEBGL(gl.TRIANGLES, r.list.map(e => e.lvl.count), 0, gl.UNSIGNED_INT, r.list.map(e => e.lvl.offset), 0, r.list.map(e => e.n), 0, r.list.length);
+    } else r.list.forEach((e, k) => {
+      gl.uniform1i(uBase, k);
+      gl.drawElementsInstanced(gl.TRIANGLES, e.lvl.count, gl.UNSIGNED_INT, e.lvl.offset, e.n);
+    });
+  }
+  gl.bindVertexArray(null);
+  return tris;
 }

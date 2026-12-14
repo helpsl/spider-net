@@ -46,7 +46,7 @@ const SiteLimitNames = ['RootMedium', 'CoolSummer', 'HotSummer', 'Frost', 'MildW
 function readPlantResultAt(v, a) {
   const o = {};
   o.plant = readPlantOutputAt(v, a);
-  o.templates = list(v, a + 744, 96, readTemplateAt);
+  o.templates = list(v, a + 728, 96, readTemplateAt);
   return o;
 }
 
@@ -203,6 +203,8 @@ function readInstanceSetAt(v, a) {
   o.swells = v.getUint8(a + 172) !== 0;
   x = (v.getUint32(a + 176, true) ? typed(v, a + 176, Uint32Array) : null);
   if (x !== null) o.anchorTube = x;
+  x = (v.getUint32(a + 184, true) ? typed(v, a + 184, Uint32Array) : null);
+  if (x !== null) o.attachPoint = x;
   return o;
 }
 
@@ -215,20 +217,28 @@ function readTubeSetAt(v, a) {
   o.positionMin = fixed(v, a + 24, 3, 8, (v, a) => v.getFloat64(a, true));
   o.positionRange = fixed(v, a + 48, 3, 8, (v, a) => v.getFloat64(a, true));
   o.radiusMax = v.getFloat64(a + 72, true);
-  o.swayMax = v.getFloat64(a + 80, true);
-  o.phaseRange = fixed(v, a + 88, 2, 8, (v, a) => v.getFloat64(a, true));
-  o.junctionSwell = v.getFloat64(a + 104, true);
-  o.rootJunctionSwell = v.getFloat64(a + 112, true);
-  o.crossSection = readTubeCrossSectionAt(v, a + 120);
-  o.tintColors = list(v, a + 176, 24, (v, a) => fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true)));
-  o.dieDown = offset(v, a + 184, (v, a) => fixed(v, a, 2, 8, (v, a) => v.getFloat64(a, true)));
+  o.junctionSwell = v.getFloat64(a + 80, true);
+  o.rootJunctionSwell = v.getFloat64(a + 88, true);
+  o.crossSection = readTubeCrossSectionAt(v, a + 96);
+  o.tintColors = list(v, a + 152, 24, (v, a) => fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true)));
+  o.dieDown = offset(v, a + 160, (v, a) => fixed(v, a, 2, 8, (v, a) => v.getFloat64(a, true)));
   let x;
-  x = (v.getUint32(a + 188, true) ? typed(v, a + 188, Int16Array) : null);
+  x = (v.getUint32(a + 164, true) ? typed(v, a + 164, Int16Array) : null);
   if (x !== null) o.loadOffset = x;
-  x = offset(v, a + 196, (v, a) => v.getFloat64(a, true));
+  x = offset(v, a + 172, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.loadOffsetMax = x;
-  x = offset(v, a + 200, readTubeGrowthAt);
+  x = offset(v, a + 176, readTubeGrowthAt);
   if (x !== null) o.growth = x;
+  return o;
+}
+
+function readWindRigAt(v, a) {
+  const o = {};
+  o.referenceSpeedMps = v.getFloat64(a, true);
+  o.tubes = typed(v, a + 8, Uint8Array);
+  o.frequencyMax = v.getFloat64(a + 16, true);
+  o.points = typed(v, a + 24, Uint8Array);
+  o.turnMax = v.getFloat64(a + 32, true);
   return o;
 }
 
@@ -465,23 +475,25 @@ function readPlantOutputAt(v, a) {
   o.age = v.getFloat64(a + 24, true);
   o.years = v.getFloat64(a + 32, true);
   o.tubes = readTubeSetAt(v, a + 40);
-  o.instanceSets = list(v, a + 248, 184, readInstanceSetAt);
-  o.organSets = list(v, a + 256, 8, (v, a) => union(v, a, OrganSetReaders));
-  o.season = v.getFloat64(a + 264, true);
-  o.seasonKeys = fixed(v, a + 272, 4, 8, (v, a) => v.getFloat64(a, true));
-  o.seasonChanges = list(v, a + 304, 16, (v, a) => fixed(v, a, 2, 8, (v, a) => v.getFloat64(a, true)));
-  o.lightDir = fixed(v, a + 312, 3, 8, (v, a) => v.getFloat64(a, true));
-  o.collider = readColliderAt(v, a + 336);
   let x;
-  x = (v.getUint32(a + 360, true) ? Array.from(typed(v, a + 360, Float64Array)) : null);
+  x = offset(v, a + 224, readWindRigAt);
+  if (x !== null) o.windRig = x;
+  o.instanceSets = list(v, a + 228, 192, readInstanceSetAt);
+  o.organSets = list(v, a + 236, 8, (v, a) => union(v, a, OrganSetReaders));
+  o.season = v.getFloat64(a + 248, true);
+  o.seasonKeys = fixed(v, a + 256, 4, 8, (v, a) => v.getFloat64(a, true));
+  o.seasonChanges = list(v, a + 288, 16, (v, a) => fixed(v, a, 2, 8, (v, a) => v.getFloat64(a, true)));
+  o.lightDir = fixed(v, a + 296, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.collider = readColliderAt(v, a + 320);
+  x = (v.getUint32(a + 344, true) ? Array.from(typed(v, a + 344, Float64Array)) : null);
   if (x !== null) o.cropLoad = x;
-  x = offset(v, a + 368, (v, a) => v.getFloat64(a, true));
+  x = offset(v, a + 352, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.cropMassKg = x;
-  o.materials = readPlantMaterialsAt(v, a + 376);
-  o.site = readSiteVigorAt(v, a + 664);
-  o.bounds = readBoundsAt(v, a + 680);
-  o.stats = readPlantStatsAt(v, a + 728);
-  x = offset(v, a + 740, readMeshStreamAt);
+  o.materials = readPlantMaterialsAt(v, a + 360);
+  o.site = readSiteVigorAt(v, a + 648);
+  o.bounds = readBoundsAt(v, a + 664);
+  o.stats = readPlantStatsAt(v, a + 712);
+  x = offset(v, a + 724, readMeshStreamAt);
   if (x !== null) o.organMesh = x;
   return o;
 }
