@@ -4,7 +4,8 @@ import { Clamp, Deg2Rad, V3, type Vec3 } from './Math';
 import { Loc } from './Gl';
 import { scene } from './Scene';
 import { RibFadeReach, TubeTexW } from './Shaders';
-import { DeleteWind, MakeWind, WindReach, type TubeWind } from './Wind';
+import { DeleteWind, MakeWind, type TubeWind } from './Wind';
+import { WindReach } from './WindMath';
 
 /**
  * Tubes on the GPU: a TubeSet's records as textures (VsTube), its segments and tips as

@@ -1,3 +1,6 @@
+import { WindSwing, WindSwingHz } from './WindMath';
+
+export { WindDir, WindFactorMax, WindGust, WindMean, WindSwing, WindSwingHz } from './WindMath';
 /**
  * The Verdant viewer's shaders (GLSL ES 3.00) and the constants they share with the code that feeds them.
  */
@@ -416,18 +419,6 @@ export const FsNone = `#version 300 es
   precision mediump float;
   void main() {}`;
 
-/**
- * The wind's factor for a tube (Bend, docs/tubes.md of Verdant): the wind's pressure
- * (speed over the rig's reference speed, squared) times a steady push that gusts (WindMean,
- * WindGust: one gust over the plant, at two slow rates), and the tube's swing at its own
- * frequency (WindSwing), a stiff tube's less: it follows the gusts' push more than it
- * rings (its response falls past WindSwingHz).
- */
-export const WindMean = 0.75, WindGust = 0.25, WindSwing = 0.25, WindSwingHz = 2;
-/** The most the factor reaches at the reference speed (the gusts at their peak, 1.5). */
-export const WindFactorMax = WindMean * (1 + WindGust * 1.5) + WindSwing;
-/** The wind's direction (level; Verdant's for the generator's flagging). */
-export const WindDir = [1 / Math.hypot(1, 0.25), 0, 0.25 / Math.hypot(1, 0.25)];
 /** The units the wind's result is bound to for the frame (WindTubes): each point's place, its rotation, and its move of what it carries. */
 export const WindUnitA = 13, WindUnitR = 14, WindUnitT = 15;
 const WindGlsl = `
