@@ -24,6 +24,11 @@ export interface GameSettings {
    */
   TreePictures: boolean;
   /**
+   * The wind on the trees drawn whole (NearTrees' PoseWind). Off: they
+   * stand still and no pose is made, to compare the two on a device.
+   */
+  TreeWind: boolean;
+  /**
    * How finely the trees are grown (TreeDetailFactor): fewer branches and
    * leaves (each bigger, so the crowns stay as full) on Low, more on High.
    * Taken when the trees are grown, as the game loads. On Low the small
@@ -62,7 +67,7 @@ export const SolidNearDistance = 250;
  */
 const StorageKey = 'space-game-settings-2';
 const OldStorageKey = 'space-game-settings';
-const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeDetail: 'Normal', TreeDistance3D: 40 };
+const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeWind: true, TreeDetail: 'Normal', TreeDistance3D: 40 };
 
 function load(): GameSettings {
   try {

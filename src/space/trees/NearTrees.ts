@@ -1501,7 +1501,7 @@ export default class NearTrees {
    * viewport are set again after.
    */
   PoseWind() {
-    const { gl } = this, speed = Math.min(this.WindSpeed, WindSpeedMost);
+    const { gl } = this, speed = Settings.TreeWind ? Math.min(this.WindSpeed, WindSpeedMost) : 0;
     const trees = speed > 0 ? this.detailedNow.filter((tree) => this.detailedBuffers.get(tree.tree)?.wind) : [];
     this.windPoses.Begin(trees.length);
     if (!trees.length)
