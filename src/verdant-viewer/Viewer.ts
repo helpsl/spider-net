@@ -62,6 +62,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const progTubeFar = scene.progTubeFar = MakeProg(VsTube, FsMainOf('far'));   // (tubes of TubeFarSides or fewer)
     scene.progTubeBake = MakeProg(VsTubeBake, FsTubeBake);
     scene.progTubeWind = MakeProg(VsTubeWind, FsNone, ['oA', 'oR', 'oT'], true);
+    scene.progTubeWindOne = MakeProg(VsTubeWind, FsNone, ['oA'], true);
     scene.progTubeSel = MakeProg(VsTubeBake, FsTubeSel);
     try { scene.progInstPick = MakeProg(VsInstPick, FsNone, ['vLevel']); } catch { scene.progInstPick = null; }
     const progOrgan = scene.progOrgan = MakeProg(VsOrgan, FsMain);
@@ -268,6 +269,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         L.push('gpu empty frame (clear, read back): ' + f1(none) + ' ms');
         for (const [name, part] of [['wind (frames on the cpu, points on the gpu)', 'wind'], ['wind, its frames on the cpu and their upload alone', 'wind-frames'],
           ['wind, its frames on the cpu alone (not uploaded)', 'wind-walk'], ['wind, its point pass reading nothing (outputs written, not copied)', 'wind-bare'],
+          ['wind, its point pass reading nothing and writing 16 bytes a point, not 48', 'wind-bare1'],
           ['wind, its points alone (not copied)', 'wind-points'], ['wind, without the parent\'s bend at each point (copied)', 'wind-own'],
           ['wind, its copy into the textures alone', 'wind-copy'], ['sun volume drawn again', 'sun']] as const) {
           const ms = await gpuTime(null, 1, false, part);

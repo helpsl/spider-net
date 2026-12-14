@@ -177,9 +177,10 @@ export function WindFitError(tg: TubeGl) {
 /**
  * A step of the wind's job alone, for the performance report: the frames on the CPU and their upload; the
  * frames' walk without the upload; the points without the copy; the points without their parent's bend
- * (copied); the point pass reading nothing, its outputs written; the copy.
+ * (copied); the point pass reading nothing, its outputs written (bare1: only the first, 16 bytes a
+ * point, against 48); the copy.
  */
-export type WindStep = 'all' | 'frames' | 'walk' | 'points' | 'own' | 'bare' | 'copy';
+export type WindStep = 'all' | 'frames' | 'walk' | 'points' | 'own' | 'bare' | 'bare1' | 'copy';
 
 export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindStep = 'all') {
   const gl = scene.gl, w = tg && tg.wind;
@@ -194,39 +195,37 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindS
       if (w.fitKey !== fitKey && !w.fitting) AskFit(tg, w, fitKey, reach);
       // (the pressure the fit in use reaches: none until the first is back)
       const pressure = w.fitKey === null ? 0 : Math.min(push, w.reach / WindFactorMax);
-      // the factor a tube: the pressure times a steady push that gusts, and its swing
       const tau = 2 * Math.PI, gust = Math.sin(tau * 0.11 * t) + 0.5 * Math.sin(tau * 0.27 * t + 1.3), steady = WindMean * (1 + WindGust * gust);
-      const factor = (tube: number) => {
-        const f = w.windT[tube * 4 + 2] * w.freqStep, fs = f / WindSwingHz;
-        return pressure * (steady + WindSwing / (1 + fs * fs) * Math.sin(tau * f * t + w.windT[tube * 4 + 1]));
-      };
       // the frames: a bearing tube's base where its parent's point is taken
-      const FR = w.frameR, FT = w.frameT;
-      if (step !== 'copy' && step !== 'bare') {
-        w.bearing.forEach((tube, s) => {
-          FT[s * 4 + 3] = factor(tube);
-          const ps = w.parentSlot[tube];
+      const FR = w.frameR, FT = w.frameT, WT = w.windT, bearing = w.bearing, parentSlot = w.parentSlot, atRest = w.atRest, atCoef = w.atCoef;
+      if (step !== 'copy' && step !== 'bare' && step !== 'bare1') {
+        const inReach = 1 / w.reach;
+        for (let s = 0; s < bearing.length; s++) {
+          // the tube's factor: the pressure times a steady push that gusts, and its swing
+          const tube = bearing[s], f = WT[tube * 4 + 2] * w.freqStep, fs = f / WindSwingHz, o = s * 4;
+          FT[o + 3] = pressure * (steady + WindSwing / (1 + fs * fs) * Math.sin(tau * f * t + WT[tube * 4 + 1]));
+          const ps = parentSlot[tube];
           if (ps < 0) {
-            FR.set([0, 0, 0, 1], s * 4);
-            FT[s * 4] = 0; FT[s * 4 + 1] = 0; FT[s * 4 + 2] = 0;
-            return;
+            FR[o] = 0; FR[o + 1] = 0; FR[o + 2] = 0; FR[o + 3] = 1;
+            FT[o] = 0; FT[o + 1] = 0; FT[o + 2] = 0;
+            continue;
           }
-          const rx = w.atRest[s * 3], ry = w.atRest[s * 3 + 1], rz = w.atRest[s * 3 + 2];
-          Own(w.atCoef, s * 18, 3, FT[ps * 4 + 3] / w.reach, rx, ry, rz);
+          const p = ps * 4, rx = atRest[s * 3], ry = atRest[s * 3 + 1], rz = atRest[s * 3 + 2];
+          Own(atCoef, s * 18, 3, FT[p + 3] * inReach, rx, ry, rz);
           let qx = RX, qy = RY, qz = RZ, qw = RW;
           Rot(qx, qy, qz, qw, rx, ry, rz);
           let tx = PX - RX, ty = PY - RY, tz = PZ - RZ;
           if (w.atCarried[s]) {
-            const ux = FR[ps * 4], uy = FR[ps * 4 + 1], uz = FR[ps * 4 + 2], uw = FR[ps * 4 + 3];
+            const ux = FR[p], uy = FR[p + 1], uz = FR[p + 2], uw = FR[p + 3];
             Rot(ux, uy, uz, uw, tx, ty, tz);
-            tx = RX + FT[ps * 4]; ty = RY + FT[ps * 4 + 1]; tz = RZ + FT[ps * 4 + 2];
+            tx = RX + FT[p]; ty = RY + FT[p + 1]; tz = RZ + FT[p + 2];
             const x = uw * qx + qw * ux + uy * qz - uz * qy, y = uw * qy + qw * uy + uz * qx - ux * qz;
             const z = uw * qz + qw * uz + ux * qy - uy * qx, ww = uw * qw - ux * qx - uy * qy - uz * qz;
             qx = x; qy = y; qz = z; qw = ww;
           }
-          FR[s * 4] = qx; FR[s * 4 + 1] = qy; FR[s * 4 + 2] = qz; FR[s * 4 + 3] = qw;
-          FT[s * 4] = tx; FT[s * 4 + 1] = ty; FT[s * 4 + 2] = tz;
-        });
+          FR[o] = qx; FR[o + 1] = qy; FR[o + 2] = qz; FR[o + 3] = qw;
+          FT[o] = tx; FT[o + 1] = ty; FT[o + 2] = tz;
+        }
         const frameRows = FR.length / 4 / TubeTexW;
         if (step !== 'walk') for (const [x, data] of [[w.frameRTex, FR], [w.frameTTex, FT]] as const) {
           gl.bindTexture(gl.TEXTURE_2D, x);
@@ -236,7 +235,7 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindS
       if (step !== 'frames' && step !== 'walk' && step !== 'copy') {
         // the points (each frame's cycle of the least frequency: its 256ths and the rest, so a tube's own is exact in floats)
         const cycle = (t * w.freqStep) % 1, whole = Math.floor(cycle * 256) / 256;
-        const prog = scene.progTubeWind as WebGLProgram;
+        const prog = (step === 'bare1' ? scene.progTubeWindOne : scene.progTubeWind) as WebGLProgram;
         gl.useProgram(prog);
         const units: [string, WebGLTexture][] = [['uBakeA', tg.bake.a], ['uInfo', w.infoTex], ['uTubeW', w.tubeTex], ['uFrameR', w.frameRTex], ['uFrameT', w.frameTTex],
           ...w.coefTex.map((x, j): [string, WebGLTexture] => ['uC' + j, x])];
@@ -251,15 +250,16 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindS
         gl.uniform1f(Loc(prog, 'uFreqStep'), w.freqStep);
         gl.uniform2f(Loc(prog, 'uCycle'), whole, cycle - whole);
         gl.uniform1i(Loc(prog, 'uOwnOnly'), step === 'own' ? 1 : 0);
-        gl.uniform1i(Loc(prog, 'uBare'), step === 'bare' ? 1 : 0);
+        gl.uniform1i(Loc(prog, 'uBare'), step === 'bare' || step === 'bare1' ? 1 : 0);
         gl.bindVertexArray(null);
         gl.enable(gl.RASTERIZER_DISCARD);
         gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, w.tf);
-        w.bufs.forEach((b, k) => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, b));
+        const outs = step === 'bare1' ? w.bufs.slice(0, 1) : w.bufs;
+        outs.forEach((b, k) => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, b));
         gl.beginTransformFeedback(gl.POINTS);
         gl.drawArrays(gl.POINTS, 0, w.rows * TubeTexW);
         gl.endTransformFeedback();
-        w.bufs.forEach((_, k) => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, null));
+        outs.forEach((_, k) => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, null));
         gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
         gl.disable(gl.RASTERIZER_DISCARD);
         units.forEach((_, i) => {

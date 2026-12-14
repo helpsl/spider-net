@@ -147,10 +147,11 @@ export function WindFit(first: Uint32Array, count: Uint16Array, windP: Float32Ar
 
 /** A point's own bend at s (WindFit's cubic: its six coefficients at o, step apart; the point at rest rx, ry, rz): its rotation into RX..RW, its place into PX..PZ. */
 export let PX = 0, PY = 0, PZ = 0;
-export function Own(coef: ArrayLike<number>, o: number, step: number, s: number, rx: number, ry: number, rz: number) {
-  const c = (j: number, k: number) => coef[o + j * step + k];
-  const w = (k: number) => s * (c(0, k) + s * (c(1, k) + s * c(2, k))), d = (k: number) => s * (c(3, k) + s * (c(4, k) + s * c(5, k)));
-  PX = rx + d(0); PY = ry + d(1); PZ = rz + d(2);
-  Qexp(w(0), w(1), w(2));
+export function Own(coef: Float32Array, o: number, step: number, s: number, rx: number, ry: number, rz: number) {
+  const c1 = o + step, c2 = o + 2 * step, c3 = o + 3 * step, c4 = o + 4 * step, c5 = o + 5 * step;
+  PX = rx + s * (coef[c3] + s * (coef[c4] + s * coef[c5]));
+  PY = ry + s * (coef[c3 + 1] + s * (coef[c4 + 1] + s * coef[c5 + 1]));
+  PZ = rz + s * (coef[c3 + 2] + s * (coef[c4 + 2] + s * coef[c5 + 2]));
+  Qexp(s * (coef[o] + s * (coef[c1] + s * coef[c2])), s * (coef[o + 1] + s * (coef[c1 + 1] + s * coef[c2 + 1])), s * (coef[o + 2] + s * (coef[c1 + 2] + s * coef[c2 + 2])));
 }
 
