@@ -1532,6 +1532,8 @@ export default class NearTrees {
   get TwigBudget() {
     return Settings.TreeBudget;
   }
+  /** BladeLevelPixels (a field, so a test can try others on one view). */
+  LeafLevel = BladeLevelPixels;
   /** LeafPrunePixels as a test set it on one view (null: by Settings.TreeBudget). */
   LeafPruneSet: number | null = null;
   get LeafPrune() {
@@ -2130,7 +2132,7 @@ export default class NearTrees {
         const rows = [...part.finer.map((level) => level.rows), part.rows];
         const levels = pixels.map((across) => {
           let level = rows.length - 1;
-          while (level > 0 && rows[level] * BladeLevelPixels < across)
+          while (level > 0 && rows[level] * this.LeafLevel < across)
             level--;
           return level;
         });
