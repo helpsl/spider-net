@@ -120,8 +120,8 @@ export interface TubeGl {
   bake: TubeBake;
   /** The wind (PlantOutput.windRig) and, without it, each point's rotation and move: none. */
   wind: TubeWind | null;
-  still: WebGLTexture | null;
-  zero: WebGLTexture | null;
+  /** No bend (WindGlsl's windAt: zeros), for the draws without wind. */
+  still: WebGLTexture;
   /** The farthest the wind takes a point (m), at the rig's reference speed with gusts: of each tube, of all. */
   reach: Float32Array;
   windReach: number;
@@ -348,14 +348,8 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
     } else gl.deleteFramebuffer(fbo);
   }
   // the wind (Wind.ts); without a rig the points stand as baked
-  let still: WebGLTexture | null = null, zero: WebGLTexture | null = null;
   const wind: TubeWind | null = hasRig && rig ? MakeWind(rig, windT, windP, tFirst, tCount, parent, by, pr, tex) : null;
-  if (!wind) {
-    const q = new Float32Array(pr * W * 4);
-    for (let i = 3; i < q.length; i += 4) q[i] = 1;
-    still = tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, q, pr);
-    zero = tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, null, pr);
-  }
+  const still = tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, new Uint32Array(pr * W * 4), pr);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.bindTexture(gl.TEXTURE_2D, null);
   // Each tube's step in each class it can be picked for (TubeClasses), two bits a class:
@@ -443,7 +437,7 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
   });
   gl.bindVertexArray(null);
   return {
-    texs, bufs, vaos, fbos, draws, set: ts, ptsTex, tubesTex, loadTex, growPtsTex, growTubesTex, aoTex, borneTex, lenTex, bake, wind, still, zero, reach,
+    texs, bufs, vaos, fbos, draws, set: ts, ptsTex, tubesTex, loadTex, growPtsTex, growTubesTex, aoTex, borneTex, lenTex, bake, wind, still, reach,
     windReach: reach.reduce((m, v) => Math.max(m, v), 0),
     selA: selATex, selB: selBTex, stepTex, slots, bound, radiusMin,
     rankRadius: Float32Array.from(byRadius[0], i => tR[i]), rankKey: Float32Array.from(byKey[0], i => key[i]), cellRanks: [byRadius[1], byKey[1]],

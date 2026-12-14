@@ -12,7 +12,7 @@ import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, 
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, VsTubeWind, WindUnitA, WindUnitR, WindUnitT, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
+import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, VsTubeWind, WindUnit, WindUnitRest, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
 import { BakeTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { BindWind, WindFitError, WindTubes, type WindStep } from './Wind';
@@ -61,8 +61,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const progTube = scene.progTube = MakeProg(VsTube, FsMainOf(true));
     const progTubeFar = scene.progTubeFar = MakeProg(VsTube, FsMainOf('far'));   // (tubes of TubeFarSides or fewer)
     scene.progTubeBake = MakeProg(VsTubeBake, FsTubeBake);
-    scene.progTubeWind = MakeProg(VsTubeWind, FsNone, ['oA', 'oR', 'oT'], true);
-    scene.progTubeWindOne = MakeProg(VsTubeWind, FsNone, ['oA'], true);
+    scene.progTubeWind = MakeProg(VsTubeWind, FsNone, ['oW'], true);
     scene.progTubeSel = MakeProg(VsTubeBake, FsTubeSel);
     try { scene.progInstPick = MakeProg(VsInstPick, FsNone, ['vLevel']); } catch { scene.progInstPick = null; }
     const progOrgan = scene.progOrgan = MakeProg(VsOrgan, FsMain);
@@ -80,9 +79,8 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       BindBlock(p, 'Draws', DrawsBinding);
       gl.useProgram(p);
       gl.uniform1i(Loc(p, 'uShadow'), ShadowUnit);
-      gl.uniform1i(Loc(p, 'uWindA'), WindUnitA);
-      gl.uniform1i(Loc(p, 'uWindR'), WindUnitR);
-      gl.uniform1i(Loc(p, 'uWindT'), WindUnitT);
+      gl.uniform1i(Loc(p, 'uWindBent'), WindUnit);
+      gl.uniform1i(Loc(p, 'uWindRest'), WindUnitRest);
     }
     const frameBufs = [gl.createBuffer()!, gl.createBuffer()!];
     for (const b of frameBufs) {
@@ -268,8 +266,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         };
         L.push('gpu empty frame (clear, read back): ' + f1(none) + ' ms');
         for (const [name, part] of [['wind (frames on the cpu, points on the gpu)', 'wind'], ['wind, its frames on the cpu and their upload alone', 'wind-frames'],
-          ['wind, its frames on the cpu alone (not uploaded)', 'wind-walk'], ['wind, its point pass reading nothing (outputs written, not copied)', 'wind-bare'],
-          ['wind, its point pass reading nothing and writing 16 bytes a point, not 48', 'wind-bare1'],
+          ['wind, its frames on the cpu alone (not uploaded)', 'wind-walk'], ['wind, its point pass reading nothing (output written, not copied)', 'wind-bare'],
           ['wind, its points alone (not copied)', 'wind-points'], ['wind, without the parent\'s bend at each point (copied)', 'wind-own'],
           ['wind, its copy into the textures alone', 'wind-copy'], ['sun volume drawn again', 'sun']] as const) {
           const ms = await gpuTime(null, 1, false, part);

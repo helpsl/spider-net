@@ -2,7 +2,7 @@ import type { WindRig } from '@helpsl/verdant';
 import { RestPoints, type TubeGl } from './Tubes';
 import { scene } from './Scene';
 import { Loc } from './Gl';
-import { TubeTexW, WindFactorMax, WindGust, WindMean, WindSwing, WindSwingHz, WindUnitA, WindUnitR, WindUnitT } from './Shaders';
+import { TubeTexW, WindFactorMax, WindGust, WindMean, WindSwing, WindSwingHz, WindUnit, WindUnitRest } from './Shaders';
 import { Bend, FitReach, Own, PX, PY, PZ, Rot, RW, RX, RY, RZ, WindFit } from './WindMath';
 import WindFitWorkerUrl from './WindFitWorker.ts?worker';
 
@@ -50,10 +50,9 @@ export interface TubeWind {
   frameRTex: WebGLTexture;
   frameTTex: WebGLTexture;
   /** The pass's outputs (each point's place and radius, rotation, move of what it carries: R x + T) and their textures. */
-  bufs: WebGLBuffer[];
-  a: WebGLTexture;
-  r: WebGLTexture;
-  t: WebGLTexture;
+  /** The points bent (VsTubeWind's output, copied to bent): each a texel of halves, its rotation and its move from rest. */
+  buf: WebGLBuffer;
+  bent: WebGLTexture;
   tf: WebGLTransformFeedback;
   rows: number;
   /** The rig's reference wind speed (m/s). */
@@ -123,13 +122,9 @@ export function MakeWind(rig: WindRig, windT: Float32Array, windP: Float32Array,
     tubes.set([parentSlot[i], by[i], windT[i * 4 + 2], windT[i * 4 + 1]], i * 4);
   }
   const ns = bearing.length, frameRows = Math.max(1, Math.ceil(ns / W));
-  const target = () => tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, null, rows);
-  const bufs = [0, 1, 2].map(() => {
-    const b = gl.createBuffer()!;
-    gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, b);
-    gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, rows * W * 16, gl.DYNAMIC_COPY);
-    return b;
-  });
+  const buf = gl.createBuffer()!;
+  gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, buf);
+  gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, rows * W * 16, gl.DYNAMIC_COPY);
   gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, null);
   if (!FitWorker) FitWorker = new Worker(WindFitWorkerUrl);
   FitWorker.postMessage({ type: 'plant', id: WindPlants + 1, first, count, windP });
@@ -140,7 +135,7 @@ export function MakeWind(rig: WindRig, windT: Float32Array, windP: Float32Array,
     infoTex: tex(gl.R32F, gl.RED, gl.FLOAT, info, rows), tubeTex: tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, tubes, tubes.length / 4 / W),
     frameR: new Float32Array(frameRows * W * 4), frameT: new Float32Array(frameRows * W * 4),
     frameRTex: tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, null, frameRows), frameTTex: tex(gl.RGBA32F, gl.RGBA, gl.FLOAT, null, frameRows),
-    bufs, a: target(), r: target(), t: target(), tf: gl.createTransformFeedback()!, rows, speedRef: rig.referenceSpeedMps, key: null,
+    buf, bent: tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, null, rows), tf: gl.createTransformFeedback()!, rows, speedRef: rig.referenceSpeedMps, key: null,
   };
 }
 
@@ -171,16 +166,15 @@ export function WindFitError(tg: TubeGl) {
 /**
  * The wind bending the tubes at time t (seconds) for a wind of speed mps, when either or the
  * bake has changed (refitted when the bake or the reach has): the frames on the CPU, the
- * points on the GPU (VsTubeWind); then the result bound for the frame's draws (WindUnitA,
- * WindUnitR, WindUnitT). No rig: the points as baked.
+ * points on the GPU (VsTubeWind), each into a texel of halves; then the result bound for the
+ * frame's draws (WindUnit, with the points at rest: WindUnitRest). No rig: the points as baked.
  */
 /**
  * A step of the wind's job alone, for the performance report: the frames on the CPU and their upload; the
  * frames' walk without the upload; the points without the copy; the points without their parent's bend
- * (copied); the point pass reading nothing, its outputs written (bare1: only the first, 16 bytes a
- * point, against 48); the copy.
+ * (copied); the point pass reading nothing, its output written; the copy.
  */
-export type WindStep = 'all' | 'frames' | 'walk' | 'points' | 'own' | 'bare' | 'bare1' | 'copy';
+export type WindStep = 'all' | 'frames' | 'walk' | 'points' | 'own' | 'bare' | 'copy';
 
 export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindStep = 'all') {
   const gl = scene.gl, w = tg && tg.wind;
@@ -198,7 +192,7 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindS
       const tau = 2 * Math.PI, gust = Math.sin(tau * 0.11 * t) + 0.5 * Math.sin(tau * 0.27 * t + 1.3), steady = WindMean * (1 + WindGust * gust);
       // the frames: a bearing tube's base where its parent's point is taken
       const FR = w.frameR, FT = w.frameT, WT = w.windT, bearing = w.bearing, parentSlot = w.parentSlot, atRest = w.atRest, atCoef = w.atCoef;
-      if (step !== 'copy' && step !== 'bare' && step !== 'bare1') {
+      if (step !== 'copy' && step !== 'bare') {
         const inReach = 1 / w.reach;
         for (let s = 0; s < bearing.length; s++) {
           // the tube's factor: the pressure times a steady push that gusts, and its swing
@@ -235,7 +229,7 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindS
       if (step !== 'frames' && step !== 'walk' && step !== 'copy') {
         // the points (each frame's cycle of the least frequency: its 256ths and the rest, so a tube's own is exact in floats)
         const cycle = (t * w.freqStep) % 1, whole = Math.floor(cycle * 256) / 256;
-        const prog = (step === 'bare1' ? scene.progTubeWindOne : scene.progTubeWind) as WebGLProgram;
+        const prog = scene.progTubeWind as WebGLProgram;
         gl.useProgram(prog);
         const units: [string, WebGLTexture][] = [['uBakeA', tg.bake.a], ['uInfo', w.infoTex], ['uTubeW', w.tubeTex], ['uFrameR', w.frameRTex], ['uFrameT', w.frameTTex],
           ...w.coefTex.map((x, j): [string, WebGLTexture] => ['uC' + j, x])];
@@ -250,16 +244,15 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindS
         gl.uniform1f(Loc(prog, 'uFreqStep'), w.freqStep);
         gl.uniform2f(Loc(prog, 'uCycle'), whole, cycle - whole);
         gl.uniform1i(Loc(prog, 'uOwnOnly'), step === 'own' ? 1 : 0);
-        gl.uniform1i(Loc(prog, 'uBare'), step === 'bare' || step === 'bare1' ? 1 : 0);
+        gl.uniform1i(Loc(prog, 'uBare'), step === 'bare' ? 1 : 0);
         gl.bindVertexArray(null);
         gl.enable(gl.RASTERIZER_DISCARD);
         gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, w.tf);
-        const outs = step === 'bare1' ? w.bufs.slice(0, 1) : w.bufs;
-        outs.forEach((b, k) => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, b));
+        gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, w.buf);
         gl.beginTransformFeedback(gl.POINTS);
         gl.drawArrays(gl.POINTS, 0, w.rows * TubeTexW);
         gl.endTransformFeedback();
-        outs.forEach((_, k) => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, null));
+        gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
         gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
         gl.disable(gl.RASTERIZER_DISCARD);
         units.forEach((_, i) => {
@@ -269,23 +262,22 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindS
         gl.activeTexture(gl.TEXTURE0);
       }
       // (copied into the textures the draws read, on the GPU)
-      if (step === 'all' || step === 'own' || step === 'copy') [w.a, w.r, w.t].forEach((x, k) => {
-        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, w.bufs[k]);
-        gl.bindTexture(gl.TEXTURE_2D, x);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TubeTexW, w.rows, gl.RGBA, gl.FLOAT, 0);
-      });
-      gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
-      gl.bindTexture(gl.TEXTURE_2D, null);
+      if (step === 'all' || step === 'own' || step === 'copy') {
+        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, w.buf);
+        gl.bindTexture(gl.TEXTURE_2D, w.bent);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TubeTexW, w.rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, 0);
+        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+      }
     }
   }
   BindWind(tg, true);
 }
 
-/** The tubes' points for the draws (WindUnitA, WindUnitR, WindUnitT): bent by the wind (WindTubes), or at rest. */
+/** The tubes' points for the draws (WindUnit, WindUnitRest): bent by the wind (WindTubes), or at rest (still: no bend). */
 export function BindWind(tg: TubeGl | null, bent: boolean) {
   const gl = scene.gl, w = tg && bent ? tg.wind : null;
-  const bound: [number, WebGLTexture | null][] = [
-    [WindUnitA, tg ? (w ? w.a : tg.bake.a) : null], [WindUnitR, tg ? (w ? w.r : tg.still) : null], [WindUnitT, tg ? (w ? w.t : tg.zero) : null]];
+  const bound: [number, WebGLTexture | null][] = [[WindUnit, tg ? (w ? w.bent : tg.still) : null], [WindUnitRest, tg ? tg.bake.a : null]];
   for (const [unit, x] of bound) {
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, x);
@@ -297,6 +289,6 @@ export function BindWind(tg: TubeGl | null, bent: boolean) {
 export function DeleteWind(w: TubeWind | null) {
   const gl = scene.gl;
   if (!w) return;
-  w.bufs.forEach(b => gl.deleteBuffer(b));
+  gl.deleteBuffer(w.buf);
   gl.deleteTransformFeedback(w.tf);
 }
