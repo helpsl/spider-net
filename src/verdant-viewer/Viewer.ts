@@ -15,14 +15,14 @@ import { cam, scene, state } from './Scene';
 import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, VsTubeWind, WindUnitA, WindUnitR, WindUnitT, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
 import { BakeTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
-import { BindWind, WindFitError, WindTubes } from './Wind';
+import { BindWind, WindFitError, WindTubes, type WindStep } from './Wind';
 import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
 
 /** A measurement of the GPU's time under way (gpuTime): a part of the frame drawn alone, a few times. */
 interface GpuJob {
   only: WebGLProgram | null | undefined;
-  /** Instead of passes: the wind (WindTubes), or the sun's volume drawn again. */
-  part?: 'wind' | 'sun';
+  /** Instead of passes: the wind (WindTubes) or a step of it, or the sun's volume drawn again. */
+  part?: 'sun' | 'wind' | `wind-${WindStep}`;
   scale: number;
   noBark: boolean;
   times: number[];
@@ -266,7 +266,9 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           L.push('gpu ' + name + ': ' + f1(ms) + ' ms' + (only === undefined ? '' : ' (less the empty frame: ' + f1(Math.max(0, ms - none)) + ')'));
         };
         L.push('gpu empty frame (clear, read back): ' + f1(none) + ' ms');
-        for (const [name, part] of [['wind (frames on the cpu, points on the gpu)', 'wind'], ['sun volume drawn again', 'sun']] as const) {
+        for (const [name, part] of [['wind (frames on the cpu, points on the gpu)', 'wind'], ['wind, its frames on the cpu and their upload alone', 'wind-frames'],
+          ['wind, its points alone (not copied)', 'wind-points'], ['wind, without the parent\'s bend at each point (copied)', 'wind-own'],
+          ['wind, its copy into the textures alone', 'wind-copy'], ['sun volume drawn again', 'sun']] as const) {
           const ms = await gpuTime(null, 1, false, part);
           L.push('gpu ' + name + ': ' + f1(ms) + ' ms (less the empty frame: ' + f1(Math.max(0, ms - none)) + ')');
         }
@@ -648,9 +650,9 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         if (job.part === 'sun') {
           if (shadowsOn) drawSun();
           gl.viewport(0, 0, jw, jh);
-        } else if (job.part === 'wind') {
+        } else if (job.part && job.part.startsWith('wind')) {
           if (tubeGL && tubeGL.wind) tubeGL.wind.key = '';
-          WindTubes(tubeGL, now * 0.001, Math.max(state.wind, 0.25) * state.windRefSpeed);
+          WindTubes(tubeGL, now * 0.001, Math.max(state.wind, 0.25) * state.windRefSpeed, job.part === 'wind' ? 'all' : job.part.slice(5) as WindStep);
         } else drawPasses(job.only);
         scene.perfNoBark = false;
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);

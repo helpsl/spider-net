@@ -440,6 +440,7 @@ export const VsTubeWind = `#version 300 es
   uniform sampler2D uC0, uC1, uC2, uC3, uC4, uC5;   // a point's cubic: its rotation vector's coefficients, its move's
   uniform float uReach, uPush, uSteady, uFreqStep;
   uniform vec2 uCycle;                      // the cycles of the least frequency: whole 256ths, and the rest
+  uniform bool uOwnOnly;                    // (the report's try: the parent's bend left out)
   out vec4 oA;                              // the bent point, and its radius
   out vec4 oR;                              // its rotation
   out vec4 oT;                              // what it carries moves by R x + T (VsInst)
@@ -469,7 +470,7 @@ export const VsTubeWind = `#version 300 es
     float b = uPush * (uSteady + ${WindSwing.toFixed(4)} / (1.0 + fs * fs) * sin(6.28318530718 * cyc + tw.w));
     vec4 R; vec3 x;
     own(i, b, rest.xyz, R, x);
-    if (info > 0.0 && tw.x >= 0.0) {
+    if (info > 0.0 && tw.x >= 0.0 && !uOwnOnly) {
       ivec2 sl = at(int(tw.x));
       int q = int(tw.y);
       vec4 FR = texelFetch(uFrameR, sl, 0), FT = texelFetch(uFrameT, sl, 0);

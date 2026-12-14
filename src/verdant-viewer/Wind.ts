@@ -174,7 +174,10 @@ export function WindFitError(tg: TubeGl) {
  * points on the GPU (VsTubeWind); then the result bound for the frame's draws (WindUnitA,
  * WindUnitR, WindUnitT). No rig: the points as baked.
  */
-export function WindTubes(tg: TubeGl | null, t: number, mps: number) {
+/** A step of the wind's job alone, for the performance report: the frames on the CPU and their upload; the points without the copy; the points without their parent's bend (copied); the copy. */
+export type WindStep = 'all' | 'frames' | 'points' | 'own' | 'copy';
+
+export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindStep = 'all') {
   const gl = scene.gl, w = tg && tg.wind;
   // (how far it takes the points now: for the bounds the picks cull by)
   scene.windPush = w ? (mps / Math.max(1e-6, w.speedRef)) ** 2 : 0;
@@ -195,68 +198,73 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number) {
       };
       // the frames: a bearing tube's base where its parent's point is taken
       const FR = w.frameR, FT = w.frameT;
-      w.bearing.forEach((tube, s) => {
-        FT[s * 4 + 3] = factor(tube);
-        const ps = w.parentSlot[tube];
-        if (ps < 0) {
-          FR.set([0, 0, 0, 1], s * 4);
-          FT[s * 4] = 0; FT[s * 4 + 1] = 0; FT[s * 4 + 2] = 0;
-          return;
+      if (step !== 'copy') {
+        w.bearing.forEach((tube, s) => {
+          FT[s * 4 + 3] = factor(tube);
+          const ps = w.parentSlot[tube];
+          if (ps < 0) {
+            FR.set([0, 0, 0, 1], s * 4);
+            FT[s * 4] = 0; FT[s * 4 + 1] = 0; FT[s * 4 + 2] = 0;
+            return;
+          }
+          const rx = w.atRest[s * 3], ry = w.atRest[s * 3 + 1], rz = w.atRest[s * 3 + 2];
+          Own(w.atCoef, s * 18, 3, FT[ps * 4 + 3] / w.reach, rx, ry, rz);
+          let qx = RX, qy = RY, qz = RZ, qw = RW;
+          Rot(qx, qy, qz, qw, rx, ry, rz);
+          let tx = PX - RX, ty = PY - RY, tz = PZ - RZ;
+          if (w.atCarried[s]) {
+            const ux = FR[ps * 4], uy = FR[ps * 4 + 1], uz = FR[ps * 4 + 2], uw = FR[ps * 4 + 3];
+            Rot(ux, uy, uz, uw, tx, ty, tz);
+            tx = RX + FT[ps * 4]; ty = RY + FT[ps * 4 + 1]; tz = RZ + FT[ps * 4 + 2];
+            const x = uw * qx + qw * ux + uy * qz - uz * qy, y = uw * qy + qw * uy + uz * qx - ux * qz;
+            const z = uw * qz + qw * uz + ux * qy - uy * qx, ww = uw * qw - ux * qx - uy * qy - uz * qz;
+            qx = x; qy = y; qz = z; qw = ww;
+          }
+          FR[s * 4] = qx; FR[s * 4 + 1] = qy; FR[s * 4 + 2] = qz; FR[s * 4 + 3] = qw;
+          FT[s * 4] = tx; FT[s * 4 + 1] = ty; FT[s * 4 + 2] = tz;
+        });
+        const frameRows = FR.length / 4 / TubeTexW;
+        for (const [x, data] of [[w.frameRTex, FR], [w.frameTTex, FT]] as const) {
+          gl.bindTexture(gl.TEXTURE_2D, x);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TubeTexW, frameRows, gl.RGBA, gl.FLOAT, data);
         }
-        const rx = w.atRest[s * 3], ry = w.atRest[s * 3 + 1], rz = w.atRest[s * 3 + 2];
-        Own(w.atCoef, s * 18, 3, FT[ps * 4 + 3] / w.reach, rx, ry, rz);
-        let qx = RX, qy = RY, qz = RZ, qw = RW;
-        Rot(qx, qy, qz, qw, rx, ry, rz);
-        let tx = PX - RX, ty = PY - RY, tz = PZ - RZ;
-        if (w.atCarried[s]) {
-          const ux = FR[ps * 4], uy = FR[ps * 4 + 1], uz = FR[ps * 4 + 2], uw = FR[ps * 4 + 3];
-          Rot(ux, uy, uz, uw, tx, ty, tz);
-          tx = RX + FT[ps * 4]; ty = RY + FT[ps * 4 + 1]; tz = RZ + FT[ps * 4 + 2];
-          const x = uw * qx + qw * ux + uy * qz - uz * qy, y = uw * qy + qw * uy + uz * qx - ux * qz;
-          const z = uw * qz + qw * uz + ux * qy - uy * qx, ww = uw * qw - ux * qx - uy * qy - uz * qz;
-          qx = x; qy = y; qz = z; qw = ww;
-        }
-        FR[s * 4] = qx; FR[s * 4 + 1] = qy; FR[s * 4 + 2] = qz; FR[s * 4 + 3] = qw;
-        FT[s * 4] = tx; FT[s * 4 + 1] = ty; FT[s * 4 + 2] = tz;
-      });
-      const frameRows = FR.length / 4 / TubeTexW;
-      for (const [x, data] of [[w.frameRTex, FR], [w.frameTTex, FT]] as const) {
-        gl.bindTexture(gl.TEXTURE_2D, x);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TubeTexW, frameRows, gl.RGBA, gl.FLOAT, data);
       }
-      // the points (each frame's cycle of the least frequency: its 256ths and the rest, so a tube's own is exact in floats)
-      const cycle = (t * w.freqStep) % 1, whole = Math.floor(cycle * 256) / 256;
-      const prog = scene.progTubeWind as WebGLProgram;
-      gl.useProgram(prog);
-      const units: [string, WebGLTexture][] = [['uBakeA', tg.bake.a], ['uInfo', w.infoTex], ['uTubeW', w.tubeTex], ['uFrameR', w.frameRTex], ['uFrameT', w.frameTTex],
-        ...w.coefTex.map((x, j): [string, WebGLTexture] => ['uC' + j, x])];
-      units.forEach(([k, x], i) => {
-        gl.activeTexture(gl.TEXTURE0 + i);
-        gl.bindTexture(gl.TEXTURE_2D, x);
-        gl.uniform1i(Loc(prog, k), i);
-      });
-      gl.uniform1f(Loc(prog, 'uReach'), w.reach);
-      gl.uniform1f(Loc(prog, 'uPush'), pressure);
-      gl.uniform1f(Loc(prog, 'uSteady'), steady);
-      gl.uniform1f(Loc(prog, 'uFreqStep'), w.freqStep);
-      gl.uniform2f(Loc(prog, 'uCycle'), whole, cycle - whole);
-      gl.bindVertexArray(null);
-      gl.enable(gl.RASTERIZER_DISCARD);
-      gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, w.tf);
-      w.bufs.forEach((b, k) => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, b));
-      gl.beginTransformFeedback(gl.POINTS);
-      gl.drawArrays(gl.POINTS, 0, w.rows * TubeTexW);
-      gl.endTransformFeedback();
-      w.bufs.forEach((_, k) => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, null));
-      gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
-      gl.disable(gl.RASTERIZER_DISCARD);
-      units.forEach((_, i) => {
-        gl.activeTexture(gl.TEXTURE0 + i);
-        gl.bindTexture(gl.TEXTURE_2D, null);
-      });
-      gl.activeTexture(gl.TEXTURE0);
+      if (step !== 'frames' && step !== 'copy') {
+        // the points (each frame's cycle of the least frequency: its 256ths and the rest, so a tube's own is exact in floats)
+        const cycle = (t * w.freqStep) % 1, whole = Math.floor(cycle * 256) / 256;
+        const prog = scene.progTubeWind as WebGLProgram;
+        gl.useProgram(prog);
+        const units: [string, WebGLTexture][] = [['uBakeA', tg.bake.a], ['uInfo', w.infoTex], ['uTubeW', w.tubeTex], ['uFrameR', w.frameRTex], ['uFrameT', w.frameTTex],
+          ...w.coefTex.map((x, j): [string, WebGLTexture] => ['uC' + j, x])];
+        units.forEach(([k, x], i) => {
+          gl.activeTexture(gl.TEXTURE0 + i);
+          gl.bindTexture(gl.TEXTURE_2D, x);
+          gl.uniform1i(Loc(prog, k), i);
+        });
+        gl.uniform1f(Loc(prog, 'uReach'), w.reach);
+        gl.uniform1f(Loc(prog, 'uPush'), pressure);
+        gl.uniform1f(Loc(prog, 'uSteady'), steady);
+        gl.uniform1f(Loc(prog, 'uFreqStep'), w.freqStep);
+        gl.uniform2f(Loc(prog, 'uCycle'), whole, cycle - whole);
+        gl.uniform1i(Loc(prog, 'uOwnOnly'), step === 'own' ? 1 : 0);
+        gl.bindVertexArray(null);
+        gl.enable(gl.RASTERIZER_DISCARD);
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, w.tf);
+        w.bufs.forEach((b, k) => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, b));
+        gl.beginTransformFeedback(gl.POINTS);
+        gl.drawArrays(gl.POINTS, 0, w.rows * TubeTexW);
+        gl.endTransformFeedback();
+        w.bufs.forEach((_, k) => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, k, null));
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+        gl.disable(gl.RASTERIZER_DISCARD);
+        units.forEach((_, i) => {
+          gl.activeTexture(gl.TEXTURE0 + i);
+          gl.bindTexture(gl.TEXTURE_2D, null);
+        });
+        gl.activeTexture(gl.TEXTURE0);
+      }
       // (copied into the textures the draws read, on the GPU)
-      [w.a, w.r, w.t].forEach((x, k) => {
+      if (step === 'all' || step === 'own' || step === 'copy') [w.a, w.r, w.t].forEach((x, k) => {
         gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, w.bufs[k]);
         gl.bindTexture(gl.TEXTURE_2D, x);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TubeTexW, w.rows, gl.RGBA, gl.FLOAT, 0);
