@@ -5,7 +5,7 @@ import { DecodeInstances, InstanceFloats as LeafInstanceStride } from "../../ver
 import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
 import { CrossSection, DecodeTubes, ProfileSides, TubeTexels, type TubePiece } from "./Tubes";
 import { BuildTreeWind, TubePositions } from "./Wind";
-import { DetailedChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, DetailedTemplateBytes, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreeTubes, type TreeSpecies, type TreeReply, type TreeRequest } from "./TreeTypes";
+import { DetailedChunks, LeafChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, DetailedTemplateBytes, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreeTubes, type TreeSpecies, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
  * Prepares trees grown by Verdant (in its own worker: VerdantGenerator) for
@@ -448,13 +448,13 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     if (kept.length)
       found.push({ set, template, kept, scale });
   }
-  // The crown split into parts (DetailedChunks), each instance in one.
+  // The crown split into parts (LeafChunks), each instance in one.
   const all = found.flatMap(({ kept }) => kept);
   const chunkOf = new Map<object, number>();
-  Partition(all, 0, all.length, 0, DetailedChunks, chunkOf);
-  const chunks = new Float32Array(DetailedChunks * 4);
-  const low = Array.from({ length: DetailedChunks }, () => [Infinity, Infinity, Infinity]);
-  const high = Array.from({ length: DetailedChunks }, () => [-Infinity, -Infinity, -Infinity]);
+  Partition(all, 0, all.length, 0, LeafChunks, chunkOf);
+  const chunks = new Float32Array(LeafChunks * 4), chunkSpread = new Float32Array(LeafChunks);
+  const low = Array.from({ length: LeafChunks }, () => [Infinity, Infinity, Infinity]);
+  const high = Array.from({ length: LeafChunks }, () => [-Infinity, -Infinity, -Infinity]);
   for (const k of all) {
     const c = chunkOf.get(k)!;
     for (let a = 0; a < 3; a++) {
@@ -463,12 +463,14 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     }
   }
   chunks.fill(-1);
-  for (let c = 0; c < DetailedChunks; c++)
+  for (let c = 0; c < LeafChunks; c++)
     if (low[c][0] <= high[c][0])
       chunks.set([0, 1, 2].map((a) => (low[c][a] + high[c][a]) / 2), c * 4);
   for (const k of all) {
     const c = chunkOf.get(k)!, o = c * 4;
-    chunks[o + 3] = Math.max(chunks[o + 3], Math.hypot(k.at[0] - chunks[o], k.at[1] - chunks[o + 1], k.at[2] - chunks[o + 2]) + k.reach * ThinGrowth);
+    const far = Math.hypot(k.at[0] - chunks[o], k.at[1] - chunks[o + 1], k.at[2] - chunks[o + 2]);
+    chunks[o + 3] = Math.max(chunks[o + 3], far + k.reach * ThinGrowth);
+    chunkSpread[c] = Math.max(chunkSpread[c], far);
   }
   const sets: DetailedTree['Sets'] = [];
   for (const { set, template, kept, scale } of found) {
@@ -488,10 +490,10 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     const codes = kept.map(({ at }) => [0, 1, 2].map((a) => range[a] > 0 ? Math.round((at[a] - min[a]) / range[a] * 65535) : 0));
     const slots = kept.map((k, i) => {
       const rank = DetailedRank(codes[i][0], codes[i][1], codes[i][2]);
-      return ThinBands.findIndex((top) => rank < top) * DetailedChunks + chunkOf.get(k)!;
+      return ThinBands.findIndex((top) => rank < top) * LeafChunks + chunkOf.get(k)!;
     });
     const order = kept.map((_, i) => i).sort((a, b) => slots[a] - slots[b] || a - b);
-    const ranges = new Uint32Array(ThinBands.length * DetailedChunks + 1);
+    const ranges = new Uint32Array(ThinBands.length * LeafChunks + 1);
     for (const slot of slots)
       ranges[slot + 1]++;
     for (let r = 1; r < ranges.length; r++)
@@ -605,7 +607,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     woodRanges[r] += woodRanges[r - 1];
   const orderCounts = byOrder.map((_, order) => woodRanges[(order + 1) * DetailedChunks]);
   return {
-    Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), OrderCounts: orderCounts, WoodChunks: woodChunks, WoodRanges: woodRanges, Sets: sets, Chunks: chunks, SeasonKeys: [...seasonKeys], Tint: tint,
+    Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), OrderCounts: orderCounts, WoodChunks: woodChunks, WoodRanges: woodRanges, Sets: sets, Chunks: chunks, ChunkSpread: chunkSpread, SeasonKeys: [...seasonKeys], Tint: tint,
     TubeRings: tubes.Rings, Wind: wind && { Data: wind.Data, Count: wind.Count, Reach: wind.Reach, ReferenceSpeed: wind.ReferenceSpeed },
     TubeSegments: segmentsSorted.rings, TubeRanges: segmentsSorted.ranges, TubeTips: tipsSorted.rings, TipRanges: tipsSorted.ranges, TubeRadii: tubeRadii,
     SegmentRadii: segmentsSorted.radii, TipRadii: tipsSorted.radii,

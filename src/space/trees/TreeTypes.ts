@@ -233,18 +233,20 @@ export interface DetailedTree {
     Carriers: Uint16Array,
     /**
      * Where its instances of each band and part of the crown start
-     * (ThinBands.length x DetailedChunks + 1): sorted by band, then by
-     * part (DetailedChunks), so each is a run, and runs next to each other
+     * (ThinBands.length x LeafChunks + 1): sorted by band, then by
+     * part (LeafChunks), so each is a run, and runs next to each other
      * can be drawn together.
      */
     Ranges: Uint32Array,
   }[];
   /**
-   * The parts of its crown its instances are sorted into (DetailedChunks):
+   * The parts of its crown its instances are sorted into (LeafChunks):
    * each a sphere round them (in the tree's frame, before its size: centre,
    * radius; radius -1 for none), with room for them grown when thinned.
    */
   Chunks: Float32Array;
+  /** How far each of those parts' instances are from its centre at most (without their own reach): what its nearest point is judged by. */
+  ChunkSpread: Float32Array;
   /** Verdant's seasonKeys (for the templates' colours). */
   SeasonKeys: number[];
   /** All its colours times this (TreeSpecies.tint: its own meshes' already are). */
@@ -377,6 +379,14 @@ export const NearSwitch = (order: number, [start, end]: [number, number]) => sta
  * so parts of it off screen can be left out (NearTrees).
  */
 export const DetailedChunks = 16;
+/**
+ * And its leaves and the like (the templates' instances) into this many, of
+ * as many each: small enough that a part's nearest point tells how big its
+ * leaves are on screen (NearTrees picks their level of detail and how many
+ * are drawn by it; with the camera inside the crown, a sixteenth of it
+ * round the camera was all drawn at the finest).
+ */
+export const LeafChunks = 256;
 
 /**
  * Instances further off are thinned out (NearTrees: each kept with the

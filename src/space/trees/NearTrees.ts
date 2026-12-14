@@ -16,7 +16,7 @@ import { RibbonPixels, RootsAsGrownGLSL, TubeGrid, TubeSides, TubeTexels, TubeVe
 import { TreeSpacing } from "./Woods";
 import { FootBelowGround, PlaceBlock, type CensusReply, type CensusRequest, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
 import TreePlaceWorkerUrl from "./TreePlaceWorker.ts?worker";
-import { ClusterFloats, MaxClusters, DetailedChunks, DetailedInstanceBytes, DetailedRank, DetailedRankGLSL, ThinBands, DetailedTemplateBytes, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, TwigSides, Slots, StandReach, StandCells, StandSizeMost, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
+import { ClusterFloats, MaxClusters, DetailedChunks, LeafChunks, DetailedInstanceBytes, DetailedRank, DetailedRankGLSL, ThinBands, DetailedTemplateBytes, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, TwigSides, Slots, StandReach, StandCells, StandSizeMost, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
  * Trees close up (within Settings.TreeDistance3D), in 3D, as engines draw them between
@@ -839,7 +839,7 @@ export default class NearTrees {
   private readonly templateBuffers = new Map<string, { fruit: boolean, parts: (TemplateLevel & { finer: TemplateLevel[] })[] }>();
   private readonly detailedBuffers = new Map<number, {
     wood: WebGLVertexArrayObject, woodCount: number, orderCounts: number[], seasonKeys: number[], tint: number,
-    sets: DetailedSetBuffers[], buffers: WebGLBuffer[], chunks: Float32Array, woodChunks: Float32Array, woodRanges: Uint32Array,
+    sets: DetailedSetBuffers[], buffers: WebGLBuffer[], chunks: Float32Array, chunkSpread: Float32Array, woodChunks: Float32Array, woodRanges: Uint32Array,
     tubes: TubeBuffers,
     /** Its kind's rig for the wind (null: it stands still). */
     wind: WindRigTexture | null,
@@ -1308,7 +1308,7 @@ export default class NearTrees {
     };
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    this.detailedBuffers.set(index, { wood, woodCount: tree.Indices.length, orderCounts: tree.OrderCounts, seasonKeys: tree.SeasonKeys, tint: tree.Tint, sets, buffers, chunks: tree.Chunks,
+    this.detailedBuffers.set(index, { wood, woodCount: tree.Indices.length, orderCounts: tree.OrderCounts, seasonKeys: tree.SeasonKeys, tint: tree.Tint, sets, buffers, chunks: tree.Chunks, chunkSpread: tree.ChunkSpread,
       woodChunks: tree.WoodChunks, woodRanges: tree.WoodRanges, tubes, wind: tree.Wind && this.windPoses.Upload(tree.Wind as TreeWind) });
   }
 
@@ -2063,15 +2063,15 @@ export default class NearTrees {
    *   OutsideOrders unless the camera or the player is in the tree.
    * A tree all on screen and near is a draw a set and part, as before.
    */
-  private detailedRuns(tree: { sets: DetailedSetBuffers[], chunks: Float32Array, woodChunks: Float32Array, woodRanges: Uint32Array, tubes: TubeBuffers },
+  private detailedRuns(tree: { sets: DetailedSetBuffers[], chunks: Float32Array, chunkSpread: Float32Array, woodChunks: Float32Array, woodRanges: Uint32Array, tubes: TubeBuffers },
     viewProjection: ReadonlyMat4, chartX: ReadonlyVec3, base: number[], up: ReadonlyVec3, yaw: number, size: number, inside: boolean) {
     const x = vec3.scaleAndAdd(vec3.create(), chartX, up, -vec3.dot(chartX, up));
     vec3.normalize(x, x);
     const z = vec3.cross(vec3.create(), x, up);
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const thinScale = this.thinScale(), planes = ScreenPlanes(viewProjection);
-    /** How far the part `k` of `chunks` is from the camera (to its nearest), or -1 off screen (or none). */
-    const distance = (chunks: Float32Array, k: number) => {
+    /** How far the part `k` of `chunks` is from the camera (to its nearest; with `spread`, to the nearest of what's in it: see ChunkSpread), or -1 off screen (or none). */
+    const distance = (chunks: Float32Array, k: number, spread?: Float32Array) => {
       const o = k * 4, radius = chunks[o + 3] * size;
       if (radius < 0)
         return -1;
@@ -2079,19 +2079,19 @@ export default class NearTrees {
       const centre = [0, 1, 2].map((a) => base[a] + (x[a] * (px * c + pz * s) + up[a] * py + z[a] * (pz * c - px * s)) * size);
       if (this.Cull && !SphereInside(planes, centre, radius))
         return -1;
-      return Math.max(Math.hypot(centre[0], centre[1], centre[2]) - radius, 1e-3);
+      return Math.max(Math.hypot(centre[0], centre[1], centre[2]) - (spread ? spread[k] * size : radius), 1e-3);
     };
     /**
-     * Joins slot runs: those of `ranges` (slots of DetailedChunks each) whose
+     * Joins slot runs: those of `ranges` (slots of `chunks` each) whose
      * `wanted` says so, and across up to `gap` unwanted between two (drawn
      * too: a draw costs the CPU more than a few vertices cost the GPU, and
      * the shader leaves out what's thinned).
      */
-    const joined = (ranges: Uint32Array, wanted: (group: number, k: number) => boolean, gap = 0) => {
+    const joined = (ranges: Uint32Array, chunks: number, wanted: (group: number, k: number) => boolean, gap = 0) => {
       const runs: number[] = [];
       for (let slot = 0; slot + 1 < ranges.length; slot++) {
         const first = ranges[slot], count = ranges[slot + 1] - first;
-        if (!count || !wanted(Math.floor(slot / DetailedChunks), slot % DetailedChunks))
+        if (!count || !wanted(Math.floor(slot / chunks), slot % chunks))
           continue;
         if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] + gap >= first)
           runs[runs.length - 1] = first + count - runs[runs.length - 2];
@@ -2106,7 +2106,7 @@ export default class NearTrees {
     const pixel = 2 / (scaleY * this.gl.drawingBufferHeight);
     // Per set and part of the crown, the bands it keeps (0: off screen):
     // by how far its leaves are all drawn (this.thinNear).
-    const crownNears = Array.from({ length: DetailedChunks }, (_, k) => distance(tree.chunks, k));
+    const crownNears = Array.from({ length: LeafChunks }, (_, k) => distance(tree.chunks, k, tree.chunkSpread));
     const runs = tree.sets.map((set) => {
       const all = this.thinNear(set.decode.leafSize * size, viewProjection);
       const bands = crownNears.map((near) => {
@@ -2126,7 +2126,7 @@ export default class NearTrees {
       return set.parts.map((part) => {
         if (!part.finer.length)
           return [set.instances * vertices < MinSplitVertices ? (bands.some((b) => b > 0) ? [0, set.instances] : [])
-            : joined(set.ranges, (band, k) => band < bands[k], Math.ceil(JoinVertices / Math.max(1, vertices)))];
+            : joined(set.ranges, LeafChunks, (band, k) => band < bands[k], Math.ceil(JoinVertices / Math.max(1, vertices)))];
         const rows = [...part.finer.map((level) => level.rows), part.rows];
         const levels = pixels.map((across) => {
           let level = rows.length - 1;
@@ -2134,7 +2134,32 @@ export default class NearTrees {
             level--;
           return level;
         });
-        return rows.map((_, level) => joined(set.ranges, (band, k) => band < bands[k] && levels[k] === level));
+        // Each level's runs, in one pass over the slots. A run takes in
+        // the next (and what's between them, and at the finer level of the
+        // two) where that's fewer than JoinVertices more to draw: a draw
+        // costs the CPU more than those cost the GPU.
+        const counts = [...part.finer.map((level) => level.count), part.count];
+        const byLevel: number[][] = rows.map(() => []);
+        let level = -1, start = 0, end = 0;
+        for (let slot = 0; slot + 1 < set.ranges.length; slot++) {
+          const first = set.ranges[slot], count = set.ranges[slot + 1] - first, k = slot % LeafChunks;
+          if (!count || Math.floor(slot / LeafChunks) >= bands[k])
+            continue;
+          const finer = Math.min(level, levels[k]);
+          if (level >= 0 && (end - start) * (counts[finer] - counts[level]) + (first - end) * counts[finer] + count * (counts[finer] - counts[levels[k]]) <= JoinVertices) {
+            level = finer;
+            end = first + count;
+            continue;
+          }
+          if (level >= 0)
+            byLevel[level].push(start, end - start);
+          level = levels[k];
+          start = first;
+          end = first + count;
+        }
+        if (level >= 0)
+          byLevel[level].push(start, end - start);
+        return byLevel;
       });
     });
     // Per part of the wood, the orders it keeps.
@@ -2208,7 +2233,7 @@ export default class NearTrees {
         else
           runs.push(first, end - first);
       }
-    return { runs, woodRuns: joined(tree.woodRanges, (order, k) => order <= orders[k]), tubeRuns };
+    return { runs, woodRuns: joined(tree.woodRanges, DetailedChunks, (order, k) => order <= orders[k]), tubeRuns };
   }
 
   /**
