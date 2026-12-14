@@ -267,6 +267,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         };
         L.push('gpu empty frame (clear, read back): ' + f1(none) + ' ms');
         for (const [name, part] of [['wind (frames on the cpu, points on the gpu)', 'wind'], ['wind, its frames on the cpu and their upload alone', 'wind-frames'],
+          ['wind, its frames on the cpu alone (not uploaded)', 'wind-walk'], ['wind, its point pass reading nothing (outputs written, not copied)', 'wind-bare'],
           ['wind, its points alone (not copied)', 'wind-points'], ['wind, without the parent\'s bend at each point (copied)', 'wind-own'],
           ['wind, its copy into the textures alone', 'wind-copy'], ['sun volume drawn again', 'sun']] as const) {
           const ms = await gpuTime(null, 1, false, part);

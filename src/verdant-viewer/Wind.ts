@@ -174,8 +174,12 @@ export function WindFitError(tg: TubeGl) {
  * points on the GPU (VsTubeWind); then the result bound for the frame's draws (WindUnitA,
  * WindUnitR, WindUnitT). No rig: the points as baked.
  */
-/** A step of the wind's job alone, for the performance report: the frames on the CPU and their upload; the points without the copy; the points without their parent's bend (copied); the copy. */
-export type WindStep = 'all' | 'frames' | 'points' | 'own' | 'copy';
+/**
+ * A step of the wind's job alone, for the performance report: the frames on the CPU and their upload; the
+ * frames' walk without the upload; the points without the copy; the points without their parent's bend
+ * (copied); the point pass reading nothing, its outputs written; the copy.
+ */
+export type WindStep = 'all' | 'frames' | 'walk' | 'points' | 'own' | 'bare' | 'copy';
 
 export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindStep = 'all') {
   const gl = scene.gl, w = tg && tg.wind;
@@ -198,7 +202,7 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindS
       };
       // the frames: a bearing tube's base where its parent's point is taken
       const FR = w.frameR, FT = w.frameT;
-      if (step !== 'copy') {
+      if (step !== 'copy' && step !== 'bare') {
         w.bearing.forEach((tube, s) => {
           FT[s * 4 + 3] = factor(tube);
           const ps = w.parentSlot[tube];
@@ -224,12 +228,12 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindS
           FT[s * 4] = tx; FT[s * 4 + 1] = ty; FT[s * 4 + 2] = tz;
         });
         const frameRows = FR.length / 4 / TubeTexW;
-        for (const [x, data] of [[w.frameRTex, FR], [w.frameTTex, FT]] as const) {
+        if (step !== 'walk') for (const [x, data] of [[w.frameRTex, FR], [w.frameTTex, FT]] as const) {
           gl.bindTexture(gl.TEXTURE_2D, x);
           gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TubeTexW, frameRows, gl.RGBA, gl.FLOAT, data);
         }
       }
-      if (step !== 'frames' && step !== 'copy') {
+      if (step !== 'frames' && step !== 'walk' && step !== 'copy') {
         // the points (each frame's cycle of the least frequency: its 256ths and the rest, so a tube's own is exact in floats)
         const cycle = (t * w.freqStep) % 1, whole = Math.floor(cycle * 256) / 256;
         const prog = scene.progTubeWind as WebGLProgram;
@@ -247,6 +251,7 @@ export function WindTubes(tg: TubeGl | null, t: number, mps: number, step: WindS
         gl.uniform1f(Loc(prog, 'uFreqStep'), w.freqStep);
         gl.uniform2f(Loc(prog, 'uCycle'), whole, cycle - whole);
         gl.uniform1i(Loc(prog, 'uOwnOnly'), step === 'own' ? 1 : 0);
+        gl.uniform1i(Loc(prog, 'uBare'), step === 'bare' ? 1 : 0);
         gl.bindVertexArray(null);
         gl.enable(gl.RASTERIZER_DISCARD);
         gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, w.tf);

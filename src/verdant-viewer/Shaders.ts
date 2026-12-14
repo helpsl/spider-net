@@ -441,6 +441,7 @@ export const VsTubeWind = `#version 300 es
   uniform float uReach, uPush, uSteady, uFreqStep;
   uniform vec2 uCycle;                      // the cycles of the least frequency: whole 256ths, and the rest
   uniform bool uOwnOnly;                    // (the report's try: the parent's bend left out)
+  uniform bool uBare;                       // (the report's try: nothing read, the outputs written)
   out vec4 oA;                              // the bent point, and its radius
   out vec4 oR;                              // its rotation
   out vec4 oT;                              // what it carries moves by R x + T (VsInst)
@@ -459,6 +460,7 @@ export const VsTubeWind = `#version 300 es
   }
   void main() {
     int i = gl_VertexID;
+    if (uBare) { oA = vec4(float(i)); oR = vec4(uPush); oT = vec4(uSteady); return; }
     ivec2 c = at(i);
     vec4 rest = texelFetch(uBakeA, c, 0);
     float info = texelFetch(uInfo, c, 0).r;
