@@ -12,15 +12,16 @@ import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, 
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, WindUnitA, WindUnitR, WindUnitT, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
+import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, VsTubeWind, WindUnitA, WindUnitR, WindUnitT, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
-import { BakeTubes, BindWind, WindTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
+import { BakeTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
+import { BindWind, WindFitError, WindTubes } from './Wind';
 import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
 
 /** A measurement of the GPU's time under way (gpuTime): a part of the frame drawn alone, a few times. */
 interface GpuJob {
   only: WebGLProgram | null | undefined;
-  /** Instead of passes: the wind's bend (WindTubes), or the sun's volume drawn again. */
+  /** Instead of passes: the wind (WindTubes), or the sun's volume drawn again. */
   part?: 'wind' | 'sun';
   scale: number;
   noBark: boolean;
@@ -60,6 +61,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const progTube = scene.progTube = MakeProg(VsTube, FsMainOf(true));
     const progTubeFar = scene.progTubeFar = MakeProg(VsTube, FsMainOf('far'));   // (tubes of TubeFarSides or fewer)
     scene.progTubeBake = MakeProg(VsTubeBake, FsTubeBake);
+    scene.progTubeWind = MakeProg(VsTubeWind, FsNone, ['oA', 'oR', 'oT'], true);
     scene.progTubeSel = MakeProg(VsTubeBake, FsTubeSel);
     try { scene.progInstPick = MakeProg(VsInstPick, FsNone, ['vLevel']); } catch { scene.progInstPick = null; }
     const progOrgan = scene.progOrgan = MakeProg(VsOrgan, FsMain);
@@ -216,6 +218,8 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       L.push('canvas ' + canvas.clientWidth + ' x ' + canvas.clientHeight + ' css px, device pixel ratio ' + (window.devicePixelRatio || 1) + ', canvas ' + canvas.width + ' x ' + canvas.height + ', samples ' + gl.getParameter(gl.SAMPLES));
       L.push('plant: ' + scene.activePreset + '; tris ' + text('st-tris') + ', branches ' + text('st-br') + ', leaves ' + text('st-lf') + ', generated in ' + text('st-ms') + '; season ' + state.season + ', wind ' + state.wind);
       if (scene.tubeGL) L.push('tubes ' + scene.tubeGL.set.tubeCount + ', points ' + scene.tubeGL.set.pointCount + '; instance sets ' + scene.instMeshes.filter(Boolean).length);
+      const fit = scene.tubeGL && scene.tubeGL.wind && state.wind > 0 ? WindFitError(scene.tubeGL) : null;
+      if (fit) L.push("wind: each point's bend a cubic in its tube's factor, up to " + fit.reach + '; off the bend walked by at most ' + (fit.worst * 1000).toFixed(2) + ' mm, where points move up to ' + (fit.most * 1000).toFixed(0) + ' mm');
       const keep = { ...cam };
       const views: [string, Partial<typeof cam>][] = [['as shown', {}], ['half the distance', { dist: keep.dist * 0.5 }], ['trunk close-up', { dist: 1.6, targetY: 1.0, pitch: 0.05 }]];
       for (const [label, change] of views) {
@@ -262,7 +266,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           L.push('gpu ' + name + ': ' + f1(ms) + ' ms' + (only === undefined ? '' : ' (less the empty frame: ' + f1(Math.max(0, ms - none)) + ')'));
         };
         L.push('gpu empty frame (clear, read back): ' + f1(none) + ' ms');
-        for (const [name, part] of [['wind bent (on the cpu) and sent', 'wind'], ['sun volume drawn again', 'sun']] as const) {
+        for (const [name, part] of [['wind (frames on the cpu, points on the gpu)', 'wind'], ['sun volume drawn again', 'sun']] as const) {
           const ms = await gpuTime(null, 1, false, part);
           L.push('gpu ' + name + ': ' + f1(ms) + ' ms (less the empty frame: ' + f1(Math.max(0, ms - none)) + ')');
         }

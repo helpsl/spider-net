@@ -434,6 +434,67 @@ const WindGlsl = `
   uniform highp sampler2D uWindA, uWindR, uWindT;   // each tube point bent (WindTubes): its place, its rotation, and its move of what it carries (R x + T)
   vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 `;
+/**
+ * The wind bending the tubes' points (WindTubes), a vertex a point, by transform feedback:
+ * the point's own bend from its tube's base (WindFit's cubic in its tube's factor over the
+ * fit's reach), then, carried (not held from its base to it), the base's move: the frame
+ * of the tube it is borne by (on the CPU), after that tube's own bend where it is borne.
+ */
+export const VsTubeWind = `#version 300 es
+  precision highp float; precision highp int; precision highp sampler2D;
+  uniform sampler2D uBakeA;                 // the points now (FsTubeBake): at rest, and radius
+  uniform sampler2D uInfo;                  // a point's tube + 1 (negative: not carried; 0: no point)
+  uniform sampler2D uTubeW;                 // a tube's parent's frame's slot (-1: none), the point it is borne at, its frequency's multiple, its phase
+  uniform sampler2D uFrameR, uFrameT;       // a bearing tube's frame: rotation; move, and its factor
+  uniform sampler2D uC0, uC1, uC2, uC3, uC4, uC5;   // a point's cubic: its rotation vector's coefficients, its move's
+  uniform float uReach, uPush, uSteady, uFreqStep;
+  uniform vec2 uCycle;                      // the cycles of the least frequency: whole 256ths, and the rest
+  out vec4 oA;                              // the bent point, and its radius
+  out vec4 oR;                              // its rotation
+  out vec4 oT;                              // what it carries moves by R x + T (VsInst)
+  const int TW = ${TubeTexW};
+  ivec2 at(int i) { return ivec2(i % TW, i / TW); }
+  vec4 qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+  vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+  vec4 qexp(vec3 w) { float a = length(w); return a < 1e-9 ? vec4(0.5 * w, 1.0) : vec4(w * (sin(0.5 * a) / a), cos(0.5 * a)); }
+  void own(int i, float b, vec3 rest, out vec4 R, out vec3 x) {
+    ivec2 c = at(i);
+    float s = b / uReach;
+    vec3 w = s * (texelFetch(uC0, c, 0).xyz + s * (texelFetch(uC1, c, 0).xyz + s * texelFetch(uC2, c, 0).xyz));
+    vec3 d = s * (texelFetch(uC3, c, 0).xyz + s * (texelFetch(uC4, c, 0).xyz + s * texelFetch(uC5, c, 0).xyz));
+    R = qexp(w);
+    x = rest + d;
+  }
+  void main() {
+    int i = gl_VertexID;
+    ivec2 c = at(i);
+    vec4 rest = texelFetch(uBakeA, c, 0);
+    float info = texelFetch(uInfo, c, 0).r;
+    if (info == 0.0) { oA = rest; oR = vec4(0.0, 0.0, 0.0, 1.0); oT = vec4(0.0); return; }
+    vec4 tw = texelFetch(uTubeW, at(int(abs(info)) - 1), 0);
+    // its tube's factor: the pressure times a steady push that gusts, and its swing
+    float f = tw.z * uFreqStep, fs = f / ${WindSwingHz.toFixed(4)};
+    float cyc = fract(fract(tw.z * uCycle.x) + tw.z * uCycle.y);
+    float b = uPush * (uSteady + ${WindSwing.toFixed(4)} / (1.0 + fs * fs) * sin(6.28318530718 * cyc + tw.w));
+    vec4 R; vec3 x;
+    own(i, b, rest.xyz, R, x);
+    if (info > 0.0 && tw.x >= 0.0) {
+      ivec2 sl = at(int(tw.x));
+      int q = int(tw.y);
+      vec4 FR = texelFetch(uFrameR, sl, 0), FT = texelFetch(uFrameT, sl, 0);
+      vec3 rq = texelFetch(uBakeA, at(q), 0).xyz, xq;
+      vec4 Rq;
+      own(q, FT.w, rq, Rq, xq);
+      vec3 T = xq - qrot(Rq, rq);
+      if (texelFetch(uInfo, at(q), 0).r > 0.0) { T = qrot(FR, T) + FT.xyz; Rq = qmul(FR, Rq); }
+      x = qrot(Rq, x) + T;
+      R = qmul(Rq, R);
+    }
+    oA = vec4(x, rest.w);
+    oR = R;
+    oT = vec4(x - qrot(R, rest.xyz), 0.0);
+  }`;
+
 export const TubeFuncs = `
   uniform usampler2D uPts;                 // point records
   const int TW = ${TubeTexW};

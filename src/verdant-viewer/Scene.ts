@@ -42,6 +42,7 @@ export const scene = {
   progOrgan: null as unknown as WebGLProgram,
   progFrond: null as unknown as WebGLProgram,
   progTubeBake: null as WebGLProgram | null,
+  progTubeWind: null as WebGLProgram | null,
   progTubeSel: null as unknown as WebGLProgram,
   /** The instances' level pick (VsInstPick); null where it failed: picked on the CPU. */
   progInstPick: null as WebGLProgram | null,
