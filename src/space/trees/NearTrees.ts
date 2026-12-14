@@ -8,7 +8,7 @@ import { CreateCardAtlas, NextFrame } from "../CardAtlas";
 import { MipCardAtlas } from "../CardMipsGpu";
 import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
-import { NearFade, Settings, TreePictures } from "../Settings";
+import { NearFade, Settings, TreePictures, type GameSettings } from "../Settings";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { DrawTreeCopies, DrawTreeOwn, DrawTreeTubes, ReleaseTree, ReleaseTreeTemplates, TubeGrids, TubeInputGLSL, TubeTriangles, TubeUniformsOf, UploadTree, UploadTreeTemplates, type TemplatesOnGPU, type TubeUniforms } from "./TreeDraw";
@@ -111,6 +111,15 @@ const DetailedKept = 8;
  * LeafPrunePx): as many to a part of the screen at any
  * distance, each grown to make up the area of those left out.
  */
+/**
+ * The most triangles of leaves the trees drawn whole are sent to the GPU
+ * with in a frame (Settings.TreeBudget; by Settings.TreeDetail): where
+ * they'd be more (several trees whole at once, in a dense wood), all are
+ * thinned and drawn coarser by as much as brings them to it (leafCoarser).
+ * Measured on a phone (PowerVR DXT-48-1536, 974 x 549): 60 frames a second
+ * with 2 million, 40 with 2.5 million, under 30 with 7.7 million.
+ */
+const WholeLeafTriangles: Record<GameSettings['TreeDetail'], number> = { Low: 0.8e6, Normal: 1.5e6, High: 4e6 };
 const LeafPrunePixels = 14, LeafPrunePixelsUnbudgeted = 3;   // (the second with Settings.TreeBudget off)
 /**
  * Twigs of trees drawn whole are left out further off too (by each part of
@@ -1532,6 +1541,15 @@ export default class NearTrees {
   get TwigBudget() {
     return Settings.TreeBudget;
   }
+  /**
+   * How much coarser than LeafPrunePixels and BladeLevelPixels the whole
+   * trees' leaves are drawn (1: as those say), so that they come to
+   * WholeLeafTriangles at most: set from each frame's count for the next
+   * (Prepare), coarser at once where there are too many, finer again slowly.
+   */
+  private leafCoarser = 1;
+  /** The whole trees' leaves' triangles sent to the GPU in the last frame prepared. */
+  WholeLeafTrianglesDrawn = 0;
   /** BladeLevelPixels (a field, so a test can try others on one view). */
   LeafLevel = BladeLevelPixels;
   /** LeafPrunePixels as a test set it on one view (null: by Settings.TreeBudget). */
@@ -1549,12 +1567,12 @@ export default class NearTrees {
    */
   LeafGloss = false;
   /** How far (metres) something `length` metres long is LeafPrunePixels long on screen: leaves that long are all drawn within it (1e6 with Thin off). */
-  private thinNear(length: number, viewProjection: ReadonlyMat4) {
+  private thinNear(length: number, viewProjection: ReadonlyMat4, coarser = 1) {
     if (!this.Thin)
       return 1e6;
     // (Metres a pixel at a metre: the projection's vertical scale is the length of the view-projection's second row.)
     const scaleY = Math.hypot(viewProjection[1], viewProjection[5], viewProjection[9]);
-    return length * scaleY * this.gl.drawingBufferHeight / (2 * this.LeafPrune);
+    return length * scaleY * this.gl.drawingBufferHeight / (2 * this.LeafPrune * coarser);
   }
   /** FineWoodNear on this screen, over what it is on one ThinScreen high. */
   private thinScale() {
@@ -1906,6 +1924,7 @@ export default class NearTrees {
     // frame stays so until StickyMetres further out, so one at the edge of
     // the range doesn't switch back and forth.
     const whole = new Set<Placed>();
+    let leafTriangles = 0;
     if (detailedOn && this.detailed) {
       const trees = this.detailed.trees;
       const wasWhole = this.wholeLast;
@@ -1955,6 +1974,12 @@ export default class NearTrees {
         const inside = ranks[i] < 0;
         const { runs, woodRuns, tubeRuns } = buffers ? this.detailedRuns(buffers, viewProjection, chart.AxisX, base, tree.up, tree.yaw, tree.size, inside)
           : { runs: [], woodRuns: [], tubeRuns: { segments: [], tips: [] } };
+        if (buffers)
+          runs.forEach((parts, set) => parts.forEach((levels, part) => levels.forEach((levelRuns, level) => {
+            const of = buffers.sets[set].parts[part], indices = (of.finer[level] ?? of).count;
+            for (let r = 1; r < levelRuns.length; r += 2)
+              leafTriangles += levelRuns[r] * indices / 3;
+          })));
         this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, slope: tree.slope, inside, runs, woodRuns, tubeRuns, pose: null });
       }
       // The nearest kind coming not uploaded yet, if there's room for it.
@@ -1968,6 +1993,15 @@ export default class NearTrees {
       }
     }
     this.wholeLast = new Set([...whole].map(TreeKey));
+    // The next frame's leaves by this one's count (their number goes about
+    // as one over the square of leafCoarser): coarser at once, finer by a
+    // tenth a frame at most, and only once well under (so it settles).
+    this.WholeLeafTrianglesDrawn = leafTriangles;
+    const most = Settings.TreeBudget ? WholeLeafTriangles[Settings.TreeDetail] : Infinity;
+    if (leafTriangles > most)
+      this.leafCoarser = Math.min(this.leafCoarser * Math.sqrt(leafTriangles / most), 16);
+    else if (leafTriangles < most * 0.8)
+      this.leafCoarser = Math.max(1, this.leafCoarser * Math.max(0.9, Math.sqrt(leafTriangles / (most * 0.9))));
 
     // Each species' trees in reach, relative to the camera, with their fades.
     const counts = Array.from(this.species, () => 0);
@@ -2011,7 +2045,7 @@ export default class NearTrees {
         }
         let band = bands[bands.length - 1];
         if (!band || band.band !== bandsOf[i])
-          bands.push(band = { band: bandsOf[i], first: n, count: 0, size: 0, sides: 0, pieces: [0, 0] });
+          bands.push(band = { band: bandsOf[i], first: n, count: 0, size: 0, sides: 0, pieces: [0, 0], groups: [[], []] });
         band.count++;
         band.size = Math.max(band.size, tree.size);
       });
@@ -2020,7 +2054,8 @@ export default class NearTrees {
         // (Metres a pixel at the band's nearest; the first band's trees are drawn in full.)
         const across = band.band ? WoodBandNear * WoodBandStep ** (band.band - 1) * pixel : 0;
         const widest = Math.max(tubes.parts[0].radii[0] ?? 0, tubes.parts[1].radii[0] ?? 0);
-        const sides = TubeSides.find((count) => count >= tubes.sides || (count === 2 ? widest * band.size * 2 < across * RibbonPixels : widest * band.size * (1 - Math.cos(Math.PI / count)) < across * 0.5)) ?? tubes.sides;
+        const round = (radius: number, count: number) => count >= tubes.sides || (count === 2 ? radius * band.size * 2 < across * RibbonPixels : radius * band.size * (1 - Math.cos(Math.PI / count)) < across * 0.5);
+        const sides = TubeSides.find((count) => round(widest, count)) ?? tubes.sides;
         const pieces = tubes.parts.map((part) => {
           // (The limbs: thickest first, so the first too thin by halving.)
           const least = across * pixels / (2 * band.size);
@@ -2034,7 +2069,37 @@ export default class NearTrees {
           }
           return end;
         }) as [number, number];
-        return { sides, pieces };
+        // The trunk with those sides; the limbs (thickest first) each with
+        // the sides its own width needs, in runs: one as thick as the
+        // trunk's sides for all of them was most of the wood's triangles.
+        const groups = tubes.parts.map((part, tip) => {
+          const runs: { sides: number, first: number, count: number }[] = [];
+          const trunk = Math.min(part.trunk, pieces[tip]);
+          if (trunk > 0)
+            runs.push({ sides, first: 0, count: trunk });
+          let from = trunk;
+          for (let k = TubeSides.indexOf(sides); k >= 0 && from < pieces[tip]; k--) {
+            // (The first limb that fewer sides than these would do for.)
+            let low = from, end = pieces[tip];
+            while (k > 0 && low < end) {
+              const middle = (low + end) >> 1;
+              if (round(part.radii[middle], TubeSides[k - 1]))
+                end = middle;
+              else
+                low = middle + 1;
+            }
+            if (end > from) {
+              const last = runs[runs.length - 1];
+              if (last && last.sides === TubeSides[k] && last.first + last.count === from)
+                last.count += end - from;
+              else
+                runs.push({ sides: TubeSides[k], first: from, count: end - from });
+            }
+            from = end;
+          }
+          return runs;
+        });
+        return { sides, pieces, groups };
       };
       for (const band of bands) {
         Object.assign(band, fit(wood, band, TubeMinPixels));
@@ -2110,7 +2175,7 @@ export default class NearTrees {
     // by how far its leaves are all drawn (this.thinNear).
     const crownNears = Array.from({ length: LeafChunks }, (_, k) => distance(tree.chunks, k, tree.chunkSpread));
     const runs = tree.sets.map((set) => {
-      const all = this.thinNear(set.decode.leafSize * size, viewProjection);
+      const all = this.thinNear(set.decode.leafSize * size, viewProjection, this.leafCoarser);
       const bands = crownNears.map((near) => {
         const keep = near < 0 ? 0 : Math.min(1, (all / near) ** 2);
         // The bands below what it keeps, and the one it's in.
@@ -2132,7 +2197,7 @@ export default class NearTrees {
         const rows = [...part.finer.map((level) => level.rows), part.rows];
         const levels = pixels.map((across) => {
           let level = rows.length - 1;
-          while (level > 0 && rows[level] * this.LeafLevel < across)
+          while (level > 0 && rows[level] * this.LeafLevel * this.leafCoarser < across)
             level--;
           return level;
         });
@@ -2333,7 +2398,7 @@ export default class NearTrees {
         gl.uniform1f(u.u_fruit, set.fruit ? 1 : 0);
         const d = set.decode;
         gl.uniform4f(u.u_positionMin, d.positionMin[0], d.positionMin[1], d.positionMin[2], d.scale);
-        gl.uniform2f(u.u_thin, this.thinNear(d.leafSize * size, viewProjection), this.Thin ? ThinBands[0] : 1);
+        gl.uniform2f(u.u_thin, this.thinNear(d.leafSize * size, viewProjection, this.leafCoarser), this.Thin ? ThinBands[0] : 1);
         gl.uniform4f(u.u_positionRange, d.positionRange[0], d.positionRange[1], d.positionRange[2], d.bendMax);
         gl.uniform2f(u.u_colorRange, d.colorRange[0], d.colorRange[1]);
         set.arrays.forEach((array, part) => (drawn[part] ?? []).forEach((levelRuns, level) => {
@@ -2389,17 +2454,19 @@ export default class NearTrees {
           gl.uniform1i(wu.u_tip, tip ? NearTipBands : 0);
           for (const band of this.woodBands[s] ?? []) {
             const drawn = wood === species.wood ? band : band.twigs;
-            const grid = drawn && part.grids.find((g) => g.sides === drawn.sides);
-            if (!drawn || !grid || !drawn.pieces[tip])
-              continue;
-            gl.uniform1i(wu.u_sides, grid.sides);
-            gl.uniform1i(wu.u_pieceVertices, grid.pieceVertices);
-            gl.bindVertexArray(grid.array);
-            if (grid.pointedAt !== band.first) {
-              this.bindInstances(species.instances, band.first);
-              grid.pointedAt = band.first;
+            for (const run of drawn?.groups[tip] ?? []) {
+              const grid = part.grids.find((g) => g.sides === run.sides);
+              if (!grid)
+                continue;
+              gl.uniform1i(wu.u_sides, grid.sides);
+              gl.uniform1i(wu.u_pieceVertices, grid.pieceVertices);
+              gl.bindVertexArray(grid.array);
+              if (grid.pointedAt !== band.first) {
+                this.bindInstances(species.instances, band.first);
+                grid.pointedAt = band.first;
+              }
+              gl.drawElementsInstanced(gl.TRIANGLES, run.count * grid.pieceIndices, grid.indexType, run.first * grid.pieceIndices * (grid.indexType === gl.UNSIGNED_INT ? 4 : 2), band.count);
             }
-            gl.drawElementsInstanced(gl.TRIANGLES, drawn.pieces[tip] * grid.pieceIndices, grid.indexType, 0, band.count);
           }
         });
       }
@@ -2672,8 +2739,10 @@ interface WoodBand {
   size: number;
   sides: number;
   pieces: [number, number];
+  /** Its segments' and tips' pieces in runs, each with the sides its limbs need. */
+  groups: { sides: number, first: number, count: number }[][];
   /** With no pictures: the same for its finer branches. */
-  twigs?: { sides: number, pieces: [number, number] };
+  twigs?: { sides: number, pieces: [number, number], groups: { sides: number, first: number, count: number }[][] };
 }
 
 /** A kind of tree's trunk and limbs for drawing near trees (see NearTrees.woodTubes): its rings, and its segments' and tips' pieces. */
