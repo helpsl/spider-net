@@ -21,9 +21,9 @@ import type { TubeSet } from "../../verdant/package/Verdant";
 /**
  * Texels (RGBA32F) a ring: centre and radius; frame normal and AO; tangent and colour (packed: TubeColour); profile (flags: ProfileFlags;
  * and 4 × how much of its ribs' depth it has, 0..255: none where it leaves its parent, all from 1.5 of its radius out),
- * how far along its tube, 1 for a root's (else 0), and its tube's seat's ring + 1 (0: none, or too far from it to matter).
+ * how far along its tube, -1 for a root's (else the sway point that carries it in the wind + 1, see Wind.ts; 0: none), and its tube's seat's ring + 1 (0: none, or too far from it to matter).
  * A seat takes a ring's place among them: the parent's point there and its bark's radius; the parent's axis and the tube's base radius
- * (negative where the parent ends there: past its tip, the bark is round the tip).
+ * (negative where the parent ends there: past its tip, the bark is round the tip); in its fourth texel, as a ring's, the sway point that carries the parent's point + 1.
  */
 export const TubeTexels = 4;
 /** Rings a row of the texture (TubeTexels × this texels wide: 2048, as wide as every WebGL 2 device takes). */
@@ -63,7 +63,7 @@ const TubeColour = (c: number[]) => [0, 1, 2].reduce((v, k) => v * 256 + Math.ro
  * on the way between the rings either side) are left out: its straight,
  * evenly tapering stretches drawn as one segment.
  */
-export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance = 0, fromOrder = 0, toOrder = Infinity): TubeRings {
+export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance = 0, fromOrder = 0, toOrder = Infinity, carrier?: Int32Array): TubeRings {
   const tv = new DataView(set.tubes.buffer, set.tubes.byteOffset, set.tubes.byteLength);
   const pv = new DataView(set.points.buffer, set.points.byteOffset, set.points.byteLength);
   const pb = set.points;
@@ -105,7 +105,7 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
     // points, if its base is at the parent's point (as Verdant's viewer).
     const root = (flags & 16) !== 0, swell = root ? set.rootJunctionSwell : set.junctionSwell;
     const parent = tv.getUint32(b + 6, true);
-    let junction: { at: number[], axis: number[], atTip: boolean, bark: number, base: number, lean: number } | null = null;
+    let junction: { at: number[], axis: number[], atTip: boolean, bark: number, base: number, lean: number, point: number } | null = null;
     if (swell > 0 && parent !== 0xffffffff) {
       const pb16 = parent * 16, parentFirst = tv.getUint32(pb16, true), parentLast = parentFirst + tv.getUint16(pb16 + 4, true) - 1;
       const parentPoint = parentFirst + tv.getUint16(b + 10, true);
@@ -113,7 +113,7 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
       if (Math.hypot(...sub(pos(first), at)) < rp * 0.75 + 1e-4) {
         const axis = norm(sub(pos(Math.min(parentPoint + 1, parentLast)), pos(parentPoint > parentFirst ? parentPoint - 1 : parentPoint)));
         junction = {
-          at, axis, atTip: parentPoint === parentLast,
+          at, axis, atTip: parentPoint === parentLast, point: parentPoint,
           // (The bark of a ribbed parent: its ribs' valleys, so the collar starts where the tube first shows.)
           bark: rp * (set.tubes[pb16 + 15] & 32 ? 1 - set.crossSection.ribDepth : 1),
           base: radius(first),
@@ -149,7 +149,7 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
     if (junction && seated.some((near) => near)) {
       seat = rings.length / (TubeTexels * 4) + 1;
       rings.push(junction.at[0], junction.at[1], junction.at[2], junction.bark, junction.axis[0], junction.axis[1], junction.axis[2],
-        Math.max(junction.base, 1e-5) * (junction.atTip ? -1 : 1), 0, 0, 0, 0, 0, 0, 0, 0);
+        Math.max(junction.base, 1e-5) * (junction.atTip ? -1 : 1), 0, 0, 0, 0, 0, 0, carrier ? carrier[junction.point] + 1 : 0, 0);
     }
     const firstRing = rings.length / (TubeTexels * 4);
     KeptRings(along.map((g) => g.c), radii, tolerance).forEach((q, kept) => {
@@ -159,7 +159,7 @@ export function DecodeTubes(set: TubeSet, crop: number, tint: number, tolerance 
       n = dot(n, n) > 1e-8 ? norm(n) : norm(cross(g.tan, Math.abs(g.tan[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
       const c = g.j * 16;
       rings.push(g.c[0], g.c[1], g.c[2], r, n[0], n[1], n[2], pb[c + 10] / 255, g.tan[0], g.tan[1], g.tan[2], TubeColour(colour(pb[c + 11] / 255)),
-        profile + 4 * Math.round(ribs[q] * 255), (g.j - first) / Math.max(1, last - first), root ? 1 : 0, seated[q] ? seat : 0);
+        profile + 4 * Math.round(ribs[q] * 255), (g.j - first) / Math.max(1, last - first), root ? -1 : carrier ? carrier[g.j] + 1 : 0, seated[q] ? seat : 0);
       if (kept > 0) {
         const o = (firstRing + kept - 1) * TubeTexels * 4, p = [rings[o], rings[o + 1], rings[o + 2]];
         segments.push({ ring: firstRing + kept - 1, order, at: lerp(p, g.c, 0.5), radius: Math.max(r, rings[o + 3]), root });
@@ -256,6 +256,8 @@ uniform highp sampler2D u_rings;
 vec3 rootOnGround(vec3 p);
 // The eye in the tree's own frame (for ribbons, u_sides 2): each program says too.
 vec3 eyeInTree();
+// What the sway point 'carrier' carries, moved by the wind (a point, and two directions): each program says (Wind.ts; WindStillGLSL for none).
+void windPose(int carrier, inout vec3 p, inout vec3 a, inout vec3 b);
 uniform int u_sides;
 uniform int u_tip;
 uniform vec4 u_crossSection;   // ribCount, ribDepth, buttressCount, buttressReach
@@ -319,15 +321,26 @@ void tubeVertex(uint word, int vertex, out vec3 p, out vec3 normal, out vec3 col
     normal = normalize(cross(across, tangent) * (side == 0 ? -1.0 : 1.0) + across * 0.8);
   }
   bark = vec4(0.0);
+  // (In the wind: the ring's point as its carrier has it.)
+  if (t3.z > 0.5) {
+    vec3 none = vec3(0.0);
+    windPose(int(t3.z) - 1, p, normal, none);
+  }
   if (t3.w > 0.5 && u_tip == 0 && u_sides > 2) {
     vec4 seat = ringTexel(int(t3.w) - 1, 0), axis = ringTexel(int(t3.w) - 1, 1);
+    // (The bark it leaves is where the wind has it: the parent's point's carrier.)
+    float seatCarrier = ringTexel(int(t3.w) - 1, 3).z;
+    if (seatCarrier > 0.5) {
+      vec3 none = vec3(0.0);
+      windPose(int(seatCarrier) - 1, seat.xyz, axis.xyz, none);
+    }
     vec3 q = p - seat.xyz;
     float past = dot(q, axis.xyz);
     vec3 fromAxis = q - axis.xyz * (axis.w < 0.0 ? min(past, 0.0) : past);
     float away = length(fromAxis);
     bark = vec4(fromAxis / max(away, 1e-6), 0.85 * (1.0 - smoothstep(seat.w, seat.w + 1.2 * abs(axis.w), away)));
   }
-  if (t3.z > 0.5)
+  if (t3.z < -0.5)
     p = rootOnGround(p);
   uint packed = uint(t2.w);
   colour = vec3(float((packed >> 16) & 255u), float((packed >> 8) & 255u), float(packed & 255u)) / 255.0 * shade;
@@ -338,7 +351,8 @@ void tubeVertex(uint word, int vertex, out vec3 p, out vec3 normal, out vec3 col
 /** TubeVertexGLSL's rootOnGround for a tree on level ground, as it was grown. */
 export const RootsAsGrownGLSL = `vec3 rootOnGround(vec3 p) { return p; }
 // (Pictures have no ribbons: TubeVertexGLSL's eyeInTree isn't read.)
-vec3 eyeInTree() { return vec3(0.0, 0.0, 1e6); }`;
+vec3 eyeInTree() { return vec3(0.0, 0.0, 1e6); }
+void windPose(int carrier, inout vec3 p, inout vec3 a, inout vec3 b) {}`;
 
 /** The rings' texture (DecodeTubes' Rings: TubeVertexGLSL's u_rings). */
 export function UploadRings(gl: WebGL2RenderingContext, rings: Float32Array) {

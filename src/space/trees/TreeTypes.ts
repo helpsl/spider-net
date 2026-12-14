@@ -1,4 +1,5 @@
 /** Messages between the game and TreeWorker. */
+import type { TreeWind } from "./Wind";
 import type { ParamsPatch } from "../../verdant/package/Verdant";
 import type { Plant } from "../../verdant/VerdantGenerator";
 import type { PlantName } from "../../verdant/Plants";
@@ -228,6 +229,8 @@ export interface DetailedTree {
   /** Its instances, a set per template: DetailedInstanceBytes each (only those there in the season), with their decode (DetailedSetDecode). */
   Sets: {
     Template: string, Instances: Uint8Array, Count: number, Decode: DetailedSetDecode,
+    /** For each instance (in their order), the sway point that carries it in the wind + 1 (Wind.ts; 0: none). */
+    Carriers: Uint16Array,
     /**
      * Where its instances of each band and part of the crown start
      * (ThinBands.length x DetailedChunks + 1): sorted by band, then by
@@ -256,6 +259,8 @@ export interface DetailedTree {
    * tip's radius (in their order).
    */
   TubeRings: Float32Array;
+  /** Its rig for the wind (Wind.ts; without what only the worker uses), or null: it has none. */
+  Wind: Omit<TreeWind, 'Carrier'> | null;
   TubeSegments: Uint32Array;
   TubeRanges: Uint32Array;
   TubeTips: Uint32Array;

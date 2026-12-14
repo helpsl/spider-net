@@ -1,6 +1,8 @@
 import { ShadeDisplayGLSL, ShadeMost, ShadePrecision } from "../Display";
 import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
+import { WindPoses, WindReadGLSL, WindStillGLSL, WindUniformNames, type WindRigTexture } from "./WindPoses";
+import { WindSpeedMost, type TreeWind } from "./Wind";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import { CreateCardAtlas, NextFrame } from "../CardAtlas";
 import { MipCardAtlas } from "../CardMipsGpu";
@@ -71,6 +73,8 @@ const SpriteFloats = 8;
  * dozens of draws each, and phones slowed to a crawl with fifteen.)
  */
 const DetailRange = 1.5;
+/** The texture units the trees' poses in the wind are bound to (WindPoses). */
+const PoseTurnUnit = 6, PoseMoveUnit = 7;
 /**
  * With no pictures, a tree's foliage is all drawn within this many metres
  * (on a screen ThinScreen high), and beyond it thinned as the square of the
@@ -358,6 +362,7 @@ out vec4 v_bark;   // where a branch comes out of its parent: the bark's directi
 out vec3 v_smooth; // the wood's smooth normal (tubeVertex)
 layout (location = 7) in vec2 a_slope;   // instance: Placed.slope
 ${shared}
+${WindStillGLSL}
 ${TubeVertexGLSL}
 ${RootOnGroundGLSL('a_slope', 'a_tree.y')}
 // The eye (the origin: everything is camera-relative) in the tree's own frame: treePoint undone.
@@ -402,6 +407,7 @@ out float v_fade;
 out vec4 v_bark;   // where a branch comes out of its parent: the bark's direction there and how far the surface turns to it (tubeVertex); else 0
 out vec3 v_smooth; // a tube's smooth normal (tubeVertex); 0 for what's lit by its faces (leaves and the rest)
 ${LogDepthGLSL}
+${WindReadGLSL}
 vec3 treePoint(vec3 p) {
   vec3 x = normalize(u_chartX - u_up * dot(u_chartX, u_up));
   vec3 z = cross(x, u_up);
@@ -476,6 +482,7 @@ layout (location = 6) in uvec4 a_placing;     // where it is on the tree (xyz, o
 layout (location = 7) in vec4 a_turn;         // its rotation, a quaternion
 layout (location = 8) in vec4 a_look;         // ambient occlusion, colour multiplier (over u_colorRange), size, ripeness
 layout (location = 9) in uvec2 a_bend;        // Verdant's bend: x its direction (two signed bytes), y its curvature (times u_bendMax)
+layout (location = 10) in uint a_carrier;     // the sway point that carries it in the wind + 1 (DetailedTree's Carriers)
 uniform float u_season;
 uniform vec4 u_seasonKeys;
 uniform float u_fruit;
@@ -532,6 +539,11 @@ void main() {
   normal += 2.0 * cross(q.xyz, cross(q.xyz, normal) + q.w * normal);
   float scale = unpackHalf2x16(a_placing.w).x / sqrt(keep);
   vec3 local = anchor + p * (scale * a_look.z * u_positionMin.w);
+  // (In the wind: as the point that carries it has moved and turned.)
+  if (a_carrier > 0u) {
+    vec3 none = vec3(0.0);
+    windPose(int(a_carrier) - 1, local, normal, none);
+  }
   vec3 colour = u_fruit > 0.5 ? mix(a_color.rgb, a_color2.rgb, a_look.w)
     : u_season < u_seasonKeys.z ? mix(a_color.rgb, a_color2.rgb, ramp(u_seasonKeys.x, u_seasonKeys.y))
     : mix(a_color2.rgb, a_color3.rgb, ramp(u_seasonKeys.z, u_seasonKeys.w));
@@ -573,6 +585,7 @@ const forestTemplateVertexShader = detailTemplateVertexShader
   .replace(/layout \(location = 6\) in uvec4 a_placing;[^\n]*\n/, 'uvec4 a_placing;\n')
   .replace(/layout \(location = 7\) in vec4 a_turn;[^\n]*\n/, 'vec4 a_turn;\n')
   .replace(/layout \(location = 8\) in vec4 a_look;[^\n]*\n/, 'vec4 a_look;\n')
+  .replace(/layout \(location = 10\) in uint a_carrier;[^\n]*\n/, 'uint a_carrier = 0u;\n')
   .replace(/layout \(location = 9\) in uvec2 a_bend;[^\n]*\n/, `uvec2 a_bend;
 precision highp int;
 uniform highp usampler2D u_copies;   // the kind's copies of this template (DetailedInstanceBytes each, three texels), ForestRow a row
@@ -828,12 +841,20 @@ export default class NearTrees {
     wood: WebGLVertexArrayObject, woodCount: number, orderCounts: number[], seasonKeys: number[], tint: number,
     sets: DetailedSetBuffers[], buffers: WebGLBuffer[], chunks: Float32Array, woodChunks: Float32Array, woodRanges: Uint32Array,
     tubes: TubeBuffers,
+    /** Its kind's rig for the wind (null: it stands still). */
+    wind: WindRigTexture | null,
   }>();
+  private readonly windPoses: WindPoses;
+  /** The wind on the trees: its speed (m/s; 0: none; Wind.ts's WindSpeedMost at most) and where it blows to (radians from the chart's x axis). */
+  WindSpeed = 2.5;
+  WindHeading = 0.6;
+  /** The time (s) the wind's sway is at (TreeCards sets it each frame). */
+  Time = 0;
   /** Per side count (TubeSides): a segment's triangles (two rings), and a tip's (a ring and its apex). */
   private readonly tubeGrids: ReturnType<typeof TubeGrids>[];
   /** The trees drawn whole this frame, and how many of their own meshes' indices (OrderCounts: all, for the ones the camera or player is in). */
   /** Trees drawn whole this frame: where, and per set the runs of its instances drawn (first, count, ...: see Prepare). */
-  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, slope: [number, number], inside: boolean, runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns }[] = [];
+  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, slope: [number, number], inside: boolean, runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns, pose: [number, number] | null }[] = [];
   /** Tube segments and tips drawn last frame (for checking the cost), and their triangles. */
   readonly TubesDrawn = [0, 0];
   /** Whether trees drawn whole leave out the parts of their crowns off screen, and thin out those further off (for measuring). */
@@ -882,15 +903,16 @@ export default class NearTrees {
     this.detailWoodUniforms = Object.fromEntries(detail.map((name) => [name, GetUniformLocation(gl, this.detailWoodProgram, name)]));
     this.detailTubeProgram = CreateShaderProgram(gl, detailTubeVertexShader, detailFragmentShader);
     const tubeNames = ['u_rings', 'u_sides', 'u_tip', 'u_crossSection', 'u_pad'];
-    this.detailTubeUniforms = Object.fromEntries([...detail, ...tubeNames, 'u_slope'].map((name) => [name, GetUniformLocation(gl, this.detailTubeProgram, name)]));
+    this.detailTubeUniforms = Object.fromEntries([...detail, ...tubeNames, 'u_slope', ...WindUniformNames].map((name) => [name, GetUniformLocation(gl, this.detailTubeProgram, name)]));
     gl.bindVertexArray(null);
     this.tubeGrids = TubeSides.map((sides) => TubeGrids(gl, sides));
+    this.windPoses = new WindPoses(gl);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-    this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin', 'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_gloss']
+    this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin', 'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_gloss', ...WindUniformNames]
       .map((name) => [name, GetUniformLocation(gl, this.detailTemplateProgram, name)]));
     this.forestProgram = CreateShaderProgram(gl, forestTemplateVertexShader, detailFragmentShader);
     this.forestUniforms = UniformsOf(gl, this.forestProgram, [...common, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin',
-      'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_gloss', 'u_copies', 'u_trees', 'u_copyCount', 'u_firstTree', 'u_crown']);
+      'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_gloss', ...WindUniformNames, 'u_copies', 'u_trees', 'u_copyCount', 'u_firstTree', 'u_crown']);
     this.forestOwnProgram = CreateShaderProgram(gl, forestOwnVertexShader, detailFragmentShader);
     this.forestOwnUniforms = UniformsOf(gl, this.forestOwnProgram, common);
     this.forestTrees = gl.createTexture()!;
@@ -1251,18 +1273,18 @@ export default class NearTrees {
       const template = this.templateBuffer(set.Template);
       if (!template)
         continue;
-      const instances = buffer(gl.ARRAY_BUFFER, set.Instances);
-      buffers.push(instances);
+      const instances = buffer(gl.ARRAY_BUFFER, set.Instances), carriers = buffer(gl.ARRAY_BUFFER, set.Carriers.length ? set.Carriers : new Uint16Array(1));
+      buffers.push(instances, carriers);
       const arrayOf = (part: { vertices: WebGLBuffer, indices: WebGLBuffer }) => {
         const array = gl.createVertexArray()!;
         gl.bindVertexArray(array);
         this.templateAttributes(part.vertices);
-        this.instanceAttributes(instances, 0);
+        this.instanceAttributes(instances, 0, carriers);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.indices);
         return array;
       };
       const arrays = template.parts.map(arrayOf), finer = template.parts.map((part) => part.finer.map((level) => ({ array: arrayOf(level), pointedAt: 0 })));
-      sets.push({ arrays, finer, pointedAt: arrays.map(() => 0), parts: template.parts, instances: set.Count, buffer: instances, ranges: set.Ranges, fruit: template.fruit, decode: set.Decode });
+      sets.push({ arrays, finer, pointedAt: arrays.map(() => 0), parts: template.parts, instances: set.Count, buffer: instances, carriers, ranges: set.Ranges, fruit: template.fruit, decode: set.Decode });
     }
     // Its wood as tubes: the rings as a texture, and the segments
     // and tips as instances (each a vertex array, pointed at a run's first
@@ -1287,7 +1309,7 @@ export default class NearTrees {
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     this.detailedBuffers.set(index, { wood, woodCount: tree.Indices.length, orderCounts: tree.OrderCounts, seasonKeys: tree.SeasonKeys, tint: tree.Tint, sets, buffers, chunks: tree.Chunks,
-      woodChunks: tree.WoodChunks, woodRanges: tree.WoodRanges, tubes });
+      woodChunks: tree.WoodChunks, woodRanges: tree.WoodRanges, tubes, wind: tree.Wind && this.windPoses.Upload(tree.Wind as TreeWind) });
   }
 
   /** Lets go of the trees' whole buffers (the season's moved on), and with `all` their data and templates too (the setting's off). */
@@ -1442,6 +1464,8 @@ export default class NearTrees {
     gl.deleteVertexArray(tree.tubes.segments.array);
     gl.deleteVertexArray(tree.tubes.tips.array);
     gl.deleteTexture(tree.tubes.rings);
+    if (tree.wind)
+      gl.deleteTexture(tree.wind.texture);
     tree.sets.forEach((set) => [...set.arrays, ...set.finer.flat().map((level) => level.array)].forEach((array) => gl.deleteVertexArray(array)));
     tree.buffers.forEach((buffer) => gl.deleteBuffer(buffer));
   }
@@ -1453,8 +1477,12 @@ export default class NearTrees {
    * of four 16-bit or 8-bit values, or two 16-bit, each on a 4-byte
    * boundary.)
    */
-  private instanceAttributes(instances: WebGLBuffer, first: number) {
+  private instanceAttributes(instances: WebGLBuffer, first: number, carriers: WebGLBuffer) {
     const { gl } = this, at0 = first * DetailedInstanceBytes;
+    gl.bindBuffer(gl.ARRAY_BUFFER, carriers);
+    gl.enableVertexAttribArray(10);
+    gl.vertexAttribIPointer(10, 1, gl.UNSIGNED_SHORT, 2, first * 2);
+    gl.vertexAttribDivisor(10, 1);
     gl.bindBuffer(gl.ARRAY_BUFFER, instances);
     ([[6, 4, gl.UNSIGNED_SHORT, 0, true], [7, 4, gl.SHORT, 8, false], [8, 4, gl.UNSIGNED_BYTE, 16, false], [9, 2, gl.UNSIGNED_SHORT, 20, true]] as const)
       .forEach(([at, size, type, offset, integer]) => {
@@ -1467,11 +1495,36 @@ export default class NearTrees {
       });
   }
 
+  /**
+   * Poses the trees drawn whole this frame in the wind (WindPoses), after
+   * Prepare and before anything is drawn: the default framebuffer and its
+   * viewport are set again after.
+   */
+  PoseWind() {
+    const { gl } = this, speed = Math.min(this.WindSpeed, WindSpeedMost);
+    const trees = speed > 0 ? this.detailedNow.filter((tree) => this.detailedBuffers.get(tree.tree)?.wind) : [];
+    this.windPoses.Begin(trees.length);
+    if (!trees.length)
+      return;
+    const blend = gl.isEnabled(gl.BLEND), depth = gl.isEnabled(gl.DEPTH_TEST), scissor = gl.isEnabled(gl.SCISSOR_TEST);
+    const wx = Math.cos(this.WindHeading), wz = Math.sin(this.WindHeading);
+    for (const tree of trees) {
+      // (The wind in the tree's own frame: treePoint's turn undone. Each tree sways at its own time: its heading tells them apart.)
+      const c = Math.cos(tree.yaw), s = Math.sin(tree.yaw);
+      tree.pose = this.windPoses.Pose(this.detailedBuffers.get(tree.tree)!.wind!, speed, wx * c - wz * s, wx * s + wz * c, this.Time, (tree.yaw * 7.31) % (2 * Math.PI));
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    if (blend) gl.enable(gl.BLEND);
+    if (depth) gl.enable(gl.DEPTH_TEST);
+    if (scissor) gl.enable(gl.SCISSOR_TEST);
+  }
+
   /** Points a set's part's vertex array (bound) at its instances from `first` on (see instanceAttributes), if it isn't already. */
   private pointInstances(set: DetailedSetBuffers, part: number, first: number) {
     if (set.pointedAt[part] === first)
       return;
-    this.instanceAttributes(set.buffer, first);
+    this.instanceAttributes(set.buffer, first, set.carriers);
     set.pointedAt[part] = first;
   }
 
@@ -1892,7 +1945,7 @@ export default class NearTrees {
         const inside = ranks[i] < 0;
         const { runs, woodRuns, tubeRuns } = buffers ? this.detailedRuns(buffers, viewProjection, chart.AxisX, base, tree.up, tree.yaw, tree.size, inside)
           : { runs: [], woodRuns: [], tubeRuns: { segments: [], tips: [] } };
-        this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, slope: tree.slope, inside, runs, woodRuns, tubeRuns });
+        this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, slope: tree.slope, inside, runs, woodRuns, tubeRuns, pose: null });
       }
       // The nearest kind coming not uploaded yet, if there's room for it.
       if (!uploaded && this.detailedBuffers.size < DetailedKept) {
@@ -2178,7 +2231,10 @@ export default class NearTrees {
     // of its templates once for all its instances. Solid (see detailFragmentShader).
     this.DetailedInstances[0] = this.DetailedInstances[1] = 0;
     this.TubesDrawn[0] = this.TubesDrawn[1] = 0;
-    for (const { tree, base, up, yaw, size, slope, runs, woodRuns, tubeRuns } of this.detailedNow) {
+    const posed = this.windPoses.Any;
+    if (posed)
+      this.windPoses.Bind(PoseTurnUnit, PoseMoveUnit);
+    for (const { tree, base, up, yaw, size, slope, runs, woodRuns, tubeRuns, pose } of this.detailedNow) {
       const buffers = this.detailedBuffers.get(tree);
       if (!buffers)
         continue;
@@ -2188,6 +2244,9 @@ export default class NearTrees {
         gl.uniform3f(u.u_base, base[0], base[1], base[2]);
         gl.uniform3fv(u.u_up, up);
         gl.uniform2f(u.u_tree, yaw, size);
+        gl.uniform1i(u.u_poseTurn, PoseTurnUnit);
+        gl.uniform1i(u.u_poseMove, PoseMoveUnit);
+        gl.uniform3i(u.u_pose, pose ? pose[0] : 0, pose ? pose[1] : 0, pose && posed ? 1 : 0);
       };
       gl.useProgram(this.detailWoodProgram);
       placeTree(this.detailWoodUniforms);
@@ -2259,7 +2318,7 @@ export default class NearTrees {
             if (!fine)
               this.pointInstances(set, part, levelRuns[r]);
             else if (fine.pointedAt !== levelRuns[r]) {
-              this.instanceAttributes(set.buffer, levelRuns[r]);
+              this.instanceAttributes(set.buffer, levelRuns[r], set.carriers);
               fine.pointedAt = levelRuns[r];
             }
             gl.drawElementsInstanced(gl.TRIANGLES, of.count, of.indexType, 0, levelRuns[r + 1]);
@@ -2391,6 +2450,10 @@ export default class NearTrees {
     gl.uniform1i(f.u_trees, 1);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(f.u_copies, 0);
+    // (No tree here is posed in the wind yet: its samplers on units of their own, apart from the integer textures'.)
+    gl.uniform1i(f.u_poseTurn, PoseTurnUnit);
+    gl.uniform1i(f.u_poseMove, PoseMoveUnit);
+    gl.uniform3i(f.u_pose, 0, 0, 0);
     groups.forEach(({ kind, bands }, s) => {
       const species = this.species[s];
       if (!kind || !species || !bands.length)
@@ -2471,6 +2534,8 @@ interface DetailedSetBuffers {
   parts: (TemplatePart & { finer: TemplatePart[] })[];
   instances: number;
   buffer: WebGLBuffer;
+  /** DetailedTree.Sets' Carriers. */
+  carriers: WebGLBuffer;
   /** See DetailedTree.Sets' Ranges. */
   ranges: Uint32Array;
   fruit: boolean;

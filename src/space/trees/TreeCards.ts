@@ -1124,6 +1124,8 @@ export default class TreeCards {
       // No pictures: only the trees close up (none are placed for cards).
       if (this.nearReady)
         this.near.Prepare(viewProjection, eye, chart, around, this.bakedSeason, this.kinds, this.kindsVersion);
+        this.near.Time = this.time;
+        this.near.PoseWind();
       return;
     }
     if (!this.atlas)
@@ -1184,6 +1186,8 @@ export default class TreeCards {
     if (bound)
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.near.Prepare(viewProjection, eye, chart, around, this.bakedSeason, this.kinds, this.kindsVersion);
+    this.near.Time = this.time;
+    this.near.PoseWind();
   }
 
   /** How far under the trees' crowns a point of the chart is (NearTrees.CanopyAt). */

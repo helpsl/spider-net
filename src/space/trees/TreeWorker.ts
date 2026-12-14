@@ -4,6 +4,7 @@ import type { Plant, PlantTemplate as Template } from "../../verdant/VerdantGene
 import { DecodeInstances, InstanceFloats as LeafInstanceStride } from "../../verdant/Instances";
 import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
 import { CrossSection, DecodeTubes, ProfileSides, TubeTexels, type TubePiece } from "./Tubes";
+import { BuildTreeWind, TubePositions } from "./Wind";
 import { DetailedChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, DetailedTemplateBytes, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreeTubes, type TreeSpecies, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
@@ -392,7 +393,10 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   const crop = CropWeightAt(plant.cropLoad, season);
   // The wood as Verdant's tubes (the GPU builds them, with as many sides
   // as each needs: see NearTrees).
-  const tubes = DecodeTubes(plant.tubes, crop, tint, DetailedTolerance);
+  // Its rig for the wind (Wind.ts), and with it which sway point carries each ring.
+  const rig = plant.windRig ? BuildTreeWind(plant.tubes, plant.windRig, TubePositions(plant.tubes, crop)) : null;
+  const wind = rig && rig.Count > 0 && rig.Count < 0xffff ? rig : null;
+  const tubes = DecodeTubes(plant.tubes, crop, tint, DetailedTolerance, 0, Infinity, wind?.Carrier);
   const vertices: number[] = [];
   /** Triangles by branch order (see DetailedTree.OrderCounts): the plant's own meshes (meshed leaves, stalks) all with the trunk's. */
   const byOrder: number[][] = [];
@@ -493,9 +497,12 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     for (let r = 1; r < ranges.length; r++)
       ranges[r] += ranges[r - 1];
     const out = new Uint8Array(kept.length * DetailedInstanceBytes), view = new DataView(out.buffer);
+    const carriers = new Uint16Array(kept.length), attached = wind && set.attachPoint;
     const bend = set.bend;
     order.forEach((k, i) => {
       const { j, size, ripeness } = kept[k];
+      if (attached && attached[j] !== 0xffffffff)
+        carriers[i] = wind.Carrier[attached[j]] + 1;
       const b = i * DetailedInstanceBytes;
       out.set(set.instances.subarray(j * 24, j * 24 + 24), b);
       for (let a = 0; a < 3; a++)
@@ -508,7 +515,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
         out.fill(0, b + 20, b + 24);
     });
     sets.push({
-      Template: set.template, Instances: out, Count: kept.length, Ranges: ranges,
+      Template: set.template, Instances: out, Carriers: carriers, Count: kept.length, Ranges: ranges,
       Decode: {
         positionMin: [min[0], min[1], min[2]], positionRange: [range[0], range[1], range[2]], colorRange: [...set.colorRange],
         scale, bendMax: bend ? set.bendMax ?? 0 : 0, normalUp: set.normalUp ?? 0,
@@ -599,7 +606,8 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   const orderCounts = byOrder.map((_, order) => woodRanges[(order + 1) * DetailedChunks]);
   return {
     Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), OrderCounts: orderCounts, WoodChunks: woodChunks, WoodRanges: woodRanges, Sets: sets, Chunks: chunks, SeasonKeys: [...seasonKeys], Tint: tint,
-    TubeRings: tubes.Rings, TubeSegments: segmentsSorted.rings, TubeRanges: segmentsSorted.ranges, TubeTips: tipsSorted.rings, TipRanges: tipsSorted.ranges, TubeRadii: tubeRadii,
+    TubeRings: tubes.Rings, Wind: wind && { Data: wind.Data, Count: wind.Count, Reach: wind.Reach, ReferenceSpeed: wind.ReferenceSpeed },
+    TubeSegments: segmentsSorted.rings, TubeRanges: segmentsSorted.ranges, TubeTips: tipsSorted.rings, TipRanges: tipsSorted.ranges, TubeRadii: tubeRadii,
     SegmentRadii: segmentsSorted.radii, TipRadii: tipsSorted.radii,
     TrunkOrders: trunkOrders, ProfileSides: ProfileSides(plant.tubes), ...(({ rib, pad }) => ({ Rib: rib, Pad: pad }))(CrossSection(plant.tubes)),
   };
