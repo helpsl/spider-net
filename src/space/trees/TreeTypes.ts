@@ -84,7 +84,7 @@ export interface TreeMesh extends TreeTubes {
  * A tree's wood as Verdant's tubes, for the GPU to build (Tubes.ts:
  * TubeVertexGLSL): its rings (DecodeTubes), its segments' and tips'
  * instances (each a ring: see TubeVertexGLSL), in runs (first, count, ...):
- * the trunk and limbs (TreeSpecies.trunkOrders) first, then each cluster's
+ * the trunk and limbs (TreeSpecies.trunkOrders, and the finer branches' thick stretches: TreeWorker's BranchRadius) first, then each cluster's
  * finer branches (in Clusters' order).
  */
 export interface TreeTubes {
