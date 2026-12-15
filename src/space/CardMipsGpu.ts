@@ -194,9 +194,18 @@ function FloatTexture(gl: WebGL2RenderingContext, width: number, height: number,
  * levels) at (x, y) in full-size texels (each level at that, halved: so a
  * multiple of 2^maxLevel). A level a frame; resolves once all are in.
  * `source` is left as it was (the caller deletes it).
+ *
+ * With `skip`, the pictures were drawn 2^skip times the atlas's size (so
+ * `width`, `height` and `cellPixels`, the source's, are that many times
+ * the atlas's): the atlas's first level is the source's level `skip`,
+ * each texel averaged from 4^skip samples and its alpha scaled as the
+ * smaller levels' are, to keep as much as the samples cover. Parts
+ * thinner than a texel then come out as wide as they cover on average,
+ * and edges as smooth as the samples make them; drawn at the atlas's own
+ * size, a sample a texel, such parts are speckle.
  */
 export async function MipCardAtlas(gl: WebGL2RenderingContext, source: WebGLTexture, width: number, height: number, atlas: WebGLTexture,
-  x: number, y: number, columns: number, rows: number, cellPixels: number, maxLevel: number, background: readonly [number, number, number], fill = 0) {
+  x: number, y: number, columns: number, rows: number, cellPixels: number, maxLevel: number, background: readonly [number, number, number], fill = 0, skip = 0) {
   const { passes, framebuffer, float } = Made(gl);
   // (Read texel by texel: no mipmaps needed for it to be complete.)
   gl.bindTexture(gl.TEXTURE_2D, source);
@@ -207,8 +216,19 @@ export async function MipCardAtlas(gl: WebGL2RenderingContext, source: WebGLText
     // (Without float targets: plain mipmaps, of the pictures copied in.)
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, source, 0);
-    gl.bindTexture(gl.TEXTURE_2D, atlas);
-    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, x, y, 0, 0, width, height);
+    if (skip) {
+      // (Drawn larger: averaged down into the first level.)
+      const into = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, into);
+      gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, atlas, 0);
+      gl.blitFramebuffer(0, 0, width, height, x, y, x + (width >> skip), y + (height >> skip), gl.COLOR_BUFFER_BIT, gl.LINEAR);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      gl.deleteFramebuffer(into);
+      gl.bindTexture(gl.TEXTURE_2D, atlas);
+    } else {
+      gl.bindTexture(gl.TEXTURE_2D, atlas);
+      gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, x, y, 0, 0, width, height);
+    }
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
@@ -277,14 +297,14 @@ export async function MipCardAtlas(gl: WebGL2RenderingContext, source: WebGLText
     draw(passes.premultiply, level, 0, 0, 0, w, h, { u_source: source });
     // Each cell's share kept at full size (x), as is.
     const kept = shares(level, w, h, cellPixels, [1, 1, 1, 1]);
-    for (let l = 0; l <= maxLevel; l++) {
-      const cell = cellPixels >> l;
+    for (let l = 0; l <= maxLevel + skip; l++) {
+      const cell = cellPixels >> l, to = l - skip;
       let state = texture(columns, rows, gl.RGBA32F);
       if (l > 0) {
         // Each cell's scale: searched for, starting from the share wanted kept.
         const outline = shares(level, w, h, cell, [25, 25, 25, 25]);
         draw(passes.start, state, 0, 0, 0, columns, rows, { u_kept: kept, u_outline: outline },
-          (u) => gl.uniform1f(u.u_fill, fill * (1 - 0.3 ** l)));
+          (u) => gl.uniform1f(u.u_fill, fill * (1 - 0.3 ** Math.max(0, to))));
         for (let pass = 0; pass < SearchPasses; pass++) {
           const found = shares(level, w, h, cell, state);
           const next = texture(columns, rows, gl.RGBA32F);
@@ -292,13 +312,14 @@ export async function MipCardAtlas(gl: WebGL2RenderingContext, source: WebGLText
           state = next;
         }
       }
-      draw(passes.finish, atlas, l, x >> l, y >> l, w, h, { u_level: level, u_state: state }, (u) => {
-        gl.uniform1i(u.u_scaled, l > 0 ? 1 : 0);
-        gl.uniform2i(u.u_at, x >> l, y >> l);
-        gl.uniform1i(u.u_cell, cell);
-        gl.uniform3fv(u.u_background, background);
-      });
-      if (l === maxLevel)
+      if (to >= 0)
+        draw(passes.finish, atlas, to, x >> to, y >> to, w, h, { u_level: level, u_state: state }, (u) => {
+          gl.uniform1i(u.u_scaled, l > 0 ? 1 : 0);
+          gl.uniform2i(u.u_at, x >> to, y >> to);
+          gl.uniform1i(u.u_cell, cell);
+          gl.uniform3fv(u.u_background, background);
+        });
+      if (l === maxLevel + skip)
         break;
       const next = texture(w >> 1, h >> 1);
       draw(passes.halve, next, 0, 0, 0, w >> 1, h >> 1, { u_level: level });

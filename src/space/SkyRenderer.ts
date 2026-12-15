@@ -1,10 +1,12 @@
 import { mat4, vec3, vec4, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import GetUniformLocation from "../utils/GetUniformLocation";
-import { AirSunlight, AirUniforms, BodyAirGLSL, OpticsOf, ToneMapGLSL } from "./Atmosphere";
+import { AirUniforms, BodyAirGLSL, OpticsOf } from "./Atmosphere";
+import { DisplayGLSL } from "./Display";
 import { Bodies, EarthIndex } from "./Bodies";
 import { BodyCentre, SunlightOn } from "./Planet";
-import { NightGLSL, PlanetAxis, StarLight } from "./DayNight";
+import { PlanetAxis, StarLight } from "./DayNight";
+import { Veil } from "./AutoExposure";
 import type DayNight from "./DayNight";
 
 /**
@@ -14,9 +16,14 @@ import type DayNight from "./DayNight";
  * nothing. A few dozen instructions per sky pixel, no textures, no extra
  * buffers: cheap on phones.
  *
- * Then the glare: a soft additive glow around the sun's position on screen,
- * over the scene too, faded out when terrain hides the sun.
+ * Then the glare: the veil the sun's light throws over the eye's view, on
+ * the sky round it, faded out when terrain hides the sun.
  */
+
+/** The sun's angular radius as drawn, radians: about twice the real one. */
+export const SunDisc = 0.017;
+/** How wide the eye focuses a point of light (radians): about a minute of arc. */
+const EyeBlur = Math.PI / 180 / 60;
 
 const skyVertexShader = `#version 300 es
 in vec2 a_position;
@@ -36,13 +43,14 @@ uniform float u_stars;
 uniform float u_skyAngle;
 uniform float u_pixelAngle;   // radians per pixel, for star and sun edges
 uniform vec3 u_toMoon;        // DayNight.ToMoon
-uniform float u_moonSky;      // the moon's light, as a fraction of sunlight (DayNight.MoonStrength), times how much further eyes have opened than u_exposure; 0 when it can't show
-uniform float u_scotopic;     // DayNight.Scotopic
-uniform vec3 u_nightGlow;     // the night sky's own light (stars, airglow), against u_exposure: as dim as the land under it looks
+uniform float u_moonSky;      // the moon's light, as a fraction of sunlight (DayNight.MoonStrength); 0 when it's too faint to show
+uniform vec3 u_nightGlow;     // the night sky's own radiance (stars too faint to draw, airglow)
+uniform float u_exposure;     // DayNight.Exposure
+uniform float u_sunDisc;      // the sun's radiance above the air, as drawn (its light over the disc's size)
+uniform float u_star;         // a first-magnitude star's radiance, spread over a pixel
 out vec4 outColor;
 ${BodyAirGLSL()}
-${ToneMapGLSL}
-${NightGLSL}
+${DisplayGLSL}
 
 float hash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
@@ -71,22 +79,21 @@ void main() {
   }
 
   // (The moon itself is drawn in 3D, before the sky: MoonRenderer.)
-  vec3 color = scotopic(toneMap(radiance), u_scotopic);
 
   // Sun disc, about 2 degrees across, with a soft edge one pixel wide;
   // seen through the air (red and dim at the horizon, white from space).
   float sunAngle = acos(clamp(dot(dir, u_toSun), -1.0, 1.0));
-  float disc = 1.0 - smoothstep(0.017, 0.017 + u_pixelAngle, sunAngle);
-  color += toneMap(transmittance * 12.0) * disc;
+  float disc = 1.0 - smoothstep(${SunDisc}, ${SunDisc} + u_pixelAngle, sunAngle);
+  radiance += transmittance * (u_sunDisc * disc);
 
   // Stars: one possible star per cell of a grid over directions, turning
   // with the planet. A few cells in a hundred hold one. Each is a point, as
   // real stars are (far smaller than a pixel): it lights about a pixel, and
   // only its brightness differs, many faint and a few bright (as the
   // magnitudes go, three times as many for each step fainter). They show
-  // through dark, clear sky only.
-  float skyBrightness = dot(color, vec3(0.3, 0.5, 0.2));
-  if (u_stars > 0.0 && skyBrightness < 0.3) {
+  // through the air as everything does; by day the exposure leaves them
+  // far too faint to see (u_stars: not worth working out then).
+  if (u_stars > 0.0) {
     // Turned back by the planet's turn about its axis, so the stars stay fixed in space.
     float c = cos(u_skyAngle), s = sin(u_skyAngle);
     vec3 d = dir * c + cross(u_axis, dir) * s + u_axis * dot(u_axis, dir) * (1.0 - c);
@@ -100,34 +107,31 @@ void main() {
       float brightness = (h - 0.955) / 0.045;
       float pixels = dist * 8.0;
       float star = exp(-pixels * pixels * 2.0) * (0.25 + 2.2 * pow(brightness, 6.0));
-      color += vec3(0.9, 0.93, 1.0) * star * u_stars * transmittance * (1.0 - skyBrightness / 0.3);
+      radiance += vec3(0.9, 0.93, 1.0) * transmittance * (star * u_star);
     }
   }
-  outColor = vec4(color, 1.0);
+  outColor = vec4(display(radiance * u_exposure), 1.0);
 }`;
 
-const glareVertexShader = `#version 300 es
-in vec2 a_position;
-uniform vec2 u_centre;   // the sun on screen, in clip space
-uniform vec2 u_size;     // the glow's half size, in clip space
-out vec2 v_offset;
-void main() {
-  v_offset = a_position;
-  // At the far plane: depth tested against the scene (LEQUAL), only the sky (left at the far plane) takes it.
-  gl_Position = vec4(u_centre + a_position * u_size, 1.0, 1.0);
-}`;
+/** How far from the sun its glare is drawn (radians): the rule's good to thirty degrees or so, and by there it's faint. */
+const GlareReach = 0.45;
 
 const glareFragmentShader = `#version 300 es
-precision mediump float;
-in vec2 v_offset;
-uniform vec3 u_color;
+precision highp float;
+in vec2 v_ndc;
+uniform mat4 u_inverseViewProjection;
+uniform vec3 u_toSun;
+uniform vec3 u_light;   // the sunlight at the eye, exposed, times the veil's ${Veil}
 out vec4 outColor;
+${DisplayGLSL}
 void main() {
-  float r = length(v_offset);
-  // A bright core and a wide, faint halo.
-  float glow = exp(-r * r * 60.0) * 0.6 + exp(-r * 5.0) * 0.18;
-  glow *= 1.0 - smoothstep(0.8, 1.0, r);
-  outColor = vec4(u_color * glow, 0.0);
+  vec4 far = u_inverseViewProjection * vec4(v_ndc, 1.0, 1.0);
+  float off = acos(clamp(dot(normalize(far.xyz / far.w), u_toSun), -1.0, 1.0));
+  // The veil the sun's light throws over the eye's view (AutoExposure's Veil): its light over the angle from it
+  // (degrees) squared, no nearer than its own edge.
+  float degrees_ = degrees(max(off, ${SunDisc}));
+  float veil = (1.0 - smoothstep(${(GlareReach * 0.5).toFixed(3)}, ${GlareReach.toFixed(3)}, off)) / (degrees_ * degrees_);
+  outColor = vec4(display(u_light * veil), 0.0);
 }`;
 
 export default class SkyRenderer {
@@ -146,16 +150,16 @@ export default class SkyRenderer {
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.sky = CreateShaderProgram(gl, skyVertexShader, skyFragmentShader);
-    this.glare = CreateShaderProgram(gl, glareVertexShader, glareFragmentShader);
+    this.glare = CreateShaderProgram(gl, skyVertexShader, glareFragmentShader);
     const s = (name: string) => GetUniformLocation(gl, this.sky, name);
     this.skyUniforms = {
       inverseViewProjection: s('u_inverseViewProjection'), axis: s('u_axis'),
       stars: s('u_stars'), skyAngle: s('u_skyAngle'), pixelAngle: s('u_pixelAngle'), toSun: s('u_toSun'), exposure: s('u_exposure'),
-      toMoon: s('u_toMoon'), moonSky: s('u_moonSky'), nightGlow: s('u_nightGlow'), scotopic: s('u_scotopic'),
+      toMoon: s('u_toMoon'), moonSky: s('u_moonSky'), nightGlow: s('u_nightGlow'), scotopic: s('u_scotopic'), sunDisc: s('u_sunDisc'), star: s('u_star'),
     };
     this.air = new AirUniforms(gl, this.sky);
     const g = (name: string) => GetUniformLocation(gl, this.glare, name);
-    this.glareUniforms = { centre: g('u_centre'), size: g('u_size'), color: g('u_color') };
+    this.glareUniforms = { inverseViewProjection: g('u_inverseViewProjection'), toSun: g('u_toSun'), light: g('u_light') };
 
     const vao = (points: number[]) => {
       const array = gl.createVertexArray();
@@ -177,10 +181,9 @@ export default class SkyRenderer {
    * @param viewProjection Camera-relative (the camera at the origin).
    * @param airBody Whose air (Planet.SkyAirAt): the planet's, or another body's.
    * @param eye The camera (world, doubles).
-   * @param space How far into space the camera is (SpaceFactor): the stars are out there, day or night.
    * @param fieldOfView Vertical field of view, radians.
    */
-  DrawSky(viewProjection: ReadonlyMat4, airBody: number, eye: ReadonlyVec3, dayNight: DayNight, space: number, fieldOfView: number) {
+  DrawSky(viewProjection: ReadonlyMat4, airBody: number, eye: ReadonlyVec3, dayNight: DayNight, fieldOfView: number) {
     const { gl, skyUniforms: u } = this;
     mat4.invert(this.inverseViewProjection, viewProjection);
     gl.useProgram(this.sky);
@@ -188,24 +191,31 @@ export default class SkyRenderer {
     const planet = airBody === EarthIndex, centre = BodyCentre(airBody);
     this.air.Set(OpticsOf(airBody), Bodies[airBody].radius,
       [centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]],
-      // (Another body's as bright against its ground as the planet's: AirSunlight.)
-      planet ? 1 : AirSunlight(SunlightOn(airBody), dayNight.LightScale, dayNight.Exposure), planet ? dayNight.Haze : 0);
+      SunlightOn(airBody), planet ? dayNight.Haze : 0);
     gl.uniform3fv(u.axis, PlanetAxis);
     gl.uniform3fv(u.toSun, dayNight.ToSun);
     gl.uniform1f(u.exposure, dayNight.Exposure);
-    gl.uniform1f(u.stars, Math.max(dayNight.Stars, space));
+    const pixelAngle = fieldOfView / gl.drawingBufferHeight;
+    // A star of magnitude 1 lights the ground 1e-6 lux, to the sun's 128,000 above the air. As bright as the spot
+    // the eye focuses it to (EyeBlur), though it's drawn over about a pixel, which is bigger: a point's seen by how
+    // bright its spot is, and spread over the pixel it would be lost when the eye would still see it.
+    const spot = Math.min(pixelAngle, EyeBlur);
+    const star = 1e-6 / 128000 / (spot * spot * Math.PI / 2);
+    gl.uniform1f(u.star, star);
+    gl.uniform1f(u.stars, star * dayNight.Exposure > 0.02 ? 1 : 0);
+    // The sun's radiance: its light (1, by the planet) over the disc it's drawn as (SunDisc: larger than life, so it reads on a phone).
+    gl.uniform1f(u.sunDisc, SunlightOn(airBody) / (Math.PI * SunDisc * SunDisc));
     gl.uniform1f(u.skyAngle, dayNight.SkyAngle);
-    gl.uniform1f(u.pixelAngle, fieldOfView / gl.drawingBufferHeight);
+    gl.uniform1f(u.pixelAngle, pixelAngle);
     gl.uniform3fv(u.toMoon, dayNight.ToMoon);
-    // The moonlit sky, as bright as the eyes (opened up as for the
-    // ground: Adaptation) see it, against the sunlit sky's exposure; only
-    // once it would show (the sky's radiance is of order 1 by day).
-    const moonSky = dayNight.MoonStrength * dayNight.LightScale * 1.6 / dayNight.Exposure;
+    // The moonlit sky: the moon's light scattered as the sun's is; only
+    // worked out once the eyes have opened up enough for it to show (the
+    // sky's radiance is of order 0.05 for a light of 1).
     // (The moon's light only in the planet's sky: by the other bodies, nothing of it to see.)
-    gl.uniform1f(u.moonSky, planet && moonSky * dayNight.Exposure > 2e-3 ? moonSky : 0);
+    gl.uniform1f(u.moonSky, planet && dayNight.MoonStrength * dayNight.Exposure * 0.05 > 2e-3 ? dayNight.MoonStrength : 0);
     gl.uniform1f(u.scotopic, dayNight.Scotopic);
-    // The sky's glow as bright, to the adapted eye, as the light on the land (StarLight against the day sky's).
-    const glow = StarLight * 0.8 * dayNight.LightScale * 1.6 / dayNight.Exposure;
+    // The night sky's own glow: its light on the ground (StarLight), over pi.
+    const glow = StarLight / Math.PI;
     gl.uniform3f(u.nightGlow, 0.8 * glow, 0.9 * glow, 1.2 * glow);
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(false);
@@ -217,32 +227,58 @@ export default class SkyRenderer {
   }
 
   /**
-   * Adds the sun's glare over the scene. `sunVisible` says whether the sun
-   * can be seen from the eye (not behind terrain); the glare eases towards it.
+   * Adds the sun's glare over the sky: the veil its light throws over the
+   * eye's view (as the eyes' adapting counts it, AutoExposure), so as wide
+   * and bright as the exposure makes it. `sunVisible` says whether the sun
+   * can be seen from the eye (not behind terrain); the glare eases towards
+   * it.
    */
-  DrawGlare(viewProjection: ReadonlyMat4, up: ReadonlyVec3, dayNight: DayNight, space: number, sunVisible: boolean, deltaTime: number) {
+  DrawGlare(viewProjection: ReadonlyMat4, dayNight: DayNight, sunVisible: boolean, deltaTime: number) {
     const { gl, glareUniforms: u } = this;
     this.sunVisibility += ((sunVisible ? 1 : 0) - this.sunVisibility) * Math.min(deltaTime * 8, 1);
-    const sunHeight = vec3.dot(dayNight.ToSun, up);
-    const strength = this.sunVisibility * Math.max(smoothstep(-0.04, 0.05, sunHeight), space);
-    if (strength < 0.01)
+    // The sunlight reaching the camera (orange through thick air, none below the horizon), exposed.
+    const sun = dayNight.SunColor, light = Veil * dayNight.Exposure * this.sunVisibility;
+    const discDegrees = SunDisc * 180 / Math.PI;
+    if (light * Math.max(sun[0], sun[1], sun[2]) / (discDegrees * discDegrees) < 0.004)
       return;
-    // The sun's position on screen (camera-relative): a point far away in its direction.
-    const far = vec3.scale(vec3.create(), dayNight.ToSun, 10000);
-    const clip = vec4.transformMat4(vec4.create(), [far[0], far[1], far[2], 1], viewProjection);
-    if (clip[3] <= 0)
+    // (Not with the sun so far out of view that none of it reaches in: further from where the camera looks than the view's corner and the glare's reach.)
+    mat4.invert(this.inverseViewProjection, viewProjection);
+    const towards = (x: number, y: number) => {
+      const far = vec4.transformMat4(vec4.create(), [x, y, 1, 1], this.inverseViewProjection);
+      return vec3.normalize(vec3.create(), [far[0] / far[3], far[1] / far[3], far[2] / far[3]]);
+    };
+    const forward = towards(0, 0);
+    if (vec3.angle(dayNight.ToSun, forward) > vec3.angle(towards(1, 1), forward) + GlareReach)
       return;
-    const aspect = gl.drawingBufferWidth / gl.drawingBufferHeight;
-    // The glare is the colour of the sunlight reaching the camera (orange through thick air).
-    const sun = dayNight.SunColor;
-    const brightest = Math.max(sun[0], sun[1], sun[2], 1e-6);
     gl.useProgram(this.glare);
-    gl.uniform2f(u.centre, clip[0] / clip[3], clip[1] / clip[3]);
-    gl.uniform2f(u.size, 0.9 / aspect, 0.9);
-    const glow = strength * Math.min(1, brightest);
-    gl.uniform3f(u.color, glow * sun[0] / brightest, glow * sun[1] / brightest, glow * sun[2] / brightest);
+    gl.uniformMatrix4fv(u.inverseViewProjection, false, this.inverseViewProjection);
+    gl.uniform3fv(u.toSun, dayNight.ToSun);
+    gl.uniform3f(u.light, light * sun[0], light * sun[1], light * sun[2]);
+    // Only as much of the screen as the glare reaches: the box round a ring that far from the sun (all of it, with any of the ring behind the camera).
+    const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+    const box = [1, 1, -1, -1], sunward = dayNight.ToSun;
+    const aside = vec3.normalize(vec3.create(), vec3.cross(vec3.create(), sunward, Math.abs(sunward[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
+    const other = vec3.cross(vec3.create(), sunward, aside);
+    const reach = Math.tan(GlareReach);
+    for (let i = 0; i < 12; i++) {
+      const c = Math.cos(i * Math.PI / 6) * reach, d = Math.sin(i * Math.PI / 6) * reach;
+      const clip = vec4.transformMat4(vec4.create(), [sunward[0] + aside[0] * c + other[0] * d, sunward[1] + aside[1] * c + other[1] * d, sunward[2] + aside[2] * c + other[2] * d, 0], viewProjection);
+      if (clip[3] <= 1e-6) {
+        box[0] = box[1] = -1; box[2] = box[3] = 1;
+        break;
+      }
+      box[0] = Math.min(box[0], clip[0] / clip[3]); box[1] = Math.min(box[1], clip[1] / clip[3]);
+      box[2] = Math.max(box[2], clip[0] / clip[3]); box[3] = Math.max(box[3], clip[1] / clip[3]);
+    }
+    // (The ring's twelve points, and a little over for the curve between them.)
+    const left = Math.max(0, Math.floor((box[0] * 1.04 + 1) / 2 * width)), bottom = Math.max(0, Math.floor((box[1] * 1.04 + 1) / 2 * height));
+    const right = Math.min(width, Math.ceil((box[2] * 1.04 + 1) / 2 * width)), top = Math.min(height, Math.ceil((box[3] * 1.04 + 1) / 2 * height));
+    if (right <= left || top <= bottom)
+      return;
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(left, bottom, right - left, top - bottom);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
     // Only where the sky shows: anything in front of the sun (the ship, a
     // tree, a hill) hides its glare, read from the depth buffer the scene's
     // just been drawn into (no resolve or copy).
@@ -256,15 +292,6 @@ export default class SkyRenderer {
     gl.depthFunc(gl.LESS);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.BLEND);
+    gl.disable(gl.SCISSOR_TEST);
   }
-}
-
-/** 0 in the atmosphere, rising to 1 by 40 km above the sea: how much of the sky is space. */
-export function SpaceFactor(height: number) {
-  return smoothstep(4000, 40000, height);
-}
-
-function smoothstep(edge0: number, edge1: number, x: number) {
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
 }

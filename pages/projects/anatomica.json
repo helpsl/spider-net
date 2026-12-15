@@ -1,0 +1,8 @@
+{
+  "description": "An inverse kinematics and constraint system that can build anthropometric rigs.",
+  "tags": [
+    "graphics",
+    "programming"
+  ],
+  "title": "Anatomica"
+}

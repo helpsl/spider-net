@@ -1,0 +1,8 @@
+{
+  "description": "An API and schema for building models by constructive solid geometry.",
+  "tags": [
+    "graphics",
+    "programming"
+  ],
+  "title": "CsgGraph"
+}

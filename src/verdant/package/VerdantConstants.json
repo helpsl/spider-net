@@ -1,0 +1,9 @@
+{
+  "DecodeError": { "None": 0, "Short": 1, "Hash": 2, "Count": 3, "Value": 4, "Field": 5 },
+  "ORGAN_STRIDE": 44,
+  "FROND_STRIDE": 40,
+  "CROWN_PLACE_STRIDE": 20,
+  "TIME_ALWAYS": -2,
+  "TIME_NEVER": 3,
+  "YEARS_NEVER": 1000000000
+}

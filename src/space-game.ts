@@ -18,6 +18,7 @@ import CylinderPrimitive from "./core/primitives/CylinderPrimitive";
 import SpherePrimitive from "./core/primitives/SpherePrimitive";
 import TorusPrimitive from "./core/primitives/TorusPrimitive";
 import GrassRenderer from "./space/grass/GrassRenderer";
+import HerbRenderer from "./space/herbs/HerbRenderer";
 import TreeCards from "./space/trees/TreeCards";
 import HudMarkers from "./space/HudMarkers";
 import FreeFlightMode from "./space/modes/FreeFlightMode";
@@ -33,8 +34,10 @@ import { ShipSender, WriteShipSnapshot } from "./space/ShipSync";
 import ShipModel, { type ShipState } from "./space/ShipModel";
 import ShipRenderer from "./space/ShipRenderer";
 import LocalLights from "./space/LocalLights";
+import { ThinAir } from "./space/Atmosphere";
+import { Display } from "./space/Display";
 import AutoExposure from "./space/AutoExposure";
-import DayNight, { OffPlanetAt, PlanetAxis, Scotopic } from "./space/DayNight";
+import DayNight, { LandAlbedo, OffPlanetAt, PlanetAxis } from "./space/DayNight";
 import SkyRenderer from "./space/SkyRenderer";
 import {
   BodyAt, BodyCentre, BodyRotations, CarryWithSky, Centre, CrushDepth, EarthHeightAboveSea, HasGround, HeightAboveGround, HeightAboveSea, LandHeightBelow, LocalFrame,
@@ -46,7 +49,7 @@ import { FarDistance } from "./space/BodySizes";
 import { LunarDistance, SurfaceBounds } from "./space/MoonSurface";
 import { SeaLevel } from "./space/TerrainNoise";
 import TerrainRenderer, { FieldOfView, TerrainProjection } from "./space/TerrainRenderer";
-import { SpaceFactor } from "./space/SkyRenderer";
+import { SunDisc } from "./space/SkyRenderer";
 import Walker, { BoardingReach, type WalkInput } from "./space/Walker";
 import InputState from "./core/InputState";
 import Buttons from "./types/Buttons";
@@ -103,6 +106,7 @@ export default class SpaceGame extends Game {
   /** The moon and the sky as they were last update, for carrying things with them (Planet.CarryWithSky); null before the first. */
   private skyBefore: SkyFrame | null = null;
   private grass!: GrassRenderer;
+  private herbs!: HerbRenderer;
   private trees!: TreeCards;
   /** Time of day: from the real clock, so everyone in a session shares it. */
   private readonly dayNight = new DayNight();
@@ -121,6 +125,8 @@ export default class SpaceGame extends Game {
   /** This frame's camera and sky, for drawing ships (set in Draw: see DrawShip). */
   private readonly frameUp = vec3.create();
   private frameSpace = 0;
+  /** How many of ShipRenderer.Bright's numbers are the player's own ship's. */
+  private ownBright = 0;
   private frameLogDepthFar = 0;
   private controls!: OnScreenControls;
   private readonly ship = new Ship();
@@ -190,6 +196,7 @@ export default class SpaceGame extends Game {
     this.sky = new SkyRenderer(gl);
     this.bodies = new MoonRenderer(gl);
     this.grass = new GrassRenderer(gl);
+    this.herbs = new HerbRenderer(gl);
     this.trees = new TreeCards(gl);
     this.markers = new HudMarkers(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);
     this.modeContext = this.CreateModeContext();
@@ -521,6 +528,12 @@ export default class SpaceGame extends Game {
     this.ship.LandAt(Position(centre[0] + out[0] * above, centre[1] + out[1] * above, centre[2] + out[2] * above));
   }
 
+  /** How far the air at `eye` is as good as none (Atmosphere.ThinAir), by the body it's by. */
+  ThinAirAt(eye: ReadonlyVec3) {
+    const body = BodyAt(eye);
+    return ThinAir(body, body === EarthIndex ? EarthHeightAboveSea(eye) : HeightAboveSea(eye));
+  }
+
   /** Whether the pilot can climb out: landed and stopped (and the ship not wrecked). */
   get CanLeaveShip() {
     return !this.walker && this.ship.Landed && this.ship.Speed === 0 && !this.Mode.IsShipHidden?.(this.modeContext.MyId);
@@ -790,13 +803,22 @@ export default class SpaceGame extends Game {
     this.terrain.UpdateChart(eye);
     this.grass.Prepare(around, this.dayNight.Season);
     this.trees.Prepare(this.viewProjection, eye, this.terrain.Chart, around, this.dayNight);
+    // (After the trees: the small plants grow in the open, or under their crowns.)
+    this.herbs.Prepare(around, this.terrain.Chart, this.trees);
     // The exposure for what the camera sees (after the trees: it needs the crowns over the camera).
     this.sunVisible = this.IsSunVisibleFrom(eye as vec3);
     const height = HeightAboveSea(eye);
     const forward = vec3.sub(vec3.create(), this.walker?.Target ?? this.ship.CameraTarget, eye);
     vec3.normalize(forward, forward);
-    this.exposure.Update(this.dayNight, eye, forward, UpAt(eye), FieldOfView, height, this.trees.Crowns,
-      this.sunVisible, SpaceFactor(EarthHeightAboveSea(eye)), this.lastDrawDelta);
+    // The eyes rest on the craft flown (the chase camera's there for it); on foot, straight ahead.
+    const gaze = vec3.clone(forward);
+    const onCraft = !this.walker && vec3.squaredDistance(this.ship.Position, eye) > 1;
+    if (onCraft)
+      vec3.normalize(gaze, vec3.sub(gaze, this.ship.Position, eye));
+    this.exposure.Update(this.dayNight, eye, forward, gaze, onCraft ? 1 : 0, UpAt(eye), FieldOfView, this.gl.drawingBufferWidth / Math.max(1, this.gl.drawingBufferHeight), height, Bodies[BodyAt(eye)].radius, this.trees.Crowns,
+      this.sunVisible, SunDisc, this.ThinAirAt(eye),
+      // The other bodies, the ships' own lights and flames (the last frame's), and the ground in the engines' light.
+      this.bodies.Bright(eye, [...this.shipRenderer.Bright]), this.ownBright, LandAlbedo / Math.PI * this.localLights.OnGround, this.lastDrawDelta);
   }
 
   /** The camera's matrices this frame, for a camera at `eye` (Draw's, and Prepare's for culling). */
@@ -836,7 +858,6 @@ export default class SpaceGame extends Game {
     this.LightShips();
 
     const up = UpAt(eye);
-    const space = SpaceFactor(EarthHeightAboveSea(eye));
     const logDepthFar = FarDistance(eye, FieldOfView / gl.drawingBufferHeight);
     // (The camera's matrices: worked out in PrepareDraw, for this same eye.)
     this.effect.LogDepthFar = logDepthFar;
@@ -847,9 +868,11 @@ export default class SpaceGame extends Game {
     // they're shaded: the ships (nearest, in front of the chase camera), then
     // the grass (itself nearest first) and trees, then the terrain behind it all.
     vec3.copy(this.frameUp, up);
-    this.frameSpace = space;
+    // (For the ships: by the air of the body they're by, not only the planet's.)
+    this.frameSpace = this.ThinAirAt(eye);
     this.frameLogDepthFar = logDepthFar;
     this.shipRenderer.BeginFrame();
+    this.ownBright = 0;
     this.localLights.Update(null, 0, 0);
     if (!this.Mode.IsShipHidden?.(this.modeContext.MyId)) {
       const world = ship.GetWorldMatrix(this.world, eye), throttle = walker ? 0 : ship.Throttle;
@@ -857,6 +880,8 @@ export default class SpaceGame extends Game {
       this.localLights.Update(world, throttle, ship.Altitude);
       this.DrawShip(world, null, { throttle, landed: ship.Landed, steer: ship.SmoothedSteer, thrusters: walker ? 0 : ship.ThrusterShare, heat: ship.Heat,
         compression: ship.Compression });
+      // (Its lamps and flames are the player's own, for the exposure: the first of ShipRenderer.Bright.)
+      this.ownBright = this.shipRenderer.Bright.length;
     }
     for (const remote of this.VisibleRemoteShips())
       if (!this.Mode.IsShipHidden?.(remote.id))
@@ -866,9 +891,12 @@ export default class SpaceGame extends Game {
     // Grass round whoever the player is; flattened below the ship while it flies.
     // Its colour follows the season, on the terrain's grassy ground too.
     this.grass.UpdateSeason(dayNight.Season);
-    vec3.copy(this.terrain.GrassSeason, this.grass.SeasonTint);
+    vec3.copy(this.terrain.GrassSeason, this.grass.SeasonShift);
     this.terrain.UpdateChart(eye);
     this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
+      ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta, this.localLights, this.herbs);
+    // The small plants among it (the grass gives way round each).
+    this.herbs.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
       ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta, this.localLights);
     this.trees.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position, dayNight, logDepthFar, this.lastDrawDelta);
     // On foot, among the grass, the ground between the tussocks is soil. (Not
@@ -876,7 +904,7 @@ export default class SpaceGame extends Game {
     // it shows as a bare patch round the ship.)
     const soilReach = walker && this.grass.SoilReach;
     this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar,
-      walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null, this.localLights);
+      walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null, this.localLights, this.trees.Stand);
     // Other players out on foot.
     for (const remote of this.VisibleRemoteShips())
       if (remote.ship.OnFoot)
@@ -887,12 +915,12 @@ export default class SpaceGame extends Game {
     if (!haze) {
       this.bodies.Draw(this.viewProjection, eye, dayNight, logDepthFar, pixelAngle);
       // The sky last, only where nothing else has been drawn.
-      this.sky.DrawSky(this.viewProjection, SkyAirAt(eye), eye, dayNight, space, FieldOfView);
+      this.sky.DrawSky(this.viewProjection, SkyAirAt(eye), eye, dayNight, FieldOfView);
       // Those too small to make out, as points of light; Saturn's rings, over what's behind them.
       this.bodies.DrawPoints(this.viewProjection, eye, dayNight, pixelAngle);
       this.bodies.DrawRings(this.viewProjection, eye, dayNight, logDepthFar);
       // The sun's glare, on the sky only (behind anything in front of it).
-      this.sky.DrawGlare(this.viewProjection, up, dayNight, space, this.sunVisible, this.lastDrawDelta);
+      this.sky.DrawGlare(this.viewProjection, dayNight, this.sunVisible, this.lastDrawDelta);
     }
     // The ships' lights, on top (behind anything nearer).
     this.shipRenderer.DrawGlows(this.viewProjection, logDepthFar, FieldOfView / gl.drawingBufferHeight);
@@ -931,14 +959,19 @@ export default class SpaceGame extends Game {
     const { effect, dayNight } = this;
     const [key, fill, back] = effect.DirectionalLights;
     vec3.copy(key.Direction, dayNight.LightDirection);
-    vec3.scale(key.DiffuseColor, dayNight.LitLight, 0.85);
-    vec3.copy(key.SpecularColor, dayNight.LitLight);
-    // The fill and back lights are the sky's: as bright as it is (and as blue-grey as dim light looks).
-    const sky = Math.min(1, dayNight.SkyAmount) * dayNight.LightScale;
-    vec3.scale(fill.DiffuseColor, Scotopic(vec3.fromValues(0.35, 0.4, 0.5), dayNight.Scotopic), sky);
-    vec3.scale(back.DiffuseColor, Scotopic(vec3.fromValues(0.25, 0.27, 0.3), dayNight.Scotopic), sky);
-    // Less than the terrain gets: the ship's three lights already light it from all round.
-    vec3.scale(effect.AmbientLightColor, dayNight.LitAmbient, 0.35);
+    // (The effect's colours are the screen's, its lights times them what's
+    // shown: each light as it would show a mid grey, over that grey, so mid
+    // tones come out as the rest of the scene's and the others near.)
+    const shown = (light: ReadonlyVec3, share: number) => {
+      const c = Display([light[0] * 0.18, light[1] * 0.18, light[2] * 0.18], dayNight.Scotopic);
+      return vec3.fromValues(c[0] * share / 0.46, c[1] * share / 0.46, c[2] * share / 0.46);
+    };
+    vec3.copy(key.DiffuseColor, shown(dayNight.LitLight, 1));
+    vec3.copy(key.SpecularColor, key.DiffuseColor);
+    // The fill and back lights are the sky's.
+    vec3.copy(fill.DiffuseColor, shown(dayNight.LitAmbient, 0.5));
+    vec3.copy(back.DiffuseColor, shown(dayNight.LitAmbient, 0.3));
+    vec3.copy(effect.AmbientLightColor, shown(dayNight.LitAmbient, 0.5));
   }
 
   /**

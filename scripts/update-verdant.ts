@@ -19,6 +19,12 @@
  *   src/verdant-viewer/package/   the Verdant page's (--viewer), newer than the game's when
  *                                 the page shows what no release holds yet
  *
+ * The plants the game grows (Plants, below) are copied from the same release
+ * (or checkout)'s presets/ (one JSON file each, the parameters that differ
+ * from the defaults keyed by struct path, colours as sRGB '#rrggbb') to
+ * src/verdant/plants/ as the parameters' structs (ParamsPatch, colours
+ * linear), which src/verdant/Plants.ts imports.
+ *
  *   node scripts/update-verdant.ts [--viewer] TAG          TAG: the release, e.g. v0.2.0 (needs curl and tar)
  *   node scripts/update-verdant.ts [--viewer] --from DIR   a checkout of Verdant with its module configured
  *                                                          (cmake --preset wasm in cpp/), e.g. ../Verdant:
@@ -37,11 +43,54 @@ const HostCopied = ['VerdantFlatParams.d.ts', 'params.d.ts', 'output.d.ts', 'mes
 /** Text files of the package, kept with LF line ends. */
 const Text = /\.(d\.ts|mjs|json|h|md)$|^LICENSE/;
 
+/**
+ * The presets of Verdant's the site grows (see src/verdant/Plants.ts, which
+ * imports each: add one there too): the trees and shrubs of the space
+ * game's woods (src/space/trees/Flora.ts), its grass, and the small plants
+ * among the grass (src/space/herbs/Herbs.ts).
+ */
+const Plants = [
+  'oak', 'birch', 'pine', 'spruce', 'willow', 'baobab', 'palm', 'banyan', 'bamboo', 'elder',
+  'dragon', 'poplar', 'maple', 'araucaria', 'acacia', 'aspen', 'rowan', 'juniper', 'beech', 'hornbeam',
+  'lime', 'hazel', 'holly', 'silverfir', 'mountainpine', 'greenalder', 'alder', 'holmoak', 'corkoak', 'stonepine',
+  'olive', 'cypress', 'lentisk', 'marula', 'fevertree', 'doumpalm', 'kapok', 'canopytree', 'treefern', 'datepalm',
+  'tamarisk', 'cherry', 'fig', 'mango', 'avocado', 'cocoa', 'cactus', 'bush', 'gorse',
+  'grass',
+  // The small plants among the grass (src/space/herbs/Herbs.ts).
+  'tulip', 'aloe', 'echeveria', 'fern',
+];
+const PlantsOutput = new URL('../src/verdant/plants/', import.meta.url);
+
+/** Verdant's presets' form ({'orders[1].leaf.sizeM': 0.2, ...}) as its structs (its GeneratePresets.mjs's fromPaths). */
+function FromPaths(paths: Record<string, unknown>) {
+  const linear = (c: number) => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  type Struct = Record<string, unknown>;
+  const params: Struct = {};
+  for (const [key, given] of Object.entries(paths)) {
+    const colour = typeof given === 'string' ? /^#([0-9a-fA-F]{6})$/.exec(given) : null;
+    const value = colour ? [0, 2, 4].map((i) => linear(parseInt(colour[1].slice(i, i + 2), 16) / 255)) : given;
+    const parts = key.split('.');
+    let at = params;
+    for (const part of parts.slice(0, -1)) {
+      const indexed = /^(\w+)\[(\d+)\]$/.exec(part);
+      if (indexed) {
+        const list = (at[indexed[1]] ??= []) as (Struct | null)[], index = +indexed[2];
+        while (list.length < index)
+          list.push(null);
+        at = list[index] ??= {};
+      } else
+        at = (at[part] ??= {}) as Struct;
+    }
+    at[parts[parts.length - 1]] = value;
+  }
+  return params;
+}
+
 const args = process.argv.slice(2);
 const viewer = args.includes('--viewer');
 const fromAt = args.indexOf('--from');
 const checkout = fromAt >= 0 ? args[fromAt + 1] : undefined;
-const tag = args.find((arg, i) => !arg.startsWith('--') && i !== fromAt + 1);
+const tag = args.find((arg, i) => !arg.startsWith('--') && (fromAt < 0 || i !== fromAt + 1));
 if (checkout ? tag !== undefined : !tag || !/^v\d+\.\d+\.\d+$/.test(tag))
   throw new Error('Give a release of Verdant, or a checkout of it: node scripts/update-verdant.ts [--viewer] v0.2.0 | --from ../Verdant');
 
@@ -109,6 +158,20 @@ try {
     if (Text.test(entry.name)) await writeFile(to, (await readFile(at, 'utf8')).replace(/\r\n/g, '\n'));
     else await cp(at, to);
     copied.push(file);
+  }
+  if (!viewer) {
+    await rm(PlantsOutput, { recursive: true, force: true });
+    await mkdir(PlantsOutput, { recursive: true });
+    for (const plant of Plants) {
+      let file = join(work, `${plant}.json`);
+      if (checkout)
+        file = join(resolve(checkout), 'presets', `${plant}.json`);
+      else
+        execFileSync('curl', ['-fsSL', '-o', file, `https://raw.githubusercontent.com/helpsl/verdant/${tag}/presets/${plant}.json`], { stdio: 'inherit' });
+      const preset = JSON.parse(await readFile(file, 'utf8')) as { params: Record<string, unknown> };
+      await writeFile(new URL(`${plant}.json`, PlantsOutput), JSON.stringify(FromPaths(preset.params), null, 1) + '\n');
+      console.log(`Wrote src/verdant/plants/${plant}.json`);
+    }
   }
   await writeFile(new URL('RELEASE.txt', Output),
     `${source}\nCopied by scripts/update-verdant.ts${viewer ? ' --viewer' : ''}. Don't edit these files: change Verdant, then rerun the script.\n`);

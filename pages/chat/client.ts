@@ -337,8 +337,17 @@ function describe(id: string) {
     return 'you';
   if (room.IsDirect(id))
     return 'connected';
+  // No direct connection: calls and video don't reach them (unless relayed), messages go round.
+  const link = room.Session.LinkState(id);
+  const direct = link.state === 'retrying' ? `no direct connection after ${link.tries} ${link.tries === 1 ? 'try' : 'tries'}, trying again` : 'connecting directly…';
   const via = room.FindRoute(id);
-  return via ? `through ${via.slice(0, -1).map((hop) => room?.NameOf(hop)).join(', ')}` : 'not reachable yet';
+  return via ? `${direct} · messages through ${via.slice(0, -1).map((hop) => room?.NameOf(hop)).join(', ')}` : direct;
+}
+
+/** How far the last failed attempt at a direct connection got, for the tooltip. */
+function linkDetail(id: string) {
+  const failed = room && id !== room.MyId && !room.IsDirect(id) ? room.Session.LinkState(id).failed : null;
+  return failed ? `Last try: ${failed}` : '';
 }
 
 function renderPeople() {
@@ -360,6 +369,14 @@ function renderPeople() {
     detail.className = 'chat-person-detail';
     detail.textContent = `${SafetyCode(member.Id)} · ${describe(member.Id)}`;
     button.append(name, detail);
+    // Shown, not a tooltip: phones have none, and are where this mostly happens.
+    const failed = linkDetail(member.Id);
+    if (failed) {
+      const last = document.createElement('span');
+      last.className = 'chat-person-detail';
+      last.textContent = failed;
+      button.append(last);
+    }
     button.disabled = member.Id === room?.MyId;
     button.title = 'Send a private message';
     button.addEventListener('click', () => {

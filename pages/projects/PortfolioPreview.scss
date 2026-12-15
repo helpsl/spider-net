@@ -33,8 +33,22 @@
     flex-grow: 1;
   }
 
+  // A project with no picture yet: the site's own colours.
+  .titleCard.plain {
+    background-image: linear-gradient(135deg,
+      lch(30% var(--brand-chroma) var(--tertiary-hue)),
+      lch(22% var(--brand-chroma) var(--brand-hue)) 55%,
+      lch(30% var(--brand-chroma) var(--secondary-hue)));
+  }
+
   .descCard {
     padding: 1.5em;
+  }
+
+  .unreleased {
+    margin: 1em 0 0;
+    font-size: small;
+    font-style: italic;
   }
 
   .desc {
@@ -127,6 +141,18 @@
 
     &[data-tag="shaders"] {
       color: darkorange;
+    }
+
+    &[data-tag="ai"] {
+      color: crimson;
+    }
+
+    &[data-tag="systems"] {
+      color: darkslateblue;
+    }
+
+    &[data-tag="xr"] {
+      color: darkmagenta;
     }
   }
 }

@@ -1,4 +1,5 @@
-import type { Described, FromWorker, GenerateOptions, MeshStream, OrganSet, ParamsPatch, PlantOutput, Preset, Template, TemplateId, ToWorker } from "./package/Verdant";
+import { readMeshStream, readPlantResult, type MeshStream, type OrganSet, type ParamsPatch, type PlantOutput, type Preset, type Template, type TemplateId, type TemplateMesh } from "./package/Verdant";
+import type { FromWorker, ToWorker } from "./VerdantWorker";
 import type { PlantWithRecorded, RecordedMesh } from "./RecordedMeshes";
 import VerdantWorkerUrl from "./VerdantWorker.ts?worker";
 
@@ -8,10 +9,15 @@ import VerdantWorkerUrl from "./VerdantWorker.ts?worker";
  * copies, shared between plants: don't transfer their buffers).
  */
 export interface Plant extends PlantOutput {
-  templates: Map<TemplateId, Template>;
+  templates: Map<TemplateId, PlantTemplate>;
   /** Its recorded organ sets as they stand at its age (RecordedMeshes). */
   recordedMeshes: RecordedMesh[];
+  /** Its leaves' underside: the albedo there over the upper side's (linear; from its parameters, as Verdant's page takes it). */
+  leafUnder: [number, number, number];
 }
+
+/** A template of Verdant's with its levels' streams as floats (Verdant sends them as integers: DecodeTemplateMesh), colours on the sRGB curve. */
+export type PlantTemplate = Omit<Template, 'parts'> & { parts: { material: Template['parts'][number]['material'], lods: (MeshStream | null)[] }[] };
 
 /**
  * A preset with settings on top: objects merged field by field, and the
@@ -56,52 +62,51 @@ class VerdantGenerator {
   private readonly waiting: { priority: number, order: number, send: () => void }[] = [];
   private sending = false;
   private order = 0;
-  private described: Promise<Described> | null = null;
   private idleTimer = 0;
   private busy = 0;
   /** Every template the worker has sent (a new worker sends them again). */
-  private readonly templates = new Map<TemplateId, Template>();
+  private readonly templates = new Map<TemplateId, PlantTemplate>();
   /**
    * The last few twig-cluster pools the worker built (habit.clusterMaxSizeRatio:
    * small branches shared by every seed of the same settings), handed to the
    * next worker (this one stops when idle) so it needn't grow them again.
    */
-  private readonly clusterPools = new Map<string, unknown>();
-
-  /** Verdant's defaults and example presets (fetched from the worker once). */
-  Describe(): Promise<Described> {
-    return this.described ??= this.request<Described>((id) => ({ type: 'describe', id }), (message) =>
-      message.type === 'described' ? message : null);
-  }
+  private readonly clusterPools = new Map<string, ArrayBuffer>();
 
   /**
    * A plant from parameters (only what differs from Verdant's defaults: its
    * structs, package/PlantParams.d.ts), as the plant stands at its age (no
-   * growth playback: GenerateOptions.playback), with `options` (Verdant's).
-   * Lower
-   * `priority` goes first: cheap plants the player sees first (grass) needn't
+   * growth playback). Lower `priority` goes first: cheap plants the player sees first (grass) needn't
    * wait behind slow ones (trees). Its colours on the sRGB curve (see
    * ToSrgb).
    */
-  Generate(params: ParamsPatch, options: GenerateOptions = {}, priority = 0): Promise<Plant> {
-    const sent: GenerateOptions = { progress: false, playback: false, ...options };
-    return this.request<Plant>((id) => ({ type: 'generate', id, params, options: sent }), (message) => {
-      if (message.type !== 'result')
+  Generate(params: ParamsPatch, priority = 0): Promise<Plant> {
+    return this.request<Plant>((id) => ({ type: 'generate', id, params, knownTemplates: [...this.templates.keys()] }), (message) => {
+      if (message.type !== 'plant')
         return null;
-      for (const template of message.templates) {
-        for (const part of template.parts)
-          part.lods.forEach((mesh) => mesh && MeshToSrgb(mesh));
-        this.templates.set(template.id, template);
+      // (Arrays that are views of the message's blocks: the plant's own, which go where the plant goes, see PlantBuffers.
+      // The templates' levels are decoded to arrays of their own, kept here.)
+      const result = readPlantResult(message.block);
+      for (const template of result.templates) {
+        const parts = template.parts.map((part) => ({ material: part.material, lods: part.lods.map((level) => {
+          const mesh = level && DecodeTemplateMesh(level);
+          if (mesh)
+            MeshToSrgb(mesh);
+          return mesh;
+        }) }));
+        this.templates.set(template.id, { ...template, parts });
       }
-      PlantToSrgb(message.plant);
-      const templates = new Map<TemplateId, Template>();
-      for (const set of message.plant.instanceSets) {
+      const plant = result.plant as PlantWithRecorded;
+      plant.recordedMeshes = message.recorded.map((recorded) => ({ material: recorded.material, mesh: readMeshStream(recorded.block) }));
+      PlantToSrgb(plant);
+      const templates = new Map<TemplateId, PlantTemplate>();
+      for (const set of plant.instanceSets) {
         const template = this.templates.get(set.template);
         if (!template)
           throw new Error(`Verdant: template ${set.template} was never sent`);
         templates.set(set.template, template);
       }
-      return { ...message.plant, templates, recordedMeshes: (message.plant as PlantWithRecorded).recordedMeshes ?? [] };
+      return { ...plant, templates, recordedMeshes: plant.recordedMeshes, leafUnder: message.leafUnder };
     }, priority);
   }
 
@@ -113,8 +118,6 @@ class VerdantGenerator {
         const worker = this.start();
         const id = this.nextId++;
         this.replies.set(id, (message) => {
-          if (message.type === 'progress')
-            return;
           this.replies.delete(id);
           this.sending = false;
           this.done();
@@ -149,8 +152,10 @@ class VerdantGenerator {
     if (this.worker)
       return this.worker;
     const worker = this.worker = new Worker(VerdantWorkerUrl);
+    // (A new worker holds no templates: it sends each again.)
+    this.templates.clear();
     if (this.clusterPools.size)
-      worker.postMessage({ type: 'clusterPools', pools: [...this.clusterPools].map(([key, pool]) => ({ key, pool })) } satisfies ToWorker);
+      worker.postMessage({ type: 'adoptPools', pools: [...this.clusterPools].map(([key, pool]) => ({ key, pool })) } satisfies ToWorker);
     worker.onmessage = (event: MessageEvent<FromWorker>) => {
       const message = event.data;
       if (message.type === 'clusterPool') {
@@ -228,21 +233,76 @@ export function PlantBuffers(plant: PlantOutput): ArrayBuffer[] {
 const ToSrgb = (c: number) => c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
 
 function MeshToSrgb(mesh: MeshStream) {
-  for (const colours of new Set([mesh.color, mesh.color2, mesh.color3]))
-    if (colours)
+  // (Two of its keys may be the same bytes of its block: turned once.)
+  const turned: Float32Array[] = [];
+  for (const colours of [mesh.color, mesh.color2, mesh.color3])
+    if (colours && !turned.some((other) => other.buffer === colours.buffer && other.byteOffset === colours.byteOffset)) {
+      turned.push(colours);
       for (let i = 0; i < colours.length; i++)
         colours[i] = ToSrgb(colours[i]);
+    }
+}
+
+/** Verdant's TIME_ALWAYS and TIME_NEVER (as Instances.ts). */
+const TimeAlways = -2, TimeNever = 3;
+
+/**
+ * A template's level as floats (as Verdant's own decodeTemplateMesh, which
+ * its package keeps in its worker): see TemplateMesh for each stream's code.
+ */
+function DecodeTemplateMesh(level: TemplateMesh): MeshStream {
+  const n = level.vertexCount;
+  const position = new Float32Array(n * 3), normal = new Float32Array(n * 3), uv = new Float32Array(n * 2), wind = new Float32Array(n * 3), order = new Float32Array(n), ao = new Float32Array(n);
+  const colours = (codes: Uint8Array) => Float32Array.from(codes, (code) => (code / 255) ** 2 * level.colorMax);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 3; k++) {
+      position[i * 3 + k] = level.positionMin[k] + level.position[i * 3 + k] / 65535 * level.positionRange[k];
+      wind[i * 3 + k] = level.windMin[k] + level.wind[i * 3 + k] / 255 * level.windRange[k];
+    }
+    for (let k = 0; k < 2; k++)
+      uv[i * 2 + k] = level.uvMin[k] + level.uv[i * 2 + k] / 65535 * level.uvRange[k];
+    // (The normal's octahedron unfolded: its lower half lies folded over the upper's corners.)
+    let x = Math.max(-1, level.normal[i * 2] / 127), y = Math.max(-1, level.normal[i * 2 + 1] / 127);
+    const z = 1 - Math.abs(x) - Math.abs(y), fold = Math.max(0, -z);
+    x += x >= 0 ? -fold : fold;
+    y += y >= 0 ? -fold : fold;
+    const length = Math.hypot(x, y, z) || 1;
+    normal.set([x / length, y / length, z / length], i * 3);
+    order[i] = level.order[i] / 20;
+    ao[i] = level.ao[i] / 255;
+  }
+  const mesh: MeshStream = { vertexCount: n, position, normal, uv, color: colours(level.color), wind, order, ao, index: Uint32Array.from(level.index) };
+  if (level.color2)
+    mesh.color2 = colours(level.color2);
+  if (level.color3)
+    mesh.color3 = colours(level.color3);
+  if (level.timeline && level.timelineMin && level.timelineRange) {
+    const low = level.timelineMin, span = level.timelineRange;
+    mesh.timeline = Float32Array.from(level.timeline, (code, j) => code === 0 ? TimeAlways : code === 255 ? TimeNever : low[j % 4] + (code - 1) / 253 * span[j % 4]);
+  }
+  if (level.origin)
+    mesh.origin = level.origin.slice();
+  if (level.loadOffset)
+    mesh.loadOffset = level.loadOffset.slice();
+  return mesh;
 }
 
 function PlantToSrgb(plant: PlantOutput) {
   (plant as PlantWithRecorded).recordedMeshes?.forEach((recorded) => MeshToSrgb(recorded.mesh));
+  // (A plant's frond sets can share one shape: its stipe's colour is converted once.)
+  const stipes = new Set<number[]>();
   plant.organSets.forEach((set: OrganSet) => {
-    if (set.kind !== 'blade')
+    if (set.kind !== 'blade' && set.kind !== 'frond')
       return;
-    const stride = set.organs.length / set.organCount;
+    // Each organ's three colour keys (see BladeOrganSet and FrondOrganSet).
+    const stride = set.organs.length / set.organCount, keys = set.kind === 'blade' ? 32 : 28;
     for (let o = 0; o < set.organCount; o++)
-      for (let k = 32; k < 41; k++)
+      for (let k = keys; k < keys + 9; k++)
         set.organs[o * stride + k] = ToSrgb(set.organs[o * stride + k]);
+    if (set.kind === 'frond' && !stipes.has(set.frond.stipeColor)) {
+      set.frond.stipeColor = set.frond.stipeColor.map(ToSrgb) as [number, number, number];
+      stipes.add(set.frond.stipeColor);
+    }
   });
   plant.tubes.tintColors = plant.tubes.tintColors.map((c) => c.map(ToSrgb) as [number, number, number]);
 }

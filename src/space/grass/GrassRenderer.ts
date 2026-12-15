@@ -1,3 +1,4 @@
+import { DisplayGLSL } from "../Display";
 import { vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateBuffer from "../../utils/CreateBuffer";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
@@ -8,14 +9,17 @@ import { Centre, EarthHeightAboveGround as HeightAboveGround, Position, Radius }
 import { ChartGLSL, ChartUniformNames, SetChartUniforms } from "../Chart";
 import { UniformsOf } from "../CutOut";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
-import { ClimateTintAt, GrassTop, SeaLevel } from "../TerrainNoise";
+import { ClimateTintAt, SeaLevel } from "../TerrainNoise";
+import { GrassTopAt } from "../trees/Woods";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "../LocalLights";
 import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
 import { BladeGLSL, BladeUniformNames, MeanBladeColours, OrganTexels, SetBladeShape, SeasonColourGLSL, UploadBlades } from "./GrassTypes";
 import type { BladeOrganSet, MeshStream } from "../../verdant/package/Verdant";
 import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
+import { Plants } from "../../verdant/Plants";
 import { ColourAt, GrowSeason } from "../../verdant/Season";
+import { HerbCellGLSL, HerbSpacing, MaxHerbs } from "../herbs/Herbs";
 
 /**
  * Grass on the planet's grassy ground: tussocks grown by Verdant's
@@ -116,6 +120,7 @@ precision highp int;
 // Each tussock's cell (stepping once a tussock's blades): its offset from the player's cell.
 layout (location = 5) in vec2 a_cell;
 uniform vec2 u_playerCell;
+uniform float u_grassTop;            // how high the grass grows round here, metres (Woods' GrassTopAt)
 uniform int u_level;                // the detail drawn (Levels): tussocks at another are left out
 uniform vec2 u_levelUntil;          // where the first two levels end, metres
 
@@ -133,6 +138,7 @@ uniform float u_downdraft;          // ... while it flies (0 or 1)
 uniform float u_time;
 uniform float u_wind;
 uniform vec4 u_fade;                // this tier's inner distance and band, outer distance and band
+uniform float u_herbClear[${MaxHerbs}];        // how far round each species of small plant (at size 1) the grass gives way, metres (Herbs)
 
 out vec3 v_normal;
 out vec3 v_color;
@@ -146,7 +152,7 @@ ${SeasonColourGLSL}
 ${ChartGLSL}
 ${HeightsGLSL}
 ${BladeGLSL}
-
+${HerbCellGLSL}
 
 // A hash of a cell and a salt to [0, 1).
 float cellHash(ivec2 c, int salt) {
@@ -184,7 +190,7 @@ void main() {
   // Grass where the terrain is green (see GrassDetailGLSL's grassy): above
   // the beach, below the snow, and not so steep it's rock (a rise of 1.1 m
   // a metre: 1 - normal's up part about 0.36).
-  if (land < ${(SeaLevel + 2.5).toFixed(1)} || land > ${GrassTop.toFixed(1)} || length(rise) > 1.1) {
+  if (land < ${(SeaLevel + 2.5).toFixed(1)} || land > u_grassTop || length(rise) > 1.1) {
     leaveOut();
     return;
   }
@@ -232,6 +238,12 @@ void main() {
     fade *= smoothstep(arrives, arrives + ${FadeWidth.toFixed(1)}, distance);
   }
   scale *= fade;
+  // Room for the small plant in its cell of their grid, if there's one (Herbs): the tussocks round it shrink away.
+  vec2 herbAt;
+  float herbSize;
+  int herb = herbIn(ivec2(floor(w / ${HerbSpacing.toFixed(2)})), herbAt, herbSize);
+  if (herb >= 0)
+    scale *= smoothstep(0.55, 1.0, length(w - herbAt) / (u_herbClear[herb] * herbSize));
 
   // The tussock's frame: up, and the chart's X turned by its yaw about up.
   vec3 x0 = normalize(u_chart[0] - up * dot(u_chart[0], up));
@@ -284,6 +296,7 @@ in float v_hue;
 uniform vec3 u_toSun;
 uniform vec3 u_sunColor;     // the sunlight here, after the air (DayNight.SunColor)
 uniform vec3 u_ambient;
+${DisplayGLSL}
 uniform vec3 u_moonDirection;
 uniform vec3 u_moonColor;
 uniform vec3 u_seasonTint;   // the grass's colour now over its colour as grown, on average (GrassRenderer.SeasonTint)
@@ -303,7 +316,7 @@ void main() {
   // thick base, and none when the sun's below the horizon.
   float behind = max(dot(-toEye, u_toSun), 0.0);
   float through = (pow(behind, 3.0) * 0.55 + behind * 0.12) * open * mix(0.5, 1.0, v_height);
-  vec3 light = u_ambient * (0.45 + 0.55 * v_ao) + u_sunColor * (0.78 * direct) + u_sunColor * vec3(1.05, 1.1, 0.6) * through
+  vec3 light = u_ambient * (0.45 + 0.55 * v_ao) + u_sunColor * direct + u_sunColor * vec3(1.05, 1.1, 0.6) * through
     + u_moonColor * max(dot(n, -u_moonDirection), 0.0) * 0.5;
   if (u_engineLight.r > 0.0)
     light += engineLightBothSides(v_fromCamera, n);
@@ -312,7 +325,7 @@ void main() {
   // (The blades' own colours follow the season; the tips' highlight, the season on average.)
   vec3 tip = mix(vec3(0.42, 0.62, 0.22), vec3(0.68, 0.66, 0.30), v_hue) * u_seasonTint;
   vec3 color = mix(v_color * 0.55, mix(v_color * 1.15, tip, 0.55), smoothstep(0.0, 0.85, v_height));
-  outColor = vec4(color * u_climateTint * light, 1.0);
+  outColor = vec4(display(albedo(color * u_climateTint) * light), 1.0);
 }`;
 
 export default class GrassRenderer {
@@ -388,14 +401,28 @@ export default class GrassRenderer {
    * change together (see UpdateSeason).
    */
   readonly SeasonTint = vec3.fromValues(1, 1, 1);
+  /**
+   * The same change as a shift: the tussocks' average colour now less
+   * their average as drawn, per unit of that one's brightness. For ground
+   * whose own colour isn't the tussocks' (the terrain's meadow, yellower
+   * to start with): added, times its brightness, it turns as far as the
+   * tussocks do, where the tint would turn it further (a red twice the
+   * tussocks' is twice a red already twice theirs).
+   */
+  readonly SeasonShift = vec3.create();
 
   /** Works out SeasonTint for `season` (DayNight.Season), every frame, before anything grassy is drawn. */
   UpdateSeason(season: number) {
     const mean = this.meanColours;
     if (!mean)
       return;
-    for (let c = 0; c < 3; c++)
-      this.SeasonTint[c] = ColourAt(mean, 0, c, season, this.seasonKeys) / Math.max(1e-4, ColourAt(mean, 0, c, GrowSeason, this.seasonKeys));
+    const now = [0, 1, 2].map((c) => ColourAt(mean, 0, c, season, this.seasonKeys));
+    const grown = [0, 1, 2].map((c) => ColourAt(mean, 0, c, GrowSeason, this.seasonKeys));
+    const brightness = Math.max(1e-4, 0.3 * grown[0] + 0.55 * grown[1] + 0.15 * grown[2]);
+    for (let c = 0; c < 3; c++) {
+      this.SeasonTint[c] = now[c] / Math.max(1e-4, grown[c]);
+      this.SeasonShift[c] = (now[c] - grown[c]) / brightness;
+    }
   }
 
   constructor(gl: WebGL2RenderingContext) {
@@ -403,8 +430,8 @@ export default class GrassRenderer {
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.cards = new GrassCards(gl);
     this.uniforms = UniformsOf(gl, this.program, ['u_viewProjection', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
-      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint', ...LocalLightsUniforms,
-      'u_playerCell', 'u_level', 'u_levelUntil', 'u_tussockBlades', 'u_variantBlades', 'u_variantRow', 'u_rows', 'u_cols', ...BladeUniformNames,
+      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint', 'u_grassTop', ...LocalLightsUniforms,
+      'u_herbs', 'u_herbClear', 'u_playerCell', 'u_level', 'u_levelUntil', 'u_tussockBlades', 'u_variantBlades', 'u_variantRow', 'u_rows', 'u_cols', ...BladeUniformNames,
       ...ChartUniformNames, ...TerrainHeights.UniformNames]);
   }
 
@@ -417,9 +444,8 @@ export default class GrassRenderer {
     // small crown, no seed heads, blades wider and more upright than its
     // grass preset's, BladeLength long.
     void (async () => {
-      const { presets } = await Verdant.Describe();
       const tier = Tiers[0];
-      const settings = (v: number) => WithSettings(presets.grass, {
+      const settings = (v: number) => WithSettings(Plants.grass, {
         seed: 1000 + v * 17,
         habit: { basalCrownRadiusM: 0.08 },
         environment: { season01: GrowSeason },
@@ -489,9 +515,11 @@ export default class GrassRenderer {
    * Draws the tussocks round `around` (the player: world position, doubles),
    * as gathered by Prepare this frame, with the depth test on.
    * @param viewProjection Camera-relative (the camera at `eye`).
+   * @param herbs The small plants among the grass, which it gives way to (HerbRenderer's Texture and Clear).
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number, Heights?: TerrainHeights },
-    around: ReadonlyVec3, shipPosition: ReadonlyVec3, downdraft: number, dayNight: DayNight, logDepthFar: number, deltaTime: number, local: LocalLights) {
+    around: ReadonlyVec3, shipPosition: ReadonlyVec3, downdraft: number, dayNight: DayNight, logDepthFar: number, deltaTime: number, local: LocalLights,
+    herbs: { Texture: WebGLTexture, Clear: Float32Array }) {
     if (HeightAboveGround(around) > MaxHeight || !this.ready)
       return;
     const { gl, uniforms: u } = this;
@@ -520,17 +548,24 @@ export default class GrassRenderer {
     gl.uniform1f(u.u_wind, 0.6);
     gl.uniform3fv(u.u_seasonTint, this.SeasonTint);
     gl.uniform3fv(u.u_climateTint, ClimateTintAt(around));
+    gl.uniform1f(u.u_grassTop, GrassTopAt(around));
     gl.uniform1f(u.u_season, dayNight.Season);
     gl.uniform4fv(u.u_seasonKeys, this.seasonKeys);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
     gl.uniform3fv(u.u_toSun, dayNight.ToSun);
     gl.uniform3fv(u.u_sunColor, dayNight.LitSun);
     gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
+      gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
     gl.uniform3fv(u.u_moonDirection, dayNight.MoonDirection);
     gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
-    local.Set(gl, u, dayNight.LightsExposure);
+    local.Set(gl, u, dayNight.Exposure / Math.PI);
     gl.uniform4f(u.u_fade, tier.inner, tier.innerBand, tier.outer, tier.outerBand);
     this.useBlades();
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, herbs.Texture);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(u.u_herbs, 1);
+    gl.uniform1fv(u.u_herbClear, herbs.Clear);
     this.TrianglesDrawn = 0;
     if (height <= tier.outer)
       this.levels.forEach((level, l) => {

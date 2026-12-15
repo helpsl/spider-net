@@ -1,3 +1,6 @@
+import { DisplayGLSL, LightUnit, SunLux } from "./Display";
+import { Veil } from "./AutoExposure";
+import { EngineStrength } from "./LocalLights";
 import { mat3, mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../utils/CreateShaderProgram";
 import type Color from "../types/Color";
@@ -60,6 +63,7 @@ uniform float u_roughness;
 uniform vec3 u_emission;       // exposed
 uniform vec3 u_toLight;        // the sun or the moon
 uniform vec3 u_light;          // its light, exposed
+${DisplayGLSL}
 uniform vec3 u_up;
 uniform vec3 u_sky;            // the sky's light from straight up, exposed
 uniform vec3 u_horizon;        // and at the horizon
@@ -146,6 +150,8 @@ void main() {
     base = mix(base, vec3(0.62, 0.5, 0.34), smoothstep(0.2, 0.55, t));
     base = mix(base, vec3(0.3, 0.33, 0.5), smoothstep(0.6, 0.95, t));
   }
+  // (The colours are as picked for the screen: an albedo from here.)
+  base = albedo(base);
   float rough = max(roughness, 0.03), a = rough * rough, a2 = a * a;
   vec3 f0 = mix(vec3(0.04), base, u_metalness);
   vec3 albedo = base * (1.0 - u_metalness);
@@ -158,7 +164,7 @@ void main() {
   float k = (rough + 1.0) * (rough + 1.0) / 8.0;
   float visibility = 1.0 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k) * 4.0);
   vec3 fresnel = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
-  // (Diffuse in the game's units, Lambert without the 1/pi; the highlight to match.)
+  // (u_light is the light's irradiance over pi, exposed: Lambert's diffuse is the albedo times it; the highlight to match.)
   vec3 lit = (albedo * (1.0 - fresnel) + PI * distribution * visibility * fresnel) * u_light * nl;
 
   // The sky and the ground: diffuse from each half, and mirrored.
@@ -185,13 +191,13 @@ void main() {
     glow = u_heatLight * vec3(t, t * t * 0.55, t * t * t * 0.25);
   }
 
-  outColor = vec4(min(lit + ambient + plume + u_emission + glow, vec3(1.0)), 1.0);
+  outColor = vec4(display(lit + ambient + plume + u_emission + glow), 1.0);
 }`;
 
 const glowVertexShader = `#version 300 es
 layout (location = 0) in vec2 a_corner;
 layout (location = 1) in vec3 a_centre;      // relative to the camera
-layout (location = 2) in vec4 a_light;       // colour (exposed, over the distance squared), core size (radians)
+layout (location = 2) in vec4 a_light;       // its light at the eye (irradiance, exposed, by colour), core size (radians)
 uniform mat4 u_viewProjection;
 uniform vec2 u_pixel;                        // a pixel in clip space (x, y)
 uniform float u_pixelAngle;                  // radians a pixel
@@ -199,12 +205,13 @@ out vec2 v_pixels;                           // from the centre, in pixels
 out vec4 v_light;
 out float v_reach;
 ${LogDepthGLSL}
-// The quad: out to where the glow's halo is too faint to see.
-const float Reach = 48.0;
+// The quad: out to where the glow's halo is too faint to see, and no further than this (radians) from it.
+const float Reach = radians(8.0);
 void main() {
   vec4 clip = u_viewProjection * vec4(a_centre, 1.0);
   float bright = max(a_light.r, max(a_light.g, a_light.b));
-  float reach = clamp(Reach * sqrt(bright), 3.0, Reach);
+  // (The halo's ${Veil}.0 times the light over the angle, in degrees, squared: out to where it's a few thousandths.)
+  float reach = clamp(sqrt(${Veil}.0 * bright / 0.003) / degrees(u_pixelAngle), 3.0, max(Reach / u_pixelAngle, 3.0));
   v_pixels = a_corner * reach;
   v_reach = reach;
   v_light = a_light;
@@ -285,6 +292,7 @@ flat in vec2 v_style;
 flat in vec4 v_bound;
 uniform float u_time;
 out vec4 outColor;
+${DisplayGLSL}
 ${PlumeSpreadGLSL}
 const int Steps = 28;
 void main() {
@@ -355,7 +363,7 @@ void main() {
   // Its light, over a little of what's behind: a hot jet hides some of it
   // (the shimmer, and soot), so it keeps its colour against a bright sky
   // rather than only adding to it, which would wash it out to white.
-  vec3 light = 1.0 - exp(-c);
+  vec3 light = display(c);
   float hides = 0.6 * (1.0 - exp(-dot(c, vec3(0.3, 0.55, 0.15)) * 2.0));
   outColor = vec4(light, hides);
 }`;
@@ -367,16 +375,25 @@ in vec4 v_light;
 in float v_reach;
 uniform float u_pixelAngle;
 out vec4 outColor;
+// (Lights are bright enough for colour whatever the eyes' adapting: u_scotopic's left at 0.)
+${DisplayGLSL}
 void main() {
   float r2 = dot(v_pixels, v_pixels);
   // The core: the light's own size, or 0.8 pixels if smaller, its light kept the same.
   float size = max(v_light.a / u_pixelAngle, 0.8);
-  float core = exp(-0.5 * r2 / (size * size)) / (size * size);
+  float core = exp(-0.5 * r2 / (size * size)) / (6.2832 * size * size * u_pixelAngle * u_pixelAngle);
+  // Its glare in the eye (Veil, as AutoExposure's): the light over the angle from it squared.
   // (Faded out before the quad's edge, so it never shows as a square.)
-  float halo = (0.02 / (1.0 + r2 / 16.0) + 0.002 / (1.0 + r2 / 400.0)) * (1.0 - smoothstep(0.4, 1.0, sqrt(r2) / v_reach));
+  float off = degrees(sqrt(r2) * u_pixelAngle);
+  float halo = ${Veil}.0 / (off * off + 0.1) * (1.0 - smoothstep(0.4, 1.0, sqrt(r2) / v_reach));
   vec3 c = v_light.rgb * (core + halo);
-  outColor = vec4(1.0 - exp(-c), 1.0);
+  outColor = vec4(display(c), 1.0);
 }`;
+
+/** A glow's light at the eye (irradiance), for one of 1 at its core's pixel: the core's about 2 pi pixels of it, a pixel's angle that of a view 900 pixels high (what the glows' brightnesses were written for). */
+const GlowLight = 2 * Math.PI * (1.05 / 900) ** 2;
+/** The size a lamp is counted as (steradians): a point. */
+const LampSize = 1e-6;
 
 /** The engine's hot core: no glow parked, a dull red idling, to orange and yellow-white at full throttle (as hot metal and exhaust glow). */
 function EngineColour(throttle: number): [number, number, number] {
@@ -407,13 +424,23 @@ export default class ShipRenderer {
   private readonly plumeBuffer: WebGLBuffer;
   /** The exhaust plumes and thruster jets to draw this frame: origin (3), axis (3), plume (4), style (2) each. */
   private plumes: number[] = [];
+  private readonly bright: number[] = [];
+
+  /**
+   * The lamps and flames drawn this frame, for AutoExposure's glare:
+   * 5 numbers each, the way to it (unit), its size (steradians), its
+   * luminance (Display's units).
+   */
+  get Bright(): readonly number[] {
+    return this.bright;
+  }
   private readonly normalMatrix = mat3.create();
   private readonly skidWorld = mat4.create();
 
   constructor(private readonly gl: WebGL2RenderingContext, private readonly parts: ShipPart[]) {
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.u = Object.fromEntries(['u_world', 'u_viewProjection', 'u_normalMatrix', 'u_logDepthFar', 'u_base', 'u_metalness', 'u_roughness', 'u_emission',
-      'u_toLight', 'u_light', 'u_up', 'u_sky', 'u_horizon', 'u_ground', 'u_surface', 'u_heat', 'u_heatLight', 'u_plumeLight'].map((name) => [name, gl.getUniformLocation(this.program, name)]));
+      'u_toLight', 'u_light', 'u_up', 'u_sky', 'u_horizon', 'u_ground', 'u_surface', 'u_heat', 'u_heatLight', 'u_plumeLight', 'u_scotopic'].map((name) => [name, gl.getUniformLocation(this.program, name)]));
     this.glowProgram = CreateShaderProgram(gl, glowVertexShader, glowFragmentShader);
     this.glowU = Object.fromEntries(['u_viewProjection', 'u_pixel', 'u_pixelAngle', 'u_logDepthFar']
       .map((name) => [name, gl.getUniformLocation(this.glowProgram, name)]));
@@ -460,12 +487,13 @@ export default class ShipRenderer {
   BeginFrame() {
     this.glows.length = 0;
     this.plumes.length = 0;
+    this.bright.length = 0;
   }
 
   /**
    * Draws a ship, and keeps its lights for DrawGlows.
    * @param world The ship's matrix relative to the camera; `viewProjection` camera-relative.
-   * @param up Up where the camera is; `space` how far the sky is space (0..1: SkyRenderer.SpaceFactor).
+   * @param up Up where the camera is; `space` how far the sky is space (0..1: Atmosphere's ThinAir).
    * @param paint Hull colour for another player's ship; null for ours.
    */
   Draw(world: ReadonlyMat4, viewProjection: ReadonlyMat4, logDepthFar: number, up: ReadonlyVec3, space: number,
@@ -481,6 +509,7 @@ export default class ShipRenderer {
     const toLight = vec3.negate(vec3.create(), dayNight.LightDirection);
     gl.uniform3fv(u.u_toLight, toLight);
     gl.uniform3fv(u.u_light, dayNight.LitLight);
+    gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
     gl.uniform3fv(u.u_up, up);
     const air = 1 - space, ambient = dayNight.LitAmbient;
     gl.uniform3f(u.u_sky, ambient[0] * air, ambient[1] * air, ambient[2] * air);
@@ -488,17 +517,14 @@ export default class ShipRenderer {
     const sunOnGround = Math.max(0, vec3.dot(toLight, up)) * 0.18;
     gl.uniform3f(u.u_ground, dayNight.LitLight[0] * sunOnGround + ambient[0] * 0.25, dayNight.LitLight[1] * sunOnGround + ambient[1] * 0.25,
       dayNight.LitLight[2] * sunOnGround + ambient[2] * 0.25);
-    // Light of its own, as exposed: the view's exposure without the eyes'
-    // adapting to the dark (DayNight.Adaptation, up to 1e5 or so: that's
-    // for reflected light; lights don't dim at night), opening up a little
-    // at night as the glows were made for.
-    const exposure = dayNight.LightsExposure;
+    // Light of its own, as exposed (LightUnit: what 1 of it is).
+    const exposure = dayNight.Exposure * LightUnit;
     // Heating's glow: as bright as the engines' at full throttle.
     const heat = Math.max(0, (state.heat ?? 0) - 0.02);
     gl.uniform1f(u.u_heat, heat);
     gl.uniform3f(u.u_heatLight, 1.8 * exposure, 1.4 * exposure, 1.2 * exposure);
     // The engines' light on the hull round them (as LocalLights' on the ground).
-    const plumeLight = 1.0 * Math.max(0, Math.min(1, state.throttle)) * exposure;
+    const plumeLight = EngineStrength * Math.max(0, Math.min(1, state.throttle)) * dayNight.Exposure / Math.PI;
     gl.uniform3f(u.u_plumeLight, plumeLight, plumeLight * 0.62, plumeLight * 0.32);
     const surfaces = { paint: 1, tiles: 2, base: 3, bell: 4 };
     for (const part of this.parts) {
@@ -537,8 +563,12 @@ export default class ShipRenderer {
       const throttle = Math.min(1, state.throttle);
       for (const { exit, radius } of Nozzles) {
         const r0 = radius * along(exit, [0, 0, 1]);
+        const strength = (0.35 + 0.65 * throttle) * (1 - 0.6 * space);
         this.plumes.push(point[0], point[1], point[2], axis[0], axis[1], axis[2],
-          r0, r0 * (6 + 16 * throttle) * (1 + 1.5 * space), throttle, 1 - space, exposure * (0.35 + 0.65 * throttle) * (1 - 0.6 * space), 0);
+          r0, r0 * (6 + 16 * throttle) * (1 + 1.5 * space), throttle, 1 - space, exposure * strength, 0);
+        // Its bright part (the hot gas and the diamonds: a few widths long, at its brightest) as seen, for the glare.
+        const far = Math.max(Math.sqrt(vec3.dot(point, point)), 1);
+        this.bright.push(point[0] / far, point[1] / far, point[2] / far, Math.min(2 * r0 * r0 * (3 + 10 * throttle) / (far * far), 1), strength * LightUnit);
       }
     }
     // Its thrusters, firing as they turn it: each for its way of turning,
@@ -588,12 +618,18 @@ export default class ShipRenderer {
       if (seen <= 0)
         continue;
       const distance2 = Math.max(vec3.dot(at, at), 1);
-      const colour = light.kind === 'engine' ? EngineColour(state.throttle).map((c) => c * 0.25) : light.color;
-      // Its light reaching the camera: intensity over the distance squared,
-      // as exposed (a navigation light's core still full a hundred metres
-      // off at night, and a bright point by day close by, as they are).
+      const grey = 0.3 * light.color[0] + 0.55 * light.color[1] + 0.15 * light.color[2];
+      const colour = light.kind === 'engine' ? EngineColour(state.throttle).map((c) => c * 0.25) : light.color.map((c) => c / grey);
+      // Its light reaching the camera, as exposed: a lamp's candela over the
+      // distance squared (lux, against the sunlight's); an engine's glow as
+      // the glows were written.
       // (Close up, no brighter than the light itself: its lens a small bright disc.)
-      const k = seen * exposure * Math.min(2000 / distance2, 40);
+      const k = light.candela !== undefined ? seen * dayNight.Exposure * light.candela / (Math.max(distance2, 50) * SunLux)
+        : seen * exposure * Math.min(2000 / distance2, 40) * GlowLight;
+      // (A flashing light counted at its mean.)
+      const mean = (0.3 * colour[0] + 0.55 * colour[1] + 0.15 * colour[2]) * (light.kind === 'beacon' ? k / Math.max(flash, 1e-3) * 0.085 : k) / dayNight.Exposure;
+      const far = Math.sqrt(vec3.dot(at, at));
+      this.bright.push(at[0] / far, at[1] / far, at[2] / far, LampSize, mean / LampSize);
       // Nudged towards the camera, so the light's own housing doesn't hide it.
       const nudge = Math.min(0.3, Math.sqrt(distance2) * 0.5) / Math.sqrt(distance2);
       this.glows.push(at[0] * (1 - nudge), at[1] * (1 - nudge), at[2] * (1 - nudge), colour[0] * k, colour[1] * k, colour[2] * k,
@@ -619,7 +655,8 @@ export default class ShipRenderer {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.glows), gl.STREAM_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
+    // (Added to what's behind as light adds, under display()'s curve: neither past white.)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
     gl.depthMask(false);
     gl.disable(gl.CULL_FACE);
     gl.bindVertexArray(this.glowArray);

@@ -1,3 +1,4 @@
+import { withBasePath } from '../url';
 import { CanvasControls } from '../CanvasControls';
 const sectionStyle = { maxWidth: 800, margin: '0 auto' } as const;
 
@@ -33,6 +34,10 @@ export function Page() {
         as you go: continents and oceans, hills, ridged mountains, beaches and snowy peaks, all
         computed on the graphics card. Fly round it, or climb until the sky turns black and you can
         see the whole globe. The sun stays put while the planet turns, so it&apos;s night on the far side.
+      </p>
+      <p>
+        The planets, their orbits and the skies took my{' '}
+        <a href={withBasePath('/solar-system/')}>solar system explorer</a> shader as their reference.
       </p>
 
       <h2>Controls</h2>

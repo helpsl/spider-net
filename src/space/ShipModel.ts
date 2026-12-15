@@ -248,8 +248,10 @@ export interface ShipLight {
   /** How far round from `facing` it still shines fully, and where it's gone (cosines of the angles). */
   full: number;
   gone: number;
-  /** Linear colour times intensity (candela-ish, scaled for the game's exposure). */
+  /** Its colour (linear). An engine's glow: its brightness too, as ShipRenderer's glows are written. */
   color: ReadonlyVec3;
+  /** A lamp's luminous intensity, candela (its colour then only a colour). */
+  candela?: number;
   kind: 'steady' | 'beacon' | 'engine';
 }
 
@@ -557,12 +559,14 @@ export default function ShipModel(gl: WebGL2RenderingContext): ShipPart[] {
  * The ship's lights, as aircraft carry them: red on the port fin's tip and
  * green on the starboard, each shining forward and out to its own side;
  * white astern, over the base; a red anti-collision beacon on top of the
- * middle fin, flashing; and each engine's exhaust glow.
+ * middle fin, flashing; and each engine's exhaust glow. As bright as
+ * aircraft's must be at the least: 40 candela the red and the green, 20
+ * the white astern, 400 the beacon at its flash.
  */
 export const ShipLights: ShipLight[] = [
-  { position: [-2.5, 1.66, 2.15], facing: vec3.normalize(vec3.create(), [-1, 0.2, -0.7]), full: 0.6, gone: -0.1, color: [1, 0.05, 0.02], kind: 'steady' },
-  { position: [2.5, 1.66, 2.15], facing: vec3.normalize(vec3.create(), [1, 0.2, -0.7]), full: 0.6, gone: -0.1, color: [0.05, 1, 0.3], kind: 'steady' },
-  { position: [0, 0.82, 3.24], facing: [0, 0, 1], full: 0.5, gone: -0.1, color: [0.9, 0.9, 0.85], kind: 'steady' },
-  { position: [0, 1.66, 2.95], facing: [0, 1, 0], full: -0.2, gone: -0.6, color: [2, 0.08, 0.04], kind: 'beacon' },
+  { position: [-2.5, 1.66, 2.15], facing: vec3.normalize(vec3.create(), [-1, 0.2, -0.7]), full: 0.6, gone: -0.1, color: [1, 0.05, 0.02], candela: 40, kind: 'steady' },
+  { position: [2.5, 1.66, 2.15], facing: vec3.normalize(vec3.create(), [1, 0.2, -0.7]), full: 0.6, gone: -0.1, color: [0.05, 1, 0.3], candela: 40, kind: 'steady' },
+  { position: [0, 0.82, 3.24], facing: [0, 0, 1], full: 0.5, gone: -0.1, color: [0.9, 0.9, 0.85], candela: 20, kind: 'steady' },
+  { position: [0, 1.66, 2.95], facing: [0, 1, 0], full: -0.2, gone: -0.6, color: [1, 0.04, 0.02], candela: 400, kind: 'beacon' },
   ...Nozzles.map(({ exit }): ShipLight => ({ position: [exit[0], exit[1], exit[2] - 0.15], facing: [0, 0, 1], full: 0.3, gone: -0.05, color: [1, 1, 1], kind: 'engine' })),
 ];

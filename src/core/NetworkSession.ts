@@ -129,6 +129,14 @@ const JoinAttempts = 3;
 const JoinAnswerTimeoutMs = 25000;
 /** How long a joiner waits, once answered, for the connection to open before trying again. */
 const JoinConnectTimeoutMs = 20000;
+/**
+ * How long a connection between two members (neither the host) has to
+ * open, counted from when its offer is sent or received, before it's
+ * dropped for another attempt with fresh connection details.
+ */
+const LinkTimeoutMs = 45000;
+/** Waits before each new attempt at a member connection that didn't open; the last repeats. */
+const LinkRetryMs = [2000, 5000, 15000, 30000, 60000];
 
 /**
  * Messages on an invite's relay channel, for joining with fresh connection
@@ -188,7 +196,9 @@ function postToSameBrowserTabs(message: LocalMessage) {
 /**
  * A peer-to-peer multiplayer session over WebRTC data channels. Every player
  * connects directly to every other player; the host admits new players and
- * relays connection details between them.
+ * relays connection details between them. A connection between two members
+ * that doesn't open, or drops, is tried again with fresh details for as
+ * long as both are in the session (linkMembers).
  *
  * Players join with invite codes exchanged out of band (the host's invite,
  * then the joiner's reply), or automatically between tabs of one browser.
@@ -257,6 +267,13 @@ export default class NetworkSession implements PacketSender {
   private readonly identity: Identity | null;
   /** Peers whose hello has been checked (and, with identities, its signature verified). */
   private readonly verified = new WeakSet<Peer>();
+  /**
+   * Connections with other members (neither of us the host), by their id:
+   * the attempt under way or last made (its id goes with its offer, answer
+   * and late addresses), how many there have been since it last opened,
+   * the timer for the next, and how far the last one that failed got.
+   */
+  private readonly links = new Map<string, { attempt: string, tries: number, retry: number, failed: string | null }>();
   /** Each peer's control messages, handled one after another (checking a hello takes a moment). */
   private readonly controlQueues = new WeakMap<Peer, Promise<void>>();
   /** Peers that said they were leaving, rather than their connection failing. */
@@ -903,6 +920,11 @@ export default class NetworkSession implements PacketSender {
       peer.Polite = this.LocalGamers[0].Id < gamer.Id;
       this.peers.set(gamer.Id, peer);
       this.verified.add(peer);
+      const link = this.links.get(gamer.Id);
+      if (link) {
+        link.tries = 0;
+        link.failed = null;
+      }
 
       // The host admits a newcomer: gives it the next place in the join
       // order and says who else is here. The newcomer then connects to
@@ -945,8 +967,8 @@ export default class NetworkSession implements PacketSender {
         for (const id of gamers.slice(0, 64)) {
           if (typeof id !== 'string' || this.peers.has(id) || id === me.Id)
             continue;
-          const offer = await this.createPeerFor(id).CreateOffer();
-          peer.SendControl({ t: 'relay', to: id, kind: 'offer', sdp: offer });
+          // All at once: each waits to find its own addresses.
+          void this.offerLink(id).catch((e) => console.warn('NetworkSession: member connection', e));
         }
         return;
       }
@@ -966,36 +988,47 @@ export default class NetworkSession implements PacketSender {
           members.push({ Id: id, Gamertag: tag.slice(0, 40), JoinOrder: order as number, PublicKey: typeof key === 'string' ? key : null });
         }
         this.setMembers(members);
+        this.linkMembers();
         return;
       }
 
       case 'relay': {
         const to = message.to;
-        const sdp = message.sdp;
-        if (typeof to !== 'string' || typeof sdp !== 'string' || (message.kind !== 'offer' && message.kind !== 'answer'))
+        const kind = message.kind;
+        const attempt = message.n;
+        const payload = kind === 'candidate' ? message.c : message.sdp;
+        if (typeof to !== 'string' || (kind !== 'offer' && kind !== 'answer' && kind !== 'candidate')
+          || (attempt !== undefined && (typeof attempt !== 'string' || attempt.length > 32))
+          || (kind === 'candidate' ? typeof payload !== 'object' || payload === null : typeof payload !== 'string'))
           return;
         if (this.IsHost) {
           // Pass the handshake between two other players, saying who it's
           // from (it can only be from whoever sent it).
           const target = this.peers.get(to);
           if (target && this.verified.has(target) && to !== peer.RemoteId)
-            target.SendControl({ t: 'relay', to, from: peer.RemoteId, kind: message.kind, sdp });
+            target.SendControl({ t: 'relay', to, from: peer.RemoteId, kind, n: attempt, ...(kind === 'candidate' ? { c: payload } : { sdp: payload }) });
           return;
         }
         // Handshakes come only through the host.
         const from = message.from;
-        if (!fromHost || to !== this.LocalGamers[0].Id || typeof from !== 'string')
+        if (!fromHost || to !== this.LocalGamers[0].Id || typeof from !== 'string' || from === this.hostId)
           return;
-        if (message.kind === 'offer') {
-          // A newcomer connecting; never replaces a connection already made.
-          if (this.peers.has(from) || from === this.hostId)
+        const existing = this.peers.get(from);
+        if (kind === 'offer') {
+          // A newcomer connecting, or trying again; never replaces a connection already made.
+          if (existing && this.verified.has(existing))
             return;
-          const answer = await this.createPeerFor(from).AcceptOffer(sdp);
-          peer.SendControl({ t: 'relay', to: from, kind: 'answer', sdp: answer });
-        } else {
-          const target = this.peers.get(from);
-          if (target && !this.verified.has(target))
-            await target.AcceptAnswer(sdp);
+          const link = this.startLink(from, typeof attempt === 'string' ? attempt : '');
+          const answer = await link.AcceptOffer(payload as string);
+          if (this.peers.get(from) === link)
+            peer.SendControl({ t: 'relay', to: from, kind: 'answer', n: attempt, sdp: answer });
+        } else if (existing && !this.verified.has(existing) && (attempt === undefined || this.links.get(from)?.attempt === attempt)) {
+          // Only for the attempt under way: an answer or address from an
+          // earlier one would spoil it.
+          if (kind === 'answer')
+            await existing.AcceptAnswer(payload as string);
+          else
+            existing.AddCandidate(payload as RTCIceCandidateInit);
         }
         return;
       }
@@ -1010,6 +1043,90 @@ export default class NetworkSession implements PacketSender {
         peer.Close();
         return;
     }
+  }
+
+  /**
+   * A fresh connection to another member (neither of us the host) for one
+   * attempt, replacing any that hasn't opened. Addresses found after the
+   * offer or answer has gone follow it through the host, and the attempt
+   * is dropped if it hasn't opened within LinkTimeoutMs.
+   */
+  private startLink(id: string, attempt: string) {
+    const old = this.peers.get(id);
+    const link = this.links.get(id) ?? { attempt, tries: 0, retry: 0, failed: null };
+    this.links.set(id, link);
+    link.attempt = attempt;
+    link.tries++;
+    clearTimeout(link.retry);
+    link.retry = 0;
+    const peer = this.createPeerFor(id);
+    // After the new one takes its place, so this isn't taken for them leaving.
+    old?.Close();
+    peer.OnLateCandidate = (c) => this.peers.get(this.hostId)?.SendControl({ t: 'relay', to: id, kind: 'candidate', n: attempt, c });
+    const giveUp = () => {
+      if (this.verified.has(peer) || this.peers.get(id) !== peer)
+        return;
+      link.failed = peer.Diagnostics;
+      peer.Close();
+    };
+    peer.OnFailed = giveUp;
+    setTimeout(giveUp, LinkTimeoutMs);
+    this.queueEvent(() => this.MembersChanged?.());
+    return peer;
+  }
+
+  /** Offers a connection to another member, through the host. */
+  private async offerLink(id: string) {
+    const attempt = CreateRandomId();
+    const peer = this.startLink(id, attempt);
+    const offer = await peer.CreateOffer();
+    if (this.peers.get(id) === peer)
+      this.peers.get(this.hostId)?.SendControl({ t: 'relay', to: id, kind: 'offer', n: attempt, sdp: offer });
+  }
+
+  /**
+   * Connects to every member this player has no connection with, now or
+   * (after an attempt that didn't open) a little later. Of any two, the
+   * one who joined later makes the offer, so they never cross.
+   */
+  private linkMembers() {
+    if (this.IsHost || this.ended || !this.IsConnected)
+      return;
+    const me = this.LocalGamers[0];
+    for (const [id, link] of this.links)
+      if (!this.Members.some((m) => m.Id === id)) {
+        clearTimeout(link.retry);
+        this.links.delete(id);
+      }
+    for (const member of this.Members) {
+      const id = member.Id;
+      if (id === me.Id || id === this.hostId || this.peers.has(id) || member.JoinOrder >= me.JoinOrder)
+        continue;
+      const link = this.links.get(id);
+      if (link?.retry)
+        continue;
+      const offer = () => {
+        if (link)
+          link.retry = 0;
+        if (!this.ended && !this.peers.has(id) && this.Members.some((m) => m.Id === id))
+          void this.offerLink(id).catch((e) => console.warn('NetworkSession: member connection', e));
+      };
+      if (link)
+        link.retry = window.setTimeout(offer, LinkRetryMs[Math.max(0, Math.min(link.tries, LinkRetryMs.length) - 1)]);
+      else
+        offer();
+    }
+  }
+
+  /**
+   * How the direct connection to another member stands: 'connected';
+   * 'connecting' while an attempt is under way; 'retrying' after one that
+   * didn't open (with how far it got, Peer.Diagnostics), until the next.
+   */
+  LinkState(id: string): { state: 'connected' | 'connecting' | 'retrying', tries: number, failed: string | null } {
+    const peer = this.peers.get(id);
+    const link = this.links.get(id);
+    return { state: peer && this.verified.has(peer) ? 'connected' : peer || !link?.failed ? 'connecting' : 'retrying', tries: link?.tries ?? 0, failed: link?.failed ?? null };
   }
 
   /** Host: lists everyone it's connected to, and tells them. */
@@ -1077,7 +1194,12 @@ export default class NetworkSession implements PacketSender {
 
     if (this.IsHost)
       this.updateMembers();
-    else if (id === this.hostId) {
+    else if (id !== this.hostId) {
+      // A member connection that closed or never opened: try again.
+      this.queueEvent(() => this.MembersChanged?.());
+      this.linkMembers();
+    }
+    if (!this.IsHost && id === this.hostId) {
       // Only a host that said goodbye is replaced: a connection to it that
       // failed doesn't mean it's gone for everyone else.
       if (!gamer || !this.options.KeepGoingWithoutHost || !this.saidBye.has(peer) || !this.IsConnected || !this.replaceHost(id))

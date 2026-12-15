@@ -1,0 +1,90 @@
+{
+ "ecology": {
+  "soilDepthNeededM": 0.3
+ },
+ "roots": {
+  "vigorInWaterCulture01": 0.5,
+  "vigorInMist01": 0.5
+ },
+ "habit": {
+  "clusterMaxSizeRatio": 0.15,
+  "basalStemCount": 8,
+  "basalCrownRadiusM": 0.24,
+  "basalSpreadAngleDeg": 44
+ },
+ "orders": [
+  {
+   "leaf": {
+    "outlineJitter01": 0.3,
+    "petioleLengthRatio": 0.14,
+    "leafDensity": 1.55,
+    "abscission01": 0.2,
+    "sizeM": 0.07,
+    "leavesPerCluster": 1
+   },
+   "tipRadiusRatio": 0.012,
+   "branchingHabit": "Sympodial",
+   "apicalDominance01": 0.16,
+   "acrotony01": 0.12,
+   "shadeTolerance01": 0.55,
+   "tropism": {
+    "gravitropism": -0.15,
+    "selfWeightSag": 0.55,
+    "phototropism": 0.45
+   },
+   "lengthM": 1.65,
+   "radiusScaleM": 0.06,
+   "shortShoots": {
+    "share01": 0.4,
+    "leafCount": 4
+   }
+  },
+  {
+   "internodeLengthM": 0.06,
+   "budBreakProb01": 0.3
+  },
+  {
+   "internodeLengthM": 0.035
+  },
+  {
+   "internodeLengthM": 0.025,
+   "lengthRatio": 0.45
+  }
+ ],
+ "flower": {
+  "variantCount": 3,
+  "petalJitter01": 0.35,
+  "petalLengthM": 0.009
+ },
+ "fruit": {
+  "variantCount": 3,
+  "asymmetry01": 0.3,
+  "setFraction01": 0.6,
+  "densityKgPerM3": 1000,
+  "radiusM": 0.006
+ },
+ "inflorescence": {
+  "maxCount": 600,
+  "layout": "Solitary"
+ },
+ "wood": {
+  "disusedPipesPerYear": 0.04,
+  "woodAreaPerLeafArea": 0.0001
+ },
+ "seed": 51204,
+ "growth": {
+  "yearsToMaturity": 8,
+  "foliageSeasons": 1,
+  "bloomTimeYears": 0.2,
+  "ripeTimeYears": 0.5
+ },
+ "orderCount": 4,
+ "maxAxes": 5000,
+ "environment": {
+  "season01": 0.25
+ },
+ "view": {
+  "distanceM": 4.5,
+  "targetHeightM": 0.95
+ }
+}

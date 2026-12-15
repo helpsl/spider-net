@@ -8,6 +8,22 @@ const Switches: { key: SwitchKey, label: string, detail: string }[] = [
     key: 'SmoothFoliage', label: 'Smooth leaf edges',
     detail: 'Softens the edges of leaves and grass in the distance. Slower, especially on phones.',
   },
+  {
+    key: 'FoliagePrepass', label: 'Tree pictures: depth first',
+    detail: 'Draws the trees\' leaf pictures twice, their outlines first, so each pixel is coloured once. Off draws them once, colouring every overlapping layer. Which is quicker depends on the device.',
+  },
+  {
+    key: 'TreePictures', label: 'Tree pictures',
+    detail: 'Off draws no pictures at all: trees within 250 m in 3D with their real leaves, fewer and larger the further off, and none beyond. For comparing speed on a device. Takes effect when the game is next loaded.',
+  },
+  {
+    key: 'TreeBudget', label: 'Fewer leaves and twigs further off',
+    detail: 'Leaves out the smallest leaves and twigs of trees as they get further away, the rest drawn larger to fill in. Off draws nearly all of them: many times the work, too much for most devices.',
+  },
+  {
+    key: 'TreeWind', label: 'Wind in the trees',
+    detail: 'The nearest trees\' branches and leaves sway. Off: they stand still, and nothing is worked out for the wind. For comparing speed on a device.',
+  },
 ];
 
 /** The settings shown as a choice of a few: their labels, what they do, and the choices (value, name). */

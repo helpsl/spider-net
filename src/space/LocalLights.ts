@@ -19,7 +19,7 @@ uniform vec3 u_shipShadowCentre;   // the ellipsoid's centre, relative to the ca
 uniform mat3 u_shipShadowAxes;     // world to the ellipsoid's own units (its radius 1)
 uniform float u_shipShadowOn;      // 0: no shadow (no ship, or too far off)
 uniform vec3 u_engineAt;           // the engines' light, relative to the camera
-uniform vec3 u_engineLight;        // its colour and strength (0: off), in the shader's light units
+uniform vec3 u_engineLight;        // its colour and strength (0: off), over the distance squared, as the shader's other lights (exposed, over pi)
 
 // How much of the sun reaches p (relative to the camera) past the ship (0..1).
 float shipShadow(vec3 p, vec3 toSun) {
@@ -58,13 +58,12 @@ const HullHalf: ReadonlyVec3 = [2.0, 0.95, 4.75];
 /** The engines' light, in the ship's frame: a little behind the base. */
 const EngineAt: ReadonlyVec3 = [0, -0.1, 4.6];
 /**
- * The engines' light at full throttle, and its colour: as displayed (1 a
- * white surface at full brightness), times metres squared. Lit as the
- * ships' lights are (ShipRenderer), at the same brightness by day or night:
- * not dimmed by the eyes' adapting to the dark, which would make it blind
- * at night.
+ * The engines' light at full throttle, and its colour: what it lights a
+ * surface facing it with a metre off, in sunlights (Display's units); less
+ * by the distance squared. (ShipRenderer's plume light on the hull is the
+ * same.)
  */
-const EngineStrength = 3;
+export const EngineStrength = 1;
 const EngineColour: ReadonlyVec3 = [1, 0.62, 0.32];
 /** Higher than this (metres above the ground) the engines' light on it is too faint to bother with. */
 const EngineReach = 60;
@@ -75,6 +74,7 @@ export default class LocalLights {
   private shadowOn = 0;
   private readonly engineAt = vec3.create();
   private readonly engine = vec3.create();
+  private onGround = 0;
 
   /**
    * This frame's: the ship drawn at `world` (relative to the camera:
@@ -98,17 +98,23 @@ export default class LocalLights {
     }
     const near = 1 - Math.min(1, Math.max(0, height / EngineReach));
     const strength = EngineStrength * Math.max(0, Math.min(1, throttle)) * near * near;
+    // (Straight under them, a surface a metre or more off.)
+    this.onGround = strength * 0.65 / (Math.max(0, height) ** 2 + 1);
     if (strength > 0) {
       vec3.transformMat4(this.engineAt, EngineAt, world);
       vec3.scale(this.engine, EngineColour, strength);
     }
   }
 
+  /** The engines' light on the ground under them now (irradiance, in sunlights): what AutoExposure counts of it. */
+  get OnGround() {
+    return this.onGround;
+  }
+
   /**
    * Sets the uniforms (LocalLightsUniforms) on the program in use. `scale`:
-   * its light units, from as displayed (DayNight.LightScale over its
-   * Adaptation: see DayNight.LightsExposure; over the LightScale again for
-   * the terrain, which scales its light by that itself).
+   * irradiance to what a white surface sends back, exposed
+   * (DayNight.Exposure over pi), as the programs' other lights are.
    */
   Set(gl: WebGL2RenderingContext, u: Record<string, WebGLUniformLocation | null>, scale: number) {
     gl.uniform3fv(u.u_shipShadowCentre, this.centre);

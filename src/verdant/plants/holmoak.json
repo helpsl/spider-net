@@ -1,0 +1,173 @@
+{
+ "inflorescence": {
+  "layout": "Solitary",
+  "maxCount": 1200,
+  "peduncleLengthM": 0.01
+ },
+ "flower": {
+  "petalLengthM": 0.003,
+  "petalAlbedo": [
+   0.254,
+   0.323,
+   0.051
+  ],
+  "calyxAlbedo": [
+   0.2,
+   0.162,
+   0.1
+  ]
+ },
+ "fruit": {
+  "variantCount": 2,
+  "asymmetry01": 0.15,
+  "radiusM": 0.007,
+  "elongation": 1.7,
+  "distalTaper01": 0.25,
+  "gravitropism": 0.5,
+  "cupuleCover01": 0.4,
+  "immatureAlbedo": [
+   0.121,
+   0.2,
+   0.04
+  ],
+  "matureAlbedo": [
+   0.144,
+   0.058,
+   0.018
+  ]
+ },
+ "growth": {
+  "bloomTimeYears": 0.18,
+  "ripeTimeYears": 0.65,
+  "leafOutTimeYears": 0.2,
+  "yearsToMaturity": 100,
+  "foliageSeasons": 3
+ },
+ "staminate": {
+  "layout": "Catkin",
+  "position": "Axillary",
+  "countPerShoot": 4,
+  "shootShare01": 0.5,
+  "lengthM": 0.05,
+  "radiusM": 0.002,
+  "pendulous01": 1,
+  "albedo": [
+   0.552,
+   0.434,
+   0.068
+  ],
+  "bloomTimeYears": 0.17,
+  "sheddingTimeYears": 0.25
+ },
+ "ecology": {
+  "warmestMonthMinC": 20,
+  "warmestMonthMaxC": 34,
+  "coldestMonthMinC": -8,
+  "coldestMonthMaxC": 12,
+  "soilMoistureMin01": 0.1,
+  "soilMoistureMax01": 0.6,
+  "soilDepthNeededM": 0.6,
+  "soilFertilityNeeded01": 0.3,
+  "soilPHMin": 5,
+  "soilPHMax": 8.5
+ },
+ "seed": 77474,
+ "roots": {
+  "vigorInWaterCulture01": 0.5,
+  "vigorInMist01": 0.5
+ },
+ "habit": {
+  "clusterMaxSizeRatio": 0.1
+ },
+ "orders": [
+  {
+   "leaf": {
+    "outlineJitter01": 0.5,
+    "sizeM": 0.055,
+    "leafDensity": 1.6,
+    "leavesPerCluster": 1,
+    "clumpingIndex01": 0.6,
+    "laminaPeakPos01": 0.5,
+    "laminaApexRoundness01": 0.2,
+    "laminaAspect": 0.42,
+    "petioleLengthRatio": 0.12,
+    "abscission01": 0,
+    "marginSerration01": 0.12,
+    "marginToothCount": 10,
+    "abaxialAlbedo": [
+     0.323,
+     0.376,
+     0.292
+    ],
+    "springAlbedo": [
+     0.084,
+     0.162,
+     0.068
+    ],
+    "summerAlbedo": [
+     0.031,
+     0.067,
+     0.029
+    ]
+   },
+   "branchingHabit": "Sympodial",
+   "apicalDominance01": 0.32,
+   "lengthM": 5.7,
+   "radiusScaleM": 0.34,
+   "shortShoots": {
+    "share01": 0.6,
+    "leafCount": 7
+   },
+   "insertionAngleDeg": 64,
+   "tropism": {
+    "gravitropism": -0.2
+   }
+  },
+  {
+   "budBreakProb01": 0.35,
+   "lengthRatio": 0.7,
+   "nodeDeflectionDeg": 14
+  },
+  {
+   "internodeLengthM": 0.1,
+   "nodeDeflectionDeg": 12,
+   "budBreakProb01": 0.3
+  },
+  {
+   "internodeLengthM": 0.06,
+   "lengthRatio": 0.5,
+   "budBreakProb01": 0.5
+  },
+  {
+   "internodeLengthM": 0.04,
+   "lengthRatio": 0.45
+  },
+  {
+   "internodeLengthM": 0.025,
+   "lengthRatio": 0.4
+  }
+ ],
+ "wood": {
+  "woodAreaPerLeafArea": 0.00012,
+  "disusedPipesPerYear": 0.04,
+  "barkAlbedo": [
+   0.068,
+   0.058,
+   0.048
+  ],
+  "barkPattern": "Scaly",
+  "barkPatternScaleM": 0.02,
+  "barkRelief01": 0.5
+ },
+ "material": {
+  "woodRoughness01": 0.9,
+  "leafRoughness01": 0.35,
+  "leafTransmittanceRatio": 0.15
+ },
+ "orderCount": 6,
+ "maxAxes": 12000,
+ "view": {
+  "distanceM": 22.74,
+  "targetHeightM": 6.92
+ }
+}

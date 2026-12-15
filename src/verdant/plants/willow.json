@@ -1,0 +1,118 @@
+{
+ "staminate": {
+  "layout": "Catkin",
+  "position": "Axillary",
+  "countPerShoot": 3,
+  "shootShare01": 0.5,
+  "lengthM": 0.04,
+  "radiusM": 0.0045,
+  "pendulous01": 0.3,
+  "albedo": [
+   0.687,
+   0.604,
+   0.102
+  ],
+  "bloomTimeYears": 0.09,
+  "sheddingTimeYears": 0.18
+ },
+ "ecology": {
+  "warmestMonthMinC": 9,
+  "coldestMonthMinC": -35,
+  "coldestMonthMaxC": 10,
+  "soilMoistureMin01": 0.45,
+  "soilMoistureMax01": 1,
+  "soilPHMax": 8
+ },
+ "orders": [
+  {
+   "leaf": {
+    "outlineJitter01": 0.25,
+    "laminaAspect": 0.16,
+    "bladeArch": 0.85,
+    "leafDensity": 1.55,
+    "sizeM": 0.11,
+    "leavesPerCluster": 1,
+    "springAlbedo": [
+     0.132,
+     0.2,
+     0.04
+    ],
+    "summerAlbedo": [
+     0.115,
+     0.2,
+     0.04
+    ]
+   },
+   "shortShoots": {
+    "share01": 0.22
+   },
+   "branchingHabit": "Sympodial",
+   "apicalDominance01": 0.26,
+   "acrotony01": 0.78,
+   "shadeTolerance01": 0.9,
+   "tropism": {
+    "gravitropism": -0.35,
+    "selfWeightSag": 0.8,
+    "phototropism": 0.22,
+    "autotropism01": 0.14
+   },
+   "lengthM": 8,
+   "radiusScaleM": 0.42,
+   "insertionAngleDeg": 48,
+   "bifurcationProb01": 0.1824
+  },
+  {
+   "internodeLengthM": 0.12,
+   "budBreakProb01": 0.4
+  },
+  {
+   "internodeLengthM": 0.035,
+   "budBreakProb01": 0.45,
+   "branchingStart01": 0.05
+  },
+  {
+   "internodeLengthM": 0.02,
+   "tropism": {
+    "gravitropism": 10,
+    "gravitropismOnset": 0.06,
+    "autotropism01": 0,
+    "phototropism": 0,
+    "bendLimit": 4
+   },
+   "spaceCompetition": 0,
+   "lengthRatio": 1.25,
+   "nutationDegPerM": 3,
+   "tipRadiusRatio": 0.004,
+   "leaf": {
+    "droopDeg": 35
+   },
+   "stemChlorophyll01": 0.7
+  }
+ ],
+ "material": {
+  "leafTransmittanceRatio": 0.675
+ },
+ "growth": {
+  "leafOutTimeYears": 0.07,
+  "yearsToMaturity": 12,
+  "foliageSeasons": 1
+ },
+ "wood": {
+  "disusedPipesPerYear": 0.35,
+  "barkAlbedo": [
+   0.144,
+   0.122,
+   0.098
+  ],
+  "barkPattern": "Furrowed",
+  "barkPatternScaleM": 0.04,
+  "barkRelief01": 0.7
+ },
+ "seed": 19408,
+ "orderCount": 4,
+ "maxAxes": 8000,
+ "view": {
+  "distanceM": 18.3,
+  "targetHeightM": 5.1
+ }
+}
