@@ -239,8 +239,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
           reachTo(R[o] + dx, R[o + 1] + dy, R[o + 2] + dz);
       }
   // (What's wood of its own in 3D: the trunk and limbs, and of the finer branches the stretches thick enough to be seen as branches; the rest go in the clusters' pictures.)
-  const limb = (segment: TubePiece) => segment.order <= trunkOrders || segment.radius >= BranchRadius;
-  const twigIndices = tubes.Segments.flatMap((segment, k) => limb(segment) ? [] : [k]);
+  const inWood = (segment: TubePiece) => segment.order <= trunkOrders || segment.radius >= BranchRadius;
+  const twigIndices = tubes.Segments.flatMap((segment, k) => inWood(segment) ? [] : [k]);
   const twigs = twigIndices.map((k) => tubes.Segments[k]);
   plant.instanceSets.forEach((set) => {
     const template = plant.templates.get(set.template);
@@ -356,7 +356,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   }).filter((set) => set.Instances.length > 0);
   // The tubes' segments and tips in runs: the trunk and limbs, then each cluster's.
   const keptAt = new Map(kept.map((c, k) => [c, k + 1]));
-  const segmentGroups = tubes.Segments.map((segment): number => limb(segment) ? 0 : -1);
+  const segmentGroups = tubes.Segments.map((segment): number => inWood(segment) ? 0 : -1);
   twigIndices.forEach((k, t) => segmentGroups[k] = keptAt.get(twigCluster[t]) ?? -1);
   // (A tip in its tube's last segment's group: the segment whose far ring is the tip's.)
   const groupByEnd = new Map(tubes.Segments.map((segment, k) => [segment.ring + 1, segmentGroups[k]]));
