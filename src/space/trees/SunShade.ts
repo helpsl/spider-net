@@ -73,9 +73,11 @@ function Sweep(shade: TreeShade, d: number[], out: Uint8Array, layers: [Float32A
       for (let ib = 0; ib < N; ib++) {
         let light = 1;
         if (step > 0) {
+          // (Between the four cells there; past the box's side nothing is in the way.)
           const fb = ib + offB, fc = ic + offC, b0 = Math.floor(fb), c0 = Math.floor(fc), tb = fb - b0, tc = fc - c0;
-          const at = (i: number, j: number) => i < 0 || j < 0 || i >= N || j >= N ? 1 : before[i + N * j];
-          light = (at(b0, c0) * (1 - tb) + at(b0 + 1, c0) * tb) * (1 - tc) + (at(b0, c0 + 1) * (1 - tb) + at(b0 + 1, c0 + 1) * tb) * tc;
+          const inB0 = b0 >= 0 && b0 < N, inB1 = b0 >= -1 && b0 < N - 1, inC0 = c0 >= 0 && c0 < N, inC1 = c0 >= -1 && c0 < N - 1, o = b0 + N * c0;
+          light = ((inB0 && inC0 ? before[o] : 1) * (1 - tb) + (inB1 && inC0 ? before[o + 1] : 1) * tb) * (1 - tc)
+            + ((inB0 && inC1 ? before[o + N] : 1) * (1 - tb) + (inB1 && inC1 ? before[o + N + 1] : 1) * tb) * tc;
         }
         // (Kept: the light at the cell's middle, half of its own in the way.)
         const index = ia * stride[a] + ib * stride[b] + ic * stride[c], half = Math.exp(-0.5 * shade.Area[index] * thick);
@@ -86,7 +88,8 @@ function Sweep(shade: TreeShade, d: number[], out: Uint8Array, layers: [Float32A
   }
 }
 
-interface Kind { shade: TreeShade, texture: WebGLTexture, sun: Float32Array, fresh: boolean }
+/** A slot's: what it is drawn with (not yet, while `fresh`), and the tree that has taken its place since, until its own is worked out. */
+interface Kind { shade: TreeShade, texture: WebGLTexture, sun: Float32Array, fresh: boolean, next?: TreeShade }
 
 export default class SunShade {
   /** Off: nothing is read (the trees as they were drawn without it). */
@@ -121,8 +124,13 @@ export default class SunShade {
   /** A slot's tree: what it has in the way of the sun (none: the slot's let go). */
   Set(slot: number, shade: TreeShade | undefined) {
     const kept = this.kinds.get(slot);
-    if (kept?.shade === shade)
+    if (kept && (kept.next ?? kept.shade) === shade)
       return;
+    // (One drawn already: with what it has until the new tree's is worked out, in Update.)
+    if (kept && shade && !kept.fresh) {
+      kept.next = shade === kept.shade ? undefined : shade;
+      return;
+    }
     if (!shade) {
       if (kept)
         this.gl.deleteTexture(kept.texture);
@@ -154,7 +162,7 @@ export default class SunShade {
   /**
    * Keeps up with the sun (toward it, in the trees' frame before their
    * headings: along the chart's X, up, across), for the slots drawn: a
-   * kind new here whole (one a frame), else two turns, the next whose sun
+   * kind new here whole (one a frame), else one turn, the next whose sun
    * has moved.
    */
   Update(sun: number[], slots: number[]) {
@@ -165,20 +173,28 @@ export default class SunShade {
     if (!kinds.length)
       return;
     for (const kind of kinds)
-      if (kind.fresh) {
+      if (kind.fresh || kind.next) {
+        // (A tree in another's place: into a texture of its own, the old one drawn until this frame.)
+        const old = kind.next ? kind.texture : null;
+        if (kind.next) {
+          kind.shade = kind.next;
+          kind.next = undefined;
+          kind.texture = this.texture(ShadeCells * ShadeTiles, ShadeCells * ShadeTiles, ShadeCells);
+        }
         for (let turn = 0; turn < ShadeBuckets; turn++)
           this.fill(kind, turn, sun);
         kind.fresh = false;
         gl.bindTexture(gl.TEXTURE_3D, null);
+        gl.deleteTexture(old);
         return;
       }
     const all = kinds.length * ShadeBuckets;
-    for (let tried = 0, filled = 0; tried < all && filled < 2; tried++) {
+    for (let tried = 0; tried < all; tried++) {
       const n = this.next++ % all, kind = kinds[Math.floor(n / ShadeBuckets)], turn = n % ShadeBuckets, o = turn * 3;
-      // (Moved a quarter of a degree or more.)
-      if (kind.sun[o] * sun[0] + kind.sun[o + 1] * sun[1] + kind.sun[o + 2] * sun[2] < 0.99999) {
+      // (Moved a degree or more: the cells are too coarse to show less.)
+      if (kind.sun[o] * sun[0] + kind.sun[o + 1] * sun[1] + kind.sun[o + 2] * sun[2] < 0.99985) {
         this.fill(kind, turn, sun);
-        filled++;
+        break;
       }
     }
     gl.bindTexture(gl.TEXTURE_3D, null);
