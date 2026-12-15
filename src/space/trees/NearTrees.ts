@@ -2107,8 +2107,9 @@ export default class NearTrees {
       // Its trees a band after the other (nearest first), and what each band's are drawn with.
       const list = lists[s].sort((a, b) => bandsOf[a] - bandsOf[b]).slice(0, most), bands: WoodBand[] = this.woodBands[s] = [];
       const wood = species.wood, data = this.instanceData, forest = this.forestTreeData;
-      // (The kind's rig, if its whole tree is uploaded and its limbs' sway points fit a slot.)
-      const rig = windy ? this.detailedBuffers.get(s)?.wind : null;
+      // (The kind's rig, if its whole tree is uploaded and its limbs' sway points fit a slot. With no
+      // pictures the trees' leaves are drawn where they are at rest (drawForest): their limbs stay with them.)
+      const rig = windy && TreePictures ? this.detailedBuffers.get(s)?.wind : null;
       const limbRig = rig && rig.limbs > 0 && rig.limbs <= LimbSlotRows * WindRowPoints ? rig : null;
       list.forEach((i, n) => {
         const tree = placed[i], o = n * InstanceFloats;
@@ -2131,14 +2132,15 @@ export default class NearTrees {
         }
         let band = bands[bands.length - 1];
         if (!band || band.band !== bandsOf[i])
-          bands.push(band = { band: bandsOf[i], first: n, count: 0, size: 0, sides: 0, pieces: [0, 0], groups: [[], []] });
+          bands.push(band = { band: bandsOf[i], first: n, count: 0, near: Infinity, size: 0, sides: 0, pieces: [0, 0], groups: [[], []] });
         band.count++;
+        band.near = Math.min(band.near, nearestOf[i]);
         band.size = Math.max(band.size, tree.size);
       });
       // What a band's trees' tubes are drawn with: the sides (within half a pixel of round), and the pieces at least `pixels` across there.
       const fit = (tubes: WoodTubes, band: WoodBand, pixels: number) => {
-        // (Metres a pixel at the band's nearest; the first band's trees are drawn in full.)
-        const across = band.band ? WoodBandNear * WoodBandStep ** (band.band - 1) * pixel : 0;
+        // (Metres a pixel at the band's nearest tree: no nearer than its crown is, and one nearer than DetailRange is drawn whole.)
+        const across = Math.max(band.band ? WoodBandNear * WoodBandStep ** (band.band - 1) : 0, band.near, DetailRange) * pixel;
         const widest = Math.max(tubes.parts[0].radii[0] ?? 0, tubes.parts[1].radii[0] ?? 0);
         const round = (radius: number, count: number) => count >= tubes.sides || (count === 2 ? radius * band.size * 2 < across * RibbonPixels : radius * band.size * (1 - Math.cos(Math.PI / count)) < across * 0.5);
         const sides = TubeSides.find((count) => round(widest, count)) ?? tubes.sides;
@@ -2631,9 +2633,12 @@ export default class NearTrees {
         const nearest = band.band ? WoodBandNear * WoodBandStep ** (band.band - 1) : 0;
         const wide = nearest < ForestBandNear ? 0 : 1 + Math.floor(Math.log(nearest / ForestBandNear) / Math.log(ForestBandStep) + 1e-6);
         if (wide !== last)
-          bands.push({ nearest, first: band.first, count: 0 });
+          bands.push({ nearest: Infinity, first: band.first, count: 0 });
         last = wide;
-        bands[bands.length - 1].count += band.count;
+        const joined = bands[bands.length - 1];
+        joined.count += band.count;
+        // (As near as its nearest tree is, not as near as one of its band could be: a tree nearer than DetailRange is drawn whole.)
+        joined.nearest = Math.min(joined.nearest, Math.max(nearest, band.near, DetailRange));
       }
       return { kind, bands };
     });
@@ -2852,6 +2857,8 @@ interface WoodBand {
   band: number;
   first: number;
   count: number;
+  /** How near its nearest tree's crown is, metres. */
+  near: number;
   size: number;
   sides: number;
   pieces: [number, number];
