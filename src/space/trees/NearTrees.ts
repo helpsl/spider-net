@@ -12,7 +12,7 @@ import { NearFade, Settings, TreePictures, type GameSettings } from "../Settings
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { DrawTreeCopies, DrawTreeOwn, DrawTreeTubes, ReleaseTree, ReleaseTreeTemplates, TubeGrids, TubeInputGLSL, TubeTriangles, TubeUniformsOf, UploadTree, UploadTreeTemplates, type TemplatesOnGPU, type TubeUniforms } from "./TreeDraw";
-import { RibbonPixels, RootsAsGrownGLSL, TubeGrid, TubeSides, TubeTexels, TubeVertexGLSL, UploadRings } from "./Tubes";
+import { RibbonPixels, RootsAsGrownGLSL, TipBands, TubeGrid, TubeSides, TubeTexels, TubeVertexGLSL, UploadRings } from "./Tubes";
 import { TreeSpacing } from "./Woods";
 import { FootBelowGround, PlaceBlock, type CensusReply, type CensusRequest, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
 import TreePlaceWorkerUrl from "./TreePlaceWorker.ts?worker";
@@ -112,14 +112,17 @@ const DetailedKept = 8;
  * distance, each grown to make up the area of those left out.
  */
 /**
- * The most triangles of leaves the trees drawn whole are sent to the GPU
- * with in a frame (Settings.TreeBudget; by Settings.TreeDetail): where
- * they'd be more (several trees whole at once, in a dense wood), all are
- * thinned and drawn coarser by as much as brings them to it (leafCoarser).
- * Measured on a phone (PowerVR DXT-48-1536, 974 x 549): 60 frames a second
- * with 2 million, 40 with 2.5 million, under 30 with 7.7 million.
+ * The most triangles of leaves and branches the trees drawn whole are sent
+ * to the GPU with in a frame (Settings.TreeBudget; by Settings.TreeDetail):
+ * where they'd be more (several trees whole at once, in a dense wood),
+ * their leaves are thinned and drawn coarser, and their twigs left out and
+ * with fewer sides, by as much as brings them to it (leafCoarser; no more
+ * than CoarserMost times). Measured on a phone (PowerVR DXT-48-1536, 974 x
+ * 549, its screen 120 Hz): 40 frames a second with seven trees' 1.5 million
+ * of leaves and 1.06 million of branches, 60 with either alone.
  */
-const WholeLeafTriangles: Record<GameSettings['TreeDetail'], number> = { Low: 0.8e6, Normal: 1.5e6, High: 4e6 };
+const WholeTriangles: Record<GameSettings['TreeDetail'], number> = { Low: 0.8e6, Normal: 1.4e6, High: 4e6 };
+const CoarserMost = 4;
 const LeafPrunePixels = 14, LeafPrunePixelsUnbudgeted = 3;   // (the second with Settings.TreeBudget off)
 /**
  * Twigs of trees drawn whole are left out further off too (by each part of
@@ -1544,12 +1547,14 @@ export default class NearTrees {
   /**
    * How much coarser than LeafPrunePixels and BladeLevelPixels the whole
    * trees' leaves are drawn (1: as those say), so that they come to
-   * WholeLeafTriangles at most: set from each frame's count for the next
+   * WholeTriangles at most (with their branches): set from each frame's count for the next
    * (Prepare), coarser at once where there are too many, finer again slowly.
    */
   private leafCoarser = 1;
   /** The whole trees' leaves' triangles sent to the GPU in the last frame prepared. */
   WholeLeafTrianglesDrawn = 0;
+  /** And their branches' (their tubes'). */
+  WholeWoodTrianglesDrawn = 0;
   /** BladeLevelPixels (a field, so a test can try others on one view). */
   LeafLevel = BladeLevelPixels;
   /** LeafPrunePixels as a test set it on one view (null: by Settings.TreeBudget). */
@@ -1924,7 +1929,7 @@ export default class NearTrees {
     // frame stays so until StickyMetres further out, so one at the edge of
     // the range doesn't switch back and forth.
     const whole = new Set<Placed>();
-    let leafTriangles = 0;
+    let leafTriangles = 0, woodTriangles = 0;
     if (detailedOn && this.detailed) {
       const trees = this.detailed.trees;
       const wasWhole = this.wholeLast;
@@ -1980,6 +1985,15 @@ export default class NearTrees {
             for (let r = 1; r < levelRuns.length; r += 2)
               leafTriangles += levelRuns[r] * indices / 3;
           })));
+        // (And its tubes': a segment two triangles a side, a ribbon two; a tip about as many as its dome's bands.)
+        tubeRuns.segments.forEach((pieces, k) => {
+          for (let r = 1; r < pieces.length; r += 2)
+            woodTriangles += pieces[r] * (TubeSides[k] === 2 ? 2 : TubeSides[k] * 2);
+        });
+        tubeRuns.tips.forEach((pieces, k) => {
+          for (let r = 1; r < pieces.length; r += 2)
+            woodTriangles += pieces[r] * (TubeSides[k] === 2 ? 0 : TubeSides[k] * (2 * TipBands(TubeSides[k]) - 1));
+        });
         this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, slope: tree.slope, inside, runs, woodRuns, tubeRuns, pose: null });
       }
       // The nearest kind coming not uploaded yet, if there's room for it.
@@ -1997,11 +2011,12 @@ export default class NearTrees {
     // as one over the square of leafCoarser): coarser at once, finer by a
     // tenth a frame at most, and only once well under (so it settles).
     this.WholeLeafTrianglesDrawn = leafTriangles;
-    const most = Settings.TreeBudget ? WholeLeafTriangles[Settings.TreeDetail] : Infinity;
-    if (leafTriangles > most)
-      this.leafCoarser = Math.min(this.leafCoarser * Math.sqrt(leafTriangles / most), 16);
-    else if (leafTriangles < most * 0.8)
-      this.leafCoarser = Math.max(1, this.leafCoarser * Math.max(0.9, Math.sqrt(leafTriangles / (most * 0.9))));
+    this.WholeWoodTrianglesDrawn = woodTriangles;
+    const most = Settings.TreeBudget ? WholeTriangles[Settings.TreeDetail] : Infinity, sent = leafTriangles + woodTriangles;
+    if (sent > most)
+      this.leafCoarser = Math.min(this.leafCoarser * Math.sqrt(sent / most), CoarserMost);
+    else if (sent < most * 0.8)
+      this.leafCoarser = Math.max(1, this.leafCoarser * Math.max(0.9, Math.sqrt(sent / (most * 0.9))));
 
     // Each species' trees in reach, relative to the camera, with their fades.
     const counts = Array.from(this.species, () => 0);
@@ -2252,7 +2267,8 @@ export default class NearTrees {
       const near = nears[k], radius = radii[order * DetailedChunks + k] * size;
       if (near < 0 || !(radius > 0))
         return 0;
-      const across = near * pixel;   // metres a pixel there
+      // (Metres a pixel there; the twigs as if so much coarser a screen, where the whole trees are over WholeTriangles: see leafCoarser.)
+      const across = near * pixel * (order > trunkOrders ? this.leafCoarser : 1);
       if (order > trunkOrders && radius * 2 < across * TubeMinPixels)
         return 0;
       const most = order <= trunkOrders ? TubeSides[TubeSides.length - 1] : 6;
@@ -2282,7 +2298,7 @@ export default class NearTrees {
         let end = ranges[slot + 1];
         if (order > trunkOrders) {
           // (The first thinner than that: thickest first, so by halving.)
-          const least = nears[slot % DetailedChunks] * pixel * TubeMinPixels / (2 * size);
+          const least = nears[slot % DetailedChunks] * pixel * this.leafCoarser * TubeMinPixels / (2 * size);
           let low = first;
           while (low < end) {
             const middle = (low + end) >> 1;
