@@ -1,8 +1,8 @@
 import { ShadeDisplayGLSL, ShadeMost, ShadePrecision } from "../Display";
 import { mat4, vec3, type ReadonlyMat4, type ReadonlyVec3 } from "gl-matrix";
 import CreateShaderProgram from "../../utils/CreateShaderProgram";
-import { WindPoses, WindReadGLSL, WindStillGLSL, WindUniformNames, type WindRigTexture } from "./WindPoses";
-import { WindSpeedMost, type TreeWind } from "./Wind";
+import { LimbSlotRows, WindInstancedGLSL, WindInstancedUniformNames, WindPoses, WindReadGLSL, WindUniformNames, type WindRigTexture } from "./WindPoses";
+import { WindRowPoints, WindSpeedMost, type TreeWind } from "./Wind";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import { CreateCardAtlas, NextFrame } from "../CardAtlas";
 import { MipCardAtlas } from "../CardMipsGpu";
@@ -63,7 +63,7 @@ const CanopyReach = 8;
 const Spacing = TreeSpacing;
 
 /** Floats per sprite vertex: the cluster's centre in the tree's frame (3), its reach, corner (2), atlas cell (2). */
-const SpriteFloats = 8;
+const SpriteFloats = 9;
 /**
  * Trees drawn whole (Settings.TreeDistance3D): every one whose bounding box
  * (oriented with it: see Placed.toTree) the camera or the player is in, or
@@ -74,7 +74,14 @@ const SpriteFloats = 8;
  */
 const DetailRange = 1.5;
 /** The texture units the trees' poses in the wind are bound to (WindPoses). */
-const PoseTurnUnit = 6, PoseMoveUnit = 7;
+const PoseTurnUnit = 6, PoseMoveUnit = 7, LimbTurnUnit = 8, LimbMoveUnit = 9;
+/**
+ * The other near trees sway too (their limbs, and their leaves' pictures
+ * with them) within this many metres, the nearest LimbPosesMost of them:
+ * the wind on them fades to nothing over the last part of it, so none
+ * starts or stops with a jump.
+ */
+const LimbWindRange = 30, LimbWindFade = 12, LimbPosesMost = 64;
 /**
  * With no pictures, a tree's foliage is all drawn within this many metres
  * (on a screen ThinScreen high), and beyond it thinned as the square of the
@@ -122,7 +129,7 @@ const DetailedKept = 8;
  * of leaves and 1.06 million of branches, 60 with either alone.
  */
 const WholeTriangles: Record<GameSettings['TreeDetail'], number> = { Low: 0.8e6, Normal: 1.4e6, High: 4e6 };
-const CoarserMost = 4;
+const CoarserMost = 4, CoarserMostNoPictures = 10;
 const LeafPrunePixels = 14, LeafPrunePixelsUnbudgeted = 3;   // (the second with Settings.TreeBudget off)
 /**
  * Twigs of trees drawn whole are left out further off too (by each part of
@@ -178,8 +185,8 @@ const JoinVertices = 12000;
 /** Rings a row of the trunks' pieces' textures (see woodVertexShader). */
 const PieceRow = 2048;
 
-/** Floats per tree drawn: its foot (relative to the camera, 3), up (3), heading, size, fade, and the ground's slope (Placed.slope, 2). */
-const InstanceFloats = 11;
+/** Floats per tree drawn: its foot (relative to the camera, 3), up (3), heading, size, fade, the ground's slope (Placed.slope, 2), and its slot among the poses in the wind (WindInstancedGLSL's a_pose: 2). */
+const InstanceFloats = 13;
 
 /**
  * A root's point on the ground the tree stands on (TubeVertexGLSL's
@@ -285,6 +292,7 @@ layout (location = 0) in vec3 a_centre;   // the cluster's centre, in the tree's
 layout (location = 1) in float a_reach;
 layout (location = 2) in vec2 a_corner;
 layout (location = 3) in vec2 a_cell;
+layout (location = 9) in float a_carrier;   // the limb's sway point that carries the cluster in the wind + 1 (0: none)
 uniform float u_crownHeight;              // the crown's middle, in the tree's frame
 uniform vec2 u_atlasCells;
 out vec2 v_uv;
@@ -294,9 +302,13 @@ out vec3 v_up;
 out vec3 v_fromCamera;
 out float v_fade;
 ${shared}
+${WindInstancedGLSL}
 void main() {
   vec3 x, z;
-  vec3 centre = treePoint(a_centre, x, z);
+  // (In the wind: the picture goes where its limb does.)
+  vec3 at = a_centre, none = vec3(0.0), none2 = vec3(0.0);
+  windPose(int(a_carrier) - 1, at, none, none2);
+  vec3 centre = treePoint(at, x, z);
   vec3 toCamera = normalize(-centre);
   vec3 right = cross(a_up, toCamera);
   right = length(right) > 1e-3 ? normalize(right) : x;
@@ -305,7 +317,7 @@ void main() {
   vec3 cardUp = normalize(mix(a_up, cross(toCamera, right), tilt));
   vec3 world = centre + (right * a_corner.x + cardUp * a_corner.y) * a_reach * a_tree.y;
   // Lit as part of the crown: out from its middle, a little towards the camera.
-  vec3 out_ = treePoint(a_centre, x, z) - treePoint(vec3(0.0, u_crownHeight, 0.0), x, z);
+  vec3 out_ = centre - treePoint(vec3(0.0, u_crownHeight, 0.0), x, z);
   v_normal = normalize(normalize(out_ + a_up * 1e-3) * 0.8 + toCamera * 0.4 + a_up * 0.2);
   v_uv = (a_cell + a_corner * 0.5 + 0.5) / u_atlasCells;
   v_texel = (a_corner * 0.5 + 0.5) * ${CellPixels.toFixed(1)};
@@ -376,7 +388,7 @@ out vec4 v_bark;   // where a branch comes out of its parent: the bark's directi
 out vec3 v_smooth; // the wood's smooth normal (tubeVertex)
 layout (location = 7) in vec2 a_slope;   // instance: Placed.slope
 ${shared}
-${WindStillGLSL}
+${WindInstancedGLSL}
 ${TubeVertexGLSL}
 ${RootOnGroundGLSL('a_slope', 'a_tree.y')}
 // The eye (the origin: everything is camera-relative) in the tree's own frame: treePoint undone.
@@ -700,13 +712,12 @@ void main() {
       leaf *= u_under.rgb;
     ${ShadePrecision} vec3 seen;
     if (u_gloss > 0.0) {
-      // The measured albedo holds the cuticle's gloss (about F0 of it): the rest is the diffuse part.
+      // The cuticle takes its share of the light (F0 of it) before the leaf under it scatters the rest.
       // The gloss by the surface's own normal, the underside matte without the upper cuticle.
       // (Its own normals may cancel between a face's corners: the softened one then.)
       vec3 ns = dot(v_bark.xyz, v_bark.xyz) > 1e-4 ? normalize(v_bark.xyz) * (gl_FrontFacing ? 1.0 : -1.0) : n;
-      // (The colour holds the shade the others cast, 'open': the share is taken from the albedo without it.)
-      seen = leafLight(max(leaf / open - 0.04, 0.0) / 0.96 * open, n, normalize(v_up), u_through, open)
-        + leafGloss(ns, normalize(v_up), toEye, under ? mix(u_gloss, 1.0, 0.5) : u_gloss, v_bark.x);
+      seen = leafLight(leaf * 0.96, n, normalize(v_up), u_through, open)
+        + leafGloss(ns, normalize(v_up), toEye, under ? mix(u_gloss, 1.0, 0.5) : u_gloss, open);
     } else
       seen = leafLight(leaf, n, normalize(v_up), u_through, open);
     outColor = vec4(display(seen), 1.0);
@@ -859,8 +870,14 @@ export default class NearTrees {
     wind: WindRigTexture | null,
   }>();
   private readonly windPoses: WindPoses;
+  /** The other near trees' poses: their trunks' and limbs' sway points alone (their leaves' pictures move with the limbs). */
+  private readonly limbPoses: WindPoses;
+  /** Those posed this frame, in their slots' order (Prepare; posed by PoseWind). */
+  private limbPosed: { rig: WindRigTexture, yaw: number, strength: number }[] = [];
   /** The wind on the trees: its speed (m/s; 0: none; Wind.ts's WindSpeedMost at most) and where it blows to (radians from the chart's x axis). */
   WindSpeed = 2.5;
+  /** For tests: the wind on or off whatever Settings.TreeWind says (null: as it says). */
+  WindTest: boolean | null = null;
   WindHeading = 0.6;
   /** The time (s) the wind's sway is at (TreeCards sets it each frame). */
   Time = 0;
@@ -921,6 +938,7 @@ export default class NearTrees {
     gl.bindVertexArray(null);
     this.tubeGrids = TubeSides.map((sides) => TubeGrids(gl, sides));
     this.windPoses = new WindPoses(gl);
+    this.limbPoses = new WindPoses(gl, LimbSlotRows, LimbPosesMost);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin', 'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_gloss', ...WindUniformNames]
       .map((name) => [name, GetUniformLocation(gl, this.detailTemplateProgram, name)]));
@@ -935,13 +953,13 @@ export default class NearTrees {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, ForestRow * ForestTreeTexels, ForestTrees / ForestRow);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    const spriteNames = [...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas'];
+    const spriteNames = [...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas', ...WindInstancedUniformNames];
     const sprite = (fragment: string) => {
       const program = CreateShaderProgram(gl, spriteVertexShader, fragment);
       return { program, u: UniformsOf(gl, program, spriteNames) };
     };
     this.spritePrograms = { smooth: sprite(spriteFragmentShader), depth: sprite(spriteDepthFragmentShader), colour: sprite(spriteColourFragmentShader) };
-    this.woodUniforms = Object.fromEntries([...common.filter((name) => name !== 'u_coverage'), ...tubeNames, 'u_pieces', 'u_pieceVertices']
+    this.woodUniforms = Object.fromEntries([...common.filter((name) => name !== 'u_coverage'), ...tubeNames, 'u_pieces', 'u_pieceVertices', ...WindInstancedUniformNames]
       .map((name) => [name, GetUniformLocation(gl, this.woodProgram, name)]));
   }
 
@@ -1127,7 +1145,7 @@ export default class NearTrees {
     const sprites: number[] = [];
     let drawn = 0;
     for (let k = 0, cell = 0; k < tree.Clusters.length && cell < AtlasColumns * RowsPerTree; k += ClusterFloats, cell++) {
-      const [cx, cy, cz, reach, ox, oz, first, count] = tree.Clusters.subarray(k, k + ClusterFloats);
+      const [cx, cy, cz, reach, ox, oz, first, count, carrier] = tree.Clusters.subarray(k, k + ClusterFloats);
       const cluster = k / ClusterFloats;
       const triangles = count / 3 + TubeTriangles(onGPU.tubes, cluster + 1)
         + onGPU.sets.reduce((sum, set) => sum + set.runs[cluster * 2 + 1] * set.indexCount / 3, 0);
@@ -1152,7 +1170,7 @@ export default class NearTrees {
       // (Its fine branches: the tubes' runs after the trunk and limbs'.)
       DrawTreeTubes(gl, onGPU.tubes, cluster + 1, tubeUniforms);
       for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]])
-        sprites.push(cx, cy, cz, reach, x, y, column, slot * RowsPerTree + row);
+        sprites.push(cx, cy, cz, reach, x, y, column, slot * RowsPerTree + row, carrier);
     }
     end();
     ReleaseTree(gl, onGPU);
@@ -1182,7 +1200,7 @@ export default class NearTrees {
     gl.bindBuffer(gl.ARRAY_BUFFER, spriteVertices);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(sprites), gl.STATIC_DRAW);
     const stride = SpriteFloats * 4;
-    [[0, 3, 0], [1, 1, 3], [2, 2, 4], [3, 2, 6]].forEach(([location, size, offset]) => {
+    [[0, 3, 0], [1, 1, 3], [2, 2, 4], [3, 2, 6], [9, 1, 8]].forEach(([location, size, offset]) => {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
     });
@@ -1515,10 +1533,11 @@ export default class NearTrees {
    * viewport are set again after.
    */
   PoseWind() {
-    const { gl } = this, speed = Settings.TreeWind ? Math.min(this.WindSpeed, WindSpeedMost) : 0;
+    const { gl } = this, speed = (this.WindTest ?? Settings.TreeWind) ? Math.min(this.WindSpeed, WindSpeedMost) : 0;
     const trees = speed > 0 ? this.detailedNow.filter((tree) => this.detailedBuffers.get(tree.tree)?.wind) : [];
     this.windPoses.Begin(trees.length);
-    if (!trees.length)
+    this.limbPoses.Begin(this.limbPosed.length);
+    if (!trees.length && !this.limbPosed.length)
       return;
     const blend = gl.isEnabled(gl.BLEND), depth = gl.isEnabled(gl.DEPTH_TEST), scissor = gl.isEnabled(gl.SCISSOR_TEST);
     const wx = Math.cos(this.WindHeading), wz = Math.sin(this.WindHeading);
@@ -1526,6 +1545,11 @@ export default class NearTrees {
       // (The wind in the tree's own frame: treePoint's turn undone. Each tree sways at its own time: its heading tells them apart.)
       const c = Math.cos(tree.yaw), s = Math.sin(tree.yaw);
       tree.pose = this.windPoses.Pose(this.detailedBuffers.get(tree.tree)!.wind!, speed, wx * c - wz * s, wx * s + wz * c, this.Time, (tree.yaw * 7.31) % (2 * Math.PI));
+    }
+    // (The others: as a tree drawn whole is, its trunk's and limbs' points alone. The wind's push goes as its speed squared: so its fade.)
+    for (const { rig, yaw, strength } of this.limbPosed) {
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      this.limbPoses.Pose(rig, speed * Math.sqrt(strength), wx * c - wz * s, wx * s + wz * c, this.Time, (yaw * 7.31) % (2 * Math.PI), rig.limbs);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
@@ -1555,6 +1579,8 @@ export default class NearTrees {
   private leafCoarser = 1;
   /** The whole trees' leaves' triangles sent to the GPU in the last frame prepared. */
   WholeLeafTrianglesDrawn = 0;
+  /** With no pictures: the other trees' leaves' and twigs' triangles the last frame drawn sent. */
+  OtherTrianglesDrawn = 0;
   /** And their branches' (their tubes'). */
   WholeWoodTrianglesDrawn = 0;
   /** BladeLevelPixels (a field, so a test can try others on one view). */
@@ -1567,12 +1593,8 @@ export default class NearTrees {
   set LeafPrune(pixels: number) {
     this.LeafPruneSet = pixels;
   }
-  /**
-   * Whether the gloss of the leaves' cuticle is drawn (a field, so a test can
-   * compare on one view). Off for now: dark leaves (a pine's needles) come out
-   * black with it, their albedo here under the share taken for the gloss.
-   */
-  LeafGloss = false;
+  /** Whether the gloss of the leaves' cuticle is drawn (a field, so a test can compare on one view). */
+  LeafGloss = true;
   /** How far (metres) something `length` metres long is LeafPrunePixels long on screen: leaves that long are all drawn within it (1e6 with Thin off). */
   private thinNear(length: number, viewProjection: ReadonlyMat4, coarser = 1) {
     if (!this.Thin)
@@ -1591,7 +1613,7 @@ export default class NearTrees {
     const { gl } = this;
     gl.bindBuffer(gl.ARRAY_BUFFER, instances);
     const stride = InstanceFloats * 4;
-    [[4, 0, 3], [5, 3, 3], [6, 6, 3], [7, 9, 2]].forEach(([location, offset, size]) => {
+    [[4, 0, 3], [5, 3, 3], [6, 6, 3], [7, 9, 2], [8, 11, 2]].forEach(([location, offset, size]) => {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, first * stride + offset * 4);
       gl.vertexAttribDivisor(location, 1);
@@ -2014,15 +2036,19 @@ export default class NearTrees {
     // tenth a frame at most, and only once well under (so it settles).
     this.WholeLeafTrianglesDrawn = leafTriangles;
     this.WholeWoodTrianglesDrawn = woodTriangles;
-    const most = Settings.TreeBudget ? WholeTriangles[Settings.TreeDetail] : Infinity, sent = leafTriangles + woodTriangles;
+    // (With no pictures, the other trees' leaves and twigs as the last frame drew them count too, and are thinned with them.)
+    const most = Settings.TreeBudget ? WholeTriangles[Settings.TreeDetail] : Infinity, sent = leafTriangles + woodTriangles + this.OtherTrianglesDrawn;
     if (sent > most)
-      this.leafCoarser = Math.min(this.leafCoarser * Math.sqrt(sent / most), CoarserMost);
+      this.leafCoarser = Math.min(this.leafCoarser * Math.sqrt(sent / most), TreePictures ? CoarserMost : CoarserMostNoPictures);
     else if (sent < most * 0.8)
       this.leafCoarser = Math.max(1, this.leafCoarser * Math.max(0.9, Math.sqrt(sent / (most * 0.9))));
 
     // Each species' trees in reach, relative to the camera, with their fades.
     const counts = Array.from(this.species, () => 0);
     const lists = Array.from(this.species, () => [] as number[]);
+    // (Whether the other trees sway this frame: see PoseWind.)
+    const windy = this.limbPoses.Available && (this.WindTest ?? Settings.TreeWind) && this.WindSpeed > 0;
+    this.limbPosed = [];
     const nearFade = NearFade(), fade = 1;
     const bandOf = (metres: number) => metres < WoodBandNear ? 0 : 1 + Math.floor(Math.log(metres / WoodBandNear) / Math.log(WoodBandStep));
     placed.forEach((tree, i) => {
@@ -2047,6 +2073,9 @@ export default class NearTrees {
       // Its trees a band after the other (nearest first), and what each band's are drawn with.
       const list = lists[s].sort((a, b) => bandsOf[a] - bandsOf[b]).slice(0, most), bands: WoodBand[] = this.woodBands[s] = [];
       const wood = species.wood, data = this.instanceData, forest = this.forestTreeData;
+      // (The kind's rig, if its whole tree is uploaded and its limbs' sway points fit a slot.)
+      const rig = windy ? this.detailedBuffers.get(s)?.wind : null;
+      const limbRig = rig && rig.limbs > 0 && rig.limbs <= LimbSlotRows * WindRowPoints ? rig : null;
       list.forEach((i, n) => {
         const tree = placed[i], o = n * InstanceFloats;
         const x = tree.base[0] - eye[0], y = tree.base[1] - eye[1], z = tree.base[2] - eye[2];
@@ -2054,6 +2083,12 @@ export default class NearTrees {
         data[o + 3] = tree.up[0]; data[o + 4] = tree.up[1]; data[o + 5] = tree.up[2];
         data[o + 6] = tree.yaw; data[o + 7] = tree.size; data[o + 8] = fade;
         data[o + 9] = tree.slope[0]; data[o + 10] = tree.slope[1];
+        // (Its slot among the poses in the wind, if it's near enough and there's one left: posed by PoseWind.)
+        data[o + 11] = data[o + 12] = -1;
+        if (limbRig && nearestOf[i] < LimbWindRange && this.limbPosed.length < LimbPosesMost) {
+          [data[o + 11], data[o + 12]] = this.limbPoses.Corner(this.limbPosed.length);
+          this.limbPosed.push({ rig: limbRig, yaw: tree.yaw, strength: Math.min(1, (LimbWindRange - nearestOf[i]) / LimbWindFade) });
+        }
         // (With no pictures: the frame's trees as a texture too: where it stands and its heading; its up and size.)
         if (!TreePictures && forestTrees + n < ForestTrees) {
           const f = (forestTrees + n) * ForestTreeTexels * 4;
@@ -2120,7 +2155,7 @@ export default class NearTrees {
       };
       for (const band of bands) {
         Object.assign(band, fit(wood, band, TubeMinPixels));
-        band.twigs = species.twigs ? fit(species.twigs, band, Settings.TreeBudget ? TwigMinPixels : TwigMinPixelsUnbudgeted) : undefined;
+        band.twigs = species.twigs ? fit(species.twigs, band, (Settings.TreeBudget ? TwigMinPixels : TwigMinPixelsUnbudgeted) * this.leafCoarser) : undefined;
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, species.instances);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, list.length * InstanceFloats);
@@ -2334,6 +2369,7 @@ export default class NearTrees {
    */
   Draw(viewProjection: ReadonlyMat4, chart: { AxisX: ReadonlyVec3 }, dayNight: DayNight, logDepthFar: number) {
     this.TreesDrawn = 0;
+    this.OtherTrianglesDrawn = 0;
     if (!this.any || (!this.drawCounts.some((n) => n > 0) && !this.detailedNow.length))
       return;
     const { gl } = this;
@@ -2460,6 +2496,9 @@ export default class NearTrees {
     setCommon(wu);
     gl.uniform1i(wu.u_rings, 0);
     gl.uniform1i(wu.u_pieces, 1);
+    this.limbPoses.Bind(LimbTurnUnit, LimbMoveUnit);
+    gl.uniform1i(wu.u_limbTurn, LimbTurnUnit);
+    gl.uniform1i(wu.u_limbMove, LimbMoveUnit);
     this.species.forEach((species, s) => {
       const count = this.drawCounts[s] ?? 0;
       if (!count || !species)
@@ -2490,6 +2529,8 @@ export default class NearTrees {
                 grid.pointedAt = band.first;
               }
               gl.drawElementsInstanced(gl.TRIANGLES, run.count * grid.pieceIndices, grid.indexType, run.first * grid.pieceIndices * (grid.indexType === gl.UNSIGNED_INT ? 4 : 2), band.count);
+              if (wood !== species.wood)
+                this.OtherTrianglesDrawn += run.count * grid.pieceIndices / 3 * band.count;
             }
           }
         });
@@ -2505,6 +2546,8 @@ export default class NearTrees {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.atlas);
       gl.uniform1i(u.u_atlas, 0);
+      gl.uniform1i(u.u_limbTurn, LimbTurnUnit);
+      gl.uniform1i(u.u_limbMove, LimbMoveUnit);
       this.species.forEach((species, s) => {
         const count = this.drawCounts[s] ?? 0;
         if (!count || !species)
@@ -2593,7 +2636,7 @@ export default class NearTrees {
         gl.uniform1f(f.u_fruit, set.fruit ? 1 : 0);
         const d = set.decode;
         gl.uniform4f(f.u_positionMin, d.positionMin[0], d.positionMin[1], d.positionMin[2], d.scale);
-        const near = this.thinNear(d.leafSize, viewProjection);
+        const near = this.thinNear(d.leafSize, viewProjection, this.leafCoarser);
         gl.uniform2f(f.u_thin, near, least);
         gl.uniform4f(f.u_positionRange, d.positionRange[0], d.positionRange[1], d.positionRange[2], d.bendMax);
         gl.uniform2f(f.u_colorRange, d.colorRange[0], d.colorRange[1]);
@@ -2623,6 +2666,7 @@ export default class NearTrees {
             gl.uniform1f(f.u_gloss, this.LeafGloss ? of.rough : 0);
             gl.uniform3f(f.u_crown, species.radius, kind.copies, 0.5 * Math.hypot(of.range[0], of.range[1], of.range[2]));
             gl.drawElementsInstanced(gl.TRIANGLES, of.count, of.indexType, 0, low * band.count);
+            this.OtherTrianglesDrawn += of.count / 3 * low * band.count;
             this.ForestDrawn[1]++;
           });
           this.ForestDrawn[0] += low * band.count;

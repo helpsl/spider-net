@@ -16,6 +16,8 @@ import { WindDepth, WindGust, WindMean, WindRowPoints, WindSwing, WindSwingHz, W
 
 /** Slots a row of the textures, and the most rows of points a slot holds (a kind with more sway points stands still). */
 const SlotsAcross = 16, SlotRows = 256;
+/** Rows of points a slot holds for a tree posed without its twigs (its trunk's and limbs' sway points: TreeWind.Limbs; a kind with more stands still). */
+export const LimbSlotRows = 32;
 /** The most sway points a kind is posed with. */
 export const WindPointsMost = SlotRows * WindRowPoints;
 
@@ -38,6 +40,26 @@ void windPose(int carrier, inout vec3 p, inout vec3 a, inout vec3 b) {
   b = windTurned(q, b);
 }`;
 /** The uniforms WindReadGLSL reads. */
+/**
+ * windPose for a program that draws many trees a draw (an instance a tree):
+ * each tree's slot from its instance (a_pose: the corner's texel; x below
+ * 0: it stands still), in the textures of the trees posed without their
+ * twigs.
+ */
+export const WindInstancedGLSL = `
+layout (location = 8) in vec2 a_pose;
+uniform highp sampler2D u_limbTurn;
+uniform highp sampler2D u_limbMove;
+void windPose(int carrier, inout vec3 p, inout vec3 a, inout vec3 b) {
+  if (a_pose.x < 0.0 || carrier < 0)
+    return;
+  ivec2 at = ivec2(a_pose) + ivec2(carrier % ${WindRowPoints}, carrier / ${WindRowPoints});
+  vec4 q = texelFetch(u_limbTurn, at, 0);
+  p = p + 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p) + texelFetch(u_limbMove, at, 0).xyz;
+  a = a + 2.0 * cross(q.xyz, cross(q.xyz, a) + q.w * a);
+  b = b + 2.0 * cross(q.xyz, cross(q.xyz, b) + q.w * b);
+}`;
+export const WindInstancedUniformNames = ['u_limbTurn', 'u_limbMove'] as const;
 export const WindUniformNames = ['u_poseTurn', 'u_poseMove', 'u_pose'] as const;
 
 const poseVertexShader = `#version 300 es
@@ -98,7 +120,7 @@ void main() {
 }`;
 
 /** A kind's rig on the GPU. */
-export interface WindRigTexture { texture: WebGLTexture, count: number, reach: number, referenceSpeed: number }
+export interface WindRigTexture { texture: WebGLTexture, count: number, limbs: number, reach: number, referenceSpeed: number }
 
 export class WindPoses {
   /** Whether trees can be posed here (float render targets). */
@@ -113,7 +135,8 @@ export class WindPoses {
   /** Slots given out this frame. */
   private used = 0;
 
-  constructor(private readonly gl: WebGL2RenderingContext) {
+  /** `rows`: the rows of points a slot holds; `most`: the most trees posed a frame. */
+  constructor(private readonly gl: WebGL2RenderingContext, private readonly rows = SlotRows, readonly Most = SlotsAcross * 2) {
     this.Available = !!gl.getExtension('EXT_color_buffer_float');
     if (!this.Available)
       return;
@@ -131,17 +154,15 @@ export class WindPoses {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    return { texture, count: wind.Count, reach: wind.Reach, referenceSpeed: wind.ReferenceSpeed };
+    return { texture, count: wind.Count, limbs: wind.Limbs, reach: wind.Reach, referenceSpeed: wind.ReferenceSpeed };
   }
 
-  /** The most trees posed in a frame. */
-  static readonly Most = SlotsAcross * 2;
 
   /** A frame's poses start, for so many trees: no slot is taken. */
   Begin(trees: number) {
     this.used = 0;
     if (this.program && trees > 0)
-      this.reserve(Math.ceil(Math.min(trees, WindPoses.Most) / SlotsAcross));
+      this.reserve(Math.ceil(Math.min(trees, this.Most) / SlotsAcross));
   }
 
   /**
@@ -150,7 +171,7 @@ export class WindPoses {
    * Its slot's corner, for u_pose (null: none left, the tree stands still).
    * Leaves the framebuffer and viewport for the caller to set again (End).
    */
-  Pose(rig: WindRigTexture, speed: number, windX: number, windZ: number, time: number, phase: number): [number, number] | null {
+  Pose(rig: WindRigTexture, speed: number, windX: number, windZ: number, time: number, phase: number, points = rig.count): [number, number] | null {
     const { gl } = this;
     if (!this.program)
       return null;
@@ -158,7 +179,7 @@ export class WindPoses {
     if (slot >= this.slotRows * SlotsAcross)
       return null;
     this.used++;
-    const x = (slot % SlotsAcross) * WindRowPoints, y = Math.floor(slot / SlotsAcross) * SlotRows, rows = Math.ceil(rig.count / WindRowPoints);
+    const [x, y] = this.Corner(slot), rows = Math.ceil(points / WindRowPoints);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     gl.viewport(x, y, WindRowPoints, rows);
@@ -171,13 +192,18 @@ export class WindPoses {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, rig.texture);
     gl.uniform1i(this.u.u_rig, 0);
-    gl.uniform3i(this.u.u_slot, x, y, rig.count);
+    gl.uniform3i(this.u.u_slot, x, y, points);
     gl.uniform2f(this.u.u_wind, windX, windZ);
     // One gust over the wood, at two slow rates (as Verdant's page's).
     const tau = 2 * Math.PI, gust = Math.sin(tau * 0.11 * time + phase) + 0.5 * Math.sin(tau * 0.27 * time + 1.3 + phase);
     gl.uniform4f(this.u.u_blow, (speed / rig.referenceSpeed) ** 2 / rig.reach, WindMean * (1 + WindGust * gust), time % 4096, phase);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return [x, y];
+  }
+
+  /** The corner of the frame's `slot`th tree's slot (the order they're posed in). */
+  Corner(slot: number): [number, number] {
+    return [(slot % SlotsAcross) * WindRowPoints, Math.floor(slot / SlotsAcross) * this.rows];
   }
 
   /** The poses' textures on the units given, for the programs that read them. */
@@ -204,7 +230,7 @@ export class WindPoses {
     const texture = () => {
       const made = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, made);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, SlotsAcross * WindRowPoints, slotRows * SlotRows);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, SlotsAcross * WindRowPoints, slotRows * this.rows);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       return made;

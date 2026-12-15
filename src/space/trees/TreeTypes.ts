@@ -73,7 +73,7 @@ export interface TreeMesh extends TreeTubes {
   Radius: number;
   /** The box round all of it in its own frame (y up), at its fullest all year: min x, y, z, then max. */
   Box: [number, number, number, number, number, number];
-  /** Per cluster, ClusterFloats: centre (3), radius, outward (x, z: from the trunk), first index, index count (of its own triangles). */
+  /** Per cluster, ClusterFloats: centre (3), radius, outward (x, z: from the trunk), first index, index count (of its own triangles), the limb's sway point that carries it in the wind + 1 (0: none; see Wind.ts). */
   Clusters: Float32Array;
 }
 
@@ -182,7 +182,7 @@ export function BindTreeInstances(gl: WebGL2RenderingContext, buffer: WebGLBuffe
   }
 }
 
-export const ClusterFloats = 8;
+export const ClusterFloats = 9;
 
 /** Most clusters of leaves per tree, for drawing it close up (see NearTrees). */
 export const MaxClusters = 22;
@@ -262,7 +262,7 @@ export interface DetailedTree {
    */
   TubeRings: Float32Array;
   /** Its rig for the wind (Wind.ts; without what only the worker uses), or null: it has none. */
-  Wind: Omit<TreeWind, 'Carrier'> | null;
+  Wind: Omit<TreeWind, 'Carrier' | 'LimbCarrier'> | null;
   TubeSegments: Uint32Array;
   TubeRanges: Uint32Array;
   TubeTips: Uint32Array;

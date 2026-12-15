@@ -51,6 +51,10 @@ export interface TreeWind {
   Data: Float32Array;
   /** Sway points. */
   Count: number;
+  /** Of them, the trunk's and limbs' (the first so many: BuildTreeWind's limbOrders). */
+  Limbs: number;
+  /** As Carrier, but the trunk's or limb's sway point that carries it (what a twig's own bend adds is left out). */
+  LimbCarrier: Int32Array;
   /** For each of Verdant's tube points, the sway point that carries it (itself, on a tube that bends), or -1: it stays where it is. */
   Carrier: Int32Array;
   /** The factor the cubics' s is a share of. */
@@ -124,7 +128,7 @@ function ownBend(first: number, count: number, rest: Float32Array, turn: Float32
  * A kind's rig from Verdant's (see TreeWind), its tubes standing as
  * `rest` has them (TubePositions), fitted for a wind up to `speed` m/s.
  */
-export function BuildTreeWind(set: TubeSet, rig: WindRig, rest: Float32Array, speed = WindSpeedMost): TreeWind {
+export function BuildTreeWind(set: TubeSet, rig: WindRig, rest: Float32Array, limbOrders = Infinity, speed = WindSpeedMost): TreeWind {
   const tv = new DataView(set.tubes.buffer, set.tubes.byteOffset, set.tubes.byteLength);
   const wt = new DataView(rig.tubes.buffer, rig.tubes.byteOffset, rig.tubes.byteLength), wp = new DataView(rig.points.buffer, rig.points.byteOffset, rig.points.byteLength);
   const tubes = set.tubeCount, points = set.pointCount;
@@ -139,8 +143,14 @@ export function BuildTreeWind(set: TubeSet, rig: WindRig, rest: Float32Array, sp
   /** A sway point's tube, and the sway point that bears the tube's base (-1: none), or -1 for a point not carried by its base (a support holds one before it). */
   const tubeOf: number[] = [], borneBy: number[] = [];
   const bends: number[] = [];
-  let count = 0;
-  for (let i = 0; i < tubes; i++) {
+  let count = 0, limbs = 0;
+  // (The trunk's and limbs' sway points first, so a tree's can be posed without its twigs': Limbs.)
+  for (const twigs of [false, true]) {
+    if (twigs)
+      limbs = count;
+    for (let i = 0; i < tubes; i++) {
+    if ((set.tubes[i * 16 + 14] > limbOrders) !== twigs)
+      continue;
     const first = tv.getUint32(i * 16, true), n = tv.getUint16(i * 16 + 4, true), parent = tv.getUint32(i * 16 + 6, true);
     const at = parent === 0xffffffff ? -1 : carrier[tv.getUint32(parent * 16, true) + tv.getUint16(i * 16 + 10, true)];
     let bending = false;
@@ -158,7 +168,13 @@ export function BuildTreeWind(set: TubeSet, rig: WindRig, rest: Float32Array, sp
       tubeOf.push(i);
       borneBy.push(held ? -1 : at);
     }
+    }
   }
+  const limbCarrier = carrier.map((c) => {
+    while (c >= limbs)
+      c = borneBy[c];
+    return c;
+  });
   const reach = FitReach((speed / rig.referenceSpeedMps) ** 2);
   const data = new Float32Array(Math.max(1, Math.ceil(count / WindRowPoints)) * WindRowPoints * WindTexels * 4);
   const rotation = new Float32Array(3 * 0xffff), move = new Float32Array(3 * 0xffff);
@@ -184,7 +200,7 @@ export function BuildTreeWind(set: TubeSet, rig: WindRig, rest: Float32Array, sp
       data[o + 5 * 4 + 3] = phase;
     }
   }
-  return { Data: data, Count: count, Carrier: carrier, Reach: reach, ReferenceSpeed: rig.referenceSpeedMps };
+  return { Data: data, Count: count, Limbs: limbs, Carrier: carrier, LimbCarrier: limbCarrier, Reach: reach, ReferenceSpeed: rig.referenceSpeedMps };
 }
 
 /**

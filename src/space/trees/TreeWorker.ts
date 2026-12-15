@@ -215,7 +215,9 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   // The wood: Verdant's tubes (built on the GPU: see TreeTubes); the
   // tree's size from them as they are without the crop (as the rest), roots
   // below the ground left out of it.
-  const tubes = DecodeTubes(plant.tubes, crop, tint, MergedTolerance);
+  // (In the wind, as the trunk's and limbs' sway points carry them: the kind's rig is the tree drawn whole's, see Detailed.)
+  const rig = plant.windRig ? BuildTreeWind(plant.tubes, plant.windRig, TubePositions(plant.tubes, crop), trunkOrders) : null;
+  const tubes = DecodeTubes(plant.tubes, crop, tint, MergedTolerance, 0, Infinity, rig && rig.Count > 0 && rig.Count < 0xffff ? rig.LimbCarrier : undefined);
   const unloaded = crop && plant.tubes.loadOffset ? DecodeTubes(plant.tubes, 0, tint, MergedTolerance) : tubes;
   for (const segment of unloaded.Segments)
     if (!segment.root)
@@ -312,7 +314,15 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     for (const t of members[c])
       if (restThere[t])
         indices.push(rest[t * 3], rest[t * 3 + 1], rest[t * 3 + 2]);
-    clusters.push(...centre, reach, out > 1e-3 ? centre[0] / out : 0, out > 1e-3 ? centre[2] / out : 1, first, indices.length - first);
+    // (The limb's sway point that carries most of its twigs: its picture moves with it in the wind.)
+    const carried = new Map<number, number>();
+    twigs.forEach((segment, t) => {
+      const carrier = tubes.Rings[(segment.ring * TubeTexels + 3) * 4 + 2];
+      if (twigCluster[t] === c && carrier > 0)
+        carried.set(carrier, (carried.get(carrier) ?? 0) + 1);
+    });
+    const carrier = [...carried].reduce((best, entry) => entry[1] > best[1] ? entry : best, [0, 0])[0];
+    clusters.push(...centre, reach, out > 1e-3 ? centre[0] / out : 0, out > 1e-3 ? centre[2] / out : 1, first, indices.length - first, carrier);
   });
   // Each part's copies there now, sorted by cluster (each cluster a run).
   const sets: TreeSet[] = instanced.map(({ key, instances, there }, i) => {
@@ -394,7 +404,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   // The wood as Verdant's tubes (the GPU builds them, with as many sides
   // as each needs: see NearTrees).
   // Its rig for the wind (Wind.ts), and with it which sway point carries each ring.
-  const rig = plant.windRig ? BuildTreeWind(plant.tubes, plant.windRig, TubePositions(plant.tubes, crop)) : null;
+  const rig = plant.windRig ? BuildTreeWind(plant.tubes, plant.windRig, TubePositions(plant.tubes, crop), trunkOrders) : null;
   const wind = rig && rig.Count > 0 && rig.Count < 0xffff ? rig : null;
   const tubes = DecodeTubes(plant.tubes, crop, tint, DetailedTolerance, 0, Infinity, wind?.Carrier);
   const vertices: number[] = [];
@@ -608,7 +618,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   const orderCounts = byOrder.map((_, order) => woodRanges[(order + 1) * DetailedChunks]);
   return {
     Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), OrderCounts: orderCounts, WoodChunks: woodChunks, WoodRanges: woodRanges, Sets: sets, Chunks: chunks, ChunkSpread: chunkSpread, SeasonKeys: [...seasonKeys], Tint: tint,
-    TubeRings: tubes.Rings, Wind: wind && { Data: wind.Data, Count: wind.Count, Reach: wind.Reach, ReferenceSpeed: wind.ReferenceSpeed },
+    TubeRings: tubes.Rings, Wind: wind && { Data: wind.Data, Count: wind.Count, Limbs: wind.Limbs, Reach: wind.Reach, ReferenceSpeed: wind.ReferenceSpeed },
     TubeSegments: segmentsSorted.rings, TubeRanges: segmentsSorted.ranges, TubeTips: tipsSorted.rings, TipRanges: tipsSorted.ranges, TubeRadii: tubeRadii,
     SegmentRadii: segmentsSorted.radii, TipRadii: tipsSorted.radii,
     TrunkOrders: trunkOrders, ProfileSides: ProfileSides(plant.tubes), ...(({ rib, pad }) => ({ Rib: rib, Pad: pad }))(CrossSection(plant.tubes)),
