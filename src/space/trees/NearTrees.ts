@@ -1713,7 +1713,7 @@ export default class NearTrees {
   private leafCoarser = 1;
   /** The whole trees' leaves' triangles sent to the GPU in the last frame prepared. */
   WholeLeafTrianglesDrawn = 0;
-  /** With no pictures: the other trees' leaves' and twigs' triangles the last frame drawn sent. */
+  /** The other trees' wood's triangles the last frame drawn sent; and with no pictures their leaves' and twigs'. */
   OtherTrianglesDrawn = 0;
   /** And their branches' (their tubes'). */
   WholeWoodTrianglesDrawn = 0;
@@ -2171,7 +2171,7 @@ export default class NearTrees {
     // tenth a frame at most, and only once well under (so it settles).
     this.WholeLeafTrianglesDrawn = leafTriangles;
     this.WholeWoodTrianglesDrawn = woodTriangles;
-    // (With no pictures, the other trees' leaves and twigs as the last frame drew them count too, and are thinned with them.)
+    // (The other trees' wood as the last frame drew it counts too; and with no pictures their leaves and twigs, which are thinned with the whole trees'.)
     const most = Settings.TreeBudget ? WholeTriangles[Settings.TreeDetail] : Infinity, sent = leafTriangles + woodTriangles + this.OtherTrianglesDrawn;
     if (sent > most)
       this.leafCoarser = Math.min(this.leafCoarser * Math.sqrt(sent / most), TreePictures ? CoarserMost : CoarserMostNoPictures);
@@ -2677,8 +2677,7 @@ export default class NearTrees {
                 grid.pointedAt = band.first;
               }
               gl.drawElementsInstanced(gl.TRIANGLES, run.count * grid.pieceIndices, grid.indexType, run.first * grid.pieceIndices * (grid.indexType === gl.UNSIGNED_INT ? 4 : 2), band.count);
-              if (wood !== species.wood)
-                this.OtherTrianglesDrawn += run.count * grid.pieceIndices / 3 * band.count;
+              this.OtherTrianglesDrawn += run.count * grid.pieceIndices / 3 * band.count;
             }
           }
         });

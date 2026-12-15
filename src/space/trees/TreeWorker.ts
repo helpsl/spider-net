@@ -62,11 +62,14 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
 
 /**
  * How far (metres) a tube's rings may be from where they'd be without them
- * (see DecodeTubes) to be left out: in the trees' pictures and the other
- * trees' trunks and limbs (Merge), seen from tens of metres; and in a tree
- * drawn whole (Detailed), seen close up.
+ * (see DecodeTubes) to be left out: in a tree drawn whole (Detailed), seen
+ * close up; and in the other trees' wood and pictures (Merge). A tree
+ * changes from one to the other a few metres off, so the second is within
+ * a thin branch's width of the first (at 3 cm their twigs stood straight
+ * where the whole tree's curve); as fine as the first, the other trees'
+ * wood was four times the triangles.
  */
-const MergedTolerance = 0.03, DetailedTolerance = 0.005;
+const TubeTolerance = 0.005, MergedTolerance = 0.012;
 /**
  * A stretch of a branch finer than the trunk and limbs (TreeSpecies.trunkOrders)
  * at least this thick (its radius, metres at the tree's size 1) is wood of
@@ -422,7 +425,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   // Its rig for the wind (Wind.ts), and with it which sway point carries each ring.
   const rig = plant.windRig ? BuildTreeWind(plant.tubes, plant.windRig, TubePositions(plant.tubes, crop), trunkOrders) : null;
   const wind = rig && rig.Count > 0 && rig.Count < 0xffff ? rig : null;
-  const tubes = DecodeTubes(plant.tubes, crop, tint, DetailedTolerance, 0, Infinity, wind?.Carrier);
+  const tubes = DecodeTubes(plant.tubes, crop, tint, TubeTolerance, 0, Infinity, wind?.Carrier);
   const vertices: number[] = [];
   /** Triangles by branch order (see DetailedTree.OrderCounts): the plant's own meshes (meshed leaves, stalks) all with the trunk's. */
   const byOrder: number[][] = [];
