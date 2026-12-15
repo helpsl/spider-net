@@ -251,8 +251,11 @@ void main() {
   // surface normal at this point's direction) lights the tree as a rounded
   // mass, as it looks from a distance. In the tree's own frame, so the same
   // spot on the crown has the same normal in every view.
+  // (Wood its own: round, as it's lit close up. With the crown's, a trunk
+  // under its crown was lit as the crown's underside: about half as bright
+  // as the same trunk in 3D beside it.)
   vec3 fromCentre = (position - u_crownCentre) / (u_crownRadii * u_crownRadii);
-  v_normal = normalize(fromCentre + vec3(0.0, 1e-4, 0.0));
+  v_normal = u_tube == 1 ? smoothNormal : normalize(fromCentre + vec3(0.0, 1e-4, 0.0));
   gl_Position = u_viewProjection * vec4(position, 1.0);
 }`;
 
