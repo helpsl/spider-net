@@ -104,6 +104,12 @@ export interface TreeTubes {
    * far off is drawn without the limbs too thin to see (NearTrees).
    */
   TrunkPieces: [number, number];
+  /**
+   * Of that run, the trunk's and limbs' pieces (TreeSpecies.trunkOrders):
+   * after them the finer branches' thick stretches, thickest first too,
+   * which the near trees' triangle cap leaves out sooner (NearTrees).
+   */
+  LimbPieces: [number, number];
   /** Each of that run's segments' and tips' radius, metres at the tree's size 1. */
   WoodRadii: [Float32Array, Float32Array];
 }

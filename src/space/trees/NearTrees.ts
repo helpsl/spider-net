@@ -1785,7 +1785,7 @@ export default class NearTrees {
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
         return { sides, array: gl.createVertexArray()!, indices: buffer, pieceVertices, pieceIndices: grid.length, indexType: wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, pointedAt: 0 };
       });
-      return { pieces, count, trunk: tree.TrunkPieces[tip], radii: tree.WoodRadii[tip], grids };
+      return { pieces, count, trunk: tree.TrunkPieces[tip], limbs: tree.LimbPieces[tip], radii: tree.WoodRadii[tip], grids };
     });
     gl.bindTexture(gl.TEXTURE_2D, null);
     return { rings: rings ?? UploadRings(gl, tree.TubeRings), parts, sides: tree.WoodSides, rib: tree.Rib, pad: tree.Pad };
@@ -2238,17 +2238,18 @@ export default class NearTrees {
         band.near = Math.min(band.near, nearestOf[i]);
         band.size = Math.max(band.size, tree.size);
       });
-      // What a band's trees' tubes are drawn with: the sides (within half a pixel of round), and the pieces at least `pixels` across there.
-      const fit = (tubes: WoodTubes, band: WoodBand, pixels: number) => {
+      // What a band's trees' tubes are drawn with: the sides (within half a pixel of round), and the pieces at least `pixels` across there
+      // (the finer branches' after the limbs': `finerPixels`).
+      const fit = (tubes: WoodTubes, band: WoodBand, pixels: number, finerPixels = pixels) => {
         // (Metres a pixel at the band's nearest tree: no nearer than its crown is, and one nearer than DetailRange is drawn whole.)
         const across = Math.max(band.band ? WoodBandNear * WoodBandStep ** (band.band - 1) : 0, band.near, DetailRange) * pixel;
         const widest = Math.max(tubes.parts[0].radii[0] ?? 0, tubes.parts[1].radii[0] ?? 0);
         const round = (radius: number, count: number) => count >= tubes.sides || (count === 2 ? radius * band.size * 2 < across * RibbonPixels : radius * band.size * (1 - Math.cos(Math.PI / count)) < across * 0.5);
         const sides = TubeSides.find((count) => round(widest, count)) ?? tubes.sides;
-        const pieces = tubes.parts.map((part) => {
-          // (The limbs: thickest first, so the first too thin by halving.)
-          const least = across * pixels / (2 * band.size);
-          let low = part.trunk, end = part.count;
+        // (The limbs, and the finer branches after them: each thickest first, so the first too thin by halving.)
+        const ends = (part: WoodTubes['parts'][number], from: number, to: number, across_: number) => {
+          const least = across * across_ / (2 * band.size);
+          let low = from, end = to;
           while (low < end) {
             const middle = (low + end) >> 1;
             if (part.radii[middle] >= least)
@@ -2257,7 +2258,9 @@ export default class NearTrees {
               end = middle;
           }
           return end;
-        }) as [number, number];
+        };
+        const pieces = tubes.parts.map((part) => ends(part, part.trunk, part.limbs, pixels)) as [number, number];
+        const finer = tubes.parts.map((part) => ends(part, part.limbs, part.count, finerPixels));
         // The trunk with those sides; the limbs (thickest first) each with
         // the sides its own width needs, in runs: one as thick as the
         // trunk's sides for all of them was most of the wood's triangles.
@@ -2266,32 +2269,34 @@ export default class NearTrees {
           const trunk = Math.min(part.trunk, pieces[tip]);
           if (trunk > 0)
             runs.push({ sides, first: 0, count: trunk });
-          let from = trunk;
-          for (let k = TubeSides.indexOf(sides); k >= 0 && from < pieces[tip]; k--) {
-            // (The first limb that fewer sides than these would do for.)
-            let low = from, end = pieces[tip];
-            while (k > 0 && low < end) {
-              const middle = (low + end) >> 1;
-              if (round(part.radii[middle], TubeSides[k - 1]))
-                end = middle;
-              else
-                low = middle + 1;
+          for (const [start, stop] of [[trunk, pieces[tip]], [part.limbs, finer[tip]]]) {
+            let from = start;
+            for (let k = TubeSides.indexOf(sides); k >= 0 && from < stop; k--) {
+              // (The first limb that fewer sides than these would do for.)
+              let low = from, end = stop;
+              while (k > 0 && low < end) {
+                const middle = (low + end) >> 1;
+                if (round(part.radii[middle], TubeSides[k - 1]))
+                  end = middle;
+                else
+                  low = middle + 1;
+              }
+              if (end > from) {
+                const last = runs[runs.length - 1];
+                if (last && last.sides === TubeSides[k] && last.first + last.count === from)
+                  last.count += end - from;
+                else
+                  runs.push({ sides: TubeSides[k], first: from, count: end - from });
+              }
+              from = end;
             }
-            if (end > from) {
-              const last = runs[runs.length - 1];
-              if (last && last.sides === TubeSides[k] && last.first + last.count === from)
-                last.count += end - from;
-              else
-                runs.push({ sides: TubeSides[k], first: from, count: end - from });
-            }
-            from = end;
           }
           return runs;
         });
         return { sides, pieces, groups };
       };
       for (const band of bands) {
-        Object.assign(band, fit(wood, band, TubeMinPixels));
+        Object.assign(band, fit(wood, band, TubeMinPixels, TubeMinPixels * this.leafCoarser));
         band.twigs = species.twigs ? fit(species.twigs, band, (Settings.TreeBudget ? TwigMinPixels : TwigMinPixelsUnbudgeted) * this.leafCoarser) : undefined;
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, species.instances);
@@ -2954,7 +2959,7 @@ function TwigTubes(tree: TreeTubes): TreeTubes {
   const segments = sorted(tree.TubeSegments, tree.SegmentRuns), tips = sorted(tree.TubeTips, tree.TipRuns);
   return {
     ...tree, TubeSegments: segments.rings, TubeTips: tips.rings, SegmentRuns: Uint32Array.of(0, segments.rings.length), TipRuns: Uint32Array.of(0, tips.rings.length),
-    WoodSides: TwigSides, TrunkPieces: [0, 0], WoodRadii: [segments.radii, tips.radii],
+    WoodSides: TwigSides, TrunkPieces: [0, 0], LimbPieces: [segments.rings.length, tips.rings.length], WoodRadii: [segments.radii, tips.radii],
   };
 }
 
@@ -2980,8 +2985,9 @@ interface WoodTubes {
   parts: {
     pieces: WebGLTexture;
     count: number;
-    /** Of them, the trunk's own (first), and each one's radius (TreeTubes' TrunkPieces and WoodRadii). */
+    /** Of them, the trunk's own (first), the trunk's and limbs' (TreeTubes' LimbPieces), and each one's radius (TreeTubes' TrunkPieces and WoodRadii). */
     trunk: number;
+    limbs: number;
     radii: Float32Array;
     /** Per number of sides (TubeSides up to `sides`): its vertex array, every piece's grid's indices one after the other, and the tree its instances are pointed at from. */
     grids: { sides: number, array: WebGLVertexArrayObject, indices: WebGLBuffer, pieceVertices: number, pieceIndices: number, indexType: number, pointedAt: number }[];
