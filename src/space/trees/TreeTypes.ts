@@ -265,6 +265,8 @@ export interface DetailedTree {
     Template: string, Instances: Uint8Array, Count: number, Decode: DetailedSetDecode,
     /** For each instance (in their order), the sway point that carries it in the wind + 1 (Wind.ts; 0: none). */
     Carriers: Uint16Array,
+    /** As Carriers, of the trunk's and limbs' points alone: the limb that carries it + 1 (a tree drawn without its twigs swaying). */
+    LimbCarriers: Uint16Array,
     /**
      * Where its instances of each band and part of the crown start
      * (ThinBands.length x LeafChunks + 1): sorted by band, then by

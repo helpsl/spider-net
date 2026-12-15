@@ -107,7 +107,7 @@ const ForestBandNear = 6, ForestBandStep = 1.7;
 /** A tree's own meshes (its meshed leaves and stalks) are drawn within this many metres (on a screen ThinScreen high). */
 const ForestOwnReach = 60;
 /** Copies and trees a row of their textures (see forestTemplateVertexShader), texels a tree, and most trees a frame. */
-const ForestRow = 1024, ForestTreeTexels = 2, ForestTrees = 4096;
+const ForestRow = 1024, ForestTreeTexels = 3, ForestCopyTexels = 4, ForestTrees = 4096;
 /**
  * Kinds of tree within this many metres (as DetailRange) are uploaded for
  * drawing whole ahead of time, while there's room (DetailedKept), so
@@ -116,6 +116,13 @@ const ForestRow = 1024, ForestTreeTexels = 2, ForestTrees = 4096;
 const DetailPrefetch = 25;
 /** A tree drawn whole stays so until this many metres past DetailRange (see Prepare). */
 const StickyMetres = 1;
+/**
+ * A whole tree's twigs' own bend in the wind comes in over this many metres
+ * within DetailRange (none where the tree becomes whole or stops being so:
+ * the others' twigs, in their pictures, go as their limbs do, and nothing
+ * is to jump at the change).
+ */
+const TwigSwayFade = 1;
 /** Whole trees the camera and the player aren't in leave out branches finer than this order (twigs: most of a broadleaf's wood, hardly seen from outside). */
 const OutsideOrders = 2;
 /** Kinds of tree whose whole buffers are kept (the ones drawn whole most recently): up to about 23 MB each; all eight can be drawn at once. */
@@ -683,10 +690,12 @@ const forestTemplateVertexShader = detailTemplateVertexShader
   .replace(/layout \(location = 7\) in vec4 a_turn;[^\n]*\n/, 'vec4 a_turn;\n')
   .replace(/layout \(location = 8\) in vec4 a_look;[^\n]*\n/, 'vec4 a_look;\n')
   .replace(/layout \(location = 10\) in uint a_carrier;[^\n]*\n/, 'uint a_carrier = 0u;\n')
+  .replace('uniform ivec3 u_pose;', 'ivec3 u_pose = ivec3(0);')
   .replace(/layout \(location = 9\) in uvec2 a_bend;[^\n]*\n/, `uvec2 a_bend;
 precision highp int;
-uniform highp usampler2D u_copies;   // the kind's copies of this template (DetailedInstanceBytes each, three texels), ForestRow a row
+uniform highp usampler2D u_copies;   // the kind's copies of this template (ForestCopyTexels each: DetailedInstanceBytes in three, then the limb's sway point that carries it + 1), ForestRow a row
 uniform highp sampler2D u_trees;     // the frame's trees (ForestTreeTexels each), ForestRow a row
+uniform int u_posed;                 // 1 where a tree of the draw's sways in the wind (the limbs' poses)
 uniform int u_copyCount;             // copies a tree is drawn with here
 uniform int u_firstTree;
 uniform vec3 u_crown;                // the kind's crown: its radius, how many copies it has in all, and the template's size (half across)
@@ -698,8 +707,16 @@ uniform vec3 u_crown;                // the kind's crown: its radius, how many c
   u_base = t0.xyz;
   u_up = t1.xyz;
   u_tree = vec2(t0.w, t1.w);
-  ivec2 copyAt = ivec2((copy % ${ForestRow}) * 3, copy / ${ForestRow});
+  ivec2 copyAt = ivec2((copy % ${ForestRow}) * ${ForestCopyTexels}, copy / ${ForestRow});
   a_placing = texelFetch(u_copies, copyAt, 0);
+  // (In the wind: its tree's slot among the limbs' poses, and the limb that carries the copy. Read only where a tree of the draw's sways.)
+  if (u_posed != 0) {
+    vec2 slot = texelFetch(u_trees, treeAt + ivec2(2, 0), 0).xy;
+    if (slot.x >= 0.0) {
+      u_pose = ivec3(slot, 1);
+      a_carrier = texelFetch(u_copies, copyAt + ivec2(3, 0), 0).x;
+    }
+  }
   // (What of the template`)
   .replace('  uvec2 bytes = uvec2(a_bend.x & 255u, a_bend.x >> 8u);', `  uvec4 turn = texelFetch(u_copies, copyAt + ivec2(1, 0), 0), more = texelFetch(u_copies, copyAt + ivec2(2, 0), 0);
   // (As the attributes read them: signed and unsigned normalised.)
@@ -1004,7 +1021,7 @@ export default class NearTrees {
   private readonly tubeGrids: ReturnType<typeof TubeGrids>[];
   /** The trees drawn whole this frame, and how many of their own meshes' indices (OrderCounts: all, for the ones the camera or player is in). */
   /** Trees drawn whole this frame: where, and per set the runs of its instances drawn (first, count, ...: see Prepare). */
-  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, slope: [number, number], inside: boolean, runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns, pose: [number, number] | null }[] = [];
+  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, slope: [number, number], inside: boolean, runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns, pose: [number, number] | null, twigs: number }[] = [];
   /** Tube segments and tips drawn last frame (for checking the cost), and their triangles. */
   readonly TubesDrawn = [0, 0];
   /** Whether trees drawn whole leave out the parts of their crowns off screen, and thin out those further off (for measuring). */
@@ -1072,7 +1089,7 @@ export default class NearTrees {
       .map((name) => [name, GetUniformLocation(gl, this.detailTemplateProgram, name)]));
     this.forestProgram = CreateShaderProgram(gl, forestTemplateVertexShader, detailFragmentShader);
     this.forestUniforms = UniformsOf(gl, this.forestProgram, [...common, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin',
-      'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_gloss', ...WindUniformNames, 'u_copies', 'u_trees', 'u_copyCount', 'u_firstTree', 'u_crown']);
+      'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_gloss', ...WindUniformNames, 'u_copies', 'u_trees', 'u_posed', 'u_copyCount', 'u_firstTree', 'u_crown']);
     this.forestOwnProgram = CreateShaderProgram(gl, forestOwnVertexShader, detailFragmentShader);
     this.forestOwnUniforms = UniformsOf(gl, this.forestOwnProgram, common);
     this.forestTrees = gl.createTexture()!;
@@ -1539,13 +1556,16 @@ export default class NearTrees {
       // Its copies in the order of their rank (DetailedRank, of where they are: as the shader's).
       const places = new Uint16Array(set.Instances.buffer, set.Instances.byteOffset, set.Count * DetailedInstanceBytes / 2);
       const ranked = Array.from({ length: set.Count }, (_, k) => ({ k, rank: DetailedRank(places[k * 12], places[k * 12 + 1], places[k * 12 + 2]) })).sort((a, b) => a.rank - b.rank);
-      const rows = Math.ceil(set.Count / ForestRow), data = new Uint16Array(rows * ForestRow * 12);
-      ranked.forEach(({ k }, at) => data.set(places.subarray(k * 12, k * 12 + 12), at * 12));
+      const rows = Math.ceil(set.Count / ForestRow), data = new Uint16Array(rows * ForestRow * ForestCopyTexels * 4);
+      ranked.forEach(({ k }, at) => {
+        data.set(places.subarray(k * 12, k * 12 + 12), at * ForestCopyTexels * 4);
+        data[at * ForestCopyTexels * 4 + 12] = set.LimbCarriers[k] ?? 0;
+      });
       const copies = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, copies);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16UI, ForestRow * 3, rows, 0, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, data);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16UI, ForestRow * ForestCopyTexels, rows, 0, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, data);
       const arrays = template.parts.map((part) => {
         const array = gl.createVertexArray()!;
         gl.bindVertexArray(array);
@@ -1700,7 +1720,7 @@ export default class NearTrees {
     for (const tree of trees) {
       // (The wind in the tree's own frame: treePoint's turn undone. Each tree sways at its own time: its heading tells them apart.)
       const c = Math.cos(tree.yaw), s = Math.sin(tree.yaw);
-      tree.pose = this.windPoses.Pose(this.detailedBuffers.get(tree.tree)!.wind!, speed, wx * c - wz * s, wx * s + wz * c, this.Time, (tree.yaw * 7.31) % (2 * Math.PI));
+      tree.pose = this.windPoses.Pose(this.detailedBuffers.get(tree.tree)!.wind!, speed, wx * c - wz * s, wx * s + wz * c, this.Time, (tree.yaw * 7.31) % (2 * Math.PI), undefined, tree.twigs);
     }
     // (The others: as a tree drawn whole is, its trunk's and limbs' points alone. The wind's push goes as its speed squared: so its fade.)
     for (const { rig, yaw, strength } of this.limbPosed) {
@@ -1737,6 +1757,8 @@ export default class NearTrees {
   WholeLeafTrianglesDrawn = 0;
   /** The other trees' wood's triangles the last frame drawn sent; and with no pictures their leaves' and twigs'. */
   OtherTrianglesDrawn = 0;
+  /** Of them, the leaves' that sway with no pictures (carried by their limbs: three more reads a vertex), for the debug text and tests. */
+  SwayingTriangles = 0;
   /** And their branches' (their tubes'). */
   WholeWoodTrianglesDrawn = 0;
   /** BladeLevelPixels (a field, so a test can try others on one view). */
@@ -2175,7 +2197,8 @@ export default class NearTrees {
           for (let r = 1; r < pieces.length; r += 2)
             woodTriangles += pieces[r] * (TubeSides[k] === 2 ? 0 : TubeSides[k] * (2 * TipBands(TubeSides[k]) - 1));
         });
-        this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, slope: tree.slope, inside, runs, woodRuns, tubeRuns, pose: null });
+        this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, slope: tree.slope, inside, runs, woodRuns, tubeRuns, pose: null,
+          twigs: Math.min(1, Math.max(0, (DetailRange - ranks[i] - (wasWhole.has(TreeKey(tree)) ? StickyMetres : 0)) / TwigSwayFade)) });
       }
       // The nearest kind coming not uploaded yet, if there's room for it.
       if (!uploaded && this.detailedBuffers.size < DetailedKept) {
@@ -2231,8 +2254,8 @@ export default class NearTrees {
       const list = lists[s].sort((a, b) => bandsOf[a] - bandsOf[b]).slice(0, most), bands: WoodBand[] = this.woodBands[s] = [];
       const wood = species.wood, data = this.instanceData, forest = this.forestTreeData;
       // (The kind's rig, if its whole tree is uploaded and its limbs' sway points fit a slot. With no
-      // pictures the trees' leaves are drawn where they are at rest (drawForest): their limbs stay with them.)
-      const rig = windy && TreePictures ? this.detailedBuffers.get(s)?.wind : null;
+      // pictures the trees' leaves are carried by their limbs as the pictures are: drawForest.)
+      const rig = windy ? this.detailedBuffers.get(s)?.wind : null;
       const limbRig = rig && rig.limbs > 0 && rig.limbs <= LimbSlotRows * WindRowPoints ? rig : null;
       list.forEach((i, n) => {
         const tree = placed[i], o = n * InstanceFloats;
@@ -2247,16 +2270,19 @@ export default class NearTrees {
           [data[o + 11], data[o + 12]] = this.limbPoses.Corner(this.limbPosed.length);
           this.limbPosed.push({ rig: limbRig, yaw: tree.yaw, strength: Math.min(1, (LimbWindRange - nearestOf[i]) / LimbWindFade) });
         }
-        // (With no pictures: the frame's trees as a texture too: where it stands and its heading; its up and size.)
+        // (With no pictures: the frame's trees as a texture too: where it stands and its heading; its up and size; its slot among the poses.)
         if (!TreePictures && forestTrees + n < ForestTrees) {
           const f = (forestTrees + n) * ForestTreeTexels * 4;
           forest[f] = x; forest[f + 1] = y; forest[f + 2] = z; forest[f + 3] = tree.yaw;
           forest[f + 4] = tree.up[0]; forest[f + 5] = tree.up[1]; forest[f + 6] = tree.up[2]; forest[f + 7] = tree.size;
+          forest[f + 8] = data[o + 11]; forest[f + 9] = data[o + 12];
         }
         let band = bands[bands.length - 1];
         if (!band || band.band !== bandsOf[i])
-          bands.push(band = { band: bandsOf[i], first: n, count: 0, near: Infinity, size: 0, sides: 0, pieces: [0, 0], groups: [[], []] });
+          bands.push(band = { band: bandsOf[i], first: n, count: 0, posed: 0, near: Infinity, size: 0, sides: 0, pieces: [0, 0], groups: [[], []] });
         band.count++;
+        if (data[o + 11] >= 0)
+          band.posed++;
         band.near = Math.min(band.near, nearestOf[i]);
         band.size = Math.max(band.size, tree.size);
       });
@@ -2534,6 +2560,7 @@ export default class NearTrees {
   Draw(viewProjection: ReadonlyMat4, chart: { AxisX: ReadonlyVec3 }, dayNight: DayNight, logDepthFar: number) {
     this.TreesDrawn = 0;
     this.OtherTrianglesDrawn = 0;
+    this.SwayingTriangles = 0;
     if (!this.any || (!this.drawCounts.some((n) => n > 0) && !this.detailedNow.length))
       return;
     const { gl } = this;
@@ -2761,16 +2788,17 @@ export default class NearTrees {
     // Each kind's trees in bands (the wood's bands, joined into wider ones): the band's nearest, its first tree and how many.
     const groups = this.species.map((species, s) => {
       const kind = species && (this.drawCounts[s] ?? 0) > 0 ? this.forestKind(s) : undefined;
-      const bands: { nearest: number, first: number, count: number }[] = [];
+      const bands: { nearest: number, first: number, count: number, posed: number }[] = [];
       let last = -1;
       for (const band of kind ? this.woodBands[s] ?? [] : []) {
         const nearest = band.band ? WoodBandNear * WoodBandStep ** (band.band - 1) : 0;
         const wide = nearest < ForestBandNear ? 0 : 1 + Math.floor(Math.log(nearest / ForestBandNear) / Math.log(ForestBandStep) + 1e-6);
         if (wide !== last)
-          bands.push({ nearest: Infinity, first: band.first, count: 0 });
+          bands.push({ nearest: Infinity, first: band.first, count: 0, posed: 0 });
         last = wide;
         const joined = bands[bands.length - 1];
         joined.count += band.count;
+        joined.posed += band.posed;
         // (As near as its nearest tree is, not as near as one of its band could be: a tree nearer than DetailRange is drawn whole.)
         joined.nearest = Math.min(joined.nearest, Math.max(nearest, band.near, DetailRange));
       }
@@ -2805,10 +2833,10 @@ export default class NearTrees {
     gl.uniform1i(f.u_trees, 1);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(f.u_copies, 0);
-    // (No tree here is posed in the wind yet: its samplers on units of their own, apart from the integer textures'.)
-    gl.uniform1i(f.u_poseTurn, PoseTurnUnit);
-    gl.uniform1i(f.u_poseMove, PoseMoveUnit);
-    gl.uniform3i(f.u_pose, 0, 0, 0);
+    // (Those that sway: carried by their limbs, as the wood is. The poses' samplers on units of their own, apart from the integer textures'.)
+    this.limbPoses.Bind(LimbTurnUnit, LimbMoveUnit);
+    gl.uniform1i(f.u_poseTurn, LimbTurnUnit);
+    gl.uniform1i(f.u_poseMove, LimbMoveUnit);
     groups.forEach(({ kind, bands }, s) => {
       const species = this.species[s];
       if (!kind || !species || !bands.length)
@@ -2842,6 +2870,9 @@ export default class NearTrees {
             break;   // (none of this template's from here on out)
           gl.uniform1i(f.u_copyCount, low);
           gl.uniform1i(f.u_firstTree, this.forestFirst[s] + band.first);
+          gl.uniform1i(f.u_posed, band.posed ? 1 : 0);
+          if (band.posed)
+            this.SwayingTriangles += set.parts.reduce((sum, of) => sum + of.count / 3, 0) * low * band.posed;
           set.arrays.forEach((array, part) => {
             const of = set.parts[part];
             gl.bindVertexArray(array);
@@ -2991,6 +3022,8 @@ interface WoodBand {
   band: number;
   first: number;
   count: number;
+  /** How many of them sway in the wind (a slot among the limbs' poses each). */
+  posed: number;
   /** How near its nearest tree's crown is, metres. */
   near: number;
   size: number;

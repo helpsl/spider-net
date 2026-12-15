@@ -531,12 +531,14 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     for (let r = 1; r < ranges.length; r++)
       ranges[r] += ranges[r - 1];
     const out = new Uint8Array(kept.length * DetailedInstanceBytes), view = new DataView(out.buffer);
-    const carriers = new Uint16Array(kept.length), attached = wind && set.attachPoint;
+    const carriers = new Uint16Array(kept.length), limbCarriers = new Uint16Array(kept.length), attached = wind && set.attachPoint;
     const bend = set.bend;
     order.forEach((k, i) => {
       const { j, size, ripeness } = kept[k];
-      if (attached && attached[j] !== 0xffffffff)
+      if (attached && attached[j] !== 0xffffffff) {
         carriers[i] = wind.Carrier[attached[j]] + 1;
+        limbCarriers[i] = wind.LimbCarrier[attached[j]] + 1;
+      }
       const b = i * DetailedInstanceBytes;
       out.set(set.instances.subarray(j * 24, j * 24 + 24), b);
       for (let a = 0; a < 3; a++)
@@ -549,7 +551,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
         out.fill(0, b + 20, b + 24);
     });
     sets.push({
-      Template: set.template, Instances: out, Carriers: carriers, Count: kept.length, Ranges: ranges,
+      Template: set.template, Instances: out, Carriers: carriers, LimbCarriers: limbCarriers, Count: kept.length, Ranges: ranges,
       Decode: {
         positionMin: [min[0], min[1], min[2]], positionRange: [range[0], range[1], range[2]], colorRange: [...set.colorRange],
         scale, bendMax: bend ? set.bendMax ?? 0 : 0, normalUp: set.normalUp ?? 0,
