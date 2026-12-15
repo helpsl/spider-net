@@ -392,6 +392,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     Box: [box[0], box[1], box[2], box[3], box[4], box[5]], Clusters: Float32Array.from(clusters), Sets: sets, ...wood,
     LeafThrough: (through?.diffuseTransmissionColorFactor ?? [1, 1, 1]).map((c) => c * (through?.diffuseTransmissionFactor ?? 0)) as [number, number, number],
     LeafUnder: [...plant.leafUnder, leaves.doubleSided ? 1 : 0] as [number, number, number, number],
+    LeafRough: leaves.pbrMetallicRoughness.roughnessFactor,
   };
 }
 

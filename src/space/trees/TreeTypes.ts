@@ -71,6 +71,8 @@ export interface TreeMesh extends TreeTubes {
   /** Its leaves' material: the light through a leaf (each of red, green, blue), and its underside's albedo over its upper side's (w: 1 where leaves have two sides). */
   LeafThrough: [number, number, number];
   LeafUnder: [number, number, number, number];
+  /** The leaves' roughness (their material's), for their gloss. */
+  LeafRough: number;
   /** Height of its top above its base, and how far its widest part spreads from the trunk, metres. */
   Height: number;
   Radius: number;

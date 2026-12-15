@@ -344,7 +344,13 @@ void main() {
   v_fromCamera = world;
   v_fade = a_tree.z;
   // (Leaf by leaf close by; as the cards further off are lit before it turns into one.)
-  v_shade = vec2(sunShade(a_centre, a_tree.x), 1.0 - shadeFade(centre));
+  // The sun's shadow where the leaves seen are: on the cluster's side toward
+  // the eye, across it as the picture is (at its centre it's the shadow in
+  // the middle of its leaves, darker than any of those seen). In the tree's
+  // frame: treePoint's turn undone.
+  vec3 seen = (right * a_corner.x + cardUp * a_corner.y + toCamera) * 0.5 * a_reach;
+  float c = cos(a_tree.x), s = sin(a_tree.x), sx = dot(seen, x), sz = dot(seen, z);
+  v_shade = vec2(sunShade(a_centre + vec3(sx * c - sz * s, dot(seen, a_up), sx * s + sz * c), a_tree.x), 1.0 - shadeFade(centre));
   v_treeX = treeDirection(vec3(1.0, 0.0, 0.0), x, z);
   v_treeZ = treeDirection(vec3(0.0, 0.0, 1.0), x, z);
   gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
@@ -365,6 +371,7 @@ uniform sampler2D u_atlas;
 uniform sampler2D u_normals;   // the pictures' surfaces' normals in the tree's frame (x, z) and how open they are to the sky (bakeFragmentShader)
 uniform vec3 u_through;        // the light through a leaf (TreeMesh's LeafThrough)
 uniform vec4 u_under;          // a leaf's underside's albedo over its upper side's (TreeMesh's LeafUnder; w: 1 where it has one)
+uniform float u_gloss;         // the leaves' roughness (TreeMesh's LeafRough; 0: no gloss drawn)
 out vec4 outColor;
 ${lightingGLSL}
 void main() {
@@ -392,7 +399,8 @@ void main() {
     vec2 q = surface.xy * 2.0 - 1.0;
     vec3 n = normalize(v_treeX * q.x + up * sqrt(max(1.0 - dot(q, q), 0.0)) + v_treeZ * q.y + up * 1e-3);
     ${ShadePrecision} vec3 leaf = albedo(picture.rgb) * open;
-    if (dot(n, toEye) < 0.0) {
+    bool under = dot(n, toEye) < 0.0;
+    if (under) {
       n = -n;
       if (u_under.a > 0.5)
         leaf *= u_under.rgb;
@@ -400,7 +408,11 @@ void main() {
     // (The sun's light by its shadow, the sky's by how open the leaf is: as sunLeft's.)
     ${ShadePrecision} float left = v_shade.x < 0.0 ? open * max(dot(crown, u_toSun) * 0.6 + 0.4, 0.0) : v_shade.x;
     g_sun = vec2(left / open, left);
-    lit = mix(lit, leafLight(leaf, n, up, u_through, open), v_shade.y);
+    // (The cuticle's gloss, as on the leaves of a tree drawn whole: the underside matte.)
+    ${ShadePrecision} vec3 seen = u_gloss > 0.0
+      ? leafLight(leaf * 0.96, n, up, u_through, open) + leafGloss(n, up, toEye, under && u_under.a > 0.5 ? mix(u_gloss, 1.0, 0.5) : u_gloss, open)
+      : leafLight(leaf, n, up, u_through, open);
+    lit = mix(lit, seen, v_shade.y);
   }
   ${ShadePrecision} vec3 colour = display(lit);
   outColor = vec4(colour, u_coverage > 0.5 ? alpha : 1.0);
@@ -797,6 +809,7 @@ layout (location = 0) in vec3 a_position;
 layout (location = 1) in vec3 a_color;
 layout (location = 2) in float a_ao;
 uniform mat4 u_viewProjection;
+uniform float u_ownGreen;   // 1: a set of leaves, each with its own chlorophyll (as drawn whole: detailTemplateVertexShader)
 out vec3 v_color;
 out float v_open;   // how open it is to the sky among the others (ambient occlusion)
 out vec3 v_at;      // where it is, in the tree's frame
@@ -814,6 +827,13 @@ void main() {
     tubeVertex(a_ring, gl_VertexID, position, smoothNormal, colour, ao, bark);
   else
     treeVertex(a_position, a_color, a_ao, position, colour, ao);
+  if (u_tube != 1 && u_instanced && u_ownGreen > 0.5) {
+    // (As the leaves of the tree drawn whole: without it the picture's leaves are all one green, and the tree another by it.)
+    float h1 = fract(sin(dot(i_place.xyz, vec3(12.9898, 78.233, 37.719))) * 43758.5453), h2 = fract(h1 * 113.17 + 0.37);
+    float most = max(colour.r, max(colour.g, colour.b));
+    if (most > 1e-4)
+      colour = min(colour * pow(max(colour / most, vec3(1e-3)), vec3(0.5 * (h1 - 0.5))) * pow(1.0 + 0.1 * (h2 - 0.5), 1.0 / 2.2), vec3(1.0));
+  }
   v_color = colour;
   v_open = ao;
   v_at = position;
@@ -876,7 +896,7 @@ export default class NearTrees {
   private species: ({ sprites: WebGLVertexArrayObject, spriteCount: number, wood: WoodTubes,
     /** With no pictures: its finer branches (the rest of its tubes), thickest first. */
     twigs: WoodTubes | null,
-    instances: WebGLBuffer, crownHeight: number, through: [number, number, number], under: [number, number, number, number], height: number, radius: number, box: TreeMesh['Box'], buffers: WebGLBuffer[] } | undefined)[] = [];
+    instances: WebGLBuffer, crownHeight: number, through: [number, number, number], under: [number, number, number, number], rough: number, height: number, radius: number, box: TreeMesh['Box'], buffers: WebGLBuffer[] } | undefined)[] = [];
   private atlas: WebGLTexture | null = null;
   /** With it, at half its size: the pictures' surfaces' normals (bakeFragmentShader). */
   private normals: WebGLTexture | null = null;
@@ -1061,7 +1081,7 @@ export default class NearTrees {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, ForestRow * ForestTreeTexels, ForestTrees / ForestRow);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    const spriteNames = [...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas', 'u_normals', 'u_through', 'u_under', ...WindInstancedUniformNames];
+    const spriteNames = [...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas', 'u_normals', 'u_through', 'u_under', 'u_gloss', ...WindInstancedUniformNames];
     const sprite = (fragment: string) => {
       const program = CreateShaderProgram(gl, spriteVertexShader, fragment);
       return { program, u: UniformsOf(gl, program, spriteNames) };
@@ -1159,7 +1179,7 @@ export default class NearTrees {
   }
 
   private baking: { program: WebGLProgram, viewProjection: WebGLUniformLocation | null, instanced: WebGLUniformLocation | null, tubeUniforms: TubeUniforms,
-    normalUp: WebGLUniformLocation | null, toCamera: WebGLUniformLocation | null } | null = null;
+    normalUp: WebGLUniformLocation | null, ownGreen: WebGLUniformLocation | null, toCamera: WebGLUniformLocation | null } | null = null;
 
   /** The clusters' pictures' program (see bakeTree): made once (made again each time, it held up a frame on a phone). */
   private bakeProgram() {
@@ -1167,7 +1187,7 @@ export default class NearTrees {
     if (!this.baking) {
       const program = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
       this.baking = { program, viewProjection: GetUniformLocation(gl, program, 'u_viewProjection'), instanced: GetUniformLocation(gl, program, 'u_instanced'), tubeUniforms: TubeUniformsOf(gl, program),
-        normalUp: gl.getUniformLocation(program, 'u_normalUp'), toCamera: gl.getUniformLocation(program, 'u_toCamera') };
+        normalUp: gl.getUniformLocation(program, 'u_normalUp'), ownGreen: gl.getUniformLocation(program, 'u_ownGreen'), toCamera: gl.getUniformLocation(program, 'u_toCamera') };
     }
     return this.baking;
   }
@@ -1237,7 +1257,7 @@ export default class NearTrees {
     gl.clearBufferfv(gl.COLOR, 1, [...NoNormal, 0]);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const { program: bake, viewProjection: viewProjectionLocation, instanced: instancedLocation, tubeUniforms, normalUp, toCamera } = this.bakeProgram();
+    const { program: bake, viewProjection: viewProjectionLocation, instanced: instancedLocation, tubeUniforms, normalUp, ownGreen, toCamera } = this.bakeProgram();
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
 
     // The whole tree: its own meshes (its trunk and limbs, and its clusters, by index ranges) and its copies of templates.
@@ -1296,11 +1316,13 @@ export default class NearTrees {
       gl.uniform1f(normalUp, 0);
       DrawTreeOwn(gl, onGPU, first, count);
       for (const set of onGPU.sets) {
-        // (Its normals as the part's are turned.)
+        // (Its normals as the part's are turned; leaves each their own green.)
         gl.uniform1f(normalUp, set.normalUp);
+        gl.uniform1f(ownGreen, set.leaf ? 1 : 0);
         DrawTreeCopies(gl, set, set.runs[cluster * 2], set.runs[cluster * 2 + 1], instancedLocation);
       }
       gl.uniform1f(normalUp, 0);
+      gl.uniform1f(ownGreen, 0);
       // (Its fine branches: the tubes' runs after the trunk and limbs'.)
       DrawTreeTubes(gl, onGPU.tubes, cluster + 1, tubeUniforms);
       for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]])
@@ -1349,7 +1371,7 @@ export default class NearTrees {
     const entry = {
       sprites: spriteArray, spriteCount: sprites.length / SpriteFloats,
       wood, twigs,
-      instances, crownHeight: tree.Height * 0.6, through: tree.LeafThrough, under: tree.LeafUnder, height: tree.Height, radius: tree.Radius, box: tree.Box,
+      instances, crownHeight: tree.Height * 0.6, through: tree.LeafThrough, under: tree.LeafUnder, rough: tree.LeafRough, height: tree.Height, radius: tree.Radius, box: tree.Box,
       buffers: [instances, spriteVertices, ...[wood, ...(twigs ? [twigs] : [])].flatMap((tubes) => tubes.parts.flatMap((part) => part.grids.map((grid) => grid.indices)))],
     };
 
@@ -2711,6 +2733,7 @@ export default class NearTrees {
         gl.uniform1f(u.u_crownHeight, species.crownHeight);
         gl.uniform3fv(u.u_through ?? null, species.through);
         gl.uniform4fv(u.u_under ?? null, species.under);
+        gl.uniform1f(u.u_gloss ?? null, this.LeafGloss ? species.rough : 0);
         this.shade.Use(u, s);
         gl.bindVertexArray(species.sprites);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, species.spriteCount, count);
