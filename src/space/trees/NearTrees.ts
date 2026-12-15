@@ -2197,8 +2197,11 @@ export default class NearTrees {
           for (let r = 1; r < pieces.length; r += 2)
             woodTriangles += pieces[r] * (TubeSides[k] === 2 ? 0 : TubeSides[k] * (2 * TipBands(TubeSides[k]) - 1));
         });
+        // (How far outside its box, without the rank's allowance for one whole already: so its twigs' bend is nothing
+        // at DetailRange, where a tree becomes whole, and stays nothing out to where it stops being so.)
+        const outside = ranks[i] + (wasWhole.has(TreeKey(tree)) ? StickyMetres : 0);
         this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, slope: tree.slope, inside, runs, woodRuns, tubeRuns, pose: null,
-          twigs: Math.min(1, Math.max(0, (DetailRange - ranks[i] - (wasWhole.has(TreeKey(tree)) ? StickyMetres : 0)) / TwigSwayFade)) });
+          twigs: Math.min(1, Math.max(0, (DetailRange - outside) / TwigSwayFade)) });
       }
       // The nearest kind coming not uploaded yet, if there's room for it.
       if (!uploaded && this.detailedBuffers.size < DetailedKept) {
