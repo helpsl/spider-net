@@ -9,6 +9,7 @@ import { MipCardAtlas } from "../CardMipsGpu";
 import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
 import { NearFade, Settings, TreePictures, type GameSettings } from "../Settings";
+import SunShade, { SunShadeGLSL, SunShadeUniformNames } from "./SunShade";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { DrawTreeCopies, DrawTreeOwn, DrawTreeTubes, ReleaseTree, ReleaseTreeTemplates, TubeGrids, TubeInputGLSL, TubeTriangles, TubeUniformsOf, UploadTree, UploadTreeTemplates, type TemplatesOnGPU, type TubeUniforms } from "./TreeDraw";
@@ -229,21 +230,26 @@ uniform vec3 u_ambient;
 ${ShadeDisplayGLSL}
 uniform vec3 u_moonColor;
 uniform float u_coverage;   // 1: alpha to coverage (multisampled canvas), else a dither stands in
+// The sun's shadow among the tree's own leaves (SunShade), where a shader has it:
+// what the sun's light is times (x: where the colour carries the others' shade already, y: where it doesn't; below 0: none, 'open' as before).
+${ShadePrecision} vec2 g_sun = vec2(1.0, -1.0);
+// A cluster's picture: the light left where it is (x), and how much of the sun's light goes by that, not by which way the crown faces there (y).
+${ShadePrecision} vec2 g_crown = vec2(0.0);
 // (In ShadePrecision: see Display.)
 ${ShadePrecision} vec3 light(${ShadePrecision} vec3 n, ${ShadePrecision} vec3 up, ${ShadePrecision} vec3 toEye) {
   ${ShadePrecision} vec3 toSun = u_toSun;
   ${ShadePrecision} vec3 ambient = min(u_ambient, ${ShadeMost}), sunColor = min(u_sunColor, ${ShadeMost}), moonColor = min(u_moonColor, ${ShadeMost});
-  ${ShadePrecision} float sun = max(dot(n, toSun) * 0.6 + 0.4, 0.0);
+  ${ShadePrecision} float sun = mix(max(dot(n, toSun) * 0.6 + 0.4, 0.0), g_crown.x, g_crown.y) * g_sun.x;
   ${ShadePrecision} float sky = 0.8 + 0.3 * dot(n, up);
   // The sun through the leaves when it's behind them: yellower, as light through a leaf is (as TreeCards').
   ${ShadePrecision} float behind = max(dot(-toEye, toSun), 0.0);
   ${ShadePrecision} vec3 through = vec3(1.05, 1.12, 0.55) * (pow(behind, 4.0) * 0.4 + behind * 0.06);
-  return ambient * sky + sunColor * (sun + through) + moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
+  return ambient * sky + sunColor * (sun + through * mix(1.0, g_crown.x, g_crown.y) * g_sun.x) + moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
 }
 // Wood: no light comes through it.
 ${ShadePrecision} vec3 woodLight(${ShadePrecision} vec3 n, ${ShadePrecision} vec3 up) {
   ${ShadePrecision} vec3 ambient = min(u_ambient, ${ShadeMost}), sunColor = min(u_sunColor, ${ShadeMost}), moonColor = min(u_moonColor, ${ShadeMost});
-  return ambient * (0.8 + 0.3 * dot(n, up)) + sunColor * max(dot(n, u_toSun) * 0.6 + 0.4, 0.0) + moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
+  return ambient * (0.8 + 0.3 * dot(n, up)) + sunColor * (max(dot(n, u_toSun) * 0.6 + 0.4, 0.0) * g_sun.x) + moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
 }
 // A leaf, a sheet lit on the side seen (n: its normal on that side), as
 // Verdant's viewer lights one: its albedo times the light on this side,
@@ -253,14 +259,14 @@ ${ShadePrecision} vec3 woodLight(${ShadePrecision} vec3 n, ${ShadePrecision} vec
 ${ShadePrecision} vec3 leafLight(${ShadePrecision} vec3 leaf, ${ShadePrecision} vec3 n, ${ShadePrecision} vec3 up, ${ShadePrecision} vec3 through, ${ShadePrecision} float open) {
   ${ShadePrecision} vec3 ambient = min(u_ambient, ${ShadeMost}), sunColor = min(u_sunColor, ${ShadeMost}), moonColor = min(u_moonColor, ${ShadeMost});
   ${ShadePrecision} float facing = dot(n, u_toSun), high = dot(n, up);
-  ${ShadePrecision} vec3 front = ambient * (0.8 + 0.3 * high) + sunColor * (max(facing, 0.0) * 0.72 + clamp((facing + 0.35) / 1.35, 0.0, 1.0) * 0.22) + moonColor * 0.6 * (0.5 + 0.5 * max(high, 0.0));
-  ${ShadePrecision} vec3 back = ambient * (0.8 - 0.3 * high) + sunColor * max(-facing, 0.0);
-  return leaf * front + through * (open * back);
+  ${ShadePrecision} vec3 front = ambient * (0.8 + 0.3 * high) + sunColor * ((max(facing, 0.0) * 0.72 + clamp((facing + 0.35) / 1.35, 0.0, 1.0) * 0.22) * g_sun.x) + moonColor * 0.6 * (0.5 + 0.5 * max(high, 0.0));
+  // (The sky's light through it by how open it is to the sky; the sun's by the sun's shadow.)
+  return leaf * front + through * (open * ambient * (0.8 - 0.3 * high) + (g_sun.y < 0.0 ? open : g_sun.y) * sunColor * max(-facing, 0.0));
 }
 // The gloss of a leaf's cuticle (Verdant's viewer's lines: GGX, F0 0.04):
 // the sun's lobe and the sky's in the mirror's direction. ns: the surface's
 // own normal on the side seen; 'open' stands for the sun's shadow among the
-// leaves (no shadow map here). In highp: the lobe's terms are far from 1.
+// leaves where there's none to read (g_sun). In highp: the lobe's terms are far from 1.
 ${ShadePrecision} vec3 leafGloss(highp vec3 ns, highp vec3 up, highp vec3 toEye, highp float rough, ${ShadePrecision} float open) {
   ${ShadePrecision} vec3 ambient = min(u_ambient, ${ShadeMost}), sunColor = min(u_sunColor, ${ShadeMost});
   // (A lobe narrower than the normals turn across a pixel would flicker: widened by that much.)
@@ -277,7 +283,7 @@ ${ShadePrecision} vec3 leafGloss(highp vec3 ns, highp vec3 up, highp vec3 toEye,
   highp vec4 r4 = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);   // (Karis's fit of the split sum's terms)
   highp vec2 ab = vec2(-1.04, 1.04) * (min(r4.x * r4.x, exp2(-9.28 * NoV)) * r4.x + r4.y) + r4.zw;
   highp float sky = (0.04 * ab.x + ab.y) * (0.8 + 0.3 * dot(reflect(-toEye, ns), up));
-  return (sunColor * sun + ambient * sky) * open;
+  return sunColor * (sun * (g_sun.y < 0.0 ? open : g_sun.y)) + ambient * (sky * open);
 }
 bool covered(float alpha) {
   float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -301,8 +307,10 @@ out vec3 v_normal;
 out vec3 v_up;
 out vec3 v_fromCamera;
 out float v_fade;
+out vec2 v_crown;                          // the sun's light left where the cluster is, and how much goes by it (lightingGLSL's g_crown)
 ${shared}
 ${WindInstancedGLSL}
+${SunShadeGLSL}
 void main() {
   vec3 x, z;
   // (In the wind: the picture goes where its limb does.)
@@ -324,6 +332,8 @@ void main() {
   v_up = a_up;
   v_fromCamera = world;
   v_fade = a_tree.z;
+  float shade = sunShade(a_centre, a_tree.x);
+  v_crown = shade < 0.0 ? vec2(0.0) : vec2(shade, 1.0 - shadeFade(centre));
   gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
 }`;
 
@@ -335,10 +345,12 @@ in vec3 v_normal;
 in vec3 v_up;
 in vec3 v_fromCamera;
 in float v_fade;
+in vec2 v_crown;
 uniform sampler2D u_atlas;
 out vec4 outColor;
 ${lightingGLSL}
 void main() {
+  g_crown = v_crown;
   vec4 picture = texture(u_atlas, v_uv);
   // Leaves cut out sharply, about a pixel wide (antialiased by coverage).
   float texels = min(length(dFdx(v_texel)), length(dFdy(v_texel)));
@@ -386,9 +398,11 @@ out vec3 v_fromCamera;
 out float v_fade;
 out vec4 v_bark;   // where a branch comes out of its parent: the bark's direction there and how far the surface turns to it (tubeVertex)
 out vec3 v_smooth; // the wood's smooth normal (tubeVertex)
+out vec2 v_sun;    // what the sun's light is times (sunLeft)
 layout (location = 7) in vec2 a_slope;   // instance: Placed.slope
 ${shared}
 ${WindInstancedGLSL}
+${SunShadeGLSL}
 ${TubeVertexGLSL}
 ${RootOnGroundGLSL('a_slope', 'a_tree.y')}
 // The eye (the origin: everything is camera-relative) in the tree's own frame: treePoint undone.
@@ -412,6 +426,7 @@ void main() {
   v_up = a_up;
   v_fromCamera = world;
   v_fade = a_tree.z;
+  v_sun = sunLeft(local, a_tree.x, world, ao);
   gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
 }`;
 
@@ -432,18 +447,22 @@ out vec3 v_fromCamera;
 out float v_fade;
 out vec4 v_bark;   // where a branch comes out of its parent: the bark's direction there and how far the surface turns to it (tubeVertex); else 0
 out vec3 v_smooth; // a tube's smooth normal (tubeVertex); 0 for what's lit by its faces (leaves and the rest)
+out vec2 v_sun;    // what the sun's light is times (sunLeft)
 ${LogDepthGLSL}
 ${WindReadGLSL}
+${SunShadeGLSL}
 vec3 treePoint(vec3 p) {
   vec3 x = normalize(u_chartX - u_up * dot(u_chartX, u_up));
   vec3 z = cross(x, u_up);
   float c = cos(u_tree.x), s = sin(u_tree.x);
   return u_base + (x * (p.x * c + p.z * s) + u_up * p.y + z * (p.z * c - p.x * s)) * u_tree.y;
 }
-void place(vec3 local, vec3 colour, float ao) {
+// (rest: where the sun's shadow is read, the point without the wind.)
+void place(vec3 local, vec3 colour, float ao, vec3 rest) {
   v_bark = vec4(0.0);
   v_smooth = vec3(0.0);
   vec3 world = treePoint(local);
+  v_sun = sunLeft(rest, u_tree.x, world, ao);
   v_color = colour * pow(0.45 + 0.55 * ao, 1.0 / 2.2);   // (shade the others cast: times the colour as light, which albedo() makes of it)
   v_up = u_up;
   v_fromCamera = world;
@@ -459,7 +478,7 @@ layout (location = 1) in vec3 a_color;
 layout (location = 2) in float a_ao;
 ${detailShared}
 void main() {
-  place(a_position, a_color, a_ao);
+  place(a_position, a_color, a_ao, a_position);
 }`;
 
 // A tube's segment (two rings), or its tip (a dome, or a flat end): its
@@ -484,7 +503,7 @@ void main() {
   vec4 bark;
   vec3 normal;
   tubeVertex(a_ring, gl_VertexID, local, normal, colour, ao, bark);
-  place(local, colour, ao);
+  place(local, colour, ao, local);
   v_smooth = (treePoint(normal) - u_base) / u_tree.y;
   // (A direction: treePoint's turn, without its place and size.)
   v_bark = vec4((treePoint(bark.xyz) - u_base) / u_tree.y, bark.w);
@@ -587,7 +606,7 @@ void main() {
       colour *= pow(max(colour / most, vec3(1e-3)), vec3(0.5 * (h1 - 0.5))) * pow(1.0 + 0.1 * (h2 - 0.5), 1.0 / 2.2);
   }
   float open = a_look.x * a_position.w;
-  place(local, min(colour, vec3(1.0)) * u_tint, open);
+  place(local, min(colour, vec3(1.0)) * u_tint, open, anchor);
   // (A direction: treePoint's turn, without its place and size.)
   v_smooth = mix((treePoint(normal) - u_base) / u_tree.y, u_up, u_leaf.x);
   // (The surface's own normal, for its gloss; a sheet: below -1, by how open it is to the sky.)
@@ -652,10 +671,13 @@ out vec3 v_fromCamera;
 out float v_fade;
 out vec4 v_bark;
 out vec3 v_smooth;
+out vec2 v_sun;
 ${shared}
+${SunShadeGLSL}
 void main() {
   vec3 x, z;
   vec3 world = treePoint(a_position, x, z);
+  v_sun = sunLeft(a_position, a_tree.x, world, a_ao);
   v_bark = vec4(0.0);
   v_smooth = vec3(0.0);
   v_color = a_color * pow(0.45 + 0.55 * a_ao, 1.0 / 2.2);   // (shade the others cast: times the colour as light, which albedo() makes of it)
@@ -676,6 +698,7 @@ in vec3 v_fromCamera;
 in float v_fade;
 in vec4 v_bark;
 in vec3 v_smooth;
+in vec2 v_sun;
 out vec4 outColor;
 uniform vec3 u_through;   // a template's part: the light through it (DetailedTemplate's Through)
 uniform vec4 u_under;     // and its underside (DetailedTemplate's Under)
@@ -687,6 +710,7 @@ void main() {
   // across the pixel.
   vec3 toEye = normalize(-v_fromCamera);
   vec3 n;
+  g_sun = v_sun;
   // (A template's: its own normals, a sheet lit on the side seen.)
   bool sheet = v_bark.w < -0.5;
   if (sheet)
@@ -906,6 +930,14 @@ export default class NearTrees {
   /** Asks for the trees whole in a season (TreeCards: from the tree worker; the reply comes to SetDetailed). */
   RequestDetailed: ((season: number, only?: number) => void) | null = null;
 
+  /** The sun's shadow among each kind's own leaves. */
+  private readonly shade: SunShade;
+  /** Up, where the camera is (Prepare's). */
+  private readonly upHere = vec3.fromValues(0, 1, 0);
+  /** For trying it without (the preview's panel): the sun's shadow among the leaves. */
+  get SunShadeOn() { return this.shade.On; }
+  set SunShadeOn(on: boolean) { this.shade.On = on; }
+
   constructor(gl: WebGL2RenderingContext) {
     this.placeWorker.onmessage = (event: MessageEvent<PlaceReply | CensusReply>) => {
       const reply = event.data;
@@ -928,7 +960,8 @@ export default class NearTrees {
     this.woodProgram = CreateShaderProgram(gl, woodVertexShader, detailFragmentShader);
     this.detailWoodProgram = CreateShaderProgram(gl, detailWoodVertexShader, detailFragmentShader);
     this.detailTemplateProgram = CreateShaderProgram(gl, detailTemplateVertexShader, detailFragmentShader);
-    const common = ['u_viewProjection', 'u_chartX', 'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonColor', 'u_coverage'];
+    const common = ['u_viewProjection', 'u_chartX', 'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonColor', 'u_coverage', ...SunShadeUniformNames];
+    this.shade = new SunShade(gl);
     // (Whole trees are solid: no u_coverage.)
     const detail = [...common.filter((name) => name !== 'u_coverage'), 'u_base', 'u_up', 'u_tree'];
     this.detailWoodUniforms = Object.fromEntries(detail.map((name) => [name, GetUniformLocation(gl, this.detailWoodProgram, name)]));
@@ -1872,6 +1905,7 @@ export default class NearTrees {
     }
     const a = chart.Anchor;
     const fromCentre = vec3.sub(Position(), around, Centre);
+    vec3.normalize(this.upHere, fromCentre);
     const along = vec3.dot(fromCentre, a);
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
@@ -2386,7 +2420,16 @@ export default class NearTrees {
       gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
       gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
       gl.uniform1f(u.u_coverage ?? null, smooth ? 1 : 0);
+      // (With pictures further off, which haven't the shadow: it gives way before the trees turn into them.)
+      this.shade.Common(u, TreePictures ? NearFade()[0] * 0.6 : 1e9, TreePictures ? NearFade()[0] : 2e9);
     };
+    // The sun's shadow among each kind's own leaves (SunShade), kept up with the sun.
+    const kindsDrawn = [...new Set([...this.detailedNow.map(({ tree }) => tree), ...this.species.flatMap((_, s) => (this.drawCounts[s] ?? 0) > 0 ? [s] : [])])];
+    for (let s = Math.max(this.species.length, this.detailed?.trees.length ?? 0); s-- > 0;)
+      this.shade.Set(s, this.detailed?.trees[s]?.Shade);
+    const sunX = vec3.scaleAndAdd(vec3.create(), chart.AxisX, this.upHere, -vec3.dot(chart.AxisX, this.upHere));
+    vec3.normalize(sunX, sunX);
+    this.shade.Update([vec3.dot(dayNight.ToSun, sunX), vec3.dot(dayNight.ToSun, this.upHere), vec3.dot(dayNight.ToSun, vec3.cross(vec3.create(), sunX, this.upHere))], kindsDrawn);
     // The trees drawn whole (nearest first): each its own meshes, then each
     // of its templates once for all its instances. Solid (see detailFragmentShader).
     this.DetailedInstances[0] = this.DetailedInstances[1] = 0;
@@ -2401,6 +2444,7 @@ export default class NearTrees {
       this.TreesDrawn++;
       const placeTree = (u: Record<string, WebGLUniformLocation | null>) => {
         setCommon(u);
+        this.shade.Use(u, tree);
         gl.uniform3f(u.u_base, base[0], base[1], base[2]);
         gl.uniform3fv(u.u_up, up);
         gl.uniform2f(u.u_tree, yaw, size);
@@ -2504,6 +2548,7 @@ export default class NearTrees {
       if (!count || !species)
         return;
       this.TreesDrawn += count;
+      this.shade.Use(wu, s);
       for (const wood of [species.wood, ...(species.twigs ? [species.twigs] : [])]) {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, wood.rings);
@@ -2553,6 +2598,7 @@ export default class NearTrees {
         if (!count || !species)
           return;
         gl.uniform1f(u.u_crownHeight, species.crownHeight);
+        this.shade.Use(u, s);
         gl.bindVertexArray(species.sprites);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, species.spriteCount, count);
       });
@@ -2598,6 +2644,7 @@ export default class NearTrees {
       const species = this.species[s];
       if (!kind?.own || !species)
         return;
+      this.shade.Use(u, s);
       gl.bindVertexArray(kind.own.array);
       for (const band of bands) {
         if (band.nearest > ownReach)
@@ -2627,6 +2674,7 @@ export default class NearTrees {
       const species = this.species[s];
       if (!kind || !species || !bands.length)
         return;
+      this.shade.Use(f, s);
       gl.uniform4fv(f.u_seasonKeys, kind.tree.SeasonKeys);
       gl.uniform1f(f.u_tint, kind.tree.Tint);
       // (No fewer than ForestFewest copies a tree, of them all.)

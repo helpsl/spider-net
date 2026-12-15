@@ -5,7 +5,7 @@ import { DecodeInstances, InstanceFloats as LeafInstanceStride } from "../../ver
 import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
 import { CrossSection, DecodeTubes, ProfileSides, TubeTexels, type TubePiece } from "./Tubes";
 import { BuildTreeWind, TubePositions } from "./Wind";
-import { DetailedChunks, LeafChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, DetailedTemplateBytes, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreeTubes, type TreeSpecies, type TreeReply, type TreeRequest } from "./TreeTypes";
+import { ShadeCells, type TreeShade, DetailedChunks, LeafChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, DetailedTemplateBytes, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreeTubes, type TreeSpecies, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
  * Prepares trees grown by Verdant (in its own worker: VerdantGenerator) for
@@ -432,7 +432,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     }
   }
   // Each set's instances there now, where they are and how far they reach.
-  const found: { set: InstanceSet, template: Template, kept: { j: number, size: number, ripeness: number, at: number[], reach: number }[], scale: number }[] = [];
+  const found: { set: InstanceSet, template: Template, kept: { j: number, size: number, ripeness: number, at: number[], reach: number, area: number }[], scale: number }[] = [];
   for (const set of plant.instanceSets) {
     const template = plant.templates.get(set.template);
     if (!template)
@@ -440,7 +440,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     if (!templates.has(set.template))
       templates.set(set.template, DetailedTemplateOf(template, season, plant));
     const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
-    const reach = TemplateReach(template);
+    const reach = TemplateReach(template), area = TemplateArea(template);
     const { instances: I, timeline, loadOffset } = DecodeInstances(set), load = crop && loadOffset;
     const kept: typeof found[number]['kept'] = [];
     for (let j = 0; j < set.count; j++) {
@@ -452,6 +452,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
         kept.push({
           j, size, ripeness, at: [0, 1, 2].map((a) => I[o + a] + (load ? load[j * 3 + a] * crop : 0)),
           reach: reach * Math.hypot(I[o + 3], I[o + 4], I[o + 5]) * Math.min(1, size) * scale,
+          area: area * (Math.hypot(I[o + 3], I[o + 4], I[o + 5]) * Math.min(1, size) * scale) ** 2,
         });
       }
     }
@@ -617,7 +618,8 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     woodRanges[r] += woodRanges[r - 1];
   const orderCounts = byOrder.map((_, order) => woodRanges[(order + 1) * DetailedChunks]);
   return {
-    Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), OrderCounts: orderCounts, WoodChunks: woodChunks, WoodRanges: woodRanges, Sets: sets, Chunks: chunks, ChunkSpread: chunkSpread, SeasonKeys: [...seasonKeys], Tint: tint,
+    Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), OrderCounts: orderCounts, WoodChunks: woodChunks, WoodRanges: woodRanges, Sets: sets, Chunks: chunks, ChunkSpread: chunkSpread,
+    Shade: ShadeOf(all, tubes), SeasonKeys: [...seasonKeys], Tint: tint,
     TubeRings: tubes.Rings, Wind: wind && { Data: wind.Data, Count: wind.Count, Limbs: wind.Limbs, Reach: wind.Reach, ReferenceSpeed: wind.ReferenceSpeed },
     TubeSegments: segmentsSorted.rings, TubeRanges: segmentsSorted.ranges, TubeTips: tipsSorted.rings, TipRanges: tipsSorted.ranges, TubeRadii: tubeRadii,
     SegmentRadii: segmentsSorted.radii, TipRadii: tipsSorted.radii,
@@ -663,6 +665,67 @@ function WholeLevel(template: Template, part: Template['parts'][number]) {
 }
 
 /** How far a template's parts, as drawn whole, reach from its origin (before its instance's scale). */
+/**
+ * The area a template shows to a ray from any side, on average: half its
+ * triangles' (a sheet's, from either side; its instance's size squared
+ * times it is an instance's).
+ */
+function TemplateArea(template: Template) {
+  let area = 0;
+  for (const part of template.parts) {
+    const mesh = WholeLevel(template, part);
+    if (!mesh)
+      continue;
+    const p = mesh.position;
+    for (let t = 0; t + 2 < mesh.index.length; t += 3) {
+      const a = mesh.index[t] * 3, b = mesh.index[t + 1] * 3, c = mesh.index[t + 2] * 3;
+      const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+      area += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 4;
+    }
+  }
+  return area;
+}
+
+/**
+ * What a tree has in the way of the sun (TreeShade): its leaves' and the
+ * rest of its instances' areas and its wood's (a tube's segment: its
+ * length by its width, pi / 4 of it seen from any side on average), each
+ * shared among the cells round where it is.
+ */
+function ShadeOf(leaves: { at: number[], reach: number, area: number }[], tubes: { Rings: Float32Array, Segments: TubePiece[] }): TreeShade {
+  const N = ShadeCells, min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  const pieces: { at: ArrayLike<number>, area: number }[] = leaves.slice();
+  for (const leaf of leaves)
+    for (let a = 0; a < 3; a++) {
+      min[a] = Math.min(min[a], leaf.at[a] - leaf.reach);
+      max[a] = Math.max(max[a], leaf.at[a] + leaf.reach);
+    }
+  for (const segment of tubes.Segments) {
+    // (Its two rings' places: each ring's first texel.)
+    const a = segment.ring * TubeTexels * 4, b = a + TubeTexels * 4, R = tubes.Rings;
+    const length = Math.hypot(R[b] - R[a], R[b + 1] - R[a + 1], R[b + 2] - R[a + 2]);
+    pieces.push({ at: segment.at, area: length * 2 * segment.radius * Math.PI / 4 });
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k], segment.at[k] - segment.radius);
+      max[k] = Math.max(max[k], segment.at[k] + segment.radius);
+    }
+  }
+  const area = new Float32Array(N * N * N);
+  if (!pieces.length)
+    return { Min: [0, 0, 0], Size: [1, 1, 1], Area: area };
+  const size = [0, 1, 2].map((a) => Math.max(max[a] - min[a], 1e-3));
+  for (const piece of pieces) {
+    // (Among the eight cells whose middles are round it.)
+    const c = [0, 1, 2].map((a) => Math.min(N - 1, Math.max(0, (piece.at[a] - min[a]) / size[a] * N - 0.5)));
+    const i = c.map(Math.floor), f = c.map((v, a) => v - i[a]);
+    for (let n = 0; n < 8; n++) {
+      const x = Math.min(N - 1, i[0] + (n & 1)), y = Math.min(N - 1, i[1] + (n >> 1 & 1)), z = Math.min(N - 1, i[2] + (n >> 2));
+      area[x + N * (y + N * z)] += piece.area * (n & 1 ? f[0] : 1 - f[0]) * (n & 2 ? f[1] : 1 - f[1]) * (n & 4 ? f[2] : 1 - f[2]);
+    }
+  }
+  return { Min: [min[0], min[1], min[2]], Size: [size[0], size[1], size[2]], Area: area };
+}
+
 function TemplateReach(template: Template) {
   let reach = 0;
   for (const part of template.parts) {

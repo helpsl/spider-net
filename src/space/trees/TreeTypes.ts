@@ -208,6 +208,26 @@ export const TreeFloatsPerVertex = 7;
  * season. A template is drawn once for each of its instances, not copied
  * into the tree: a pine's twig cluster is held once, not thousands of times.
  */
+/**
+ * The sun's shadow within a tree (SunShade): its box cut into ShadeCells
+ * cells each way, and the light left in each worked out for the sun as it
+ * stands from a tree turned each of ShadeBuckets ways (ShadeTiles a side:
+ * a tree is lit as the nearest's).
+ */
+export const ShadeCells = 24, ShadeTiles = 4, ShadeBuckets = ShadeTiles * ShadeTiles;
+
+/**
+ * What a tree has in the way of the sun: the box its cells fill (in its
+ * own frame, before its size: its least corner and its size), and in each
+ * cell (x, then y, then z) the area its leaves and wood there show to a
+ * ray from any side, on average, square metres.
+ */
+export interface TreeShade {
+  Min: [number, number, number];
+  Size: [number, number, number];
+  Area: Float32Array;
+}
+
 export interface DetailedTree {
   /** The tree's own meshes (meshed leaves and stalks: its wood is its tubes), TreeFloatsPerVertex a vertex, as they are in the season (only what's there). */
   Vertices: Float32Array;
@@ -247,6 +267,8 @@ export interface DetailedTree {
   Chunks: Float32Array;
   /** How far each of those parts' instances are from its centre at most (without their own reach): what its nearest point is judged by. */
   ChunkSpread: Float32Array;
+  /** What it has to stop the sun with (see ShadeCells): for the sun's shadow among its leaves (SunShade). */
+  Shade: TreeShade;
   /** Verdant's seasonKeys (for the templates' colours). */
   SeasonKeys: number[];
   /** All its colours times this (TreeSpecies.tint: its own meshes' already are). */
