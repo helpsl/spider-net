@@ -77,6 +77,8 @@ const MergedTolerance = 0.03, DetailedTolerance = 0.005;
  * (fruit) are copied into the own meshes instead.
  */
 function Merge(plant: Plant, season: number, leafScale: number, tint: number, trunkOrders: number, templates: Map<string, TreeTemplate>): TreeMesh {
+  // (The leaves' material: as DetailedTemplateOf's.)
+  const leaves = plant.materials.leaves, through = leaves.extensions?.KHR_materials_diffuse_transmission;
   const vertices: number[] = [];
   /** The rest of the own meshes' triangles, each with where it is (its centroid, or its leaf's base), for clustering, and whether it's there this season. */
   const rest: number[] = [];
@@ -163,8 +165,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     }
   };
   /** Each instanced template part's copies: placed, sized for the season (only those there), and where each grows (for the clusters). */
-  const instanced: { key: string, triangles: number, instances: Float32Array, there: Uint8Array, at: Float32Array }[] = [];
-  const addInstanced = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number, key: string) => {
+  const instanced: { key: string, leaf: boolean, normalUp: number, triangles: number, instances: Float32Array, there: Uint8Array, at: Float32Array }[] = [];
+  const addInstanced = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number, key: string, leaf: boolean) => {
     const { instances: I, timeline, loadOffset } = DecodeInstances(set), tp = mesh.position;
     const load = crop && loadOffset;
     if (!templates.has(key)) {
@@ -207,7 +209,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
         th, tint, 0, 0,
       ], out);
     }
-    instanced.push({ key, triangles: mesh.index.length / 3, instances, there, at });
+    instanced.push({ key, leaf, normalUp: set.normalUp ?? 0, triangles: mesh.index.length / 3, instances, there, at });
   };
   // The recorded organ sets' meshes (meshed leaves, stalks) as foliage.
   for (const { mesh } of plant.recordedMeshes)
@@ -243,7 +245,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       if (template.timeline === 'fruit' || (mesh.color2 && !mesh.color3))
         addCopies(set, template, mesh, scale);
       else
-        addInstanced(set, template, mesh, scale, `${set.template}/${p}`);
+        addInstanced(set, template, mesh, scale, `${set.template}/${p}`, part.material === 'leaves');
     });
   });
 
@@ -325,7 +327,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     clusters.push(...centre, reach, out > 1e-3 ? centre[0] / out : 0, out > 1e-3 ? centre[2] / out : 1, first, indices.length - first, carrier);
   });
   // Each part's copies there now, sorted by cluster (each cluster a run).
-  const sets: TreeSet[] = instanced.map(({ key, instances, there }, i) => {
+  const sets: TreeSet[] = instanced.map(({ key, leaf, normalUp, instances, there }, i) => {
     const runs = new Uint32Array(kept.length * 2);
     const sorted: number[] = [];
     kept.forEach((c, k) => {
@@ -338,7 +340,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     });
     const out = new Float32Array(sorted.length * TreeInstanceFloats);
     sorted.forEach((j, n) => out.set(instances.subarray(j * TreeInstanceFloats, (j + 1) * TreeInstanceFloats), n * TreeInstanceFloats));
-    return { Template: key, Instances: out, Runs: runs };
+    return { Template: key, Leaf: leaf, NormalUp: normalUp, Instances: out, Runs: runs };
   }).filter((set) => set.Instances.length > 0);
   // The tubes' segments and tips in runs: the trunk and limbs, then each cluster's.
   const keptAt = new Map(kept.map((c, k) => [c, k + 1]));
@@ -372,6 +374,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   return {
     Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Height: height, Radius: radius,
     Box: [box[0], box[1], box[2], box[3], box[4], box[5]], Clusters: Float32Array.from(clusters), Sets: sets, ...wood,
+    LeafThrough: (through?.diffuseTransmissionColorFactor ?? [1, 1, 1]).map((c) => c * (through?.diffuseTransmissionFactor ?? 0)) as [number, number, number],
+    LeafUnder: [...plant.leafUnder, leaves.doubleSided ? 1 : 0] as [number, number, number, number],
   };
 }
 

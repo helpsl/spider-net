@@ -12,7 +12,7 @@ import { TipBands, TubeGrid, UploadRings } from "./Tubes";
 export interface TreeOnGPU {
   own: WebGLVertexArrayObject;
   tubes: TubesOnGPU;
-  sets: { array: WebGLVertexArrayObject, instances: WebGLBuffer, indexCount: number, count: number, runs: Uint32Array }[];
+  sets: { array: WebGLVertexArrayObject, instances: WebGLBuffer, indexCount: number, count: number, runs: Uint32Array, leaf: boolean, normalUp: number }[];
   buffers: WebGLBuffer[];
 }
 
@@ -69,7 +69,7 @@ export async function UploadTree(gl: WebGL2RenderingContext, tree: TreeMesh, tem
     bindVertices(gl, template.vertices, template.indices);
     BindTreeInstances(gl, instances);
     gl.bindVertexArray(null);
-    sets.push({ array, instances, indexCount: template.indexCount, count: set.Instances.length / TreeInstanceFloats, runs: set.Runs });
+    sets.push({ array, instances, indexCount: template.indexCount, count: set.Instances.length / TreeInstanceFloats, runs: set.Runs, leaf: set.Leaf, normalUp: set.NormalUp });
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
   return { own, sets, buffers, tubes: UploadTreeTubes(gl, tree) };

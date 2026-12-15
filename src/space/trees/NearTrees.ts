@@ -44,6 +44,14 @@ import { ClusterFloats, MaxClusters, DetailedChunks, LeafChunks, DetailedInstanc
 
 /** Pictures in the cluster atlas: across, and each this many pixels square. */
 const AtlasColumns = 12, CellPixels = 128, MaxLevel = 5;
+/**
+ * They're drawn 2^BakeSkip times that size and averaged down (MipCardAtlas's
+ * skip). With them, half that size (2^NormalSkip times smaller than drawn):
+ * their surfaces' normals, for lighting them leaf by leaf close by.
+ */
+const BakeSkip = 1, NormalSkip = 2;
+/** Where there's no picture: no normal. */
+const NoNormal: [number, number, number] = [0.5, 0.5, 0.5];
 /** Rows of the atlas each tree has: room for its most clusters (MaxClusters), so each can be baked on its own (see BakeTree). */
 const RowsPerTree = Math.ceil(MaxClusters / AtlasColumns);
 /** Round the clusters (transparent): dark foliage, so edges blend to it. */
@@ -235,18 +243,16 @@ uniform float u_coverage;   // 1: alpha to coverage (multisampled canvas), else 
 // The sun's shadow among the tree's own leaves (SunShade), where a shader has it:
 // what the sun's light is times (x: where the colour carries the others' shade already, y: where it doesn't; below 0: none, 'open' as before).
 ${ShadePrecision} vec2 g_sun = vec2(1.0, -1.0);
-// A cluster's picture: the light left where it is (x), and how much of the sun's light goes by that, not by which way the crown faces there (y).
-${ShadePrecision} vec2 g_crown = vec2(0.0);
 // (In ShadePrecision: see Display.)
 ${ShadePrecision} vec3 light(${ShadePrecision} vec3 n, ${ShadePrecision} vec3 up, ${ShadePrecision} vec3 toEye) {
   ${ShadePrecision} vec3 toSun = u_toSun;
   ${ShadePrecision} vec3 ambient = min(u_ambient, ${ShadeMost}), sunColor = min(u_sunColor, ${ShadeMost}), moonColor = min(u_moonColor, ${ShadeMost});
-  ${ShadePrecision} float sun = mix(max(dot(n, toSun) * 0.6 + 0.4, 0.0), g_crown.x, g_crown.y) * g_sun.x;
+  ${ShadePrecision} float sun = max(dot(n, toSun) * 0.6 + 0.4, 0.0) * g_sun.x;
   ${ShadePrecision} float sky = 0.8 + 0.3 * dot(n, up);
   // The sun through the leaves when it's behind them: yellower, as light through a leaf is (as TreeCards').
   ${ShadePrecision} float behind = max(dot(-toEye, toSun), 0.0);
   ${ShadePrecision} vec3 through = vec3(1.05, 1.12, 0.55) * (pow(behind, 4.0) * 0.4 + behind * 0.06);
-  return ambient * sky + sunColor * (sun + through * mix(1.0, g_crown.x, g_crown.y) * g_sun.x) + moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
+  return ambient * sky + sunColor * (sun + through * g_sun.x) + moonColor * 0.6 * (0.5 + 0.5 * max(dot(n, up), 0.0));
 }
 // Wood: no light comes through it.
 ${ShadePrecision} vec3 woodLight(${ShadePrecision} vec3 n, ${ShadePrecision} vec3 up) {
@@ -309,7 +315,9 @@ out vec3 v_normal;
 out vec3 v_up;
 out vec3 v_fromCamera;
 out float v_fade;
-out vec2 v_crown;                          // the sun's light left where the cluster is, and how much goes by it (lightingGLSL's g_crown)
+out vec2 v_shade;                          // the sun's light left where the cluster is (below 0: none read), and how much the picture is lit leaf by leaf
+out vec3 v_treeX;                          // the tree's own x and z in the world (its y: v_up), for the picture's normals
+out vec3 v_treeZ;
 ${shared}
 ${WindInstancedGLSL}
 ${SunShadeGLSL}
@@ -334,8 +342,10 @@ void main() {
   v_up = a_up;
   v_fromCamera = world;
   v_fade = a_tree.z;
-  float shade = sunShade(a_centre, a_tree.x);
-  v_crown = shade < 0.0 ? vec2(0.0) : vec2(shade, 1.0 - shadeFade(centre));
+  // (Leaf by leaf close by; as the cards further off are lit before it turns into one.)
+  v_shade = vec2(sunShade(a_centre, a_tree.x), 1.0 - shadeFade(centre));
+  v_treeX = treeDirection(vec3(1.0, 0.0, 0.0), x, z);
+  v_treeZ = treeDirection(vec3(0.0, 0.0, 1.0), x, z);
   gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
 }`;
 
@@ -347,12 +357,15 @@ in vec3 v_normal;
 in vec3 v_up;
 in vec3 v_fromCamera;
 in float v_fade;
-in vec2 v_crown;
+in vec2 v_shade;
+in vec3 v_treeX;
+in vec3 v_treeZ;
 uniform sampler2D u_atlas;
+uniform sampler2D u_normals;   // the pictures' surfaces' normals, in the tree's frame (bakeFragmentShader)
+uniform vec3 u_through;        // the light through a leaf (TreeMesh's LeafThrough)
 out vec4 outColor;
 ${lightingGLSL}
 void main() {
-  g_crown = v_crown;
   vec4 picture = texture(u_atlas, v_uv);
   // Leaves cut out sharply, about a pixel wide (antialiased by coverage).
   float texels = min(length(dFdx(v_texel)), length(dFdy(v_texel)));
@@ -362,9 +375,26 @@ void main() {
   if (!covered(alpha))
     discard;
   //END
-  // A touch darker: measured against the same trees as cards, the clusters
-  // (each lit as facing out from the crown) came out about 4% brighter.
-  ${ShadePrecision} vec3 colour = display(albedo(picture.rgb * 0.96) * light(normalize(v_normal), normalize(v_up), normalize(-v_fromCamera)));
+  // As the cards are lit, each cluster as facing out from the crown. (A
+  // touch darker: measured against the same trees as cards, the clusters
+  // came out about 4% brighter.)
+  vec3 crown = normalize(v_normal), up = normalize(v_up), toEye = normalize(-v_fromCamera);
+  ${ShadePrecision} vec3 lit = albedo(picture.rgb * 0.96) * light(crown, up, toEye);
+  if (v_shade.y > 0.0) {
+    // Close by, as the leaves of a tree drawn whole are: each texel by its
+    // own surface's normal (the side toward the eye), the sun's light by
+    // its shadow in the crown, light coming through from behind. (Where
+    // the texels' normals average away, further off: the crown's.)
+    vec3 q = texture(u_normals, v_uv).xyz * 2.0 - 1.0;
+    vec3 n = crown * (1.0 - min(dot(q, q), 1.0)) + v_treeX * q.x + up * q.y + v_treeZ * q.z;
+    n = dot(n, n) > 1e-4 ? normalize(n) : crown;
+    if (dot(n, toEye) < 0.0)
+      n = -n;
+    ${ShadePrecision} float left = v_shade.x < 0.0 ? max(dot(crown, u_toSun) * 0.6 + 0.4, 0.0) : v_shade.x;
+    g_sun = vec2(left);
+    lit = mix(lit, leafLight(albedo(picture.rgb), n, up, u_through, 1.0), v_shade.y);
+  }
+  ${ShadePrecision} vec3 colour = display(lit);
   outColor = vec4(colour, u_coverage > 0.5 ? alpha : 1.0);
 }`;
 
@@ -760,6 +790,8 @@ layout (location = 1) in vec3 a_color;
 layout (location = 2) in float a_ao;
 uniform mat4 u_viewProjection;
 out vec3 v_color;
+out vec3 v_at;      // where it is, in the tree's frame
+out vec3 v_round;   // a tube's smooth normal (0: a flat face's, from v_at)
 ${TreeInstanceGLSL}
 ${TubeInputGLSL}
 ${TubeVertexGLSL}
@@ -774,14 +806,41 @@ void main() {
   else
     treeVertex(a_position, a_color, a_ao, position, colour, ao);
   v_color = colour * pow(0.45 + 0.55 * ao, 1.0 / 2.2);   // (shade the others cast: times the colour as light, which albedo() makes of it)
+  v_at = position;
+  v_round = u_tube == 1 ? smoothNormal : vec3(0.0);
   gl_Position = u_viewProjection * vec4(position, 1.0);
 }`;
-
+// The picture's colour (a leaf seen from under: its underside's), and its
+// surface's normal on the side seen, in the tree's frame.
 const bakeFragmentShader = `#version 300 es
 precision highp float;
 in vec3 v_color;
-out vec4 outColor;
-void main() { outColor = vec4(v_color, 1.0); }`;
+in vec3 v_at;
+in vec3 v_round;
+uniform vec4 u_under;       // leaves: the underside's albedo over the upper side's (w: 1 where it has one)
+uniform float u_normalUp;   // how far the part's normals are turned up (Verdant's normalUp)
+uniform vec3 u_toCamera;
+layout (location = 0) out vec4 outColor;
+layout (location = 1) out vec4 outNormal;
+void main() {
+  vec3 colour = v_color, n;
+  if (dot(v_round, v_round) > 0.25)
+    n = normalize(v_round);
+  else {
+    vec3 face = cross(dFdx(v_at), dFdy(v_at));
+    face = dot(face, face) > 0.0 ? normalize(face) : u_toCamera;
+    if (dot(face, u_toCamera) < 0.0)
+      face = -face;
+    // (Its upper side's normal, turned up as the part's are; then the side seen.)
+    vec3 upper = (gl_FrontFacing ? face : -face) * (1.0 - u_normalUp) + vec3(0.0, u_normalUp, 0.0);
+    upper = dot(upper, upper) > 1e-6 ? normalize(upper) : face;
+    n = gl_FrontFacing ? upper : -upper;
+    if (!gl_FrontFacing && u_under.a > 0.5)
+      colour *= pow(u_under.rgb, vec3(1.0 / 2.2));   // (the colour is on the display's curve)
+  }
+  outColor = vec4(colour, 1.0);
+  outNormal = vec4(n * 0.5 + 0.5, 1.0);
+}`;
 
 /** A point in a tree's own frame (see Placed.toTree), reused. */
 const inTree = new Float64Array(3) as unknown as vec3;
@@ -805,8 +864,10 @@ export default class NearTrees {
   private species: ({ sprites: WebGLVertexArrayObject, spriteCount: number, wood: WoodTubes,
     /** With no pictures: its finer branches (the rest of its tubes), thickest first. */
     twigs: WoodTubes | null,
-    instances: WebGLBuffer, crownHeight: number, height: number, radius: number, box: TreeMesh['Box'], buffers: WebGLBuffer[] } | undefined)[] = [];
+    instances: WebGLBuffer, crownHeight: number, through: [number, number, number], height: number, radius: number, box: TreeMesh['Box'], buffers: WebGLBuffer[] } | undefined)[] = [];
   private atlas: WebGLTexture | null = null;
+  /** With it, at half its size: the pictures' surfaces' normals (bakeFragmentShader). */
+  private normals: WebGLTexture | null = null;
   /** Whether there are trees to draw (with pictures: their atlas). */
   private any = false;
   private atlasCells: [number, number] = [1, 1];
@@ -988,7 +1049,7 @@ export default class NearTrees {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, ForestRow * ForestTreeTexels, ForestTrees / ForestRow);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    const spriteNames = [...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas', ...WindInstancedUniformNames];
+    const spriteNames = [...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas', 'u_normals', 'u_through', ...WindInstancedUniformNames];
     const sprite = (fragment: string) => {
       const program = CreateShaderProgram(gl, spriteVertexShader, fragment);
       return { program, u: UniformsOf(gl, program, spriteNames) };
@@ -1010,22 +1071,23 @@ export default class NearTrees {
     const { gl } = this;
     const gpuTemplates = await UploadTreeTemplates(gl, templates);
     const species: NearTrees['species'] = [];
-    let atlas: WebGLTexture | null = null;
+    let atlas: [WebGLTexture, WebGLTexture] | null = null;
     for (let t = 0; t < trees.length; t++) {
-      const { entry, picture } = await this.bakeTree(trees[t], gpuTemplates, t);
-      if (picture) {
-        atlas ??= CreateCardAtlas(gl, AtlasColumns * CellPixels, Slots * RowsPerTree * CellPixels, MaxLevel + 1);
-        await this.mipInto(atlas, picture, t);
+      const { entry, pictures } = await this.bakeTree(trees[t], gpuTemplates, t);
+      if (pictures) {
+        atlas ??= this.createAtlases();
+        await this.mipInto(atlas, pictures, t);
       }
       species[t] = entry;
     }
     ReleaseTreeTemplates(gl, gpuTemplates);
     return () => {
       this.species.forEach((old) => old && this.releaseSpecies(old));
-      if (this.atlas)
-        gl.deleteTexture(this.atlas);
+      gl.deleteTexture(this.atlas);
+      gl.deleteTexture(this.normals);
       this.species = species;
-      this.atlas = atlas;
+      this.atlas = atlas?.[0] ?? null;
+      this.normals = atlas?.[1] ?? null;
       this.any = true;
       this.atlasCells = [AtlasColumns, Slots * RowsPerTree];
     };
@@ -1040,14 +1102,14 @@ export default class NearTrees {
   async BakeTree(index: number, tree: TreeMesh, templates: TreeTemplate[]) {
     const { gl } = this;
     const gpuTemplates = await UploadTreeTemplates(gl, templates);
-    const { entry, picture } = await this.bakeTree(tree, gpuTemplates, index);
+    const { entry, pictures } = await this.bakeTree(tree, gpuTemplates, index);
     ReleaseTreeTemplates(gl, gpuTemplates);
-    if (picture) {
-      if (!this.atlas) {
-        this.atlas = CreateCardAtlas(gl, AtlasColumns * CellPixels, Slots * RowsPerTree * CellPixels, MaxLevel + 1);
+    if (pictures) {
+      if (!this.atlas || !this.normals) {
+        [this.atlas, this.normals] = this.createAtlases();
         this.atlasCells = [AtlasColumns, Slots * RowsPerTree];
       }
-      await this.mipInto(this.atlas, picture, index);
+      await this.mipInto([this.atlas, this.normals], pictures, index);
     }
     this.any = true;
     const old = this.species[index];
@@ -1084,14 +1146,16 @@ export default class NearTrees {
       axisZ: [chart.AxisZ[0], chart.AxisZ[1], chart.AxisZ[2]], u, v, reach } satisfies CensusRequest);
   }
 
-  private baking: { program: WebGLProgram, viewProjection: WebGLUniformLocation | null, instanced: WebGLUniformLocation | null, tubeUniforms: TubeUniforms } | null = null;
+  private baking: { program: WebGLProgram, viewProjection: WebGLUniformLocation | null, instanced: WebGLUniformLocation | null, tubeUniforms: TubeUniforms,
+    under: WebGLUniformLocation | null, normalUp: WebGLUniformLocation | null, toCamera: WebGLUniformLocation | null } | null = null;
 
   /** The clusters' pictures' program (see bakeTree): made once (made again each time, it held up a frame on a phone). */
   private bakeProgram() {
     const { gl } = this;
     if (!this.baking) {
       const program = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
-      this.baking = { program, viewProjection: GetUniformLocation(gl, program, 'u_viewProjection'), instanced: GetUniformLocation(gl, program, 'u_instanced'), tubeUniforms: TubeUniformsOf(gl, program) };
+      this.baking = { program, viewProjection: GetUniformLocation(gl, program, 'u_viewProjection'), instanced: GetUniformLocation(gl, program, 'u_instanced'), tubeUniforms: TubeUniformsOf(gl, program),
+        under: gl.getUniformLocation(program, 'u_under'), normalUp: gl.getUniformLocation(program, 'u_normalUp'), toCamera: gl.getUniformLocation(program, 'u_toCamera') };
     }
     return this.baking;
   }
@@ -1113,10 +1177,20 @@ export default class NearTrees {
   }
 
   /** A tree's cluster pictures (see bakeTree) and their mipmaps into `atlas`, at its block (`slot`); the pictures let go of after. */
-  private async mipInto(atlas: WebGLTexture, picture: WebGLTexture, slot: number) {
-    await MipCardAtlas(this.gl, picture, AtlasColumns * CellPixels, RowsPerTree * CellPixels, atlas, 0, slot * RowsPerTree * CellPixels,
-      AtlasColumns, RowsPerTree, CellPixels, MaxLevel, Background, 0.6);
-    this.gl.deleteTexture(picture);
+  private async mipInto(atlas: [WebGLTexture, WebGLTexture], pictures: [WebGLTexture, WebGLTexture], slot: number) {
+    const drawn = CellPixels << BakeSkip, width = AtlasColumns * drawn, height = RowsPerTree * drawn;
+    await MipCardAtlas(this.gl, pictures[0], width, height, atlas[0], 0, slot * RowsPerTree * CellPixels,
+      AtlasColumns, RowsPerTree, drawn, MaxLevel, Background, 0.6, BakeSkip);
+    await MipCardAtlas(this.gl, pictures[1], width, height, atlas[1], 0, slot * RowsPerTree * (drawn >> NormalSkip),
+      AtlasColumns, RowsPerTree, drawn, MaxLevel + BakeSkip - NormalSkip, NoNormal, 0.6, NormalSkip);
+    pictures.forEach((picture) => this.gl.deleteTexture(picture));
+  }
+
+  /** The clusters' atlases, nothing in them yet: their pictures, and (smaller) the pictures' normals. */
+  private createAtlases(): [WebGLTexture, WebGLTexture] {
+    const normal = (CellPixels << BakeSkip) >> NormalSkip;
+    return [CreateCardAtlas(this.gl, AtlasColumns * CellPixels, Slots * RowsPerTree * CellPixels, MaxLevel + 1),
+      CreateCardAtlas(this.gl, AtlasColumns * normal, Slots * RowsPerTree * normal, MaxLevel + BakeSkip - NormalSkip + 1)];
   }
 
   /**
@@ -1128,23 +1202,30 @@ export default class NearTrees {
   private async bakeTree(tree: TreeMesh, gpuTemplates: TemplatesOnGPU, slot: number) {
     const { gl } = this;
     if (!TreePictures)
-      return { entry: this.speciesEntry(tree, []), picture: null };
-    const width = AtlasColumns * CellPixels, height = RowsPerTree * CellPixels;
-    const target = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, target);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      return { entry: this.speciesEntry(tree, []), pictures: null };
+    // (Drawn larger than they're kept: see BakeSkip.)
+    const cellDrawn = CellPixels << BakeSkip, width = AtlasColumns * cellDrawn, height = RowsPerTree * cellDrawn;
+    const targets = [0, 1].map(() => {
+      const target = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, target);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      return target;
+    }) as [WebGLTexture, WebGLTexture];
     gl.bindTexture(gl.TEXTURE_2D, null);
     const depth = gl.createRenderbuffer()!;
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
     const framebuffer = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, targets[0], 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, targets[1], 0);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
-    gl.clearColor(Background[0], Background[1], Background[2], 0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    gl.clearBufferfv(gl.COLOR, 0, [...Background, 0]);
+    gl.clearBufferfv(gl.COLOR, 1, [...NoNormal, 0]);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const { program: bake, viewProjection: viewProjectionLocation, instanced: instancedLocation, tubeUniforms } = this.bakeProgram();
+    const { program: bake, viewProjection: viewProjectionLocation, instanced: instancedLocation, tubeUniforms, under, normalUp, toCamera } = this.bakeProgram();
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
 
     // The whole tree: its own meshes (its trunk and limbs, and its clusters, by index ranges) and its copies of templates.
@@ -1196,12 +1277,21 @@ export default class NearTrees {
       mat4.lookAt(view, [cx + ox * reach * 4, cy, cz + oz * reach * 4], [cx, cy, cz], [0, 1, 0]);
       mat4.multiply(viewProjection, projection, view);
       gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
-      gl.viewport(column * CellPixels, row * CellPixels, CellPixels, CellPixels);
-      gl.scissor(column * CellPixels, row * CellPixels, CellPixels, CellPixels);
+      gl.uniform3f(toCamera, ox, 0, oz);
+      gl.viewport(column * cellDrawn, row * cellDrawn, cellDrawn, cellDrawn);
+      gl.scissor(column * cellDrawn, row * cellDrawn, cellDrawn, cellDrawn);
       gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.uniform4f(under, 1, 1, 1, 0);
+      gl.uniform1f(normalUp, 0);
       DrawTreeOwn(gl, onGPU, first, count);
-      for (const set of onGPU.sets)
+      for (const set of onGPU.sets) {
+        // (A leaf seen from under: its underside's colour; its normals as the part's are turned.)
+        gl.uniform4f(under, tree.LeafUnder[0], tree.LeafUnder[1], tree.LeafUnder[2], set.leaf ? tree.LeafUnder[3] : 0);
+        gl.uniform1f(normalUp, set.normalUp);
         DrawTreeCopies(gl, set, set.runs[cluster * 2], set.runs[cluster * 2 + 1], instancedLocation);
+      }
+      gl.uniform4f(under, 1, 1, 1, 0);
+      gl.uniform1f(normalUp, 0);
       // (Its fine branches: the tubes' runs after the trunk and limbs'.)
       DrawTreeTubes(gl, onGPU.tubes, cluster + 1, tubeUniforms);
       for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]])
@@ -1214,7 +1304,7 @@ export default class NearTrees {
 
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
-    return { entry, picture: target };
+    return { entry, pictures: targets };
   }
 
   /**
@@ -1250,7 +1340,7 @@ export default class NearTrees {
     const entry = {
       sprites: spriteArray, spriteCount: sprites.length / SpriteFloats,
       wood, twigs,
-      instances, crownHeight: tree.Height * 0.6, height: tree.Height, radius: tree.Radius, box: tree.Box,
+      instances, crownHeight: tree.Height * 0.6, through: tree.LeafThrough, height: tree.Height, radius: tree.Radius, box: tree.Box,
       buffers: [instances, spriteVertices, ...[wood, ...(twigs ? [twigs] : [])].flatMap((tubes) => tubes.parts.flatMap((part) => part.grids.map((grid) => grid.indices)))],
     };
 
@@ -2595,6 +2685,10 @@ export default class NearTrees {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.atlas);
       gl.uniform1i(u.u_atlas, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.normals);
+      gl.uniform1i(u.u_normals ?? null, 1);
+      gl.activeTexture(gl.TEXTURE0);
       gl.uniform1i(u.u_limbTurn, LimbTurnUnit);
       gl.uniform1i(u.u_limbMove, LimbMoveUnit);
       this.species.forEach((species, s) => {
@@ -2602,6 +2696,7 @@ export default class NearTrees {
         if (!count || !species)
           return;
         gl.uniform1f(u.u_crownHeight, species.crownHeight);
+        gl.uniform3fv(u.u_through ?? null, species.through);
         this.shade.Use(u, s);
         gl.bindVertexArray(species.sprites);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, species.spriteCount, count);

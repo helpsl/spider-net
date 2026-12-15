@@ -68,6 +68,9 @@ export interface TreeMesh extends TreeTubes {
   Indices: Uint32Array;
   /** Its copies of each template part there in the season. */
   Sets: TreeSet[];
+  /** Its leaves' material: the light through a leaf (each of red, green, blue), and its underside's albedo over its upper side's (w: 1 where leaves have two sides). */
+  LeafThrough: [number, number, number];
+  LeafUnder: [number, number, number, number];
   /** Height of its top above its base, and how far its widest part spreads from the trunk, metres. */
   Height: number;
   Radius: number;
@@ -111,6 +114,9 @@ export const TwigSides = 4;
 /** A tree's copies of a template's part (TreeTemplate), TreeInstanceFloats each, sorted by cluster. */
 export interface TreeSet {
   Template: string;
+  /** Whether the part is leaf (its material: lit as leaves are, with an underside), and how far its normals are turned up (Verdant's normalUp). */
+  Leaf: boolean;
+  NormalUp: number;
   Instances: Float32Array;
   /** Per cluster (in Clusters' order): its copies' first, count. */
   Runs: Uint32Array;
