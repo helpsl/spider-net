@@ -150,6 +150,8 @@ const ThinScreen = 1080;
  * trunk's buttresses), all along it, so their rings meet.
  */
 const TubeMinPixels = 0.6;
+/** A whole tree's wood is drawn no rounder than for this many metres off (the camera inside a part of the tree is that far from most of its wood). */
+const WoodNearest = 0.5;
 
 /** Most triangles of a tree's clusters drawn into their pictures in a frame (see bakeTree): a whole tree at once held up a frame for long on a phone. */
 const BakeTriangles = 250_000;
@@ -2267,8 +2269,11 @@ export default class NearTrees {
       const near = nears[k], radius = radii[order * DetailedChunks + k] * size;
       if (near < 0 || !(radius > 0))
         return 0;
-      // (Metres a pixel there; the twigs as if so much coarser a screen, where the whole trees are over WholeTriangles: see leafCoarser.)
-      const across = near * pixel * (order > trunkOrders ? this.leafCoarser : 1);
+      // (Metres a pixel there: the camera inside the part's sphere is taken
+      // as WoodNearest from its wood, not touching it. All but the trunk as
+      // if on so much coarser a screen, where the whole trees are over
+      // WholeTriangles: see leafCoarser.)
+      const across = Math.max(near, WoodNearest) * pixel * (order > 0 ? this.leafCoarser : 1);
       if (order > trunkOrders && radius * 2 < across * TubeMinPixels)
         return 0;
       const most = order <= trunkOrders ? TubeSides[TubeSides.length - 1] : 6;
@@ -2277,8 +2282,11 @@ export default class NearTrees {
       return TubeSides.find((sides) => sides > 2 && (sides === most || radius * (1 - Math.cos(Math.PI / sides)) < across * 0.5)) ?? most;
     };
     const sides = Array.from({ length: radii.length }, (_, slot) => sidesOf(Math.floor(slot / DetailedChunks), slot % DetailedChunks));
-    // (The trunk and limbs: each order the most any part on screen needs, all along it.)
-    for (let order = 0; order <= trunkOrders && order * DetailedChunks < radii.length; order++) {
+    // (The trunk: the most any part of it on screen needs, all along it, so
+    // its rings meet. The limbs: each part of the tree's with what its own
+    // thickest there needs. As the trunk, every limb of a tree had as many
+    // sides as the thickest beside the camera: most of a whole tree's wood.)
+    for (let order = 0; order < 1 && order * DetailedChunks < radii.length; order++) {
       const slots = sides.slice(order * DetailedChunks, (order + 1) * DetailedChunks);
       const most = Math.max(...slots, slots.some((n) => n > 0) && order === 0 ? profileSides : 0);
       for (let k = 0; k < DetailedChunks; k++)
