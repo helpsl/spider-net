@@ -45,14 +45,20 @@ const Inner = 8, InnerBand = 4, Outer = 180, OuterBand = 45;
 /** How far a card at the far edge takes to shrink into the ground, metres (see the vertex shader). */
 const OuterShrink = 30;
 /** A card's half width, metres (it's square), and how high its centre is above the ground. */
-const HalfWidth = 1.6;
+const HalfWidth = 1.7;
 const CentreHeight = 0.45;
 /** Atlas layout: clump pictures across, view heights up; each cell this many pixels square. */
 const Columns = 4, Rows = 4, CellPixels = 256;
 /** The view heights the rows show: from the side (0) up to this many radians above the ground. */
 const TopElevation = 80 * Math.PI / 180;
-/** Tussocks in a clump: as many as the 3D tussocks have in the ground a card stands for (so as much of it is covered, and as little of their roots shows). */
-const ClumpSize = 28;
+/**
+ * A clump: tussocks a to a cell of a ClumpSide × ClumpSide grid over a square ClumpReach either side of its middle, each
+ * anywhere in its cell: as the 3D tussocks stand (as many to the square metre, so as much of the ground is covered and as
+ * little of their roots shows), and a little past the card's own share of the ground (Spacing across), so neighbours'
+ * clumps run into each other with no gaps between, whichever way they're seen from.
+ */
+const ClumpSide = 6, ClumpReach = 1.3;
+const ClumpSize = ClumpSide * ClumpSide;
 /** Most mip levels made (cells 256 pixels down to 4). */
 const MaxLevel = 6;
 /** Steps of the year the pictures are rendered again at (as the trees': the season changes with the place, see DayNight.SeasonAt). */
@@ -166,8 +172,9 @@ float cellHash(ivec2 c, int salt) {
 void main() {
   vec2 cell = u_playerCell + a_cell;
   ivec2 c = ivec2(cell);
-  // Anywhere in its cell, so from afar they don't line up into a grid.
-  vec2 w = (cell + vec2(cellHash(c, 1), cellHash(c, 2))) * ${Spacing.toFixed(1)};
+  // Near the middle of its cell: off it enough that they don't line up into a grid from afar, and no more, so each
+  // stays over its own share of the ground and the clumps (wider than it: see ClumpReach) leave no bare patches between.
+  vec2 w = (cell + 0.5 + (vec2(cellHash(c, 1), cellHash(c, 2)) - 0.5) * 0.3) * ${Spacing.toFixed(1)};
 
   // The ground there, as the terrain's mesh draws it (so cards sit on it):
   // its heights worked out ahead (TerrainHeights); or else the noise, at
@@ -204,7 +211,7 @@ void main() {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);   // outside the view: nothing drawn
     return;
   }
-  size *= 0.85 + 0.3 * cellHash(c, 4);
+  size *= 0.92 + 0.16 * cellHash(c, 4);
 
   // Facing the camera; the picture for how high it's seen from. Brought a
   // little towards the camera (and shrunk to match), so the ground doesn't
@@ -478,7 +485,7 @@ export default class GrassCards {
       }
     const indices = gl.createBuffer()!;
 
-    // A clump per column: tussocks scattered over a couple of metres (as dense as the 3D ones), seeded
+    // A clump per column (see ClumpSide), seeded
     // (the same each time, so a season's pictures line up with the last).
     let seed = 0x6c0b;
     const random = () => {
@@ -493,8 +500,9 @@ export default class GrassCards {
       // (Laid out as GrassRenderer's instances: offset, up, yaw-scale-tint, slope: on flat ground.)
       const clump = new Float32Array(ClumpSize * 12);
       for (let t = 0; t < ClumpSize; t++) {
-        const angle = random() * Math.PI * 2, distance = (t === 0 ? 0 : 0.2 + 1.0 * Math.sqrt(random()));
-        clump.set([Math.cos(angle) * distance, 0, Math.sin(angle) * distance, 0, 1, 0,
+        const step = 2 * ClumpReach / ClumpSide;
+        const x = -ClumpReach + (t % ClumpSide + random()) * step, z = -ClumpReach + (Math.floor(t / ClumpSide) + random()) * step;
+        clump.set([x, 0, z, 0, 1, 0,
           random() * Math.PI * 2, scale[0] + (scale[1] - scale[0]) * random(), 0.85 + 0.3 * random(), 0, 0, 0], t * 12);
       }
       // The tussock's vertices with this clump's instances, in an array of the bake's own.
