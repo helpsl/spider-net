@@ -114,6 +114,63 @@ const MaxHeight = GrassCards.Reach;
 /** How far a tussock's detail can be from its cell's distance (its own place within a metre, the cell's jitter, the player within their cell), metres: each level draws its cells this much either side of its band. */
 const LevelMargin = 1.5;
 
+/** Cells across the texture of the tussocks' ground (PlacedGLSL): a power of two, and more than the cells across the grass. */
+const PlacedCells = 64;
+
+// A tussock's point on the chart, from its cell.
+const TussockGLSL = `
+// A hash of a cell and a salt to [0, 1).
+float cellHash(ivec2 c, int salt) {
+  uint h = uint(c.x) * 0x27d4eb2du ^ uint(c.y) * 0x165667b1u ^ uint(salt) * 0x9e3779b9u;
+  h ^= h >> 15; h *= 0x85ebca6bu; h ^= h >> 13; h *= 0xc2b2ae35u; h ^= h >> 16;
+  return float(h) / 4294967296.0;
+}
+// A jittered point in its cell.
+vec2 tussockAt(ivec2 id) {
+  return (vec2(id) + 0.15 + 0.7 * vec2(cellHash(id, 1), cellHash(id, 2))) * ${Tiers[0].spacing.toFixed(2)};
+}
+// The ground at chart point w (above 'offset' on the sphere, 'up' there), as the terrain's mesh draws it (its heights
+// worked out ahead: TerrainHeights; or else the noise): its height, and its rise a metre along the chart's axes.
+float tussockGround(vec2 w, vec3 offset, vec3 up, out vec2 rise) {
+  vec4 ground;
+  if (groundAt(w, ground, rise))
+    return ground.x;
+  TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, 1.0);
+  float land = landAtWith(broad, w, 1.0, offset, up);
+  vec3 o, u;
+  rise = vec2(landAtWith(broad, w + vec2(1.0, 0.0), 1.0, o, u) - land, landAtWith(broad, w + vec2(0.0, 1.0), 1.0, o, u) - land);
+  return land;
+}`;
+
+/**
+ * The ground under each tussock round the player, worked out when the
+ * player's cell or the land's heights change, not in every vertex of
+ * every blade (it was a third of what the blades cost a phone): a texel a
+ * cell (the cell's indices, wrapped), its land height and rise.
+ */
+const placedFragmentShader = `#version 300 es
+precision highp float;
+precision highp int;
+uniform ivec2 u_firstCell;   // the cell at the least indices of those round the player
+out vec4 outPlaced;
+${ChartGLSL}
+${HeightsGLSL}
+${TussockGLSL}
+void main() {
+  ivec2 id = u_firstCell + ((ivec2(gl_FragCoord.xy) - u_firstCell) & ${PlacedCells - 1});
+  vec2 w = tussockAt(id);
+  vec3 offset, up;
+  surfaceFromChart(w, offset, up);
+  vec2 rise;
+  float land = tussockGround(w, offset, up, rise);
+  outPlaced = vec4(land, rise, 1.0);
+}`;
+const placedVertexShader = `#version 300 es
+void main() {
+  vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
 const vertexShader = `#version 300 es
 precision highp float;
 precision highp int;
@@ -153,14 +210,9 @@ ${ChartGLSL}
 ${HeightsGLSL}
 ${BladeGLSL}
 ${HerbCellGLSL}
-
-// A hash of a cell and a salt to [0, 1).
-float cellHash(ivec2 c, int salt) {
-  uint h = uint(c.x) * 0x27d4eb2du ^ uint(c.y) * 0x165667b1u ^ uint(salt) * 0x9e3779b9u;
-  h ^= h >> 15; h *= 0x85ebca6bu; h ^= h >> 13; h *= 0xc2b2ae35u; h ^= h >> 16;
-  return float(h) / 4294967296.0;
-}
-
+${TussockGLSL}
+uniform highp sampler2D u_placed;   // the ground under each tussock (placedFragmentShader), if it's there
+uniform bool u_placedReady;
 
 // Nothing drawn for this vertex (outside the view).
 void leaveOut() {
@@ -173,20 +225,17 @@ void main() {
   // or else the noise), if the ground there is grass.
   vec2 cell = u_playerCell + a_cell;
   ivec2 id = ivec2(cell);
-  vec2 w = (cell + 0.15 + 0.7 * vec2(cellHash(id, 1), cellHash(id, 2))) * ${Tiers[0].spacing.toFixed(2)};
+  vec2 w = tussockAt(id);
   vec3 offset, up;
   surfaceFromChart(w, offset, up);
   float land;
   vec2 rise;
-  vec4 ground;
-  if (groundAt(w, ground, rise))
-    land = ground.x;
-  else {
-    TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, 1.0);
-    land = landAtWith(broad, w, 1.0, offset, up);
-    vec3 o, u;
-    rise = vec2(landAtWith(broad, w + vec2(1.0, 0.0), 1.0, o, u) - land, landAtWith(broad, w + vec2(0.0, 1.0), 1.0, o, u) - land);
-  }
+  if (u_placedReady) {
+    vec4 placed = texelFetch(u_placed, id & ${PlacedCells - 1}, 0);
+    land = placed.x;
+    rise = placed.yz;
+  } else
+    land = tussockGround(w, offset, up, rise);
   // Grass where the terrain is green (see GrassDetailGLSL's grassy): above
   // the beach, below the snow, and not so steep it's rock (a rise of 1.1 m
   // a metre: 1 - normal's up part about 0.36).
@@ -432,7 +481,64 @@ export default class GrassRenderer {
     this.uniforms = UniformsOf(gl, this.program, ['u_viewProjection', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
       'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint', 'u_grassTop', ...LocalLightsUniforms,
       'u_herbs', 'u_herbClear', 'u_playerCell', 'u_level', 'u_levelUntil', 'u_tussockBlades', 'u_variantBlades', 'u_variantRow', 'u_rows', 'u_cols', ...BladeUniformNames,
-      ...ChartUniformNames, ...TerrainHeights.UniformNames]);
+      ...ChartUniformNames, ...TerrainHeights.UniformNames, 'u_placed', 'u_placedReady']);
+    if (gl.getExtension('EXT_color_buffer_float')) {
+      const texture = gl.createTexture()!, framebuffer = gl.createFramebuffer()!;
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, PlacedCells, PlacedCells);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      const program = CreateShaderProgram(gl, placedVertexShader, placedFragmentShader);
+      this.placed = { texture, framebuffer, program, vao: gl.createVertexArray()!, uniforms: UniformsOf(gl, program, ['u_firstCell', ...ChartUniformNames, ...TerrainHeights.UniformNames]) as Record<string, WebGLUniformLocation>, key: '' };
+    }
+  }
+
+  /** The ground under each tussock (placedFragmentShader): its texture and what fills it, and what it holds now (the player's cell, the chart, the heights: `key`). Null without float render targets. */
+  private placed: { texture: WebGLTexture, framebuffer: WebGLFramebuffer, program: WebGLProgram, vao: WebGLVertexArrayObject, uniforms: Record<string, WebGLUniformLocation>, key: string } | null = null;
+
+  /** The player's cell on the chart. */
+  private playerCell(around: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3 }): [number, number] {
+    const fromCentre = vec3.sub(Position(), around, Centre);
+    const along = vec3.dot(fromCentre, chart.Anchor);
+    return [Math.round(Radius * vec3.dot(fromCentre, chart.AxisX) / along / Tiers[0].spacing), Math.round(Radius * vec3.dot(fromCentre, chart.AxisZ) / along / Tiers[0].spacing)];
+  }
+
+  /** What the tussocks' ground is worked out from: `placed.key` when it's up to date. */
+  private placedKey(cell: readonly number[], chart: { Version: number, Heights?: TerrainHeights }) {
+    return chart.Heights?.Ready ? `${cell[0]} ${cell[1]} ${chart.Version} ${chart.Heights.Stamp}` : '';
+  }
+
+  /** Works out the ground under the tussocks round the player's cell again, if it's changed. Binds the default framebuffer and the whole canvas's viewport after. */
+  private place(eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number, Heights?: TerrainHeights }, around: ReadonlyVec3) {
+    const { gl, placed } = this;
+    if (!placed)
+      return;
+    const cell = this.playerCell(around, chart), key = this.placedKey(cell, chart);
+    if (!key || placed.key === key)
+      return;
+    const blend = gl.isEnabled(gl.BLEND), scissor = gl.isEnabled(gl.SCISSOR_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, placed.framebuffer);
+    gl.viewport(0, 0, PlacedCells, PlacedCells);
+    gl.disable(gl.BLEND);   // (float targets can't blend without EXT_float_blend)
+    gl.disable(gl.SCISSOR_TEST);
+    gl.useProgram(placed.program);
+    gl.bindVertexArray(placed.vao);
+    SetChartUniforms(gl, placed.uniforms, eye, chart);
+    chart.Heights!.Bind(placed.uniforms, 2);
+    gl.uniform2i(placed.uniforms.u_firstCell, cell[0] - PlacedCells / 2, cell[1] - PlacedCells / 2);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    if (blend)
+      gl.enable(gl.BLEND);
+    if (scissor)
+      gl.enable(gl.SCISSOR_TEST);
+    placed.key = key;
   }
 
   /** Starts growing the tussocks on a worker (once), the first time grass could be seen. */
@@ -503,12 +609,15 @@ export default class GrassRenderer {
    * begins (see Game.PrepareDraw). (The tussocks themselves are placed on
    * the GPU as they're drawn.)
    */
-  Prepare(around: ReadonlyVec3, season: number) {
+  Prepare(around: ReadonlyVec3, season: number, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number, Heights?: TerrainHeights }) {
     if (HeightAboveGround(around) > MaxHeight)
       return;
     this.startGrowing();
-    if (this.ready)
+    if (this.ready) {
       this.cards.FollowSeason(season);
+      if (HeightAboveGround(around) <= Tiers[0].outer)
+        this.place(eye, chart, around);
+    }
   }
 
   /**
@@ -527,19 +636,14 @@ export default class GrassRenderer {
     const height = HeightAboveGround(around);
     const tier = Tiers[0];
 
-    // The player's cell on the chart.
-    const a = chart.Anchor;
-    const fromCentre = vec3.sub(Position(), around, Centre);
-    const along = vec3.dot(fromCentre, a);
-    const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
-    const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
+    const cell = this.playerCell(around, chart);
 
     gl.useProgram(this.program);
     gl.disable(gl.CULL_FACE);
     gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
     SetChartUniforms(gl, u as Record<string, WebGLUniformLocation>, eye, chart);
     chart.Heights?.Bind(u, 2);
-    gl.uniform2f(u.u_playerCell, Math.round(pu / tier.spacing), Math.round(pv / tier.spacing));
+    gl.uniform2f(u.u_playerCell, cell[0], cell[1]);
     gl.uniform2f(u.u_levelUntil, Levels[0].until, Levels[1].until);
     gl.uniform3f(u.u_aroundFromCamera, around[0] - eye[0], around[1] - eye[1], around[2] - eye[2]);
     gl.uniform3f(u.u_shipFromCamera, shipPosition[0] - eye[0], shipPosition[1] - eye[1], shipPosition[2] - eye[2]);
@@ -566,6 +670,12 @@ export default class GrassRenderer {
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(u.u_herbs, 1);
     gl.uniform1fv(u.u_herbClear, herbs.Clear);
+    // (The tussocks' ground, if Prepare worked it out for this cell and these heights.)
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.placed?.texture ?? null);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(u.u_placed, 3);
+    gl.uniform1i(u.u_placedReady, this.placed && this.placed.key === this.placedKey(cell, chart) && this.placed.key ? 1 : 0);
     this.TrianglesDrawn = 0;
     if (height <= tier.outer)
       this.levels.forEach((level, l) => {
