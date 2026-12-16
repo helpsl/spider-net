@@ -232,6 +232,12 @@ void main() {
   v_column = floor(cellHash(c, 5) * ${Columns.toFixed(1)});
 
   vec2 corner = a_corner;
+  // Only as tall as its pictures have anything in: the clump's ground seen from that height (the higher of the two
+  // pictures it's between) and its blades above it. From the side that's a strip across the middle, and the rest of the
+  // square would be pixels worked out to draw nothing.
+  float seenFrom = min(ceil(v_row), ${(Rows - 1).toFixed(1)}) * ${(TopElevation / (Rows - 1)).toFixed(4)};
+  corner.y *= min(1.0, (${ClumpReach.toFixed(2)} * sin(seenFrom) + 0.75) / ${HalfWidth.toFixed(2)});
+  float pictureY = corner.y;
   // A gentle sway at the top.
   corner.x += step(0.0, corner.y) * sin(u_time * 1.3 + order * 6.283) * 0.04 * u_wind;
   float pull = min(1.5 * size, toCentre * 0.5);
@@ -243,7 +249,7 @@ void main() {
   // ground instead of standing out level from it like a ledge.
   world += up * dot(u_chart[0] * slope.x + u_chart[1] * slope.y, across);
 
-  v_uv = a_corner * 0.5 + 0.5;
+  v_uv = vec2(a_corner.x, pictureY) * 0.5 + 0.5;
   v_up = up;
   v_right = right;
   v_cardUp = cardUp;
