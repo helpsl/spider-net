@@ -39,21 +39,22 @@ import { MipCardAtlas } from "../CardMipsGpu";
  */
 
 /**
- * A clump: a tussock to each cell of a ClumpSide × ClumpSide grid, the cells the 3D tussocks' own size (GrassRenderer's
- * near tier's spacing), each tussock anywhere in its cell: so a card's clump is the 3D tussocks of its share of the ground,
- * as many, as evenly spread (as much of the ground covered, as little of their roots showing), and neighbours' clumps
- * meet with no gaps and no overlap.
+ * A clump: as many tussocks as the 3D tussocks have in a card's share of the ground (ClumpSide × ClumpSide of their own
+ * cells: GrassRenderer's near tier's spacing), so the cards' grass is as dense as theirs. Spread round the card's middle
+ * out to ClumpReach, well past its own share and thinning towards the edge, so neighbours' clumps run through each other
+ * and add up to an even sward: a card turns to face whoever looks, so a clump has to be round, and round clumps that only
+ * met would leave gaps at the corners between them (and square ones seams, as soon as they're seen from another side).
  */
 const ClumpSide = 6, TussockSpacing = 0.45;
-/** Grid spacing, metres: a card each (if the ground's grassy), its clump as wide. */
+/** Grid spacing, metres: a card each (if the ground's grassy). */
 const Spacing = ClumpSide * TussockSpacing;
-const ClumpReach = Spacing / 2;
+const ClumpReach = Spacing * 0.9;
 /** Cards from this distance (arriving one by one over InnerBand) out to Outer (leaving over OuterBand). */
 const Inner = 8, InnerBand = 4, Outer = 180, OuterBand = 45;
 /** How far a card at the far edge takes to shrink into the ground, metres (see the vertex shader). */
 const OuterShrink = 30;
 /** A card's half width, metres (it's square), and how high its centre is above the ground. */
-const HalfWidth = 1.7;
+const HalfWidth = ClumpReach + 0.4;
 const CentreHeight = 0.45;
 /** Atlas layout: clump pictures across, view heights up; each cell this many pixels square. */
 const Columns = 4, Rows = 4, CellPixels = 256;
@@ -174,9 +175,9 @@ float cellHash(ivec2 c, int salt) {
 void main() {
   vec2 cell = u_playerCell + a_cell;
   ivec2 c = ivec2(cell);
-  // Near the middle of its cell: off it by less than the blades spread past their clump's edge, so each stays over its
-  // own share of the ground and no bare patches are left between (the clumps themselves are scattered: no grid shows).
-  vec2 w = (cell + 0.5 + (vec2(cellHash(c, 1), cellHash(c, 2)) - 0.5) * 0.2) * ${Spacing.toFixed(2)};
+  // Somewhere about the middle of its cell, so from afar they don't line up into a grid (their clumps run through
+  // their neighbours': see ClumpReach, so none leaves a bare patch).
+  vec2 w = (cell + 0.5 + (vec2(cellHash(c, 1), cellHash(c, 2)) - 0.5) * 0.6) * ${Spacing.toFixed(2)};
 
   // The ground there, as the terrain's mesh draws it (so cards sit on it):
   // its heights worked out ahead (TerrainHeights); or else the noise, at
@@ -328,11 +329,13 @@ void main() {
     texture(u_atlas, (vec2(v_column, min(row + 1.0, ${(Rows - 1).toFixed(1)})) + v_uv) * cell).a, blend);
   // The share of the pixel the clump's blades cover (the pictures' alpha: see Bake), as the 3D tussocks' blades,
   // thinner than a pixel from here, cover theirs: as many of its samples (alpha to coverage: see DrawCutOut).
-  ivec2 at = ivec2(gl_FragCoord.xy) & 3;
-  float least = u_dither ? (float((at.x * 5 + at.y * 11 + (at.x ^ at.y) * 6) & 15) + 0.5) / 16.0 : 0.06;
-  if (a < least)
+  // (Which samples: by the alpha alone, so clumps behind each other, as thin, would cover the same ones and no more
+  // between them. So each pixel's alpha is nudged, differently for each picture, by less than a sample's worth.
+  // Without samples, the nudge decides the whole pixel: noise, not a pattern, which would show as a screen.)
+  float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + v_column * 17.0 + row * 5.0, vec2(0.06711056, 0.00583715))));
+  if (u_dither ? a < noise : a < 0.06)
     discard;
-  outColor = vec4(0.0, 0.0, 0.0, a);
+  outColor = vec4(0.0, 0.0, 0.0, clamp(a + (noise - 0.5) * 0.25, 0.0, 1.0));
 }`;
 
 /**
@@ -502,8 +505,11 @@ export default class GrassCards {
       // (Laid out as GrassRenderer's instances: offset, up, yaw-scale-tint, slope: on flat ground.)
       const clump = new Float32Array(ClumpSize * 12);
       for (let t = 0; t < ClumpSize; t++) {
-        const step = 2 * ClumpReach / ClumpSide;
-        const x = -ClumpReach + (t % ClumpSide + random()) * step, z = -ClumpReach + (Math.floor(t / ClumpSide) + random()) * step;
+        // (As many to the square metre as (1 - (r / reach)²)², at r from the middle: evenly, one to each of as many equal
+        // shares of that, and turned on by the golden angle, each a little off its place.)
+        const share = (t + random()) / ClumpSize, distance = ClumpReach * Math.sqrt(1 - Math.cbrt(1 - share));
+        const angle = (t * 2.399963 + (random() - 0.5) * 0.8);
+        const x = Math.cos(angle) * distance, z = Math.sin(angle) * distance;
         clump.set([x, 0, z, 0, 1, 0,
           random() * Math.PI * 2, scale[0] + (scale[1] - scale[0]) * random(), 0.85 + 0.3 * random(), 0, 0, 0], t * 12);
       }
