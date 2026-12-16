@@ -38,8 +38,16 @@ import { MipCardAtlas } from "../CardMipsGpu";
  * - Only wedges on screen are drawn (see Sectors).
  */
 
-/** Grid spacing, metres: a card each (if the ground's grassy). */
-const Spacing = 2.4;
+/**
+ * A clump: a tussock to each cell of a ClumpSide × ClumpSide grid, the cells the 3D tussocks' own size (GrassRenderer's
+ * near tier's spacing), each tussock anywhere in its cell: so a card's clump is the 3D tussocks of its share of the ground,
+ * as many, as evenly spread (as much of the ground covered, as little of their roots showing), and neighbours' clumps
+ * meet with no gaps and no overlap.
+ */
+const ClumpSide = 6, TussockSpacing = 0.45;
+/** Grid spacing, metres: a card each (if the ground's grassy), its clump as wide. */
+const Spacing = ClumpSide * TussockSpacing;
+const ClumpReach = Spacing / 2;
 /** Cards from this distance (arriving one by one over InnerBand) out to Outer (leaving over OuterBand). */
 const Inner = 8, InnerBand = 4, Outer = 180, OuterBand = 45;
 /** How far a card at the far edge takes to shrink into the ground, metres (see the vertex shader). */
@@ -51,13 +59,7 @@ const CentreHeight = 0.45;
 const Columns = 4, Rows = 4, CellPixels = 256;
 /** The view heights the rows show: from the side (0) up to this many radians above the ground. */
 const TopElevation = 80 * Math.PI / 180;
-/**
- * A clump: tussocks a to a cell of a ClumpSide × ClumpSide grid over a square ClumpReach either side of its middle, each
- * anywhere in its cell: as the 3D tussocks stand (as many to the square metre, so as much of the ground is covered and as
- * little of their roots shows), and a little past the card's own share of the ground (Spacing across), so neighbours'
- * clumps run into each other with no gaps between, whichever way they're seen from.
- */
-const ClumpSide = 6, ClumpReach = 1.3;
+/** Tussocks in a clump. */
 const ClumpSize = ClumpSide * ClumpSide;
 /** Most mip levels made (cells 256 pixels down to 4). */
 const MaxLevel = 6;
@@ -172,9 +174,9 @@ float cellHash(ivec2 c, int salt) {
 void main() {
   vec2 cell = u_playerCell + a_cell;
   ivec2 c = ivec2(cell);
-  // Near the middle of its cell: off it enough that they don't line up into a grid from afar, and no more, so each
-  // stays over its own share of the ground and the clumps (wider than it: see ClumpReach) leave no bare patches between.
-  vec2 w = (cell + 0.5 + (vec2(cellHash(c, 1), cellHash(c, 2)) - 0.5) * 0.3) * ${Spacing.toFixed(1)};
+  // Near the middle of its cell: off it by less than the blades spread past their clump's edge, so each stays over its
+  // own share of the ground and no bare patches are left between (the clumps themselves are scattered: no grid shows).
+  vec2 w = (cell + 0.5 + (vec2(cellHash(c, 1), cellHash(c, 2)) - 0.5) * 0.2) * ${Spacing.toFixed(2)};
 
   // The ground there, as the terrain's mesh draws it (so cards sit on it):
   // its heights worked out ahead (TerrainHeights); or else the noise, at
