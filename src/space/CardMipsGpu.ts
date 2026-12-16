@@ -48,9 +48,11 @@ out vec4 outColor;
 /** The drawn pictures (RGBA8), premultiplied (level 0 of the averaging). */
 const premultiplyShader = `${header}
 uniform sampler2D u_source;
+uniform vec4 u_over;   // w 1: the pictures were resolved from samples over this background (its alpha 0)
 void main() {
   vec4 c = texelFetch(u_source, ivec2(gl_FragCoord.xy), 0);
-  outColor = vec4(c.rgb * c.a, c.a);
+  // (Resolved: the texel is its samples' average, the empty ones the background's colour. Without that, what's left is the covered ones' sum.)
+  outColor = vec4(u_over.w > 0.5 ? max(c.rgb - (1.0 - c.a) * u_over.rgb, 0.0) : c.rgb * c.a, c.a);
 }`;
 
 /** The next level: 2 × 2 averages (of premultiplied values). */
@@ -160,7 +162,7 @@ function Made(gl: WebGL2RenderingContext) {
     };
     m = {
       passes: {
-        premultiply: pass(premultiplyShader, ['u_source']),
+        premultiply: pass(premultiplyShader, ['u_source', 'u_over']),
         halve: pass(halveShader, ['u_level']),
         block: pass(blockShader, ['u_level', 'u_state', 'u_searching', 'u_scales', 'u_block', 'u_cell']),
         cell: pass(cellShader, ['u_blocks', 'u_count']),
@@ -203,9 +205,13 @@ function FloatTexture(gl: WebGL2RenderingContext, width: number, height: number,
  * thinner than a texel then come out as wide as they cover on average,
  * and edges as smooth as the samples make them; drawn at the atlas's own
  * size, a sample a texel, such parts are speckle.
+ *
+ * `resolved`: the pictures were drawn multisampled over `background` (alpha
+ * 0) and resolved, so a texel partly covered holds its samples' average,
+ * the background's colour among them: taken out again here.
  */
 export async function MipCardAtlas(gl: WebGL2RenderingContext, source: WebGLTexture, width: number, height: number, atlas: WebGLTexture,
-  x: number, y: number, columns: number, rows: number, cellPixels: number, maxLevel: number, background: readonly [number, number, number], fill = 0, skip = 0) {
+  x: number, y: number, columns: number, rows: number, cellPixels: number, maxLevel: number, background: readonly [number, number, number], fill = 0, skip = 0, resolved = false) {
   const { passes, framebuffer, float } = Made(gl);
   // (Read texel by texel: no mipmaps needed for it to be complete.)
   gl.bindTexture(gl.TEXTURE_2D, source);
@@ -294,7 +300,7 @@ export async function MipCardAtlas(gl: WebGL2RenderingContext, source: WebGLText
     begin();
     let w = width, h = height;
     let level = texture(w, h);
-    draw(passes.premultiply, level, 0, 0, 0, w, h, { u_source: source });
+    draw(passes.premultiply, level, 0, 0, 0, w, h, { u_source: source }, (u) => gl.uniform4f(u.u_over, background[0], background[1], background[2], resolved ? 1 : 0));
     // Each cell's share kept at full size (x), as is.
     const kept = shares(level, w, h, cellPixels, [1, 1, 1, 1]);
     for (let l = 0; l <= maxLevel + skip; l++) {
