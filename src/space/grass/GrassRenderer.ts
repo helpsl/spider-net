@@ -106,8 +106,6 @@ const Levels = [
 ];
 /** Blade length, metres: meadow grass. Arched over, a tussock stands 0.8 of it tall, times its tier's scale: 0.4 to 0.55 m. */
 const BladeLength = 0.55;
-/** Each tussock shrinks into the ground over this many metres, at its own place in its tier's band. */
-const FadeWidth = 1.5;
 const VariantsPerTier = 4;
 /** No grass is drawn (or worked out) with the player higher than this above the ground: it would all be past the last tier. */
 const MaxHeight = GrassCards.Reach;
@@ -245,6 +243,15 @@ void main() {
   }
   vec3 base = u_anchorFromCamera + offset + up * land;
   float distance = length(base - u_aroundFromCamera);
+  // Within its tier's edges only: each tussock goes (and comes) at once, at
+  // its own place in the band (a number from its yaw, so the next tier's
+  // arrive where this one's leave), as the cards beyond come and go.
+  float yaw = cellHash(id, 3) * PI * 2.0;
+  float order = fract(yaw * 0.1591549 * 13.0);
+  if (distance > u_fade.z - u_fade.w * order || (u_fade.x > 0.0 && distance < u_fade.x + u_fade.y * order)) {
+    leaveOut();
+    return;
+  }
   // Its blades' detail by its distance (Levels), each tussock at its own place within a metre of each step.
   float near = distance + cellHash(id, 7) - 0.5;
   int level = near > u_levelUntil.x ? (near > u_levelUntil.y ? 2 : 1) : 0;
@@ -269,24 +276,11 @@ void main() {
   vec3 wind = vec3(r5.x, clamp(r5.y + along * 0.5, 0.0, 1.0), r5.z);
   float ao = clamp(r5.w, 0.22, 1.0);
 
-  float yaw = cellHash(id, 3) * PI * 2.0;
   float scale = mix(${Tiers[0].scale[0].toFixed(2)}, ${Tiers[0].scale[1].toFixed(2)}, cellHash(id, 4));
   float tint = 0.85 + 0.3 * cellHash(id, 5);
   // The slope as a vector along the ground: the rise per metre in any direction is its dot with that direction.
   vec3 slope = u_chart[0] * rise.x + u_chart[1] * rise.y;
 
-  // Shrink into the ground near the tier's edges, so tussocks never pop.
-  // Leaving (and arriving) one by one, each at its own place in the band:
-  // a number from the tussock's yaw, so the next tier's arrive where this
-  // one's leave.
-  float order = fract(yaw * 0.1591549 * 13.0);
-  float leaves = u_fade.z - u_fade.w * order;
-  float fade = smoothstep(leaves, leaves - ${FadeWidth.toFixed(1)}, distance);
-  if (u_fade.x > 0.0) {
-    float arrives = u_fade.x + u_fade.y * order;
-    fade *= smoothstep(arrives, arrives + ${FadeWidth.toFixed(1)}, distance);
-  }
-  scale *= fade;
   // Room for the small plant in its cell of their grid, if there's one (Herbs): the tussocks round it shrink away.
   vec2 herbAt;
   float herbSize;

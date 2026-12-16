@@ -187,7 +187,7 @@ void main() {
   float rise = length(slope);
   vec3 base = u_anchorFromCamera + offset + up * land;
 
-  // Arriving and leaving one by one, each at its own place in the bands.
+  // Arriving and leaving one by one, each at its own place in the bands (arriving at once, full size: where the 3D tussocks leave).
   float distance = length(base - u_aroundFromCamera);
   float order = cellHash(c, 3);
   // At the far edge, each card shrinks into the ground over OuterShrink
@@ -196,7 +196,7 @@ void main() {
   // player walked, which on a slope facing them swept down it like a wave.
   float leaves = ${Outer.toFixed(1)} - ${OuterBand.toFixed(1)} * order;
   float arrives = ${Inner.toFixed(1)} + ${InnerBand.toFixed(1)} * order;
-  float size = smoothstep(leaves, leaves - ${OuterShrink.toFixed(1)}, distance) * smoothstep(arrives, arrives + 1.5, distance);
+  float size = smoothstep(leaves, leaves - ${OuterShrink.toFixed(1)}, distance) * step(arrives, distance);
   if (land < 2.5 || land > u_grassTop || rise > 1.1 || size <= 0.0) {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);   // outside the view: nothing drawn
     return;
