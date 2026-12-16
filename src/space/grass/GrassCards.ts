@@ -48,7 +48,9 @@ import { MipCardAtlas } from "../CardMipsGpu";
 const ClumpSide = 6, TussockSpacing = 0.45;
 /** Grid spacing, metres: a card each (if the ground's grassy). */
 const Spacing = ClumpSide * TussockSpacing;
-const ClumpReach = Spacing * 0.9;
+// (Reaching just to the neighbours' middles: with the thinning below, the clumps round any point then add up to within
+// a sixteenth of the same everywhere. Shorter, and the corners between four cards are left thin: holes, seen from above.)
+const ClumpReach = Spacing;
 /** Cards from this distance (arriving one by one over InnerBand) out to Outer (leaving over OuterBand). */
 const Inner = 8, InnerBand = 4, Outer = 180, OuterBand = 45;
 /** How far a card at the far edge takes to shrink into the ground, metres (see the vertex shader). */
@@ -177,7 +179,7 @@ void main() {
   ivec2 c = ivec2(cell);
   // Somewhere about the middle of its cell, so from afar they don't line up into a grid (their clumps run through
   // their neighbours': see ClumpReach, so none leaves a bare patch).
-  vec2 w = (cell + 0.5 + (vec2(cellHash(c, 1), cellHash(c, 2)) - 0.5) * 0.6) * ${Spacing.toFixed(2)};
+  vec2 w = (cell + 0.5 + (vec2(cellHash(c, 1), cellHash(c, 2)) - 0.5) * 0.3) * ${Spacing.toFixed(2)};
 
   // The ground there, as the terrain's mesh draws it (so cards sit on it):
   // its heights worked out ahead (TerrainHeights); or else the noise, at
