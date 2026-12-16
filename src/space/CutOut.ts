@@ -22,7 +22,7 @@ export type CutOutPass = 'smooth' | 'depth' | 'colour';
  * in the frame's colour mask (RGB, not alpha). Leaves the depth
  * test as it found it (LESS, writing), colour writes on.
  */
-export function DrawCutOut(gl: WebGL2RenderingContext, smooth: boolean, draw: (pass: CutOutPass) => void, prepass = true) {
+export function DrawCutOut(gl: WebGL2RenderingContext, smooth: boolean, draw: (pass: CutOutPass) => void, prepass = true, coverage = false) {
   if (smooth) {
     gl.colorMask(true, true, true, false);
     gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
@@ -34,7 +34,14 @@ export function DrawCutOut(gl: WebGL2RenderingContext, smooth: boolean, draw: (p
     draw('smooth');
   } else {
     gl.colorMask(false, false, false, false);
+    // (With `coverage`, on a multisampled canvas: the prepass takes as many of a pixel's samples as its alpha says, so
+    // thin things too small for a pixel cover their share of it and what's behind shows in the rest; the colour pass
+    // still shades only what the prepass kept.)
+    if (coverage)
+      gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     draw('depth');
+    if (coverage)
+      gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     gl.colorMask(true, true, true, false);
     gl.depthMask(false);
     gl.depthFunc(gl.EQUAL);

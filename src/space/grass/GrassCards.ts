@@ -24,8 +24,8 @@ import { MipCardAtlas } from "../CardMipsGpu";
  * - The pictures (an atlas: Columns clumps, each seen from Rows heights,
  *   from the side to nearly overhead) are rendered once at load from the
  *   near tier's tussocks, their blades built as GrassRenderer builds them (BladeGLSL) (Bake). Their mipmaps are made here (MipCardAtlas), with
- *   each level's alpha scaled so the clump covers as much as it did at full
- *   size (cut-out grass otherwise thins away with distance).
+ *   each level's alpha the share of the texel the blades cover: the cards are drawn covering that share of each pixel
+ *   (see the depth pass), as the 3D tussocks' thin blades do, and lit as they are, so the two match where they hand over.
  * - Everything about where a card goes is worked out on the GPU, in its
  *   vertex shader: a fixed grid of cells round the player (one instance
  *   each), each cell's jittered spot on the terrain's chart, the land
@@ -51,16 +51,14 @@ const CentreHeight = 0.45;
 const Columns = 4, Rows = 4, CellPixels = 256;
 /** The view heights the rows show: from the side (0) up to this many radians above the ground. */
 const TopElevation = 80 * Math.PI / 180;
-/** Tussocks in a clump. */
-const ClumpSize = 16;
+/** Tussocks in a clump: as many as the 3D tussocks have in the ground a card stands for (so as much of it is covered, and as little of their roots shows). */
+const ClumpSize = 28;
 /** Most mip levels made (cells 256 pixels down to 4). */
 const MaxLevel = 6;
 /** Steps of the year the pictures are rendered again at (as the trees': the season changes with the place, see DayNight.SeasonAt). */
 const SeasonSteps = 32;
-/** The normal round the clumps: facing the viewer. */
-const NormalBackground: [number, number, number] = [0.5, 0.5, 1];
-/** The colour round the clumps (transparent), so their edges blend to green, not black. */
-const Background: [number, number, number] = [0.2, 0.32, 0.12];
+/** Round the clumps: nothing (the pictures are kept premultiplied: see MipCardAtlas's `coverage`). */
+const Background: [number, number, number] = [0, 0, 0];
 
 // The tussocks' blades, built as the 3D tussocks' are (GrassRenderer:
 // BladeGLSL, from Verdant's organs): a clump's tussocks (instances at 5 and
@@ -106,10 +104,12 @@ void main() {
 }`;
 
 // The same colouring as the 3D tussocks (GrassRenderer), in the season
-// baked for, unlit (the cards are lit when drawn), with their ambient
-// occlusion folded in; and each blade's normal, as seen in the picture
-// (x right, y up, z towards the viewer; facing it, blades being two-sided),
-// for lighting the card.
+// baked for, unlit (the cards are lit when drawn, as the tussocks are);
+// each blade's normal, as seen in the picture (x right, y up, z to the
+// viewer: the side of the blade that faces them, blades being two-sided);
+// and what the tussocks' lighting takes from where on the blade a point
+// is: how much of the sky reaches it, how much of the sun, and how much
+// of the sun comes through the blade (GrassRenderer's fragment shader).
 const bakeFragmentShader = `#version 300 es
 precision highp float;
 in vec3 v_color;
@@ -121,13 +121,16 @@ uniform mat3 u_view;       // the bake camera's turn: world to picture axes
 uniform vec3 u_tipTint;    // the tips' highlight in the season (GrassRenderer.SeasonTint then)
 layout (location = 0) out vec4 outColor;
 layout (location = 1) out vec4 outNormal;
+layout (location = 2) out vec4 outShade;
 void main() {
   vec3 tip = mix(vec3(0.42, 0.62, 0.22), vec3(0.68, 0.66, 0.30), v_hue) * u_tipTint;
   vec3 color = mix(v_color * 0.55, mix(v_color * 1.15, tip, 0.55), smoothstep(0.0, 0.85, v_height));
-  outColor = vec4(color * (0.6 + 0.4 * v_ao), 1.0);
+  outColor = vec4(color, 1.0);
   vec3 n = u_view * normalize(gl_FrontFacing ? v_normal : -v_normal);
   if (n.z < 0.0) n = -n;
   outNormal = vec4(n * 0.5 + 0.5, 1.0);
+  float open = mix(0.3, 1.0, smoothstep(0.0, 0.7, v_height));
+  outShade = vec4(0.45 + 0.55 * v_ao, open, open * mix(0.5, 1.0, v_height), 1.0);
 }`;
 
 const cardVertexShader = `#version 300 es
@@ -249,6 +252,8 @@ in vec3 v_cardUp;
 in vec3 v_toCamera;
 uniform sampler2D u_atlas;     // the clumps' colours, in the season (see Bake)
 uniform sampler2D u_normals;   // ... and their blades' normals, in the pictures' axes
+uniform sampler2D u_shades;    // ... and how much of the sky and of the sun reaches each point, and of the sun through its blade
+uniform vec3 u_moonDirection;
 uniform vec3 u_toSun;
 uniform vec3 u_sunColor;
 uniform vec3 u_ambient;
@@ -262,27 +267,37 @@ void main() {
   vec2 cell = vec2(1.0 / ${Columns.toFixed(1)}, 1.0 / ${Rows.toFixed(1)});
   vec2 lowAt = (vec2(v_column, row) + v_uv) * cell;
   vec2 highAt = (vec2(v_column, min(row + 1.0, ${(Rows - 1).toFixed(1)})) + v_uv) * cell;
+  // (Each texel's values are kept times the share of it the blades cover, so what's read is a sum over the blades' parts
+  // of the texels round about, weighed by their shares: over the alpha read with it, their average, with nothing of the gaps in it.)
   vec4 picture = mix(texture(u_atlas, lowAt), texture(u_atlas, highAt), blend);
+  picture.rgb /= max(picture.a, 1e-3);
   //CUT
   if (picture.a < 0.5)
     discard;
   //END
-  // Lit by its blades' own normals (baked with the picture), as the 3D
-  // tussocks are: brighter where blades face the sun, glowing when it's
-  // behind them. (Their mipmaps average the normals: far off, rounder.)
-  // Halfway to the ground's up: a clump also catches light scattered down
-  // through it, and where its blades average out (far off, in the mipmaps)
-  // it's lit as before, as a whole.
-  vec3 baked = mix(texture(u_normals, lowAt).xyz, texture(u_normals, highAt).xyz, blend) * 2.0 - 1.0;
-  vec3 blades = normalize(v_right) * baked.x + normalize(v_cardUp) * baked.y + normalize(v_toCamera) * baked.z;
-  vec3 n = normalize(mix(normalize(v_up), blades, 0.5) + 1e-4 * v_up);
+  // Lit as the 3D tussocks are (GrassRenderer's fragment shader, term for
+  // term), by its blades' own normals and what's baked of where on the
+  // blade each point is, so a clump is the colour its tussocks were before
+  // it took their place. (Their mipmaps average them: far off, a clump is lit as a whole.)
+  // The blades' normals' average: as long as they agree (close up, a blade a texel). Far off, blades at all angles share
+  // a texel, and the sun on them is not the sun on their average (those turned from it get none, not less than none):
+  // the less they agree, the more as on normals all round the side facing the viewer (a quarter of 1 + cos, on average).
+  vec4 normalRead = mix(texture(u_normals, lowAt), texture(u_normals, highAt), blend);
+  vec3 seen = normalRead.xyz / max(normalRead.a, 1e-3) * 2.0 - 1.0;
+  float agree = length(seen);
+  vec3 n = (normalize(v_right) * seen.x + normalize(v_cardUp) * seen.y + normalize(v_toCamera) * seen.z) / max(agree, 1e-3);
+  float together = clamp(2.0 * agree - 1.0, 0.0, 1.0);
+  float sunOn = mix((1.0 + dot(n, u_toSun)) * 0.25, max(dot(n, u_toSun), 0.0), together);
+  float moonOn = mix((1.0 - dot(n, u_moonDirection)) * 0.25, max(dot(n, -u_moonDirection), 0.0), together);
+  vec4 shadeRead = mix(texture(u_shades, lowAt), texture(u_shades, highAt), blend);
+  vec3 shade = shadeRead.rgb / max(shadeRead.a, 1e-3);
   vec3 toEye = normalize(-v_fromCamera);
-  float direct = 0.25 + 0.5 * max(dot(n, u_toSun), 0.0);
-  float through = pow(max(dot(-toEye, u_toSun), 0.0), 4.0) * 0.5;
-  vec3 light = u_ambient * 0.85 + u_sunColor * (direct + through) + u_moonColor * 0.35;
-  // A little darker and less yellow than the pictures: from afar a clump is
-  // mostly its shaded inside, not the lit tips the pictures show.
-  outColor = vec4(display(albedo(picture.rgb * vec3(0.8, 0.85, 0.8) * u_climateTint) * light), 1.0);
+  float direct = sunOn * shade.g;
+  float behind = max(dot(-toEye, u_toSun), 0.0);
+  float through = (pow(behind, 3.0) * 0.55 + behind * 0.12) * shade.b;
+  vec3 light = u_ambient * shade.r + u_sunColor * direct + u_sunColor * vec3(1.05, 1.1, 0.6) * through
+    + u_moonColor * moonOn * 0.5;
+  outColor = vec4(display(albedo(picture.rgb * u_climateTint) * light), 1.0);
 }`;
 
 /** The cards' colour pass after a depth prepass (see CutOut): no discard (only pixels at the prepass's depth are drawn). */
@@ -295,15 +310,20 @@ in vec2 v_uv;
 in float v_row;
 in float v_column;
 uniform sampler2D u_atlas;
+uniform bool u_dither;   // no samples to share out (the canvas isn't multisampled): a pixel in so many, by the alpha
 out vec4 outColor;
 void main() {
   float row = floor(v_row), blend = v_row - row;
   vec2 cell = vec2(1.0 / ${Columns.toFixed(1)}, 1.0 / ${Rows.toFixed(1)});
   float a = mix(texture(u_atlas, (vec2(v_column, row) + v_uv) * cell).a,
     texture(u_atlas, (vec2(v_column, min(row + 1.0, ${(Rows - 1).toFixed(1)})) + v_uv) * cell).a, blend);
-  if (a < 0.5)
+  // The share of the pixel the clump's blades cover (the pictures' alpha: see Bake), as the 3D tussocks' blades,
+  // thinner than a pixel from here, cover theirs: as many of its samples (alpha to coverage: see DrawCutOut).
+  ivec2 at = ivec2(gl_FragCoord.xy) & 3;
+  float least = u_dither ? (float((at.x * 5 + at.y * 11 + (at.x ^ at.y) * 6) & 15) + 0.5) / 16.0 : 0.06;
+  if (a < least)
     discard;
-  outColor = vec4(0.0);
+  outColor = vec4(0.0, 0.0, 0.0, a);
 }`;
 
 /**
@@ -322,14 +342,16 @@ export default class GrassCards {
   private readonly offsets = SectorOffsets(Spacing, Inner, Outer);
   private readonly visible = new Uint8Array(Sectors);
   private atlas: WebGLTexture | null = null;
+  private readonly multisampled: boolean;
   private time = 0;
   /** Cards drawn last frame (2 triangles each), for checking the cost. */
   CardsDrawn = 0;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
+    this.multisampled = !!gl.getContextAttributes()?.antialias;
     const names = ['u_viewProjection', 'u_playerCell', 'u_aroundFromCamera', 'u_time', 'u_wind', 'u_logDepthFar',
-      ...ChartUniformNames, ...TerrainHeights.UniformNames, 'u_atlas', 'u_normals', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonColor', 'u_climateTint', 'u_grassTop'];
+      ...ChartUniformNames, ...TerrainHeights.UniformNames, 'u_atlas', 'u_normals', 'u_shades', 'u_dither', 'u_moonDirection', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonColor', 'u_climateTint', 'u_grassTop'];
     const make = (fragment: string) => {
       const program = CreateShaderProgram(gl, cardVertexShader, fragment);
       // (Null where a pass doesn't use one: setting it does nothing.)
@@ -408,7 +430,7 @@ export default class GrassCards {
     const { gl } = this;
     const { tussocks, bladeHeight, scale, seasonKeys, tipTint } = this.tussocks!;
     const size = CellPixels * Columns, height = CellPixels * Rows;
-    const targets = [0, 1].map(() => {
+    const targets = [0, 1, 2].map(() => {
       const texture = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, size, height);
@@ -422,13 +444,13 @@ export default class GrassCards {
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, targets[0], 0);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, targets[1], 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT2, gl.TEXTURE_2D, targets[2], 0);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
 
-    // Transparent, but the grass's own colour, so edges blend to green, not
-    // black; normals facing the viewer.
-    gl.clearBufferfv(gl.COLOR, 0, [Background[0], Background[1], Background[2], 0]);
-    gl.clearBufferfv(gl.COLOR, 1, [...NormalBackground, 0]);
+    // Nothing round the clumps (the atlases hold each texel's values times the share of it the blades cover).
+    for (let target = 0; target < 3; target++)
+      gl.clearBufferfv(gl.COLOR, target, [...Background, 0]);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
@@ -517,18 +539,23 @@ export default class GrassCards {
     // Their mipmaps, made on the GPU into the atlases (see MipCardAtlas).
     gl.deleteFramebuffer(framebuffer);
     gl.deleteRenderbuffer(depth);
-    const [atlas, normals] = [CreateCardAtlas(gl, size, height, MaxLevel + 1), CreateCardAtlas(gl, size, height, MaxLevel + 1)];
-    await MipCardAtlas(gl, targets[0], size, height, atlas, 0, 0, Columns, Rows, CellPixels, MaxLevel, Background);
-    await MipCardAtlas(gl, targets[1], size, height, normals, 0, 0, Columns, Rows, CellPixels, MaxLevel, NormalBackground);
+    const [atlas, normals, shades] = [0, 1, 2].map(() => CreateCardAtlas(gl, size, height, MaxLevel + 1));
+    await MipCardAtlas(gl, targets[0], size, height, atlas, 0, 0, Columns, Rows, CellPixels, MaxLevel, Background, 0, 0, false, true);
+    await MipCardAtlas(gl, targets[1], size, height, normals, 0, 0, Columns, Rows, CellPixels, MaxLevel, Background, 0, 0, false, true);
+    await MipCardAtlas(gl, targets[2], size, height, shades, 0, 0, Columns, Rows, CellPixels, MaxLevel, Background, 0, 0, false, true);
     targets.forEach((texture) => gl.deleteTexture(texture));
     if (this.atlas)
       gl.deleteTexture(this.atlas);
     if (this.normals)
       gl.deleteTexture(this.normals);
+    if (this.shades)
+      gl.deleteTexture(this.shades);
+    this.shades = shades;
     this.atlas = atlas;
     this.normals = normals;
   }
   private normals: WebGLTexture | null = null;
+  private shades: WebGLTexture | null = null;
 
 
   /**
@@ -538,7 +565,7 @@ export default class GrassCards {
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Heights?: TerrainHeights },
     around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number, wind: number) {
     this.CardsDrawn = 0;
-    if (!this.atlas || !this.normals || HeightAboveGround(around) > Outer)
+    if (!this.atlas || !this.normals || !this.shades || HeightAboveGround(around) > Outer)
       return;
     const { gl } = this;
     this.time += deltaTime;
@@ -568,6 +595,7 @@ export default class GrassCards {
       gl.uniform3fv(u.u_ambient, dayNight.LitAmbient);
       gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
       gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
+      gl.uniform3fv(u.u_moonDirection, dayNight.MoonDirection);
       gl.uniform3fv(u.u_climateTint, ClimateTintAt(around));
       gl.uniform1f(u.u_grassTop, GrassTopAt(around));
       gl.activeTexture(gl.TEXTURE0);
@@ -576,6 +604,10 @@ export default class GrassCards {
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, this.normals);
       gl.uniform1i(u.u_normals, 1);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, this.shades);
+      gl.uniform1i(u.u_shades, 3);
+      gl.uniform1i(u.u_dither, this.multisampled ? 0 : 1);
       gl.activeTexture(gl.TEXTURE0);
       gl.disable(gl.CULL_FACE);
       gl.bindVertexArray(this.vao);
@@ -600,7 +632,7 @@ export default class GrassCards {
         first += count;
       }
     };
-    DrawCutOut(gl, false, (pass) => drawPass(pass === 'depth' ? 'depth' : 'colour'));
+    DrawCutOut(gl, false, (pass) => drawPass(pass === 'depth' ? 'depth' : 'colour'), true, this.multisampled);
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
   }
