@@ -163,6 +163,40 @@ void main() {
   float land = tussockGround(w, offset, up, rise);
   outPlaced = vec4(land, rise, 1.0);
 }`;
+/** Texels a vertex in the built blades' textures (builtFragmentShader). */
+const BuiltTexels = 5;
+/**
+ * The blades as built, once: each vertex of each blade of every variant (a
+ * row a blade, as the organs' texture; BuiltTexels texels a vertex of its
+ * grid), all that Verdant's blade walk (bladeVertex: step by step from the
+ * blade's foot up to the vertex's row) and its organ's inputs come to. The
+ * tussocks' vertex shader reads these instead of walking each blade again
+ * for every vertex of it, every frame; a texture for each level of detail
+ * (its grid).
+ */
+const builtFragmentShader = `#version 300 es
+precision highp float;
+precision highp int;
+uniform int u_rows, u_cols;
+out vec4 outBuilt;
+${BladeGLSL}
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  int blade = at.y, vertex = at.x / ${BuiltTexels}, part = at.x - vertex * ${BuiltTexels};
+  organRow = 0;
+  vec4 r0 = organ(blade, 0), r1 = organ(blade, 1), r2 = organ(blade, 2), r3 = organ(blade, 3), r4 = organ(blade, 4), r5 = organ(blade, 5),
+    r6 = organ(blade, 6), r8 = organ(blade, 8), r9 = organ(blade, 9), r10 = organ(blade, 10);
+  vec3 bladeBase = r0.xyz + vec3(r0.w, r1.xy);
+  float len = r3.x + r3.y;
+  int s = vertex / u_cols, c = vertex - s * u_cols;
+  vec3 position, bladeNormal, spring, summer, autumn; float along;
+  bladeVertex(bladeBase, vec3(r1.zw, r2.x), r2.yzw, len, len * r3.z * 0.5, r3.w, r4.x, r4.y, r4.z, r6.x, r4.w,
+    r8.xyz, vec3(r8.w, r9.xy), vec3(r9.zw, r10.x), u_rows, u_cols, s, c, position, bladeNormal, spring, summer, autumn, along);
+  // (With the wind's sway, flutter and phase, and the shade among the blades, as the tussocks' shader takes them.)
+  outBuilt = part == 0 ? vec4(position, along) : part == 1 ? vec4(bladeNormal, clamp(r5.w, 0.22, 1.0))
+    : part == 2 ? vec4(spring, r5.x) : part == 3 ? vec4(summer, clamp(r5.y + along * 0.5, 0.0, 1.0)) : vec4(autumn, r5.z);
+}`;
+
 const placedVertexShader = `#version 300 es
 void main() {
   vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
@@ -211,6 +245,8 @@ ${HerbCellGLSL}
 ${TussockGLSL}
 uniform highp sampler2D u_placed;   // the ground under each tussock (placedFragmentShader), if it's there
 uniform bool u_placedReady;
+uniform highp sampler2D u_built;    // the blades as built, for this level's grid (builtFragmentShader), if they're there
+uniform bool u_builtReady;
 
 // Nothing drawn for this vertex (outside the view).
 void leaveOut() {
@@ -263,18 +299,28 @@ void main() {
     return;
   }
   organRow = u_variantRow[variant];
-  vec4 r0 = organ(blade, 0), r1 = organ(blade, 1), r2 = organ(blade, 2), r3 = organ(blade, 3), r4 = organ(blade, 4), r5 = organ(blade, 5),
-    r6 = organ(blade, 6), r8 = organ(blade, 8), r9 = organ(blade, 9), r10 = organ(blade, 10);
-  // (each input a + b x, at x = 1)
-  vec3 bladeBase = r0.xyz + vec3(r0.w, r1.xy);
-  float len = r3.x + r3.y;
-  int s = gl_VertexID / u_cols, c = gl_VertexID - s * u_cols;
-  vec3 position, bladeNormal, spring, summer, autumn; float along;
-  bladeVertex(bladeBase, vec3(r1.zw, r2.x), r2.yzw, len, len * r3.z * 0.5, r3.w, r4.x, r4.y, r4.z, r6.x, r4.w,
-    r8.xyz, vec3(r8.w, r9.xy), vec3(r9.zw, r10.x), u_rows, u_cols, s, c, position, bladeNormal, spring, summer, autumn, along);
-  // Verdant's wind: the blade's sway and phase, and flutter rising along it.
-  vec3 wind = vec3(r5.x, clamp(r5.y + along * 0.5, 0.0, 1.0), r5.z);
-  float ao = clamp(r5.w, 0.22, 1.0);
+  vec3 position, bladeNormal, spring, summer, autumn, wind; float along, ao;
+  if (u_builtReady) {
+    ivec2 at = ivec2(gl_VertexID * ${BuiltTexels}, organRow + blade);
+    vec4 b0 = texelFetch(u_built, at, 0), b1 = texelFetch(u_built, at + ivec2(1, 0), 0), b2 = texelFetch(u_built, at + ivec2(2, 0), 0),
+      b3 = texelFetch(u_built, at + ivec2(3, 0), 0), b4 = texelFetch(u_built, at + ivec2(4, 0), 0);
+    position = b0.xyz; along = b0.w;
+    bladeNormal = b1.xyz; ao = b1.w;
+    spring = b2.rgb; summer = b3.rgb; autumn = b4.rgb;
+    wind = vec3(b2.w, b3.w, b4.w);
+  } else {
+    vec4 r0 = organ(blade, 0), r1 = organ(blade, 1), r2 = organ(blade, 2), r3 = organ(blade, 3), r4 = organ(blade, 4), r5 = organ(blade, 5),
+      r6 = organ(blade, 6), r8 = organ(blade, 8), r9 = organ(blade, 9), r10 = organ(blade, 10);
+    // (each input a + b x, at x = 1)
+    vec3 bladeBase = r0.xyz + vec3(r0.w, r1.xy);
+    float len = r3.x + r3.y;
+    int s = gl_VertexID / u_cols, c = gl_VertexID - s * u_cols;
+    bladeVertex(bladeBase, vec3(r1.zw, r2.x), r2.yzw, len, len * r3.z * 0.5, r3.w, r4.x, r4.y, r4.z, r6.x, r4.w,
+      r8.xyz, vec3(r8.w, r9.xy), vec3(r9.zw, r10.x), u_rows, u_cols, s, c, position, bladeNormal, spring, summer, autumn, along);
+    // Verdant's wind: the blade's sway and phase, and flutter rising along it.
+    wind = vec3(r5.x, clamp(r5.y + along * 0.5, 0.0, 1.0), r5.z);
+    ao = clamp(r5.w, 0.22, 1.0);
+  }
 
   float scale = mix(${Tiers[0].scale[0].toFixed(2)}, ${Tiers[0].scale[1].toFixed(2)}, cellHash(id, 4));
   float tint = 0.85 + 0.3 * cellHash(id, 5);
@@ -475,7 +521,7 @@ export default class GrassRenderer {
     this.uniforms = UniformsOf(gl, this.program, ['u_viewProjection', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
       'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint', 'u_grassTop', ...LocalLightsUniforms,
       'u_herbs', 'u_herbClear', 'u_playerCell', 'u_level', 'u_levelUntil', 'u_tussockBlades', 'u_variantBlades', 'u_variantRow', 'u_rows', 'u_cols', ...BladeUniformNames,
-      ...ChartUniformNames, ...TerrainHeights.UniformNames, 'u_placed', 'u_placedReady']);
+      ...ChartUniformNames, ...TerrainHeights.UniformNames, 'u_placed', 'u_placedReady', 'u_built', 'u_builtReady']);
     if (gl.getExtension('EXT_color_buffer_float')) {
       const texture = gl.createTexture()!, framebuffer = gl.createFramebuffer()!;
       gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -489,6 +535,60 @@ export default class GrassRenderer {
       const program = CreateShaderProgram(gl, placedVertexShader, placedFragmentShader);
       this.placed = { texture, framebuffer, program, vao: gl.createVertexArray()!, uniforms: UniformsOf(gl, program, ['u_firstCell', ...ChartUniformNames, ...TerrainHeights.UniformNames]) as Record<string, WebGLUniformLocation>, key: '' };
     }
+  }
+
+  /** The blades as built (builtFragmentShader), a texture for each of Levels; null until they're grown, or without float render targets. */
+  private built: WebGLTexture[] | null = null;
+  /** Builds them (once the blades are grown; from Prepare, before the frame's drawing). */
+  private build() {
+    const { gl } = this, b = this.variants[0]?.set.blade;
+    if (this.built || !this.placed || !this.organs || !b)
+      return;
+    const blades = this.variants.reduce((n, v) => n + v.set.organCount, 0);
+    const program = CreateShaderProgram(gl, placedVertexShader, builtFragmentShader);
+    const u = UniformsOf(gl, program, ['u_rows', 'u_cols', ...BladeUniformNames]);
+    const framebuffer = gl.createFramebuffer()!;
+    const blend = gl.isEnabled(gl.BLEND), scissor = gl.isEnabled(gl.SCISSOR_TEST), depth = gl.isEnabled(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(program);
+    gl.bindVertexArray(this.placed.vao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.organs);
+    gl.uniform1i(u.u_organs, 0);
+    SetBladeShape(gl, u, b);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    this.built = Levels.map((level) => {
+      const width = (level.rows + 1) * level.cols * BuiltTexels;
+      const texture = gl.createTexture()!;
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, width, blades);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      gl.viewport(0, 0, width, blades);
+      gl.uniform1i(u.u_rows, level.rows);
+      gl.uniform1i(u.u_cols, level.cols);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return texture;
+    });
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(framebuffer);
+    gl.deleteProgram(program);
+    gl.bindVertexArray(null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    if (blend)
+      gl.enable(gl.BLEND);
+    if (scissor)
+      gl.enable(gl.SCISSOR_TEST);
+    if (depth)
+      gl.enable(gl.DEPTH_TEST);
   }
 
   /** The ground under each tussock (placedFragmentShader): its texture and what fills it, and what it holds now (the player's cell, the chart, the heights: `key`). Null without float render targets. */
@@ -609,6 +709,7 @@ export default class GrassRenderer {
     this.startGrowing();
     if (this.ready) {
       this.cards.FollowSeason(season);
+      this.build();
       if (HeightAboveGround(around) <= Tiers[0].outer)
         this.place(eye, chart, around);
     }
@@ -676,6 +777,11 @@ export default class GrassRenderer {
         gl.uniform1i(u.u_level, l);
         gl.uniform1i(u.u_rows, Levels[l].rows);
         gl.uniform1i(u.u_cols, Levels[l].cols);
+        gl.activeTexture(gl.TEXTURE4);
+        gl.bindTexture(gl.TEXTURE_2D, this.built ? this.built[l] : null);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.uniform1i(u.u_built, 4);
+        gl.uniform1i(u.u_builtReady, this.built ? 1 : 0);
         const inner = l ? Levels[l - 1].until - LevelMargin : 0, outer = Math.min(tier.outer, Levels[l].until + LevelMargin);
         const visible = FindVisibleSectors(this.visibleSectors, viewProjection, Math.max(0, inner), outer, around, eye, chart);
         gl.bindVertexArray(level.vao);
