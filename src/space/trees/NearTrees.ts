@@ -535,9 +535,12 @@ precision highp float;
 layout (location = 0) in vec3 a_position;
 layout (location = 1) in vec3 a_color;
 layout (location = 2) in float a_ao;
+layout (location = 3) in float a_carrier;   // the sway point that carries it in the wind + 1 (DetailedTree's Carriers; 0: none)
 ${detailShared}
 void main() {
-  place(a_position, a_color, a_ao, a_position);
+  vec3 at = a_position, none = vec3(0.0), none2 = vec3(0.0);
+  windPose(int(a_carrier) - 1, at, none, none2);
+  place(at, a_color, a_ao, a_position);
 }`;
 
 // A tube's segment (two rings), or its tip (a dome, or a flat end): its
@@ -734,6 +737,7 @@ precision highp float;
 layout (location = 0) in vec3 a_position;
 layout (location = 1) in vec3 a_color;
 layout (location = 2) in float a_ao;
+layout (location = 3) in float a_carrier;   // the limb's sway point that carries it in the wind + 1 (DetailedTree's LimbCarriers; 0: none)
 out vec3 v_color;
 out vec3 v_up;
 out vec3 v_fromCamera;
@@ -742,10 +746,13 @@ out vec4 v_bark;
 out vec3 v_smooth;
 out vec2 v_sun;
 ${shared}
+${WindInstancedGLSL}
 ${SunShadeGLSL}
 void main() {
   vec3 x, z;
-  vec3 world = treePoint(a_position, x, z);
+  vec3 at = a_position, none = vec3(0.0), none2 = vec3(0.0);
+  windPose(int(a_carrier) - 1, at, none, none2);
+  vec3 world = treePoint(at, x, z);
   v_sun = sunLeft(a_position, a_tree.x, world, a_ao);
   v_bark = vec4(0.0);
   v_smooth = vec3(0.0);
@@ -1076,7 +1083,7 @@ export default class NearTrees {
     this.shade = new SunShade(gl);
     // (Whole trees are solid: no u_coverage.)
     const detail = [...common.filter((name) => name !== 'u_coverage'), 'u_base', 'u_up', 'u_tree'];
-    this.detailWoodUniforms = Object.fromEntries(detail.map((name) => [name, GetUniformLocation(gl, this.detailWoodProgram, name)]));
+    this.detailWoodUniforms = Object.fromEntries([...detail, ...WindUniformNames].map((name) => [name, GetUniformLocation(gl, this.detailWoodProgram, name)]));
     this.detailTubeProgram = CreateShaderProgram(gl, detailTubeVertexShader, detailFragmentShader);
     const tubeNames = ['u_rings', 'u_sides', 'u_tip', 'u_crossSection', 'u_pad'];
     this.detailTubeUniforms = Object.fromEntries([...detail, ...tubeNames, 'u_slope', ...WindUniformNames].map((name) => [name, GetUniformLocation(gl, this.detailTubeProgram, name)]));
@@ -1091,7 +1098,7 @@ export default class NearTrees {
     this.forestUniforms = UniformsOf(gl, this.forestProgram, [...common, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin',
       'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_gloss', ...WindUniformNames, 'u_copies', 'u_trees', 'u_posed', 'u_copyCount', 'u_firstTree', 'u_crown']);
     this.forestOwnProgram = CreateShaderProgram(gl, forestOwnVertexShader, detailFragmentShader);
-    this.forestOwnUniforms = UniformsOf(gl, this.forestOwnProgram, common);
+    this.forestOwnUniforms = UniformsOf(gl, this.forestOwnProgram, [...common, ...WindInstancedUniformNames]);
     this.forestTrees = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.forestTrees);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -1463,7 +1470,8 @@ export default class NearTrees {
     const buffers: WebGLBuffer[] = [];
     // Its own meshes: as the wood (position, colour, ambient occlusion).
     const woodVertices = buffer(gl.ARRAY_BUFFER, tree.Vertices), woodIndices = buffer(gl.ELEMENT_ARRAY_BUFFER, tree.Indices);
-    buffers.push(woodVertices, woodIndices);
+    const woodCarriers = buffer(gl.ARRAY_BUFFER, tree.Carriers.length ? tree.Carriers : new Uint16Array(1));
+    buffers.push(woodVertices, woodIndices, woodCarriers);
     const wood = gl.createVertexArray()!;
     gl.bindVertexArray(wood);
     gl.bindBuffer(gl.ARRAY_BUFFER, woodVertices);
@@ -1471,6 +1479,9 @@ export default class NearTrees {
       gl.enableVertexAttribArray(at);
       gl.vertexAttribPointer(at, size, gl.FLOAT, false, TreeFloatsPerVertex * 4, offset * 4);
     });
+    gl.bindBuffer(gl.ARRAY_BUFFER, woodCarriers);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 1, gl.UNSIGNED_SHORT, false, 2, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, woodIndices);
     gl.bindVertexArray(null);
     const sets: DetailedSetBuffers[] = [];
@@ -1580,7 +1591,7 @@ export default class NearTrees {
     // Its own meshes (as the wood: position, colour, ambient occlusion), a tree an instance.
     let own: ForestKind['own'] = null;
     if (tree.Indices.length) {
-      const vertices = gl.createBuffer()!, indices = gl.createBuffer()!, array = gl.createVertexArray()!;
+      const vertices = gl.createBuffer()!, indices = gl.createBuffer()!, carriers = gl.createBuffer()!, array = gl.createVertexArray()!;
       gl.bindVertexArray(array);
       gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
       gl.bufferData(gl.ARRAY_BUFFER, tree.Vertices, gl.STATIC_DRAW);
@@ -1588,12 +1599,17 @@ export default class NearTrees {
         gl.enableVertexAttribArray(at);
         gl.vertexAttribPointer(at, size, gl.FLOAT, false, TreeFloatsPerVertex * 4, offset * 4);
       });
+      // (Carried by their limbs in the wind, as the wood is.)
+      gl.bindBuffer(gl.ARRAY_BUFFER, carriers);
+      gl.bufferData(gl.ARRAY_BUFFER, tree.LimbCarriers, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3, 1, gl.UNSIGNED_SHORT, false, 2, 0);
       this.bindInstances(species.instances);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tree.Indices, gl.STATIC_DRAW);
       gl.bindVertexArray(null);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      own = { array, count: tree.Indices.length, pointedAt: 0, buffers: [vertices, indices] };
+      own = { array, count: tree.Indices.length, pointedAt: 0, buffers: [vertices, indices, carriers] };
     }
     const made = { tree, copies: tree.Sets.reduce((sum, set) => sum + set.Count, 0), sets, own };
     this.forest.set(slot, made);
@@ -2810,6 +2826,10 @@ export default class NearTrees {
     const u = this.forestOwnUniforms;
     gl.useProgram(this.forestOwnProgram);
     setCommon(u);
+    // (Those that sway: carried by their limbs, as the wood is.)
+    this.limbPoses.Bind(LimbTurnUnit, LimbMoveUnit);
+    gl.uniform1i(u.u_limbTurn, LimbTurnUnit);
+    gl.uniform1i(u.u_limbMove, LimbMoveUnit);
     groups.forEach(({ kind, bands }, s) => {
       const species = this.species[s];
       if (!kind?.own || !species)
@@ -2837,7 +2857,6 @@ export default class NearTrees {
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(f.u_copies, 0);
     // (Those that sway: carried by their limbs, as the wood is. The poses' samplers on units of their own, apart from the integer textures'.)
-    this.limbPoses.Bind(LimbTurnUnit, LimbMoveUnit);
     gl.uniform1i(f.u_poseTurn, LimbTurnUnit);
     gl.uniform1i(f.u_poseMove, LimbMoveUnit);
     groups.forEach(({ kind, bands }, s) => {
