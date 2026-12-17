@@ -39,18 +39,21 @@ import { MipCardAtlas } from "../CardMipsGpu";
  */
 
 /**
- * A clump: as many tussocks as the 3D tussocks have in a card's share of the ground (ClumpSide × ClumpSide of their own
- * cells: GrassRenderer's near tier's spacing), so the cards' grass is as dense as theirs. Spread round the card's middle
- * out to ClumpReach, well past its own share and thinning towards the edge, so neighbours' clumps run through each other
- * and add up to an even sward: a card turns to face whoever looks, so a clump has to be round, and round clumps that only
- * met would leave gaps at the corners between them (and square ones seams, as soon as they're seen from another side).
+ * A clump: a round patch of the meadow, its tussocks as many to the square metre as the 3D ones (a tussock to each
+ * TussockSpacing square: GrassRenderer's near tier's), evenly, all the way out to ClumpReach: past the corners of the
+ * card's own share of the ground, wherever its neighbours stand in theirs (see the vertex shader), so the clumps cover
+ * the ground between them and lie over each other. Where they do, a pixel shows the densest of them and no more (each
+ * covers the same of its samples first: see the depth pass), which is the meadow as dense as it is, everywhere: the
+ * same sward from above as from the side. (Round, as a card turns to face whoever looks. Clumps thinning to their
+ * edges, to add up where they lie over each other, don't: the densest there is thin, and the cards show as rows.)
  */
 const ClumpSide = 6, TussockSpacing = 0.45;
 /** Grid spacing, metres: a card each (if the ground's grassy). */
 const Spacing = ClumpSide * TussockSpacing;
-// (Reaching just to the neighbours' middles: with the thinning below, the clumps round any point then add up to within
-// a sixteenth of the same everywhere. Shorter, and the corners between four cards are left thin: holes, seen from above.)
-const ClumpReach = Spacing;
+/** How far a card stands from the middle of its cell, at most, each way, in cells (see the vertex shader). */
+const Astray = 0.15;
+// (To the corner of its cell and as far again as it and the three it shares the corner with may stand off.)
+const ClumpReach = Spacing * (Math.SQRT1_2 + Astray * Math.SQRT2 + 0.03);
 /** Cards from this distance (arriving one by one over InnerBand) out to Outer (leaving over OuterBand). */
 const Inner = 8, InnerBand = 4, Outer = 180, OuterBand = 45;
 /** How far a card at the far edge takes to shrink into the ground, metres (see the vertex shader). */
@@ -63,7 +66,7 @@ const Columns = 4, Rows = 4, CellPixels = 256;
 /** The view heights the rows show: from the side (0) up to this many radians above the ground. */
 const TopElevation = 80 * Math.PI / 180;
 /** Tussocks in a clump. */
-const ClumpSize = ClumpSide * ClumpSide;
+const ClumpSize = Math.round(Math.PI * ClumpReach * ClumpReach / (TussockSpacing * TussockSpacing));
 /** Most mip levels made (cells 256 pixels down to 4). */
 const MaxLevel = 6;
 /** Steps of the year the pictures are rendered again at (as the trees': the season changes with the place, see DayNight.SeasonAt). */
@@ -156,7 +159,8 @@ uniform float u_grassTop;                 // how high the grass grows round here
 uniform vec3 u_aroundFromCamera;          // the player
 uniform float u_time;
 uniform float u_wind;
-out vec2 v_uv;
+out vec2 v_uv;       // in the picture from the height below the one it's seen from
+out vec2 v_uvHigh;   // ... and in the one from the height above
 out float v_row;
 out float v_column;
 out vec3 v_up;
@@ -177,9 +181,9 @@ float cellHash(ivec2 c, int salt) {
 void main() {
   vec2 cell = u_playerCell + a_cell;
   ivec2 c = ivec2(cell);
-  // Somewhere about the middle of its cell, so from afar they don't line up into a grid (their clumps run through
+  // Somewhere about the middle of its cell, so from afar they don't line up into a grid (their clumps lie over
   // their neighbours': see ClumpReach, so none leaves a bare patch).
-  vec2 w = (cell + 0.5 + (vec2(cellHash(c, 1), cellHash(c, 2)) - 0.5) * 0.3) * ${Spacing.toFixed(2)};
+  vec2 w = (cell + 0.5 + (vec2(cellHash(c, 1), cellHash(c, 2)) - 0.5) * ${(2 * Astray).toFixed(2)}) * ${Spacing.toFixed(2)};
 
   // The ground there, as the terrain's mesh draws it (so cards sit on it):
   // its heights worked out ahead (TerrainHeights); or else the noise, at
@@ -232,11 +236,18 @@ void main() {
   v_column = floor(cellHash(c, 5) * ${Columns.toFixed(1)});
 
   vec2 corner = a_corner;
-  // Only as tall as its pictures have anything in: the clump's ground seen from that height (the higher of the two
-  // pictures it's between) and its blades above it. From the side that's a strip across the middle, and the rest of the
-  // square would be pixels worked out to draw nothing.
-  float seenFrom = min(ceil(v_row), ${(Rows - 1).toFixed(1)}) * ${(TopElevation / (Rows - 1)).toFixed(4)};
-  corner.y *= min(1.0, (${ClumpReach.toFixed(2)} * sin(seenFrom) + 0.75) / ${HalfWidth.toFixed(2)});
+  // Only as tall as the clump is, seen from this height: its ground (a circle, seen as so much of one: the sine) and
+  // its blades above it (the cosine). From the side that's a strip across the middle, and the rest of the square would
+  // be pixels worked out to draw nothing.
+  // And each of the two pictures it's between is of the clump from another height, where it's as tall as that
+  // height makes it: read stretched to how tall it is from this one (v_uv, v_uvHigh). (Laid over each other as they
+  // are, the lower one's ground ends short of the higher one's, and the clump is thin, half one picture and none
+  // of the other, where it should reach its neighbours: they showed as rows, between the heights the pictures are of.)
+  float between = ${(TopElevation / (Rows - 1)).toFixed(4)};
+  float seenFrom = min(elevation, ${TopElevation.toFixed(4)}), lowFrom = floor(v_row) * between, highFrom = min(floor(v_row) + 1.0, ${(Rows - 1).toFixed(1)}) * between;
+  float tall = ${ClumpReach.toFixed(2)} * sin(seenFrom) + 0.75 * cos(seenFrom);
+  vec2 pictures = vec2(${ClumpReach.toFixed(2)} * sin(lowFrom) + 0.75 * cos(lowFrom), ${ClumpReach.toFixed(2)} * sin(highFrom) + 0.75 * cos(highFrom)) / tall;
+  corner.y *= tall / ${HalfWidth.toFixed(2)};
   float pictureY = corner.y;
   // A gentle sway at the top.
   corner.x += step(0.0, corner.y) * sin(u_time * 1.3 + order * 6.283) * 0.04 * u_wind;
@@ -249,7 +260,8 @@ void main() {
   // ground instead of standing out level from it like a ledge.
   world += up * dot(u_chart[0] * slope.x + u_chart[1] * slope.y, across);
 
-  v_uv = vec2(a_corner.x, pictureY) * 0.5 + 0.5;
+  v_uv = vec2(a_corner.x, pictureY * pictures.x) * 0.5 + 0.5;
+  v_uvHigh = vec2(a_corner.x, pictureY * pictures.y) * 0.5 + 0.5;
   v_up = up;
   v_right = right;
   v_cardUp = cardUp;
@@ -261,6 +273,7 @@ void main() {
 const cardFragmentShader = `#version 300 es
 precision highp float;
 in vec2 v_uv;
+in vec2 v_uvHigh;
 in float v_row;
 in float v_column;
 in vec3 v_up;
@@ -284,7 +297,7 @@ void main() {
   float row = floor(v_row), blend = v_row - row;
   vec2 cell = vec2(1.0 / ${Columns.toFixed(1)}, 1.0 / ${Rows.toFixed(1)});
   vec2 lowAt = (vec2(v_column, row) + v_uv) * cell;
-  vec2 highAt = (vec2(v_column, min(row + 1.0, ${(Rows - 1).toFixed(1)})) + v_uv) * cell;
+  vec2 highAt = (vec2(v_column, min(row + 1.0, ${(Rows - 1).toFixed(1)})) + v_uvHigh) * cell;
   // (Each texel's values are kept times the share of it the blades cover, so what's read is a sum over the blades' parts
   // of the texels round about, weighed by their shares: over the alpha read with it, their average, with nothing of the gaps in it.)
   vec4 picture = mix(texture(u_atlas, lowAt), texture(u_atlas, highAt), blend);
@@ -325,6 +338,7 @@ const cardColourFragmentShader = cardFragmentShader.replace(/\/\/CUT[\s\S]*?\/\/
 const cardDepthFragmentShader = `#version 300 es
 precision highp float;
 in vec2 v_uv;
+in vec2 v_uvHigh;
 in float v_row;
 in float v_column;
 uniform sampler2D u_atlas;
@@ -334,13 +348,14 @@ void main() {
   float row = floor(v_row), blend = v_row - row;
   vec2 cell = vec2(1.0 / ${Columns.toFixed(1)}, 1.0 / ${Rows.toFixed(1)});
   float a = mix(texture(u_atlas, (vec2(v_column, row) + v_uv) * cell).a,
-    texture(u_atlas, (vec2(v_column, min(row + 1.0, ${(Rows - 1).toFixed(1)})) + v_uv) * cell).a, blend);
+    texture(u_atlas, (vec2(v_column, min(row + 1.0, ${(Rows - 1).toFixed(1)})) + v_uvHigh) * cell).a, blend);
   // The share of the pixel the clump's blades cover (the pictures' alpha: see Bake), as the 3D tussocks' blades,
   // thinner than a pixel from here, cover theirs: as many of its samples (alpha to coverage: see DrawCutOut).
-  // (Which samples: by the alpha alone, so clumps behind each other, as thin, would cover the same ones and no more
-  // between them. So each pixel's alpha is nudged, differently for each picture, by less than a sample's worth.
-  // Without samples, the nudge decides the whole pixel: noise, not a pattern, which would show as a screen.)
-  float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + v_column * 17.0 + row * 5.0, vec2(0.06711056, 0.00583715))));
+  // (Which samples: by the alpha alone, so of clumps lying over each other the densest covers all the others do, and
+  // the pixel shows as much grass as it has: what the clumps are made for, see ClumpReach. The alpha is rounded to
+  // a whole number of samples by the pixel's own noise, the same for every clump, so it stays so.
+  // Without samples, the noise decides the whole pixel: noise, not a pattern, which would show as a screen.)
+  float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (u_dither ? a < noise : a < 0.06)
     discard;
   outColor = vec4(0.0, 0.0, 0.0, clamp(a + (noise - 0.5) * 0.25, 0.0, 1.0));
@@ -513,9 +528,9 @@ export default class GrassCards {
       // (Laid out as GrassRenderer's instances: offset, up, yaw-scale-tint, slope: on flat ground.)
       const clump = new Float32Array(ClumpSize * 12);
       for (let t = 0; t < ClumpSize; t++) {
-        // (As many to the square metre as (1 - (r / reach)²)², at r from the middle: evenly, one to each of as many equal
-        // shares of that, and turned on by the golden angle, each a little off its place.)
-        const share = (t + random()) / ClumpSize, distance = ClumpReach * Math.sqrt(1 - Math.cbrt(1 - share));
+        // (As many to the square metre everywhere: one to each of as many equal rings' worth of the patch, and turned
+        // on by the golden angle, each a little off its place.)
+        const share = (t + random()) / ClumpSize, distance = ClumpReach * Math.sqrt(share);
         const angle = (t * 2.399963 + (random() - 0.5) * 0.8);
         const x = Math.cos(angle) * distance, z = Math.sin(angle) * distance;
         clump.set([x, 0, z, 0, 1, 0,
