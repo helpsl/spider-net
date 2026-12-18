@@ -1188,8 +1188,11 @@ export default class NearTrees {
   /** The trees drawn whole this frame, and how many of their own meshes' indices (OrderCounts: all, for the ones the camera or player is in). */
   /** Trees drawn whole this frame: where, and per set the runs of its instances drawn (first, count, ...: see Prepare). */
   /** Per whole tree (by TreeKey), what detailedRuns last came to for it, and from what: see there. */
-  private runsKept = new Map<string, { tree: object, decided: number[], result: { runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns }, frame: number }>();
+  private runsKept = new Map<string, { tree: object, decided: number[], result: { runs: number[][][][], woodRuns: number[] }, frame: number }>();
   private runsFrame = 0;
+  /** How many times whole trees' draws were kept, and worked out again (for profiling). */
+  RunsReused = 0;
+  RunsWorked = 0;
   private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, slope: [number, number], inside: boolean, runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns, pose: [number, number] | null, twigs: number }[] = [];
   /** Tube segments and tips drawn last frame (for checking the cost), and their triangles. */
   readonly TubesDrawn = [0, 0];
@@ -2619,8 +2622,8 @@ export default class NearTrees {
     const scaleY = Math.hypot(viewProjection[1], viewProjection[5], viewProjection[9]);
     const pixel = 2 / (scaleY * this.gl.drawingBufferHeight);
     // What each part of the tree keeps (its leaves' bands and levels, its
-    // wood's orders, its tubes' sides and how far along them), worked out
-    // first: what's drawn is all from those, and they only change as a part
+    // wood's orders), worked out first: what's drawn of the leaves and wood
+    // is all from those, and they only change as a part
     // goes on or off screen or crosses a distance where it keeps more or
     // less, so a tree keeps the draws it last came to while they're the
     // same (most of the whole trees, most frames: joining the runs goes
@@ -2726,14 +2729,29 @@ export default class NearTrees {
           }
         }
         ends.push(end);
-        decided.push(count, end);
       }
       return ends;
+    });
+    // Each order and part's segments (and tips) with the sides it has:
+    // every frame (how far along each is drawn changes with any step).
+    const tubeRuns: TubeRuns = { segments: TubeSides.map(() => []), tips: TubeSides.map(() => []) };
+    ([[tree.tubes.segmentRanges, tubeRuns.segments], [tree.tubes.tipRanges, tubeRuns.tips]] as const).forEach(([ranges, into], t) => {
+      for (let slot = 0; slot + 1 < ranges.length; slot++) {
+        const count = sides[slot] ?? 0, first = ranges[slot], end = tubeEnds[t][slot];
+        if (!count || end <= first)
+          continue;
+        const runs = into[TubeSides.indexOf(count)];
+        if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] === first)
+          runs[runs.length - 1] += end - first;
+        else
+          runs.push(first, end - first);
+      }
     });
     const kept = this.runsKept.get(key);
     if (kept && kept.tree === tree && kept.decided.length === decided.length && kept.decided.every((was, k) => was === decided[k])) {
       kept.frame = this.runsFrame;
-      return kept.result;
+      this.RunsReused++;
+      return { ...kept.result, tubeRuns };
     }
     const runs = tree.sets.map((set, s) => {
       const { bands, levels: partLevels } = sets[s];
@@ -2771,23 +2789,10 @@ export default class NearTrees {
         return byLevel;
       });
     });
-    // Each order and part's segments (and tips) with the sides it has.
-    const tubeRuns: TubeRuns = { segments: TubeSides.map(() => []), tips: TubeSides.map(() => []) };
-    ([[tree.tubes.segmentRanges, tubeRuns.segments], [tree.tubes.tipRanges, tubeRuns.tips]] as const).forEach(([ranges, into], t) => {
-      for (let slot = 0; slot + 1 < ranges.length; slot++) {
-        const count = sides[slot] ?? 0, first = ranges[slot], end = tubeEnds[t][slot];
-        if (!count || end <= first)
-          continue;
-        const runs = into[TubeSides.indexOf(count)];
-        if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] === first)
-          runs[runs.length - 1] += end - first;
-        else
-          runs.push(first, end - first);
-      }
-    });
-    const result = { runs, woodRuns: joined(tree.woodRanges, DetailedChunks, (order, k) => order <= orders[k]), tubeRuns };
+    const result = { runs, woodRuns: joined(tree.woodRanges, DetailedChunks, (order, k) => order <= orders[k]) };
     this.runsKept.set(key, { tree, decided, result, frame: this.runsFrame });
-    return result;
+    this.RunsWorked++;
+    return { ...result, tubeRuns };
   }
 
   /**
