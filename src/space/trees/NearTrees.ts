@@ -142,8 +142,6 @@ const ForestRow = 1024, ForestTreeTexels = 3, ForestCopyTexels = 4, ForestTrees 
 const DetailPrefetch = 25;
 /** A tree drawn whole stays so until this many metres past DetailRange (see Prepare). */
 const StickyMetres = 1;
-/** How much further or nearer (a share) a part of a whole tree may be than when its draws were last worked out, before they're worked out again (see NearTrees.detailedRuns). */
-const RunsStale = 0.05;
 /**
  * A whole tree's twigs' own bend in the wind comes in over this many metres
  * within DetailRange (none where the tree becomes whole or stops being so:
@@ -1190,7 +1188,7 @@ export default class NearTrees {
   /** The trees drawn whole this frame, and how many of their own meshes' indices (OrderCounts: all, for the ones the camera or player is in). */
   /** Trees drawn whole this frame: where, and per set the runs of its instances drawn (first, count, ...: see Prepare). */
   /** Per whole tree (by TreeKey), what detailedRuns last came to for it, and from what: see there. */
-  private runsKept = new Map<string, { tree: object, settings: number[], crownNears: number[], nears: number[], result: { runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns }, frame: number }>();
+  private runsKept = new Map<string, { tree: object, decided: number[], result: { runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns }, frame: number }>();
   private runsFrame = 0;
   private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, slope: [number, number], inside: boolean, runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns, pose: [number, number] | null, twigs: number }[] = [];
   /** Tube segments and tips drawn last frame (for checking the cost), and their triangles. */
@@ -2620,29 +2618,18 @@ export default class NearTrees {
     // length of the view-projection's second row.)
     const scaleY = Math.hypot(viewProjection[1], viewProjection[5], viewProjection[9]);
     const pixel = 2 / (scaleY * this.gl.drawingBufferHeight);
+    // What each part of the tree keeps (its leaves' bands and levels, its
+    // wood's orders, its tubes' sides and how far along them), worked out
+    // first: what's drawn is all from those, and they only change as a part
+    // goes on or off screen or crosses a distance where it keeps more or
+    // less, so a tree keeps the draws it last came to while they're the
+    // same (most of the whole trees, most frames: joining the runs goes
+    // through every slot of every set and part, hundreds each).
+    const decided: number[] = [];
     // Per set and part of the crown, the bands it keeps (0: off screen):
     // by how far its leaves are all drawn (this.thinNear).
     const crownNears = Array.from({ length: LeafChunks }, (_, k) => distance(tree.chunks, k, tree.chunkSpread));
-    // Per part of the wood, how far it is.
-    const nears = Array.from({ length: DetailedChunks }, (_, k) => distance(tree.woodChunks, k));
-    // What all below comes to only changes as a part goes on or off screen
-    // or crosses a distance where it keeps more or less, so a tree keeps what
-    // it last came to while none of its parts is more than RunsStale further
-    // or nearer than then (and nothing else it depends on changed): most of
-    // the whole trees, most frames (hundreds of parts each, every frame).
-    // (Those to within float noise: the projection's scale, worked out from the turning view, wavers in its last digits.)
-    const settings = [pixel, thinScale, this.leafCoarser, this.LeafLevel, this.TwigBudget ? 1 : 0, inside ? 1 : 0, this.Cull ? 1 : 0, size, yaw, ...up, ...chartX,
-      ...tree.sets.map((set) => this.thinNear(set.decode.leafSize * size, viewProjection, this.leafCoarser))];
-    const kept = this.runsKept.get(key);
-    const same = (a: number[], b: number[], tolerance: number) => a.length === b.length && a.every((was, k) => {
-      const now = b[k];
-      return was < 0 ? now < 0 : now >= 0 && Math.abs(now - was) <= was * tolerance;
-    });
-    if (kept && kept.tree === tree && kept.settings.length === settings.length && kept.settings.every((was, k) => Math.abs(was - settings[k]) <= 1e-4 * Math.max(Math.abs(was), Math.abs(settings[k]))) && same(kept.crownNears, crownNears, RunsStale) && same(kept.nears, nears, RunsStale)) {
-      kept.frame = this.runsFrame;
-      return kept.result;
-    }
-    const runs = tree.sets.map((set) => {
+    const sets = tree.sets.map((set) => {
       const all = this.thinNear(set.decode.leafSize * size, viewProjection, this.leafCoarser);
       const bands = crownNears.map((near) => {
         const keep = near < 0 ? 0 : Math.min(1, (all / near) ** 2);
@@ -2650,54 +2637,30 @@ export default class NearTrees {
         let kept = keep > 0 ? 1 : 0;
         while (kept && kept < ThinBands.length && ThinBands[kept - 1] < keep)
           kept++;
+        decided.push(kept);
         return kept;
       });
-      const vertices = set.parts.reduce((a, part) => a + part.count, 0);
-      // Per part of the template, each of its levels' runs (its finer ones,
-      // finest first, then the coarsest): a part of the crown at the
-      // coarsest whose rows are BladeLevelPixels apart there, as Verdant's
-      // viewer picks a blade's level.
+      // Per part of the template, the level of each part of the crown (of
+      // its finer ones, finest first, then the coarsest): a part of the
+      // crown at the coarsest whose rows are BladeLevelPixels apart there,
+      // as Verdant's viewer picks a blade's level.
       const pixels = crownNears.map((near) => near < 0 ? 0 : set.decode.leafSize * size / (near * pixel));
-      return set.parts.map((part) => {
+      const levels = set.parts.map((part) => {
         if (!part.finer.length)
-          return [set.instances * vertices < MinSplitVertices ? (bands.some((b) => b > 0) ? [0, set.instances] : [])
-            : joined(set.ranges, LeafChunks, (band, k) => band < bands[k], Math.ceil(JoinVertices / Math.max(1, vertices)))];
+          return [];
         const rows = [...part.finer.map((level) => level.rows), part.rows];
-        const levels = pixels.map((across) => {
+        return pixels.map((across) => {
           let level = rows.length - 1;
           while (level > 0 && rows[level] * this.LeafLevel * this.leafCoarser < across)
             level--;
+          decided.push(level);
           return level;
         });
-        // Each level's runs, in one pass over the slots. A run takes in
-        // the next (and what's between them, and at the finer level of the
-        // two) where that's fewer than JoinVertices more to draw: a draw
-        // costs the CPU more than those cost the GPU.
-        const counts = [...part.finer.map((level) => level.count), part.count];
-        const byLevel: number[][] = rows.map(() => []);
-        let level = -1, start = 0, end = 0;
-        for (let slot = 0; slot + 1 < set.ranges.length; slot++) {
-          const first = set.ranges[slot], count = set.ranges[slot + 1] - first, k = slot % LeafChunks;
-          if (!count || Math.floor(slot / LeafChunks) >= bands[k])
-            continue;
-          const finer = Math.min(level, levels[k]);
-          if (level >= 0 && (end - start) * (counts[finer] - counts[level]) + (first - end) * counts[finer] + count * (counts[finer] - counts[levels[k]]) <= JoinVertices) {
-            level = finer;
-            end = first + count;
-            continue;
-          }
-          if (level >= 0)
-            byLevel[level].push(start, end - start);
-          level = levels[k];
-          start = first;
-          end = first + count;
-        }
-        if (level >= 0)
-          byLevel[level].push(start, end - start);
-        return byLevel;
       });
+      return { bands, levels };
     });
-    // Per part of the wood, the orders it keeps.
+    // Per part of the wood, how far it is, and the orders it keeps.
+    const nears = Array.from({ length: DetailedChunks }, (_, k) => distance(tree.woodChunks, k));
     const orders: number[] = [];
     for (let k = 0; k < DetailedChunks; k++) {
       const near = nears[k];
@@ -2708,11 +2671,10 @@ export default class NearTrees {
         while (near < FineWoodNear * thinScale / (order + 1 - OutsideOrders) && order < 32)
           order++;
       orders.push(order);
+      decided.push(order);
     }
     // Per order and part of the tubes, its sides (0: none): by the thickest
     // branch's size on screen at the part's nearest (see TubeSides).
-    // (Metres a pixel at a metre: the projection's vertical scale is the
-    // length of the view-projection's second row.)
     const radii = tree.tubes.radii;
     const { trunkOrders, profileSides } = tree.tubes;
     const sidesOf = (order: number, k: number) => {
@@ -2743,18 +2705,15 @@ export default class NearTrees {
         if (slots[k] > 0 || radii[order * DetailedChunks + k] > 0 && nears[k] >= 0)
           sides[order * DetailedChunks + k] = most;
     }
-    // Each order and part's segments (and tips) with the sides it has: as
-    // far as they're TubeMinPixels across (thickest first), finer than the
-    // trunk and limbs.
-    const tubeRuns: TubeRuns = { segments: TubeSides.map(() => []), tips: TubeSides.map(() => []) };
-    for (const [ranges, pieceRadii, into] of [[tree.tubes.segmentRanges, tree.tubes.segmentRadii, tubeRuns.segments], [tree.tubes.tipRanges, tree.tubes.tipRadii, tubeRuns.tips]] as const)
+    // Each order and part's segments (and tips) as far as they're drawn:
+    // as far as they're TubeMinPixels across (thickest first), finer than
+    // the trunk and limbs.
+    const tubeEnds = ([[tree.tubes.segmentRanges, tree.tubes.segmentRadii], [tree.tubes.tipRanges, tree.tubes.tipRadii]] as const).map(([ranges, pieceRadii]) => {
+      const ends: number[] = [];
       for (let slot = 0; slot + 1 < ranges.length; slot++) {
-        const count = sides[slot] ?? 0;
-        if (!count)
-          continue;
-        const first = ranges[slot], order = Math.floor(slot / DetailedChunks);
-        let end = ranges[slot + 1];
-        if (order > trunkOrders) {
+        const count = sides[slot] ?? 0, first = ranges[slot], order = Math.floor(slot / DetailedChunks);
+        let end = count ? ranges[slot + 1] : first;
+        if (count && order > trunkOrders) {
           // (The first thinner than that: thickest first, so by halving.)
           const least = nears[slot % DetailedChunks] * pixel * this.leafCoarser * TubeMinPixels / (2 * size);
           let low = first;
@@ -2766,7 +2725,58 @@ export default class NearTrees {
               end = middle;
           }
         }
-        if (end <= first)
+        ends.push(end);
+        decided.push(count, end);
+      }
+      return ends;
+    });
+    const kept = this.runsKept.get(key);
+    if (kept && kept.tree === tree && kept.decided.length === decided.length && kept.decided.every((was, k) => was === decided[k])) {
+      kept.frame = this.runsFrame;
+      return kept.result;
+    }
+    const runs = tree.sets.map((set, s) => {
+      const { bands, levels: partLevels } = sets[s];
+      const vertices = set.parts.reduce((a, part) => a + part.count, 0);
+      return set.parts.map((part, p) => {
+        if (!part.finer.length)
+          return [set.instances * vertices < MinSplitVertices ? (bands.some((b) => b > 0) ? [0, set.instances] : [])
+            : joined(set.ranges, LeafChunks, (band, k) => band < bands[k], Math.ceil(JoinVertices / Math.max(1, vertices)))];
+        const levels = partLevels[p];
+        // Each level's runs, in one pass over the slots. A run takes in
+        // the next (and what's between them, and at the finer level of the
+        // two) where that's fewer than JoinVertices more to draw: a draw
+        // costs the CPU more than those cost the GPU.
+        const counts = [...part.finer.map((level) => level.count), part.count];
+        const byLevel: number[][] = counts.map(() => []);
+        let level = -1, start = 0, end = 0;
+        for (let slot = 0; slot + 1 < set.ranges.length; slot++) {
+          const first = set.ranges[slot], count = set.ranges[slot + 1] - first, k = slot % LeafChunks;
+          if (!count || Math.floor(slot / LeafChunks) >= bands[k])
+            continue;
+          const finer = Math.min(level, levels[k]);
+          if (level >= 0 && (end - start) * (counts[finer] - counts[level]) + (first - end) * counts[finer] + count * (counts[finer] - counts[levels[k]]) <= JoinVertices) {
+            level = finer;
+            end = first + count;
+            continue;
+          }
+          if (level >= 0)
+            byLevel[level].push(start, end - start);
+          level = levels[k];
+          start = first;
+          end = first + count;
+        }
+        if (level >= 0)
+          byLevel[level].push(start, end - start);
+        return byLevel;
+      });
+    });
+    // Each order and part's segments (and tips) with the sides it has.
+    const tubeRuns: TubeRuns = { segments: TubeSides.map(() => []), tips: TubeSides.map(() => []) };
+    ([[tree.tubes.segmentRanges, tubeRuns.segments], [tree.tubes.tipRanges, tubeRuns.tips]] as const).forEach(([ranges, into], t) => {
+      for (let slot = 0; slot + 1 < ranges.length; slot++) {
+        const count = sides[slot] ?? 0, first = ranges[slot], end = tubeEnds[t][slot];
+        if (!count || end <= first)
           continue;
         const runs = into[TubeSides.indexOf(count)];
         if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] === first)
@@ -2774,8 +2784,9 @@ export default class NearTrees {
         else
           runs.push(first, end - first);
       }
+    });
     const result = { runs, woodRuns: joined(tree.woodRanges, DetailedChunks, (order, k) => order <= orders[k]), tubeRuns };
-    this.runsKept.set(key, { tree, settings, crownNears, nears, result, frame: this.runsFrame });
+    this.runsKept.set(key, { tree, decided, result, frame: this.runsFrame });
     return result;
   }
 
