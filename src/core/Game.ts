@@ -120,11 +120,13 @@ export default abstract class Game {
       this.runVariableUpdate();
   }
 
-  /** Runs one Update covering the real time since the last one. */
-  private runVariableUpdate() {
-    const now = performance.now();
-    const deltaMs = Math.min(now - this.lastUpdateAt, MaxCatchUpMs);
-    this.lastUpdateAt = now;
+  /**
+   * Runs one Update covering the real time since the last one, up to `now`
+   * (before a frame, the frame's own time: see Run).
+   */
+  private runVariableUpdate(now = performance.now()) {
+    const deltaMs = Math.min(Math.max(now - this.lastUpdateAt, 0), MaxCatchUpMs);
+    this.lastUpdateAt = Math.max(this.lastUpdateAt, now);
     this.Input.Update(this.IsActive);
     this.Update({ elapsedTime: (now - this.startedAt) / 1000, deltaTime: deltaMs / 1000 });
   }
@@ -166,12 +168,20 @@ export default abstract class Game {
       }
     };
 
-    /** Brings Update up to date before a frame is drawn. */
-    const updateBeforeDraw = () => {
+    /**
+     * Brings Update up to date before a frame is drawn: with a variable step,
+     * to the frame's time (the animation frame's), not to whenever its
+     * callback happens to run. Frames are shown at an even pace, but their
+     * callbacks start late by however long other work held the thread
+     * (worker replies, the garbage collector): timed by those, each frame
+     * would show the world as it was at an uneven moment, and motion that's
+     * smooth judder.
+     */
+    const updateBeforeDraw = (frameAt: number) => {
       if (this.IsFixedTimeStep)
         runDueFixedUpdates();
       else
-        this.runVariableUpdate();
+        this.runVariableUpdate(frameAt);
     };
 
     /**
@@ -199,7 +209,7 @@ export default abstract class Game {
       if (!this.running)
         return;
       const previousUpdateAt = this.lastUpdateAt;
-      updateBeforeDraw();
+      updateBeforeDraw(now);
       this.PrepareDraw();
       this.resizeDrawingBuffer();
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
