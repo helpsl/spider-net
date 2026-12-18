@@ -1156,7 +1156,7 @@ export default class TreeCards {
     gl.uniform1f(u.u_stride, r.ring.stride);
     gl.uniform2f(u.u_detailCentre, detailCentre[0], detailCentre[1]);
     for (const name of KindUniformNames)
-      gl.uniform4fv(u[name], this.kindUniforms[name]);
+      gl.uniform4iv(u[name], this.kindUniforms[name]);
     SetChartUniforms(gl, u, eye, chart);
     gl.bindVertexArray(r.cellArray);
     gl.enable(gl.RASTERIZER_DISCARD);

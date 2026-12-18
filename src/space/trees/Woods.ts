@@ -125,19 +125,22 @@ export function InRange(species: number, x: number, y: number, z: number) {
 }
 
 /**
- * Which of `kinds` (species' numbers by slot; -1 an empty slot) stands in
- * cell (i, j), at chart point (u, v) of `site`, surface point (x, y, z):
- * its slot and vigor there, and how thick it stands (0..1: the cell has a
- * tree if its own chance, with the woods' clearings, is within that); or
- * none (nothing of these lives here). As KindsGLSL's kindAt.
+ * Which species stands in cell (i, j), at chart point (u, v) of `site`,
+ * surface point (x, y, z): of every species (Flora), by a lot among those
+ * that grow there, so the same wherever the player is and whichever kinds
+ * are grown. `kinds` are the species grown, by slot (-1 an empty slot):
+ * `slot` is the winner's, or where it isn't grown (yet), the slot of the
+ * one of those that would win among them alone, to stand in for it (-1:
+ * none of them grows here). The cell's tree, its size (`vigor`) and how
+ * thick it stands (`cover`, 0..1: the cell has a tree if its own chance,
+ * with the woods' clearings, is within that) are the winner's: only what
+ * it's drawn as waits for it to be grown. Null where nothing lives. As
+ * KindsGLSL's kindAt.
  */
 export function KindAt(site: Site, land: number, x: number, y: number, z: number, u: number, v: number, i: number, j: number, kinds: ArrayLike<number>):
-  { slot: number, vigor: number, cover: number } | null {
-  let slot = -1, best = Infinity, grows = 0;
-  for (let k = 0; k < kinds.length; k++) {
-    const species = kinds[k];
-    if (species < 0)
-      continue;
+  { slot: number, species: number, vigor: number, cover: number } | null {
+  let winner = -1, best = Infinity, grows = 0, standIn = -1, bestGrown = Infinity;
+  for (let species = 0; species < Flora.length; species++) {
     const vigor = Vigor(site, Tolerances[species]);
     if (!(vigor > CoverVigor[0]))
       continue;
@@ -145,11 +148,18 @@ export function KindAt(site: Site, land: number, x: number, y: number, z: number
     // The lot: an exponential's draw over its weight, the least winning: each then wins in proportion to its weight, whichever others are drawn with it.
     const lot = -Math.log(Math.max(cellHash(i, j, LotSalt + species), 1e-7)) / (weight * weight * weight * weight);
     if (lot < best)
-      [slot, best, grows] = [k, lot, vigor];
+      [winner, best, grows] = [species, lot, vigor];
+    if (lot < bestGrown) {
+      const slot = Array.prototype.indexOf.call(kinds, species) as number;
+      if (slot >= 0)
+        [standIn, bestGrown] = [slot, lot];
+    }
   }
-  if (slot < 0)
+  if (winner < 0)
     return null;
-  return { slot, vigor: grows, cover: Flora[kinds[slot]].density * smoothstep(CoverVigor[0], CoverVigor[1], grows) * smoothstep(ShoreHeights[0], ShoreHeights[1], land) };
+  const own = Array.prototype.indexOf.call(kinds, winner) as number;
+  return { slot: own >= 0 ? own : standIn, species: winner, vigor: grows,
+    cover: Flora[winner].density * smoothstep(CoverVigor[0], CoverVigor[1], grows) * smoothstep(ShoreHeights[0], ShoreHeights[1], land) };
 }
 
 /**
@@ -213,7 +223,7 @@ export function Census(u: number, v: number, reach: number, samples: number, lan
     const { up, land } = landAt(cu, cv);
     const kind = KindAt(siteAt(up, land, cu, cv), land, up[0] * radius, up[1] * radius, up[2] * radius, cu, cv, i, j, every);
     if (kind) {
-      counts[kind.slot] += kind.cover;
+      counts[kind.species] += kind.cover;
       total += kind.cover;
     }
   }
@@ -226,6 +236,7 @@ export const SizeByVigor = (vigor: number) => StuntedSize + (1 - StuntedSize) * 
 const glsl = (x: number) => Number.isInteger(x) ? x.toFixed(1) : String(x);
 /** Beyond any site's values: a limit a species doesn't have. */
 const NoLimit = 1e9;
+const LimitOf = (x: number) => Math.max(-NoLimit, Math.min(NoLimit, x));
 
 /**
  * The sites, in GLSL (SiteAt, and the woods' clearings): shared by the
@@ -305,22 +316,15 @@ float treeCover(Site site, float land) {
 }
 `;
 
-/** The uniforms KindsGLSL takes: for the species in each slot (`kinds`: their numbers; -1 an empty slot), what each tolerates and how thick it stands. */
-export const KindUniformNames = ['u_kindTemperatures', 'u_kindSoil', 'u_kindNeeds'] as const;
-export function KindUniforms(kinds: ArrayLike<number>): Record<typeof KindUniformNames[number], Float32Array> {
-  const temperatures = new Float32Array(Slots * 4), soil = new Float32Array(Slots * 4), needs = new Float32Array(Slots * 4);
-  const limit = (x: number) => Math.max(-NoLimit, Math.min(NoLimit, x));
-  for (let k = 0; k < Slots; k++) {
-    const species = k < kinds.length ? kinds[k] : -1;
-    needs[k * 4 + 3] = species;
-    if (species < 0)
-      continue;
-    const t = Tolerances[species];
-    temperatures.set([...t.warmest, ...t.coldest].map(limit), k * 4);
-    soil.set([...t.moisture, ...t.pH].map(limit), k * 4);
-    needs.set([t.depthNeeded, t.fertilityNeeded, Flora[species].density], k * 4);
-  }
-  return { u_kindTemperatures: temperatures, u_kindSoil: soil, u_kindNeeds: needs };
+/** The uniform KindsGLSL takes: each species' slot (`kinds`: the species by slot; -1 an empty slot), -1 where it isn't grown, four a vector. */
+export const KindUniformNames = ['u_slotOf'] as const;
+const SlotVectors = Math.ceil(Flora.length / 4);
+export function KindUniforms(kinds: ArrayLike<number>): Record<typeof KindUniformNames[number], Int32Array> {
+  const slotOf = new Int32Array(SlotVectors * 4).fill(-1);
+  for (let k = 0; k < Math.min(kinds.length, Slots); k++)
+    if (kinds[k] >= 0)
+      slotOf[kinds[k]] = k;
+  return { u_slotOf: slotOf };
 }
 
 /**
@@ -329,20 +333,25 @@ export function KindUniforms(kinds: ArrayLike<number>): Record<typeof KindUnifor
  * (TerrainNoiseGLSL's fractalNoise: the species' ranges).
  */
 export const KindsGLSL = `
-const int Slots = ${Slots};
-uniform vec4 u_kindTemperatures[Slots];   // per slot: its species' warmest month's least and most, its coldest's
-uniform vec4 u_kindSoil[Slots];           // soil moisture's least and most, pH's
-uniform vec4 u_kindNeeds[Slots];          // soil depth and fertility needed, how thick it stands, its number in Flora (-1: an empty slot)
+const int Species = ${Flora.length};
+// Per species (Flora): its warmest month's least and most, its coldest's;
+// soil moisture's least and most, pH's; soil depth and fertility needed,
+// and how thick it stands.
+const vec4 SpeciesTemperatures[Species] = vec4[](${Tolerances.map((t) => `vec4(${[...t.warmest, ...t.coldest].map((x) => glsl(LimitOf(x))).join(', ')})`).join(', ')});
+const vec4 SpeciesSoil[Species] = vec4[](${Tolerances.map((t) => `vec4(${[...t.moisture, ...t.pH].map((x) => glsl(LimitOf(x))).join(', ')})`).join(', ')});
+const vec3 SpeciesNeeds[Species] = vec3[](${Tolerances.map((t, s) => `vec3(${[t.depthNeeded, t.fertilityNeeded, Flora[s].density].map(glsl).join(', ')})`).join(', ')});
+uniform ivec4 u_slotOf[${SlotVectors}];   // each species' slot, four a vector (-1: not grown)
+int slotOf(int species) { return u_slotOf[species / 4][species % 4]; }
 
 // A factor's stress within [low, high]: 0 from 'ramp' inside each limit, 1 at it and beyond.
 float siteStress(float value, vec2 limits, float ramp) {
   return clamp(1.0 - min(value - limits.x, limits.y - value) / ramp, 0.0, 1.0);
 }
-// How well slot k's species does at a site, 0..1 (Verdant's vigor: Site.ts's Vigor).
-float vigor(Site site, int k) {
-  float stress = max(max(siteStress(site.warmest, u_kindTemperatures[k].xy, ${glsl(SiteRamps.warmest)}), siteStress(site.coldest, u_kindTemperatures[k].zw, ${glsl(SiteRamps.coldest)})),
-    max(siteStress(site.moisture, u_kindSoil[k].xy, ${glsl(SiteRamps.moisture)}), siteStress(site.pH, u_kindSoil[k].zw, ${glsl(SiteRamps.pH)})));
-  vec2 needs = u_kindNeeds[k].xy;
+// How well species s does at a site, 0..1 (Verdant's vigor: Site.ts's Vigor).
+float vigor(Site site, int s) {
+  float stress = max(max(siteStress(site.warmest, SpeciesTemperatures[s].xy, ${glsl(SiteRamps.warmest)}), siteStress(site.coldest, SpeciesTemperatures[s].zw, ${glsl(SiteRamps.coldest)})),
+    max(siteStress(site.moisture, SpeciesSoil[s].xy, ${glsl(SiteRamps.moisture)}), siteStress(site.pH, SpeciesSoil[s].zw, ${glsl(SiteRamps.pH)})));
+  vec2 needs = SpeciesNeeds[s].xy;
   if (needs.x > 0.0)
     stress = max(stress, clamp(1.0 - site.depth / needs.x, 0.0, 1.0));
   if (needs.y > 0.0)
@@ -350,34 +359,40 @@ float vigor(Site site, int k) {
   return 1.0 - stress;
 }
 
-// Which slot's species stands in cell c, at chart point w of a site (its
-// surface point: base + offset, sampled every 'spacing' metres); -1 if none
-// of them lives there. 'grows': its vigor; 'cover': how thick it stands
-// there, 0..1. (Woods' KindAt.)
+// Which species stands in cell c, at chart point w of a site (its surface
+// point: base + offset, sampled every 'spacing' metres), of every species:
+// the slot it's drawn from (its own, or where it isn't grown, the one that
+// would win of those grown, to stand in for it; -1 if none of them lives
+// there). 'grows': the winner's vigor; 'cover': how thick it stands there,
+// 0..1. (Woods' KindAt.)
 int kindAt(Site site, float land, vec3 base, vec3 offset, float spacing, vec2 w, ivec2 c, out float grows, out float cover) {
-  int slot = -1;
-  float best = 1e30;
+  int winner = -1, standIn = -1;
+  float best = 1e30, bestGrown = 1e30;
   grows = 0.0;
   cover = 0.0;
-  for (int k = 0; k < Slots; k++) {
-    int species = int(u_kindNeeds[k].w);
-    if (species < 0)
-      continue;
-    float v = vigor(site, k);
+  for (int s = 0; s < Species; s++) {
+    float v = vigor(site, s);
     if (!(v > ${glsl(CoverVigor[0])}))
       continue;
-    float inRange = ${glsl(OutOfRange)} + ${glsl(1 - OutOfRange)} * smoothstep(${glsl(RangeNoise[0])}, ${glsl(RangeNoise[1])}, fractalNoise(base, offset, ${glsl(RangeSize)}, 1, ${RangeSeed} + species, spacing));
-    float weight = v * (0.35 + woodsNoise(w, ${glsl(StandSize)}, ${StandSalt} + species)) * inRange;
-    float lot = -log(max(cellHash(c, ${LotSalt} + species), 1e-7)) / (weight * weight * weight * weight);
+    float inRange = ${glsl(OutOfRange)} + ${glsl(1 - OutOfRange)} * smoothstep(${glsl(RangeNoise[0])}, ${glsl(RangeNoise[1])}, fractalNoise(base, offset, ${glsl(RangeSize)}, 1, ${RangeSeed} + s, spacing));
+    float weight = v * (0.35 + woodsNoise(w, ${glsl(StandSize)}, ${StandSalt} + s)) * inRange;
+    float lot = -log(max(cellHash(c, ${LotSalt} + s), 1e-7)) / (weight * weight * weight * weight);
     if (lot < best) {
-      slot = k;
+      winner = s;
       best = lot;
       grows = v;
     }
+    int slot = slotOf(s);
+    if (slot >= 0 && lot < bestGrown) {
+      standIn = slot;
+      bestGrown = lot;
+    }
   }
-  if (slot >= 0)
-    cover = u_kindNeeds[slot].z * smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, grows) * smoothstep(${glsl(ShoreHeights[0])}, ${glsl(ShoreHeights[1])}, land);
-  return slot;
+  if (winner < 0)
+    return -1;
+  cover = SpeciesNeeds[winner].z * smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, grows) * smoothstep(${glsl(ShoreHeights[0])}, ${glsl(ShoreHeights[1])}, land);
+  int own = slotOf(winner);
+  return own >= 0 ? own : standIn;
 }
 float sizeByVigor(float grows) { return ${glsl(StuntedSize)} + ${glsl(1 - StuntedSize)} * grows; }
 `;
