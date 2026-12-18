@@ -2397,14 +2397,17 @@ export default class NearTrees {
     vec3.normalize(x, x);
     const z = vec3.cross(vec3.create(), x, up);
     const c = Math.cos(yaw), s = Math.sin(yaw);
-    const thinScale = this.thinScale(), planes = ScreenPlanes(viewProjection);
+    const thinScale = this.thinScale(), planes = ScreenPlanes(viewProjection), centre = [0, 0, 0];
     /** How far the part `k` of `chunks` is from the camera (to its nearest; with `spread`, to the nearest of what's in it: see ChunkSpread), or -1 off screen (or none). */
     const distance = (chunks: Float32Array, k: number, spread?: Float32Array) => {
       const o = k * 4, radius = chunks[o + 3] * size;
       if (radius < 0)
         return -1;
-      const px = chunks[o], py = chunks[o + 1], pz = chunks[o + 2];
-      const centre = [0, 1, 2].map((a) => base[a] + (x[a] * (px * c + pz * s) + up[a] * py + z[a] * (pz * c - px * s)) * size);
+      // (Hundreds of parts a tree, every frame: worked out in place, nothing made for each.)
+      const px = chunks[o], py = chunks[o + 1], pz = chunks[o + 2], along = px * c + pz * s, across = pz * c - px * s;
+      centre[0] = base[0] + (x[0] * along + up[0] * py + z[0] * across) * size;
+      centre[1] = base[1] + (x[1] * along + up[1] * py + z[1] * across) * size;
+      centre[2] = base[2] + (x[2] * along + up[2] * py + z[2] * across) * size;
       if (this.Cull && !SphereInside(planes, centre, radius))
         return -1;
       return Math.max(Math.hypot(centre[0], centre[1], centre[2]) - (spread ? spread[k] * size : radius), 1e-3);
@@ -2490,10 +2493,11 @@ export default class NearTrees {
         return byLevel;
       });
     });
-    // Per part of the wood, the orders it keeps.
+    // Per part of the wood, how far it is, and the orders it keeps.
+    const nears = Array.from({ length: DetailedChunks }, (_, k) => distance(tree.woodChunks, k));
     const orders: number[] = [];
     for (let k = 0; k < DetailedChunks; k++) {
-      const near = distance(tree.woodChunks, k);
+      const near = nears[k];
       // Every order, as far as its branches are TubeMinPixels across; with
       // TwigBudget, the finer ones only close by and from inside the tree.
       let order = near < 0 ? -1 : this.TwigBudget ? OutsideOrders : 32;
@@ -2506,7 +2510,6 @@ export default class NearTrees {
     // branch's size on screen at the part's nearest (see TubeSides).
     // (Metres a pixel at a metre: the projection's vertical scale is the
     // length of the view-projection's second row.)
-    const nears = Array.from({ length: DetailedChunks }, (_, k) => distance(tree.woodChunks, k));
     const radii = tree.tubes.radii;
     const { trunkOrders, profileSides } = tree.tubes;
     const sidesOf = (order: number, k: number) => {
