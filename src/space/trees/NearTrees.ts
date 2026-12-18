@@ -11,7 +11,7 @@ import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
 import { NearFade, Settings, TreePictures, type GameSettings } from "../Settings";
 import SunShade, { SunShadeGLSL, SunShadeUniformNames } from "./SunShade";
-import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
+import { CoverGLSL, DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { DrawTreeCopies, DrawTreeOwn, DrawTreeTubes, ReleaseTree, ReleaseTreeTemplates, TubeGrids, TubeInputGLSL, TubeTriangles, TubeUniformsOf, UploadTree, UploadTreeTemplates, type TemplatesOnGPU, type TubeUniforms } from "./TreeDraw";
 import { RibbonPixels, RootsAsGrownGLSL, TipBands, TubeGrid, TubeSides, TubeTexels, TubeVertexGLSL, UploadRings } from "./Tubes";
@@ -308,8 +308,9 @@ in vec3 v_view0;
 in vec3 v_view1;
 in vec3 v_view2;
 flat in vec4 v_cells01;
-flat in vec3 v_cell2;    // (z: the dominant view, for the normals)
+flat in vec2 v_cell2;
 flat in vec3 v_weights;
+in vec2 v_grain;
 uniform sampler2D u_atlas;
 uniform vec2 u_atlasCells;
 vec2 viewUv(vec3 view) {
@@ -318,18 +319,25 @@ vec2 viewUv(vec3 view) {
 vec2 atlasAt(vec2 cell, vec2 uv) {
   return (cell + uv) / u_atlasCells;
 }
-// The three views blended: their coverage by weight (one outline, between
-// theirs), their colours by weight and coverage; and where the dominant one is.
-vec4 clusterPicture(out vec2 dominant, out vec2 texel) {
+// The three views blended: each one's leaves cut out on its own (sharply,
+// about a pixel wide), and how much of the pixel they cover between them
+// their shares by weight; their colours by weight and coverage; and where
+// the view that covers most of it is (for its normals). (Not their alphas
+// averaged and that cut out: where the views' leaves don't line up, as thin
+// ones seen 45° apart don't, the average is under the cut everywhere and
+// the leaves are lost; from below, a quarter of a crown's.)
+vec4 clusterPicture(out vec2 dominant) {
   vec2 uv0 = viewUv(v_view0), uv1 = viewUv(v_view1), uv2 = viewUv(v_view2);
-  vec2 a0 = atlasAt(v_cells01.xy, uv0), a1 = atlasAt(v_cells01.zw, uv1), a2 = atlasAt(v_cell2.xy, uv2);
+  vec2 a0 = atlasAt(v_cells01.xy, uv0), a1 = atlasAt(v_cells01.zw, uv1), a2 = atlasAt(v_cell2, uv2);
   vec4 p0 = texture(u_atlas, a0), p1 = texture(u_atlas, a1), p2 = texture(u_atlas, a2);
-  vec3 w = v_weights;
-  float a = dot(w, vec3(p0.a, p1.a, p2.a));
-  vec3 colour = (p0.rgb * (w.x * p0.a) + p1.rgb * (w.y * p1.a) + p2.rgb * (w.z * p2.a)) / max(a, 1e-4);
-  dominant = v_cell2.z < 0.5 ? a0 : v_cell2.z < 1.5 ? a1 : a2;
-  texel = uv0 * ${CellPixels.toFixed(1)};
-  return vec4(colour, a);
+  vec2 texel = uv0 * ${CellPixels.toFixed(1)};
+  float texels = min(length(dFdx(texel)), length(dFdy(texel)));
+  float edge = max(min(texels, 1.0) * 0.3, 1e-3);
+  vec3 cut = clamp((vec3(p0.a, p1.a, p2.a) - 0.5) / edge + 0.5, 0.0, 1.0) * v_weights;
+  vec3 by = vec3(p0.a, p1.a, p2.a) * v_weights;
+  vec3 colour = (p0.rgb * by.x + p1.rgb * by.y + p2.rgb * by.z) / max(by.x + by.y + by.z, 1e-4);
+  dominant = cut.x >= cut.y && cut.x >= cut.z ? a0 : cut.y >= cut.z ? a1 : a2;
+  return vec4(colour, cut.x + cut.y + cut.z);
 }
 `;
 
@@ -411,13 +419,14 @@ uniform float u_crownHeight;              // the crown's middle, in the tree's f
 // The three views blended (see ClusterFramesGLSL): each one's picture
 // coordinates as a ratio (x, y over z), exact across the card, since both
 // are linear in the point on it; which views (atlas cells, flat); and
-// their weights (and, in v_cell2.z, the dominant one, for the normals).
+// their weights.
 out vec3 v_view0;
 out vec3 v_view1;
 out vec3 v_view2;
 flat out vec4 v_cells01;
-flat out vec3 v_cell2;
+flat out vec2 v_cell2;
 flat out vec3 v_weights;
+out vec2 v_grain;                          // where on the card, metres, from a corner of the cluster's own (see the depth prepass)
 out vec3 v_normal;
 out vec3 v_up;
 out vec3 v_fromCamera;
@@ -475,8 +484,9 @@ void main() {
   v_view1 = viewAt(c1, world, centre, treeX, a_up, treeZ, half_);
   v_view2 = viewAt(c2, world, centre, treeX, a_up, treeZ, half_);
   v_cells01 = vec4(a_cell + c0, a_cell + c1);
-  v_cell2 = vec3(a_cell + c2, w.x >= w.y && w.x >= w.z ? 0.0 : w.y >= w.z ? 1.0 : 2.0);
+  v_cell2 = a_cell + c2;
   v_weights = w;
+  v_grain = (a_corner + 1.0) * half_ * 1.12 + 16.0 * fract(vec2(a_tree.x * 12.9898, a_tree.x * 78.233) + a_centre.xz * 0.731 + a_centre.y * 0.377);
   // Lit as part of the crown: out from its middle, a little towards the camera.
   vec3 out_ = centre - treePoint(vec3(0.0, u_crownHeight, 0.0), x, z);
   v_normal = normalize(normalize(out_ + a_up * 1e-3) * 0.8 + toCamera * 0.4 + a_up * 0.2);
@@ -513,12 +523,9 @@ uniform float u_gloss;         // the leaves' roughness (TreeMesh's LeafRough; 0
 out vec4 outColor;
 ${lightingGLSL}
 void main() {
-  vec2 dominant, texel;
-  vec4 picture = clusterPicture(dominant, texel);
-  // Leaves cut out sharply, about a pixel wide (antialiased by coverage).
-  float texels = min(length(dFdx(texel)), length(dFdy(texel)));
-  float edge = max(min(texels, 1.0) * 0.3, 1e-3);
-  float alpha = clamp((picture.a - 0.5) / edge + 0.5, 0.0, 1.0) * v_fade;
+  vec2 dominant;
+  vec4 picture = clusterPicture(dominant);
+  float alpha = picture.a * v_fade;
   //CUT
   if (!covered(alpha))
     discard;
@@ -564,12 +571,16 @@ const spriteColourFragmentShader = spriteFragmentShader.replace(/\/\/CUT[\s\S]*?
 const spriteDepthFragmentShader = `#version 300 es
 precision highp float;
 ${clusterViewsGLSL}
+uniform bool u_dither;   // no samples to share out (the canvas isn't multisampled)
 out vec4 outColor;
+${CoverGLSL}
 void main() {
-  vec2 dominant, texel;
-  if (clusterPicture(dominant, texel).a < 0.5)
+  vec2 dominant;
+  // (Where the views' leaves don't line up, they cover part of the pixel: as many of its samples, see CoverGLSL.)
+  float cover = coverOf(clusterPicture(dominant).a, v_grain, u_dither);
+  if (cover < 0.125)
     discard;
-  outColor = vec4(0.0);
+  outColor = vec4(0.0, 0.0, 0.0, cover);
 }`;
 
 // The trees' trunks and limbs: Verdant's tubes (TreeTubes' first runs),
@@ -1239,7 +1250,7 @@ export default class NearTrees {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, ForestRow * ForestTreeTexels, ForestTrees / ForestRow);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    const spriteNames = [...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas', 'u_normals', 'u_through', 'u_under', 'u_gloss', ...WindInstancedUniformNames];
+    const spriteNames = [...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas', 'u_normals', 'u_through', 'u_under', 'u_gloss', 'u_dither', ...WindInstancedUniformNames];
     const sprite = (fragment: string) => {
       const program = CreateShaderProgram(gl, spriteVertexShader, fragment);
       return { program, u: UniformsOf(gl, program, spriteNames) };
@@ -2916,6 +2927,7 @@ export default class NearTrees {
       gl.uniform1i(u.u_normals ?? null, 1);
       gl.uniform1i(u.u_limbTurn, LimbTurnUnit);
       gl.uniform1i(u.u_limbMove, LimbMoveUnit);
+      gl.uniform1i(u.u_dither ?? null, this.multisampled ? 0 : 1);
       this.species.forEach((species, s) => {
         const count = this.drawCounts[s] ?? 0;
         if (!count || !species?.pictures)
@@ -2932,7 +2944,7 @@ export default class NearTrees {
         gl.bindVertexArray(species.sprites);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, species.spriteCount, count);
       });
-    }, Settings.FoliagePrepass);
+    }, Settings.FoliagePrepass, this.multisampled);
     else {
       this.drawForest(setCommon, viewProjection);
       // (As DrawCutOut leaves it: the frame's clear writes alpha.)

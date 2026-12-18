@@ -11,7 +11,7 @@ import { GrassTopAt } from "../trees/Woods";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "./Sectors";
 import { BladeGLSL, BladeUniformNames, SetBladeShape, SeasonColourGLSL } from "./GrassTypes";
 import type { BladeShape } from "../../verdant/package/Verdant";
-import { DrawCutOut, UniformsOf } from "../CutOut";
+import { CoverGLSL, DrawCutOut, UniformsOf } from "../CutOut";
 import { CreateCardAtlas } from "../CardAtlas";
 import { MipCardAtlas } from "../CardMipsGpu";
 
@@ -348,12 +348,7 @@ in float v_column;
 uniform sampler2D u_atlas;
 uniform bool u_dither;   // no samples to share out (the canvas isn't multisampled)
 out vec4 outColor;
-// A number from 0 to 1 for a place (as even as any, and with nothing of its neighbours' in it).
-float grain(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
+${CoverGLSL}
 void main() {
   float row = min(floor(v_row), ${(Rows - 2).toFixed(1)}), blend = v_row - row;
   vec2 cell = vec2(1.0 / ${Columns.toFixed(1)}, 1.0 / ${Rows.toFixed(1)});
@@ -367,20 +362,8 @@ void main() {
   // So how many samples a clump takes of a pixel is its alpha only on average: more in one pixel and fewer in the
   // next, by a number of the clump's own for the pixel (as far either way as leaves the average the alpha:
   // 'spread'), and two clumps over each other cover more between them than either.
-  // (With no samples, the canvas not multisampled, the number decides the whole pixel.)
-  // The numbers are laid out on the card, a pixel's worth each at the size it's seen (between the two powers of two
-  // either side of it), so they stay on the grass as the camera moves, and don't crawl over it like a screen.
-  float across = max(length(dFdx(v_grain)), length(dFdy(v_grain)));
-  float fine = log2(1.0 / max(across, 1e-6)), part = fract(fine);
-  vec2 numbers = vec2(grain(floor(exp2(floor(fine)) * v_grain)), grain(floor(exp2(ceil(fine)) * v_grain)));
-  float x = mix(numbers.x, numbers.y, part);
-  // (Between two even numbers, one isn't: put back even, so the clump covers its share exactly.)
-  float least = min(part, 1.0 - part);
-  float pass = x < least ? x * x / (2.0 * least * (1.0 - least))
-    : x < 1.0 - least ? (x - 0.5 * least) / (1.0 - least)
-    : 1.0 - (1.0 - x) * (1.0 - x) / (2.0 * least * (1.0 - least));
-  float spread = u_dither ? 0.0 : min(1.0, min(a, 1.0 - a) / 0.375);
-  float cover = clamp((a - pass) / max(spread, 1e-4) + 0.5, 0.0, 1.0);
+  // (See CoverGLSL.)
+  float cover = coverOf(a, v_grain, u_dither);
   if (cover < 0.125)
     discard;
   outColor = vec4(0.0, 0.0, 0.0, cover);
