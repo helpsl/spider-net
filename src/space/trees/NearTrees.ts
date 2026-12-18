@@ -5,6 +5,7 @@ import { LimbSlotRows, WindInstancedGLSL, WindInstancedUniformNames, WindPoses, 
 import { WindRowPoints, WindSpeedMost, type TreeWind } from "./Wind";
 import GetUniformLocation from "../../utils/GetUniformLocation";
 import { CreateCardAtlas, NextFrame } from "../CardAtlas";
+import PictureCompress from "./PictureCompress";
 import { MipCardAtlas } from "../CardMipsGpu";
 import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
@@ -1056,6 +1057,10 @@ export default class NearTrees {
     instances: WebGLBuffer, crownHeight: number, through: [number, number, number], under: [number, number, number, number], rough: number, height: number, radius: number, box: TreeMesh['Box'], buffers: WebGLBuffer[] } | undefined)[] = [];
   /** Whether there are trees to draw. */
   private any = false;
+  /** The clusters' pictures, compressed once made (Settings.CompressLeafPictures, as the game loaded). */
+  readonly Compress: PictureCompress;
+  /** Kinds let go of (see releaseSpecies): their pictures aren't compressed or swapped in any more. */
+  private released = new WeakSet<object>();
   /**
    * With no pictures (see forestTemplateVertexShader): each kind's foliage
    * for drawing every tree of it at once, made from the trees whole
@@ -1240,6 +1245,7 @@ export default class NearTrees {
       return { program, u: UniformsOf(gl, program, spriteNames) };
     };
     this.spritePrograms = { smooth: sprite(spriteFragmentShader), depth: sprite(spriteDepthFragmentShader), colour: sprite(spriteColourFragmentShader) };
+    this.Compress = new PictureCompress(gl, TreePictures && Settings.CompressLeafPictures);
     this.woodUniforms = Object.fromEntries([...common.filter((name) => name !== 'u_coverage'), ...tubeNames, 'u_pieces', 'u_pieceVertices', ...WindInstancedUniformNames]
       .map((name) => [name, GetUniformLocation(gl, this.woodProgram, name)]));
   }
@@ -1335,6 +1341,7 @@ export default class NearTrees {
     const { gl } = this;
     gl.deleteVertexArray(old.sprites);
     old.pictures?.forEach((picture) => gl.deleteTexture(picture));
+    this.released.add(old);
     gl.deleteTexture(old.wood.rings);
     for (const part of [...old.wood.parts, ...(old.twigs?.parts ?? [])]) {
       part.grids.forEach((grid) => gl.deleteVertexArray(grid.array));
@@ -1483,7 +1490,22 @@ export default class NearTrees {
       first += n;
     }
     ReleaseTree(gl, onGPU);
-    return { entry: this.speciesEntry(tree, sprites, atlas) };
+    const entry = this.speciesEntry(tree, sprites, atlas);
+    // Both pictures compressed in the background (see PictureCompress), each swapped in when it's ready.
+    const normalCell = cellDrawn >> NormalSkip;
+    ([[CellPixels, MaxLevel + 1], [normalCell, MaxLevel + BakeSkip - NormalSkip + 1]] as const).forEach(([cell, levels], i) => {
+      const made = atlas[i];
+      const current = () => !this.released.has(entry) && entry.pictures?.[i] === made;
+      this.Compress.Compress(made, BlocksAcross * ClusterFrames * cell, BlockRows * ClusterFrames * cell, levels, current, (compressed) => {
+        if (!current() || !entry.pictures) {
+          gl.deleteTexture(compressed);
+          return;
+        }
+        gl.deleteTexture(made);
+        entry.pictures[i] = compressed;
+      });
+    });
+    return { entry };
   }
 
   /**

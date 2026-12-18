@@ -57,6 +57,13 @@ export interface GameSettings {
    * loads.
    */
   LeafPictureSize: number;
+  /**
+   * The near trees' leaf pictures kept compressed in the GPU's own format
+   * (PictureCompress: about a quarter of the memory), once made: each
+   * compressed on a worker and swapped in, drawn as made till then. Taken
+   * as the game loads.
+   */
+  CompressLeafPictures: boolean;
 }
 
 /** How much of each tree's branches (Verdant's maxAxes) each TreeDetail grows, and its leaves' density (by the square root). */
@@ -82,7 +89,7 @@ export const SolidNearDistance = 250;
  */
 const StorageKey = 'space-game-settings-2';
 const OldStorageKey = 'space-game-settings';
-const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeWind: true, TreeBudget: true, TreeDetail: 'Normal', TreeDistance3D: 40, LeafPictureSize: 64 };
+const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeWind: true, TreeBudget: true, TreeDetail: 'Normal', TreeDistance3D: 40, LeafPictureSize: 64, CompressLeafPictures: true };
 
 function load(): GameSettings {
   try {

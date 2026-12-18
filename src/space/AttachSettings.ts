@@ -21,6 +21,10 @@ const Switches: { key: SwitchKey, label: string, detail: string }[] = [
     detail: 'Leaves out the smallest leaves and twigs of trees as they get further away, the rest drawn larger to fill in. Off draws nearly all of them: many times the work, too much for most devices.',
   },
   {
+    key: 'CompressLeafPictures', label: 'Compress leaf pictures',
+    detail: 'Keeps the near trees\' leaf pictures compressed on the GPU, about a quarter of the memory, each compressed in the background once made. Off keeps them as made. Takes effect when the game is next loaded.',
+  },
+  {
     key: 'TreeWind', label: 'Wind in the trees',
     detail: 'The nearest trees\' branches and leaves sway. Off: they stand still, and nothing is worked out for the wind. For comparing speed on a device.',
   },
@@ -40,7 +44,7 @@ const Choices: { key: 'TreeDetail' | 'TreeDistance3D' | 'LeafPictureSize', label
   },
   {
     key: 'LeafPictureSize', label: 'Leaf picture size',
-    detail: 'How sharp the near trees\' leaf pictures are. Larger looks better close up but takes much more GPU memory (about the total shown, for all twelve kinds of tree, and twice that for a moment as the season changes) and longer to make. Takes effect when the game is next loaded.',
+    detail: 'How sharp the near trees\' leaf pictures are. Larger looks better close up but takes much more GPU memory and longer to make: about the total shown for all twelve kinds of tree as they are made, a quarter of that once compressed, and more for a while as the season changes. Takes effect when the game is next loaded.',
     options: [[32, '32 px (~45 MB)'], [48, '48 px (~100 MB)'], [64, '64 px (~180 MB)'], [96, '96 px (~440 MB)'], [128, '128 px (~790 MB)']],
   },
 ];
