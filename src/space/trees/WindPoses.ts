@@ -75,6 +75,7 @@ uniform highp sampler2D u_rig;
 uniform ivec3 u_slot;    // the slot's corner; z: the kind's sway points
 uniform vec2 u_wind;     // where the wind blows to, in the tree's frame (x, z: a unit)
 uniform vec4 u_blow;     // the wind's pressure over the fit's reach; its steady push now; the time (s); the tree's own phase
+uniform vec2 u_twigs;    // the kind's trunk's and limbs' sway points (the first so many), and how much of their own bend the rest (its twigs') have
 layout (location = 0) out vec4 o_turn;
 layout (location = 1) out vec4 o_move;
 vec3 turned(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -90,6 +91,8 @@ void own(int k, out vec4 q, out vec3 at, out vec3 rest, out int by) {
   // The tube's factor: the pressure times a steady push that gusts, and its swing at its own frequency (a stiff tube's less).
   float f = t[4].w, stiff = f / ${WindSwingHz.toFixed(4)};
   float s = u_blow.x * (u_blow.y + ${WindSwing.toFixed(4)} / (1.0 + stiff * stiff) * sin(6.28318530718 * f * u_blow.z + t[5].w + u_blow.w));
+  if (float(k) >= u_twigs.x)
+    s *= u_twigs.y;
   vec3 v = mixed(t[0], t[1], t[2], t[3], t[4], t[5], s);
   float a = length(v);
   q = a < 1e-6 ? vec4(0.5 * v, 1.0) : vec4(v * (sin(0.5 * a) / a), cos(0.5 * a));
@@ -141,7 +144,7 @@ export class WindPoses {
     if (!this.Available)
       return;
     this.program = CreateShaderProgram(gl, poseVertexShader, poseFragmentShader);
-    this.u = UniformsOf(gl, this.program, ['u_rig', 'u_slot', 'u_wind', 'u_blow']);
+    this.u = UniformsOf(gl, this.program, ['u_rig', 'u_slot', 'u_wind', 'u_blow', 'u_twigs']);
   }
 
   /** A kind's rig as a texture (null: not posed here, or too many sway points). */
@@ -168,10 +171,13 @@ export class WindPoses {
   /**
    * Poses a tree: its kind's rig, the wind (m/s, and where it blows to in
    * the tree's frame: x, z, a unit), the time (s) and the tree's own phase.
+   * `twigs`: how much of their own bend its twigs have (their limbs carry
+   * them all the same): 0 as the tree is about to be drawn without them
+   * swaying, so nothing jumps then.
    * Its slot's corner, for u_pose (null: none left, the tree stands still).
    * Leaves the framebuffer and viewport for the caller to set again (End).
    */
-  Pose(rig: WindRigTexture, speed: number, windX: number, windZ: number, time: number, phase: number, points = rig.count): [number, number] | null {
+  Pose(rig: WindRigTexture, speed: number, windX: number, windZ: number, time: number, phase: number, points = rig.count, twigs = 1): [number, number] | null {
     const { gl } = this;
     if (!this.program)
       return null;
@@ -194,6 +200,7 @@ export class WindPoses {
     gl.uniform1i(this.u.u_rig, 0);
     gl.uniform3i(this.u.u_slot, x, y, points);
     gl.uniform2f(this.u.u_wind, windX, windZ);
+    gl.uniform2f(this.u.u_twigs, rig.limbs, twigs);
     // One gust over the wood, at two slow rates (as Verdant's page's).
     const tau = 2 * Math.PI, gust = Math.sin(tau * 0.11 * time + phase) + 0.5 * Math.sin(tau * 0.27 * time + 1.3 + phase);
     gl.uniform4f(this.u.u_blow, (speed / rig.referenceSpeed) ** 2 / rig.reach, WindMean * (1 + WindGust * gust), time % 4096, phase);

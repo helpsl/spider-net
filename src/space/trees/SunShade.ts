@@ -89,7 +89,16 @@ function Sweep(shade: TreeShade, d: number[], out: Uint8Array, layers: [Float32A
 }
 
 /** A slot's: what it is drawn with (not yet, while `fresh`), and the tree that has taken its place since, until its own is worked out. */
-interface Kind { shade: TreeShade, texture: WebGLTexture, sun: Float32Array, fresh: boolean, next?: TreeShade }
+interface Kind { shade: TreeShade, texture: WebGLTexture, sun: Float32Array, fresh: boolean, next?: TreeShade,
+  /** While a tree's is worked out (FreshTurns a frame): into what, for which, and how many turns are done. */
+  filling?: { texture: WebGLTexture, shade: TreeShade, sun: Float32Array, done: number } }
+
+/**
+ * How many turns of a kind new here are worked out a frame (about half a
+ * millisecond each): all ShadeBuckets in one frame was a stutter each time
+ * a kind came near.
+ */
+const FreshTurns = 3;
 
 export default class SunShade {
   /** Off: nothing is read (the trees as they were drawn without it). */
@@ -133,7 +142,7 @@ export default class SunShade {
     }
     if (!shade) {
       if (kept)
-        this.gl.deleteTexture(kept.texture);
+        this.drop(kept);
       this.kinds.delete(slot);
       return;
     }
@@ -144,11 +153,17 @@ export default class SunShade {
 
   Clear() {
     for (const kind of this.kinds.values())
-      this.gl.deleteTexture(kind.texture);
+      this.drop(kind);
     this.kinds.clear();
   }
 
-  private fill(kind: Kind, turn: number, sun: number[]) {
+  private drop(kind: Kind) {
+    this.gl.deleteTexture(kind.texture);
+    if (kind.filling && kind.filling.texture !== kind.texture)
+      this.gl.deleteTexture(kind.filling.texture);
+  }
+
+  private fill(kind: { shade: TreeShade, texture: WebGLTexture, sun: Float32Array }, turn: number, sun: number[]) {
     const { gl } = this;
     // (The sun in the frame of a tree with that heading: treePoint undone.)
     const heading = turn * 2 * Math.PI / ShadeBuckets, c = Math.cos(heading), s = Math.sin(heading);
@@ -173,19 +188,35 @@ export default class SunShade {
     if (!kinds.length)
       return;
     for (const kind of kinds)
+      if (kind.filling && !kind.fresh && !kind.next) {
+        // (Its own tree back before another's was all worked out: that let go.)
+        gl.deleteTexture(kind.filling.texture);
+        kind.filling = undefined;
+      }
+    for (const kind of kinds)
       if (kind.fresh || kind.next) {
-        // (A tree in another's place: into a texture of its own, the old one drawn until this frame.)
-        const old = kind.next ? kind.texture : null;
-        if (kind.next) {
-          kind.shade = kind.next;
-          kind.next = undefined;
-          kind.texture = this.texture(ShadeCells * ShadeTiles, ShadeCells * ShadeTiles, ShadeCells);
+        // (A tree new here, or in another's place: into a texture of its own, FreshTurns a frame, the old one
+        // (or none) drawn until it's all worked out.)
+        if (!kind.filling || kind.next && kind.filling.shade !== kind.next) {
+          if (kind.filling && kind.filling.texture !== kind.texture)
+            gl.deleteTexture(kind.filling.texture);
+          kind.filling = { texture: kind.fresh ? kind.texture : this.texture(ShadeCells * ShadeTiles, ShadeCells * ShadeTiles, ShadeCells),
+            shade: kind.next ?? kind.shade, sun: new Float32Array(ShadeBuckets * 3), done: 0 };
         }
-        for (let turn = 0; turn < ShadeBuckets; turn++)
-          this.fill(kind, turn, sun);
-        kind.fresh = false;
+        const filling = kind.filling;
+        for (let n = 0; n < FreshTurns && filling.done < ShadeBuckets; n++)
+          this.fill(filling, filling.done++, sun);
+        if (filling.done === ShadeBuckets) {
+          if (filling.texture !== kind.texture)
+            gl.deleteTexture(kind.texture);
+          kind.texture = filling.texture;
+          kind.shade = filling.shade;
+          kind.sun = filling.sun;
+          kind.next = undefined;
+          kind.filling = undefined;
+          kind.fresh = false;
+        }
         gl.bindTexture(gl.TEXTURE_3D, null);
-        gl.deleteTexture(old);
         return;
       }
     const all = kinds.length * ShadeBuckets;

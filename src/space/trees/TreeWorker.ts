@@ -260,7 +260,10 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       if (template.timeline === 'fruit' || (mesh.color2 && !mesh.color3))
         addCopies(set, template, mesh, scale);
       else
-        addInstanced(set, template, mesh, scale, `${set.template}/${p}`, part.material === 'leaves');
+        // (Keyed by the plant's season keys too: Verdant's templates are shared
+        // by every plant that uses one, but the colours here are baked with the
+        // plant's keys, so two plants that turn at different times can't share.)
+        addInstanced(set, template, mesh, scale, `${set.template}/${p}/${seasonKeys.join(',')}`, part.material === 'leaves');
     });
   });
 
@@ -419,6 +422,83 @@ function Bend(px: number, py: number, pz: number, bx: number, by: number, th: nu
  * (TreeSpecies.leafScale): true to size, a tree switching to 3D thinned
  * out as if into another season.
  */
+/** For each of a plant's own meshes (recordedMeshes), the tube point each vertex rides: see MeshTubePoints. */
+const meshTubePoints = new WeakMap<Plant, Uint32Array[]>();
+
+/**
+ * The tube point that carries each vertex of a plant's own meshes (meshed
+ * leaves, stalks) in the wind: Verdant gives them none (a mesh has only
+ * weights for a sway from the plant's base), so each connected piece of a
+ * mesh rides the tube point nearest to where it grows from (its vertices'
+ * origins, or without them the vertex of it nearest the wood). A piece
+ * whole, not vertex by vertex: its vertices on different points would be
+ * moved apart. Worked out once a plant (the season moves nothing far).
+ */
+function MeshTubePoints(plant: Plant): Uint32Array[] {
+  let found = meshTubePoints.get(plant);
+  if (found)
+    return found;
+  const points = TubePositions(plant.tubes, 0), count = plant.tubes.pointCount;
+  // The points in a grid of cells, and the nearest to a place: the cells round it, further out until one is found.
+  const cell = 0.25, cells = new Map<string, number[]>();
+  const at = (v: number) => Math.floor(v / cell);
+  for (let q = 0; q < count; q++) {
+    const key = `${at(points[q * 3])},${at(points[q * 3 + 1])},${at(points[q * 3 + 2])}`;
+    const list = cells.get(key);
+    if (list) list.push(q); else cells.set(key, [q]);
+  }
+  const nearest = (x: number, y: number, z: number): [number, number] => {
+    let best = -1, least = Infinity;
+    const cx = at(x), cy = at(y), cz = at(z);
+    for (let reach = 1; reach <= 64; reach *= 2) {
+      for (let i = cx - reach; i <= cx + reach; i++)
+        for (let j = cy - reach; j <= cy + reach; j++)
+          for (let k = cz - reach; k <= cz + reach; k++)
+            for (const q of cells.get(`${i},${j},${k}`) ?? []) {
+              const d = (points[q * 3] - x) ** 2 + (points[q * 3 + 1] - y) ** 2 + (points[q * 3 + 2] - z) ** 2;
+              if (d < least) { least = d; best = q; }
+            }
+      // (One found within the cells searched whole: none outside them is nearer.)
+      if (best >= 0 && least <= (reach * cell) ** 2)
+        break;
+    }
+    return [best, least];
+  };
+  found = plant.recordedMeshes.map(({ mesh }) => {
+    const out = new Uint32Array(mesh.vertexCount).fill(0xffffffff);
+    if (!count)
+      return out;
+    // Its connected pieces (vertices its triangles join).
+    const piece = Int32Array.from({ length: mesh.vertexCount }, (_, v) => v);
+    const top = (v: number) => {
+      while (piece[v] !== v)
+        v = piece[v] = piece[piece[v]];
+      return v;
+    };
+    for (let t = 0; t < mesh.index.length; t += 3) {
+      const a = top(mesh.index[t]);
+      piece[top(mesh.index[t + 1])] = a;
+      piece[top(mesh.index[t + 2])] = a;
+    }
+    const from = mesh.origin ?? mesh.position, seen = new Map<string, [number, number]>();
+    const best = new Map<number, [number, number]>();
+    for (let v = 0; v < mesh.vertexCount; v++) {
+      const key = `${from[v * 3]},${from[v * 3 + 1]},${from[v * 3 + 2]}`;
+      let near = seen.get(key);
+      if (!near)
+        seen.set(key, near = nearest(from[v * 3], from[v * 3 + 1], from[v * 3 + 2]));
+      const of = top(v), had = best.get(of);
+      if (near[0] >= 0 && (!had || near[1] < had[1]))
+        best.set(of, near);
+    }
+    for (let v = 0; v < mesh.vertexCount; v++)
+      out[v] = best.get(top(v))?.[0] ?? 0xffffffff;
+    return out;
+  });
+  meshTubePoints.set(plant, found);
+  return found;
+}
+
 function Detailed(plant: Plant, season: number, tint: number, leafScale: number, trunkOrders: number, templates: Map<string, DetailedTemplate>): DetailedTree {
   const { seasonKeys } = plant;
   const crop = CropWeightAt(plant.cropLoad, season);
@@ -431,10 +511,18 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   const vertices: number[] = [];
   /** Triangles by branch order (see DetailedTree.OrderCounts): the plant's own meshes (meshed leaves, stalks) all with the trunk's. */
   const byOrder: number[][] = [];
-  for (const { mesh } of plant.recordedMeshes) {
+  // (And the sway point that carries each of their vertices in the wind + 1, and its limb's: as the sets' Carriers.)
+  const meshCarriers: number[] = [], meshLimbCarriers: number[] = [];
+  const rides = wind ? MeshTubePoints(plant) : null;
+  for (const [m, { mesh }] of plant.recordedMeshes.entries()) {
     if (!mesh.vertexCount)
       continue;
     const base = vertices.length / TreeFloatsPerVertex, p = mesh.position, o = mesh.origin, load = crop && mesh.loadOffset;
+    for (let v = 0; v < mesh.vertexCount; v++) {
+      const q = rides ? rides[m][v] : 0xffffffff;
+      meshCarriers.push(wind && q !== 0xffffffff ? wind.Carrier[q] + 1 : 0);
+      meshLimbCarriers.push(wind && q !== 0xffffffff ? wind.LimbCarrier[q] + 1 : 0);
+    }
     const sizes = mesh.timeline && Float32Array.from({ length: mesh.vertexCount }, (_, v) => TimelineAt(mesh.timeline!, v * 4, 'organ', season).size);
     for (let v = 0; v < mesh.vertexCount; v++) {
       const size = sizes && sizes[v] > 0 ? sizes[v] : 1;
@@ -531,12 +619,14 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     for (let r = 1; r < ranges.length; r++)
       ranges[r] += ranges[r - 1];
     const out = new Uint8Array(kept.length * DetailedInstanceBytes), view = new DataView(out.buffer);
-    const carriers = new Uint16Array(kept.length), attached = wind && set.attachPoint;
+    const carriers = new Uint16Array(kept.length), limbCarriers = new Uint16Array(kept.length), attached = wind && set.attachPoint;
     const bend = set.bend;
     order.forEach((k, i) => {
       const { j, size, ripeness } = kept[k];
-      if (attached && attached[j] !== 0xffffffff)
+      if (attached && attached[j] !== 0xffffffff) {
         carriers[i] = wind.Carrier[attached[j]] + 1;
+        limbCarriers[i] = wind.LimbCarrier[attached[j]] + 1;
+      }
       const b = i * DetailedInstanceBytes;
       out.set(set.instances.subarray(j * 24, j * 24 + 24), b);
       for (let a = 0; a < 3; a++)
@@ -549,7 +639,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
         out.fill(0, b + 20, b + 24);
     });
     sets.push({
-      Template: set.template, Instances: out, Carriers: carriers, Count: kept.length, Ranges: ranges,
+      Template: set.template, Instances: out, Carriers: carriers, LimbCarriers: limbCarriers, Count: kept.length, Ranges: ranges,
       Decode: {
         positionMin: [min[0], min[1], min[2]], positionRange: [range[0], range[1], range[2]], colorRange: [...set.colorRange],
         scale, bendMax: bend ? set.bendMax ?? 0 : 0, normalUp: set.normalUp ?? 0,
@@ -639,7 +729,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     woodRanges[r] += woodRanges[r - 1];
   const orderCounts = byOrder.map((_, order) => woodRanges[(order + 1) * DetailedChunks]);
   return {
-    Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), OrderCounts: orderCounts, WoodChunks: woodChunks, WoodRanges: woodRanges, Sets: sets, Chunks: chunks, ChunkSpread: chunkSpread,
+    Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Carriers: Uint16Array.from(meshCarriers), LimbCarriers: Uint16Array.from(meshLimbCarriers), OrderCounts: orderCounts, WoodChunks: woodChunks, WoodRanges: woodRanges, Sets: sets, Chunks: chunks, ChunkSpread: chunkSpread,
     Shade: ShadeOf(all, tubes), SeasonKeys: [...seasonKeys], Tint: tint,
     TubeRings: tubes.Rings, Wind: wind && { Data: wind.Data, Count: wind.Count, Limbs: wind.Limbs, Reach: wind.Reach, ReferenceSpeed: wind.ReferenceSpeed },
     TubeSegments: segmentsSorted.rings, TubeRanges: segmentsSorted.ranges, TubeTips: tipsSorted.rings, TipRanges: tipsSorted.ranges, TubeRadii: tubeRadii,

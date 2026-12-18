@@ -801,7 +801,7 @@ export default class SpaceGame extends Game {
     const around = this.walker?.Position ?? this.ship.Position;
     this.updateCamera(eye);
     this.terrain.UpdateChart(eye);
-    this.grass.Prepare(around, this.dayNight.Season);
+    this.grass.Prepare(around, this.dayNight.Season, eye, this.terrain.Chart);
     this.trees.Prepare(this.viewProjection, eye, this.terrain.Chart, around, this.dayNight);
     // (After the trees: the small plants grow in the open, or under their crowns.)
     this.herbs.Prepare(around, this.terrain.Chart, this.trees);
@@ -819,6 +819,8 @@ export default class SpaceGame extends Game {
       this.sunVisible, SunDisc, this.ThinAirAt(eye),
       // The other bodies, the ships' own lights and flames (the last frame's), and the ground in the engines' light.
       this.bodies.Bright(eye, [...this.shipRenderer.Bright]), this.ownBright, LandAlbedo / Math.PI * this.localLights.OnGround, this.lastDrawDelta);
+    // (The air over the land: with that exposure.)
+    this.terrain.PrepareAir(eye, this.dayNight);
   }
 
   /** The camera's matrices this frame, for a camera at `eye` (Draw's, and Prepare's for culling). */

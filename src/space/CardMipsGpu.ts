@@ -13,6 +13,12 @@ import { NextFrame } from "./CardAtlas";
  * kept as they were, the gaps show as holes). Plain mipmaps would average
  * the alpha down until the pictures thin away with distance. Texels with
  * nothing in them get `background`, so edges blend to it, not black.
+ * With `coverage`, the alpha is left as averaged: the share of each texel
+ * the picture covers, for pictures drawn by that share (alpha to coverage),
+ * not cut out; and the colour is left times it (premultiplied; nothing
+ * where there's nothing), so filtering between texels weighs each by how
+ * much of it is picture and none of a background gets in: whoever reads
+ * it divides by the alpha read with it.
  *
  * Each cell's alpha scale is found by searching, as a binary search would
  * but four guesses a pass: the share of the cell each guess keeps is
@@ -48,9 +54,11 @@ out vec4 outColor;
 /** The drawn pictures (RGBA8), premultiplied (level 0 of the averaging). */
 const premultiplyShader = `${header}
 uniform sampler2D u_source;
+uniform vec4 u_over;   // w 1: the pictures were resolved from samples over this background (its alpha 0)
 void main() {
   vec4 c = texelFetch(u_source, ivec2(gl_FragCoord.xy), 0);
-  outColor = vec4(c.rgb * c.a, c.a);
+  // (Resolved: the texel is its samples' average, the empty ones the background's colour. Without that, what's left is the covered ones' sum.)
+  outColor = vec4(u_over.w > 0.5 ? max(c.rgb - (1.0 - c.a) * u_over.rgb, 0.0) : c.rgb * c.a, c.a);
 }`;
 
 /** The next level: 2 × 2 averages (of premultiplied values). */
@@ -138,12 +146,13 @@ uniform bool u_scaled;
 uniform ivec2 u_at;           // the level's corner in the atlas
 uniform int u_cell;
 uniform vec3 u_background;
+uniform bool u_premultiplied;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy) - u_at;
   vec4 c = texelFetch(u_level, p, 0);
   vec4 state = texelFetch(u_state, p / u_cell, 0);
   float scale = u_scaled ? (state.x + state.y) * 0.5 : 1.0;
-  outColor = c.a > 1e-4 ? vec4(c.rgb / c.a, min(1.0, c.a * scale)) : vec4(u_background, 0.0);
+  outColor = u_premultiplied ? c : c.a > 1e-4 ? vec4(c.rgb / c.a, min(1.0, c.a * scale)) : vec4(u_background, 0.0);
 }`;
 
 interface Pass { program: WebGLProgram, u: Record<string, WebGLUniformLocation | null> }
@@ -160,13 +169,13 @@ function Made(gl: WebGL2RenderingContext) {
     };
     m = {
       passes: {
-        premultiply: pass(premultiplyShader, ['u_source']),
+        premultiply: pass(premultiplyShader, ['u_source', 'u_over']),
         halve: pass(halveShader, ['u_level']),
         block: pass(blockShader, ['u_level', 'u_state', 'u_searching', 'u_scales', 'u_block', 'u_cell']),
         cell: pass(cellShader, ['u_blocks', 'u_count']),
         start: pass(startShader, ['u_kept', 'u_outline', 'u_fill']),
         search: pass(searchShader, ['u_state', 'u_shares']),
-        finish: pass(finishShader, ['u_level', 'u_state', 'u_scaled', 'u_at', 'u_cell', 'u_background']),
+        finish: pass(finishShader, ['u_level', 'u_state', 'u_scaled', 'u_at', 'u_cell', 'u_background', 'u_premultiplied']),
       },
       framebuffer: gl.createFramebuffer()!,
       float: !!gl.getExtension('EXT_color_buffer_float'),
@@ -203,9 +212,13 @@ function FloatTexture(gl: WebGL2RenderingContext, width: number, height: number,
  * thinner than a texel then come out as wide as they cover on average,
  * and edges as smooth as the samples make them; drawn at the atlas's own
  * size, a sample a texel, such parts are speckle.
+ *
+ * `resolved`: the pictures were drawn multisampled over `background` (alpha
+ * 0) and resolved, so a texel partly covered holds its samples' average,
+ * the background's colour among them: taken out again here.
  */
 export async function MipCardAtlas(gl: WebGL2RenderingContext, source: WebGLTexture, width: number, height: number, atlas: WebGLTexture,
-  x: number, y: number, columns: number, rows: number, cellPixels: number, maxLevel: number, background: readonly [number, number, number], fill = 0, skip = 0) {
+  x: number, y: number, columns: number, rows: number, cellPixels: number, maxLevel: number, background: readonly [number, number, number], fill = 0, skip = 0, resolved = false, coverage = false) {
   const { passes, framebuffer, float } = Made(gl);
   // (Read texel by texel: no mipmaps needed for it to be complete.)
   gl.bindTexture(gl.TEXTURE_2D, source);
@@ -294,13 +307,13 @@ export async function MipCardAtlas(gl: WebGL2RenderingContext, source: WebGLText
     begin();
     let w = width, h = height;
     let level = texture(w, h);
-    draw(passes.premultiply, level, 0, 0, 0, w, h, { u_source: source });
+    draw(passes.premultiply, level, 0, 0, 0, w, h, { u_source: source }, (u) => gl.uniform4f(u.u_over, background[0], background[1], background[2], resolved ? 1 : 0));
     // Each cell's share kept at full size (x), as is.
     const kept = shares(level, w, h, cellPixels, [1, 1, 1, 1]);
     for (let l = 0; l <= maxLevel + skip; l++) {
       const cell = cellPixels >> l, to = l - skip;
       let state = texture(columns, rows, gl.RGBA32F);
-      if (l > 0) {
+      if (l > 0 && !coverage) {
         // Each cell's scale: searched for, starting from the share wanted kept.
         const outline = shares(level, w, h, cell, [25, 25, 25, 25]);
         draw(passes.start, state, 0, 0, 0, columns, rows, { u_kept: kept, u_outline: outline },
@@ -314,10 +327,11 @@ export async function MipCardAtlas(gl: WebGL2RenderingContext, source: WebGLText
       }
       if (to >= 0)
         draw(passes.finish, atlas, to, x >> to, y >> to, w, h, { u_level: level, u_state: state }, (u) => {
-          gl.uniform1i(u.u_scaled, l > 0 ? 1 : 0);
+          gl.uniform1i(u.u_scaled, l > 0 && !coverage ? 1 : 0);
           gl.uniform2i(u.u_at, x >> to, y >> to);
           gl.uniform1i(u.u_cell, cell);
           gl.uniform3fv(u.u_background, background);
+          gl.uniform1i(u.u_premultiplied, coverage ? 1 : 0);
         });
       if (l === maxLevel + skip)
         break;

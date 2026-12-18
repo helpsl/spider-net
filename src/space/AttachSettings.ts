@@ -21,13 +21,17 @@ const Switches: { key: SwitchKey, label: string, detail: string }[] = [
     detail: 'Leaves out the smallest leaves and twigs of trees as they get further away, the rest drawn larger to fill in. Off draws nearly all of them: many times the work, too much for most devices.',
   },
   {
+    key: 'CompressLeafPictures', label: 'Compress leaf pictures',
+    detail: 'Keeps the near trees\' leaf pictures compressed on the GPU, about a quarter of the memory, each compressed in the background once made. Off keeps them as made. Takes effect when the game is next loaded.',
+  },
+  {
     key: 'TreeWind', label: 'Wind in the trees',
     detail: 'The nearest trees\' branches and leaves sway. Off: they stand still, and nothing is worked out for the wind. For comparing speed on a device.',
   },
 ];
 
 /** The settings shown as a choice of a few: their labels, what they do, and the choices (value, name). */
-const Choices: { key: 'TreeDetail' | 'TreeDistance3D', label: string, detail: string, options: [GameSettings['TreeDetail'] | number, string][] }[] = [
+const Choices: { key: 'TreeDetail' | 'TreeDistance3D' | 'LeafPictureSize', label: string, detail: string, options: [GameSettings['TreeDetail'] | number, string][] }[] = [
   {
     key: 'TreeDetail', label: 'Tree detail',
     detail: 'How many branches and leaves each tree has. Lower is lighter on the GPU and quicker to load. Takes effect when the game is next loaded.',
@@ -37,6 +41,11 @@ const Choices: { key: 'TreeDetail' | 'TreeDistance3D', label: string, detail: st
     key: 'TreeDistance3D', label: '3D trees within',
     detail: 'Trees nearer than this are drawn in 3D, the nearest every leaf and twig; further ones as pictures. Nearer is lighter on the GPU; Off draws every tree as a picture.',
     options: [[0, 'Off'], [25, '25 m'], [40, '40 m'], [70, '70 m'], [100, '100 m']],
+  },
+  {
+    key: 'LeafPictureSize', label: 'Leaf picture size',
+    detail: 'How sharp the near trees\' leaf pictures are. Larger looks better close up but takes much more GPU memory and longer to make: about the total shown for all twelve kinds of tree as they are made, a quarter of that once compressed, and more for a while as the season changes. Takes effect when the game is next loaded.',
+    options: [[32, '32 px (~55 MB)'], [48, '48 px (~120 MB)'], [64, '64 px (~215 MB)'], [96, '96 px (~530 MB)'], [128, '128 px (~950 MB)']],
   },
 ];
 

@@ -13,6 +13,7 @@ import { FarDistance } from "./BodySizes";
 import { ChartGLSL, SetChartUniforms } from "./Chart";
 import { ClimateGLSL, TerrainNoiseGLSL } from "./TerrainNoise";
 import TerrainHeights, { BlendFraction, RingCells, RingGrid, RingsFor } from "./TerrainHeights";
+import TerrainAir, { AirGLSL } from "./TerrainAir";
 import { CoverGLSL, CoverSize, CoverTable, LinesGLSL, SiteGLSL, TreeSpacing } from "./trees/Woods";
 import { Slots, StandCells, StandSizeMost } from "./trees/TreeTypes";
 import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "./LocalLights";
@@ -414,6 +415,7 @@ vec3 gridNormal(vec2 w, float spacing, float land, float landX, float landZ) {
 
 ${SiteGLSL}
 ${CoverGLSL}
+${AirGLSL}
 
 void main() {
   vec2 w = u_ringOrigin + a_index * u_ringSpacing;
@@ -487,14 +489,33 @@ void main() {
   v_chart = w;
   v_grassPoint = u_eyeGrassPoint + u_anchorFromCamera + position;
   v_fromCamera = u_anchorFromCamera + position;
-  // Per vertex, not per pixel: the air changes slowly across the land.
-  float distance = length(v_fromCamera);
-  v_inscatter = scattering(v_fromCamera / distance, distance, 5, v_transmittance) * u_exposure;
-  // Light on the land, as the radiance a white surface sends back, exposed (irradiance over pi).
-  float sentBack = u_exposure / 3.14159265;
-  v_sunLight = sunTransmittance(u_radius + height, up) * sentBack;
-  v_moonLight = lightTransmittance(u_radius + height, up, u_toMoon) * (u_moonStrength * sentBack);
-  v_skyLight = (skyIrradiance(dot(up, u_toSun)) + skyIrradiance(dot(up, u_toMoon)) * u_moonStrength + starLight()) * sentBack;
+  if (u_airReady) {
+    // The air and the light here, from the points round it they were worked
+    // out at this frame (TerrainAir); blending into the next ring's as the mesh does.
+    vec2 at = airAt(u_ring, u_ringOrigin, u_ringSpacing, w);
+    vec4 air = texture(u_air[0], at), through = texture(u_air[1], at), sun = texture(u_air[2], at), sky = texture(u_air[3], at);
+    if (blend > 0.0) {
+      vec2 coarse = airAt(u_ring + 1, u_ringOrigin - vec2(u_coarseOffset) * (2.0 * u_ringSpacing), 2.0 * u_ringSpacing, w);
+      air = mix(air, texture(u_air[0], coarse), blend);
+      through = mix(through, texture(u_air[1], coarse), blend);
+      sun = mix(sun, texture(u_air[2], coarse), blend);
+      sky = mix(sky, texture(u_air[3], coarse), blend);
+    }
+    v_inscatter = air.rgb;
+    v_transmittance = through.rgb;
+    v_sunLight = sun.rgb;
+    v_moonLight = vec3(air.a, through.a, sun.a);
+    v_skyLight = sky.rgb;
+  } else {
+    // (Without them: here. Per vertex, not per pixel: the air changes slowly across the land.)
+    float distance = length(v_fromCamera);
+    v_inscatter = scattering(v_fromCamera / distance, distance, 5, v_transmittance) * u_exposure;
+    // Light on the land, as the radiance a white surface sends back, exposed (irradiance over pi).
+    float sentBack = u_exposure / 3.14159265;
+    v_sunLight = sunTransmittance(u_radius + height, up) * sentBack;
+    v_moonLight = lightTransmittance(u_radius + height, up, u_toMoon) * (u_moonStrength * sentBack);
+    v_skyLight = (skyIrradiance(dot(up, u_toSun)) + skyIrradiance(dot(up, u_toMoon)) * u_moonStrength + starLight()) * sentBack;
+  }
   gl_Position = logDepth(u_viewProjection * vec4(v_fromCamera, 1.0));
 }`;
 
@@ -929,6 +950,8 @@ export default class TerrainRenderer {
   }
   /** The land's heights at the rings' grid points (see TerrainHeights). */
   private readonly heights: TerrainHeights;
+  /** The air and light over the rings, a frame at a time (see TerrainAir). */
+  private readonly air: TerrainAir;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -958,7 +981,8 @@ export default class TerrainRenderer {
       'u_waterTime', 'u_ring', 'u_coarseOffset', 'u_cover', 'u_stand', 'u_crowns',
     ].map((name) => [name, uniformLocation(name)]));
     this.heights = new TerrainHeights(gl);
-    for (const name of ['u_heights', 'u_heightsReady'])
+    this.air = new TerrainAir(gl);
+    for (const name of ['u_heights', 'u_heightsReady', ...TerrainAir.UniformNames])
       this.uniforms[name] = gl.getUniformLocation(this.program, name)!;
 
     // One grid shared by every ring: integer indices, positioned per ring.
@@ -1053,6 +1077,19 @@ export default class TerrainRenderer {
     this.updateAnchor(eye);
     const [firstRing, lastRing] = RingsFor(Math.max(0, HeightAboveGround(eye)));
     this.heights.Update(eye, this.Chart, this.cameraOnChart(eye), firstRing, lastRing);
+  }
+
+  /**
+   * Works out the air and the light over the land for this frame's Draw
+   * from `eye`: before the frame's drawing begins (see Game.PrepareDraw),
+   * after UpdateChart and once the frame's exposure is set.
+   */
+  PrepareAir(eye: ReadonlyVec3, dayNight: DayNight) {
+    const height = HeightAboveGround(eye);
+    if (height > OnlyGlobeHeight)
+      return;
+    const [firstRing, lastRing] = RingsFor(Math.max(0, height));
+    this.air.Update(eye, this.Chart, this.heights, this.cameraOnChart(eye), firstRing, lastRing, dayNight);
   }
 
   /** Where the line from the planet's centre through `eye` meets the chart. */
@@ -1153,6 +1190,7 @@ export default class TerrainRenderer {
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(u.u_heights, 6);
     gl.uniform1i(u.u_heightsReady, this.heights.Ready ? 1 : 0);
+    this.air.Bind(u, 9);
     gl.bindVertexArray(this.vao);
 
     // The centre of the ring just drawn: the hole in the next.

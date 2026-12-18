@@ -161,6 +161,8 @@ const Background: [number, number, number] = [0.14, 0.24, 0.1];
 const BakeTriangles = 500_000;
 /** The same once there are trees on screen (a kind met later, or the pictures rendered again as the season moves on): taking longer, with the scene drawn meanwhile. */
 const SeasonBakeTriangles = 250_000;
+/** Samples a texel the trees' views are drawn with into their pictures (see bake). */
+const BakeSamples = 4;
 /** How far smaller (further) pictures close the gaps between leaves (see MipCardAtlas). */
 const TreeFill = 0.85;
 /** Round the trees in the normals' picture: facing the camera. */
@@ -251,8 +253,11 @@ void main() {
   // surface normal at this point's direction) lights the tree as a rounded
   // mass, as it looks from a distance. In the tree's own frame, so the same
   // spot on the crown has the same normal in every view.
+  // (Wood its own: round, as it's lit close up. With the crown's, a trunk
+  // under its crown was lit as the crown's underside: about half as bright
+  // as the same trunk in 3D beside it.)
   vec3 fromCentre = (position - u_crownCentre) / (u_crownRadii * u_crownRadii);
-  v_normal = normalize(fromCentre + vec3(0.0, 1e-4, 0.0));
+  v_normal = u_tube == 1 ? smoothNormal : normalize(fromCentre + vec3(0.0, 1e-4, 0.0));
   gl_Position = u_viewProjection * vec4(position, 1.0);
 }`;
 
@@ -932,18 +937,69 @@ export default class TreeCards {
       return texture;
     });
     gl.bindTexture(gl.TEXTURE_2D, null);
-    const depth = gl.createRenderbuffer()!;
-    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
+    // A tree's views are drawn multisampled (BakeSamples samples a texel: a
+    // leaf's edge, and a twig thinner than a texel, cover a texel by as
+    // much as they cover of it, where a sample a texel made speckle of
+    // them), a tree's block at a time, and resolved into the pictures
+    // (`resolve`). The samples are a block's, not the atlas's: about as
+    // much memory as the atlas's depth took before.
+    const blockPixels = cellPixels * Frames;
+    const samples = Math.min(BakeSamples, gl.getParameter(gl.MAX_SAMPLES) as number);
+    const drawn = [gl.RGBA8, gl.RGBA8, gl.DEPTH_COMPONENT24].map((format) => {
+      const buffer = gl.createRenderbuffer()!;
+      gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, blockPixels, blockPixels);
+      return buffer;
+    });
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
     const framebuffer = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, targets[0], 0);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, targets[1], 0);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, drawn[0]);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.RENDERBUFFER, drawn[1]);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, drawn[2]);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-    gl.clearBufferfv(gl.COLOR, 0, [Background[0], Background[1], Background[2], 0]);
-    gl.clearBufferfv(gl.COLOR, 1, [...NormalBackground, 0]);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const clearDrawn = () => {
+      gl.clearBufferfv(gl.COLOR, 0, [Background[0], Background[1], Background[2], 0]);
+      gl.clearBufferfv(gl.COLOR, 1, [...NormalBackground, 0]);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+    };
+    clearDrawn();
+    // The pictures themselves: empty (the same background) where no tree is drawn.
+    const resolved = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, resolved);
+    targets.forEach((target, k) => {
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+      gl.clearBufferfv(gl.COLOR, 0, k ? [...NormalBackground, 0] : [Background[0], Background[1], Background[2], 0]);
+    });
+    // (A multisampled block resolves only onto the same rectangle: so into a block of its own first, unless the pictures are one block.)
+    const blocks = single ? targets : targets.map(() => {
+      const texture = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, blockPixels, blockPixels);
+      return texture;
+    });
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    /** The block drawn, into the pictures at (x, y); and cleared for the next. */
+    const resolve = (x: number, y: number) => {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolved);
+      targets.forEach((target, k) => {
+        gl.readBuffer(gl.COLOR_ATTACHMENT0 + k);
+        gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, blocks[k], 0);
+        gl.blitFramebuffer(0, 0, blockPixels, blockPixels, 0, 0, blockPixels, blockPixels, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        if (blocks[k] !== target) {
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, resolved);
+          gl.bindTexture(gl.TEXTURE_2D, target);
+          gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, x, y, 0, 0, blockPixels, blockPixels);
+          gl.bindTexture(gl.TEXTURE_2D, null);
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+        }
+      });
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      clearDrawn();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    };
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     // (Made once: made again each time, it held up a frame on a phone.)
     this.baker ??= ((program) => {
@@ -1015,8 +1071,8 @@ export default class TreeCards {
           mat4.lookAt(view, [d[0] * distance, centreHeight + d[1] * distance, d[2] * distance], [0, centreHeight, 0], [0, 1, 0]);
           mat4.multiply(viewProjection, projection, view);
           gl.uniformMatrix4fv(viewProjectionLocation, false, viewProjection);
-          gl.viewport((block[0] * Frames + i) * cellPixels, (block[1] * Frames + j) * cellPixels, cellPixels, cellPixels);
-          gl.scissor((block[0] * Frames + i) * cellPixels, (block[1] * Frames + j) * cellPixels, cellPixels, cellPixels);
+          gl.viewport(i * cellPixels, j * cellPixels, cellPixels, cellPixels);
+          gl.scissor(i * cellPixels, j * cellPixels, cellPixels, cellPixels);
           // (Its own depth, cleared as its first batch is drawn.)
           if (parts === 1 || step % parts === 0)
             gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -1030,16 +1086,20 @@ export default class TreeCards {
         gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
         gl.enable(gl.CULL_FACE);
       }
+      resolve(block[0] * blockPixels, block[1] * blockPixels);
       ReleaseTree(gl, onGPU);
     }
     ReleaseTreeTemplates(gl, gpuTemplates);
 
     gl.deleteFramebuffer(framebuffer);
-    gl.deleteRenderbuffer(depth);
+    gl.deleteFramebuffer(resolved);
+    drawn.forEach((buffer) => gl.deleteRenderbuffer(buffer));
+    if (!single)
+      blocks.forEach((texture) => gl.deleteTexture(texture));
     // The pictures and their mipmaps, made on the GPU into the atlases (see MipCardAtlas), at (x, y), of `columns` x `rows` views.
     const mip = async (atlases: [WebGLTexture, WebGLTexture], x: number, y: number, columns: number, rows: number) => {
-      await MipCardAtlas(gl, targets[0], width, height, atlases[0], x, y, columns, rows, cellPixels, maxLevel, Background, TreeFill);
-      await MipCardAtlas(gl, targets[1], width, height, atlases[1], x, y, columns, rows, cellPixels, maxLevel, NormalBackground, TreeFill);
+      await MipCardAtlas(gl, targets[0], width, height, atlases[0], x, y, columns, rows, cellPixels, maxLevel, Background, TreeFill, 0, true);
+      await MipCardAtlas(gl, targets[1], width, height, atlases[1], x, y, columns, rows, cellPixels, maxLevel, NormalBackground, TreeFill, 0, true);
       targets.forEach((texture) => gl.deleteTexture(texture));
     };
     if (single) {

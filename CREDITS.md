@@ -34,6 +34,14 @@ licence.
   `packages/renderer`) include code by Mikola Lysenko under the MIT licence;
   the notice is kept in those files.
 
+- `src/basisu/basis_encoder.js` and `basis_encoder.wasm` are
+  [Basis Universal](https://github.com/BinomialLLC/basis_universal)'s
+  WebAssembly encoder and transcoder, unchanged (see `src/basisu/README.md`),
+  © 2016–2026 Binomial LLC, under the Apache License 2.0; see
+  [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt) and its notice,
+  [`src/basisu/NOTICE`](src/basisu/NOTICE). "Basis Universal" is a trademark
+  of Binomial LLC.
+
 ## npm packages in the built site
 
 The build writes `licenses.txt` beside the site with the licence of every npm

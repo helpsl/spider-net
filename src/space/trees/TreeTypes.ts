@@ -247,6 +247,12 @@ export interface DetailedTree {
   Vertices: Float32Array;
   Indices: Uint32Array;
   /**
+   * For each of their vertices, the sway point that carries it in the wind + 1 (0: none), and the trunk's or limb's
+   * (a tree drawn without its twigs swaying): a piece of a mesh rides the wood it grows from (TreeWorker's MeshTubePoints).
+   */
+  Carriers: Uint16Array;
+  LimbCarriers: Uint16Array;
+  /**
    * The indices by branch order, coarsest first: the first OrderCounts[k]
    * are the trunk and branches to order k (with the other parts of the own
    * meshes), so a tree further off can leave out its finest twigs.
@@ -265,6 +271,8 @@ export interface DetailedTree {
     Template: string, Instances: Uint8Array, Count: number, Decode: DetailedSetDecode,
     /** For each instance (in their order), the sway point that carries it in the wind + 1 (Wind.ts; 0: none). */
     Carriers: Uint16Array,
+    /** As Carriers, of the trunk's and limbs' points alone: the limb that carries it + 1 (a tree drawn without its twigs swaying). */
+    LimbCarriers: Uint16Array,
     /**
      * Where its instances of each band and part of the crown start
      * (ThinBands.length x LeafChunks + 1): sorted by band, then by

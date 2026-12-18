@@ -322,28 +322,19 @@ const FrondLevels = [{ outline: false, rows: 3, cols: 3, sides: 3, stride: 2 }, 
 // and rachis as tubes. An instance a frond; the vertex by gl_VertexID: the
 // pinnae's grids (pair by pair, the left then the right), then the stipe's
 // rings, then the rachis's.
-const frondVertexShader = `#version 300 es
-precision highp float;
-precision highp int;
+/** Texels a vertex in the built fronds' textures (frondBuiltFragmentShader), one above the other. */
+const FrondBuiltTexels = 5;
+
+// A frond's vertex, as Verdant's frondMesh builds it (shared by the fronds'
+// vertex shader and the pass that builds them once: frondBuiltFragmentShader).
+const FrondGLSL = `
 uniform highp sampler2D u_fronds;   // each frond's numbers (${FrondTexels} texels) and then its draws, a row a frond
-uniform int u_plantFronds;          // instances a plant: the variant's fronds
-uniform int u_frondRow;             // the variant's first row
 uniform bool u_outline;             // the frond as one blade (FrondLevels)
 uniform int u_rows, u_cols;         // a pinna's grid (or the outline's)
 uniform int u_sides, u_stride;      // the tubes' sides, and the rachis's segments a ring
 uniform int u_pairs, u_segments, u_stipeEnd;
 uniform float u_pinnaLength, u_pinnaAngle, u_sweep, u_droop, u_circinate, u_rachisRadius, u_aspect, u_stipe;
 uniform vec3 u_stipeColor;
-uniform float u_tall;               // the species' height, metres
-
-out vec3 v_normal;
-out vec3 v_color;
-out float v_ao;
-out vec3 v_fromCamera;
-out float v_height;
-
-${placeGLSL}
-${SeasonColourGLSL}
 ${BladeGLSL}
 
 int frondRow;
@@ -360,39 +351,36 @@ void rachisStep(int segment, inout vec3 p, inout vec3 d, inout vec3 side, inout 
   if (h < u_floor) p += u_plantUp * (u_floor - h);
 }
 
-void main() {
-  Plant plant;
-  if (!plantHere(plant)) {
-    leaveOut();
-    return;
-  }
-  frondRow = u_frondRow + gl_InstanceID % u_plantFronds;
+// The frond's (frondRow's) vertex: the pinnae's grids (pair by pair, the left then the right), then the stipe's rings,
+// then the rachis's; in the plant's frame, with its colour keys, its wind (sway, flutter, phase) and the shade on it.
+// False if there's nothing of it (a pinna too small to draw).
+bool frondVertex(int vertex, out vec3 position, out vec3 normal, out vec3 spring, out vec3 summer, out vec3 autumn, out vec3 wind, out float ao) {
+  position = vec3(0.0); normal = vec3(0.0, 1.0, 0.0); spring = vec3(0.0); summer = vec3(0.0); autumn = vec3(0.0); wind = vec3(0.0); ao = 1.0;
   vec4 r0 = frond(0), r1 = frond(1), r2 = frond(2), r3 = frond(3), r4 = frond(4), r5 = frond(5), r7 = frond(7), r8 = frond(8), r9 = frond(9);
   // (each input a + b x, at x = 1)
   vec3 base = r0.xyz + vec3(r0.w, r1.xy);
   float size = r3.x + r3.y, arch = r3.z, frondTint = r3.w, age = r5.x;
-  vec3 wind = r4.xyz, k1 = r7.xyz, k2 = vec3(r7.w, r8.xy), k3 = vec3(r8.zw, r9.x);
+  wind = r4.xyz;
+  vec3 k1 = r7.xyz, k2 = vec3(r7.w, r8.xy), k3 = vec3(r8.zw, r9.x);
   // (A young frond is still coiled: a crozier.)
   float coil = (1.0 - age) * u_circinate, pinnaShare = u_pinnaLength * pow(age, 1.5);
   float du = 1.0 / float(u_segments), ds = size * du, span = max(0.05, 1.0 - u_stipe);
   vec3 p = base, d = nrm(vec3(r1.zw, r2.x));
   vec3 side = -nrm(perp(r2.yzw, d));
   vec3 up = nrm(cross(side, d));
-  vec3 position, normal, spring, summer, autumn;
-  int grid = (u_rows + 1) * u_cols, part = gl_VertexID / grid;
+  int grid = (u_rows + 1) * u_cols, part = vertex / grid;
   if (u_outline) {
     // Far off: one blade, the bare stipe its stalk, narrower than the pinnae reach (they've gaps between them).
     if (size * pinnaShare < 0.006) {
-      leaveOut();
-      return;
+      return false;
     }
     float along;
     bladeVertex(base, d, r2.yzw, size, size * pinnaShare * 0.6, arch * age, 0.0, 0.0, u_stipe, 0.0, frondTint, k1, k2, k3,
-      u_rows, u_cols, gl_VertexID / u_cols, gl_VertexID % u_cols, position, normal, spring, summer, autumn, along);
+      u_rows, u_cols, vertex / u_cols, vertex % u_cols, position, normal, spring, summer, autumn, along);
     wind.y = clamp(wind.y + along * 0.5, 0.0, 1.0);
   } else if (part < u_pairs * 2) {
     // A pinna: the rachis walked to the segment it leaves from (the first whose end passes it), then its blade.
-    int pair = part / 2, local = gl_VertexID - part * grid, segment = 0;
+    int pair = part / 2, local = vertex - part * grid, segment = 0;
     float which = part % 2 == 0 ? -1.0 : 1.0, pu = (float(pair) + 0.5) / float(u_pairs);
     while (segment < u_segments && !(pu < (float(segment + 1) * du - u_stipe) / span)) {
       rachisStep(segment, p, d, side, up, arch, age, coil, du, ds);
@@ -400,8 +388,7 @@ void main() {
     }
     float pinna = size * pinnaShare * sin(pow(pu, 0.65) * PI);
     if (pinna < 0.006) {
-      leaveOut();
-      return;
+      return false;
     }
     float angle = radians(u_pinnaAngle) - radians(u_sweep) * clamp((pu - 0.55) / 0.45, 0.0, 1.0), droop = radians(u_droop);
     float tint = frondTint * (1.0 + 0.06 * (draw(pair * 3) * 2.0 - 1.0));
@@ -413,7 +400,7 @@ void main() {
     wind.y = clamp(wind.y + along * 0.5, 0.0, 1.0);
   } else {
     // The stipe's tube (the rachis's points 0 to u_stipeEnd), then the rachis's (from there to its tip).
-    int ringVertices = u_sides + 1, local = gl_VertexID - u_pairs * 2 * grid;
+    int ringVertices = u_sides + 1, local = vertex - u_pairs * 2 * grid;
     int stipeRings = u_stipeEnd > 0 ? (u_stipeEnd + u_stride - 1) / u_stride + 1 : 0;
     bool stipe = local < stipeRings * ringVertices;
     if (!stipe)
@@ -433,10 +420,86 @@ void main() {
     }
     wind.y *= t;
   }
+  ao = clamp(r4.w, 0.22, 1.0);
+  return true;
+}
+`;
+
+/**
+ * The fronds as built, once: each vertex of every frond of a species (a
+ * column a vertex, FrondBuiltTexels rows a frond), all that frondVertex
+ * comes to (the walk along the rachis to the vertex's pinna, then along
+ * the pinna's blade). The fronds' vertex shader reads these instead of
+ * walking them again for every vertex, every frame; a texture for each
+ * level of detail (FrondLevels).
+ */
+const frondBuiltFragmentShader = `#version 300 es
+precision highp float;
+precision highp int;
+out vec4 outBuilt;
+${FrondGLSL}
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  frondRow = at.y / ${FrondBuiltTexels};
+  int part = at.y - frondRow * ${FrondBuiltTexels};
+  vec3 position, normal, spring, summer, autumn, wind; float ao;
+  bool there = frondVertex(at.x, position, normal, spring, summer, autumn, wind, ao);
+  outBuilt = part == 0 ? vec4(position, there ? 0.0 : 1.0) : part == 1 ? vec4(normal, ao)
+    : part == 2 ? vec4(spring, wind.x) : part == 3 ? vec4(summer, wind.y) : vec4(autumn, wind.z);
+}`;
+
+const fullScreenVertexShader = `#version 300 es
+void main() {
+  vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+const frondVertexShader = `#version 300 es
+precision highp float;
+precision highp int;
+uniform int u_plantFronds;          // instances a plant: the variant's fronds
+uniform int u_frondRow;             // the variant's first row
+uniform float u_tall;               // the species' height, metres
+uniform highp sampler2D u_built;    // the fronds as built, for this level (frondBuiltFragmentShader), if they're there
+uniform bool u_builtReady;
+
+out vec3 v_normal;
+out vec3 v_color;
+out float v_ao;
+out vec3 v_fromCamera;
+out float v_height;
+
+${placeGLSL}
+${SeasonColourGLSL}
+${FrondGLSL}
+
+void main() {
+  Plant plant;
+  if (!plantHere(plant)) {
+    leaveOut();
+    return;
+  }
+  frondRow = u_frondRow + gl_InstanceID % u_plantFronds;
+  vec3 position, normal, spring, summer, autumn, wind; float ao;
+  if (u_builtReady) {
+    ivec2 at = ivec2(gl_VertexID, frondRow * ${FrondBuiltTexels});
+    vec4 b0 = texelFetch(u_built, at, 0), b1 = texelFetch(u_built, at + ivec2(0, 1), 0), b2 = texelFetch(u_built, at + ivec2(0, 2), 0),
+      b3 = texelFetch(u_built, at + ivec2(0, 3), 0), b4 = texelFetch(u_built, at + ivec2(0, 4), 0);
+    if (b0.w > 0.5) {
+      leaveOut();
+      return;
+    }
+    position = b0.xyz; normal = b1.xyz; ao = b1.w;
+    spring = b2.rgb; summer = b3.rgb; autumn = b4.rgb;
+    wind = vec3(b2.w, b3.w, b4.w);
+  } else if (!frondVertex(gl_VertexID, position, normal, spring, summer, autumn, wind, ao)) {
+    leaveOut();
+    return;
+  }
   vec3 world = plantPoint(plant, position, swayed(position, wind), wind.z);
   v_normal = plant.tx * normal.x + plant.up * normal.y + plant.tz * normal.z;
   v_color = seasonColour(spring, summer, autumn) * (0.9 + 0.2 * cellHash(plant.id, 5));
-  v_ao = clamp(r4.w, 0.22, 1.0);
+  v_ao = ao;
   v_height = clamp(position.y / u_tall, 0.0, 1.0);
   v_fromCamera = world;
   gl_Position = logDepth(u_viewProjection * vec4(world, 1.0));
@@ -495,8 +558,10 @@ interface Fronds {
   /** Fronds a variant. */
   counts: number[];
   set: FrondOrganSet;
-  /** Per level of detail (FrondLevels): a frond's triangles. */
-  levels: { vao: WebGLVertexArrayObject, indexCount: number }[];
+  /** Per level of detail (FrondLevels): a frond's triangles, and how many vertices they're of. */
+  levels: { vao: WebGLVertexArrayObject, indexCount: number, vertexCount: number }[];
+  /** The fronds as built (frondBuiltFragmentShader), a texture for each level; null until built (or without float render targets). */
+  built: WebGLTexture[] | null;
 }
 
 /** A part of a plant drawn as a mesh: a template's (a flower, a fruit) with its copies on the plant, or a mesh of the plant's own (a stalk). */
@@ -564,10 +629,11 @@ export default class HerbRenderer {
     this.bladeProgram = CreateShaderProgram(gl, bladeVertexShader, fragmentShader);
     this.bladeUniforms = UniformsOf(gl, this.bladeProgram, [...placeUniformNames, ...lightUniformNames, 'u_plantBlades', 'u_bladeRow', 'u_rows', 'u_cols', 'u_tall',
       'u_season', 'u_seasonKeys', ...BladeUniformNames]);
+    this.floatTargets = !!gl.getExtension('EXT_color_buffer_float');
     this.frondProgram = CreateShaderProgram(gl, frondVertexShader, fragmentShader);
     this.frondUniforms = UniformsOf(gl, this.frondProgram, [...placeUniformNames, ...lightUniformNames, 'u_fronds', 'u_plantFronds', 'u_frondRow', 'u_outline', 'u_rows', 'u_cols', 'u_sides',
       'u_stride', 'u_pairs', 'u_segments', 'u_stipeEnd', 'u_pinnaLength', 'u_pinnaAngle', 'u_sweep', 'u_droop', 'u_circinate', 'u_rachisRadius', 'u_aspect', 'u_stipe', 'u_stipeColor', 'u_tall',
-      'u_season', 'u_seasonKeys', ...BladeUniformNames.filter((name) => name !== 'u_organs')]);
+      'u_built', 'u_builtReady', 'u_season', 'u_seasonKeys', ...BladeUniformNames.filter((name) => name !== 'u_organs')]);
     this.partProgram = CreateShaderProgram(gl, partVertexShader, fragmentShader);
     this.partUniforms = UniformsOf(gl, this.partProgram, [...placeUniformNames, ...lightUniformNames, 'u_copies', 'u_copyRow', 'u_copyCount', 'u_keys', 'u_ownTimes', 'u_fruit',
       'u_normalUp', 'u_tall', 'u_season', 'u_seasonKeys']);
@@ -657,9 +723,9 @@ export default class HerbRenderer {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, CreateBuffer(gl));
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Uint16Array.from(indices), gl.STATIC_DRAW);
       gl.bindVertexArray(null);
-      return { vao, indexCount: indices.length };
+      return { vao, indexCount: indices.length, vertexCount: next };
     });
-    return { rows, counts, set, levels };
+    return { rows, counts, set, levels, built: null };
   }
 
   /**
@@ -804,6 +870,83 @@ export default class HerbRenderer {
     return [Radius * vec3.dot(fromCentre, chart.AxisX) / along, Radius * vec3.dot(fromCentre, chart.AxisZ) / along];
   }
 
+  /** Sets FrondGLSL's shape uniforms for a species' fronds. */
+  private setFrondShape(u: Record<string, WebGLUniformLocation | null>, fronds: Fronds) {
+    const { gl } = this, shape = fronds.set.frond;
+    SetBladeShape(gl, u, fronds.set.blade);
+    gl.uniform1i(u.u_pairs, shape.pairs);
+    gl.uniform1i(u.u_segments, shape.segments);
+    gl.uniform1i(u.u_stipeEnd, shape.stipeEnd);
+    gl.uniform1f(u.u_pinnaLength, shape.pinnaLength);
+    gl.uniform1f(u.u_pinnaAngle, shape.angleDeg);
+    gl.uniform1f(u.u_sweep, shape.apexSweepDeg);
+    gl.uniform1f(u.u_droop, shape.droopDeg);
+    gl.uniform1f(u.u_circinate, shape.circinateCoil);
+    gl.uniform1f(u.u_rachisRadius, shape.rachisRadius);
+    gl.uniform1f(u.u_aspect, shape.aspect);
+    gl.uniform1f(u.u_stipe, shape.stipe);
+    gl.uniform3fv(u.u_stipeColor, shape.stipeColor);
+  }
+
+  /** Builds a species' fronds (Fronds.built), once they're grown: from Prepare, before the frame's drawing. */
+  private buildFronds(fronds: Fronds) {
+    const { gl } = this;
+    const frondRows = fronds.counts.reduce((a, b) => a + b, 0), most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    if (fronds.built || !this.floatTargets || frondRows * FrondBuiltTexels > most || fronds.levels.some((level) => level.vertexCount > most))
+      return;
+    const program = CreateShaderProgram(gl, fullScreenVertexShader, frondBuiltFragmentShader);
+    const u = UniformsOf(gl, program, ['u_fronds', 'u_outline', 'u_rows', 'u_cols', 'u_sides', 'u_stride', 'u_pairs', 'u_segments', 'u_stipeEnd', 'u_pinnaLength', 'u_pinnaAngle',
+      'u_sweep', 'u_droop', 'u_circinate', 'u_rachisRadius', 'u_aspect', 'u_stipe', 'u_stipeColor', ...BladeUniformNames.filter((name) => name !== 'u_organs')]);
+    const framebuffer = gl.createFramebuffer()!, array = CreateVertexArray(gl);
+    const blend = gl.isEnabled(gl.BLEND), scissor = gl.isEnabled(gl.SCISSOR_TEST), depth = gl.isEnabled(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(program);
+    gl.bindVertexArray(array);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, fronds.rows);
+    gl.uniform1i(u.u_fronds, 0);
+    this.setFrondShape(u, fronds);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    fronds.built = fronds.levels.map((level, l) => {
+      const { outline, rows, cols, sides, stride } = FrondLevels[l];
+      const texture = gl.createTexture()!;
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, level.vertexCount, frondRows * FrondBuiltTexels);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      gl.viewport(0, 0, level.vertexCount, frondRows * FrondBuiltTexels);
+      gl.uniform1i(u.u_outline, outline ? 1 : 0);
+      gl.uniform1i(u.u_rows, rows);
+      gl.uniform1i(u.u_cols, cols);
+      gl.uniform1i(u.u_sides, Math.max(1, sides));
+      gl.uniform1i(u.u_stride, stride);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return texture;
+    });
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(framebuffer);
+    gl.deleteProgram(program);
+    gl.bindVertexArray(null);
+    gl.deleteVertexArray(array);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    if (blend)
+      gl.enable(gl.BLEND);
+    if (scissor)
+      gl.enable(gl.SCISSOR_TEST);
+    if (depth)
+      gl.enable(gl.DEPTH_TEST);
+  }
+  /** Whether float textures can be drawn into (for buildFronds). */
+  private readonly floatTargets: boolean;
+
   /**
    * Works out which plants stand in the cells come into reach (HerbMap),
    * and has Verdant grow the species among them: before the frame's
@@ -815,6 +958,9 @@ export default class HerbRenderer {
     const [pu, pv] = HerbRenderer.onChart(around, chart);
     this.map.Update(pu, pv, chart, trees);
     this.map.Counts.forEach((count, s) => { if (count) this.grow(s); });
+    for (const grown of this.grown)
+      if (grown?.fronds && !grown.fronds.built)
+        this.buildFronds(grown.fronds);
   }
 
   /**
@@ -935,7 +1081,6 @@ export default class HerbRenderer {
       const fronds = grown.fronds;
       if (!fronds)
         continue;
-      const shape = fronds.set.frond;
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, fronds.rows);
       gl.uniform1i(u.u_fronds, 0);
@@ -943,19 +1088,7 @@ export default class HerbRenderer {
       gl.uniform1f(u.u_tall, grown.tall);
       gl.uniform4fv(u.u_seasonKeys, grown.seasonKeys);
       gl.uniform1f(u.u_through, 1);
-      SetBladeShape(gl, u, fronds.set.blade);
-      gl.uniform1i(u.u_pairs, shape.pairs);
-      gl.uniform1i(u.u_segments, shape.segments);
-      gl.uniform1i(u.u_stipeEnd, shape.stipeEnd);
-      gl.uniform1f(u.u_pinnaLength, shape.pinnaLength);
-      gl.uniform1f(u.u_pinnaAngle, shape.angleDeg);
-      gl.uniform1f(u.u_sweep, shape.apexSweepDeg);
-      gl.uniform1f(u.u_droop, shape.droopDeg);
-      gl.uniform1f(u.u_circinate, shape.circinateCoil);
-      gl.uniform1f(u.u_rachisRadius, shape.rachisRadius);
-      gl.uniform1f(u.u_aspect, shape.aspect);
-      gl.uniform1f(u.u_stipe, shape.stipe);
-      gl.uniform3fv(u.u_stipeColor, shape.stipeColor);
+      this.setFrondShape(u, fronds);
       let row = 0;
       fronds.counts.forEach((count, variant) => {
         if (count) {
@@ -970,6 +1103,11 @@ export default class HerbRenderer {
             gl.uniform1i(u.u_cols, cols);
             gl.uniform1i(u.u_sides, Math.max(1, sides));
             gl.uniform1i(u.u_stride, stride);
+            gl.activeTexture(gl.TEXTURE4);
+            gl.bindTexture(gl.TEXTURE_2D, fronds.built ? fronds.built[coarser(l)] : null);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.uniform1i(u.u_built, 4);
+            gl.uniform1i(u.u_builtReady, fronds.built ? 1 : 0);
             gl.bindVertexArray(level.vao);
             drawLevel(s, variant, l, count, level.indexCount, gl.UNSIGNED_SHORT);
           });

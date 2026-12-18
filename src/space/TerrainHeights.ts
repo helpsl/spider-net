@@ -82,6 +82,8 @@ export default class TerrainHeights {
   private readonly camera = new Float32Array(2);
   /** Whether the heights are there to read this frame. */
   Ready = false;
+  /** Goes up each time a ring's heights are worked out again (what was read from them is stale). */
+  Stamp = 0;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -135,6 +137,7 @@ export default class TerrainHeights {
       gl.uniform1f(this.u.u_spacing, spacing);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       this.held[ring] = key;
+      this.Stamp++;
     }
     if (bound) {
       gl.bindVertexArray(null);
