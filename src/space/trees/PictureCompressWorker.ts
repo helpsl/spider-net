@@ -29,21 +29,23 @@ interface BasisModule {
   basis_tex_format: { cUASTC_LDR_4x4: { value: number } };
 }
 
-/** The URL `url` gives, as one the worker can load (a data URL, as a preview inlines it, as a blob's: see WasmUrl). */
-function Loadable(url: string, type: string) {
+/** The bytes a data URL holds (as a preview inlines a file), else null. */
+function Inlined(url: string) {
   const inlined = /^data:[^,]*;base64,/.exec(url);
-  if (!inlined)
-    return new URL(url, self.location.href).href;
-  const bytes = Uint8Array.from(atob(url.slice(inlined[0].length)), (c) => c.charCodeAt(0));
-  return URL.createObjectURL(new Blob([bytes], { type }));
+  return inlined ? Uint8Array.from(atob(url.slice(inlined[0].length)), (c) => c.charCodeAt(0)) : null;
 }
 
 let basis: Promise<BasisModule> | null = null;
 /** Basis Universal, loaded the first time it's wanted. */
 function Basis() {
   basis ??= (async () => {
-    importScripts(Loadable(BasisScriptUrl, 'text/javascript'));
-    const wasmBinary = await (await fetch(Loadable(BasisModuleUrl, 'application/wasm'))).arrayBuffer();
+    // (Inlined, the script as a blob's URL, and the module's bytes as they
+    // are: a page's content security policy may not let a worker fetch a
+    // data URL. See WasmUrl.)
+    const script = Inlined(BasisScriptUrl);
+    importScripts(script ? URL.createObjectURL(new Blob([script], { type: 'text/javascript' })) : new URL(BasisScriptUrl, self.location.href).href);
+    const module = Inlined(BasisModuleUrl);
+    const wasmBinary = module ? module.buffer : await (await fetch(new URL(BasisModuleUrl, self.location.href))).arrayBuffer();
     const made = await (self as unknown as { BASIS: (options: { wasmBinary: ArrayBuffer }) => Promise<BasisModule> }).BASIS({ wasmBinary });
     made.initializeBasis();
     return made;
