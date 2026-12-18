@@ -49,6 +49,14 @@ export interface GameSettings {
    * pictures (NearTrees). 0: none in 3D.
    */
   TreeDistance3D: number;
+  /**
+   * Each view of the near trees' leaf clusters' pictures, pixels square
+   * (NearTrees' CellPixels: 25 views a cluster, so a picture keeps its
+   * leaves in place from every side). Larger is sharper close up, and
+   * takes four times the GPU memory for twice the size. Taken as the game
+   * loads.
+   */
+  LeafPictureSize: number;
 }
 
 /** How much of each tree's branches (Verdant's maxAxes) each TreeDetail grows, and its leaves' density (by the square root). */
@@ -74,7 +82,7 @@ export const SolidNearDistance = 250;
  */
 const StorageKey = 'space-game-settings-2';
 const OldStorageKey = 'space-game-settings';
-const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeWind: true, TreeBudget: true, TreeDetail: 'Normal', TreeDistance3D: 40 };
+const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeWind: true, TreeBudget: true, TreeDetail: 'Normal', TreeDistance3D: 40, LeafPictureSize: 64 };
 
 function load(): GameSettings {
   try {
