@@ -16,7 +16,7 @@ import { load, type ParamsPatch, type TemplateId } from './package/Verdant';
 export type ToWorker =
   /** Grows a plant as it stands at its age (no growth playback), leaving out the templates the page holds. */
   | { type: 'generate', id: number, params: ParamsPatch, knownTemplates: TemplateId[] }
-  /** Twig-cluster pools an earlier worker built (see FromWorker's clusterPool), kept for this one's plants. */
+  /** Twig-cluster pools an earlier worker built (see FromWorker's clusterPool), kept for this one's plants: handed over, and each handed back as a clusterPool. */
   | { type: 'adoptPools', pools: { key: string, pool: ArrayBuffer }[] };
 
 /** Worker → page. */
@@ -36,8 +36,11 @@ scope.onmessage = (event: MessageEvent<ToWorker>) => {
   // (One after another, in the order sent: each waits for the module.)
   void loading.then((module) => {
     if (message.type === 'adoptPools') {
-      for (const { key, pool } of message.pools)
+      // (Each copied into the module, and handed back: the page keeps them for the next worker.)
+      for (const { key, pool } of message.pools) {
         module.adoptPool(key, pool);
+        post({ type: 'clusterPool', key, pool }, [pool]);
+      }
       return;
     }
     const { plant } = module.generate(message.params, false, message.knownTemplates,

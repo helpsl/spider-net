@@ -142,6 +142,8 @@ const ForestRow = 1024, ForestTreeTexels = 3, ForestCopyTexels = 4, ForestTrees 
 const DetailPrefetch = 25;
 /** A tree drawn whole stays so until this many metres past DetailRange (see Prepare). */
 const StickyMetres = 1;
+/** How much further or nearer (a share) a part of a whole tree may be than when its draws were last worked out, before they're worked out again (see NearTrees.detailedRuns). */
+const RunsStale = 0.05;
 /**
  * A whole tree's twigs' own bend in the wind comes in over this many metres
  * within DetailRange (none where the tree becomes whole or stops being so:
@@ -1187,6 +1189,9 @@ export default class NearTrees {
   private readonly tubeGrids: ReturnType<typeof TubeGrids>[];
   /** The trees drawn whole this frame, and how many of their own meshes' indices (OrderCounts: all, for the ones the camera or player is in). */
   /** Trees drawn whole this frame: where, and per set the runs of its instances drawn (first, count, ...: see Prepare). */
+  /** Per whole tree (by TreeKey), what detailedRuns last came to for it, and from what: see there. */
+  private runsKept = new Map<string, { tree: object, settings: number[], crownNears: number[], nears: number[], result: { runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns }, frame: number }>();
+  private runsFrame = 0;
   private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, slope: [number, number], inside: boolean, runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns, pose: [number, number] | null, twigs: number }[] = [];
   /** Tube segments and tips drawn last frame (for checking the cost), and their triangles. */
   readonly TubesDrawn = [0, 0];
@@ -2224,6 +2229,11 @@ export default class NearTrees {
     kinds: number[], kindsVersion: number) {
     this.drawCounts.length = 0;
     this.detailedNow = [];
+    // (What whole trees came to: let go of those not whole last frame.)
+    for (const [key, kept] of this.runsKept)
+      if (kept.frame < this.runsFrame)
+        this.runsKept.delete(key);
+    this.runsFrame++;
     this.Crowns.length = 0;
     if (!this.any)
       return;
@@ -2371,7 +2381,7 @@ export default class NearTrees {
         const base = [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]];
         const buffers = this.detailedBuffers.get(tree.species);
         const inside = ranks[i] < 0;
-        const { runs, woodRuns, tubeRuns } = buffers ? this.detailedRuns(buffers, viewProjection, chart.AxisX, base, tree.up, tree.yaw, tree.size, inside)
+        const { runs, woodRuns, tubeRuns } = buffers ? this.detailedRuns(buffers, viewProjection, chart.AxisX, base, tree.up, tree.yaw, tree.size, inside, TreeKey(tree))
           : { runs: [], woodRuns: [], tubeRuns: { segments: [], tips: [] } };
         if (buffers)
           runs.forEach((parts, set) => parts.forEach((levels, part) => levels.forEach((levelRuns, level) => {
@@ -2567,7 +2577,7 @@ export default class NearTrees {
    * A tree all on screen and near is a draw a set and part, as before.
    */
   private detailedRuns(tree: { sets: DetailedSetBuffers[], chunks: Float32Array, chunkSpread: Float32Array, woodChunks: Float32Array, woodRanges: Uint32Array, tubes: TubeBuffers },
-    viewProjection: ReadonlyMat4, chartX: ReadonlyVec3, base: number[], up: ReadonlyVec3, yaw: number, size: number, inside: boolean) {
+    viewProjection: ReadonlyMat4, chartX: ReadonlyVec3, base: number[], up: ReadonlyVec3, yaw: number, size: number, inside: boolean, key: string) {
     const x = vec3.scaleAndAdd(vec3.create(), chartX, up, -vec3.dot(chartX, up));
     vec3.normalize(x, x);
     const z = vec3.cross(vec3.create(), x, up);
@@ -2613,6 +2623,25 @@ export default class NearTrees {
     // Per set and part of the crown, the bands it keeps (0: off screen):
     // by how far its leaves are all drawn (this.thinNear).
     const crownNears = Array.from({ length: LeafChunks }, (_, k) => distance(tree.chunks, k, tree.chunkSpread));
+    // Per part of the wood, how far it is.
+    const nears = Array.from({ length: DetailedChunks }, (_, k) => distance(tree.woodChunks, k));
+    // What all below comes to only changes as a part goes on or off screen
+    // or crosses a distance where it keeps more or less, so a tree keeps what
+    // it last came to while none of its parts is more than RunsStale further
+    // or nearer than then (and nothing else it depends on changed): most of
+    // the whole trees, most frames (hundreds of parts each, every frame).
+    // (Those to within float noise: the projection's scale, worked out from the turning view, wavers in its last digits.)
+    const settings = [pixel, thinScale, this.leafCoarser, this.LeafLevel, this.TwigBudget ? 1 : 0, inside ? 1 : 0, this.Cull ? 1 : 0, size, yaw, ...up, ...chartX,
+      ...tree.sets.map((set) => this.thinNear(set.decode.leafSize * size, viewProjection, this.leafCoarser))];
+    const kept = this.runsKept.get(key);
+    const same = (a: number[], b: number[], tolerance: number) => a.length === b.length && a.every((was, k) => {
+      const now = b[k];
+      return was < 0 ? now < 0 : now >= 0 && Math.abs(now - was) <= was * tolerance;
+    });
+    if (kept && kept.tree === tree && kept.settings.length === settings.length && kept.settings.every((was, k) => Math.abs(was - settings[k]) <= 1e-4 * Math.max(Math.abs(was), Math.abs(settings[k]))) && same(kept.crownNears, crownNears, RunsStale) && same(kept.nears, nears, RunsStale)) {
+      kept.frame = this.runsFrame;
+      return kept.result;
+    }
     const runs = tree.sets.map((set) => {
       const all = this.thinNear(set.decode.leafSize * size, viewProjection, this.leafCoarser);
       const bands = crownNears.map((near) => {
@@ -2668,8 +2697,7 @@ export default class NearTrees {
         return byLevel;
       });
     });
-    // Per part of the wood, how far it is, and the orders it keeps.
-    const nears = Array.from({ length: DetailedChunks }, (_, k) => distance(tree.woodChunks, k));
+    // Per part of the wood, the orders it keeps.
     const orders: number[] = [];
     for (let k = 0; k < DetailedChunks; k++) {
       const near = nears[k];
@@ -2746,7 +2774,9 @@ export default class NearTrees {
         else
           runs.push(first, end - first);
       }
-    return { runs, woodRuns: joined(tree.woodRanges, DetailedChunks, (order, k) => order <= orders[k]), tubeRuns };
+    const result = { runs, woodRuns: joined(tree.woodRanges, DetailedChunks, (order, k) => order <= orders[k]), tubeRuns };
+    this.runsKept.set(key, { tree, settings, crownNears, nears, result, frame: this.runsFrame });
+    return result;
   }
 
   /**

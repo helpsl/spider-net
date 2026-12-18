@@ -154,8 +154,12 @@ class VerdantGenerator {
     const worker = this.worker = new Worker(VerdantWorkerUrl);
     // (A new worker holds no templates: it sends each again.)
     this.templates.clear();
-    if (this.clusterPools.size)
-      worker.postMessage({ type: 'adoptPools', pools: [...this.clusterPools].map(([key, pool]) => ({ key, pool })) } satisfies ToWorker);
+    // (Handed over, not copied: copying them on the page stalled a frame (28 ms measured) each time the worker started
+    // again. The worker copies each into its module and hands it back, as a clusterPool. Any not back yet, from a
+    // worker stopped first, are empty here: not sent.)
+    const pools = [...this.clusterPools].filter(([, pool]) => pool.byteLength > 0);
+    if (pools.length)
+      worker.postMessage({ type: 'adoptPools', pools: pools.map(([key, pool]) => ({ key, pool })) } satisfies ToWorker, pools.map(([, pool]) => pool));
     worker.onmessage = (event: MessageEvent<FromWorker>) => {
       const message = event.data;
       if (message.type === 'clusterPool') {
