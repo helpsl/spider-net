@@ -541,16 +541,13 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     }
   }
   // Each set's instances there now, where they are and how far they reach.
-  const found: { set: InstanceSet, template: Template, templateKey: string, kept: { j: number, size: number, ripeness: number, at: number[], reach: number, area: number }[], scale: number }[] = [];
+  const found: { set: InstanceSet, template: Template, kept: { j: number, size: number, ripeness: number, at: number[], reach: number, area: number }[], scale: number }[] = [];
   for (const set of plant.instanceSets) {
     const template = plant.templates.get(set.template);
     if (!template)
       continue;
-    // (Keyed by the plant's leaf material too: the template carries it, and
-    // Verdant's templates are shared by every plant that uses one.)
-    const templateKey = `${set.template}/${LeafMaterialKey(plant)}`;
-    if (!templates.has(templateKey))
-      templates.set(templateKey, { ...DetailedTemplateOf(template, season, plant), Id: templateKey });
+    if (!templates.has(set.template))
+      templates.set(set.template, DetailedTemplateOf(template, season, plant));
     const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
     const reach = TemplateReach(template), area = TemplateArea(template);
     const { instances: I, timeline, loadOffset } = DecodeInstances(set), load = crop && loadOffset;
@@ -569,7 +566,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
       }
     }
     if (kept.length)
-      found.push({ set, template, kept, scale, templateKey });
+      found.push({ set, template, kept, scale });
   }
   // The crown split into parts (LeafChunks), each instance in one.
   const all = found.flatMap(({ kept }) => kept);
@@ -596,7 +593,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     chunkSpread[c] = Math.max(chunkSpread[c], far);
   }
   const sets: DetailedTree['Sets'] = [];
-  for (const { set, template, templateKey, kept, scale } of found) {
+  for (const { set, template, kept, scale } of found) {
     const reach = TemplateReach(template);
     // Verdant's instances as they are (see DetailedInstanceBytes): their
     // positions encoded again over a box that holds them with the crop's
@@ -642,7 +639,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
         out.fill(0, b + 20, b + 24);
     });
     sets.push({
-      Template: templateKey, Instances: out, Carriers: carriers, LimbCarriers: limbCarriers, Count: kept.length, Ranges: ranges,
+      Template: set.template, Instances: out, Carriers: carriers, LimbCarriers: limbCarriers, Count: kept.length, Ranges: ranges,
       Decode: {
         positionMin: [min[0], min[1], min[2]], positionRange: [range[0], range[1], range[2]], colorRange: [...set.colorRange],
         scale, bendMax: bend ? set.bendMax ?? 0 : 0, normalUp: set.normalUp ?? 0,
@@ -858,12 +855,6 @@ function TemplateReach(template: Template) {
  * conifer's pollen cones, shed for most of the year, are half a twig
  * cluster's vertices).
  */
-/** What of a plant's leaf material DetailedTemplateOf puts in a template: the same for two plants, the same template serves both. */
-function LeafMaterialKey(plant: Plant) {
-  const leaves = plant.materials.leaves, through = leaves.extensions?.KHR_materials_diffuse_transmission;
-  return JSON.stringify([through?.diffuseTransmissionColorFactor, through?.diffuseTransmissionFactor, plant.leafUnder, leaves.doubleSided, leaves.pbrMetallicRoughness.roughnessFactor]);
-}
-
 function DetailedTemplateOf(template: Template, season: number, plant: Plant): DetailedTemplate {
   // The leaves' material: the light through a leaf, and its underside.
   const leaves = plant.materials.leaves, through = leaves.extensions?.KHR_materials_diffuse_transmission;
