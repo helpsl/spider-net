@@ -229,7 +229,11 @@ void main() {
   vec3 right = cross(up, toCamera);
   right = length(right) > 1e-3 ? normalize(right) : u_chart[0];
   vec3 cardUp = cross(toCamera, right);
-  float elevation = asin(clamp(dot(toCamera, up), 0.0, 1.0));
+  // (How high above the ground it's seen from, not above the level: a hillside facing the camera is seen from well
+  // above itself, and its clumps as much rounder. With the height above the level, such a slope's cards were the
+  // pictures from the side, too short to reach their neighbours up and down the slope: rows along it.)
+  vec3 lie = normalize(up - u_chart[0] * slope.x - u_chart[1] * slope.y);
+  float elevation = asin(clamp(dot(toCamera, lie), 0.0, 1.0));
   v_row = min(elevation / ${(TopElevation / (Rows - 1)).toFixed(4)}, ${(Rows - 1).toFixed(1)});
   v_column = floor(cellHash(c, 5) * ${Columns.toFixed(1)});
 
@@ -637,8 +641,8 @@ export default class GrassCards {
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
 
-    // Cut-outs: a depth prepass, then the colour pass (see CutOut; never
-    // alpha to coverage here: the grass cards are drawn hard edged).
+    // Cut-outs: a depth prepass, which takes each clump's share of a pixel's samples (alpha to coverage, where the
+    // canvas has samples: see the depth pass), then the colour pass (see CutOut).
     const drawPass = (pass: 'depth' | 'colour') => {
       gl.useProgram(this.programs[pass].program);
       const u = this.programs[pass].u;
