@@ -175,7 +175,7 @@ class VerdantGenerator {
     worker.onerror = (event) => {
       console.warn('Verdant worker:', event.message);
       // Started afresh for the next request.
-      worker.terminate();
+      this.stop(worker);
       if (this.worker === worker)
         this.worker = null;
       for (const reply of [...this.replies.values()])
@@ -189,11 +189,19 @@ class VerdantGenerator {
     if (--this.busy > 0)
       return;
     this.idleTimer = window.setTimeout(() => {
-      if (this.busy === 0) {
-        this.worker?.terminate();
+      if (this.busy === 0 && this.worker) {
+        this.stop(this.worker);
         this.worker = null;
       }
     }, 3000);
+  }
+
+  /** Stops a worker: and lets go of the pools it hadn't handed back (empty here: see start). */
+  private stop(worker: Worker) {
+    worker.terminate();
+    for (const [key, pool] of [...this.clusterPools])
+      if (pool.byteLength === 0)
+        this.clusterPools.delete(key);
   }
 }
 
