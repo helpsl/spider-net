@@ -25,8 +25,13 @@ const Formats: [string, number, number, string][] = [
   ['WEBGL_compressed_texture_etc', 0x9278 /* COMPRESSED_RGBA8_ETC2_EAC */, 1 /* cTFETC2_RGBA */, 'ETC2'],
 ];
 
-/** Most bytes read back from a finished pixel pack buffer in a frame (copying it out takes time on the page's thread). */
-const ReadBudget = 4 * 1024 * 1024;
+/**
+ * Most bytes a frame: read into the pixel pack buffer (a copy on the GPU,
+ * in the frame's own work), copied out of it once it's finished (on the
+ * page's thread), and uploaded compressed. More than this a frame, on a
+ * phone, is a frame late.
+ */
+const ReadBudget = 1024 * 1024, UploadBudget = 512 * 1024;
 
 interface Job {
   texture: WebGLTexture, width: number, height: number, levels: number,
@@ -90,7 +95,7 @@ export default class PictureCompress {
   private async compress(job: Job): Promise<WebGLTexture | null> {
     const { gl } = this;
     const [internalFormat, transcodeTo] = this.format!;
-    // Every level into one pixel pack buffer, and a fence after.
+    // Every level into one pixel pack buffer, a band of rows at a time, and a fence after.
     const sizes = Array.from({ length: job.levels }, (_, level) => [Math.max(job.width >> level, 1), Math.max(job.height >> level, 1)]);
     const offsets: number[] = [];
     let bytes = 0;
@@ -101,18 +106,32 @@ export default class PictureCompress {
     const buffer = gl.createBuffer()!;
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
     gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes, gl.STREAM_READ);
-    const framebuffer = gl.createFramebuffer()!;
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
-    sizes.forEach(([w, h], level) => {
-      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, job.texture, level);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, offsets[level]);
-    });
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-    gl.deleteFramebuffer(framebuffer);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
-    gl.flush();
+    const framebuffer = gl.createFramebuffer()!;
+    let fence: WebGLSync | null = null;
     try {
+      let read = 0;
+      for (const [level, [w, h]] of sizes.entries()) {
+        const rows = Math.max(1, Math.floor(ReadBudget / (w * 4)));
+        for (let y = 0; y < h; y += rows) {
+          if (read >= ReadBudget) {
+            await NextFrame();
+            read = 0;
+          }
+          if (!job.current())
+            return null;
+          const band = Math.min(rows, h - y);
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+          gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, job.texture, level);
+          gl.readPixels(0, y, w, band, gl.RGBA, gl.UNSIGNED_BYTE, offsets[level] + y * w * 4);
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+          gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+          read += band * w * 4;
+        }
+      }
+      fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+      gl.flush();
       // (Never waited on: looked at once a frame, till the GPU's done.)
       for (;;) {
         await NextFrame();
@@ -138,7 +157,7 @@ export default class PictureCompress {
         throw new Error(reply.error);
       if (!job.current())
         return null;
-      // The compressed texture, a level a frame (as uploads elsewhere: see UploadBudget).
+      // The compressed texture, UploadBudget a frame.
       const texture = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texStorage2D(gl.TEXTURE_2D, job.levels, internalFormat, job.width, job.height);
@@ -148,25 +167,37 @@ export default class PictureCompress {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, job.levels - 1);
       gl.bindTexture(gl.TEXTURE_2D, null);
-      let compressedBytes = 0;
+      let compressedBytes = 0, sent = 0;
       for (let level = 0; level < job.levels; level++) {
-        if (level > 0)
-          await NextFrame();
-        if (!job.current()) {
-          gl.deleteTexture(texture);
-          return null;
+        // (In bands of whole rows of 4 x 4 blocks; the smallest levels, of less than a block, at once.)
+        const [w, h] = sizes[level], data = reply.levels[level], blockRows = Math.ceil(h / 4), rowBytes = data.byteLength / blockRows;
+        const band = Math.max(1, Math.floor(UploadBudget / rowBytes));
+        for (let row = 0; row < blockRows; row += band) {
+          if (sent >= UploadBudget) {
+            await NextFrame();
+            sent = 0;
+          }
+          if (!job.current()) {
+            gl.deleteTexture(texture);
+            return null;
+          }
+          const rows = Math.min(band, blockRows - row);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.compressedTexSubImage2D(gl.TEXTURE_2D, level, 0, row * 4, w, Math.min(rows * 4, h - row * 4), internalFormat,
+            data.subarray(row * rowBytes, (row + rows) * rowBytes));
+          gl.bindTexture(gl.TEXTURE_2D, null);
+          sent += rows * rowBytes;
         }
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.compressedTexSubImage2D(gl.TEXTURE_2D, level, 0, 0, sizes[level][0], sizes[level][1], internalFormat, reply.levels[level]);
-        gl.bindTexture(gl.TEXTURE_2D, null);
-        compressedBytes += reply.levels[level].byteLength;
+        compressedBytes += data.byteLength;
       }
       this.Done++;
       this.BytesCompressed += compressedBytes;
       this.BytesMade += bytes;
       return texture;
     } finally {
-      gl.deleteSync(fence);
+      if (fence)
+        gl.deleteSync(fence);
+      gl.deleteFramebuffer(framebuffer);
       gl.deleteBuffer(buffer);
     }
   }
