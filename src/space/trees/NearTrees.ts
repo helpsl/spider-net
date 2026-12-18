@@ -2139,6 +2139,15 @@ export default class NearTrees {
   }
 
   /** A block of trees back from the worker (see place): kept, if it's for the chart as it is and the species it was last asked for with. */
+  /**
+   * Whether any tree placed to be drawn now is of `slot` (placed for the
+   * kinds before it was let go of, its block not placed again yet): so it
+   * isn't let go of (Vacate) while it's still drawn.
+   */
+  Places(slot: number) {
+    return this.placed.some((tree) => tree.species === slot);
+  }
+
   private blockArrived(reply: PlaceReply) {
     this.placing--;
     const key = `${reply.bi} ${reply.bj}`;

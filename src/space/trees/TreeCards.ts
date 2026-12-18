@@ -811,46 +811,53 @@ export default class TreeCards {
 
   /**
    * Grows the next species the woods round the player want and haven't
-   * (the census's commonest that isn't in a slot), one at a time: into the
-   * first empty slot, or in place of the tree that's least wanted there
-   * now, if this one's wanted well more (so two about as common don't keep
-   * taking each other's place).
+   * (the census's commonest that isn't in a slot), one at a time: into an
+   * empty slot, and while all but one are taken, in place of the tree
+   * that's least wanted now, if this one's wanted well more (so two about
+   * as common don't keep taking each other's place). One slot is always
+   * kept free for that: the new tree is made there while the one it
+   * replaces is still drawn, and takes its place once it's ready (see
+   * grow), so no trees go missing meanwhile.
    */
   private growNext(season: number) {
     if (this.baking || !this.census)
       return;
-    const wanted = this.census.slice(0, Slots).filter((entry) => entry.share >= WorthGrowing);
+    const wanted = this.census.slice(0, Slots - 1).filter((entry) => entry.share >= WorthGrowing);
     const next = wanted.find((entry) => !this.kinds.includes(entry.species) && !this.failed.has(entry.species));
     if (!next)
       return;
-    let slot = this.kinds.indexOf(-1);
-    if (slot < 0) {
+    // (A slot let go of: not till the trees placed as it are placed again without it.)
+    const slot = this.kinds.indexOf(-1);
+    if (slot < 0 || this.near.Places(slot))
+      return;
+    let replaces = -1;
+    if (this.kinds.filter((species) => species >= 0).length >= Slots - 1) {
       const share = (species: number) => this.census!.find((entry) => entry.species === species)?.share ?? 0;
       const kept = new Set(wanted.map((entry) => entry.species));
-      const least = this.kinds.map((species, k) => ({ k, share: share(species), kept: kept.has(species) })).filter((entry) => !entry.kept).sort((a, b) => a.share - b.share)[0];
+      const least = this.kinds.map((species, k) => ({ k, species, share: share(species), kept: kept.has(species) })).filter((entry) => entry.species >= 0 && !entry.kept).sort((a, b) => a.share - b.share)[0];
       // (One that no longer grows round here at all goes for any that does.)
       if (!least || (least.share > 0 && next.share < least.share * ReplaceShare + ReplaceLeast))
         return;
-      slot = least.k;
+      replaces = least.k;
     }
-    this.grow(slot, next.species, season);
+    this.grow(slot, next.species, season, replaces);
   }
 
   /**
-   * Grows a tree of `species` (Flora's number) into `slot`, in place of
-   * the one there, if any (let go of now). The slot is the species' from
-   * now on (its cells are its own already, empty till it's there: no
-   * other tree stands in them meanwhile, to change when it comes); then
-   * it's grown by Verdant (in its worker), prepared by ours, drawn close
-   * up in 3D (NearTrees: first, so the card can hand over to it at once),
-   * its pictures rendered, and it asked for whole.
+   * Grows a tree of `species` (Flora's number) into the free `slot` (what
+   * was last there let go of now): grown by Verdant (in its worker),
+   * prepared by ours, ready to draw close up in 3D (NearTrees), its
+   * pictures rendered, and asked for whole. Only then is the slot the
+   * species' (in place of the slot `replaces`, if any): the cells it wins
+   * keep the trees they had till then, and change to it in one frame. (It
+   * had them at once, and they stood empty for the seconds it took: trees
+   * went missing round the player as each kind came.)
    */
-  private grow(slot: number, species: number, season: number) {
+  private grow(slot: number, species: number, season: number, replaces = -1) {
     const worker = this.treeWorker();
     this.baking = true;
     this.trees[slot * 3] = 0;
     this.near.Vacate(slot);
-    this.setKind(slot, species);
     void (async () => {
       // At the detail chosen (Settings.TreeDetail): fewer or more branches,
       // and leaves (each bigger or smaller, so the crown's as full).
@@ -868,6 +875,11 @@ export default class TreeCards {
       await this.near.BakeTree(slot, reply.trees[0], reply.templates);
       this.near.RequestDetailedTree(step, slot);
       await this.bake(reply.trees, reply.templates, slot);
+      // (The one it replaces: out of the cells' lots in the same frame, its cells to the others drawn already. What it
+      // has stays till its slot's next grown into, by when no placement has it: see Vacate above.)
+      if (replaces >= 0)
+        this.kinds[replaces] = -1;
+      this.setKind(slot, species);
       this.grown = true;
       this.nearReady = true;
       this.bakedSeason = step;
@@ -875,7 +887,6 @@ export default class TreeCards {
       // (Not tried again: it would likely fail again. Its slot is free for another.)
       console.warn(`Trees: ${Flora[species].preset}:`, e);
       this.failed.add(species);
-      this.setKind(slot, -1);
     }).finally(() => { this.baking = false; });
   }
   /** Species that couldn't be grown. */
