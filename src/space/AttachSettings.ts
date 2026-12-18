@@ -45,7 +45,7 @@ const Choices: { key: 'TreeDetail' | 'TreeDistance3D' | 'LeafPictureSize', label
   {
     key: 'LeafPictureSize', label: 'Leaf picture size',
     detail: 'How sharp the near trees\' leaf pictures are. Larger looks better close up but takes much more GPU memory and longer to make: about the total shown for all twelve kinds of tree as they are made, a quarter of that once compressed, and more for a while as the season changes. Takes effect when the game is next loaded.',
-    options: [[32, '32 px (~45 MB)'], [48, '48 px (~100 MB)'], [64, '64 px (~180 MB)'], [96, '96 px (~440 MB)'], [128, '128 px (~790 MB)']],
+    options: [[32, '32 px (~55 MB)'], [48, '48 px (~120 MB)'], [64, '64 px (~215 MB)'], [96, '96 px (~530 MB)'], [128, '128 px (~950 MB)']],
   },
 ];
 
