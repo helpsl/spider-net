@@ -17,6 +17,7 @@ import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
 import { BladeGLSL, BladeUniformNames, MeanBladeColours, OrganTexels, SetBladeShape, SeasonColourGLSL, UploadBlades } from "./GrassTypes";
 import type { BladeOrganSet, MeshStream } from "../../verdant/package/Verdant";
 import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
+import { Settings } from "../Settings";
 import { Plants } from "../../verdant/Plants";
 import { ColourAt, GrowSeason } from "../../verdant/Season";
 import { HerbCellGLSL, HerbSpacing, MaxHerbs } from "../herbs/Herbs";
@@ -89,9 +90,10 @@ interface Tier {
 // pictures of clumps of these same tussocks) out to a couple of hundred
 // metres. (More tiers of 3D tussocks work too, each's inner band the
 // previous one's outer band; the cards replaced them.)
-const Tiers: Tier[] = [
+// (The last out to Settings.GrassDistance where that's further: as the game loads.)
+const Tiers: Tier[] = ([
   { spacing: 0.45, inner: 0, innerBand: 0, outer: 12, outerBand: 4, scale: [0.9, 1.25], density: 0.5, aspect: 0.035, arch: 0.45 },
-];
+] satisfies Tier[]).map((tier, t, all): Tier => t === all.length - 1 ? { ...tier, outer: Math.max(tier.outer, Settings.GrassDistance) } : tier);
 /**
  * The blades' detail by distance: a tussock's blades out to `until` metres
  * from the player (each tussock at its own place within a metre of it, so

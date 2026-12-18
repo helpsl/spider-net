@@ -100,15 +100,14 @@ const Spacing = TreeSpacing;
 
 /** Floats per sprite vertex: the cluster's centre in the tree's frame (3), its reach, corner (2), its block's first atlas cell (2), its carrier. */
 const SpriteFloats = 9;
-/**
+/*
  * Trees drawn whole (Settings.TreeDistance3D): every one whose bounding box
  * (oriented with it: see Placed.toTree) the camera or the player is in, or
- * within this many metres of. (Further out,
+ * within Settings.WholeTreesWithin metres of (1.5 by default). (Further out,
  * the 3D trunk and limbs with the foliage as pictures look the same, for a
  * small part of the cost: whole trees are 0.2 to 2 million triangles and
  * dozens of draws each, and phones slowed to a crawl with fifteen.)
  */
-const DetailRange = 1.5;
 /** The texture units the trees' poses in the wind are bound to (WindPoses). */
 const PoseTurnUnit = 6, PoseMoveUnit = 7, LimbTurnUnit = 8, LimbMoveUnit = 9;
 /**
@@ -135,16 +134,16 @@ const ForestOwnReach = 60;
 /** Copies and trees a row of their textures (see forestTemplateVertexShader), texels a tree, and most trees a frame. */
 const ForestRow = 1024, ForestTreeTexels = 3, ForestCopyTexels = 4, ForestTrees = 4096;
 /**
- * Kinds of tree within this many metres (as DetailRange) are uploaded for
+ * Kinds of tree within this many metres (as Settings.WholeTreesWithin) are uploaded for
  * drawing whole ahead of time, while there's room (DetailedKept), so
- * coming within DetailRange doesn't upload one then (megabytes, a stutter).
+ * coming within Settings.WholeTreesWithin doesn't upload one then (megabytes, a stutter).
  */
 const DetailPrefetch = 25;
-/** A tree drawn whole stays so until this many metres past DetailRange (see Prepare). */
+/** A tree drawn whole stays so until this many metres past Settings.WholeTreesWithin (see Prepare). */
 const StickyMetres = 1;
 /**
  * A whole tree's twigs' own bend in the wind comes in over this many metres
- * within DetailRange (none where the tree becomes whole or stops being so:
+ * within Settings.WholeTreesWithin (none where the tree becomes whole or stops being so:
  * the others' twigs, in their pictures, go as their limbs do, and nothing
  * is to jump at the change).
  */
@@ -173,7 +172,7 @@ const DetailedKept = 8;
  * for a GPU with room to spare: the trees close to as authored (a dense
  * wood's whole trees are six to ten million as they are).
  */
-const WholeTriangles: Record<GameSettings['TreeDetail'], number> = { Low: 0.8e6, Normal: 1.4e6, High: 10e6 };
+const WholeTriangles: Record<GameSettings['TreeDetail'], number> = { Low: 0.8e6, Normal: 1.4e6, High: 10e6, Ultra: 20e6 };
 const CoarserMost = 4, CoarserMostNoPictures = 10;
 const LeafPrunePixels = 14, LeafPrunePixelsUnbudgeted = 3;   // (the second with Settings.TreeBudget off)
 /**
@@ -1193,7 +1192,7 @@ export default class NearTrees {
   /** Whether trees drawn whole leave out the parts of their crowns off screen, and thin out those further off (for measuring). */
   Cull = true;
   Thin = true;
-  /** For tests: whether the nearest trees are drawn whole (see DetailRange); if not, as every other tree is. */
+  /** For tests: whether the nearest trees are drawn whole (see Settings.WholeTreesWithin); if not, as every other tree is. */
   Whole = true;
   /** Instances of templates drawn whole this frame, and in those trees in all. */
   readonly DetailedInstances = [0, 0];
@@ -2325,7 +2324,7 @@ export default class NearTrees {
         nearestOf[i] = Math.hypot(centre[0], centre[1], centre[2]) - Math.max(kind.height / 2, kind.radius) * tree.size;
       }
     }
-    // Every tree on screen whose crown is within DetailRange of the camera
+    // Every tree on screen whose crown is within Settings.WholeTreesWithin of the camera
     // or the player (the ship, or on foot: the chase camera is well behind
     // the ship), drawn whole (if there's data for it), nearest first; those
     // the camera or the player is inside first of all. One drawn whole last
@@ -2368,7 +2367,7 @@ export default class NearTrees {
       };
       const candidates: number[] = [];
       for (let i = 0; i < placed.length; i++)
-        if (this.Whole && onScreen[i] && ranks[i] < DetailRange && trees[placed[i].species])
+        if (this.Whole && onScreen[i] && ranks[i] < Settings.WholeTreesWithin && trees[placed[i].species])
           candidates.push(i);
       candidates.sort((a, b) => ranks[a] - ranks[b]);
       for (const i of candidates) {
@@ -2398,10 +2397,10 @@ export default class NearTrees {
             woodTriangles += pieces[r] * (TubeSides[k] === 2 ? 0 : TubeSides[k] * (2 * TipBands(TubeSides[k]) - 1));
         });
         // (How far outside its box, without the rank's allowance for one whole already: so its twigs' bend is nothing
-        // at DetailRange, where a tree becomes whole, and stays nothing out to where it stops being so.)
+        // at Settings.WholeTreesWithin, where a tree becomes whole, and stays nothing out to where it stops being so.)
         const outside = ranks[i] + (wasWhole.has(TreeKey(tree)) ? StickyMetres : 0);
         this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, slope: tree.slope, inside, runs, woodRuns, tubeRuns, pose: null,
-          twigs: Math.min(1, Math.max(0, (DetailRange - outside) / TwigSwayFade)) });
+          twigs: Math.min(1, Math.max(0, (Settings.WholeTreesWithin - outside) / TwigSwayFade)) });
       }
       // The nearest kind coming not uploaded yet, if there's room for it.
       if (!uploaded && this.detailedBuffers.size < DetailedKept) {
@@ -2492,8 +2491,8 @@ export default class NearTrees {
       // What a band's trees' tubes are drawn with: the sides (within half a pixel of round), and the pieces at least `pixels` across there
       // (the finer branches' after the limbs': `finerPixels`).
       const fit = (tubes: WoodTubes, band: WoodBand, pixels: number, finerPixels = pixels) => {
-        // (Metres a pixel at the band's nearest tree: no nearer than its crown is, and one nearer than DetailRange is drawn whole.)
-        const across = Math.max(band.band ? WoodBandNear * WoodBandStep ** (band.band - 1) : 0, band.near, DetailRange) * pixel;
+        // (Metres a pixel at the band's nearest tree: no nearer than its crown is, and one nearer than Settings.WholeTreesWithin is drawn whole.)
+        const across = Math.max(band.band ? WoodBandNear * WoodBandStep ** (band.band - 1) : 0, band.near, Settings.WholeTreesWithin) * pixel;
         const widest = Math.max(tubes.parts[0].radii[0] ?? 0, tubes.parts[1].radii[0] ?? 0);
         const round = (radius: number, count: number) => count >= tubes.sides || (count === 2 ? radius * band.size * 2 < across * RibbonPixels : radius * band.size * (1 - Math.cos(Math.PI / count)) < across * 0.5);
         const sides = TubeSides.find((count) => round(widest, count)) ?? tubes.sides;
@@ -2683,7 +2682,7 @@ export default class NearTrees {
       const across = Math.max(near, WoodNearest) * pixel * (order > 0 ? this.leafCoarser : 1);
       if (order > trunkOrders && radius * 2 < across * TubeMinPixels)
         return 0;
-      const most = order <= trunkOrders ? TubeSides[TubeSides.length - 1] : 6;
+      const most = order <= trunkOrders || !this.TwigBudget ? TubeSides[TubeSides.length - 1] : 6;
       if (order > trunkOrders && radius * 2 < across * RibbonPixels)
         return 2;
       return TubeSides.find((sides) => sides > 2 && (sides === most || radius * (1 - Math.cos(Math.PI / sides)) < across * 0.5)) ?? most;
@@ -3027,8 +3026,8 @@ export default class NearTrees {
         const joined = bands[bands.length - 1];
         joined.count += band.count;
         joined.posed += band.posed;
-        // (As near as its nearest tree is, not as near as one of its band could be: a tree nearer than DetailRange is drawn whole.)
-        joined.nearest = Math.min(joined.nearest, Math.max(nearest, band.near, DetailRange));
+        // (As near as its nearest tree is, not as near as one of its band could be: a tree nearer than Settings.WholeTreesWithin is drawn whole.)
+        joined.nearest = Math.min(joined.nearest, Math.max(nearest, band.near, Settings.WholeTreesWithin));
       }
       return { kind, bands };
     });

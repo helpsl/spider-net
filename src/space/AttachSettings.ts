@@ -17,8 +17,8 @@ const Switches: { key: SwitchKey, label: string, detail: string }[] = [
     detail: 'Off draws no pictures at all: trees within 250 m in 3D with their real leaves, fewer and larger the further off, and none beyond. For comparing speed on a device. Takes effect when the game is next loaded.',
   },
   {
-    key: 'TreeBudget', label: 'Fewer leaves and twigs further off',
-    detail: 'Leaves out the smallest leaves and twigs of trees as they get further away, the rest drawn larger to fill in. Off draws nearly all of them: many times the work, too much for most devices.',
+    key: 'TreeBudget', label: 'Detail limits',
+    detail: 'Keeps the near trees within a triangle budget (by Tree detail), leaves out the smallest leaves and twigs as they get further away (the rest drawn larger to fill in), draws the finest twigs of the nearest trees only from inside them, and gives limbs at most six sides. Off lifts all of these: every leaf and twig as far as it shows, many times the work, for a fast GPU.',
   },
   {
     key: 'CompressLeafPictures', label: 'Compress leaf pictures',
@@ -31,16 +31,26 @@ const Switches: { key: SwitchKey, label: string, detail: string }[] = [
 ];
 
 /** The settings shown as a choice of a few: their labels, what they do, and the choices (value, name). */
-const Choices: { key: 'TreeDetail' | 'TreeDistance3D' | 'LeafPictureSize', label: string, detail: string, options: [GameSettings['TreeDetail'] | number, string][] }[] = [
+const Choices: { key: 'TreeDetail' | 'TreeDistance3D' | 'LeafPictureSize' | 'WholeTreesWithin' | 'GrassDistance', label: string, detail: string, options: [GameSettings['TreeDetail'] | number, string][] }[] = [
   {
     key: 'TreeDetail', label: 'Tree detail',
     detail: 'How many branches and leaves each tree has. Lower is lighter on the GPU and quicker to load. Takes effect when the game is next loaded.',
-    options: [['Low', 'Low'], ['Normal', 'Normal'], ['High', 'High']],
+    options: [['Low', 'Low'], ['Normal', 'Normal'], ['High', 'High'], ['Ultra', 'Ultra']],
   },
   {
     key: 'TreeDistance3D', label: '3D trees within',
     detail: 'Trees nearer than this are drawn in 3D, the nearest every leaf and twig; further ones as pictures. Nearer is lighter on the GPU; Off draws every tree as a picture.',
-    options: [[0, 'Off'], [25, '25 m'], [40, '40 m'], [70, '70 m'], [100, '100 m']],
+    options: [[0, 'Off'], [25, '25 m'], [40, '40 m'], [70, '70 m'], [100, '100 m'], [150, '150 m'], [250, '250 m']],
+  },
+  {
+    key: 'WholeTreesWithin', label: 'Whole trees within',
+    detail: 'Trees this near (to their branches\' reach) are drawn whole, every leaf and twig; further ones keep their trunk and limbs in 3D with their foliage as pictures. Each whole tree is up to a few million triangles: further is much heavier on the GPU.',
+    options: [[1.5, '1.5 m'], [5, '5 m'], [15, '15 m']],
+  },
+  {
+    key: 'GrassDistance', label: '3D grass within',
+    detail: 'Grass nearer than this is drawn as 3D tussocks, further as pictures. Further is heavier on the GPU (the tussocks grow with the square of the distance). Takes effect when the game is next loaded.',
+    options: [[12, '12 m'], [20, '20 m'], [30, '30 m']],
   },
   {
     key: 'LeafPictureSize', label: 'Leaf picture size',

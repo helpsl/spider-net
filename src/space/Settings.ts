@@ -29,19 +29,23 @@ export interface GameSettings {
    */
   TreeWind: boolean;
   /**
-   * Leaves and twigs left out with distance (NearTrees' LeafPrunePixels,
-   * TwigMinPixels and TwigBudget). Off: every leaf where it is three pixels
-   * long and every twig as far as it shows, many times the triangles, to
-   * see what a device can draw.
+   * The limits on the trees' detail: the near trees' triangle cap
+   * (NearTrees' WholeTriangles, by TreeDetail), leaves and twigs left out
+   * with distance (LeafPrunePixels, TwigMinPixels and TwigBudget, the
+   * finest twigs of whole trees only from inside them) and the limbs'
+   * sides (six). Off: none of them, every leaf where it is three pixels
+   * long and every twig as far as it shows, many times the triangles, for
+   * a device that can draw them.
    */
   TreeBudget: boolean;
   /**
    * How finely the trees are grown (TreeDetailFactor): fewer branches and
    * leaves (each bigger, so the crowns stay as full) on Low, more on High.
    * Taken when the trees are grown, as the game loads. On Low the small
-   * plants among the grass are drawn coarser too (HerbRenderer).
+   * plants among the grass are drawn coarser too (HerbRenderer). Ultra:
+   * more again, for a fast GPU.
    */
-  TreeDetail: 'Low' | 'Normal' | 'High';
+  TreeDetail: 'Low' | 'Normal' | 'High' | 'Ultra';
   /**
    * Within this many metres, trees are drawn in 3D rather than as pictures
    * (TreeCards): the nearest whole, every leaf and twig as Verdant grows
@@ -64,10 +68,22 @@ export interface GameSettings {
    * as the game loads.
    */
   CompressLeafPictures: boolean;
+  /**
+   * The nearest trees are drawn whole (NearTrees: every leaf and twig as
+   * Verdant grows them, each part of it at the detail its distance needs)
+   * with the camera or the player within this many metres of their
+   * bounds; the others' foliage as pictures.
+   */
+  WholeTreesWithin: number;
+  /**
+   * The grass is 3D tussocks out to this many metres from the player
+   * (GrassRenderer's tier), pictures beyond. Taken as the game loads.
+   */
+  GrassDistance: number;
 }
 
 /** How much of each tree's branches (Verdant's maxAxes) each TreeDetail grows, and its leaves' density (by the square root). */
-export const TreeDetailFactor: Record<GameSettings['TreeDetail'], number> = { Low: 0.5, Normal: 1, High: 1.8 };
+export const TreeDetailFactor: Record<GameSettings['TreeDetail'], number> = { Low: 0.5, Normal: 1, High: 1.8, Ultra: 2.6 };
 
 /**
  * Where a tree switches between its picture and 3D (see NearSwitch): each
@@ -89,7 +105,8 @@ export const SolidNearDistance = 250;
  */
 const StorageKey = 'space-game-settings-2';
 const OldStorageKey = 'space-game-settings';
-const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeWind: true, TreeBudget: true, TreeDetail: 'Normal', TreeDistance3D: 40, LeafPictureSize: 64, CompressLeafPictures: true };
+const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeWind: true, TreeBudget: true, TreeDetail: 'Normal', TreeDistance3D: 40, LeafPictureSize: 64, CompressLeafPictures: true,
+  WholeTreesWithin: 1.5, GrassDistance: 12 };
 
 function load(): GameSettings {
   try {
