@@ -14,6 +14,7 @@ import type { BladeShape } from "../../verdant/package/Verdant";
 import { CoverGLSL, DrawCutOut, UniformsOf } from "../CutOut";
 import { CreateCardAtlas } from "../CardAtlas";
 import { MipCardAtlas } from "../CardMipsGpu";
+import { Settings } from "../Settings";
 
 /**
  * The meadow further off, as cards: each a single quad (2 triangles) facing
@@ -51,8 +52,14 @@ const Spacing = ClumpSide * TussockSpacing;
 // (Reaching just to the neighbours' middles: with the thinning below, the clumps round any point then add up to within
 // a sixteenth of the same everywhere. Shorter, and the corners between four cards are left thin: holes, seen from above.)
 const ClumpReach = Spacing;
-/** Cards from this distance (arriving one by one over InnerBand) out to Outer (leaving over OuterBand). */
-const Inner = 8, InnerBand = 4, Outer = 180, OuterBand = 45;
+/**
+ * Cards from this distance (arriving one by one over InnerBand) out to
+ * Outer (leaving over OuterBand): from where the 3D tussocks leave
+ * (GrassRenderer's last tier: out to 12 m, leaving over its last 4, or to
+ * Settings.GrassDistance where that's further). (With the cards from 8 m
+ * whatever that was, they stood among the tussocks out to 30 m.)
+ */
+const InnerBand = 4, Inner = Math.max(12, Settings.GrassDistance) - InnerBand, Outer = 180, OuterBand = 45;
 /** How far a card at the far edge takes to shrink into the ground, metres (see the vertex shader). */
 const OuterShrink = 30;
 /** A card's half width, metres (it's square), and how high its centre is above the ground. */
