@@ -46,7 +46,15 @@ function Basis() {
     importScripts(script ? URL.createObjectURL(new Blob([script], { type: 'text/javascript' })) : new URL(BasisScriptUrl, self.location.href).href);
     const module = Inlined(BasisModuleUrl);
     const wasmBinary = module ? module.buffer : await (await fetch(new URL(BasisModuleUrl, self.location.href))).arrayBuffer();
-    const made = await (self as unknown as { BASIS: (options: { wasmBinary: ArrayBuffer }) => Promise<BasisModule> }).BASIS({ wasmBinary });
+    // (This build takes no wasmBinary: its instantiateWasm hook is how it's handed the module.)
+    type Instantiate = (imports: WebAssembly.Imports, receive: (instance: WebAssembly.Instance) => void) => object;
+    let fail: (reason: unknown) => void = () => {};
+    const failed = new Promise<never>((_, reject) => { fail = reject; });
+    const instantiateWasm: Instantiate = (imports, receive) => {
+      WebAssembly.instantiate(wasmBinary, imports).then(({ instance }) => receive(instance), fail);
+      return {};
+    };
+    const made = await Promise.race([(self as unknown as { BASIS: (options: { instantiateWasm: Instantiate }) => Promise<BasisModule> }).BASIS({ instantiateWasm }), failed]);
     made.initializeBasis();
     return made;
   })();
