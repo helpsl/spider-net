@@ -1,5 +1,5 @@
 {
-  "description": "A battle map editor for tabletop games: curved walls, doors, windows and lights with shadows, painted floors in layers, exported for virtual tabletops.",
+  "description": "A battle map editor for Roll20: curved walls, doors, windows and lights with shadows, painted floors in layers, and levels scripted with flows that a Roll20 Mod runs in the game.",
   "img": "/map-editor.webp",
   "tags": [ "design", "programming" ],
   "title": "Map Editor",

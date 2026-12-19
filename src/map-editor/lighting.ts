@@ -1,15 +1,13 @@
-import type { Light, Wall, VectorPortal, Point as Pt } from './types'
+import type { Wall, VectorPortal, WallBarrier, Point as Pt } from './types'
 
 const TS = 50
 
-export interface Seg { a: Pt; b: Pt; nodeIdx?: number }
+// oneWay: blocks only viewers on the left of a→b (y down); see Wall.barrier.
+// barrier/wallId: which wall a blocking segment came from (portal sides have none).
+export interface Seg { a: Pt; b: Pt; nodeIdx?: number; oneWay?: boolean; barrier?: WallBarrier; wallId?: number }
 
-const FALLOFF: [number, number][] = [[0, 1], [0.45, 0.75], [0.75, 0.25], [1, 0]]
-
-export function hexToRgb(hex: string): [number, number, number] {
-  const h = hex.replace('#', '')
-  return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)]
-}
+// Which side of a→b the point is on: > 0 right-hand (sight passes), < 0 left (blocked).
+export const segSide = (s: Seg, p: Pt) => (s.b.x - s.a.x) * (p.y - s.a.y) - (s.b.y - s.a.y) * (p.x - s.a.x)
 
 function distanceSqToSegment(p: Pt, a: Pt, b: Pt) {
   const l2 = (a.x - b.x)**2 + (a.y - b.y)**2;
@@ -123,6 +121,8 @@ function offsetFromWalls(lx: number, ly: number, segs: Seg[]): { x: number; y: n
 }
 
 export function castVisibility(lx: number, ly: number, segs: Seg[], bounds?: {w: number, h: number}): Pt[] {
+  // One-way walls seen from their open side don't exist for this viewer.
+  segs = segs.filter(s => !s.oneWay || segSide(s, { x: lx, y: ly }) <= 0);
   ({ x: lx, y: ly } = offsetFromWalls(lx, ly, segs))
   const angles: number[] = []
 
@@ -244,15 +244,31 @@ function weldEndpoints(segs: Seg[]): Seg[] {
   return segs.map(s => ({ ...s, a: canon(s.a), b: canon(s.b) }))
 }
 
+// Wall geometry with gaps cut at every portal, clipped to the map, each segment
+// tagged with its wall's id and barrier type. For lighting (includeClosedPortals),
+// closed doors and windows with curtains drawn are added back as blocking segments (open
+// Roll20 windows and closed ones without curtains let sight through), transparent
+// walls are left out and one-way walls are marked and turned to face the right
+// way. Otherwise (UVTT export, where doors/windows are exported as portals) every
+// wall is kept in its drawn direction; the Mod sets the types.
 export function buildBlockingSegs(
   walls: Wall[],
   portals: VectorPortal[],
-  W: number, H: number
+  W: number, H: number,
+  includeClosedPortals = true
 ): Seg[] {
   let segs: Seg[] = []
 
   for (const wall of walls) {
-    segs.push(...refreshWallCache(wall));
+    const barrier = wall.barrier ?? 'wall'
+    const forLight = includeClosedPortals
+    if (forLight && barrier === 'transparent') continue
+    const oneWay = forLight && barrier === 'oneWay'
+    for (const s of refreshWallCache(wall)) {
+      const t: Seg = { ...s, barrier, wallId: wall.id }
+      if (oneWay) { t.oneWay = true; if (wall.reversed) { t.a = s.b; t.b = s.a } }
+      segs.push(t)
+    }
   }
 
   // Seal sub-pixel gaps between wall strokes before any further processing.
@@ -292,11 +308,11 @@ export function buildBlockingSegs(
 
                 const endA = Math.min(1, t1);
                 if (endA > 1e-5) {
-                   newSplits.push({ a: {x:ax, y:ay}, b: { x: ax + dx*endA, y: ay + dy*endA } });
+                   newSplits.push({ ...s, a: {x:ax, y:ay}, b: { x: ax + dx*endA, y: ay + dy*endA } });
                 }
                 const startB = Math.max(0, t2);
                 if (startB < 1 - 1e-5) {
-                   newSplits.push({ a: { x: ax + dx*startB, y: ay + dy*startB }, b: {x:bx, y:by} });
+                   newSplits.push({ ...s, a: { x: ax + dx*startB, y: ay + dy*startB }, b: {x:bx, y:by} });
                 }
              }
           }
@@ -307,8 +323,8 @@ export function buildBlockingSegs(
     segs = nextSegs;
   }
 
-  for (const p of portals) {
-    if (p.closed) {
+  if (includeClosedPortals) for (const p of portals) {
+    if (p.type === 'window' ? p.shuttered : p.closed) {
        const { p1, p2 } = getPortalPoints(p, walls);
        segs.push({ a: p1, b: p2 });
     }
@@ -364,41 +380,28 @@ export function buildBlockingSegs(
   return clippedSegs
 }
 
-export function renderDarkness(
-  off: HTMLCanvasElement,
-  lights: Light[],
-  polys: Pt[][],
-  ambientColor = '#000000',
-): void {
-  const ctx = off.getContext('2d')!
-  const { width, height } = off
-  const [r, g, b] = hexToRgb(ambientColor)
+// Joins consecutive segments that share an endpoint into polylines, so each
+// continuous wall run becomes one path instead of many 2-point paths. Roll20
+// gives each imported line a single barrier type, so walls of different types
+// never share a line, and one-way walls never join another wall (keeping each
+// in its own drawn direction for the Mod to match).
+export const sameLine = (p: Seg, s: Seg) =>
+  (p.barrier ?? 'wall') === (s.barrier ?? 'wall') && ((s.barrier ?? 'wall') !== 'oneWay' || p.wallId === s.wallId)
 
-  ctx.globalCompositeOperation = 'source-over'
-  ctx.clearRect(0, 0, width, height)
-  ctx.fillStyle = `rgba(${r},${g},${b},0.92)`
-  ctx.fillRect(0, 0, width, height)
-  if (lights.length === 0) return
-
-  ctx.globalCompositeOperation = 'destination-out'
-  for (let i = 0; i < lights.length; i++) {
-    const poly = polys[i]
-    if (poly.length < 3) continue
-    const { x, y, range, intensity, shadows } = lights[i]
-    ctx.save()
-    if (shadows !== false) {
-      ctx.beginPath()
-      ctx.moveTo(poly[0].x, poly[0].y)
-      for (let j = 1; j < poly.length; j++) ctx.lineTo(poly[j].x, poly[j].y)
-      ctx.closePath()
-      ctx.clip()
+export function chainSegs(segs: Seg[], eps = 1e-3): Pt[][] {
+  const lines: Pt[][] = []
+  let cur: Pt[] | null = null
+  let prev: Seg | null = null
+  for (const s of segs) {
+    const last = cur?.[cur.length - 1]
+    const joins = prev && sameLine(prev, s)
+    prev = s
+    if (cur && last && joins && Math.abs(last.x - s.a.x) <= eps && Math.abs(last.y - s.a.y) <= eps) {
+      cur.push(s.b)
+    } else {
+      cur = [s.a, s.b]
+      lines.push(cur)
     }
-    const grad = ctx.createRadialGradient(x, y, 0, x, y, range * TS)
-    for (const [pos, alpha] of FALLOFF)
-      grad.addColorStop(pos, `rgba(255,255,255,${(alpha * intensity).toFixed(3)})`)
-    ctx.fillStyle = grad
-    ctx.fillRect(0, 0, width, height)
-    ctx.restore()
   }
-  ctx.globalCompositeOperation = 'source-over'
+  return lines
 }

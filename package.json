@@ -1,22 +1,28 @@
 {
   "scripts": {
     "build": "npm run check && node scripts/build.ts",
-    "check": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && tsc -p verdant-host/tsconfig.json && node scripts/check-controls.ts && node verdant-host/tools/ParamsCheck.js",
+    "check": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && node node_modules/typescript-6/bin/tsc -p src/map-editor/tsconfig.json && node scripts/test-map-editor.ts && tsc -p verdant-host/tsconfig.json && node scripts/check-controls.ts && node verdant-host/tools/ParamsCheck.js",
     "start": "node scripts/build.ts --dev",
     "preview": "node scripts/build.ts --preview"
   },
   "dependencies": {
     "@helpsl/verdant": "file:src/verdant-viewer/package",
-    "gl-matrix": "^3.4.3"
+    "flowgraph": "file:src/flowgraph/package",
+    "gl-matrix": "^3.4.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "type": "module",
   "devDependencies": {
     "@types/node": "^24.19.4",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@typescript-eslint/eslint-plugin": "^5.57.0",
     "@typescript-eslint/parser": "^5.57.0",
     "esbuild": "^0.28.2",
     "eslint": "^8.47.0",
     "sass": "^1.108.2",
-    "typescript": "^5.0.4"
+    "typescript": "^5.0.4",
+    "typescript-6": "npm:typescript@~6.0.2"
   }
 }
