@@ -1164,6 +1164,9 @@ export interface VerdantFlower {
   rayInnerCupDeg: number;
   /** Capitulum Receptacle (Disc) Radius (m, null = from Leaves). Range 0.005 .. 0.25. Default null. */
   capitulumRadiusM: number | null;
+  /** Disc floret spacing (m): the disc florets, achenes as the head ripens, set this far apart
+   * in a golden-angle spiral over the receptacle (a sunflower's about 0.005); null = a smooth disc. Range 0.001 .. 0.02. Default null. */
+  discFloretPitchM: number | null;
   /** Ray Length (× disc radius). Range 0.2 .. 4. Default 2.2. */
   rayLengthRatio: number;
   /** Albedo: petal.
@@ -1250,6 +1253,19 @@ export interface VerdantFruit {
   cupuleCover01: number;
   /** Cupule Spines (0 a smooth cup .. 1 a chestnut's burr). Range 0 .. 1. Default 0. */
   cupuleSpines01: number;
+  /** The calyx stays under the fruit as it ripens (a rose hip's, a tomato's); false: it falls
+   * with the petals (a lotus's sepals). Default true. */
+  calyxPersists: boolean;
+  /** Distal truncation: the share of the outline cut from the fruit's far end, leaving a flat
+   * face (0 closed to a point; a lotus's obconic receptacle about 0.2). Range 0 .. 0.6. Default 0. */
+  distalTruncation01: number;
+  /** Seeds set in the flat face a distal truncation leaves, on the golden angle (a lotus's
+   * receptacle holds about 10 .. 30); 0 = none. Range 0 .. 60. Default 0. */
+  faceSeedCount: number;
+  /** A face seed's radius across (m) on a full-size fruit; it is a little longer along the axis. Range 0.001 .. 0.05. Default 0.005. */
+  faceSeedRadiusM: number;
+  /** How deep the face seeds sit in their pits: 0 standing on the face, 1 sunk level with it. Range 0 .. 1. Default 0.6. */
+  faceSeedSink01: number;
   /** Albedo: fruit immature.
    * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
    * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;

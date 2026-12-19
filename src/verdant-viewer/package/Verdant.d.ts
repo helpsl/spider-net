@@ -164,8 +164,13 @@ export type Preset = VerdantPreset;
  * are 0 and TubeSet has no swayMax or phaseRange: PlantOutput.windRig holds each tube's
  * frequency and phase and each point's own turn under a reference wind, and
  * InstanceSet.attachPoint the tube point each instance moves with. An instance's sway byte
- * is its own beyond that point. */
-export declare const API_VERSION: 36;
+ * is its own beyond that point.
+ * 37: seeds set in a face. flower.discFloretPitchM: a capitulum's disc florets (achenes) in a
+ * golden-angle spiral over the disc, which then has a coarse level, the smooth disc.
+ * fruit.distalTruncation01: a fruit cut flat at its far end; faceSeedCount, faceSeedRadiusM
+ * and faceSeedSink01: seeds sunk in pits over that face (a lotus's receptacle). fruit.calyxPersists
+ * false: no calyx under the fruit. */
+export declare const API_VERSION: 37;
 export type ApiVersion = typeof API_VERSION;
 
 /** A pass of the build as it starts: its name, and the fraction of the build done. */

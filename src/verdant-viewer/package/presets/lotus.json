@@ -1,5 +1,6 @@
 {
  "notes": [
+  "fruit.distalTruncation01: the seed head, an obconic receptacle widest at its flat top, 5 .. 10 cm across, with 10 .. 30 nuts (about 1.2 cm across, 1.5 cm long) sunk in pits over it; green, drying brown; its sepals fall with the petals",
   "ecology.warmestMonthMinC: its site: standing water",
   "roots.vigorInWaterCulture01: an aquatic",
   "material.leafGlaucousness01: water-repellent leaves look matte",
@@ -57,6 +58,14 @@
   "fruit.radiusM": 0.045,
   "flower.corollaCup": 0.8,
   "fruit.gravitropism": -0.6,
+  "fruit.elongation": 1,
+  "fruit.peakPos01": 0.75,
+  "fruit.distalTruncation01": 0.25,
+  "fruit.faceSeedCount": 20,
+  "fruit.faceSeedRadiusM": 0.006,
+  "fruit.faceSeedSink01": 0.7,
+  "fruit.calyxPersists": false,
+  "fruit.matureAlbedo": [0.2, 0.14, 0.07],
   "flower.petalApexRoundness01": 0.6,
   "rosette.floatingLeaves01": 0.3,
   "view.distanceM": 3.5,

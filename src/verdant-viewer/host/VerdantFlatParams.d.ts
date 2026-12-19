@@ -384,6 +384,16 @@ export interface FlatParams {
   fruitCupuleCover: number;
   /** Cupule Spines (0 a smooth cup .. 1 a chestnut's burr). Range 0 .. 1. Default 0. */
   fruitCupuleSpines: number;
+  /** The calyx stays under the fruit as it ripens (a rose hip's, a tomato's); false: it falls with the petals (a lotus's sepals). Default true. */
+  fruitCalyxPersists: boolean;
+  /** Distal truncation: the share of the outline cut from the fruit's far end, leaving a flat face (0 closed to a point; a lotus's obconic receptacle about 0.2). Range 0 .. 0.6. Default 0. */
+  fruitTruncation: number;
+  /** Seeds set in the flat face a distal truncation leaves, on the golden angle (a lotus's receptacle holds about 10 .. 30); 0 = none. Range 0 .. 60. Default 0. */
+  fruitFaceSeeds: number;
+  /** A face seed's radius across (m) on a full-size fruit; it is a little longer along the axis. Range 0.001 .. 0.05. Default 0.005. */
+  fruitFaceSeedRadius: number;
+  /** How deep the face seeds sit in their pits: 0 standing on the face, 1 sunk level with it. Range 0 .. 1. Default 0.6. */
+  fruitFaceSeedSink: number;
   /** Albedo: fruit immature. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Range 0.01 .. 0.2 each channel. Default [0.09, 0.2, 0.04], "#557c38". */
   fruitImmatureAlbedo: HexColor;
   /** Albedo: fruit mature. Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red light, a lemon about 0.7 of red and green). Range 0.01 .. 0.8 each channel. Default [0.716, 0.019, 0.019], "#dc2626". */
@@ -777,6 +787,8 @@ export interface FlatParams {
   rayInnerCupDeg: number;
   /** Capitulum Receptacle (Disc) Radius (m, null = from Leaves). Range 0.005 .. 0.25. null: derived (auto). Default null. */
   capitulumRadius: number | null;
+  /** Disc floret spacing (m): the disc florets, achenes as the head ripens, set this far apart in a golden-angle spiral over the receptacle (a sunflower's about 0.005); null = a smooth disc. Range 0.001 .. 0.02. Default null. */
+  discPitch: number | null;
   /** Ray Length (x Disc Radius). Range 0.2 .. 4. Default 2.2. */
   rayLengthRatio: number;
   /** Palmate Fan Half-Spread (leaflets, or a palmately lobed blade's lobes). Range 15 .. 175. Default 65.89. */

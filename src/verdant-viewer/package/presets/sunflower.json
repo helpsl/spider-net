@@ -1,5 +1,6 @@
 {
  "notes": [
+  "flower.discFloretPitchM: the disc's florets, achenes as it ripens, about 5 mm across: about 1500 over a 22 cm head (1000 .. 2000 in a large one), set in the head's spirals",
   "ecology.warmestMonthMinC: its site: a warm-season annual of open ground",
   "growth.shootDieDownTimeYears: herbaceous: the shoots die with the season",
   "material.leafPubescence01: rough hairy leaves",
@@ -61,6 +62,7 @@
   "flower.rayFloretCount": 30,
   "inflorescence.peduncleLengthM": 0.3,
   "flower.capitulumRadiusM": 0.11,
+  "flower.discFloretPitchM": 0.005,
   "flower.rayLengthRatio": 1,
   "orders[0].leaf.sizeAtTipRatio": 0.45,
   "flower.discAlbedo": [0.068, 0.027, 0.01],
