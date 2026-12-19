@@ -22,6 +22,8 @@ import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileM
 
 /** The share of a wood's ground its crowns hide seen from above (the trees' pictures from 55 degrees up, in a thick wood). */
 const CrownCover = 0.9;
+/** The texture unit the woods' colour table (CanopyTable) is bound to: past the air's (TerrainAir, from 9). */
+const CanopyUnit = 13;
 
 /**
  * The planet's land and sea, with level of detail that doesn't pop
@@ -1215,9 +1217,9 @@ export default class TerrainRenderer {
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_3D, this.coverTexture);
     gl.uniform1i(u.u_cover, 7);
-    gl.activeTexture(gl.TEXTURE9);
+    gl.activeTexture(gl.TEXTURE0 + CanopyUnit);
     gl.bindTexture(gl.TEXTURE_3D, this.canopyTexture);
-    gl.uniform1i(u.u_canopy, 9);
+    gl.uniform1i(u.u_canopy, CanopyUnit);
     gl.uniform1f(u.u_year, dayNight.Year);
     gl.activeTexture(gl.TEXTURE8);
     gl.bindTexture(gl.TEXTURE_2D, stand.Texture);
@@ -1321,9 +1323,9 @@ export default class TerrainRenderer {
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_3D, this.coverTexture);
     gl.uniform1i(u.u_cover, 7);
-    gl.activeTexture(gl.TEXTURE9);
+    gl.activeTexture(gl.TEXTURE0 + CanopyUnit);
     gl.bindTexture(gl.TEXTURE_3D, this.canopyTexture);
-    gl.uniform1i(u.u_canopy, 9);
+    gl.uniform1i(u.u_canopy, CanopyUnit);
     gl.uniform1f(u.u_year, dayNight.Year);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(this.globeVao);
