@@ -1273,6 +1273,20 @@ export default class TreeCards {
     return this.near.Stand;
   }
 
+  /**
+   * How far round `around` (as Draw's) the trees are drawn, metres: every
+   * one within the first, fading out to none at the second; null where none
+   * are (from too high, or till they're ready). Beyond, the terrain's woods
+   * are their crowns (see TerrainRenderer's litSurface).
+   */
+  DrawnReach(around: ReadonlyVec3): readonly [number, number] | null {
+    if (HeightAboveGround(around) > TreeCards.Reach || !(TreePictures ? this.atlas : this.nearReady))
+      return null;
+    // (Without pictures, only the near trees: they stop at the handover.)
+    const ring = TreePictures ? Rings[Rings.length - 1] : Rings[0];
+    return TreePictures ? [ring.outer - ring.outerBand, ring.outer] : [ring.outer - HandoverBand, ring.outer];
+  }
+
   /** A 1 x 1 framebuffer for placing (see Prepare). */
   private placeTarget() {
     const { gl } = this;

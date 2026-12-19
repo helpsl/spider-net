@@ -905,8 +905,11 @@ export default class SpaceGame extends Game {
     // from the chase camera: from there they're too small to hide it, and
     // it shows as a bare patch round the ship.)
     const soilReach = walker && this.grass.SoilReach;
+    // Beyond the trees, the ground's woods are their crowns.
+    const around = walker?.Position ?? ship.Position, treesReach = this.trees.DrawnReach(around);
     this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar,
-      walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null, this.localLights, this.trees.Stand);
+      walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null, this.localLights, this.trees.Stand,
+      treesReach && { Around: around, Reach: treesReach });
     // Other players out on foot.
     for (const remote of this.VisibleRemoteShips())
       if (remote.ship.OnFoot)

@@ -436,9 +436,9 @@ vec4 canopyColour(Site site, float season) {
   vec2 st = (clamp(at, 0.0, 1.0) * (size - 1.0) + 0.5) / size;
   float m = clamp((site.moisture - ${glsl(CoverRanges[2][0])}) / ${glsl(CoverRanges[2][1] - CoverRanges[2][0])}, 0.0, 1.0) * ${glsl(CanopyMoistures - 1)};
   float m0 = min(floor(m), ${glsl(CanopyMoistures - 2)});
-  float step = min(floor(fract(season) * ${glsl(SeasonSteps)}), ${glsl(SeasonSteps - 1)}) + 0.5;
-  vec4 a = textureLod(u_canopy, vec3(st, (m0 * ${glsl(SeasonSteps)} + step) / ${glsl(CanopySize[2])}), 0.0);
-  vec4 b = textureLod(u_canopy, vec3(st, ((m0 + 1.0) * ${glsl(SeasonSteps)} + step) / ${glsl(CanopySize[2])}), 0.0);
+  float yearStep = min(floor(fract(season) * ${glsl(SeasonSteps)}), ${glsl(SeasonSteps - 1)}) + 0.5;
+  vec4 a = textureLod(u_canopy, vec3(st, (m0 * ${glsl(SeasonSteps)} + yearStep) / ${glsl(CanopySize[2])}), 0.0);
+  vec4 b = textureLod(u_canopy, vec3(st, ((m0 + 1.0) * ${glsl(SeasonSteps)} + yearStep) / ${glsl(CanopySize[2])}), 0.0);
   return mix(a, b, m - m0);
 }
 `;

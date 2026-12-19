@@ -20,6 +20,9 @@ import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } fro
 import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
 import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileMetres, SoilTileMetres, TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
 
+/** The share of a wood's ground its crowns hide seen from above (the trees' pictures from 55 degrees up, in a thick wood). */
+const CrownCover = 0.9;
+
 /**
  * The planet's land and sea, with level of detail that doesn't pop
  * (continuous LOD with geomorphing, as in CDLOD), wrapped onto the sphere.
@@ -549,6 +552,10 @@ uniform mat3 u_chart;   // (ChartGLSL's: the chart's axes, and up at the anchor)
 // fully within u_soilReach.x, none past u_soilReach.y (0: no soil).
 uniform vec3 u_soilCentre;
 uniform vec2 u_soilReach;
+// Where the trees are drawn round u_treesAround (from the camera): all within
+// u_treesReach.x, none past u_treesReach.y (TreeCards.DrawnReach; 0: none).
+uniform vec3 u_treesAround;
+uniform vec2 u_treesReach;
 uniform float u_waterTime;   // seconds, for the waves (wrapped now and then: see TerrainRenderer.Draw)
 
 out vec4 outColor;
@@ -647,11 +654,12 @@ void main() {
     shade = mix(vec2(1.0), treeShade(v_chart, transpose(u_chart) * u_toSun, 1.0 - smoothstep(50.0, 80.0, distance)), near);
   }
   canopy *= woods;
+  float drawn = u_treesReach.y > 0.0 ? 1.0 - smoothstep(u_treesReach.x, u_treesReach.y, length(v_fromCamera - u_treesAround)) : 0.0;
   // The player's ship's shadow, and its engines' light near the ground.
   shade.x *= shipShadow(v_fromCamera, u_toSun);
   vec3 extra = u_engineLight.r > 0.0 ? engineLight(v_fromCamera, n) : vec3(0.0);
-  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, v_woodsColour, u_waterTime, v_relief, v_variety, climate,
-    shade.x, shade.y, canopy * 0.6 * (1.0 - near), extra);
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, v_woodsColour, drawn, u_waterTime, v_relief, v_variety, climate,
+    shade.x, shade.y, canopy * 0.6 * (1.0 - near) * (0.4 + 0.6 * v_woodsColour.a), extra);
   // Seen through the air: dimmed, and with the air's own light added.
   outColor = vec4(display(lit * v_transmittance + v_inscatter), 1.0);
 }`;
@@ -744,6 +752,7 @@ vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient,
 // soil: how much the ground shows soil instead of grass (under the 3D tussocks, near the player).
 // canopy: how wooded it is here (0..1): the forest floor, shaded by the trees.
 // woodsColour: how the woods look from above here (CanopyGLSL's canopyColour: rgb, a the share in leaf).
+// drawn: how far the trees themselves are drawn here (0 none .. 1 all): beyond them, the woods are their crowns.
 // waterTime: seconds, for the waves (see waterSurface).
 // relief: about how far above the land around, metres (ridges +, hollows -);
 // variety: broad patches of drier (+) and lusher (-) land, about -0.5..0.5.
@@ -751,7 +760,7 @@ vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient,
 // it past what's nearby (trees' and the ship's shadows); woodsShade: how
 // much the woods as a whole shade it (where the trees aren't near enough
 // to shade it themselves); extraLight: light from nearby (the engines').
-vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy, vec4 woodsColour, float waterTime,
+vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy, vec4 woodsColour, float drawn, float waterTime,
     float relief, float variety, float climate, float sunShade, float skyShade, float woodsShade, vec3 extraLight) {
   float slope = 1.0 - dot(n, up);
 
@@ -764,8 +773,10 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // to straw and the soil showing; wetter ones lusher and darker.
   float arid = clamp(climate * 5.0, -1.0, 1.0);
   meadow *= climateTint(climate);
+  // The ground in the woods: the understorey, darker than the open meadows.
+  vec3 understorey = vec3(0.16, 0.30, 0.14) * (1.0 - 0.25 * variety) * mix(vec3(1.0), vec3(1.35, 1.15, 0.85), max(arid, 0.0) * 0.6);
   // The woods from above: their trees' crowns (Woods' CanopyTable), a little varied.
-  vec3 forest = woodsColour.rgb * (1.0 - 0.25 * variety);
+  vec3 crowns = woodsColour.rgb * (1.0 - 0.25 * variety);
   vec3 rock = vec3(0.42, 0.38, 0.35);
   vec3 snow = vec3(0.94, 0.95, 0.98);
   // Grass wherever the land is green, as GrassRenderer grows tussocks:
@@ -805,9 +816,8 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
       snow *= groundTint(u_snowTexture, u_snowMean, SnowTile, grassPoint, dpdx, dpdy, up, false);
   }
   vec3 land = mix(sand, meadow, 1.0 - sandy);
-  // Darker in the woods (where the trees are: canopy), from afar where the trees are too small to show; open meadows keep the grass's colour.
-  // Where their leaves are down, the bare crowns let more of the ground show.
-  land = mix(land, forest, canopy * 0.6 * (0.4 + 0.6 * woodsColour.a));
+  // Darker in the woods (where the trees are: canopy); open meadows keep the grass's colour.
+  land = mix(land, understorey, canopy * 0.6);
   // Above the trees and the grass, thin alpine turf and scree, browner and greyer up to the snow.
   land = mix(land, vec3(0.42, 0.40, 0.33), smoothstep(top - 100.0, top + 400.0, h) * 0.8);
   // Close to the player, the 3D tussocks are the grass: between them, thatch and the sward's low growth (half soil, half the ground's grass).
@@ -816,6 +826,10 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // Under the woods: leaf litter and moss, darker and browner than the open grass.
   canopy *= 1.0 - rocky;
   land = mix(land, vec3(0.16, 0.2, 0.1), canopy * 0.45);
+  // Beyond where the trees are drawn, the woods are their crowns, hiding
+  // most of the ground (CrownCover); where their leaves are down, bare
+  // crowns let more of it show.
+  land = mix(land, crowns, canopy * (1.0 - drawn) * ${CrownCover} * (0.4 + 0.6 * woodsColour.a));
   land = mix(land, rock, rocky);
   land = mix(land, snow, snowy);
   // (All these are colours as picked for the screen: as albedos from here.)
@@ -919,7 +933,7 @@ ${LandColourGLSL()}
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, v_canopy, v_woodsColour, 0.0, 0.0, 0.0, v_climate, 1.0, 1.0, v_canopy * 0.6, vec3(0.0));
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, v_canopy, v_woodsColour, 0.0, 0.0, 0.0, 0.0, v_climate, 1.0, 1.0, v_canopy * 0.6 * (0.4 + 0.6 * v_woodsColour.a), vec3(0.0));
   outColor = vec4(display(lit * v_transmittance + v_inscatter), 1.0);
 }`;
 
@@ -1004,7 +1018,7 @@ export default class TerrainRenderer {
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
       'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', ...MoonUniformNames, ...LocalLightsUniforms,
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
-      'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
+      'u_soilCentre', 'u_soilReach', 'u_treesAround', 'u_treesReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
       'u_waterTime', 'u_ring', 'u_coarseOffset', 'u_cover', 'u_canopy', 'u_year', 'u_stand', 'u_crowns',
     ].map((name) => [name, uniformLocation(name)]));
     this.heights = new TerrainHeights(gl);
@@ -1149,7 +1163,8 @@ export default class TerrainRenderer {
    * @param stand The trees standing round the player, to shade the ground under (NearTrees.Stand).
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number,
-    soil: { Centre: ReadonlyVec3, Reach: readonly [number, number] } | null, local: LocalLights, stand: { Texture: WebGLTexture, Crowns: Float32Array }) {
+    soil: { Centre: ReadonlyVec3, Reach: readonly [number, number] } | null, local: LocalLights, stand: { Texture: WebGLTexture, Crowns: Float32Array },
+    trees: { Around: ReadonlyVec3, Reach: readonly [number, number] } | null) {
     const { gl, uniforms: u } = this;
     // (The rings' heights brought up to date too, if they weren't this frame.)
     this.UpdateChart(eye);
@@ -1214,6 +1229,11 @@ export default class TerrainRenderer {
       gl.uniform2f(u.u_soilReach, soil.Reach[0], soil.Reach[1]);
     } else
       gl.uniform2f(u.u_soilReach, 0, 0);
+    if (trees) {
+      gl.uniform3f(u.u_treesAround, trees.Around[0] - eye[0], trees.Around[1] - eye[1], trees.Around[2] - eye[2]);
+      gl.uniform2f(u.u_treesReach, trees.Reach[0], trees.Reach[1]);
+    } else
+      gl.uniform2f(u.u_treesReach, 0, 0);
     // Wrapped every few hours (the waves jump once then), so it keeps a float's precision.
     gl.uniform1f(u.u_waterTime, (performance.now() / 1000) % 10000);
     gl.activeTexture(gl.TEXTURE6);
