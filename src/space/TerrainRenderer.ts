@@ -887,7 +887,8 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   float elevation = max(dot(toEye, up), 0.05);
   float seen = 1.0 - pow(1.0 - canopy * ${NadirCover} * (0.4 + 0.6 * woodsColour.a), 1.0 / elevation);
   crowns *= 1.0 + 0.25 * dot(toEye, u_toSun) * (1.0 - elevation);
-  land = mix(land, crowns, seen * (1.0 - drawn));
+  float crownsSeen = seen * (1.0 - drawn);
+  land = mix(land, crowns, crownsSeen);
   land = mix(land, rock, rocky);
   land = mix(land, snow, snowy);
   // (All these are colours as picked for the screen: as albedos from here.)
@@ -906,7 +907,8 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   vec3 ambient = v_skyLight * skyShade;
 
   vec3 light = ambient * open + sunColor * max(dot(n, u_toSun), 0.0) + moonColor * max(dot(n, toMoon), 0.0) + extraLight;
-  // ... and in the woods' shade: less sun reaches it.
+  // ... and in the woods' shade: less sun reaches it (the floor's; the crowns over it are in the sun).
+  woodsShade *= 1.0 - crownsSeen;
   vec3 litLand = land * mix(light, ambient * open + 0.35 * sunColor * max(dot(n, u_toSun), 0.0) + extraLight, woodsShade);
   // Snow sparkles in the sun.
   if (detail && snowy > 0.0)
