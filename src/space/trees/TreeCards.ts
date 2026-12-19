@@ -16,7 +16,7 @@ import { GrowSeason } from "../../verdant/Season";
 import { Slots, TreeInstanceGLSL, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeTemplate } from "./TreeTypes";
 import { ReleaseTree, ReleaseTreeTemplates, TreePieces, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates } from "./TreeDraw";
 import { RootsAsGrownGLSL, TubeVertexGLSL } from "./Tubes";
-import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SiteGLSL, SlopeDetail, SlopeSpan, SteepRise, TreeSpacing } from "./Woods";
+import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SeasonSteps, SiteGLSL, SlopeDetail, SlopeSpan, SteepRise, TreeSpacing } from "./Woods";
 import { Flora } from "./Flora";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
@@ -62,8 +62,6 @@ import type { ParamsPatch } from "../../verdant/package/Verdant";
  * - Only wedges on screen are drawn (see Sectors).
  */
 
-/** Steps of the year the trees' pictures are rendered again at, as the season changes with the place (DayNight.SeasonAt). */
-const SeasonSteps = 32;
 
 /** The step of the year (SeasonSteps) the trees' pictures are rendered for in `season` (DayNight.Season): its middle. */
 const SeasonStep = (season: number) => (Math.floor(season * SeasonSteps) + 0.5) / SeasonSteps;

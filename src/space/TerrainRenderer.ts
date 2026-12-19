@@ -4,7 +4,7 @@ import CreateShaderProgram from "../utils/CreateShaderProgram";
 import CreateVertexArray from "../utils/CreateVertexArray";
 import GetUniformLocation from "../utils/GetUniformLocation";
 import { AtmosphereGLSL } from "./Atmosphere";
-import { NightGLSL, SkyLightGLSL, SkyShapeGLSL, type default as DayNight } from "./DayNight";
+import { NightGLSL, SeasonGLSL, SkyLightGLSL, SkyShapeGLSL, type default as DayNight } from "./DayNight";
 import { DisplayGLSL } from "./Display";
 import {
   Centre, EarthHeightAboveGround as HeightAboveGround, EarthLocalFrame as LocalFrame, Position, Radius, EarthUpAt as UpAt,
@@ -14,7 +14,7 @@ import { ChartGLSL, SetChartUniforms } from "./Chart";
 import { ClimateGLSL, TerrainNoiseGLSL } from "./TerrainNoise";
 import TerrainHeights, { BlendFraction, RingCells, RingGrid, RingsFor } from "./TerrainHeights";
 import TerrainAir, { AirGLSL } from "./TerrainAir";
-import { CoverGLSL, CoverSize, CoverTable, LinesGLSL, SiteGLSL, TreeSpacing } from "./trees/Woods";
+import { CanopyGLSL, CanopySize, CanopyTable, CoverGLSL, CoverSize, CoverTable, LinesGLSL, SiteGLSL, TreeSpacing } from "./trees/Woods";
 import { Slots, StandCells, StandSizeMost } from "./trees/TreeTypes";
 import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "./LocalLights";
 import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
@@ -378,6 +378,7 @@ out float v_relief;    // about how far above (+) or below (-) the land around: 
 out float v_variety;   // broad patches of lusher and drier land, about -0.5..0.5
 out float v_climate;   // regions tens of kilometres across, drier (+) or wetter (-), about -0.5..0.5
 out float v_treeCover; // how thick the woods are on this site, 0 (none) .. 1 (Woods' CoverTable)
+out vec4 v_woodsColour; // how the woods look from above here in this season (Woods' CanopyTable): rgb, and a the share in leaf
 // The air between the camera and this point: light it scatters towards the
 // camera, and how much of the point's own light gets through; and the
 // sunlight reaching the point (reddened by the air it came through).
@@ -415,6 +416,8 @@ vec3 gridNormal(vec2 w, float spacing, float land, float landX, float landZ) {
 
 ${SiteGLSL}
 ${CoverGLSL}
+${SeasonGLSL}
+${CanopyGLSL}
 ${AirGLSL}
 
 void main() {
@@ -483,7 +486,9 @@ void main() {
   v_relief = relief;
   v_variety = variety;
   v_climate = climate;
-  v_treeCover = treeCover(siteAt(up, land, climate, w, vec2(0.0)), land);
+  Site site = siteAt(up, land, climate, w, vec2(0.0));
+  v_treeCover = treeCover(site, land);
+  v_woodsColour = canopyColour(site, seasonAt(up));
   v_up = up;
   v_normal = water ? up : normal;
   v_chart = w;
@@ -532,6 +537,7 @@ in float v_relief;
 in float v_variety;
 in float v_climate;
 in float v_treeCover;
+in vec4 v_woodsColour;
 in vec3 v_inscatter;
 in vec3 v_transmittance;
 in vec3 v_sunLight;
@@ -644,7 +650,7 @@ void main() {
   // The player's ship's shadow, and its engines' light near the ground.
   shade.x *= shipShadow(v_fromCamera, u_toSun);
   vec3 extra = u_engineLight.r > 0.0 ? engineLight(v_fromCamera, n) : vec3(0.0);
-  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, u_waterTime, v_relief, v_variety, climate,
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, v_woodsColour, u_waterTime, v_relief, v_variety, climate,
     shade.x, shade.y, canopy * 0.6 * (1.0 - near), extra);
   // Seen through the air: dimmed, and with the air's own light added.
   outColor = vec4(display(lit * v_transmittance + v_inscatter), 1.0);
@@ -737,6 +743,7 @@ vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient,
 // (GrassDetailGLSL), where the point is for it, and how that changes across a pixel.
 // soil: how much the ground shows soil instead of grass (under the 3D tussocks, near the player).
 // canopy: how wooded it is here (0..1): the forest floor, shaded by the trees.
+// woodsColour: how the woods look from above here (CanopyGLSL's canopyColour: rgb, a the share in leaf).
 // waterTime: seconds, for the waves (see waterSurface).
 // relief: about how far above the land around, metres (ridges +, hollows -);
 // variety: broad patches of drier (+) and lusher (-) land, about -0.5..0.5.
@@ -744,7 +751,7 @@ vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient,
 // it past what's nearby (trees' and the ship's shadows); woodsShade: how
 // much the woods as a whole shade it (where the trees aren't near enough
 // to shade it themselves); extraLight: light from nearby (the engines').
-vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy, float waterTime,
+vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy, vec4 woodsColour, float waterTime,
     float relief, float variety, float climate, float sunShade, float skyShade, float woodsShade, vec3 extraLight) {
   float slope = 1.0 - dot(n, up);
 
@@ -757,7 +764,8 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // to straw and the soil showing; wetter ones lusher and darker.
   float arid = clamp(climate * 5.0, -1.0, 1.0);
   meadow *= climateTint(climate);
-  vec3 forest = vec3(0.16, 0.30, 0.14) * (1.0 - 0.25 * variety) * mix(vec3(1.0), vec3(1.35, 1.15, 0.85), max(arid, 0.0) * 0.6);
+  // The woods from above: their trees' crowns (Woods' CanopyTable), a little varied.
+  vec3 forest = woodsColour.rgb * (1.0 - 0.25 * variety);
   vec3 rock = vec3(0.42, 0.38, 0.35);
   vec3 snow = vec3(0.94, 0.95, 0.98);
   // Grass wherever the land is green, as GrassRenderer grows tussocks:
@@ -798,7 +806,8 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   }
   vec3 land = mix(sand, meadow, 1.0 - sandy);
   // Darker in the woods (where the trees are: canopy), from afar where the trees are too small to show; open meadows keep the grass's colour.
-  land = mix(land, forest, canopy * 0.6);
+  // Where their leaves are down, the bare crowns let more of the ground show.
+  land = mix(land, forest, canopy * 0.6 * (0.4 + 0.6 * woodsColour.a));
   // Above the trees and the grass, thin alpine turf and scree, browner and greyer up to the snow.
   land = mix(land, vec3(0.42, 0.40, 0.33), smoothstep(top - 100.0, top + 400.0, h) * 0.8);
   // Close to the player, the 3D tussocks are the grass: between them, thatch and the sward's low growth (half soil, half the ground's grass).
@@ -856,6 +865,7 @@ out vec3 v_moonLight;   // the moon's light reaching here, through the air (as v
 out vec3 v_skyLight;    // the sky's light on level ground here: the sun's and the moon's through the air, and the stars'
 out float v_climate;    // the region's drier or wetter land (as the rings')
 out float v_canopy;     // how much of the ground the woods cover, on average round here (as the rings' far off: woodedSeen x treeCover)
+out vec4 v_woodsColour; // how they look from above (as the rings')
 uniform vec3 u_toMoon;
 uniform float u_moonStrength;   // DayNight.MoonStrength
 uniform float u_exposure;       // DayNight.Exposure
@@ -866,13 +876,17 @@ ${NightGLSL}
 ${SkyLightGLSL}
 ${SiteGLSL}
 ${CoverGLSL}
+${SeasonGLSL}
+${CanopyGLSL}
 void main() {
   vec3 surface = a_direction * u_radius;
   vec3 base = floor(surface + 0.5);
   float land = terrainHeight(base, surface - base, 60000.0);
   v_land = land;
   v_climate = fractalNoise(base, surface - base, 65536.0, 3, 91, 60000.0);
-  v_canopy = woodedSeen(vec2(0.0), 1e9) * treeCover(siteAround(a_direction, land, v_climate), land);
+  Site site = siteAround(a_direction, land, v_climate);
+  v_canopy = woodedSeen(vec2(0.0), 1e9) * treeCover(site, land);
+  v_woodsColour = canopyColour(site, seasonAt(a_direction));
   v_up = a_direction;
   // A little below sea level, so the rings (on top) always win where both are drawn.
   v_fromCamera = u_centreFromCamera + a_direction * (u_radius + max(land, 0.0) * 30.0 - 4000.0);
@@ -896,6 +910,7 @@ in vec3 v_transmittance;
 in vec3 v_sunLight;
 in float v_climate;
 in float v_canopy;
+in vec4 v_woodsColour;
 uniform vec3 u_toSun;
 out vec4 outColor;
 ${DisplayGLSL}
@@ -904,7 +919,7 @@ ${LandColourGLSL()}
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, v_canopy, 0.0, 0.0, 0.0, v_climate, 1.0, 1.0, v_canopy * 0.6, vec3(0.0));
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, v_canopy, v_woodsColour, 0.0, 0.0, 0.0, v_climate, 1.0, 1.0, v_canopy * 0.6, vec3(0.0));
   outColor = vec4(display(lit * v_transmittance + v_inscatter), 1.0);
 }`;
 
@@ -925,6 +940,7 @@ export default class TerrainRenderer {
   private readonly rockTexture: DetailTexture;
   private readonly snowTexture: DetailTexture;
   private readonly coverTexture: WebGLTexture;
+  private readonly canopyTexture: WebGLTexture;
   private readonly vao;
   /**
    * Where each ring's triangles are in the index buffer, block by block (see
@@ -975,6 +991,12 @@ export default class TerrainRenderer {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]])
       gl.texParameteri(gl.TEXTURE_3D, name, value);
+    // How the woods look from above by site and season (Woods' CanopyTable).
+    this.canopyTexture = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_3D, this.canopyTexture);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, CanopySize[0], CanopySize[1], CanopySize[2], 0, gl.RGBA, gl.UNSIGNED_BYTE, CanopyTable());
+    for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_3D, name, value);
     gl.bindTexture(gl.TEXTURE_3D, null);
     const uniformLocation = (name: string) => GetUniformLocation(gl, this.program, name);
     this.uniforms = Object.fromEntries([
@@ -983,7 +1005,7 @@ export default class TerrainRenderer {
       'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', ...MoonUniformNames, ...LocalLightsUniforms,
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
       'u_soilCentre', 'u_soilReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
-      'u_waterTime', 'u_ring', 'u_coarseOffset', 'u_cover', 'u_stand', 'u_crowns',
+      'u_waterTime', 'u_ring', 'u_coarseOffset', 'u_cover', 'u_canopy', 'u_year', 'u_stand', 'u_crowns',
     ].map((name) => [name, uniformLocation(name)]));
     this.heights = new TerrainHeights(gl);
     this.air = new TerrainAir(gl);
@@ -1040,7 +1062,7 @@ export default class TerrainRenderer {
     // The globe: a latitude-longitude sphere of unit directions.
     this.globeProgram = CreateShaderProgram(gl, globeVertexShader, globeFragmentShader);
     const g = (name: string) => GetUniformLocation(gl, this.globeProgram, name);
-    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', 'u_grassSeason', 'u_cover', ...MoonUniformNames]
+    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', 'u_grassSeason', 'u_cover', 'u_canopy', 'u_year', ...MoonUniformNames]
       .map((name) => [name, g(name)]));
     const rows = 96, columns = 192;
     const directions = new Float32Array((rows + 1) * (columns + 1) * 3);
@@ -1178,6 +1200,10 @@ export default class TerrainRenderer {
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_3D, this.coverTexture);
     gl.uniform1i(u.u_cover, 7);
+    gl.activeTexture(gl.TEXTURE9);
+    gl.bindTexture(gl.TEXTURE_3D, this.canopyTexture);
+    gl.uniform1i(u.u_canopy, 9);
+    gl.uniform1f(u.u_year, dayNight.Year);
     gl.activeTexture(gl.TEXTURE8);
     gl.bindTexture(gl.TEXTURE_2D, stand.Texture);
     gl.uniform1i(u.u_stand, 8);
@@ -1275,6 +1301,10 @@ export default class TerrainRenderer {
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_3D, this.coverTexture);
     gl.uniform1i(u.u_cover, 7);
+    gl.activeTexture(gl.TEXTURE9);
+    gl.bindTexture(gl.TEXTURE_3D, this.canopyTexture);
+    gl.uniform1i(u.u_canopy, 9);
+    gl.uniform1f(u.u_year, dayNight.Year);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(this.globeVao);
     gl.drawElements(gl.TRIANGLES, this.globeIndexCount, gl.UNSIGNED_SHORT, 0);

@@ -1,6 +1,7 @@
 import { PlanetAxis } from "../DayNight";
 import { BedrockScale, BedrockSeeds, Climate, RegionNoise } from "../TerrainNoise";
 import { Plants } from "../../verdant/Plants";
+import { LeafYearOf, LeavesAt } from "../../verdant/Season";
 import { PoorSoilStress, SiteRamps, ToleranceOf, Vigor, type Site, type Tolerance } from "../../verdant/Site";
 import { Flora } from "./Flora";
 import { Slots } from "./TreeTypes";
@@ -205,6 +206,79 @@ export function CoverTable() {
 }
 
 /**
+ * How the woods look from above, by site and season: every species' crown
+ * there (LeavesAt: its leaves, or its bark where they're down), counted as
+ * ExpectedCover counts it, by how well it does there and how much ground it
+ * covers. What the terrain colours the woods by beyond the trees, and from
+ * orbit (CanopyGLSL), so a wood is the colour its trees are: autumn's where
+ * they've turned, bare where they've fallen.
+ *
+ * By the warmest month and the coldest (CoverRanges), the soil's moisture
+ * (CanopyMoistures steps over its range) and the season (SeasonSteps, as
+ * the trees' pictures are rendered at: TreeCards), in one 3D texture, the
+ * seasons of a moisture one after the other in depth. Red, green, blue:
+ * the crowns' albedo as the terrain's colours are picked (Display's albedo
+ * inverted); alpha: the share of them in leaf.
+ */
+export const CanopyMoistures = 8;
+/** Steps of the year the trees' pictures are rendered again at (TreeCards), as the season changes with the place (DayNight.SeasonAt); the woods' colour (CanopyTable) as they are. */
+export const SeasonSteps = 32;
+export const CanopySize = [CoverSize[0], CoverSize[1], CanopyMoistures * SeasonSteps] as const;
+/** A crown's albedo seen from above, over its leaves' (or bark's) own: the light lost among them, in each other's shade. */
+const CrownShade = 0.5;
+/** Each species' crown at each step of the year (CanopyTable): its albedo (tinted as it's grown: TreeSpecies.tint) and the share in leaf, four a step. */
+const CrownYears = Flora.map((species) => {
+  const year = LeafYearOf(Plants[species.preset], species.settings), steps = new Float32Array(SeasonSteps * 4);
+  for (let step = 0; step < SeasonSteps; step++) {
+    const leaves = LeavesAt(year, (step + 0.5) / SeasonSteps);
+    for (let c = 0; c < 3; c++)
+      steps[step * 4 + c] = species.tint * (leaves.leafy * leaves.leaf[c] + (1 - leaves.leafy) * year.bark[c]);
+    steps[step * 4 + 3] = leaves.leafy;
+  }
+  return steps;
+});
+export function CanopyTable() {
+  const [nx, ny] = CanopySize, table = new Uint8Array(nx * ny * CanopySize[2] * 4);
+  const at = (axis: 0 | 1 | 2, index: number, count: number) => CoverRanges[axis][0] + (CoverRanges[axis][1] - CoverRanges[axis][0]) * index / (count - 1);
+  const shown = (albedo: number) => Math.round(255 * Math.min(1, Math.max(0, CrownShade * albedo) ** (1 / 2.2)));
+  const weights = new Float64Array(Flora.length), grows = new Int32Array(Flora.length);
+  for (let k = 0; k < CanopyMoistures; k++)
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const site = { warmestMonthC: at(0, i, nx), coldestMonthC: at(1, j, ny), moisture: at(2, k, CanopyMoistures), depth: DeepSoil, fertility: Fertility, pH: SoilPH };
+        // The species that grow here, and their shares.
+        let total = 0, growing = 0;
+        for (let species = 0; species < Flora.length; species++) {
+          const vigor = Vigor(site, Tolerances[species]);
+          if (vigor > CoverVigor[0]) {
+            grows[growing] = species;
+            weights[growing] = vigor ** 4 * Flora[species].density * smoothstep(CoverVigor[0], CoverVigor[1], vigor);
+            total += weights[growing++];
+          }
+        }
+        for (let n = 0; n < growing; n++)
+          weights[n] /= total;
+        // (Where nothing grows, the first species' colour: never shown.)
+        if (!(total > 0))
+          [grows[0], weights[0], growing] = [0, 1, 1];
+        for (let step = 0; step < SeasonSteps; step++) {
+          const crown = [0, 0, 0, 0], at = step * 4;
+          for (let n = 0; n < growing; n++) {
+            const years = CrownYears[grows[n]], weight = weights[n];
+            for (let c = 0; c < 4; c++)
+              crown[c] += weight * years[at + c];
+          }
+          const o = (((k * SeasonSteps + step) * ny + j) * nx + i) * 4;
+          table[o] = shown(crown[0]);
+          table[o + 1] = shown(crown[1]);
+          table[o + 2] = shown(crown[2]);
+          table[o + 3] = Math.round(255 * crown[3]);
+        }
+      }
+  return table;
+}
+
+/**
  * The species that win most cells round chart point (u, v), out to
  * `reach` metres (more counted near than far), of all there are: what's
  * worth growing there, the most first, each with its share of the cells
@@ -344,6 +418,28 @@ float treeCover(Site site, float land) {
   vec3 size = vec3(${CoverSize.map(glsl).join(', ')});
   vec2 cover = textureLod(u_cover, (clamp(at, 0.0, 1.0) * (size - 1.0) + 0.5) / size, 0.0).rg;
   return mix(cover.g, cover.r, clamp((site.depth - ${glsl(ThinSoil)}) / ${glsl(DeepSoil - ThinSoil)}, 0.0, 1.0)) * smoothstep(${glsl(ShoreHeights[0])}, ${glsl(ShoreHeights[1])}, land);
+}
+`;
+
+/**
+ * How the woods look from above on a site in a season (Woods' CanopyTable,
+ * u_canopy: a 3D texture, linear, clamped): rgb the colour, a the share of
+ * the crowns in leaf. The season's step as the trees' pictures take it (so
+ * the two change together); between moistures, blended. After SiteGLSL.
+ */
+export const CanopyGLSL = `
+uniform highp sampler3D u_canopy;
+vec4 canopyColour(Site site, float season) {
+  vec2 at = (vec2(site.warmest, site.coldest) - vec2(${glsl(CoverRanges[0][0])}, ${glsl(CoverRanges[1][0])}))
+    / vec2(${glsl(CoverRanges[0][1] - CoverRanges[0][0])}, ${glsl(CoverRanges[1][1] - CoverRanges[1][0])});
+  vec2 size = vec2(${glsl(CanopySize[0])}, ${glsl(CanopySize[1])});
+  vec2 st = (clamp(at, 0.0, 1.0) * (size - 1.0) + 0.5) / size;
+  float m = clamp((site.moisture - ${glsl(CoverRanges[2][0])}) / ${glsl(CoverRanges[2][1] - CoverRanges[2][0])}, 0.0, 1.0) * ${glsl(CanopyMoistures - 1)};
+  float m0 = min(floor(m), ${glsl(CanopyMoistures - 2)});
+  float step = min(floor(fract(season) * ${glsl(SeasonSteps)}), ${glsl(SeasonSteps - 1)}) + 0.5;
+  vec4 a = textureLod(u_canopy, vec3(st, (m0 * ${glsl(SeasonSteps)} + step) / ${glsl(CanopySize[2])}), 0.0);
+  vec4 b = textureLod(u_canopy, vec3(st, ((m0 + 1.0) * ${glsl(SeasonSteps)} + step) / ${glsl(CanopySize[2])}), 0.0);
+  return mix(a, b, m - m0);
 }
 `;
 
