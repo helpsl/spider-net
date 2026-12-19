@@ -21,7 +21,7 @@
     "@typescript-eslint/parser": "^5.57.0",
     "esbuild": "^0.28.2",
     "eslint": "^8.47.0",
-    "sass": "^1.108.2",
+    "sass": "^2.2.0",
     "typescript": "~7.1.2"
   }
 }
