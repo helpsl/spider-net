@@ -16,7 +16,7 @@ import { GrowSeason } from "../../verdant/Season";
 import { Slots, TreeInstanceGLSL, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeTemplate } from "./TreeTypes";
 import { ReleaseTree, ReleaseTreeTemplates, TreePieces, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates } from "./TreeDraw";
 import { RootsAsGrownGLSL, TubeVertexGLSL } from "./Tubes";
-import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SeasonSteps, SiteGLSL, SlopeDetail, SlopeSpan, SteepRise, TreeSpacing } from "./Woods";
+import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SeasonSteps, SiteGLSL, SlopeDetail, SlopeSpan, SteepRise, TreeSpacing, WoodsOf } from "./Woods";
 import { Flora } from "./Flora";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
@@ -789,20 +789,32 @@ export default class TreeCards {
    * gone CensusStep further, or the chart's another: `census`, the most
    * common first.
    */
-  private takeCensus(chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, pu: number, pv: number) {
+  private takeCensus(chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, pu: number, pv: number, around: ReadonlyVec3) {
     const last = this.censusAt;
     if (this.censusAsked || (last && last.version === chart.Version && Math.hypot(pu - last.u, pv - last.v) < CensusStep))
       return;
     this.censusAsked = true;
-    const version = chart.Version;
+    const version = chart.Version, at: [number, number, number] = [around[0], around[1], around[2]];
     this.near.TakeCensus(chart, pu, pv, TreeCards.Reach + PlaceSlack + CensusStep, (species) => {
       this.census = species;
-      this.censusAt = { version, u: pu, v: pv };
+      this.censusAt = { version, u: pu, v: pv, at };
       this.censusAsked = false;
     });
   }
   private census: { species: number, share: number }[] | null = null;
-  private censusAt: { version: number, u: number, v: number } | null = null;
+  private censusAt: { version: number, u: number, v: number, at: [number, number, number] } | null = null;
+
+  /**
+   * The woods round where the last census was taken (`at`): how they look
+   * from above in `season`, by the species there and their shares (Woods'
+   * WoodsOf: rgb, a the share in leaf). What the terrain colours the woods
+   * by near the trees, so the ones not drawn look like the ones that are;
+   * null till there's been a census.
+   */
+  LocalWoods(season: number): { at: ReadonlyVec3, colour: readonly [number, number, number, number] } | null {
+    const colour = this.census && this.censusAt && WoodsOf(this.census, season);
+    return colour ? { at: this.censusAt!.at, colour } : null;
+  }
   private censusAsked = false;
 
   /**
@@ -1183,7 +1195,7 @@ export default class TreeCards {
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
     // The species that grow round here, grown one by one as they're wanted.
-    this.takeCensus(chart, pu, pv);
+    this.takeCensus(chart, pu, pv, around);
     // (The season first: a tree that comes in is rendered for the season the others are in.)
     this.followSeason(dayNight.Season);
     this.growNext(dayNight.Season);

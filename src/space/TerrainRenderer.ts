@@ -673,15 +673,31 @@ void main() {
   // The player's ship's shadow, and its engines' light near the ground.
   shade.x *= shipShadow(v_fromCamera, u_toSun);
   vec3 extra = u_engineLight.r > 0.0 ? engineLight(v_fromCamera, n) : vec3(0.0);
-  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, v_woodsColour, drawn, u_waterTime, v_relief, v_variety, climate,
-    shade.x, shade.y, canopy * 0.6 * (1.0 - near) * (0.4 + 0.6 * v_woodsColour.a), extra);
+  vec4 woodsColour = woodsSeen(v_woodsColour, v_fromCamera);
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, woodsColour, drawn, u_waterTime, v_relief, v_variety, climate,
+    shade.x, shade.y, canopy * 0.6 * (1.0 - near) * (0.4 + 0.6 * woodsColour.a), extra);
   // Seen through the air: dimmed, and with the air's own light added.
   outColor = vec4(display(lit * v_transmittance + v_inscatter), 1.0);
 }`;
 
 /** Colours and lighting of the land and sea, shared by the rings and the globe. */
+/** From how far (metres from where the trees' census was taken) the woods' colour goes from theirs there to the climate's (CanopyTable), and by how far it's that. */
+const LocalWoodsReach = [3000, 15000] as const;
+
 function LandColourGLSL() {
   return `
+// The woods round the player as their census has them (TreeCards.LocalWoods:
+// u_localWoods, a < 0 for none, about u_localAround from the camera), going
+// over to the climate's (CanopyTable: 'table') further off; so the trees not
+// drawn look like the ones that are.
+uniform vec4 u_localWoods;
+uniform vec3 u_localAround;
+vec4 woodsSeen(vec4 table, vec3 fromCamera) {
+  if (u_localWoods.a < 0.0)
+    return table;
+  return mix(u_localWoods, table, smoothstep(${LocalWoodsReach[0].toFixed(1)}, ${LocalWoodsReach[1].toFixed(1)}, length(fromCamera - u_localAround)));
+}
+
 ${ClimateGLSL}
 ${LinesGLSL}
 ${GrassDetailGLSL}
@@ -954,7 +970,8 @@ ${LandColourGLSL()}
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, v_canopy, v_woodsColour, 0.0, 0.0, 0.0, 0.0, v_climate, 1.0, 1.0, v_canopy * 0.6 * (0.4 + 0.6 * v_woodsColour.a), vec3(0.0));
+  vec4 woodsColour = woodsSeen(v_woodsColour, v_fromCamera);
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, v_canopy, woodsColour, 0.0, 0.0, 0.0, 0.0, v_climate, 1.0, 1.0, v_canopy * 0.6 * (0.4 + 0.6 * woodsColour.a), vec3(0.0));
   outColor = vec4(display(lit * v_transmittance + v_inscatter), 1.0);
 }`;
 
@@ -1039,7 +1056,7 @@ export default class TerrainRenderer {
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
       'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', ...MoonUniformNames, ...LocalLightsUniforms,
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
-      'u_soilCentre', 'u_soilReach', 'u_treesAround', 'u_treesReach', 'u_treesShare', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
+      'u_soilCentre', 'u_soilReach', 'u_treesAround', 'u_treesReach', 'u_treesShare', 'u_localWoods', 'u_localAround', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
       'u_waterTime', 'u_ring', 'u_coarseOffset', 'u_cover', 'u_canopy', 'u_year', 'u_stand', 'u_crowns',
     ].map((name) => [name, uniformLocation(name)]));
     this.heights = new TerrainHeights(gl);
@@ -1097,7 +1114,7 @@ export default class TerrainRenderer {
     // The globe: a latitude-longitude sphere of unit directions.
     this.globeProgram = CreateShaderProgram(gl, globeVertexShader, globeFragmentShader);
     const g = (name: string) => GetUniformLocation(gl, this.globeProgram, name);
-    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', 'u_grassSeason', 'u_cover', 'u_canopy', 'u_year', ...MoonUniformNames]
+    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', 'u_grassSeason', 'u_cover', 'u_canopy', 'u_year', 'u_localWoods', 'u_localAround', ...MoonUniformNames]
       .map((name) => [name, g(name)]));
     const rows = 96, columns = 192;
     const directions = new Float32Array((rows + 1) * (columns + 1) * 3);
@@ -1185,7 +1202,8 @@ export default class TerrainRenderer {
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number,
     soil: { Centre: ReadonlyVec3, Reach: readonly [number, number] } | null, local: LocalLights, stand: { Texture: WebGLTexture, Crowns: Float32Array },
-    trees: { Around: ReadonlyVec3, Drawn: { thin: readonly [number, number], share: number, out: readonly [number, number] } } | null) {
+    trees: { Around: ReadonlyVec3, Drawn: { thin: readonly [number, number], share: number, out: readonly [number, number] } } | null,
+    woods: { at: ReadonlyVec3, colour: readonly [number, number, number, number] } | null) {
     const { gl, uniforms: u } = this;
     // (The rings' heights brought up to date too, if they weren't this frame.)
     this.UpdateChart(eye);
@@ -1196,7 +1214,7 @@ export default class TerrainRenderer {
 
     // Draw the globe first when far out; the rings go over it.
     if (height > GlobeHeight)
-      this.drawGlobe(viewProjection, eye, dayNight, logDepthFar);
+      this.drawGlobe(viewProjection, eye, dayNight, logDepthFar, woods);
     if (height > OnlyGlobeHeight)
       return;
 
@@ -1240,6 +1258,7 @@ export default class TerrainRenderer {
     gl.bindTexture(gl.TEXTURE_3D, this.canopyTexture);
     gl.uniform1i(u.u_canopy, CanopyUnit);
     gl.uniform1f(u.u_year, dayNight.Year);
+    SetLocalWoods(gl, u, eye, woods);
     gl.activeTexture(gl.TEXTURE8);
     gl.bindTexture(gl.TEXTURE_2D, stand.Texture);
     gl.uniform1i(u.u_stand, 8);
@@ -1327,7 +1346,8 @@ export default class TerrainRenderer {
   }
   private readonly anchorFromCamera = new Float64Array(3);
 
-  private drawGlobe(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number) {
+  private drawGlobe(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number,
+    woods: { at: ReadonlyVec3, colour: readonly [number, number, number, number] } | null) {
     const { gl, globeUniforms: u } = this;
     gl.useProgram(this.globeProgram);
     gl.uniformMatrix4fv(u.u_viewProjection, false, viewProjection);
@@ -1347,6 +1367,7 @@ export default class TerrainRenderer {
     gl.bindTexture(gl.TEXTURE_3D, this.canopyTexture);
     gl.uniform1i(u.u_canopy, CanopyUnit);
     gl.uniform1f(u.u_year, dayNight.Year);
+    SetLocalWoods(gl, u, eye, woods);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(this.globeVao);
     gl.drawElements(gl.TRIANGLES, this.globeIndexCount, gl.UNSIGNED_SHORT, 0);
@@ -1412,6 +1433,17 @@ export function TerrainProjection(out: mat4, aspect: number, eye: ReadonlyVec3, 
 }
 
 const MoonUniformNames = ['u_toMoon', 'u_moonStrength', 'u_scotopic'];
+
+/** The woods round the player for LandColourGLSL's woodsSeen (TreeCards.LocalWoods), or none. */
+function SetLocalWoods(gl: WebGL2RenderingContext, u: Record<string, WebGLUniformLocation | null>, eye: ReadonlyVec3,
+  woods: { at: ReadonlyVec3, colour: readonly [number, number, number, number] } | null) {
+  if (!woods) {
+    gl.uniform4f(u.u_localWoods, 0, 0, 0, -1);
+    return;
+  }
+  gl.uniform4fv(u.u_localWoods, woods.colour);
+  gl.uniform3f(u.u_localAround, woods.at[0] - eye[0], woods.at[1] - eye[1], woods.at[2] - eye[2]);
+}
 
 /** The moon and the night's light, for LandColourGLSL. */
 function SetMoonUniforms(gl: WebGL2RenderingContext, u: Record<string, WebGLUniformLocation | null>, dayNight: DayNight) {

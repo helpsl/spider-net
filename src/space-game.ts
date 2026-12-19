@@ -909,7 +909,7 @@ export default class SpaceGame extends Game {
     const around = walker?.Position ?? ship.Position, treesReach = this.trees.DrawnReach(around);
     this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar,
       walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null, this.localLights, this.trees.Stand,
-      treesReach && { Around: around, Drawn: treesReach });
+      treesReach && { Around: around, Drawn: treesReach }, this.trees.LocalWoods(dayNight.Season));
     // Other players out on foot.
     for (const remote of this.VisibleRemoteShips())
       if (remote.ship.OnFoot)

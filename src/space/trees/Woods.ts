@@ -279,6 +279,26 @@ export function CanopyTable() {
 }
 
 /**
+ * How a wood of these species looks from above in `season` (as a texel of
+ * CanopyTable, 0..1: rgb the colour, a the share in leaf): `species` with
+ * their shares of its trees (a Census's). Null for none.
+ */
+export function WoodsOf(species: readonly { species: number, share: number }[], season: number): [number, number, number, number] | null {
+  const step = Math.min(SeasonSteps - 1, Math.floor((((season % 1) + 1) % 1) * SeasonSteps)) * 4;
+  const crown = [0, 0, 0, 0];
+  let total = 0;
+  for (const { species: s, share } of species) {
+    for (let c = 0; c < 4; c++)
+      crown[c] += share * CrownYears[s][step + c];
+    total += share;
+  }
+  if (!(total > 0))
+    return null;
+  const shown = (albedo: number) => Math.min(1, Math.max(0, CrownShade * albedo / total) ** (1 / 2.2));
+  return [shown(crown[0]), shown(crown[1]), shown(crown[2]), crown[3] / total];
+}
+
+/**
  * The species that win most cells round chart point (u, v), out to
  * `reach` metres (more counted near than far), of all there are: what's
  * worth growing there, the most first, each with its share of the cells
