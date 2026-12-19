@@ -79,7 +79,12 @@ interface CommonAttributes {
   [data: `data-${string}`]: AttributeValue;
 }
 
-type HtmlElementProps<E> = ElementProperties<E> & CommonAttributes;
+/** Autofill tokens: the DOM types' list, plus the HTML standard's that it lacks. */
+type Autocomplete = AutoFill | 'nickname' | 'sex' | 'bday' | 'language' | 'photo' | 'url';
+
+type HtmlElementProps<E> = Omit<ElementProperties<E>, 'autocomplete'>
+  & ('autocomplete' extends keyof E ? { autocomplete?: Autocomplete | null } : unknown)
+  & CommonAttributes;
 
 /** Attributes that HTML has but the DOM doesn't reflect as a property. */
 interface UnreflectedAttributes {
