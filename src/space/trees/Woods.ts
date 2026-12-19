@@ -279,6 +279,21 @@ export function CanopyTable() {
 }
 
 /**
+ * Every species' crown at each step of the year (CrownYears) as a texture's
+ * texels: SeasonSteps across, a row a species; rgb its albedo from above
+ * (CrownShade times its own) as the terrain's colours are picked, alpha the
+ * share in leaf. For the woods' map (WoodsMapGLSL's u_crownYears).
+ */
+export function CrownYearTexels() {
+  const texels = new Uint8Array(SeasonSteps * Flora.length * 4);
+  CrownYears.forEach((years, species) => {
+    for (let i = 0; i < SeasonSteps * 4; i++)
+      texels[species * SeasonSteps * 4 + i] = Math.round(255 * (i % 4 === 3 ? years[i] : Math.min(1, CrownShade * years[i]) ** (1 / 2.2)));
+  });
+  return texels;
+}
+
+/**
  * How a wood of these species looks from above in `season` (as a texel of
  * CanopyTable, 0..1: rgb the colour, a the share in leaf): `species` with
  * their shares of its trees (a Census's). Null for none.
@@ -603,3 +618,44 @@ export function woodsNoise(u: number, v: number, size: number, salt = 41) {
   return (a + (b - a) * fu) + ((c + (d - c) * fu) - (a + (b - a) * fu)) * fv;
 }
 export const wooded = (u: number, v: number) => smoothstep(0.2, 0.36, woodsNoise(u, v, 160)) * (0.85 + 0.15 * smoothstep(0.3, 0.7, woodsNoise(u, v, 45)));
+
+/**
+ * The woods' map, for the planet as a whole (TerrainRenderer's WoodsMap,
+ * baked on the GPU): woodsAt(up), how the woods look from above round
+ * surface direction `up` (rgb, as CanopyTable's; a the share in leaf), as
+ * CanopyTable's but with each species counted only where its range reaches
+ * (Range*: regions tens of kilometres across), so a region's woods are its
+ * own species' colour, from orbit too. At the place's own season
+ * (SeasonGLSL's seasonAt, stepped as the trees' pictures are). Every
+ * species' crowns by the year: u_crownYears (CrownYearTexels). After
+ * TerrainNoiseGLSL, SiteGLSL, KindsGLSL and SeasonGLSL. (A stand's own
+ * noise counts all species alike, on average: left out.)
+ */
+export const WoodsMapGLSL = `
+uniform highp sampler2D u_crownYears;
+vec4 woodsAt(vec3 up, float radius) {
+  vec3 surface = up * radius;
+  vec3 base = floor(surface + 0.5);
+  float land = terrainHeight(base, surface - base, 20000.0);
+  float climate = fractalNoise(base, surface - base, 65536.0, 3, 91, 20000.0);
+  Site site = siteAround(up, land, climate);
+  int yearStep = int(min(floor(fract(seasonAt(up)) * ${glsl(SeasonSteps)}), ${glsl(SeasonSteps - 1)}));
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int s = 0; s < Species; s++) {
+    float v = vigor(site, s);
+    if (!(v > ${glsl(CoverVigor[0])}))
+      continue;
+    float inRange = ${glsl(OutOfRange)} + ${glsl(1 - OutOfRange)} * smoothstep(${glsl(RangeNoise[0])}, ${glsl(RangeNoise[1])}, fractalNoise(base, surface - base, ${glsl(RangeSize)}, 1, ${RangeSeed} + s, 20000.0));
+    float weight = v * inRange;
+    float share = weight * weight * weight * weight * SpeciesNeeds[s].z * smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, v);
+    vec4 crown = texelFetch(u_crownYears, ivec2(yearStep, s), 0);
+    sum += share * vec4(pow(crown.rgb, vec3(2.2)), crown.a);
+    total += share;
+  }
+  if (!(total > 0.0))
+    return texelFetch(u_crownYears, ivec2(yearStep, 0), 0);
+  sum /= total;
+  return vec4(pow(sum.rgb, vec3(1.0 / 2.2)), sum.a);
+}
+`;

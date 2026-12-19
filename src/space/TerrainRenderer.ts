@@ -14,7 +14,9 @@ import { ChartGLSL, SetChartUniforms } from "./Chart";
 import { ClimateGLSL, TerrainNoiseGLSL } from "./TerrainNoise";
 import TerrainHeights, { BlendFraction, RingCells, RingGrid, RingsFor } from "./TerrainHeights";
 import TerrainAir, { AirGLSL } from "./TerrainAir";
-import { CanopyGLSL, CanopySize, CanopyTable, CoverGLSL, CoverSize, CoverTable, KindsGLSL, LinesGLSL, StandsGLSL, SiteGLSL, TreeSpacing } from "./trees/Woods";
+import WoodsMap from "./trees/WoodsMap";
+import WoodsWorkerUrl from "./trees/WoodsWorker.ts?worker";
+import { CanopyGLSL, CanopySize, CoverGLSL, CoverSize, KindsGLSL, LinesGLSL, StandsGLSL, SiteGLSL, TreeSpacing } from "./trees/Woods";
 import { Slots, StandCells, StandSizeMost } from "./trees/TreeTypes";
 import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "./LocalLights";
 import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
@@ -28,6 +30,8 @@ import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileM
 const NadirCover = 0.85;
 /** The texture unit the woods' colour table (CanopyTable) is bound to: past the air's (TerrainAir, from 9). */
 const CanopyUnit = 13;
+/** ...and the woods' map (WoodsMap). */
+const WoodsMapUnit = 14;
 /** Over how many metres beyond the trees the ground's woods go from the drawn trees' colour (StandsGLSL) to the woods' further off. */
 const StandsBand = 1500;
 /** From how far (metres from where the trees' census was taken) the woods' colour goes from theirs there to the climate's (CanopyTable), and by how far it's that. */
@@ -432,6 +436,9 @@ ${SiteGLSL}
 ${CoverGLSL}
 ${SeasonGLSL}
 ${CanopyGLSL}
+// How the woods look from above, the planet over (WoodsMap; till it's baked, CanopyGLSL's).
+uniform samplerCube u_woodsMap;
+uniform bool u_woodsMapReady;
 ${KindsGLSL}
 ${StandsGLSL}
 // The trees drawn round u_standsAround (from the camera): the ground's woods
@@ -509,7 +516,7 @@ void main() {
   v_climate = climate;
   Site site = siteAt(up, land, climate, w, vec2(0.0));
   v_treeCover = treeCover(site, land);
-  v_woodsColour = canopyColour(site, seasonAt(up));
+  v_woodsColour = u_woodsMapReady ? textureLod(u_woodsMap, up, 0.0) : canopyColour(site, seasonAt(up));
   v_up = up;
   v_normal = water ? up : normal;
   v_chart = w;
@@ -952,6 +959,9 @@ ${SiteGLSL}
 ${CoverGLSL}
 ${SeasonGLSL}
 ${CanopyGLSL}
+// How the woods look from above, the planet over (WoodsMap; till it's baked, CanopyGLSL's).
+uniform samplerCube u_woodsMap;
+uniform bool u_woodsMapReady;
 void main() {
   vec3 surface = a_direction * u_radius;
   vec3 base = floor(surface + 0.5);
@@ -960,7 +970,7 @@ void main() {
   v_climate = fractalNoise(base, surface - base, 65536.0, 3, 91, 60000.0);
   Site site = siteAround(a_direction, land, v_climate);
   v_canopy = woodedSeen(vec2(0.0), 1e9) * treeCover(site, land);
-  v_woodsColour = canopyColour(site, seasonAt(a_direction));
+  v_woodsColour = u_woodsMapReady ? textureLod(u_woodsMap, a_direction, 0.0) : canopyColour(site, seasonAt(a_direction));
   v_up = a_direction;
   // A little below sea level, so the rings (on top) always win where both are drawn.
   v_fromCamera = u_centreFromCamera + a_direction * (u_radius + max(land, 0.0) * 30.0 - 4000.0);
@@ -1016,6 +1026,7 @@ export default class TerrainRenderer {
   private readonly snowTexture: DetailTexture;
   private readonly coverTexture: WebGLTexture;
   private readonly canopyTexture: WebGLTexture;
+  private readonly woodsMap: WoodsMap;
   private readonly vao;
   /**
    * Where each ring's triangles are in the index buffer, block by block (see
@@ -1058,28 +1069,42 @@ export default class TerrainRenderer {
     this.sandTexture = CreateSandTexture(gl);
     this.rockTexture = CreateRockTexture(gl);
     this.snowTexture = CreateSnowTexture(gl);
-    // How thick the woods are by site (Woods' CoverTable), for the shade under them.
+    // How thick the woods are by site (Woods' CoverTable), for the shade
+    // under them; and how they look from above by site and season
+    // (CanopyTable). Worked out on a worker (WoodsWorker) as the game loads:
+    // no woods on the ground for the moment till then.
     this.coverTexture = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_3D, this.coverTexture);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RG8, CoverSize[0], CoverSize[1], CoverSize[2], 0, gl.RG, gl.UNSIGNED_BYTE, CoverTable());
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RG8, CoverSize[0], CoverSize[1], CoverSize[2], 0, gl.RG, gl.UNSIGNED_BYTE, null);
     for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]])
       gl.texParameteri(gl.TEXTURE_3D, name, value);
-    // How the woods look from above by site and season (Woods' CanopyTable).
     this.canopyTexture = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_3D, this.canopyTexture);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, CanopySize[0], CanopySize[1], CanopySize[2], 0, gl.RGBA, gl.UNSIGNED_BYTE, CanopyTable());
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, CanopySize[0], CanopySize[1], CanopySize[2], 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]])
       gl.texParameteri(gl.TEXTURE_3D, name, value);
     gl.bindTexture(gl.TEXTURE_3D, null);
+    const woods = new Worker(WoodsWorkerUrl);
+    woods.onmessage = (event: MessageEvent<{ cover: Uint8Array, canopy: Uint8Array }>) => {
+      const { cover, canopy } = event.data;
+      gl.bindTexture(gl.TEXTURE_3D, this.coverTexture);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, CoverSize[0], CoverSize[1], CoverSize[2], gl.RG, gl.UNSIGNED_BYTE, cover);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.bindTexture(gl.TEXTURE_3D, this.canopyTexture);
+      gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, CanopySize[0], CanopySize[1], CanopySize[2], gl.RGBA, gl.UNSIGNED_BYTE, canopy);
+      gl.bindTexture(gl.TEXTURE_3D, null);
+      woods.terminate();
+    };
+    woods.postMessage(null);
+    this.woodsMap = new WoodsMap(gl);
     const uniformLocation = (name: string) => GetUniformLocation(gl, this.program, name);
     this.uniforms = Object.fromEntries([
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
       'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', ...MoonUniformNames, ...LocalLightsUniforms,
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
-      'u_soilCentre', 'u_soilReach', 'u_treesAround', 'u_treesReach', 'u_treesShare', 'u_standsAround', 'u_standsReach', 'u_slotSpecies', 'u_slotWoods', 'u_localWoods', 'u_localAround', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
+      'u_soilCentre', 'u_soilReach', 'u_treesAround', 'u_treesReach', 'u_treesShare', 'u_woodsMap', 'u_woodsMapReady', 'u_standsAround', 'u_standsReach', 'u_slotSpecies', 'u_slotWoods', 'u_localWoods', 'u_localAround', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
       'u_waterTime', 'u_ring', 'u_coarseOffset', 'u_cover', 'u_canopy', 'u_year', 'u_stand', 'u_crowns',
     ].map((name) => [name, uniformLocation(name)]));
     this.heights = new TerrainHeights(gl);
@@ -1137,7 +1162,7 @@ export default class TerrainRenderer {
     // The globe: a latitude-longitude sphere of unit directions.
     this.globeProgram = CreateShaderProgram(gl, globeVertexShader, globeFragmentShader);
     const g = (name: string) => GetUniformLocation(gl, this.globeProgram, name);
-    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', 'u_grassSeason', 'u_cover', 'u_canopy', 'u_year', 'u_localWoods', 'u_localAround', ...MoonUniformNames]
+    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', 'u_grassSeason', 'u_cover', 'u_canopy', 'u_year', 'u_woodsMap', 'u_woodsMapReady', 'u_localWoods', 'u_localAround', ...MoonUniformNames]
       .map((name) => [name, g(name)]));
     const rows = 96, columns = 192;
     const directions = new Float32Array((rows + 1) * (columns + 1) * 3);
@@ -1228,6 +1253,8 @@ export default class TerrainRenderer {
     trees: { Around: ReadonlyVec3, Drawn: { thin: readonly [number, number], share: number, out: readonly [number, number] }, Stands: { species: Int32Array, woods: Float32Array } | null } | null,
     woods: { at: ReadonlyVec3, colour: readonly [number, number, number, number] } | null) {
     const { gl, uniforms: u } = this;
+    // The woods' map a few rows on (see WoodsMap).
+    this.woodsMap.Update(dayNight.Year);
     // (The rings' heights brought up to date too, if they weren't this frame.)
     this.UpdateChart(eye);
     const height = Math.max(0, HeightAboveGround(eye));
@@ -1282,6 +1309,10 @@ export default class TerrainRenderer {
     gl.uniform1i(u.u_canopy, CanopyUnit);
     gl.uniform1f(u.u_year, dayNight.Year);
     SetLocalWoods(gl, u, eye, woods);
+    gl.activeTexture(gl.TEXTURE0 + WoodsMapUnit);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.woodsMap.Texture);
+    gl.uniform1i(u.u_woodsMap, WoodsMapUnit);
+    gl.uniform1i(u.u_woodsMapReady, this.woodsMap.Ready ? 1 : 0);
     gl.activeTexture(gl.TEXTURE8);
     gl.bindTexture(gl.TEXTURE_2D, stand.Texture);
     gl.uniform1i(u.u_stand, 8);
@@ -1398,6 +1429,10 @@ export default class TerrainRenderer {
     gl.uniform1i(u.u_canopy, CanopyUnit);
     gl.uniform1f(u.u_year, dayNight.Year);
     SetLocalWoods(gl, u, eye, woods);
+    gl.activeTexture(gl.TEXTURE0 + WoodsMapUnit);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.woodsMap.Texture);
+    gl.uniform1i(u.u_woodsMap, WoodsMapUnit);
+    gl.uniform1i(u.u_woodsMapReady, this.woodsMap.Ready ? 1 : 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(this.globeVao);
     gl.drawElements(gl.TRIANGLES, this.globeIndexCount, gl.UNSIGNED_SHORT, 0);
