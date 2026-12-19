@@ -28,6 +28,8 @@ import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileM
 const NadirCover = 0.85;
 /** The texture unit the woods' colour table (CanopyTable) is bound to: past the air's (TerrainAir, from 9). */
 const CanopyUnit = 13;
+/** From how far (metres from where the trees' census was taken) the woods' colour goes from theirs there to the climate's (CanopyTable), and by how far it's that. */
+const LocalWoodsReach = [3000, 15000] as const;
 
 /**
  * The planet's land and sea, with level of detail that doesn't pop
@@ -681,9 +683,6 @@ void main() {
 }`;
 
 /** Colours and lighting of the land and sea, shared by the rings and the globe. */
-/** From how far (metres from where the trees' census was taken) the woods' colour goes from theirs there to the climate's (CanopyTable), and by how far it's that. */
-const LocalWoodsReach = [3000, 15000] as const;
-
 function LandColourGLSL() {
   return `
 // The woods round the player as their census has them (TreeCards.LocalWoods:
