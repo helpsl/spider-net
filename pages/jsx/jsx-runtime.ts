@@ -113,7 +113,6 @@ type IntrinsicHtmlElements = {
 };
 type IntrinsicSvgElements = { [Tag in Exclude<keyof SVGElementTagNameMap, keyof HTMLElementTagNameMap>]: SvgAttributes };
 
-// eslint-disable-next-line @typescript-eslint/no-namespace
 export declare namespace JSX {
   /** What a JSX expression produces. */
   type Element = Html;
