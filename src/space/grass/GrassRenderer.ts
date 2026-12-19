@@ -114,8 +114,15 @@ const MaxHeight = GrassCards.Reach;
 /** How far a tussock's detail can be from its cell's distance (its own place within a metre, the cell's jitter, the player within their cell), metres: each level draws its cells this much either side of its band. */
 const LevelMargin = 1.5;
 
-/** Cells across the texture of the tussocks' ground (PlacedGLSL): a power of two, and more than the cells across the grass. */
-const PlacedCells = 64;
+/**
+ * Cells across the texture of the tussocks' ground (PlacedGLSL): a power of
+ * two, and more than the cells across the grass (its last tier's outer edge
+ * each way, with a level's margin and a cell more). Read wrapped, so a
+ * tussock further out than it reaches got the ground of a cell a texture's
+ * width nearer: with the grass out past 14 m (Settings.GrassDistance), those
+ * on a slope stood metres above it or sank into it.
+ */
+const PlacedCells = 2 ** Math.ceil(Math.log2(2 * (Tiers[Tiers.length - 1].outer + LevelMargin) / Tiers[0].spacing + 2));
 
 // A tussock's point on the chart, from its cell.
 const TussockGLSL = `
