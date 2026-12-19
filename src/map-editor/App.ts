@@ -10,7 +10,7 @@ import { initialUi, type LocalUi, type View } from './ui/view'
 // The map editor's page: its bars, canvas, flow view and layers, drawn from
 // the editor's snapshot each time it changes (and from the UI's own state).
 export function mountApp(root: Element) {
-  root.replaceChildren() // as React's createRoot did: the page's <noscript> goes
+  root.replaceChildren() // the page's <noscript> message goes
   const ed = new Editor()
   const ui: LocalUi = initialUi()
   const flow = flowView(ed)
