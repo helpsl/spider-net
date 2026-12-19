@@ -287,6 +287,39 @@ async function buildClientScripts(pages: SitePage[]) {
 }
 
 /**
+ * The map editor's Roll20 Mod (src/map-editor/runtime/roll20.ts), which its
+ * page offers for download as map-editor/LevelRuntime.js: one self-contained
+ * script (Roll20's Mods can't import modules), readable rather than minified
+ * so a GM can review what they install, headed by its source's own notes and
+ * the licence of FlowGraph, whose interpreter it includes.
+ */
+async function buildRoll20Mod() {
+  const source = join(root, 'src', 'map-editor', 'runtime', 'roll20.ts');
+  const notes = /^(?:\/\/.*\n)+/.exec(readFileSync(source, 'utf8'))?.[0] ?? '';
+  const copyright = /^Copyright .*$/m.exec(readFileSync(join(root, 'node_modules', 'flowgraph', 'LICENSE'), 'utf8'))?.[0];
+  const result = await esbuild.build({
+    absWorkingDir: root,
+    entryPoints: [source],
+    bundle: true,
+    format: 'iife',
+    platform: 'neutral',
+    target: 'es2019',
+    minify: false,
+    write: false,
+    metafile: true,
+    logLevel: 'warning',
+    resolveExtensions: sharedOptions.resolveExtensions,
+    banner: { js: `${notes}//\n// Includes FlowGraph (https://github.com/helpsl/FlowGraph), MIT licence. ${copyright ?? ''}`.trimEnd() },
+  });
+  // Roll20's sandbox has no DOM and no modules: nothing of the editor's (React) may come in.
+  const strays = Object.keys(metafileOf(result).inputs).filter((input) => !input.startsWith('src/map-editor/') && !input.startsWith('node_modules/flowgraph/'));
+  if (strays.length)
+    throw new Error(`The Roll20 Mod would include ${strays.join(', ')}`);
+  mkdirSync(join(outDir, 'map-editor'), { recursive: true });
+  writeFileSync(join(outDir, 'map-editor', 'LevelRuntime.js'), result.outputFiles[0].contents);
+}
+
+/**
  * Bundles the pages and the document template for Node, so they can be
  * rendered here. Media they import is written straight to dist/.
  */
@@ -330,7 +363,7 @@ async function build() {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
 
-  const [{ metafile, documentSource }, client] = await Promise.all([buildPageModules(pages), buildClientScripts(pages)]);
+  const [{ metafile, documentSource }, client] = await Promise.all([buildPageModules(pages), buildClientScripts(pages), buildRoll20Mod()]);
 
   // Modules are re-imported after every rebuild; the query makes Node load the new copy.
   const freshImport = async <Module>(file: string): Promise<Module> =>

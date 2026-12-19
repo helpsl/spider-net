@@ -1,0 +1,49 @@
+{
+  "name": "flowgraph",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Flow-diagram logic shared by r20 and Gem: graph model, node specs, interpreter, validator, tracer and a React editor.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./editor": {
+      "types": "./dist/editor/index.d.ts",
+      "default": "./dist/editor/index.js"
+    },
+    "./editor/flow.css": "./dist/editor/flow.css"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "build": "vite build -c vite.lib.config.ts && tsc -p tsconfig.build.json && node -e \"require('fs').copyFileSync('src/editor/flow.css', 'dist/editor/flow.css')\"",
+    "prepack": "npm run build",
+    "test": "node scripts/test.mjs",
+    "typecheck": "tsc -p . --noEmit",
+    "conformance:update": "node scripts/conformance-update.mjs",
+    "build:viewer": "vite build -c vite.viewer.config.ts"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.16",
+    "@types/node": "^22.0.0",
+    "react": "^19.2.7",
+    "typescript": "~6.0.2",
+    "vite": "^8.0.16",
+    "react-dom": "^19.2.7",
+    "@types/react-dom": "^19.2.3"
+  }
+}
