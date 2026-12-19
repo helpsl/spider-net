@@ -135,12 +135,12 @@ export interface TubeGl {
   /** The set's bounding sphere, and the least of its tubes' radii. */
   bound: number[];
   radiusMin: number;
-  /** Each rank's tube's radius (m), thickest first, and its radius over its share of the thin (TubeThinPx), falling: over the set. */
+  /** Each rank's tube's radius for its sides (m: a ribbed one's widened for its ribs), thickest first, and its radius over its share of the thin (TubeThinPx), falling: over the set. */
   rankRadius: Float32Array;
   rankKey: Float32Array;
   /** The tubes cell by cell: thickest first in each, and by that share. */
   cellRanks: Uint32Array[];
-  /** A tube: its bounding sphere; its first, last and middle points; its radius; its most sides. And the classes it may be picked for this frame, a bit each. */
+  /** A tube: its bounding sphere; its first, last and middle points; its radius for its sides; its most sides. And the classes it may be picked for this frame, a bit each. */
   sphere: Float32Array;
   ends: Float32Array;
   radius: Float32Array;
@@ -242,9 +242,13 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
     }
   }
   // (a set without a cross section: no ribs, no buttresses, and no pad, as its absent fields gave)
-  const cs = ts.crossSection || { ribCount: 0, buttressCount: 0, padRadius: 0, padWidth: 0, padThickness: 0 };
+  const cs = ts.crossSection || { ribCount: 0, ribDepth: 0, buttressCount: 0, buttressReach: 0, padRadius: 0, padWidth: 0, padThickness: 0 };
   const padSides = cs.padRadius > 0 && cs.padWidth > 2 * cs.padThickness ? PadSides : 0;   // (a flat pad's faces and rim want more sides than a round stem of its order)
-  const tMaxS = new Uint8Array(nt), tR = new Float32Array(nt);
+  const tMaxS = new Uint8Array(nt), tR = new Float32Array(nt), tPick = new Float32Array(nt);
+  // (a ribbed outline r (1 + d cos N th) bends up to d N^2 more sharply than its circle, a trunk's
+  // buttresses r w cos^5 (B th) up to 5 w B^2: its sides are picked as for a circle that many times as
+  // wide, to keep the same error on screen)
+  const ribBend = cs.ribCount > 0 ? cs.ribDepth * cs.ribCount * cs.ribCount : 0, buttressBend = 5 * cs.buttressReach * cs.buttressCount * cs.buttressCount;
   for (let i = 0; i < nt; i++) {
     const order = ts.tubes[i * 16 + 14], profiled = ts.tubes[i * 16 + 15] & 32;
     tMaxS[i] = order === 0 ? 12 : order === 1 ? 8 : 6;
@@ -260,6 +264,7 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
       for (let k = 0; k < tCount[i]; k++) widest = Math.max(widest, radiusAt(tFirst[i] + k));
       tR[i] = Math.min(widest, cs.padRadius) * cs.padWidth;
     }
+    tPick[i] = profiled ? tR[i] * (1 + ribBend + (order === 0 ? buttressBend : 0)) : tR[i];
   }
   // how far a tube's points lie from segments spanning TubeSteps[1..] of them, at most (m)
   const NL = TubeSteps.length - 1, tDev = new Float32Array(nt * NL);
@@ -320,7 +325,7 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
       all.hi[k] = Math.max(all.hi[k], hi[k]);
     }
     selA[i * 4 + 3] = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + tR[i] + give;
-    selB.set([tR[i], tMaxS[i], reach[i], 0], i * 4);
+    selB.set([tPick[i], tMaxS[i], reach[i], 0], i * 4);
   }
   // (each tube's cell of the set's box, by its sphere's centre)
   const cellOf = Uint16Array.from({ length: nt }, (_, i) => [0, 1, 2].reduce((cell, k) =>
@@ -372,16 +377,16 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
   // still drawn are a prefix, for the thinnest class, the one most tubes of a far set
   // are in. And each of the two cell by cell of the set's box (tubes near one another are
   // about as far from the eye, so picked alike: long runs), for a set the eye is near or in.
-  const key = Float32Array.from(tR, (r, i) => r / Math.max(1e-6, ThinShare(i)));
+  const key = Float32Array.from(tPick, (r, i) => r / Math.max(1e-6, ThinShare(i)));
   const ranks = () => Uint32Array.from({ length: nt }, (_, i) => i);
-  const byRadius = [ranks().sort((a, b) => tR[b] - tR[a] || a - b), ranks().sort((a, b) => cellOf[a] - cellOf[b] || tR[b] - tR[a] || a - b)];
+  const byRadius = [ranks().sort((a, b) => tPick[b] - tPick[a] || a - b), ranks().sort((a, b) => cellOf[a] - cellOf[b] || tPick[b] - tPick[a] || a - b)];
   const byKey = [ranks().sort((a, b) => key[b] - key[a] || a - b), ranks().sort((a, b) => cellOf[a] - cellOf[b] || key[b] - key[a] || a - b)];
   const ends = new Float32Array(nt * 9);
   let radiusMin = Infinity;
   for (let i = 0; i < nt; i++) {
     const drawn = tv.getUint16(i * 16 + 4, true);
     if (!tCount[i]) continue;
-    radiusMin = Math.min(radiusMin, tR[i]);
+    radiusMin = Math.min(radiusMin, tPick[i]);
     [tFirst[i], tFirst[i] + Math.max(1, drawn) - 1, tFirst[i] + (drawn >> 1)].forEach((q, e) => ends.set(pts.subarray(q * 3, q * 3 + 3), i * 9 + e * 3));
   }
   const bound = [0, 1, 2].map(k => (all.lo[k] + all.hi[k]) / 2);
@@ -440,8 +445,8 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
     texs, bufs, vaos, fbos, draws, set: ts, ptsTex, tubesTex, loadTex, growPtsTex, growTubesTex, aoTex, borneTex, lenTex, bake, wind, still, reach,
     windReach: reach.reduce((m, v) => Math.max(m, v), 0),
     selA: selATex, selB: selBTex, stepTex, slots, bound, radiusMin,
-    rankRadius: Float32Array.from(byRadius[0], i => tR[i]), rankKey: Float32Array.from(byKey[0], i => key[i]), cellRanks: [byRadius[1], byKey[1]],
-    sphere: selA, ends, radius: tR, most: tMaxS, may: new Uint16Array(nt),
+    rankRadius: Float32Array.from(byRadius[0], i => tPick[i]), rankKey: Float32Array.from(byKey[0], i => key[i]), cellRanks: [byRadius[1], byKey[1]],
+    sphere: selA, ends, radius: tPick, most: tMaxS, may: new Uint16Array(nt),
     shows: Uint8Array.from({ length: nt }, (_, i) => (tv.getUint16(i * 16 + 4, true) ? 1 : 0)),
   };
 }

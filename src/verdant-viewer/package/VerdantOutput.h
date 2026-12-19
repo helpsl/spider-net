@@ -722,7 +722,8 @@ struct VerdantTemplate {
    * share of those pixels: a compound leaf as one blade as wide as keeps its area, and a
    * cluster of blades keeping every 2nd then every 4th leaf, each grown to keep the area.
    * "needles": a needle shoot keeping every 1st, 2nd, 4th, 8th, 16th needle while one
-   * needle (needleWidth, m) stays a pixel wide; each kept needle widened by its step, a
+   * needle (needleWidth, m) stays a pixel wide; each kept needle widened by its step (a short
+   * broad needle that would grow wider than 0.7 of its length keeps more), a
    * four-sided spike at the first three levels and a flat blade at the last two (two
    * triangles back to back, each a quarter turn from the last kept needle's). A cluster's
    * foliage part uses its foliage's kind with lodSize, and its wood part is drawn at the

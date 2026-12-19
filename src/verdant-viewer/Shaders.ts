@@ -846,7 +846,7 @@ export const FsTubeSel = `#version 300 es
   uniform usampler2D uTubes, uGrowPts, uGrowTubes;   // tube records; the growth stream's points and tubes
   uniform usampler2D uStepAt;              // a tube's step in each class, two bits a class (an index of uSteps)
   uniform sampler2D uBakeA;                // the points' places now
-  uniform sampler2D uSelA, uSelB;          // a tube: its bounding sphere; its radius (m), its most sides, the wind's reach at its reference
+  uniform sampler2D uSelA, uSelB;          // a tube: its bounding sphere; its radius for its sides (m), its most sides, the wind's reach at its reference
   uniform float uWindPush;                 // the wind's pressure now over the reference's
   uniform int uPlay, uLod, uCull;
   uniform float uGrow, uTimeMax, uAge;
@@ -1355,13 +1355,15 @@ export const FsMainOf = (bark: boolean | 'far', inst = false) => `#version 300 e
       float sV = 1.0 / (4.0 * (NoL + NoV - NoL * NoV) + 1e-3);
       lit = lit * (1.0 - 0.25 * sMax) + uSheen.rgb * (uSunE * (sD * sV * NoL * vis) + irradiance(ns) * vAO / PI * pow(1.0 - NoV, 3.0) * 0.6);
     }
-    // clear coat (a smooth cuticle): a second, glossier lobe on top; what is under it loses the coat's Fresnel
-    if (uCoat.x > 0.0) {
+    // clear coat (a smooth cuticle): a second, glossier lobe on top; what is under it loses the
+    // coat's Fresnel. A leaf's upper cuticle: not on the sheet's underside, seen from behind
+    float coat = backFace ? 0.0 : uCoat.x;
+    if (coat > 0.0) {
       float ca = max(uCoat.y * uCoat.y, 0.002), ca2 = ca * ca, cd = NoH * NoH * (ca2 - 1.0) + 1.0;
       float cD = ca2 / (PI * cd * cd);
       float cV = 0.5 / (NoL * sqrt(NoV * NoV * (1.0 - ca2) + ca2) + NoV * sqrt(NoL * NoL * (1.0 - ca2) + ca2) + 1e-5);
       float Fv = F0 + (1.0 - F0) * pow(1.0 - NoV, 5.0);
-      lit = lit * (1.0 - uCoat.x * Fv) + uCoat.x * (uSunE * (cD * cV * F * NoL * vis) + mix(skyRadiance(R), irradiance(R) / PI, uCoat.y) * Fv * vAO);
+      lit = lit * (1.0 - coat * Fv) + coat * (uSunE * (cD * cV * F * NoL * vis) + mix(skyRadiance(R), irradiance(R) / PI, uCoat.y) * Fv * vAO);
     }
     oCol = vec4(encode(lit), 1.0);
   }`;
