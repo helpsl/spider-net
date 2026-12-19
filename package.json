@@ -8,15 +8,11 @@
   "dependencies": {
     "@helpsl/verdant": "file:src/verdant-viewer/package",
     "flowgraph": "file:src/flowgraph/package",
-    "gl-matrix": "^3.4.3",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "gl-matrix": "^3.4.3"
   },
   "type": "module",
   "devDependencies": {
     "@types/node": "^24.19.4",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
     "sass": "^2.2.0",
     "typescript": "~7.1.2"
