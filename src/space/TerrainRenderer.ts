@@ -14,7 +14,7 @@ import { ChartGLSL, SetChartUniforms } from "./Chart";
 import { ClimateGLSL, TerrainNoiseGLSL } from "./TerrainNoise";
 import TerrainHeights, { BlendFraction, RingCells, RingGrid, RingsFor } from "./TerrainHeights";
 import TerrainAir, { AirGLSL } from "./TerrainAir";
-import { CanopyGLSL, CanopySize, CanopyTable, CoverGLSL, CoverSize, CoverTable, LinesGLSL, SiteGLSL, TreeSpacing } from "./trees/Woods";
+import { CanopyGLSL, CanopySize, CanopyTable, CoverGLSL, CoverSize, CoverTable, KindsGLSL, LinesGLSL, StandsGLSL, SiteGLSL, TreeSpacing } from "./trees/Woods";
 import { Slots, StandCells, StandSizeMost } from "./trees/TreeTypes";
 import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "./LocalLights";
 import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
@@ -28,6 +28,8 @@ import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileM
 const NadirCover = 0.85;
 /** The texture unit the woods' colour table (CanopyTable) is bound to: past the air's (TerrainAir, from 9). */
 const CanopyUnit = 13;
+/** Over how many metres beyond the trees the ground's woods go from the drawn trees' colour (StandsGLSL) to the woods' further off. */
+const StandsBand = 1500;
 /** From how far (metres from where the trees' census was taken) the woods' colour goes from theirs there to the climate's (CanopyTable), and by how far it's that. */
 const LocalWoodsReach = [3000, 15000] as const;
 
@@ -390,6 +392,7 @@ out float v_variety;   // broad patches of lusher and drier land, about -0.5..0.
 out float v_climate;   // regions tens of kilometres across, drier (+) or wetter (-), about -0.5..0.5
 out float v_treeCover; // how thick the woods are on this site, 0 (none) .. 1 (Woods' CoverTable)
 out vec4 v_woodsColour; // how the woods look from above here in this season (Woods' CanopyTable): rgb, and a the share in leaf
+out vec4 v_stands;      // how the trees drawn round here look from above (StandsGLSL), and how much they're what's seen here (a: 0 none)
 // The air between the camera and this point: light it scatters towards the
 // camera, and how much of the point's own light gets through; and the
 // sunlight reaching the point (reddened by the air it came through).
@@ -429,6 +432,13 @@ ${SiteGLSL}
 ${CoverGLSL}
 ${SeasonGLSL}
 ${CanopyGLSL}
+${KindsGLSL}
+${StandsGLSL}
+// The trees drawn round u_standsAround (from the camera): the ground's woods
+// look like them (standsColour) within u_standsReach.x, going over to
+// the woods further off by .y (0: no trees drawn).
+uniform vec3 u_standsAround;
+uniform vec2 u_standsReach;
 ${AirGLSL}
 
 void main() {
@@ -505,7 +515,17 @@ void main() {
   v_chart = w;
   v_grassPoint = u_eyeGrassPoint + u_anchorFromCamera + position;
   v_fromCamera = u_anchorFromCamera + position;
+  // Near the trees drawn, the woods are the same trees: the species they're drawn as here.
+  v_stands = vec4(0.0);
+  float fromTrees = length(v_fromCamera - u_standsAround);
+  if (u_standsReach.y > 0.0 && fromTrees < u_standsReach.y && v_treeCover > 0.0) {
+    vec4 stands = standsColour(site, w);
+    // (Their share in leaf: the woods' here, near enough.)
+    if (stands.a >= 0.0)
+      v_stands = vec4(stands.rgb, 1.0 - smoothstep(u_standsReach.x, u_standsReach.y, fromTrees));
+  }
   if (u_airReady) {
+
     // The air and the light here, from the points round it they were worked
     // out at this frame (TerrainAir); blending into the next ring's as the mesh does.
     vec2 at = airAt(u_ring, u_ringOrigin, u_ringSpacing, w);
@@ -549,6 +569,7 @@ in float v_variety;
 in float v_climate;
 in float v_treeCover;
 in vec4 v_woodsColour;
+in vec4 v_stands;
 in vec3 v_inscatter;
 in vec3 v_transmittance;
 in vec3 v_sunLight;
@@ -676,6 +697,7 @@ void main() {
   shade.x *= shipShadow(v_fromCamera, u_toSun);
   vec3 extra = u_engineLight.r > 0.0 ? engineLight(v_fromCamera, n) : vec3(0.0);
   vec4 woodsColour = woodsSeen(v_woodsColour, v_fromCamera);
+  woodsColour.rgb = mix(woodsColour.rgb, v_stands.rgb, v_stands.a);
   vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, woodsColour, drawn, u_waterTime, v_relief, v_variety, climate,
     shade.x, shade.y, canopy * 0.6 * (1.0 - near) * (0.4 + 0.6 * woodsColour.a), extra);
   // Seen through the air: dimmed, and with the air's own light added.
@@ -1055,7 +1077,7 @@ export default class TerrainRenderer {
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
       'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', ...MoonUniformNames, ...LocalLightsUniforms,
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
-      'u_soilCentre', 'u_soilReach', 'u_treesAround', 'u_treesReach', 'u_treesShare', 'u_localWoods', 'u_localAround', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
+      'u_soilCentre', 'u_soilReach', 'u_treesAround', 'u_treesReach', 'u_treesShare', 'u_standsAround', 'u_standsReach', 'u_slotSpecies', 'u_slotWoods', 'u_localWoods', 'u_localAround', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
       'u_waterTime', 'u_ring', 'u_coarseOffset', 'u_cover', 'u_canopy', 'u_year', 'u_stand', 'u_crowns',
     ].map((name) => [name, uniformLocation(name)]));
     this.heights = new TerrainHeights(gl);
@@ -1201,7 +1223,7 @@ export default class TerrainRenderer {
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number,
     soil: { Centre: ReadonlyVec3, Reach: readonly [number, number] } | null, local: LocalLights, stand: { Texture: WebGLTexture, Crowns: Float32Array },
-    trees: { Around: ReadonlyVec3, Drawn: { thin: readonly [number, number], share: number, out: readonly [number, number] } } | null,
+    trees: { Around: ReadonlyVec3, Drawn: { thin: readonly [number, number], share: number, out: readonly [number, number] }, Stands: { species: Int32Array, woods: Float32Array } | null } | null,
     woods: { at: ReadonlyVec3, colour: readonly [number, number, number, number] } | null) {
     const { gl, uniforms: u } = this;
     // (The rings' heights brought up to date too, if they weren't this frame.)
@@ -1274,6 +1296,13 @@ export default class TerrainRenderer {
       gl.uniform1f(u.u_treesShare, trees.Drawn.share);
     } else
       gl.uniform4f(u.u_treesReach, 0, 0, 0, 0);
+    if (trees?.Stands) {
+      gl.uniform3f(u.u_standsAround, trees.Around[0] - eye[0], trees.Around[1] - eye[1], trees.Around[2] - eye[2]);
+      gl.uniform2f(u.u_standsReach, trees.Drawn.out[1], trees.Drawn.out[1] + StandsBand);
+      gl.uniform1iv(u.u_slotSpecies, trees.Stands.species);
+      gl.uniform4fv(u.u_slotWoods, trees.Stands.woods);
+    } else
+      gl.uniform2f(u.u_standsReach, 0, 0);
     // Wrapped every few hours (the waves jump once then), so it keeps a float's precision.
     gl.uniform1f(u.u_waterTime, (performance.now() / 1000) % 10000);
     gl.activeTexture(gl.TEXTURE6);

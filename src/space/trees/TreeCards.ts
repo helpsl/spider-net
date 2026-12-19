@@ -16,7 +16,7 @@ import { GrowSeason } from "../../verdant/Season";
 import { Slots, TreeInstanceGLSL, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeTemplate } from "./TreeTypes";
 import { ReleaseTree, ReleaseTreeTemplates, TreePieces, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates } from "./TreeDraw";
 import { RootsAsGrownGLSL, TubeVertexGLSL } from "./Tubes";
-import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SeasonSteps, SiteGLSL, SlopeDetail, SlopeSpan, SteepRise, TreeSpacing, WoodsOf } from "./Woods";
+import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SeasonSteps, SiteGLSL, SlopeDetail, SlopeSpan, SteepRise, TreeSpacing, WoodsOf, InRange } from "./Woods";
 import { Flora } from "./Flora";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
@@ -811,6 +811,33 @@ export default class TreeCards {
    * by near the trees, so the ones not drawn look like the ones that are;
    * null till there's been a census.
    */
+  /**
+   * The species in each slot (-1 an empty one), how their trees look from
+   * above as drawn now (WoodsOf's colour) and how far each is in its range
+   * round `around` (InRange), four a slot: for the terrain's StandsGLSL.
+   * Null till the trees are drawn.
+   */
+  Stands(around: ReadonlyVec3): { species: Int32Array, woods: Float32Array } | null {
+    if (Number.isNaN(this.bakedSeason))
+      return null;
+    if (this.standsFor !== this.kindsVersion || this.standsSeason !== this.bakedSeason) {
+      this.standsFor = this.kindsVersion;
+      this.standsSeason = this.bakedSeason;
+      this.kinds.forEach((species, k) => {
+        this.stands.species[k] = species;
+        const woods = species >= 0 ? WoodsOf([{ species, share: 1 }], this.bakedSeason) : null;
+        this.stands.woods.set((woods ?? [0, 0, 0, 0]).slice(0, 3), k * 4);
+      });
+    }
+    const p = vec3.sub(vec3.create(), around, Centre);
+    vec3.scale(p, p, Radius / vec3.length(p));
+    this.kinds.forEach((species, k) => { this.stands.woods[k * 4 + 3] = species >= 0 ? InRange(species, p[0], p[1], p[2]) : 0; });
+    return this.stands;
+  }
+  private readonly stands = { species: new Int32Array(Slots).fill(-1), woods: new Float32Array(Slots * 4) };
+  private standsFor = -1;
+  private standsSeason = NaN;
+
   LocalWoods(season: number): { at: ReadonlyVec3, colour: readonly [number, number, number, number] } | null {
     const colour = this.census && this.censusAt && WoodsOf(this.census, season);
     return colour ? { at: this.censusAt!.at, colour } : null;

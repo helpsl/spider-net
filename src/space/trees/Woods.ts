@@ -544,6 +544,42 @@ int kindAt(Site site, float land, vec3 base, vec3 offset, float spacing, vec2 w,
 float sizeByVigor(float grows) { return ${glsl(StuntedSize)} + ${glsl(1 - StuntedSize)} * grows; }
 `;
 
+/**
+ * How the trees drawn round a point look on average from above (for the
+ * terrain's woods where they aren't drawn, so they look like the ones that
+ * are): standsColour(site, w) (as kindAt takes them),
+ * with u_slotSpecies each slot's species (-1 an empty slot) and
+ * u_slotWoods how its trees look now (rgb, as WoodsOf's) and how far it's
+ * in its range round the player (a: InRange there; ranges are tens of
+ * kilometres across, so the same throughout the trees' reach); a < 0 where
+ * none of them grows. A cell's tree is drawn from the grown species whose lot comes
+ * first (its own, or the one standing in for it: kindAt), and in that race
+ * each grown species comes first in proportion to its lot's weight to the
+ * fourth, whichever species truly wins the cell; so only the grown ones are
+ * counted. After KindsGLSL.
+ */
+export const StandsGLSL = `
+uniform int u_slotSpecies[${Slots}];
+uniform vec4 u_slotWoods[${Slots}];
+vec4 standsColour(Site site, vec2 w) {
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int k = 0; k < ${Slots}; k++) {
+    int s = u_slotSpecies[k];
+    if (s < 0)
+      continue;
+    float v = vigor(site, s);
+    if (!(v > ${glsl(CoverVigor[0])}))
+      continue;
+    float weight = v * (0.35 + woodsNoise(w, ${glsl(StandSize)}, ${StandSalt} + s)) * u_slotWoods[k].a;
+    float share = weight * weight * weight * weight * SpeciesNeeds[s].z * smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, v);
+    sum += share * vec4(u_slotWoods[k].rgb, 1.0);
+    total += share;
+  }
+  return total > 0.0 ? sum / total : vec4(0.0, 0.0, 0.0, -1.0);
+}
+`;
+
 /** The bedrock at a surface point (TerrainNoise's Bedrock), for SiteGLSL's siteAt: where TerrainNoiseGLSL's fractalNoise is. */
 export const BedrockGLSL = `
 vec2 bedrockAt(vec3 base, vec3 offset, float spacing) {
