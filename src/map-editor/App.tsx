@@ -46,7 +46,7 @@ export default function App() {
     }
     window.addEventListener('keydown', ed.onKeyDown)
     window.addEventListener('keyup', ed.onKeyUp)
-    window.addEventListener('mouseup', ed.onWindowMouseUp)
+    window.addEventListener('pointerup', ed.onWindowMouseUp)
     window.addEventListener('pagehide', ed.flushAutosave)
     window.addEventListener('beforeunload', onBeforeUnload)
     document.addEventListener('visibilitychange', onHide)
@@ -54,7 +54,7 @@ export default function App() {
       window.removeEventListener('beforeunload', onBeforeUnload)
       window.removeEventListener('keydown', ed.onKeyDown)
       window.removeEventListener('keyup', ed.onKeyUp)
-      window.removeEventListener('mouseup', ed.onWindowMouseUp)
+      window.removeEventListener('pointerup', ed.onWindowMouseUp)
       window.removeEventListener('pagehide', ed.flushAutosave)
       document.removeEventListener('visibilitychange', onHide)
     }
@@ -79,13 +79,14 @@ export default function App() {
         <div className="canvas-wrap" ref={wrapRef} style={{ display: viewMode === 'flow' ? 'none' : undefined }}>
           <canvas ref={el => { ed.canvas = el }}
             style={{ cursor: snap.cursor }}
-            onMouseDown={e => {
+            // Pointer events, not mouse events: a finger or a pen draws too (touch-action: none).
+            onPointerDown={e => {
               if (e.button === 1) e.preventDefault()   // no autoscroll; middle-drag pans
               ed.onMouseDown(pointer(e))
             }}
-            onMouseMove={e => ed.onMouseMove(pointer(e))}
-            onMouseUp={e => ed.onMouseUp(pointer(e))}
-            onMouseLeave={ed.onMouseLeave}
+            onPointerMove={e => ed.onMouseMove(pointer(e))}
+            onPointerUp={e => ed.onMouseUp(pointer(e))}
+            onPointerLeave={ed.onMouseLeave}
             onContextMenu={e => { e.preventDefault(); ed.onContextMenu(pointer(e)) }}
             onDoubleClick={e => ed.onDoubleClick(pointer(e))} />
         </div>

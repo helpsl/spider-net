@@ -245,16 +245,20 @@ function createStylesheetWriter() {
 function writeLicenses(clientMetafile: esbuild.Metafile | undefined) {
   const packageDirs = new Set<string>();
   for (const input of Object.keys(clientMetafile?.inputs ?? {})) {
-    const match = /^(.*?node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input);
+    // (a package linked from a copy in src/, e.g. src/flowgraph/package, is bundled from there)
+    const match = /^(.*?node_modules\/(?:@[^/]+\/)?[^/]+|src\/[^/]+\/package)\//.exec(input);
     if (match)
       packageDirs.add(join(root, match[1]));
   }
-  const sections = [...packageDirs].sort().map((dir) => {
+  // Each package once, by name and version (the site has two copies of Verdant's, which may be one release).
+  const byPackage = new Map<string, string>();
+  for (const dir of [...packageDirs].sort()) {
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name: string, version: string, license?: string };
     const file = readdirSync(dir).find((f) => /^licen[cs]e/i.test(f));
     const text = file ? readFileSync(join(dir, file), 'utf8').trim() : `License: ${pkg.license ?? 'unknown'}`;
-    return `${pkg.name}@${pkg.version}\n${'-'.repeat(40)}\n${text}\n`;
-  });
+    byPackage.set(`${pkg.name}@${pkg.version}`, `${pkg.name}@${pkg.version}\n${'-'.repeat(40)}\n${text}\n`);
+  }
+  const sections = [...byPackage.values()];
   for (const file of readdirSync(join(root, 'LICENSES')).sort())
     sections.push(`${'-'.repeat(40)}\n${readFileSync(join(root, 'LICENSES', file), 'utf8').trim()}\n`);
   writeFileSync(join(outDir, 'licenses.txt'), `Third-party code included in this site's scripts.\n\n${sections.join('\n')}`);
@@ -296,7 +300,7 @@ async function buildClientScripts(pages: SitePage[]) {
 async function buildRoll20Mod() {
   const source = join(root, 'src', 'map-editor', 'runtime', 'roll20.ts');
   const notes = /^(?:\/\/.*\n)+/.exec(readFileSync(source, 'utf8'))?.[0] ?? '';
-  const copyright = /^Copyright .*$/m.exec(readFileSync(join(root, 'node_modules', 'flowgraph', 'LICENSE'), 'utf8'))?.[0];
+  const copyright = /^Copyright .*$/m.exec(readFileSync(join(root, 'src', 'flowgraph', 'package', 'LICENSE'), 'utf8'))?.[0];
   const result = await esbuild.build({
     absWorkingDir: root,
     entryPoints: [source],
@@ -312,7 +316,7 @@ async function buildRoll20Mod() {
     banner: { js: `${notes}//\n// Includes FlowGraph (https://github.com/helpsl/FlowGraph), MIT licence. ${copyright ?? ''}`.trimEnd() },
   });
   // Roll20's sandbox has no DOM and no modules: nothing of the editor's (React) may come in.
-  const strays = Object.keys(metafileOf(result).inputs).filter((input) => !input.startsWith('src/map-editor/') && !input.startsWith('node_modules/flowgraph/'));
+  const strays = Object.keys(metafileOf(result).inputs).filter((input) => !input.startsWith('src/map-editor/') && !input.startsWith('src/flowgraph/package/'));
   if (strays.length)
     throw new Error(`The Roll20 Mod would include ${strays.join(', ')}`);
   mkdirSync(join(outDir, 'map-editor'), { recursive: true });

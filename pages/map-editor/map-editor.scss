@@ -52,7 +52,7 @@
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 6px;
-  accent-color: var(--accent);
+  accent-color: auto;
 
   // The browser's defaults again, beneath the editor's own rules (which come after, and are more particular).
   box-sizing: content-box;
@@ -63,5 +63,5 @@
   }
 
   @include meta.load-css('../../src/map-editor/styles/app');
-  @include meta.load-css('../../node_modules/flowgraph/dist/editor/flow');
+  @include meta.load-css('../../src/flowgraph/package/dist/editor/flow');
 }

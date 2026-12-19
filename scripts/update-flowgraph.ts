@@ -9,7 +9,7 @@
  *   node scripts/update-flowgraph.ts --from DIR   a checkout of FlowGraph, packed as a release would be
  *                                                 (npm pack, which builds it): for what no release holds yet
  *
- * Then run npm install, so node_modules/flowgraph links the new copy.
+ * node_modules/flowgraph links the copy (npm install, once).
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -56,8 +56,13 @@ try {
 
   await rm(Output, { recursive: true, force: true });
   await cp(from, Output, { recursive: true });
+  // Without its dev dependencies (its own build's and tests'): npm installs a linked
+  // folder's, as it would a workspace's, and none of them is the site's.
+  const packageFile = join(Output, 'package.json');
+  const { devDependencies: _, ...installed } = JSON.parse(await readFile(packageFile, 'utf8')) as Record<string, unknown>;
+  await writeFile(packageFile, JSON.stringify(installed, null, 2) + '\n');
   await writeFile(join(Output, 'RELEASE.txt'),
-    `${source}\nCopied by scripts/update-flowgraph.ts. Don't edit these files: change FlowGraph, then rerun the script.\n`);
+    `${source}\nCopied by scripts/update-flowgraph.ts, its package.json without its devDependencies. Don't edit these files: change FlowGraph, then rerun the script.\n`);
   const files = (await readdir(Output, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
   console.log(`Wrote ${Folder}: flowgraph ${manifest.version}, ${files.length} files`);
 } finally {

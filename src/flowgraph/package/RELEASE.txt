@@ -1,2 +1,2 @@
 flowgraph built from a checkout at commit 75b835e (no release)
-Copied by scripts/update-flowgraph.ts. Don't edit these files: change FlowGraph, then rerun the script.
+Copied by scripts/update-flowgraph.ts, its package.json without its devDependencies. Don't edit these files: change FlowGraph, then rerun the script.

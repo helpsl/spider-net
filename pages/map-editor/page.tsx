@@ -29,13 +29,13 @@ export function Page() {
       <h2>Tools</h2>
       <ul>
         <li><b>Wall (Pen)</b>: click to place points, drag as you click to curve the wall. Click the first point to close it; right-click or <kbd>Esc</kbd> ends it. <kbd>Shift</kbd> keeps to 45° steps, <kbd>Alt</kbd> turns snapping off. A wall can be solid, one-way or transparent, as Roll20&apos;s barriers are.</li>
-        <li><b>Room</b>: drag out a room, walls and floor together.</li>
+        <li><b>Room</b>: draw a room as a rectangle or a polygon (double-click ends a polygon): its walls, and its floor if you choose, come with it. <b>Shape</b> fills or erases a rectangle, ellipse or polygon of floor.</li>
         <li><b>Select</b>: drag points, handles, whole walls, doors and lights. Double-click a point to curve or straighten it, or a wall to cut it there. <kbd>Delete</kbd> removes what is selected.</li>
-        <li><b>Door</b> and <b>Window</b>: click on a wall to set one in; the wheel changes its width. Doors and windows can start locked, and doors can be secret.</li>
-        <li><b>Light</b>: click to place one; its bright and dim ranges, colour and cones are set in its bar.</li>
-        <li><b>Zone</b> and <b>Marker</b>: the areas and points a level&apos;s flows refer to.</li>
-        <li><b>Stamp</b>: furniture and props. <b>Paint</b>, <b>Textures</b>, <b>Shape</b>, <b>Bucket</b> and <b>Eraser</b> work on the chosen layer; the bucket stops at walls, doors and windows.</li>
-        <li>The middle button drags the map around; the wheel zooms.</li>
+        <li><b>Door</b> and <b>Window</b>: click on a wall to set one in, and drag it along the wall. A door or window can start open or locked, and has its own colour; a door can be secret, and a window&apos;s curtains drawn.</li>
+        <li><b>Light</b>: click to place one, drag to move it; right-click removes it. Its bar sets its bright and dim ranges, colour and cone, and whether it starts on.</li>
+        <li><b>Zone</b> and <b>Marker</b>: the areas and points a level&apos;s flows refer to. A zone can be stairs to another map.</li>
+        <li><b>Stamp</b>: furniture and props; right-click removes one. <b>Paint</b>, <b>Bucket</b> and <b>Eraser</b> work on the chosen layer; the bucket stops at walls, doors and windows.</li>
+        <li>The wheel scrolls the map, and with <kbd>Ctrl</kbd> (or <kbd>⌘</kbd>) zooms. Over a light it changes the light&apos;s range, over a door or window its width. The middle button, or <kbd>Space</kbd> and drag, moves the map.</li>
       </ul>
 
       <h2>Flows</h2>
@@ -59,8 +59,12 @@ export function Page() {
         <li>Export the map from here with <b>Export uvtt</b> (map.dd2vtt) and <b>Export flow</b> (map.flow.txt).</li>
         <li>Upload map.dd2vtt to the page as usual: the map image, walls, doors and lights.</li>
         <li>Paste the contents of map.flow.txt into the map image&apos;s <b>GM Notes</b>.</li>
-        <li>Select the map image and type <code>!flow load</code> in the chat. This also sets the wall, door, window and light properties a Universal VTT file can&apos;t carry (one-way and transparent walls, locked and secret doors) and the page&apos;s settings.</li>
+        <li>Select the map image and type <code>!flow load</code> in the chat. This also sets the wall, door, window and light properties a Universal VTT file can&apos;t carry (one-way and transparent walls, locked and secret doors, curtains, bright and dim light) and the page&apos;s settings.</li>
       </ol>
+      <p>
+        One-way and transparent walls need a game on Roll20&apos;s Jumpgate engine, whose walls have
+        barrier types; in an older game they stay solid walls.
+      </p>
       <p>
         <code>!flow status</code>, <code>!flow reset</code>, <code>!flow unload</code> and <code>!flow help</code> are for the GM;
         {' '}<code>!flow run &lt;name&gt;</code> fires a flow&apos;s command, and works from players&apos; macros.

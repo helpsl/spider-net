@@ -36,14 +36,5 @@
     "react": {
       "optional": true
     }
-  },
-  "devDependencies": {
-    "@types/react": "^19.2.16",
-    "@types/node": "^22.0.0",
-    "react": "^19.2.7",
-    "typescript": "~6.0.2",
-    "vite": "^8.0.16",
-    "react-dom": "^19.2.7",
-    "@types/react-dom": "^19.2.3"
   }
 }
