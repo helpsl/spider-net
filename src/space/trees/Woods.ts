@@ -245,6 +245,21 @@ const LimitOf = (x: number) => Math.max(-NoLimit, Math.min(NoLimit, x));
  * on the CPU (for NearTrees: PlaceTrees). On the terrain's chart (metres;
  * see ChartGLSL).
  */
+/**
+ * How wooded the land is on average (SiteGLSL's wooded, over a wide area):
+ * what the woods come to where a pixel spans many of their clearings (see
+ * woodedSeen), out to the view from orbit.
+ */
+export const WoodedMean = (() => {
+  let sum = 0, n = 0;
+  for (let j = 0; j < 400; j++)
+    for (let i = 0; i < 400; i++, n++) {
+      const u = i * 37.3 + j * 0.61, v = j * 41.7 + i * 0.37;
+      sum += smoothstep(0.2, 0.36, woodsNoise(u, v, 160)) * (0.85 + 0.15 * smoothstep(0.3, 0.7, woodsNoise(u, v, 45)));
+    }
+  return sum / n;
+})();
+
 export const SiteGLSL = `
 float cellHash(ivec2 c, int salt) {
   uint h = uint(c.x) * 0x27d4eb2du ^ uint(c.y) * 0x165667b1u ^ uint(salt) * 0x9e3779b9u;
@@ -265,18 +280,34 @@ float woodsNoise(vec2 w, float size) { return woodsNoise(w, size, 41); }
 float wooded(vec2 w) {
   return smoothstep(0.2, 0.36, woodsNoise(w, 160.0)) * (0.85 + 0.15 * smoothstep(0.3, 0.7, woodsNoise(w, 45.0)));
 }
+// ...as seen where a pixel spans 'pixel' metres: the woods themselves while
+// their clearings show, their average (WoodedMean) where a pixel spans many
+// (the output faded, not the noise: the smoothstep's average isn't the
+// smoothstep of the noise's).
+float woodedSeen(vec2 w, float pixel) {
+  float far = smoothstep(40.0, 320.0, pixel);
+  return far >= 1.0 ? ${glsl(Math.round(WoodedMean * 1e4) / 1e4)} : mix(wooded(w), ${glsl(Math.round(WoodedMean * 1e4) / 1e4)}, far);
+}
 
 // A site (Woods' SiteAt): its warmest and coldest months, soil moisture and depth; and its soil's fertility and pH.
 struct Site { float warmest, coldest, moisture, depth, fertility, pH; };
-Site siteAt(vec3 up, float land, float climate, vec2 w, vec2 bedrock) {
+// (hollow, rocky: the woods' noise there that makes hollows wetter and patches rocky.)
+Site siteWith(vec3 up, float land, float climate, float hollow, float rocky, vec2 bedrock) {
   float s = dot(up, vec3(${Array.from(PlanetAxis).map(glsl).join(', ')})), s2 = s * s;
   return Site(
     ${glsl(WarmestAtEquator)} - ${glsl(WarmestFall)} * s2 - ${glsl(Lapse)} * land + ${glsl(DrySummer)} * climate,
     ${glsl(ColdestAtEquator)} - ${glsl(ColdestFall)} * s2 - ${glsl(Lapse)} * land,
-    clamp(min(${glsl(Moist)} - ${glsl(2 * DryFall)} * climate, ${glsl(WetUplands)}) + ${glsl(LowWet)} * (1.0 - smoothstep(${glsl(LowWetHeights[0])}, ${glsl(LowWetHeights[1])}, land)) + ${glsl(HollowWet)} * (1.0 - 2.0 * woodsNoise(w, ${glsl(HollowSize)}, 47)), 0.0, 1.0),
-    mix(${glsl(DeepSoil)}, ${glsl(ThinSoil)}, smoothstep(${glsl(Rocky[0])}, ${glsl(Rocky[1])}, woodsNoise(w, ${glsl(RockySize)}, 48))) * (1.0 - ${glsl(1 - HighSoil)} * smoothstep(${glsl(HighSoilHeights[0])}, ${glsl(HighSoilHeights[1])}, land)),
+    clamp(min(${glsl(Moist)} - ${glsl(2 * DryFall)} * climate, ${glsl(WetUplands)}) + ${glsl(LowWet)} * (1.0 - smoothstep(${glsl(LowWetHeights[0])}, ${glsl(LowWetHeights[1])}, land)) + ${glsl(HollowWet)} * (1.0 - 2.0 * hollow), 0.0, 1.0),
+    mix(${glsl(DeepSoil)}, ${glsl(ThinSoil)}, smoothstep(${glsl(Rocky[0])}, ${glsl(Rocky[1])}, rocky)) * (1.0 - ${glsl(1 - HighSoil)} * smoothstep(${glsl(HighSoilHeights[0])}, ${glsl(HighSoilHeights[1])}, land)),
     clamp(${glsl(Fertility)} + ${glsl(FertilityRange)} * bedrock.x, 0.0, 1.0),
     ${glsl(SoilPH)} + ${glsl(SoilPHRange)} * bedrock.y);
+}
+Site siteAt(vec3 up, float land, float climate, vec2 w, vec2 bedrock) {
+  return siteWith(up, land, climate, woodsNoise(w, ${glsl(HollowSize)}, 47), woodsNoise(w, ${glsl(RockySize)}, 48), bedrock);
+}
+// The site as it is on average round there, wherever on the chart (the globe, from far out): the hollows' and rocky patches' noise at its middle.
+Site siteAround(vec3 up, float land, float climate) {
+  return siteWith(up, land, climate, 0.5, 0.5, vec2(0.0));
 }
 `;
 

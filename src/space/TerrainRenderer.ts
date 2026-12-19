@@ -625,14 +625,11 @@ void main() {
   float soil = u_soilReach.y > 0.0 ? 1.0 - smoothstep(u_soilReach.x, u_soilReach.y, length(v_fromCamera - u_soilCentre)) : 0.0;
   // The woods' shade on the ground under them (where TreeCards puts trees: see SiteGLSL).
   // Beyond where trees are drawn (TreeCards.Reach), the woods are only this
-  // darker ground: there, with soft, ragged edges rather than the sharp
-  // outline the trees stand within, so they don't show as hard blobs.
+  // ground: in the same places as the trees, so nothing moves as they hand over.
   // The regions' drier and wetter land (the 3D grass takes the same tint: see ClimateTint).
   float climate = v_climate;
-  float canopy = wooded(v_chart);
-  float distantWoods = smoothstep(1100.0, 1700.0, length(v_fromCamera));
-  if (distantWoods > 0.0)
-    canopy = mix(canopy, smoothstep(0.08, 0.55, woodsNoise(v_chart, 160.0) + (woodsNoise(v_chart, 37.0) - 0.5) * 0.35) * 0.9, distantWoods);
+  // The same woods as the trees stand in, at every distance: averaged where a pixel spans their clearings (woodedSeen).
+  float canopy = woodedSeen(v_chart, max(length(dFdx(v_chart)), length(dFdy(v_chart))));
   float woods = v_treeCover;
   // Near, each tree's own shadow and the shade round its foot (where the
   // trees stand: none beyond where they're drawn, nor in the open); further
@@ -857,6 +854,8 @@ out vec3 v_transmittance;
 out vec3 v_sunLight;
 out vec3 v_moonLight;   // the moon's light reaching here, through the air (as v_sunLight)
 out vec3 v_skyLight;    // the sky's light on level ground here: the sun's and the moon's through the air, and the stars'
+out float v_climate;    // the region's drier or wetter land (as the rings')
+out float v_canopy;     // how much of the ground the woods cover, on average round here (as the rings' far off: woodedSeen x treeCover)
 uniform vec3 u_toMoon;
 uniform float u_moonStrength;   // DayNight.MoonStrength
 uniform float u_exposure;       // DayNight.Exposure
@@ -865,11 +864,15 @@ ${LogDepthGLSL}
 ${AtmosphereGLSL}
 ${NightGLSL}
 ${SkyLightGLSL}
+${SiteGLSL}
+${CoverGLSL}
 void main() {
   vec3 surface = a_direction * u_radius;
   vec3 base = floor(surface + 0.5);
   float land = terrainHeight(base, surface - base, 60000.0);
   v_land = land;
+  v_climate = fractalNoise(base, surface - base, 65536.0, 3, 91, 60000.0);
+  v_canopy = woodedSeen(vec2(0.0), 1e9) * treeCover(siteAround(a_direction, land, v_climate), land);
   v_up = a_direction;
   // A little below sea level, so the rings (on top) always win where both are drawn.
   v_fromCamera = u_centreFromCamera + a_direction * (u_radius + max(land, 0.0) * 30.0 - 4000.0);
@@ -891,6 +894,8 @@ in float v_land;
 in vec3 v_inscatter;
 in vec3 v_transmittance;
 in vec3 v_sunLight;
+in float v_climate;
+in float v_canopy;
 uniform vec3 u_toSun;
 out vec4 outColor;
 ${DisplayGLSL}
@@ -899,7 +904,7 @@ ${LandColourGLSL()}
 void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, vec3(0.0));
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, v_canopy, 0.0, 0.0, 0.0, v_climate, 1.0, 1.0, v_canopy * 0.6, vec3(0.0));
   outColor = vec4(display(lit * v_transmittance + v_inscatter), 1.0);
 }`;
 
@@ -1035,7 +1040,7 @@ export default class TerrainRenderer {
     // The globe: a latitude-longitude sphere of unit directions.
     this.globeProgram = CreateShaderProgram(gl, globeVertexShader, globeFragmentShader);
     const g = (name: string) => GetUniformLocation(gl, this.globeProgram, name);
-    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', 'u_grassSeason', ...MoonUniformNames]
+    this.globeUniforms = Object.fromEntries(['u_viewProjection', 'u_centreFromCamera', 'u_radius', 'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', 'u_grassSeason', 'u_cover', ...MoonUniformNames]
       .map((name) => [name, g(name)]));
     const rows = 96, columns = 192;
     const directions = new Float32Array((rows + 1) * (columns + 1) * 3);
@@ -1266,6 +1271,11 @@ export default class TerrainRenderer {
     gl.uniform1f(u.u_exposure, dayNight.Exposure);
     SetMoonUniforms(gl, u, dayNight);
     gl.uniform3fv(u.u_grassSeason, this.GrassSeason);
+    // The woods' cover by site (as the rings'), for the woods seen from far out.
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_3D, this.coverTexture);
+    gl.uniform1i(u.u_cover, 7);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(this.globeVao);
     gl.drawElements(gl.TRIANGLES, this.globeIndexCount, gl.UNSIGNED_SHORT, 0);
     gl.bindVertexArray(null);
