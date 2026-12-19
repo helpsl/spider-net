@@ -1,2 +1,3 @@
-flowgraph built from a checkout at commit 75b835e (no release)
+flowgraph 0.1.1: https://github.com/helpsl/FlowGraph/releases/download/v0.1.1/flowgraph-0.1.1.tgz
+sha256 9e42926d938d61cb9f0ca9b18a018b233ee93debdfd1cf47f57deaa816c2dca3
 Copied by scripts/update-flowgraph.ts, its package.json without its devDependencies. Don't edit these files: change FlowGraph, then rerun the script.

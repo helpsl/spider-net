@@ -1,7 +1,7 @@
 {
   "name": "flowgraph",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Flow-diagram logic shared by r20 and Gem: graph model, node specs, interpreter, validator, tracer and a React editor.",
   "exports": {
