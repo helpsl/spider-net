@@ -169,7 +169,8 @@ export type Preset = VerdantPreset;
  * golden-angle spiral over the disc, which then has a coarse level, the smooth disc.
  * fruit.distalTruncation01: a fruit cut flat at its far end; faceSeedCount, faceSeedRadiusM
  * and faceSeedSink01: seeds sunk in pits over that face (a lotus's receptacle). fruit.calyxPersists
- * false: no calyx under the fruit. */
+ * false: no calyx under the fruit. Every triangle is wound counter-clockwise seen from the
+ * side its vertex normals face (some leaves and twig clusters' wood were wound the other way). */
 export declare const API_VERSION: 37;
 export type ApiVersion = typeof API_VERSION;
 

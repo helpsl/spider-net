@@ -48,7 +48,8 @@
       for (let r = 0; r + 1 < rings.length; r++)
         for (let j = 0; j < CAPSULE_SIDES; j++) {
           const a = first + r * (CAPSULE_SIDES + 1) + j, b = a + CAPSULE_SIDES + 1;
-          idx.push(a, b, a + 1, a + 1, b, b + 1);
+          // wound counter-clockwise seen from outside (the rings turn counter-clockwise about the axis)
+          idx.push(a, a + 1, b, a + 1, b + 1, b);
         }
     }
     for (const box of (supports && supports.boxes) || []) {

@@ -575,8 +575,10 @@ VERDANT_LAYOUT(offsetof(VerdantCrown, groups) == 0);
 
 /* One mesh with one material (a recorded organ set evaluated; a template's level decoded).
  * Attributes are per vertex, tightly packed; `index` holds triangles (three per
- * triangle), wound counter-clockwise seen from outside. An optional attribute is absent
- * where the mesh has none. */
+ * triangle), wound counter-clockwise seen from the side its vertex normals face (outside;
+ * a blade's upper face): glTF's front face, and Vulkan's with VK_FRONT_FACE_COUNTER_CLOCKWISE
+ * and the viewport flipped to keep +Y up on screen. An optional attribute is absent where the
+ * mesh has none. */
 struct VerdantMeshStream {
   uint32_t vertexCount;
   /* xyz per vertex. */
