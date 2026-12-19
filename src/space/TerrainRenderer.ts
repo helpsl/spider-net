@@ -20,8 +20,12 @@ import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } fro
 import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
 import CreateGrassTexture, { CreateMeadowTexture, CreateSoilTexture, MeadowTileMetres, SoilTileMetres, TileMetres as GrassTileMetres, type GrassTexture } from "./grass/GrassTexture";
 
-/** The share of a wood's ground its crowns hide seen from above (the trees' pictures from 55 degrees up, in a thick wood). */
-const CrownCover = 0.9;
+/**
+ * The share of a thick wood's ground its crowns hide seen from straight
+ * above: the trees' pictures hide 0.9 of it from 55 degrees up, which is
+ * this seen through 1/sin(55 degrees) as many crowns (see litSurface).
+ */
+const NadirCover = 0.85;
 /** The texture unit the woods' colour table (CanopyTable) is bound to: past the air's (TerrainAir, from 9). */
 const CanopyUnit = 13;
 
@@ -554,10 +558,19 @@ uniform mat3 u_chart;   // (ChartGLSL's: the chart's axes, and up at the anchor)
 // fully within u_soilReach.x, none past u_soilReach.y (0: no soil).
 uniform vec3 u_soilCentre;
 uniform vec2 u_soilReach;
-// Where the trees are drawn round u_treesAround (from the camera): all within
-// u_treesReach.x, none past u_treesReach.y (TreeCards.DrawnReach; 0: none).
+// How many of the trees are drawn round u_treesAround (from the camera), by
+// the distance from it (TreeCards.DrawnReach): all of them within
+// u_treesReach.x, u_treesShare of them from .y, none from .w (linear
+// between, from .z); none anywhere where .w is 0.
 uniform vec3 u_treesAround;
-uniform vec2 u_treesReach;
+uniform vec4 u_treesReach;
+uniform float u_treesShare;
+float treesDrawn(float distance) {
+  if (u_treesReach.w <= 0.0)
+    return 0.0;
+  vec4 r = u_treesReach;
+  return mix(1.0, u_treesShare, clamp((distance - r.x) / (r.y - r.x), 0.0, 1.0)) * (1.0 - clamp((distance - r.z) / (r.w - r.z), 0.0, 1.0));
+}
 uniform float u_waterTime;   // seconds, for the waves (wrapped now and then: see TerrainRenderer.Draw)
 
 out vec4 outColor;
@@ -656,7 +669,7 @@ void main() {
     shade = mix(vec2(1.0), treeShade(v_chart, transpose(u_chart) * u_toSun, 1.0 - smoothstep(50.0, 80.0, distance)), near);
   }
   canopy *= woods;
-  float drawn = u_treesReach.y > 0.0 ? 1.0 - smoothstep(u_treesReach.x, u_treesReach.y, length(v_fromCamera - u_treesAround)) : 0.0;
+  float drawn = treesDrawn(length(v_fromCamera - u_treesAround));
   // The player's ship's shadow, and its engines' light near the ground.
   shade.x *= shipShadow(v_fromCamera, u_toSun);
   vec3 extra = u_engineLight.r > 0.0 ? engineLight(v_fromCamera, n) : vec3(0.0);
@@ -828,10 +841,16 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // Under the woods: leaf litter and moss, darker and browner than the open grass.
   canopy *= 1.0 - rocky;
   land = mix(land, vec3(0.16, 0.2, 0.1), canopy * 0.45);
-  // Beyond where the trees are drawn, the woods are their crowns, hiding
-  // most of the ground (CrownCover); where their leaves are down, bare
-  // crowns let more of it show.
-  land = mix(land, crowns, canopy * (1.0 - drawn) * ${CrownCover} * (0.4 + 0.6 * woodsColour.a));
+  // Where the trees aren't drawn, the woods are their crowns. Seen from
+  // straight above they hide most of the ground (NadirCover; bare crowns,
+  // where their leaves are down, less); at a slant, more, as the gaps
+  // between them close up (a gap seen at elevation e is the chance of
+  // seeing through 1/sin e as many crowns). Brighter seen with the sun
+  // behind (their lit sides), darker against it (their shadowed ones).
+  float elevation = max(dot(toEye, up), 0.05);
+  float seen = 1.0 - pow(1.0 - canopy * ${NadirCover} * (0.4 + 0.6 * woodsColour.a), 1.0 / elevation);
+  crowns *= 1.0 + 0.25 * dot(toEye, u_toSun) * (1.0 - elevation);
+  land = mix(land, crowns, seen * (1.0 - drawn));
   land = mix(land, rock, rocky);
   land = mix(land, snow, snowy);
   // (All these are colours as picked for the screen: as albedos from here.)
@@ -1020,7 +1039,7 @@ export default class TerrainRenderer {
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
       'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', ...MoonUniformNames, ...LocalLightsUniforms,
       'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
-      'u_soilCentre', 'u_soilReach', 'u_treesAround', 'u_treesReach', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
+      'u_soilCentre', 'u_soilReach', 'u_treesAround', 'u_treesReach', 'u_treesShare', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
       'u_waterTime', 'u_ring', 'u_coarseOffset', 'u_cover', 'u_canopy', 'u_year', 'u_stand', 'u_crowns',
     ].map((name) => [name, uniformLocation(name)]));
     this.heights = new TerrainHeights(gl);
@@ -1166,7 +1185,7 @@ export default class TerrainRenderer {
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, dayNight: DayNight, logDepthFar: number,
     soil: { Centre: ReadonlyVec3, Reach: readonly [number, number] } | null, local: LocalLights, stand: { Texture: WebGLTexture, Crowns: Float32Array },
-    trees: { Around: ReadonlyVec3, Reach: readonly [number, number] } | null) {
+    trees: { Around: ReadonlyVec3, Drawn: { thin: readonly [number, number], share: number, out: readonly [number, number] } } | null) {
     const { gl, uniforms: u } = this;
     // (The rings' heights brought up to date too, if they weren't this frame.)
     this.UpdateChart(eye);
@@ -1233,9 +1252,10 @@ export default class TerrainRenderer {
       gl.uniform2f(u.u_soilReach, 0, 0);
     if (trees) {
       gl.uniform3f(u.u_treesAround, trees.Around[0] - eye[0], trees.Around[1] - eye[1], trees.Around[2] - eye[2]);
-      gl.uniform2f(u.u_treesReach, trees.Reach[0], trees.Reach[1]);
+      gl.uniform4f(u.u_treesReach, trees.Drawn.thin[0], trees.Drawn.thin[1], trees.Drawn.out[0], trees.Drawn.out[1]);
+      gl.uniform1f(u.u_treesShare, trees.Drawn.share);
     } else
-      gl.uniform2f(u.u_treesReach, 0, 0);
+      gl.uniform4f(u.u_treesReach, 0, 0, 0, 0);
     // Wrapped every few hours (the waves jump once then), so it keeps a float's precision.
     gl.uniform1f(u.u_waterTime, (performance.now() / 1000) % 10000);
     gl.activeTexture(gl.TEXTURE6);
