@@ -267,7 +267,8 @@ function setPanel(panel: HTMLElement, button: HTMLButtonElement, open: boolean) 
 }
 
 function togglePanel(panel: HTMLElement, button: HTMLButtonElement) {
-  setPanel(panel, button, panel.hidden);
+  // hidden is also "until-found" (hidden, but found by find-in-page): opens too.
+  setPanel(panel, button, panel.hidden !== false);
 }
 
 inviteButton.addEventListener('click', () => {

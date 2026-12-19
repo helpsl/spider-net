@@ -315,7 +315,7 @@ async function buildRoll20Mod() {
     resolveExtensions: sharedOptions.resolveExtensions,
     banner: { js: `${notes}//\n// Includes FlowGraph (https://github.com/helpsl/FlowGraph), MIT licence. ${copyright ?? ''}`.trimEnd() },
   });
-  // Roll20's sandbox has no DOM and no modules: nothing of the editor's (React) may come in.
+  // Roll20's sandbox has no DOM and no modules: nothing of the editor's UI may come in.
   const strays = Object.keys(metafileOf(result).inputs).filter((input) => !input.startsWith('src/map-editor/') && !input.startsWith('src/flowgraph/package/'));
   if (strays.length)
     throw new Error(`The Roll20 Mod would include ${strays.join(', ')}`);

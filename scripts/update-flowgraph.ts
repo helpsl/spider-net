@@ -1,6 +1,6 @@
 /**
  * Copies FlowGraph's package (https://github.com/helpsl/FlowGraph: the flow
- * graphs' model, interpreter, validator and React editor, which the map
+ * graphs' model, interpreter, validator and editor, which the map
  * editor and its Roll20 Mod run on) to src/flowgraph/package/, as it is:
  * built JavaScript, its types and the editor's stylesheet. The site imports
  * it by its name, linked from package.json ("flowgraph": "file:src/flowgraph/package").

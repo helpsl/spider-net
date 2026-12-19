@@ -1,5 +1,5 @@
-// Shared flow data model. Everything in this folder except FlowEditor.tsx must
-// stay free of DOM/React so it can also be bundled into the Roll20 Mod runtime.
+// Shared flow data model. Everything in this folder except FlowEditor.ts must
+// stay free of the DOM so it can also be bundled into the Roll20 Mod runtime.
 // The generic graph model lives in the shared flowgraph package.
 
 import type { FlowGraph, Vec } from 'flowgraph'

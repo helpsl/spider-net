@@ -109,7 +109,7 @@ export default class Relay {
     this.handlers.clear();
   }
 
-  private async receive(topic: string, payload: Uint8Array) {
+  private async receive(topic: string, payload: Uint8Array<ArrayBuffer>) {
     const handler = this.handlers.get(topic);
     const key = this.keys.get(topic);
     if (!handler || !key || payload.length < 13)
