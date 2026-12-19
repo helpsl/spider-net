@@ -4,7 +4,7 @@ import { cam, scene, state } from './Scene';
 
 /**
  * The viewer's wireframes as one set of lines (scene.lineVAO, scene.lineCount): the soil's grid or the
- * holder's rings, the light's direction, the water level, the pod and the collider.
+ * holder's rings, the light's direction, the pod and the collider.
  */
 export function BuildLines(lightDir: readonly number[], collider: Collider | null | undefined) {
   const gl = scene.gl;
@@ -38,13 +38,6 @@ export function BuildLines(lightDir: readonly number[], collider: Collider | nul
     circle(0, 0, 0, holderRadius * 1.5, [0.13, 0.18, 0.26], 32);
   }
   const oc = [0.25, 0.72, 0.95];
-  if (state.waterLevel > 0.02) {
-    const wc = [0.16, 0.72, 0.88];
-    circle(0, state.waterLevel, 0, 2.2, wc, 32);
-    circle(0, state.waterLevel, 0, 1.1, wc, 24);
-    seg([-2.2, state.waterLevel, 0], [2.2, state.waterLevel, 0], wc);
-    seg([0, state.waterLevel, -2.2], [0, state.waterLevel, 2.2], wc);
-  }
   // posts, wires and walls are drawn as the support mesh; only the pod stays a wireframe
   if (state.supportMode === 'pod') {
     for (let k = -2; k <= 2; k++) {

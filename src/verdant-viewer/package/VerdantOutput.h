@@ -611,6 +611,10 @@ struct VerdantMeshStream {
    * a viewer adds loadOffset × the crop's weight at the season, after any growth from
    * `origin`. Present when the plant bears hanging fruit. */
   VerdantList loadOffset; /* of float; offset 0: absent */
+  /* The tube point (index into the plant's tube points, as InstanceSet.attachPoint) each
+   * vertex moves with as the wood bends in the wind; 0xffffffff: none. Its `wind` sway is its
+   * own beyond that point. Absent: no vertex is attached. */
+  VerdantList attachPoint; /* of uint32_t; offset 0: absent */
   /* Wind weights per vertex: sway (0..1, from the base), flutter (0..1), phase (radians). */
   VerdantList wind; /* of float */
   /* Branch order per vertex: axes 0, 1, 2…; leaves at order + 0.5, flowers at + 0.8. */
@@ -619,7 +623,7 @@ struct VerdantMeshStream {
   VerdantList ao; /* of float */
   VerdantList index; /* of uint32_t */
 };
-VERDANT_LAYOUT(sizeof(VerdantMeshStream) == 108);
+VERDANT_LAYOUT(sizeof(VerdantMeshStream) == 116);
 VERDANT_LAYOUT(offsetof(VerdantMeshStream, vertexCount) == 0);
 VERDANT_LAYOUT(offsetof(VerdantMeshStream, position) == 4);
 VERDANT_LAYOUT(offsetof(VerdantMeshStream, normal) == 12);
@@ -630,10 +634,11 @@ VERDANT_LAYOUT(offsetof(VerdantMeshStream, color3) == 44);
 VERDANT_LAYOUT(offsetof(VerdantMeshStream, timeline) == 52);
 VERDANT_LAYOUT(offsetof(VerdantMeshStream, origin) == 60);
 VERDANT_LAYOUT(offsetof(VerdantMeshStream, loadOffset) == 68);
-VERDANT_LAYOUT(offsetof(VerdantMeshStream, wind) == 76);
-VERDANT_LAYOUT(offsetof(VerdantMeshStream, order) == 84);
-VERDANT_LAYOUT(offsetof(VerdantMeshStream, ao) == 92);
-VERDANT_LAYOUT(offsetof(VerdantMeshStream, index) == 100);
+VERDANT_LAYOUT(offsetof(VerdantMeshStream, attachPoint) == 76);
+VERDANT_LAYOUT(offsetof(VerdantMeshStream, wind) == 84);
+VERDANT_LAYOUT(offsetof(VerdantMeshStream, order) == 92);
+VERDANT_LAYOUT(offsetof(VerdantMeshStream, ao) == 100);
+VERDANT_LAYOUT(offsetof(VerdantMeshStream, index) == 108);
 
 /* A template's level: a MeshStream's streams as integers, to hand to the GPU as they are
  * (normalised attributes) and decode in the vertex shader. Per vertex:
@@ -855,7 +860,9 @@ struct VerdantInstanceSet {
    * | timeline | 0 | 1 | 2 | 3 | size (scales the placement) | ripeness (color to color2) |
    * |---|---|---|---|---|---|---|
    * | organ | appears | full | goes | gone | ph < t2 ? ramp(t0, t1) : 1 - ramp(t2, t3) | 0 |
-   * | fruit | set | full size, colour breaks | ripe | falls | ph ≥ t3 ? 0 : ramp(t0, t1) | ramp(t1, t2) |
+   * | fruit | set | full size, colour breaks | ripe | falls | ph ≥ t3 or ph < t0 ? 0 : s + (1 - s) ramp(t0, t1) | ramp(t1, t2) |
+   *
+   * (s: sizeAtSet, 0 when absent.)
    *
    * Rounding keeps each instance's order (t0 rounds down, t1 up, t2 down, t3 up). The
    * instance's index is stable: a game can hide one fruit and spawn it as its own object
@@ -872,6 +879,12 @@ struct VerdantInstanceSet {
    * direction over z, then placed. Absent: no instance bends. */
   VerdantList bend; /* of uint8_t; offset 0: absent */
   uint32_t bendMax; /* offset of double; 0: absent */
+  /* Fruit that nods as it ripens (radians at full ripeness): with the ripeness r of its
+   * timeline, a vertex p, after any bend, turns about the template's origin by r × ripeNod,
+   * +Z toward +Y (about −X), before it is placed. Absent: none nods. */
+  uint32_t ripeNod; /* offset of double; 0: absent */
+  /* Fruit's size as it sets, a share of its full size (the timeline's s). Absent: 0. */
+  uint32_t sizeAtSet; /* offset of double; 0: absent */
   /* count × 3 snorm16 × loadOffsetMax: each instance's move under the full crop (as
    * MeshStream.loadOffset, metres), added to its position times the crop's weight at the
    * season; the shape keeps its turn. Present when some instance in the set moves. */
@@ -909,7 +922,7 @@ struct VerdantInstanceSet {
    * move and turn, and sways on its own only by its sway byte. Absent: none has one. */
   VerdantList attachPoint; /* of uint32_t; offset 0: absent */
 };
-VERDANT_LAYOUT(sizeof(VerdantInstanceSet) == 192);
+VERDANT_LAYOUT(sizeof(VerdantInstanceSet) == 200);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, templateId) == 0);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, count) == 8);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, instances) == 12);
@@ -924,13 +937,15 @@ VERDANT_LAYOUT(offsetof(VerdantInstanceSet, timelineMin) == 128);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, timelineRange) == 132);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, bend) == 136);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, bendMax) == 144);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, loadOffset) == 148);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, loadOffsetMax) == 156);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, life) == 160);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, lifeMax) == 168);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, swells) == 172);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, anchorTube) == 176);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, attachPoint) == 184);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, ripeNod) == 148);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, sizeAtSet) == 152);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, loadOffset) == 156);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, loadOffsetMax) == 164);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, life) == 168);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, lifeMax) == 176);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, swells) == 180);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, anchorTube) == 184);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, attachPoint) == 192);
 
 /* How a plant's tubes sway in the wind, tube for tube and point for point with its TubeSet.
  * The wood is a beam (orders.tropism.stemModulusGpa) under the wind's pressure on its bark
@@ -1319,11 +1334,11 @@ struct VerdantLinearOrganSet {
   VerdantList rate; /* of float */
   uint8_t padding1[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantLinearOrganSet) == 136);
+VERDANT_LAYOUT(sizeof(VerdantLinearOrganSet) == 144);
 VERDANT_LAYOUT(offsetof(VerdantLinearOrganSet, material) == 0);
 VERDANT_LAYOUT(offsetof(VerdantLinearOrganSet, years) == 8);
 VERDANT_LAYOUT(offsetof(VerdantLinearOrganSet, mesh) == 16);
-VERDANT_LAYOUT(offsetof(VerdantLinearOrganSet, rate) == 124);
+VERDANT_LAYOUT(offsetof(VerdantLinearOrganSet, rate) == 132);
 
 struct VerdantBladeOrganSet {
   /* kind: "blade" */
@@ -1543,6 +1558,11 @@ static inline const float* VerdantMeshStreamGetLoadOffset(const void* block, con
   *count = record->loadOffset.count;
   return (const float*)VerdantBlockData(block, record->loadOffset.offset);
 }
+/* MeshStream.attachPoint: *count elements (null where absent) */
+static inline const uint32_t* VerdantMeshStreamGetAttachPoint(const void* block, const VerdantMeshStream* record, uint32_t* count) {
+  *count = record->attachPoint.count;
+  return (const uint32_t*)VerdantBlockData(block, record->attachPoint.offset);
+}
 /* MeshStream.wind: *count elements (null where absent) */
 static inline const float* VerdantMeshStreamGetWind(const void* block, const VerdantMeshStream* record, uint32_t* count) {
   *count = record->wind.count;
@@ -1698,6 +1718,14 @@ static inline const uint8_t* VerdantInstanceSetGetBend(const void* block, const 
 /* InstanceSet.bendMax, or null */
 static inline const double* VerdantInstanceSetGetBendMax(const void* block, const VerdantInstanceSet* record) {
   return (const double*)VerdantBlockData(block, record->bendMax);
+}
+/* InstanceSet.ripeNod, or null */
+static inline const double* VerdantInstanceSetGetRipeNod(const void* block, const VerdantInstanceSet* record) {
+  return (const double*)VerdantBlockData(block, record->ripeNod);
+}
+/* InstanceSet.sizeAtSet, or null */
+static inline const double* VerdantInstanceSetGetSizeAtSet(const void* block, const VerdantInstanceSet* record) {
+  return (const double*)VerdantBlockData(block, record->sizeAtSet);
 }
 /* InstanceSet.loadOffset: *count elements (null where absent) */
 static inline const int16_t* VerdantInstanceSetGetLoadOffset(const void* block, const VerdantInstanceSet* record, uint32_t* count) {

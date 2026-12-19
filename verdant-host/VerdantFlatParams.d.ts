@@ -299,6 +299,8 @@ export interface FlatParams {
   spatheWrap: number;
   /** Albedo: petal. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.85, 0.717, 0.76], "#eddce2". */
   petalAlbedo: HexColor;
+  /** Albedo of the petal tips, the petal's colour running to it from the base; null = the petal albedo, a little paler at the tip. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default null. */
+  petalTipAlbedo: HexColor | null;
   /** Peduncle length (m): a solitary flower's stalk is 0.55 of it; a strobilus ignores it; a capitulum's neck; an umbel's peduncle (rays 0.45 of it, at least 0.06 m); a raceme's, panicle's or tiered whorl's whole rachis. Default 0.16. */
   peduncleLen: number;
   /** A ground rosette's scape height (x leaf size); null = auto. Range 0.1 .. 5. Default null. */
@@ -388,6 +390,10 @@ export interface FlatParams {
   fruitCalyxPersists: boolean;
   /** Distal truncation: the share of the outline cut from the fruit's far end, leaving a flat face (0 closed to a point; a lotus's obconic receptacle about 0.2). Range 0 .. 0.6. Default 0. */
   fruitTruncation: number;
+  /** Ripe Nod: how far the fruit tilts off its stalk's line as it ripens, from none when its colour breaks to this when ripe (a lotus's drying receptacle bends over; 0 stays upright). Range 0 .. 150. Default 0. */
+  fruitRipeNodDeg: number;
+  /** Size at Set: the fruit's size as it sets, a share of its full size (0 grows from nothing; a lotus's receptacle is already about a third of its width in the open flower). Range 0 .. 0.9. Default 0. */
+  fruitSizeAtSet: number;
   /** Seeds set in the flat face a distal truncation leaves, on the golden angle (a lotus's receptacle holds about 10 .. 30); 0 = none. Range 0 .. 60. Default 0. */
   fruitFaceSeeds: number;
   /** A face seed's radius across (m) on a full-size fruit; it is a little longer along the axis. Range 0.001 .. 0.05. Default 0.005. */
@@ -646,6 +652,8 @@ export interface FlatParams {
   leafOutlineJitter: number;
   /** Sinus angle (degrees) at a peltate pad's notch (0 = entire). null: derived (auto). Default null. */
   padSinusDeg: number | null;
+  /** Primary veins radiating from a peltate pad's centre, drawn paler, meeting in a pale navel over the petiole; 0 = none. Range 0 .. 40. Default 0. */
+  padVeins: number;
   /** Corolla Cupping: 0 an open corolla, 1 a cup; above 1 the petals stand closed (a tulip's goblet). Range 0 .. 1.5. Default 0. */
   corollaCup: number;
   /** Petal Apex (Pointed↔Rounded). Range 0 .. 1. Default 0. */
@@ -697,6 +705,10 @@ export interface FlatParams {
   fruitBluntness: number | null;
   /** Petal Curl (Across). Range 0 .. 1. Default 0. */
   petalCurl: number;
+  /** Stamens: how many stand round the flower's centre, in place of a plain centre (0); a lotus's a few hundred round its young receptacle. Range 0 .. 400. Default 0. */
+  stamenCount: number;
+  /** Stamen length (× petal length). Range 0.05 .. 1.2. Default 0.25. */
+  stamenLength: number;
   /** Pitcher Mouth Slope (x Mouth Width). Range 0 .. 1.5. Default 0. */
   pitcherMouthSlope: number;
   /** Leaf Size at Axis Tip (x Base). Range 0.1 .. 2. Default 1. */
@@ -789,6 +801,14 @@ export interface FlatParams {
   capitulumRadius: number | null;
   /** Disc floret spacing (m): the disc florets, achenes as the head ripens, set this far apart in a golden-angle spiral over the receptacle (a sunflower's about 0.005); null = a smooth disc. Range 0.001 .. 0.02. Default null. */
   discPitch: number | null;
+  /** Open disc florets: the outer share of the disc's radius whose florets are open (anthesis runs from the rim in), drawn in openFloretAlbedo; null = the disc albedo throughout. Range 0 .. 1. Default 0.3. */
+  openFloretShare: number;
+  /** Albedo: open disc florets (their corollas and pollen); null = none drawn apart. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default null. */
+  openFloretAlbedo: HexColor | null;
+  /** Involucre: the bracts (phyllaries) that cup a capitulum's back, in overlapping series round its rim, in the calyx's albedo; 0 = none. Range 0 .. 120. Default 0. */
+  involucreBracts: number;
+  /** Involucral bract length (× disc radius). Range 0.05 .. 1.5. Default 0.35. */
+  involucreBractLength: number;
   /** Ray Length (x Disc Radius). Range 0.2 .. 4. Default 2.2. */
   rayLengthRatio: number;
   /** Palmate Fan Half-Spread (leaflets, or a palmately lobed blade's lobes). Range 15 .. 175. Default 65.89. */

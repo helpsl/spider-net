@@ -71,6 +71,10 @@ export interface InstUniforms {
   foliage: boolean;
   cluster: boolean;
   swells: boolean;
+  /** Radians a fruit tilts by when ripe (InstanceSet.ripeNod; 0: none). */
+  ripeNod: number;
+  /** A fruit's size as it sets (InstanceSet.sizeAtSet; 0: from nothing). */
+  sizeAtSet: number;
 }
 
 /** A lifespan class's share of a level: where it starts in the level, its appear years, and the latest gone year up to each place. */
@@ -280,7 +284,7 @@ export function SetUniforms(set: InstSet): InstUniforms {
     posMin: set.positionMin, posRange: set.positionRange, colRange: set.colorRange, phRange: set.phaseRange,
     // (bendMax, loadOffsetMax: there with their streams)
     swayMax: set.swayMax, normalUp: set.normalUp, bendMax: set.bend ? set.bendMax as number : 0, loadMax: set.loadOffset ? set.loadOffsetMax as number : 0, tMin: tm, tRange: tr, tStream: set.timeline ? 1 : 0,
-    lifeMode: LifeMode(set), lifeMax: set.lifeMax || 0, foliage: set.tkind === 'leaf', cluster: set.tkind === 'cluster', swells: !!set.swells,   // (a needle instance is a shoot's segment: scaled, its shoot would gap; it keeps its size)
+    lifeMode: LifeMode(set), lifeMax: set.lifeMax || 0, foliage: set.tkind === 'leaf', cluster: set.tkind === 'cluster', swells: !!set.swells, ripeNod: set.ripeNod || 0, sizeAtSet: set.sizeAtSet || 0,   // (a needle instance is a shoot's segment: scaled, its shoot would gap; it keeps its size)
   };
 }
 
@@ -982,6 +986,7 @@ export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P
         table.set(t.flutter, f + 44); table[f + 46] = d.m.kind || 0; table[f + 47] = l.keys;
         table[f + 48] = P.cull && im.lod ? im.reach * Math.max(1, leafScale) : -1; table[f + 49] = im.lod ? im.give + (im.attachIn ? scene.windGive : 0) : 0;
         table[f + 50] = d.first; table[f + 51] = im.stride + 4 * im.attachIn;
+        table[f + 52] = u.ripeNod; table[f + 53] = u.sizeAtSet;
         run.push({ lvl: l, n: d.n });
       });
       runs.push({ mat, chunk: c, list: run });

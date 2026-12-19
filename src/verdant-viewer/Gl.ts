@@ -89,6 +89,15 @@ export function UploadMesh(buf: MeshStream | null | undefined): MeshGl | null {
   if (buf.timeline) addAttr(5, buf.timeline, 4);
   if (buf.origin) addAttr(7, buf.origin, 3);   // (meshes only: instances use 7 and up)
   if (buf.loadOffset) addAttr(8, buf.loadOffset, 3);   // (meshes only, as origin)
+  {   // the tube point each vertex moves with (none: 0xffffffff; a buffer even then, since a
+      // disabled attribute's value is the context's, not the vertex array's)
+    const b = gl.createBuffer()!;
+    vbos.push(b);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, buf.attachPoint || new Uint32Array(n).fill(0xffffffff), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(10);
+    gl.vertexAttribIPointer(10, 1, gl.UNSIGNED_INT, 0, 0);
+  }
   if (buf.color2) addAttr(6, buf.color2, 3);
   if (buf.color3) addAttr(15, buf.color3, 3);
   const ibo = gl.createBuffer()!;

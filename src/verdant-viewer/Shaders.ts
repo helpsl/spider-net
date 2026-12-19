@@ -142,6 +142,66 @@ export const FsSky = `#version 300 es
     oCol = vec4(encode(L), 1.0);
   }`;
 
+/**
+ * Still water over the plant's site (state.waterLevel), drawn over what is drawn under it
+ * (VsSky's triangle; each pixel's ray to the plane, at the plane's depth). A level
+ * dielectric, n = 1.33: Fresnel's reflectance of the sky and the sun's disc, and the rest
+ * let in, lost along the ray's path to the bed (y = 0) by the water's attenuation, and the
+ * light the water body sends back up (its reflectance under the surface). The attenuation
+ * and that reflectance are a pond's with algae and dissolved matter (diffuse attenuation
+ * about 1 .. 2 per metre, least in the green; reflectance about 0.01 .. 0.03), not clear
+ * water's. Blended into the encoded picture (the transmitted part over it), not its linear
+ * radiance: close where little is let through.
+ */
+export const FsWater = `#version 300 es
+  precision highp float;
+  in vec2 vNdc;
+  ${FrameGlsl}
+  uniform mat4 uInvVP;
+  uniform vec3 uSunDisc;
+  uniform float uSunCos;
+  uniform float uWaterY;
+  out vec4 oCol;
+  ${LightGlsl}
+  const vec3 ATTENUATION = vec3(2.0, 1.2, 1.6);       // per metre (red, green, blue)
+  const vec3 BODY_REFLECTANCE = vec3(0.015, 0.03, 0.02);
+  void main() {
+    vec4 far = uInvVP * vec4(vNdc, 1.0, 1.0);
+    vec3 d = normalize(far.xyz / far.w - uEye);
+    if (uEye.y <= uWaterY || d.y >= -1e-4) discard;
+    vec3 p = uEye + d * ((uWaterY - uEye.y) / d.y);
+    vec4 c = uVP * vec4(p, 1.0);
+    gl_FragDepth = clamp(c.z / c.w * 0.5 + 0.5, 0.0, 1.0);
+    float cosI = -d.y;
+    float F = 0.02 + 0.98 * pow(1.0 - cosI, 5.0);     // Schlick, ((1.33 - 1) / (1.33 + 1))^2
+    vec3 r = reflect(d, vec3(0.0, 1.0, 0.0));
+    vec3 Lr = skyRadiance(r);
+    if (dot(r, uSunDir) > uSunCos) Lr += uSunDisc;
+    // in the water: the ray's path to the bed, bent toward the vertical (Snell)
+    float cosT = sqrt(1.0 - (1.0 - cosI * cosI) / (1.33 * 1.33));
+    vec3 T = exp(-ATTENUATION * (uWaterY / cosT));
+    vec3 E = uSunE * max(uSunDir.y, 0.0) * sunVisibility(p, vec3(0.0, 1.0, 0.0)) + irradiance(vec3(0.0, 1.0, 0.0));
+    vec3 Lb = BODY_REFLECTANCE / PI * E * (1.0 - T);
+    vec3 src = F * Lr + (1.0 - F) * Lb;
+    float keep = (1.0 - F) * dot(T, vec3(0.2126, 0.7152, 0.0722));
+    oCol = vec4(encode(src), 1.0 - keep);
+  }`;
+
+export const TubeTexW = 2048;   // texels a row in the tube textures (VsTube, UploadTubes)
+/** The units the wind's result is bound to for the frame (WindTubes): each point's bend, packed; and the points at rest. */
+export const WindUnit = 13, WindUnitRest = 14;
+const WindGlsl = `
+  uniform highp usampler2D uWindBent;    // each tube point bent (WindTubes): its rotation and its move from rest, in halves (zeros: none)
+  uniform highp sampler2D uWindRest;     // the points at rest (the bake's places)
+  vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+  void windAt(ivec2 c, out vec4 R, out vec3 d) {
+    uvec4 p = texelFetch(uWindBent, c, 0);
+    R = vec4(unpackHalf2x16(p.x), unpackHalf2x16(p.y));
+    float l = dot(R, R);
+    R = l > 0.25 ? R * inversesqrt(l) : vec4(0.0, 0.0, 0.0, 1.0);
+    d = vec3(unpackHalf2x16(p.z), unpackHalf2x16(p.w).x);
+  }
+`;
 export const VsMain = `#version 300 es
   layout(location=0) in vec3 aPos;
   layout(location=1) in vec3 aNorm;
@@ -154,7 +214,9 @@ export const VsMain = `#version 300 es
   layout(location=7) in vec3 aOrigin;  // growth origin (a stalk's site)
   layout(location=8) in vec3 aLoad;    // its move under the full crop (MeshStream.loadOffset; 0 when absent)
   layout(location=9) in vec3 aRate;    // a linear organ set's rate (LinearOrganSet; 0 when absent)
+  layout(location=10) in uint aAttach; // the tube point it moves with (MeshStream.attachPoint); none: 0xffffffff
   ${FrameGlsl}
+  ${WindGlsl}
   uniform float uOrigin;
   uniform float uRateX;                // a linear organ set's x - 1 (0 for other meshes)
   ${SeasonGlsl}
@@ -165,13 +227,23 @@ export const VsMain = `#version 300 es
     if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
     vec3 p0 = aPos + aRate * uRateX;
     vec3 p = (uOrigin > 0.5 ? aOrigin + (p0 - aOrigin) * size : p0) + aLoad * uCrop;
+    vec3 wn = aNorm;
+    // carried by its tube point as the wind bends the wood (WindTubes), then its own sway
+    if (aAttach != 0xffffffffu) {
+      ivec2 c = ivec2(int(aAttach % ${TubeTexW}u), int(aAttach / ${TubeTexW}u));
+      vec4 R; vec3 d;
+      windAt(c, R, d);
+      vec3 rest = texelFetch(uWindRest, c, 0).xyz;
+      p = rest + d + qrot(R, p - rest);
+      wn = qrot(R, wn);
+    }
     float sway = aWind.x * uWind;
     float flut = aWind.y * uWind;
     p.x += sin(uTime * 1.7 + aWind.z + p.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + aWind.z * 2.0) * flut * 0.03;
     p.z += cos(uTime * 1.3 + aWind.z * 1.4) * sway * 0.16;
     gl_Position = uVP * vec4(p, 1.0);
     vP = p;
-    vN = normalize(aNorm); vC = keyedColour(aCol, aCol2, aCol3); vW = aWind; vOrd = aUVOA.z; vAO = aUVOA.w;
+    vN = normalize(wn); vC = keyedColour(aCol, aCol2, aCol3); vW = aWind; vOrd = aUVOA.z; vAO = aUVOA.w;
   }`;
 
 /** The instances' texture's width in texels (InstanceTexels: an instance is 2 or 3 of them). */
@@ -180,7 +252,7 @@ export const InstTexW = 2048;
 export const InstUnit = 11;
 /** The draw table's binding point (InstanceDraws), and its vec4s an entry. */
 export const DrawsBinding = 1;
-export const DrawVec4s = 13;
+export const DrawVec4s = 14;
 
 /**
  * Instances (InstanceSet, quantised), every set of a material in one multi-draw (or a run of
@@ -215,7 +287,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
   uint iAttach;                        // the tube point it moves with (InstanceSet.attachPoint); none: 0xffffffff
   ${FrameGlsl}
   uniform highp usampler2D uInst;      // the instances (InstanceTexels)
-  layout(std140) uniform Draws { highp vec4 uD[${cap * 13}]; };
+  layout(std140) uniform Draws { highp vec4 uD[${cap * DrawVec4s}]; };
   uniform int uDrawBase;               // the draw's entry (with a multi-draw: its first's)
   uniform float uVary;                 // 1: leaves, each its own chlorophyll
   // the draw's entry
@@ -230,6 +302,8 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
   float uTplColMax;
   vec4 uTplTMin, uTplTRange;
   float uDrawKeys, uDrawVTime;
+  float uRipeNod;                      // radians a fruit tilts by when ripe (InstanceSet.ripeNod)
+  float uSizeAtSet;                    // a fruit's size as it sets (InstanceSet.sizeAtSet)
   vec4 times(vec4 unorm, vec4 lo, vec4 range) {   // codes 0 always (-2), 255 never (3), 1..254 over the ranges
     vec4 tc = floor(unorm * 255.0 + 0.5);
     return mix(mix(lo + (tc - 1.0) / 253.0 * range, vec4(-2.0), step(tc, vec4(0.5))), vec4(3.0), step(vec4(254.5), tc));
@@ -262,7 +336,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
   uvec4 texel(int t) { return texelFetch(uInst, ivec2(t % ${InstTexW}, t / ${InstTexW}), 0); }
   vec4 bytes(uint w) { return vec4(float(w & 255u), float((w >> 8) & 255u), float((w >> 16) & 255u), float(w >> 24)); }
   void entry() {
-    int e = (uDrawBase + ${multi ? 'gl_DrawID' : '0'}) * 13;
+    int e = (uDrawBase + ${multi ? 'gl_DrawID' : '0'}) * ${DrawVec4s};
     vec4 d0 = uD[e], d1 = uD[e + 1], d2 = uD[e + 2], d5 = uD[e + 5], d6 = uD[e + 6], d7 = uD[e + 7], d8 = uD[e + 8], d11 = uD[e + 11], d12 = uD[e + 12];
     uPosMin = d0.xyz; uSwayMax = d0.w; uPosRange = d1.xyz; uNormalUp = d1.w;
     uColRange = d2.xy; uPhRange = d2.zw; uTMin = uD[e + 3]; uTRange = uD[e + 4];
@@ -272,6 +346,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
     uTplTMin = uD[e + 9]; uTplTRange = uD[e + 10];
     uTplFlutter = d11.xy; uKind = d11.z; uDrawKeys = d11.w;
     uCullBound = d12.xy;
+    uRipeNod = uD[e + 13].x; uSizeAtSet = uD[e + 13].y;
     // the instance: its record (24 bytes), its bend or years and its times, its crop move
     int packed = int(d12.w), stride = packed & 3, attachIn = packed >> 2, t = int(d12.z) + gl_InstanceID * stride;
     uvec4 a = texel(t), b = texel(t + 1);
@@ -301,7 +376,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
     if (uLifeMode > 1.5) appear = iPhOrd.w / 255.0 * uLifeMax;
     else if (uLifeMode > 0.5) { appear = iBend.x / 65534.0 * uLifeMax; gone = iBend.y > 65534.5 ? 1e9 : iBend.y / 65534.0 * uLifeMax; }
     if (uLifeMode > 0.5 && (appear > uGrow || gone <= uGrow)) size = 0.0;
-    else if (uKind > 1.5) { size = uSeason >= tl.w ? 0.0 : ramp(tl.x, tl.y, uSeason); ripe = ramp(tl.y, tl.z, uSeason); }
+    else if (uKind > 1.5) { size = uSeason >= tl.w || uSeason < tl.x ? 0.0 : mix(uSizeAtSet, 1.0, ramp(tl.x, tl.y, uSeason)); ripe = ramp(tl.y, tl.z, uSeason); }
     else if (uKind > 0.5) size = organSize(tl, uSeason);
     if (uDrawVTime > 0.5) size *= organSize(times(aTL, uTplTMin, uTplTRange), uSeason) > 0.0 ? 1.0 : 0.0;
     size *= uLeafScale;
@@ -318,6 +393,11 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
       vec2 r = tp.xy - h * b, nr = tn.xy - nh * b;
       q = vec3(r + ((1.0 - c) / th + h * c) * b, s / th - h * s);
       n = vec3(nr + (tn.z * s + nh * c) * b, tn.z * c - nh * s);
+    }
+    if (uKind > 1.5 && uRipeNod > 0.0) {   // +Z toward +Y about its origin, by its ripeness
+      float a = ripe * uRipeNod, c = cos(a), s = sin(a);
+      q = vec3(q.x, q.y * c + q.z * s, q.z * c - q.y * s);
+      n = vec3(n.x, n.y * c + n.z * s, n.z * c - n.y * s);
     }
     vec4 qt = normalize(iQuat);
     vec3 p = uPosMin + iPos * uPosRange + iLoad * (uLoadMax * uCrop) + qrot(qt, q) * (iScale * size);
@@ -353,7 +433,6 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
 
 export const RibFadeReach = 2.5;   // (base radii of a branch, along its parent)
 export const BarkPatterns = ['Smooth', 'Furrowed', 'Plated', 'Scaly', 'PeelingPapery', 'ExfoliatingPatches', 'Fibrous', 'Lenticellate', 'RingScarred', 'LeafBases'];   // wood.barkPattern, BarkGlsl's kinds
-export const TubeTexW = 2048;   // texels a row in the tube textures (VsTube, UploadTubes)
 /**
  * Tubes (PlantOutput.tubes, TubeSet) drawn from their points with no mesh. Points and
  * tubes are integer textures (the 16-byte records as they come); a segment (two points
@@ -421,20 +500,6 @@ export const FsNone = `#version 300 es
   precision mediump float;
   void main() {}`;
 
-/** The units the wind's result is bound to for the frame (WindTubes): each point's bend, packed; and the points at rest. */
-export const WindUnit = 13, WindUnitRest = 14;
-const WindGlsl = `
-  uniform highp usampler2D uWindBent;    // each tube point bent (WindTubes): its rotation and its move from rest, in halves (zeros: none)
-  uniform highp sampler2D uWindRest;     // the points at rest (the bake's places)
-  vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
-  void windAt(ivec2 c, out vec4 R, out vec3 d) {
-    uvec4 p = texelFetch(uWindBent, c, 0);
-    R = vec4(unpackHalf2x16(p.x), unpackHalf2x16(p.y));
-    float l = dot(R, R);
-    R = l > 0.25 ? R * inversesqrt(l) : vec4(0.0, 0.0, 0.0, 1.0);
-    d = vec3(unpackHalf2x16(p.z), unpackHalf2x16(p.w).x);
-  }
-`;
 /**
  * The wind bending the tubes' points (WindTubes), a vertex a point, by transform feedback:
  * the point's own bend from its tube's base (WindFit's cubic in its tube's factor over the

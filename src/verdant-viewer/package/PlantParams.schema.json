@@ -1833,6 +1833,13 @@
           "type": ["number", "null"],
           "default": null
         },
+        "padVeinCount": {
+          "description": "Primary veins radiating from a peltate pad's centre, drawn paler, meeting in a pale navel over the petiole; 0 = none.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 40,
+          "default": 0
+        },
         "pitcherHoodRatio": {
           "description": "Pitcher Hood (× mouth width).",
           "type": "number",
@@ -1924,7 +1931,7 @@
           "default": null
         }
       },
-      "required": ["bearsLeaves", "foliageStart01", "leavesPerCluster", "leafDensity", "sizeM", "sizeAtTipRatio", "complexity", "compoundOrder", "laminaAspect", "laminaPeakPos01", "laminaApexRoundness01", "laminaBaseRoundness01", "laminaThicknessM", "laminaClosure01", "laminaCamber", "laminaBendDeg", "bladeArch", "bladeVFoldDeg", "petioleLengthRatio", "petioleThicknessRatio", "petioleInsertion01", "marginSerration01", "marginToothCount", "marginRuffle01", "marginRuffleWaves", "marginLobeCount", "marginLobeDepth01", "lobing", "lobeTaper01", "palmateFusion01", "plicationDeg", "variantCount", "outlineJitter01", "holeCount", "holeSize01", "holePos01", "tearCount", "tearDepth01", "tearDroop01", "tearGap01", "midribRadiusRatio", "laminaSag", "droopDeg", "angleJitterDeg", "normalUpBias01", "abscission01", "clumpingIndex01", "variegation01", "pinnaPairCount", "subPinnaPairCount", "pinnaLengthRatio", "terminalLeaflet", "pinnaAngleDeg", "pinnaApexSweepDeg", "pinnaDroopDeg", "interjectedLeafletRatio", "palmateHalfSpreadDeg", "circinateCoil", "rachisRadiusRatio", "cladodeWidthRatio", "cladodeThicknessRatio", "cladodeOvalProfile01", "padSinusDeg", "pitcherHoodRatio", "pitcherWingRatio", "pitcherLipRatio", "pitcherMouthSlopeRatio", "nodeSheathRatio", "nodeSheathExtent01", "abaxialAlbedo", "springAlbedo", "summerAlbedo", "autumnAlbedo", "variegationAlbedo", "sheathAlbedo", "stipeAlbedo", "midribAlbedo"],
+      "required": ["bearsLeaves", "foliageStart01", "leavesPerCluster", "leafDensity", "sizeM", "sizeAtTipRatio", "complexity", "compoundOrder", "laminaAspect", "laminaPeakPos01", "laminaApexRoundness01", "laminaBaseRoundness01", "laminaThicknessM", "laminaClosure01", "laminaCamber", "laminaBendDeg", "bladeArch", "bladeVFoldDeg", "petioleLengthRatio", "petioleThicknessRatio", "petioleInsertion01", "marginSerration01", "marginToothCount", "marginRuffle01", "marginRuffleWaves", "marginLobeCount", "marginLobeDepth01", "lobing", "lobeTaper01", "palmateFusion01", "plicationDeg", "variantCount", "outlineJitter01", "holeCount", "holeSize01", "holePos01", "tearCount", "tearDepth01", "tearDroop01", "tearGap01", "midribRadiusRatio", "laminaSag", "droopDeg", "angleJitterDeg", "normalUpBias01", "abscission01", "clumpingIndex01", "variegation01", "pinnaPairCount", "subPinnaPairCount", "pinnaLengthRatio", "terminalLeaflet", "pinnaAngleDeg", "pinnaApexSweepDeg", "pinnaDroopDeg", "interjectedLeafletRatio", "palmateHalfSpreadDeg", "circinateCoil", "rachisRadiusRatio", "cladodeWidthRatio", "cladodeThicknessRatio", "cladodeOvalProfile01", "padSinusDeg", "padVeinCount", "pitcherHoodRatio", "pitcherWingRatio", "pitcherLipRatio", "pitcherMouthSlopeRatio", "nodeSheathRatio", "nodeSheathExtent01", "abaxialAlbedo", "springAlbedo", "summerAlbedo", "autumnAlbedo", "variegationAlbedo", "sheathAlbedo", "stipeAlbedo", "midribAlbedo"],
       "additionalProperties": false
     },
     "LeafPatch": {
@@ -2355,6 +2362,13 @@
           "description": "Sinus angle (degrees) at a peltate pad's notch (0 = entire). null = auto.",
           "type": ["number", "null"],
           "default": null
+        },
+        "padVeinCount": {
+          "description": "Primary veins radiating from a peltate pad's centre, drawn paler, meeting in a pale navel over the petiole; 0 = none.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 40,
+          "default": 0
         },
         "pitcherHoodRatio": {
           "description": "Pitcher Hood (× mouth width).",
@@ -2849,6 +2863,13 @@
           "description": "Sinus angle (degrees) at a peltate pad's notch (0 = entire). null = auto.",
           "type": ["number", "null"],
           "default": null
+        },
+        "padVeinCount": {
+          "description": "Primary veins radiating from a peltate pad's centre, drawn paler, meeting in a pale navel over the petiole; 0 = none.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 40,
+          "default": 0
         },
         "pitcherHoodRatio": {
           "description": "Pitcher Hood (× mouth width).",
@@ -5962,6 +5983,20 @@
           "maximum": 1,
           "default": 0
         },
+        "stamenCount": {
+          "description": "Stamens: how many stand round the flower's centre, in place of a plain centre (0); a lotus's a few hundred round its young receptacle.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 400,
+          "default": 0
+        },
+        "stamenLengthRatio": {
+          "description": "Stamen length (× petal length).",
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1.2,
+          "default": 0.25
+        },
         "rayFloretCount": {
           "description": "Capitulum Ray Florets.",
           "type": "number",
@@ -6004,6 +6039,33 @@
           "maximum": 0.02,
           "default": null
         },
+        "openFloretShare01": {
+          "description": "Open disc florets: the outer share of the disc's radius whose florets are open (anthesis runs from the rim in), drawn in openFloretAlbedo; null = the disc albedo throughout.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.3
+        },
+        "openFloretAlbedo": {
+          "description": "Albedo: open disc florets (their corollas and pollen); null = none drawn apart. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": null
+        },
+        "involucreBractCount": {
+          "description": "Involucre: the bracts (phyllaries) that cup a capitulum's back, in overlapping series round its rim, in the calyx's albedo; 0 = none.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120,
+          "default": 0
+        },
+        "involucreBractLengthRatio": {
+          "description": "Involucral bract length (× disc radius).",
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1.5,
+          "default": 0.35
+        },
         "rayLengthRatio": {
           "description": "Ray Length (× disc radius).",
           "type": "number",
@@ -6016,6 +6078,12 @@
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.85 },
           "default": [0.85, 0.717, 0.76]
+        },
+        "petalTipAlbedo": {
+          "description": "Albedo of the petal tips, the petal's colour running to it from the base; null = the petal albedo, a little paler at the tip. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": null
         },
         "labellumAlbedo": {
           "description": "Albedo of the lip (zygomorphic flowers); null = the petal albedo. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
@@ -6048,7 +6116,7 @@
           "default": [0.85, 0.389, 0.013]
         }
       },
-      "required": ["petalCount", "petalLengthM", "variantCount", "petalJitter01", "corollaWhorlCount", "corollaFusion01", "corollaCup", "corollaTubeWidthRatio", "symmetry", "labellumRatio", "petalApexRoundness01", "petalCurl01", "rayFloretCount", "rayWhorlCount", "rayWidthRatio", "rayInnerCupDeg", "capitulumRadiusM", "discFloretPitchM", "rayLengthRatio", "petalAlbedo", "labellumAlbedo", "calyxAlbedo", "centerAlbedo", "discAlbedo", "rayAlbedo"],
+      "required": ["petalCount", "petalLengthM", "variantCount", "petalJitter01", "corollaWhorlCount", "corollaFusion01", "corollaCup", "corollaTubeWidthRatio", "symmetry", "labellumRatio", "petalApexRoundness01", "petalCurl01", "stamenCount", "stamenLengthRatio", "rayFloretCount", "rayWhorlCount", "rayWidthRatio", "rayInnerCupDeg", "capitulumRadiusM", "discFloretPitchM", "openFloretShare01", "openFloretAlbedo", "involucreBractCount", "involucreBractLengthRatio", "rayLengthRatio", "petalAlbedo", "petalTipAlbedo", "labellumAlbedo", "calyxAlbedo", "centerAlbedo", "discAlbedo", "rayAlbedo"],
       "additionalProperties": false
     },
     "FlowerPatch": {
@@ -6137,6 +6205,20 @@
           "maximum": 1,
           "default": 0
         },
+        "stamenCount": {
+          "description": "Stamens: how many stand round the flower's centre, in place of a plain centre (0); a lotus's a few hundred round its young receptacle.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 400,
+          "default": 0
+        },
+        "stamenLengthRatio": {
+          "description": "Stamen length (× petal length).",
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1.2,
+          "default": 0.25
+        },
         "rayFloretCount": {
           "description": "Capitulum Ray Florets.",
           "type": "number",
@@ -6179,6 +6261,33 @@
           "maximum": 0.02,
           "default": null
         },
+        "openFloretShare01": {
+          "description": "Open disc florets: the outer share of the disc's radius whose florets are open (anthesis runs from the rim in), drawn in openFloretAlbedo; null = the disc albedo throughout.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.3
+        },
+        "openFloretAlbedo": {
+          "description": "Albedo: open disc florets (their corollas and pollen); null = none drawn apart. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": null
+        },
+        "involucreBractCount": {
+          "description": "Involucre: the bracts (phyllaries) that cup a capitulum's back, in overlapping series round its rim, in the calyx's albedo; 0 = none.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120,
+          "default": 0
+        },
+        "involucreBractLengthRatio": {
+          "description": "Involucral bract length (× disc radius).",
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1.5,
+          "default": 0.35
+        },
         "rayLengthRatio": {
           "description": "Ray Length (× disc radius).",
           "type": "number",
@@ -6191,6 +6300,12 @@
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.85 },
           "default": [0.85, 0.717, 0.76]
+        },
+        "petalTipAlbedo": {
+          "description": "Albedo of the petal tips, the petal's colour running to it from the base; null = the petal albedo, a little paler at the tip. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": null
         },
         "labellumAlbedo": {
           "description": "Albedo of the lip (zygomorphic flowers); null = the petal albedo. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
@@ -6405,6 +6520,20 @@
           "maximum": 0.6,
           "default": 0
         },
+        "ripeNodDeg": {
+          "description": "Ripe Nod: how far the fruit tilts off its stalk's line as it ripens, from none when its colour breaks to this when ripe (a lotus's drying receptacle bends over; 0 stays upright).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 150,
+          "default": 0
+        },
+        "sizeAtSet01": {
+          "description": "Size at Set: the fruit's size as it sets, a share of its full size (0 grows from nothing; a lotus's receptacle is already about a third of its width in the open flower).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.9,
+          "default": 0
+        },
         "faceSeedCount": {
           "description": "Seeds set in the flat face a distal truncation leaves, on the golden angle (a lotus's receptacle holds about 10 .. 30); 0 = none.",
           "type": "number",
@@ -6439,7 +6568,7 @@
           "default": [0.716, 0.019, 0.019]
         }
       },
-      "required": ["aggregation", "subunitCount", "radiusM", "elongation", "densityKgPerM3", "setFraction01", "variantCount", "asymmetry01", "peakPos01", "distalTaper01", "endBluntness01", "polarIndent01", "ribCount", "ribDepth01", "flatness01", "locularBulge01", "gravitropism", "curvature01", "wingCount", "wingLengthRatio", "wingWidthRatio", "wingSpreadDeg", "cupuleCover01", "cupuleSpines01", "calyxPersists", "distalTruncation01", "faceSeedCount", "faceSeedRadiusM", "faceSeedSink01", "immatureAlbedo", "matureAlbedo"],
+      "required": ["aggregation", "subunitCount", "radiusM", "elongation", "densityKgPerM3", "setFraction01", "variantCount", "asymmetry01", "peakPos01", "distalTaper01", "endBluntness01", "polarIndent01", "ribCount", "ribDepth01", "flatness01", "locularBulge01", "gravitropism", "curvature01", "wingCount", "wingLengthRatio", "wingWidthRatio", "wingSpreadDeg", "cupuleCover01", "cupuleSpines01", "calyxPersists", "distalTruncation01", "ripeNodDeg", "sizeAtSet01", "faceSeedCount", "faceSeedRadiusM", "faceSeedSink01", "immatureAlbedo", "matureAlbedo"],
       "additionalProperties": false
     },
     "FruitPatch": {
@@ -6620,6 +6749,20 @@
           "type": "number",
           "minimum": 0,
           "maximum": 0.6,
+          "default": 0
+        },
+        "ripeNodDeg": {
+          "description": "Ripe Nod: how far the fruit tilts off its stalk's line as it ripens, from none when its colour breaks to this when ripe (a lotus's drying receptacle bends over; 0 stays upright).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 150,
+          "default": 0
+        },
+        "sizeAtSet01": {
+          "description": "Size at Set: the fruit's size as it sets, a share of its full size (0 grows from nothing; a lotus's receptacle is already about a third of its width in the open flower).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.9,
           "default": 0
         },
         "faceSeedCount": {
@@ -8209,6 +8352,20 @@
           "maximum": 1,
           "default": 0
         },
+        "flower.stamenCount": {
+          "description": "Stamens: how many stand round the flower's centre, in place of a plain centre (0); a lotus's a few hundred round its young receptacle.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 400,
+          "default": 0
+        },
+        "flower.stamenLengthRatio": {
+          "description": "Stamen length (× petal length).",
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1.2,
+          "default": 0.25
+        },
         "flower.rayFloretCount": {
           "description": "Capitulum Ray Florets.",
           "type": "number",
@@ -8251,6 +8408,33 @@
           "maximum": 0.02,
           "default": null
         },
+        "flower.openFloretShare01": {
+          "description": "Open disc florets: the outer share of the disc's radius whose florets are open (anthesis runs from the rim in), drawn in openFloretAlbedo; null = the disc albedo throughout.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.3
+        },
+        "flower.openFloretAlbedo": {
+          "description": "Albedo: open disc florets (their corollas and pollen); null = none drawn apart. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": null
+        },
+        "flower.involucreBractCount": {
+          "description": "Involucre: the bracts (phyllaries) that cup a capitulum's back, in overlapping series round its rim, in the calyx's albedo; 0 = none.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120,
+          "default": 0
+        },
+        "flower.involucreBractLengthRatio": {
+          "description": "Involucral bract length (× disc radius).",
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1.5,
+          "default": 0.35
+        },
         "flower.rayLengthRatio": {
           "description": "Ray Length (× disc radius).",
           "type": "number",
@@ -8263,6 +8447,12 @@
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.01, "maximum": 0.85 },
           "default": [0.85, 0.717, 0.76]
+        },
+        "flower.petalTipAlbedo": {
+          "description": "Albedo of the petal tips, the petal's colour running to it from the base; null = the petal albedo, a little paler at the tip. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.85 },
+          "default": null
         },
         "flower.labellumAlbedo": {
           "description": "Albedo of the lip (zygomorphic flowers); null = the petal albedo. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02.",
@@ -8468,6 +8658,20 @@
           "type": "number",
           "minimum": 0,
           "maximum": 0.6,
+          "default": 0
+        },
+        "fruit.ripeNodDeg": {
+          "description": "Ripe Nod: how far the fruit tilts off its stalk's line as it ripens, from none when its colour breaks to this when ripe (a lotus's drying receptacle bends over; 0 stays upright).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 150,
+          "default": 0
+        },
+        "fruit.sizeAtSet01": {
+          "description": "Size at Set: the fruit's size as it sets, a share of its full size (0 grows from nothing; a lotus's receptacle is already about a third of its width in the open flower).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.9,
           "default": 0
         },
         "fruit.faceSeedCount": {
@@ -9410,6 +9614,13 @@
           "description": "Sinus angle (degrees) at a peltate pad's notch (0 = entire). null = auto.",
           "type": ["number", "null"],
           "default": null
+        },
+        "^orders\\[[0-9]+\\]\\.leaf\\.padVeinCount$": {
+          "description": "Primary veins radiating from a peltate pad's centre, drawn paler, meeting in a pale navel over the petiole; 0 = none.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 40,
+          "default": 0
         },
         "^orders\\[[0-9]+\\]\\.leaf\\.pitcherHoodRatio$": {
           "description": "Pitcher Hood (× mouth width).",

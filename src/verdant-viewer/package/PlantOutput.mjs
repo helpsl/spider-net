@@ -90,10 +90,12 @@ function readMeshStreamAt(v, a) {
   if (x !== null) o.origin = x;
   x = (v.getUint32(a + 68, true) ? typed(v, a + 68, Float32Array) : null);
   if (x !== null) o.loadOffset = x;
-  o.wind = typed(v, a + 76, Float32Array);
-  o.order = typed(v, a + 84, Float32Array);
-  o.ao = typed(v, a + 92, Float32Array);
-  o.index = typed(v, a + 100, Uint32Array);
+  x = (v.getUint32(a + 76, true) ? typed(v, a + 76, Uint32Array) : null);
+  if (x !== null) o.attachPoint = x;
+  o.wind = typed(v, a + 84, Float32Array);
+  o.order = typed(v, a + 92, Float32Array);
+  o.ao = typed(v, a + 100, Float32Array);
+  o.index = typed(v, a + 108, Uint32Array);
   return o;
 }
 
@@ -192,18 +194,22 @@ function readInstanceSetAt(v, a) {
   if (x !== null) o.bend = x;
   x = offset(v, a + 144, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.bendMax = x;
-  x = (v.getUint32(a + 148, true) ? typed(v, a + 148, Int16Array) : null);
+  x = offset(v, a + 148, (v, a) => v.getFloat64(a, true));
+  if (x !== null) o.ripeNod = x;
+  x = offset(v, a + 152, (v, a) => v.getFloat64(a, true));
+  if (x !== null) o.sizeAtSet = x;
+  x = (v.getUint32(a + 156, true) ? typed(v, a + 156, Int16Array) : null);
   if (x !== null) o.loadOffset = x;
-  x = offset(v, a + 156, (v, a) => v.getFloat64(a, true));
+  x = offset(v, a + 164, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.loadOffsetMax = x;
-  x = (v.getUint32(a + 160, true) ? typed(v, a + 160, Uint16Array) : null);
+  x = (v.getUint32(a + 168, true) ? typed(v, a + 168, Uint16Array) : null);
   if (x !== null) o.life = x;
-  x = offset(v, a + 168, (v, a) => v.getFloat64(a, true));
+  x = offset(v, a + 176, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.lifeMax = x;
-  o.swells = v.getUint8(a + 172) !== 0;
-  x = (v.getUint32(a + 176, true) ? typed(v, a + 176, Uint32Array) : null);
-  if (x !== null) o.anchorTube = x;
+  o.swells = v.getUint8(a + 180) !== 0;
   x = (v.getUint32(a + 184, true) ? typed(v, a + 184, Uint32Array) : null);
+  if (x !== null) o.anchorTube = x;
+  x = (v.getUint32(a + 192, true) ? typed(v, a + 192, Uint32Array) : null);
   if (x !== null) o.attachPoint = x;
   return o;
 }
@@ -451,7 +457,7 @@ function readLinearOrganSetAt(v, a) {
   o.material = OrganMaterialNames[v.getUint8(a)];
   o.years = v.getFloat64(a + 8, true);
   o.mesh = readMeshStreamAt(v, a + 16);
-  o.rate = typed(v, a + 124, Float32Array);
+  o.rate = typed(v, a + 132, Float32Array);
   return o;
 }
 
@@ -478,7 +484,7 @@ function readPlantOutputAt(v, a) {
   let x;
   x = offset(v, a + 224, readWindRigAt);
   if (x !== null) o.windRig = x;
-  o.instanceSets = list(v, a + 228, 192, readInstanceSetAt);
+  o.instanceSets = list(v, a + 228, 200, readInstanceSetAt);
   o.organSets = list(v, a + 236, 8, (v, a) => union(v, a, OrganSetReaders));
   o.season = v.getFloat64(a + 248, true);
   o.seasonKeys = fixed(v, a + 256, 4, 8, (v, a) => v.getFloat64(a, true));

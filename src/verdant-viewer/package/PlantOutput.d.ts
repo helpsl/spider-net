@@ -77,6 +77,10 @@ export interface MeshStream {
    * a viewer adds loadOffset × the crop's weight at the season, after any growth from
    * `origin`. Present when the plant bears hanging fruit. */
   loadOffset?: Float32Array;
+  /** The tube point (index into the plant's tube points, as InstanceSet.attachPoint) each
+   * vertex moves with as the wood bends in the wind; 0xffffffff: none. Its `wind` sway is its
+   * own beyond that point. Absent: no vertex is attached. */
+  attachPoint?: Uint32Array;
   /** Wind weights per vertex: sway (0..1, from the base), flutter (0..1), phase (radians). */
   wind: Float32Array;
   /** Branch order per vertex: axes 0, 1, 2…; leaves at order + 0.5, flowers at + 0.8. */
@@ -277,7 +281,9 @@ export interface InstanceSet {
    * | timeline | 0 | 1 | 2 | 3 | size (scales the placement) | ripeness (color to color2) |
    * |---|---|---|---|---|---|---|
    * | organ | appears | full | goes | gone | ph < t2 ? ramp(t0, t1) : 1 - ramp(t2, t3) | 0 |
-   * | fruit | set | full size, colour breaks | ripe | falls | ph ≥ t3 ? 0 : ramp(t0, t1) | ramp(t1, t2) |
+   * | fruit | set | full size, colour breaks | ripe | falls | ph ≥ t3 or ph < t0 ? 0 : s + (1 - s) ramp(t0, t1) | ramp(t1, t2) |
+   *
+   * (s: sizeAtSet, 0 when absent.)
    *
    * Rounding keeps each instance's order (t0 rounds down, t1 up, t2 down, t3 up). The
    * instance's index is stable: a game can hide one fruit and spawn it as its own object
@@ -294,6 +300,12 @@ export interface InstanceSet {
    * direction over z, then placed. Absent: no instance bends. */
   bend?: Uint8Array;
   bendMax?: number;
+  /** Fruit that nods as it ripens (radians at full ripeness): with the ripeness r of its
+   * timeline, a vertex p, after any bend, turns about the template's origin by r × ripeNod,
+   * +Z toward +Y (about −X), before it is placed. Absent: none nods. */
+  ripeNod?: number;
+  /** Fruit's size as it sets, a share of its full size (the timeline's s). Absent: 0. */
+  sizeAtSet?: number;
   /** count × 3 snorm16 × loadOffsetMax: each instance's move under the full crop (as
    * MeshStream.loadOffset, metres), added to its position times the crop's weight at the
    * season; the shape keeps its turn. Present when some instance in the set moves. */

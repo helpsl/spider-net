@@ -110,16 +110,19 @@ rule('stemCount', (s) => s.meristemLayout === 'branching_axes', 'Only for branch
 rule('stemRowLength', (s) => s.meristemLayout === 'branching_axes' && Math.round(s.stemCount) > 1, 'One stem');
 rule('shortShootLeaves shortShootLengthFrac shortShootAngleDeg shortShootLeafAngleDeg', Pos('shortShootFraction'), 'No short shoots');
 rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale petalCount petalLength corollaWhorls petalApexShape petalCurl corollaFusion corollaCup spatheWrap'
-  + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier panicleClusterSize phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius discPitch rayLengthRatio'
-  + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitSet fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve fruitWingCount fruitCupuleCover fruitCalyxPersists fruitTruncation reproRoughness',
+  + ' terminalOrgan peduncleGrav whorlTiers unitsPerTier panicleClusterSize phenologySpread bloomTime floweringTime ripeTime fruitFallTime flowersPerApex apexFlowerTiltDeg apexFlowerAngleDeg apexFlowerProb rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius discPitch openFloretShare involucreBracts involucreBractLength stamenCount stamenLength rayLengthRatio'
+  + ' subunitCount fruitAggregation fruitScale fruitElongation fruitDensity fruitSet fruitPeak fruitTaper fruitBluntness fruitPolarIndent fruitRibCount fruitRibDepth fruitFlatness fruitLoment fruitGrav fruitCurve fruitWingCount fruitCupuleCover fruitCalyxPersists fruitTruncation fruitRipeNodDeg fruitSizeAtSet reproRoughness',
   Flowers, 'No flowers (Inflorescence Type is None)');
-rule('rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius discPitch rayLengthRatio', Both(Flowers, IsSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
+rule('rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius discPitch involucreBracts involucreBractLength rayLengthRatio', Both(Flowers, IsSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
 rule('spikeLength spikeRadius spikeFloretsPerM spikeTaper spikeFloret spikeRows', Both(Flowers, IsSet('inflorescenceType', 'spike')), 'Only for a spike');
 rule('barkPatternScale barkRelief barkSecondaryAlbedo', (s) => s.barkPattern !== 'smooth' || (s.oldBarkFromRadius > 0 && s.oldBarkPattern !== 'smooth'), 'Only with a bark pattern');
 rule('oldBarkPattern oldBarkAlbedo', (s) => s.oldBarkFromRadius > 0, 'No old bark (its radius is 0)');
 rule('fruitWingLength fruitWingWidth fruitWingSpreadDeg', Both(Flowers, Pos('fruitWingCount')), 'No wings');
 rule('fruitCupuleSpines', Both(Flowers, Pos('fruitCupuleCover')), 'No cupule');
 rule('fruitFaceSeeds', Both(Flowers, Pos('fruitTruncation')), 'No flat face (Distal Truncation 0)');
+rule('openFloretShare', Both(Flowers, Both(IsSet('inflorescenceType', 'capitulum'), Pos('discPitch'))), 'Only for a disc of florets (Disc Floret Spacing)');
+rule('stamenLength', Both(Flowers, Pos('stamenCount')), 'No stamens');
+rule('padVeins', Pos('petioleInsertion', 0.32), 'Not a peltate pad (Petiole Insertion)');
 rule('fruitFaceSeedRadius fruitFaceSeedSink', Both(Flowers, Both(Pos('fruitTruncation'), Pos('fruitFaceSeeds'))), 'No seeds in the face');
 rule('staminatePosition staminateCount staminateShootShare staminateLength staminateRadius staminatePendulous staminateBloomTime staminateShedTime staminateAlbedo', IsSet('staminateLayout', 'catkin'), 'No catkins (Staminate Structure is None)');
 rule('spikeAwnLength', Both(Flowers, Both(IsSet('inflorescenceType', 'spike'), IsSet('spikeFloret', 'spikelet'))), 'Only for a spike of spikelets');

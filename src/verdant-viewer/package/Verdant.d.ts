@@ -170,8 +170,13 @@ export type Preset = VerdantPreset;
  * fruit.distalTruncation01: a fruit cut flat at its far end; faceSeedCount, faceSeedRadiusM
  * and faceSeedSink01: seeds sunk in pits over that face (a lotus's receptacle). fruit.calyxPersists
  * false: no calyx under the fruit. Every triangle is wound counter-clockwise seen from the
- * side its vertex normals face (some leaves and twig clusters' wood were wound the other way). */
-export declare const API_VERSION: 37;
+ * side its vertex normals face (some leaves and twig clusters' wood were wound the other way).
+ * 38: MeshStream.attachPoint: a flower or fruit stalk's vertices move with the tube point it
+ * stands on, as instances do, and their sway is their own beyond it. fruit.ripeNodDeg and
+ * InstanceSet.ripeNod: fruit that tilts over as it ripens. fruit.sizeAtSet01 and
+ * InstanceSet.sizeAtSet: fruit that sets at a share of its size. A flower culm (a scape) has
+ * the stalk's timeline: it rises before its bud and stands till its fruit falls. */
+export declare const API_VERSION: 38;
 export type ApiVersion = typeof API_VERSION;
 
 /** A pass of the build as it starts: its name, and the fraction of the build done. */

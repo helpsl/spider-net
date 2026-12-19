@@ -14,7 +14,7 @@
 export * from './PlantOutput.mjs';
 import { readBladeOrganSet, readCrown, readMeshStream, readPlantMaterials, readPlantResult, readSiteVigor } from './PlantOutput.mjs';
 
-export const API_VERSION = 37;
+export const API_VERSION = 38;
 
 // JSON as JSON.stringify writes it, but -0 keeps its sign (the same plant, bit for bit)
 function jsonOf(value) {

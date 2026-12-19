@@ -12,7 +12,7 @@ import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, 
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, VsTubeWind, WindUnit, WindUnitRest, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake } from './Shaders';
+import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, VsTubeWind, WindUnit, WindUnitRest, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake, FsWater } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
 import { BakeTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { BindWind, WindFitError, WindTubes, type WindStep } from './Wind';
@@ -73,8 +73,9 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       [progTubeFar, MakeProg(VsTube, FsNone)], [progOrgan, MakeProg(VsOrgan, FsNone)], [progFrond, MakeProg(VsFrond, FsNone)],
     ]);
     const progSky = MakeProg(VsSky, FsSky);
+    const progWater = MakeProg(VsSky, FsWater);
     // the frame's shared uniforms (FrameGlsl): one buffer for the view, one for the sun's
-    for (const p of [progMain, progInst, progLine, progTube, progTubeFar, progOrgan, progFrond, progSky, ...shadowProgs.values()]) {
+    for (const p of [progMain, progInst, progLine, progTube, progTubeFar, progOrgan, progFrond, progSky, progWater, ...shadowProgs.values()]) {
       BindBlock(p, 'Frame', FrameBinding);
       BindBlock(p, 'Draws', DrawsBinding);
       gl.useProgram(p);
@@ -608,6 +609,23 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             const tris = DrawInstances(prog, instMeshes, pass, slot, setMat);
             if (!shadow) drawnTris += tris;
           }
+        }
+        if (!shadow && only === undefined && state.waterLevel > 0.02) {
+          // the water's surface over all that is under it (FsWater)
+          gl.useProgram(progWater);
+          gl.uniformMatrix4fv(Loc(progWater, 'uInvVP'), false, M4.invert(vp));
+          gl.uniform3fv(Loc(progWater, 'uSunDisc'), ex(day.sunDisc));
+          gl.uniform1f(Loc(progWater, 'uSunCos'), Math.cos(0.004654));
+          gl.uniform1f(Loc(progWater, 'uWaterY'), state.waterLevel);
+          gl.bindVertexArray(null);
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          gl.depthMask(false);
+          gl.depthFunc(gl.LEQUAL);   // (past the far plane the ground's depth and its are both 1)
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.depthFunc(gl.LESS);
+          gl.depthMask(true);
+          gl.disable(gl.BLEND);
         }
       };
       // the sun's view of the plant into its volume when what it shows has changed (not the wind:

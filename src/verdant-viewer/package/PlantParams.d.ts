@@ -436,6 +436,9 @@ export interface VerdantLeaf {
   cladodeOvalProfile01: number;
   /** Sinus angle (degrees) at a peltate pad's notch (0 = entire). null = auto. Default null. */
   padSinusDeg: number | null;
+  /** Primary veins radiating from a peltate pad's centre, drawn paler, meeting in a pale navel
+   * over the petiole; 0 = none. Range 0 .. 40. Default 0. */
+  padVeinCount: number;
   /** Pitcher Hood (× mouth width). Range 0 .. 2. Default 0. */
   pitcherHoodRatio: number;
   /** Pitcher Wing (× tube radius). Range 0 .. 2. Default 0. */
@@ -1152,6 +1155,11 @@ export interface VerdantFlower {
   petalApexRoundness01: number;
   /** Petal Curl (Across). Range 0 .. 1. Default 0. */
   petalCurl01: number;
+  /** Stamens: how many stand round the flower's centre, in place of a plain centre (0); a lotus's
+   * a few hundred round its young receptacle. Range 0 .. 400. Default 0. */
+  stamenCount: number;
+  /** Stamen length (× petal length). Range 0.05 .. 1.2. Default 0.25. */
+  stamenLengthRatio: number;
   /** Capitulum Ray Florets. Range 3 .. 60. Default 12. */
   rayFloretCount: number;
   /** Ray floret series: 1 a single ring; more, a double head whose inner series are shorter and
@@ -1167,12 +1175,29 @@ export interface VerdantFlower {
   /** Disc floret spacing (m): the disc florets, achenes as the head ripens, set this far apart
    * in a golden-angle spiral over the receptacle (a sunflower's about 0.005); null = a smooth disc. Range 0.001 .. 0.02. Default null. */
   discFloretPitchM: number | null;
+  /** Open disc florets: the outer share of the disc's radius whose florets are open (anthesis
+   * runs from the rim in), drawn in openFloretAlbedo; null = the disc albedo throughout. Range 0 .. 1. Default 0.3. */
+  openFloretShare01: number;
+  /** Albedo: open disc florets (their corollas and pollen); null = none drawn apart.
+   * Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+   * reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default null. */
+  openFloretAlbedo: VerdantAlbedo | null;
+  /** Involucre: the bracts (phyllaries) that cup a capitulum's back, in overlapping series round
+   * its rim, in the calyx's albedo; 0 = none. Range 0 .. 120. Default 0. */
+  involucreBractCount: number;
+  /** Involucral bract length (× disc radius). Range 0.05 .. 1.5. Default 0.35. */
+  involucreBractLengthRatio: number;
   /** Ray Length (× disc radius). Range 0.2 .. 4. Default 2.2. */
   rayLengthRatio: number;
   /** Albedo: petal.
    * Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
    * reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.85, 0.717, 0.76]. */
   petalAlbedo: VerdantAlbedo;
+  /** Albedo of the petal tips, the petal's colour running to it from the base; null = the petal
+   * albedo, a little paler at the tip.
+   * Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
+   * reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default null. */
+  petalTipAlbedo: VerdantAlbedo | null;
   /** Albedo of the lip (zygomorphic flowers); null = the petal albedo.
    * Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal
    * reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default null. */
@@ -1259,6 +1284,12 @@ export interface VerdantFruit {
   /** Distal truncation: the share of the outline cut from the fruit's far end, leaving a flat
    * face (0 closed to a point; a lotus's obconic receptacle about 0.2). Range 0 .. 0.6. Default 0. */
   distalTruncation01: number;
+  /** Ripe Nod: how far the fruit tilts off its stalk's line as it ripens, from none when its
+   * colour breaks to this when ripe (a lotus's drying receptacle bends over; 0 stays upright). Range 0 .. 150. Default 0. */
+  ripeNodDeg: number;
+  /** Size at Set: the fruit's size as it sets, a share of its full size (0 grows from nothing;
+   * a lotus's receptacle is already about a third of its width in the open flower). Range 0 .. 0.9. Default 0. */
+  sizeAtSet01: number;
   /** Seeds set in the flat face a distal truncation leaves, on the golden angle (a lotus's
    * receptacle holds about 10 .. 30); 0 = none. Range 0 .. 60. Default 0. */
   faceSeedCount: number;
