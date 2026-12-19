@@ -17,6 +17,8 @@
       display: flex;
       align-items: center;
       gap: 5px;
+      // A group wider than the bar (the tools, in a narrow window) wraps too: none is cut off.
+      flex-wrap: wrap;
 
       & + .tool-group {
         padding-left: 10px;
