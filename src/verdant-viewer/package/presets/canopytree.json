@@ -1,7 +1,7 @@
 {
  "notes": [
   "ecology.warmestMonthMinC: its site: lowland rainforest, in the closed canopy",
-  "orders[0].branchingStart01: a straight bole clear to the crown; glossy evergreen leaves drawn to a drip tip",
+  "orders[0].branchingStart01: a straight bole clear to about half the height, then a broad spreading crown; glossy evergreen leaves drawn to a drip tip",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
   "wood.barkPattern: thin, flaking",
@@ -62,10 +62,10 @@
   "orders[4].lengthRatio": 0.45,
   "orders[5].internodeLengthM": 0.025,
   "orders[5].lengthRatio": 0.4,
-  "view.distanceM": 60,
-  "view.targetHeightM": 18.5,
+  "view.distanceM": 72,
+  "view.targetHeightM": 18,
   "orders[0].leaf.abscission01": 0,
-  "orders[0].branchingStart01": 0.65,
+  "orders[0].branchingStart01": 0.5,
   "orders[0].shadeTolerance01": 0.7,
   "wood.buttressFlangeCount": 4,
   "wood.buttressReachRatio": 1,

@@ -1,7 +1,8 @@
 {
  "notes": [
   "ecology.warmestMonthMinC: its site: wet, acid, barren bog",
-  "orders[0].leaf.pitcherHoodRatio: hood, wing (ala), peristome"
+  "orders[0].leaf.pitcherHoodRatio: hood, wing (ala), peristome",
+  "habit.basalCrownRadiusM: an upright Sarracenia clump: pitchers 30-90 cm rising near vertical from a branching rhizome in a loose vase 30-60 cm across"
  ],
  "params": {
   "ecology.warmestMonthMinC": 16,
@@ -17,7 +18,7 @@
   "material.leafTransmittanceRatio": 0.45,
   "seed": 29481,
   "habit.meristemLayout": "BasalRosette",
-  "habit.basalCrownRadiusM": 0.04,
+  "habit.basalCrownRadiusM": 0.07,
   "orders[0].tropism.gravitropism": -0.35,
   "orders[0].tropism.selfWeightSag": 0.12,
   "orders[0].leaf.complexity": "Simple",
@@ -41,7 +42,7 @@
   "orders[0].leaf.sizeM": 0.4,
   "view.distanceM": 1.15,
   "view.targetHeightM": 0.24,
-  "rosette.innerLeafAngleDeg": 8,
-  "rosette.outerLeafAngleDeg": 25
+  "rosette.innerLeafAngleDeg": 12,
+  "rosette.outerLeafAngleDeg": 30
  }
 }

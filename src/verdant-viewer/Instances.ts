@@ -261,11 +261,19 @@ export const enum AttachIn { None = 0, Time = 1, Bend = 2, Third = 3 }
 export function UploadTexels(words: Uint32Array, base: number) {
   const gl = scene.gl, B = scene.instBatch;
   if (!B || !words.length) return;
-  const texels = words.length / 4, row = base / InstTexW, full = Math.floor(texels / InstTexW), rest = texels - full * InstTexW;
+  const texels = words.length / 4, full = Math.floor(texels / InstTexW), rest = texels - full * InstTexW, H = B.layerRows;
   gl.activeTexture(gl.TEXTURE0 + InstUnit);
-  gl.bindTexture(gl.TEXTURE_2D, B.tex);
-  if (full) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, InstTexW, full, gl.RGBA_INTEGER, gl.UNSIGNED_INT, words.subarray(0, full * InstTexW * 4));
-  if (rest) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row + full, rest, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, words.subarray(full * InstTexW * 4));
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, B.tex);
+  // (the whole rows a layer at a time: a set may run on from one layer into the next)
+  for (let row = base / InstTexW, done = 0; done < full;) {
+    const n = Math.min(full - done, H - (row % H));
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, row % H, Math.floor(row / H), InstTexW, n, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, words.subarray(done * InstTexW * 4, (done + n) * InstTexW * 4));
+    row += n; done += n;
+  }
+  if (rest) {
+    const row = base / InstTexW + full;
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, row % H, Math.floor(row / H), rest, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, words.subarray(full * InstTexW * 4));
+  }
   gl.activeTexture(gl.TEXTURE0);
 }
 
@@ -790,7 +798,9 @@ export interface InstBatch {
   vao: WebGLVertexArrayObject;
   vbo: WebGLBuffer;
   ibo: WebGLBuffer;
+  /** The instances' texture (a texture array: InstTexW wide, layerRows rows a layer). */
   tex: WebGLTexture;
+  layerRows: number;
   /** The draw table's buffer and the entries it can hold at a binding (its block's size). */
   ubo: WebGLBuffer;
   cap: number;
@@ -886,13 +896,15 @@ export function InstanceBatchEnd(meshes: (InstMesh | null)[]) {
   }
   const tex = gl.createTexture()!;
   gl.activeTexture(gl.TEXTURE0 + InstUnit);
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, InstTexW, Math.max(1, rows));
+  // (as many rows a layer as the device allows, the rest on further layers)
+  const layerRows = Math.max(1, Math.min(rows, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)), layers = Math.max(1, Math.ceil(rows / layerRows));
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA32UI, InstTexW, layerRows, layers);
   gl.activeTexture(gl.TEXTURE0);
   const B = scene.instBatchGpu;
-  scene.instBatch = { vao, vbo, ibo, tex, ubo: gl.createBuffer()!, cap: B.cap, chunkBytes: B.chunkBytes, multi: B.multi };
+  scene.instBatch = { vao, vbo, ibo, tex, layerRows, ubo: gl.createBuffer()!, cap: B.cap, chunkBytes: B.chunkBytes, multi: B.multi };
   for (const im of meshes) if (im && !im.lod) UploadTexels(im.pk, im.base);
 }
 
@@ -996,9 +1008,10 @@ export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P
   gl.bufferData(gl.UNIFORM_BUFFER, table, gl.STREAM_DRAW);
   gl.bindBuffer(gl.UNIFORM_BUFFER, null);
   gl.activeTexture(gl.TEXTURE0 + InstUnit);
-  gl.bindTexture(gl.TEXTURE_2D, B.tex);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, B.tex);
   gl.activeTexture(gl.TEXTURE0);
   gl.uniform1i(Loc(prog, 'uInst'), InstUnit);
+  gl.uniform1i(Loc(prog, 'uInstRows'), B.layerRows);
   gl.bindVertexArray(B.vao);
   const uBase = Loc(prog, 'uDrawBase');
   let tris = 0, mat: string | null = null;

@@ -246,7 +246,8 @@ export const VsMain = `#version 300 es
     vN = normalize(wn); vC = keyedColour(aCol, aCol2, aCol3); vW = aWind; vOrd = aUVOA.z; vAO = aUVOA.w;
   }`;
 
-/** The instances' texture's width in texels (InstanceTexels: an instance is 2 or 3 of them). */
+/** The instances' texture's width in texels (InstanceTexels: an instance is 2 or 3 of them). Its rows run on
+ * through the layers of a texture array, as many rows a layer as the device's texture size allows. */
 export const InstTexW = 2048;
 /** Its texture unit. */
 export const InstUnit = 11;
@@ -286,7 +287,8 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
   vec4 iTime;                          // unorm8 x 4 over uTMin + uTRange; 0 when absent
   uint iAttach;                        // the tube point it moves with (InstanceSet.attachPoint); none: 0xffffffff
   ${FrameGlsl}
-  uniform highp usampler2D uInst;      // the instances (InstanceTexels)
+  uniform highp usampler2DArray uInst; // the instances (InstanceTexels)
+  uniform int uInstRows;               // its rows a layer
   layout(std140) uniform Draws { highp vec4 uD[${cap * DrawVec4s}]; };
   uniform int uDrawBase;               // the draw's entry (with a multi-draw: its first's)
   uniform float uVary;                 // 1: leaves, each its own chlorophyll
@@ -333,7 +335,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
   out vec3 vN, vC, vW, vP;
   out float vOrd, vAO;
   flat out float vNormalUp;
-  uvec4 texel(int t) { return texelFetch(uInst, ivec2(t % ${InstTexW}, t / ${InstTexW}), 0); }
+  uvec4 texel(int t) { int row = t / ${InstTexW}; return texelFetch(uInst, ivec3(t % ${InstTexW}, row % uInstRows, row / uInstRows), 0); }
   vec4 bytes(uint w) { return vec4(float(w & 255u), float((w >> 8) & 255u), float((w >> 16) & 255u), float(w >> 24)); }
   void entry() {
     int e = (uDrawBase + ${multi ? 'gl_DrawID' : '0'}) * ${DrawVec4s};
