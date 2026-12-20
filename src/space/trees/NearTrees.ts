@@ -1232,7 +1232,9 @@ export default class NearTrees {
   private readonly tubeGrids: ReturnType<typeof TubeGrids>[];
   /** The trees drawn whole this frame, and how many of their own meshes' indices (OrderCounts: all, for the ones the camera or player is in). */
   /** Trees drawn whole this frame: where, and per set the runs of its instances drawn (first, count, ...: see Prepare). */
-  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, slope: [number, number], inside: boolean, runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns, pose: [number, number] | null, twigs: number }[] = [];
+  private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, slope: [number, number], inside: boolean, runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns, pose: [number, number] | null, twigs: number,
+    /** Of a tree with only its nearest clusters drawn so (see Settings.LeavesWithin): its place among the placed trees, and the wind's strength on its limbs (0: they stand still, so does it). */
+    clustersOf?: { tree: number, strength: number } }[] = [];
   /** Tube segments and tips drawn last frame (for checking the cost), and their triangles. */
   readonly TubesDrawn = [0, 0];
   /** Whether trees drawn whole leave out the parts of their crowns off screen, and thin out those further off (for measuring). */
@@ -1963,7 +1965,8 @@ export default class NearTrees {
    */
   PoseWind() {
     const { gl } = this, speed = (this.WindTest ?? Settings.TreeWind) ? Math.min(this.WindSpeed, WindSpeedMost) : 0;
-    const trees = speed > 0 ? this.detailedNow.filter((tree) => this.detailedBuffers.get(tree.tree)?.wind) : [];
+    // (A tree with only its nearest clusters so as its limbs are: still where they are.)
+    const trees = speed > 0 ? this.detailedNow.filter((tree) => this.detailedBuffers.get(tree.tree)?.wind && (!tree.clustersOf || tree.clustersOf.strength > 0)) : [];
     this.windPoses.Begin(trees.length);
     this.limbPoses.Begin(this.limbPosed.length);
     if (!trees.length && !this.limbPosed.length)
@@ -1973,7 +1976,7 @@ export default class NearTrees {
     for (const tree of trees) {
       // (The wind in the tree's own frame: treePoint's turn undone. Each tree sways at its own time: its heading tells them apart.)
       const c = Math.cos(tree.yaw), s = Math.sin(tree.yaw);
-      tree.pose = this.windPoses.Pose(this.detailedBuffers.get(tree.tree)!.wind!, speed, wx * c - wz * s, wx * s + wz * c, this.Time, (tree.yaw * 7.31) % (2 * Math.PI), undefined, tree.twigs);
+      tree.pose = this.windPoses.Pose(this.detailedBuffers.get(tree.tree)!.wind!, speed * Math.sqrt(tree.clustersOf?.strength ?? 1), wx * c - wz * s, wx * s + wz * c, this.Time, (tree.yaw * 7.31) % (2 * Math.PI), undefined, tree.twigs);
     }
     // (The others: as a tree drawn whole is, its trunk's and limbs' points alone. The wind's push goes as its speed squared: so its fade.)
     for (const { rig, yaw, strength } of this.limbPosed) {
@@ -2524,7 +2527,8 @@ export default class NearTrees {
             for (let m = mask; m; m &= m - 1)
               NearClustersDrawn++;
             // (Their twigs without their own sway: the tree's limbs carry them, as they do its pictures.)
-            this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, slope: tree.slope, inside: false, runs, woodRuns, tubeRuns, pose: null, twigs: 0 });
+            this.detailedNow.push({ tree: tree.species, base, up: tree.up, yaw: tree.yaw, size: tree.size, slope: tree.slope, inside: false, runs, woodRuns, tubeRuns, pose: null, twigs: 0,
+              clustersOf: { tree: i, strength: 0 } });
           }
         }
       }
@@ -2559,6 +2563,8 @@ export default class NearTrees {
     // (Whether the other trees sway this frame: see PoseWind.)
     const windy = this.limbPoses.Available && (this.WindTest ?? Settings.TreeWind) && this.WindSpeed > 0;
     this.limbPosed = [];
+    /** The wind's strength on the limbs of the trees with clusters drawn in 3D (by their place): their leaves and twigs sway with it. */
+    const limbStrength = new Map<number, number>();
     const nearFade = NearFade(), fade = 1;
     const bandOf = (metres: number) => metres < WoodBandNear ? 0 : 1 + Math.floor(Math.log(metres / WoodBandNear) / Math.log(WoodBandStep));
     placed.forEach((tree, i) => {
@@ -2600,6 +2606,8 @@ export default class NearTrees {
         if (limbRig && nearestOf[i] < LimbWindRange && this.limbPosed.length < LimbPosesMost) {
           [data[o + 11], data[o + 12]] = this.limbPoses.Corner(this.limbPosed.length);
           this.limbPosed.push({ rig: limbRig, yaw: tree.yaw, strength: Math.min(1, (LimbWindRange - nearestOf[i]) / LimbWindFade) });
+          if (hidden[i])
+            limbStrength.set(i, this.limbPosed[this.limbPosed.length - 1].strength);
         }
         // (With no pictures: the frame's trees as a texture too: where it stands and its heading; its up and size; its slot among the poses.)
         if (!TreePictures && forestTrees + n < ForestTrees) {
@@ -2683,6 +2691,9 @@ export default class NearTrees {
       this.forestFirst[s] = forestTrees;
       forestTrees = Math.min(ForestTrees, forestTrees + list.length);
     });
+    for (const tree of this.detailedNow)
+      if (tree.clustersOf)
+        tree.clustersOf.strength = limbStrength.get(tree.clustersOf.tree) ?? 0;
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     if (!TreePictures && forestTrees) {
       gl.bindTexture(gl.TEXTURE_2D, this.forestTrees);
