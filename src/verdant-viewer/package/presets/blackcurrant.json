@@ -6,6 +6,9 @@
   "habit.clusterMaxSizeRatio: twig clusters where they pay"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 5,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 13,
   "ecology.warmestMonthMaxC": 25,
   "ecology.coldestMonthMinC": -30,

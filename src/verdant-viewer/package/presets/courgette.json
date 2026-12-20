@@ -6,6 +6,9 @@
   "growth.phenologySpread01: flowers from July till frost, fresh flowers beside swelling fruit"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 4,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 18,
   "ecology.warmestMonthMaxC": 32,
   "ecology.coldestMonthMinC": 5,

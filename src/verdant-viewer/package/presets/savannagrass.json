@@ -7,6 +7,9 @@
   "inflorescence.scapeCount: a mature tussock sends up dozens of leafy culms"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 6,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 22,
   "ecology.warmestMonthMaxC": 40,
   "ecology.coldestMonthMinC": 5,

@@ -8,6 +8,10 @@
   "inflorescence.scapeHeightRatio: fruit hangs among the leaves"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 12,
+  "material.leafVeinAngleDeg": 45,
+  "material.leafVeinRelief01": 0.7,
   "ecology.warmestMonthMaxC": 28,
   "ecology.coldestMonthMaxC": 12,
   "ecology.soilMoistureMin01": 0.35,

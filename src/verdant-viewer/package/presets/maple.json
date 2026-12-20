@@ -6,6 +6,9 @@
   "wood.barkPattern: ridged with age"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 5,
+  "material.leafVeinAngleDeg": 50,
   "flower.petalLengthM": 0.003,
   "flower.petalAlbedo": [0.254, 0.323, 0.051],
   "fruit.variantCount": 2,

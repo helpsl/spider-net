@@ -46,7 +46,7 @@ const SiteLimitNames = ['RootMedium', 'CoolSummer', 'HotSummer', 'Frost', 'MildW
 function readPlantResultAt(v, a) {
   const o = {};
   o.plant = readPlantOutputAt(v, a);
-  o.templates = list(v, a + 728, 96, readTemplateAt);
+  o.templates = list(v, a + 736, 96, readTemplateAt);
   return o;
 }
 
@@ -62,6 +62,28 @@ function readPlantMaterialsAt(v, a) {
   o.leaves = readMaterialAt(v, a + 72);
   o.reproductive = readMaterialAt(v, a + 144);
   o.support = readMaterialAt(v, a + 216);
+  o.images = list(v, a + 288, 16, readImageAt);
+  return o;
+}
+
+function readImageAt(v, a) {
+  const o = {};
+  o.width = v.getUint32(a, true);
+  o.height = v.getUint32(a + 4, true);
+  o.pixels = typed(v, a + 8, Uint8Array);
+  return o;
+}
+
+function readTextureInfoAt(v, a) {
+  const o = {};
+  o.index = v.getUint32(a, true);
+  return o;
+}
+
+function readNormalTextureInfoAt(v, a) {
+  const o = {};
+  o.index = v.getUint32(a, true);
+  o.scale = v.getFloat64(a + 8, true);
   return o;
 }
 
@@ -284,6 +306,8 @@ function readMaterialAt(v, a) {
   if (x !== null) o.extras = x;
   x = offset(v, a + 64, readMaterialExtensionsAt);
   if (x !== null) o.extensions = x;
+  x = offset(v, a + 68, readNormalTextureInfoAt);
+  if (x !== null) o.normalTexture = x;
   return o;
 }
 
@@ -346,6 +370,9 @@ function readDiffuseTransmissionAt(v, a) {
   const o = {};
   o.diffuseTransmissionFactor = v.getFloat64(a, true);
   o.diffuseTransmissionColorFactor = fixed(v, a + 8, 3, 8, (v, a) => v.getFloat64(a, true));
+  let x;
+  x = offset(v, a + 32, readTextureInfoAt);
+  if (x !== null) o.diffuseTransmissionTexture = x;
   return o;
 }
 
@@ -512,10 +539,10 @@ function readPlantOutputAt(v, a) {
   x = offset(v, a + 352, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.cropMassKg = x;
   o.materials = readPlantMaterialsAt(v, a + 360);
-  o.site = readSiteVigorAt(v, a + 648);
-  o.bounds = readBoundsAt(v, a + 664);
-  o.stats = readPlantStatsAt(v, a + 712);
-  x = offset(v, a + 724, readMeshStreamAt);
+  o.site = readSiteVigorAt(v, a + 656);
+  o.bounds = readBoundsAt(v, a + 672);
+  o.stats = readPlantStatsAt(v, a + 720);
+  x = offset(v, a + 732, readMeshStreamAt);
   if (x !== null) o.organMesh = x;
   return o;
 }

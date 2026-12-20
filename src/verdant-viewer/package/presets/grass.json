@@ -8,6 +8,9 @@
   "Hundreds of fine blades (1.5 cm wide on 1.25 m)"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 6,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 6,
   "ecology.warmestMonthMaxC": 35,
   "ecology.coldestMonthMinC": -35,

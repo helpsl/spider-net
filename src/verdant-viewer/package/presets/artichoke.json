@@ -6,6 +6,9 @@
   "flower.rayFloretCount: the head has no rays; the fewest and shortest the model draws, hidden in the bracts"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 10,
+  "material.leafVeinAngleDeg": 60,
   "ecology.warmestMonthMinC": 16,
   "ecology.warmestMonthMaxC": 28,
   "ecology.coldestMonthMinC": -3,

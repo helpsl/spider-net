@@ -190,7 +190,12 @@ export type Preset = VerdantPreset;
  * habit.taprootExposed01: a taproot's shoulder above the soil, its rosette on its top.
  * rosette.crownLeafStagger01: an apical rosette's leaves leave the stem staggered down it.
  * orders[].leaf.deadLeavesKept01: dead leaves kept, hanging, on an axis's bare lower nodes.
- * ClimbingMode.Tendril: a stem held off its support by its own tendrils. */
+ * ClimbingMode.Tendril: a stem held off its support by its own tendrils.
+ * material.leafVenation, leafVeinPairs, leafVeinAngleDeg, leafVeinRelief01, leafVeinShade01,
+ * leafVeinNet01: the leaves' veins as a texture (PlantMaterials.images), their relief
+ * Material.normalTexture and the light they hold back
+ * DiffuseTransmission.diffuseTransmissionTexture. A blade's uv v runs along its lamina (0 at
+ * its base and on its petiole; was along the whole leaf). */
 export declare const API_VERSION: 39;
 export type ApiVersion = typeof API_VERSION;
 

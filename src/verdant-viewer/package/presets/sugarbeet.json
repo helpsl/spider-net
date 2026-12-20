@@ -6,6 +6,9 @@
   "rosette.outerLeafAngleDeg: an upright canopy on ascending petioles"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 8,
+  "material.leafVeinAngleDeg": 55,
   "ecology.warmestMonthMinC": 12,
   "ecology.warmestMonthMaxC": 27,
   "ecology.coldestMonthMinC": -6,

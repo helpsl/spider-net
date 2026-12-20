@@ -7,6 +7,10 @@
   "orders[1].phyllotaxis: leaves of the side branches twisted into one level plane (opposite pairs in life; Distichous is the nearest arrangement)"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 9,
+  "material.leafVeinAngleDeg": 55,
+  "material.leafVeinRelief01": 0.7,
   "ecology.warmestMonthMinC": 20,
   "ecology.warmestMonthMaxC": 30,
   "ecology.coldestMonthMinC": 10,

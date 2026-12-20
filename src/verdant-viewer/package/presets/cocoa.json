@@ -5,6 +5,9 @@
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 10,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 24,
   "ecology.warmestMonthMaxC": 34,
   "ecology.coldestMonthMinC": 16,

@@ -13,6 +13,9 @@
   "limbs: short, rising, crooked, wind-flagged; few orders of stubby twigs"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 10,
+  "material.leafVeinAngleDeg": 55,
   "ecology.warmestMonthMinC": 24,
   "ecology.warmestMonthMaxC": 42,
   "ecology.coldestMonthMinC": 12,

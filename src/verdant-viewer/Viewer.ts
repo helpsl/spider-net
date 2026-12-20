@@ -12,11 +12,40 @@ import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, 
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, VsTubeWind, WindUnit, WindUnitRest, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake, FsWater } from './Shaders';
+import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, VsTubeWind, WindUnit, WindUnitRest, VeinUnit, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake, FsWater } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
 import { BakeTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { BindWind, WindFitError, WindTubes, type WindStep } from './Wind';
 import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from './Ui';
+
+// The materials' images on the GPU (PlantMaterials.images), for the materials they came with
+let veinImages: unknown = null;
+const veinTextures: (WebGLTexture | null)[] = [];
+/** The materials' image `index` as a texture: mipmapped, clamped at its edges, linear values. */
+function VeinTexture(index: number): WebGLTexture | null {
+  const gl = scene.gl, images = scene.curMaterials ? scene.curMaterials.images : null;
+  if (!images || index >= images.length) return null;
+  if (veinImages !== images) {
+    for (const t of veinTextures) if (t) gl.deleteTexture(t);
+    veinTextures.length = 0;
+    veinImages = images;
+  }
+  if (!veinTextures[index]) {
+    const image = images[index], t = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, image.width, image.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(image.pixels.buffer, image.pixels.byteOffset, image.pixels.byteLength));
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    veinTextures[index] = t;
+  }
+  return veinTextures[index];
+}
 
 /** A measurement of the GPU's time under way (gpuTime): a part of the frame drawn alone, a few times. */
 interface GpuJob {
@@ -438,9 +467,11 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           const uMatLoc = Loc(prog, 'uMat'), uSSSLoc = Loc(prog, 'uSSS');
           const uSheenLoc = Loc(prog, 'uSheen'), uCoatLoc = Loc(prog, 'uCoat');
           const uAbaxialLoc = Loc(prog, 'uAbaxial'), uVaryLoc = Loc(prog, 'uVary');
+          const uVeinLoc = Loc(prog, 'uVein'), uVeinOnLoc = Loc(prog, 'uVeinOn');
+          if (uVeinLoc) gl.uniform1i(uVeinLoc, VeinUnit);
           const setMat = (name: string | undefined) => {
             // (a mesh without a material's name: drawn as without materials)
-            const q = curMaterials && curMaterials[name as keyof typeof curMaterials];
+            const q = curMaterials && name && name !== 'images' ? curMaterials[name as 'wood' | 'leaves' | 'reproductive' | 'support'] : undefined;
             const dt = q && q.extensions && q.extensions.KHR_materials_diffuse_transmission;
             gl.uniform4f(uMatLoc, q ? q.pbrMetallicRoughness.roughnessFactor : 0.7, dt ? dt.diffuseTransmissionFactor || 0 : 0, !q || q.doubleSided ? 1 : 0, 0);
             gl.uniform3fv(uSSSLoc, dt && dt.diffuseTransmissionColorFactor ? dt.diffuseTransmissionColorFactor : [1, 1, 1]);
@@ -450,6 +481,13 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             gl.uniform2f(uCoatLoc, cc ? cc.clearcoatFactor : 0, cc ? cc.clearcoatRoughnessFactor : 0);
             gl.uniform4f(uAbaxialLoc, abaxial[0], abaxial[1], abaxial[2], name === 'leaves' && (!q || q.doubleSided) ? 1 : 0);
             gl.uniform1f(uVaryLoc, name === 'leaves' ? 1 : 0);
+            // the leaves' veins (normalTexture; its image's A the transmission's)
+            const vein = q && q.normalTexture ? VeinTexture(q.normalTexture.index) : null;
+            if (uVeinOnLoc) gl.uniform2f(uVeinOnLoc, vein ? 1 : 0, vein && dt && dt.diffuseTransmissionTexture ? 1 : 0);
+            if (vein) {
+              gl.activeTexture(gl.TEXTURE0 + VeinUnit);
+              gl.bindTexture(gl.TEXTURE_2D, vein);
+            }
           };
           if (tubePass && tubeGL) {
             const ts = tubeGL.set, u = (k: string) => Loc(prog, k);

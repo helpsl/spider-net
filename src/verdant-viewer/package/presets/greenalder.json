@@ -6,6 +6,9 @@
   "habit.clusterMaxSizeRatio: twig clusters where they pay"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 8,
+  "material.leafVeinAngleDeg": 45,
   "staminate.layout": "Catkin",
   "staminate.position": "Terminal",
   "staminate.countPerShoot": 3,

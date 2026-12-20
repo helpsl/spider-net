@@ -7,6 +7,9 @@
   "wood.barkPattern: a net of ridges and furrows"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 10,
+  "material.leafVeinAngleDeg": 55,
   "inflorescence.layout": "Solitary",
   "flower.petalLengthM": 0.003,
   "flower.petalAlbedo": [0.254, 0.323, 0.051],

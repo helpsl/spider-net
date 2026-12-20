@@ -5,6 +5,9 @@
   "roots.vigorInWaterCulture01: a succulent: rots at the foot in standing water, lasts long dry"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 10,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 22,
   "ecology.warmestMonthMaxC": 34,
   "ecology.coldestMonthMinC": 12,

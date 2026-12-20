@@ -6,6 +6,10 @@
   "orders[0].shortShoots.share01: no spur rosettes; a few short flush twigs of three alternate leaves (6 cm) stand in for the dense twiggy growth, so the leaf count stays near life"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 9,
+  "material.leafVeinAngleDeg": 55,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 21,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": 1,

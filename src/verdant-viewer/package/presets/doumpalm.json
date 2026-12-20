@@ -6,6 +6,9 @@
   "wood.barkPattern: ringed with leaf scars"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 4,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 26,
   "ecology.warmestMonthMaxC": 44,
   "ecology.coldestMonthMinC": 8,

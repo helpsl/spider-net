@@ -31,6 +31,30 @@ export interface PlantMaterials {
   leaves: Material;
   reproductive: Material;
   support: Material;
+  /** The images the materials' textures index (TextureInfo.index): the leaves' vein texture
+   * when material.leafVenation is not None; else empty. */
+  images: Image[];
+}
+
+/** A texture's image: width × height texels of 4 bytes (R, G, B, A), row by row from v = 0
+ * (the image's first row: glTF's top) and in each row from u = 0; the values linear (not
+ * sRGB). Sampled with mipmaps, clamped to its edges (not repeated). */
+export interface Image {
+  width: number;
+  height: number;
+  pixels: Uint8Array;
+}
+
+/** A texture: its image in PlantMaterials.images, read with the mesh's uv (glTF's
+ * TEXCOORD_0). */
+export interface TextureInfo {
+  index: number;
+}
+
+/** glTF's normalTexture: a texture of tangent-space normals, scale times their lean. */
+export interface NormalTextureInfo {
+  index: number;
+  scale: number;
 }
 
 /** An axis-aligned box: its least and greatest corners. */
@@ -51,7 +75,8 @@ export interface MeshStream {
   position: Float32Array;
   /** xyz, unit length. */
   normal: Float32Array;
-  /** uv per vertex: u around (0..1), v along. */
+  /** uv per vertex: u around (0..1), v along. A blade: u across it (0 .. 1, 0.5 the midrib), v
+   * along its lamina (0 its base, 1 its tip; its petiole 0). */
   uv: Float32Array;
   /** Albedo per vertex (PlantParams' Albedo: the share of light reflected per linear sRGB
    * primary, 0..1), as the parameters give it. */
@@ -567,6 +592,13 @@ export interface Material {
   extras?: MaterialExtras;
   /** Present when the part lets light through, has hairs or a bloom, or a glossy cuticle. */
   extensions?: MaterialExtensions;
+  /** The leaves' veins (material.leafVenation), on a blade's uv (u across, 0.5 the midrib; v
+   * along its lamina, 0 base and petiole, 1 tip): their relief, as glTF's normal map (RGB
+   * 0.5 + 0.5 × the normal in the tangent frame: R along +u, G along -v (toward the image's
+   * top), B out of the face; a vein a groove in the upper face, a ridge beneath). Its image's
+   * A is the light the veins pass (DiffuseTransmission.diffuseTransmissionTexture). Other
+   * parts in the material (petioles, needles, tendrils: u around, v along) read it as it lies. */
+  normalTexture?: NormalTextureInfo;
 }
 
 export type MaterialName = 'wood' | 'leaves' | 'reproductive' | 'support';
@@ -638,6 +670,11 @@ export interface DiffuseTransmission {
   /** The colour of that light: the transmittance over its greatest channel, linear (not
    * multiplied by the base colour); times diffuseTransmissionFactor, the transmittance. */
   diffuseTransmissionColorFactor: [number, number, number];
+  /** Leaves with veins (Material.normalTexture): the share of diffuseTransmissionFactor passed
+   * at each texel, in its image's A (glTF's: the factor times A); 1 on the lamina, less on a
+   * vein. diffuseTransmissionFactor is then the parameters' over A's mean on a blade (at most
+   * 1), so a blade passes on the whole the light the parameters give. */
+  diffuseTransmissionTexture?: TextureInfo;
 }
 
 export interface Sheen {

@@ -833,8 +833,8 @@ export function InstanceBatchStart() {
   atlasLevels = new Map();
 }
 
-/** The atlas's vertex's bytes: position (unorm16 x 3), normal (snorm8 x 2), AO, colour, wind, a byte spare, timeline, the second and third colour keys (unorm8), 2 spare. */
-const AtlasStride = 28;
+/** The atlas's vertex's bytes: position (unorm16 x 3), normal (snorm8 x 2), AO, colour, wind, a byte spare, timeline, the second and third colour keys (unorm8), 2 spare, uv (unorm16 x 2, clamped to 0 .. 1). */
+const AtlasStride = 32;
 
 /** After a plant's sets are made: the atlas, the instances' texture and the draw table on the GPU, and the single sets' instances in it. */
 export function InstanceBatchEnd(meshes: (InstMesh | null)[]) {
@@ -863,6 +863,7 @@ export function InstanceBatchEnd(meshes: (InstMesh | null)[]) {
         if (t.color3) v8[o + 23 + c] = t.color3[k * 3 + c];
       }
       if (t.timeline) for (let c = 0; c < 4; c++) v8[o + 16 + c] = t.timeline[k * 4 + c];
+      for (let c = 0; c < 2; c++) v16[o / 2 + 14 + c] = Math.round(Math.min(1, Math.max(0, t.uvMin[c] + t.uv[k * 2 + c] / 65535 * t.uvRange[c])) * 65535);
     }
     for (let q = 0; q < l.count; q++) ib[i0 + q] = t.index[q] + v0;
     l.offset = i0 * 4;
@@ -885,6 +886,7 @@ export function InstanceBatchEnd(meshes: (InstMesh | null)[]) {
   attr(5, 4, gl.UNSIGNED_BYTE, 16);
   attr(6, 3, gl.UNSIGNED_BYTE, 20);
   attr(15, 3, gl.UNSIGNED_BYTE, 23);
+  attr(7, 2, gl.UNSIGNED_SHORT, 28);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ib, gl.STATIC_DRAW);
   gl.bindVertexArray(null);

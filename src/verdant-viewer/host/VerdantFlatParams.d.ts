@@ -15,6 +15,7 @@ export type Phyllo = 'spiral' | 'distichous' | 'decussate' | 'whorled';
 export type CrossSectionMode = 'circular' | 'ribbed' | 'cladode_flat';
 export type ClimbingMode = 'none' | 'twining' | 'adventitious_cling' | 'tied' | 'tendril';
 export type LeafComplexity = 'simple' | 'pinnate' | 'palmate' | 'needle' | 'spine_cluster';
+export type LeafVenation = 'none' | 'pinnate' | 'parallel';
 export type Lobing = 'pinnate' | 'palmate';
 export type InflorescenceType = 'none' | 'solitary' | 'raceme' | 'tiered_whorl' | 'panicle' | 'umbel' | 'capitulum' | 'strobilus' | 'spike';
 export type SpikeFloret = 'scale' | 'spikelet' | 'flower';
@@ -387,6 +388,18 @@ export interface FlatParams {
   leafPubescence: number;
   leafGlaucousness: number;
   leafCuticleGloss: number;
+  /** Leaf Venation: the veins drawn into the leaves material's texture, in a blade's uv. none: no texture; pinnate: a midrib and leafVeinPairs secondaries a side (most broadleaves; a palmately lobed leaf's lobes each have their own); parallel: leafVeinPairs veins a side along the blade (grasses, most monocots). Default none. */
+  leafVenation: LeafVenation;
+  /** Leaf Vein Pairs: secondary veins a side (pinnate), or parallel veins a side. Measured: apple and cherry about 8 .. 12, beech 7 .. 10, hornbeam 10 .. 15, banana 60 .. 100; grass blades 5 .. 15 a side. Range 1 .. 100. Default 8. */
+  leafVeinPairs: number;
+  /** Leaf Vein Angle (deg): a secondary's angle from the midrib where it leaves it, on a blade leafAspect wide. Measured: about 35 .. 60; banana 80. Range 10 .. 89. Default 45. */
+  leafVeinAngle: number;
+  /** Leaf Vein Relief: how deep the veins lie in grooves on the upper face (ridges beneath): 0 flat, 1 a wall sloping at about 40 deg. Range 0 .. 1. Default 0.5. */
+  leafVeinRelief: number;
+  /** Leaf Vein Shade: the share of the light through the lamina a vein holds back (the midrib all of it, secondaries 0.75, the net 0.45). Range 0 .. 1. Default 0.5. */
+  leafVeinShade: number;
+  /** Leaf Vein Net: how strongly the fine net of veins between the secondaries shows, 0 none. Range 0 .. 1. Default 0.5. */
+  leafVeinNet: number;
   reproBloom: number;
   reproCuticleGloss: number;
   /** Widest Point (Ovoid ↔ Obovoid). Range 0.18 .. 0.82. Default 0.5. */

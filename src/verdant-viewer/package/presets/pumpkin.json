@@ -15,6 +15,9 @@
   "inflorescence.peduncleGravitropism: a few large fruit"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 4,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 16,
   "ecology.warmestMonthMaxC": 35,
   "ecology.coldestMonthMinC": null,

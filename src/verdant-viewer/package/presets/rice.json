@@ -6,6 +6,9 @@
   "fruit.radiusM: the grain in its husk 7 .. 10 mm long, 2.5 .. 3.5 mm wide (radius at the range floor, a little broad), straw-gold when ripe; 80 .. 90% of spikelets fill"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 8,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 22,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": 8,

@@ -7,6 +7,9 @@
   "orders[0].leaf.marginLobeCount: lower leaves lyrate-pinnatifid, a big end lobe and a few pairs of side lobes"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 7,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 12,
   "ecology.warmestMonthMaxC": 26,
   "ecology.coldestMonthMinC": -15,

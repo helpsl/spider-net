@@ -6,6 +6,9 @@
   "orders[0].leaf.midribAlbedo: a thick white midrib"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 8,
+  "material.leafVeinAngleDeg": 55,
   "ecology.warmestMonthMinC": 10,
   "ecology.warmestMonthMaxC": 24,
   "ecology.coldestMonthMinC": -5,

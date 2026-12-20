@@ -6,6 +6,9 @@
   "orders[0].leaf.laminaApexRoundness01: broad lobes with blunt, rounded tips, cut about half way in"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 6,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 21,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": -9,

@@ -8,6 +8,9 @@
   "habit.basalStemCount: tillers to 5 .. 10 culms, 4 .. 6 mm thick"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 8,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 10,
   "ecology.warmestMonthMaxC": 28,
   "ecology.coldestMonthMinC": -35,

@@ -6,6 +6,9 @@
   "growth.phenologySpread01: flowers and fruit together from midsummer to autumn, each flower opening as the shoot grows on"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 6,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 22,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": 8,

@@ -12,6 +12,9 @@
   "flower.petalLengthM: flowers about 6 x 9 cm"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 5,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 18,
   "ecology.warmestMonthMaxC": 34,
   "ecology.coldestMonthMinC": 10,

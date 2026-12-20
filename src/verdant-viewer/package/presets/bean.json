@@ -12,6 +12,9 @@
   "orders[0].budBreakProb01: side shoots from the leaf axils make a leafy column"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 6,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 14,
   "ecology.warmestMonthMaxC": 32,
   "ecology.coldestMonthMinC": null,

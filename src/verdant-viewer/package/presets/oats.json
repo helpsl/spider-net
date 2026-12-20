@@ -5,6 +5,9 @@
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 8,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 10,
   "ecology.warmestMonthMaxC": 26,
   "ecology.coldestMonthMinC": -15,

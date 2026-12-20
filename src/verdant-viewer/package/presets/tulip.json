@@ -8,6 +8,9 @@
   "fruit.gravitropism: the cup held upright on its stalk"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 8,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 12,
   "ecology.warmestMonthMaxC": 28,
   "ecology.coldestMonthMinC": -25,

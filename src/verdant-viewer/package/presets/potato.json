@@ -20,6 +20,9 @@
   "fruit.radiusM: berries stay green, yellowing a little"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 6,
+  "material.leafVeinAngleDeg": 55,
   "ecology.warmestMonthMinC": 12,
   "ecology.warmestMonthMaxC": 28,
   "ecology.coldestMonthMinC": null,

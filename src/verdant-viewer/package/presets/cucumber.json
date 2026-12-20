@@ -6,6 +6,9 @@
   "orders[0].climbing.mode: does not twine: climbs by unbranched tendrils, one a node, 10-30 cm, gripping its cane or netting; growers tie it in only now and then"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 4,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 20,
   "ecology.warmestMonthMaxC": 34,
   "ecology.coldestMonthMinC": 8,

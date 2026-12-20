@@ -19,6 +19,9 @@
   "orders[2].climbing.thigmotropism: shoots tucked in between the catch wires (vertical shoot positioning), so the canopy stands as a hedge"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 5,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 16,
   "ecology.warmestMonthMaxC": 35,
   "ecology.coldestMonthMinC": -15,

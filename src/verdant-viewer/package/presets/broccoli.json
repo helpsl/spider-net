@@ -6,6 +6,9 @@
   "inflorescence.scapeHeightRatio: the head, 10 .. 20 cm across, sits at the top of ascending leaves"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 9,
+  "material.leafVeinAngleDeg": 55,
   "ecology.warmestMonthMinC": 10,
   "ecology.warmestMonthMaxC": 24,
   "ecology.coldestMonthMinC": -5,

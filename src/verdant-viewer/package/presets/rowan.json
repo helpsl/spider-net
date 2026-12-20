@@ -6,6 +6,9 @@
   "wood.barkPattern: smooth, grey, with lenticels"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 12,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 8,
   "ecology.warmestMonthMaxC": 24,
   "ecology.coldestMonthMinC": -40,

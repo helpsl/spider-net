@@ -53,6 +53,8 @@ export type VerdantInflorescencePosition = 'Terminal' | 'Axillary' | 'Caulifloro
 
 export type VerdantLeafComplexity = 'Simple' | 'Pinnate' | 'Palmate' | 'Needle' | 'SpineCluster';
 
+export type VerdantLeafVenation = 'None' | 'Pinnate' | 'Parallel';
+
 export type VerdantLobing = 'Pinnate' | 'Palmate';
 
 export type VerdantMeristemLayout = 'BranchingAxes' | 'BasalRosette' | 'ApicalRosette' | 'CaespitoseTussock';
@@ -1402,6 +1404,32 @@ export interface VerdantMaterial {
   /** Leaf Cuticle Gloss. A smooth, thick cuticle: a clear glossy coat over the leaf's colour
    * (KHR_materials_clearcoat). Ivy, holly about 0.5; matte leaves 0. Range 0 .. 1. Default 0. */
   leafCuticleGloss01: number;
+  /** Leaf Venation: the veins drawn into the leaves material's texture (PlantMaterials.images;
+   * Material.normalTexture, its relief, and DiffuseTransmission.diffuseTransmissionTexture,
+   * the light it holds back), in a blade's uv: u across it (0 one margin, 0.5 the midrib, 1
+   * the other), v along its lamina (0 base, 1 tip; its petiole at 0). None: no texture.
+   * Pinnate: a midrib, leafVeinPairs secondaries a side leaving it at leafVeinAngleDeg and
+   * curving toward the tip by the margin (most broadleaves; a palmately lobed leaf's lobes each
+   * have their own midrib, so palmate venation). Parallel: leafVeinPairs veins a side along
+   * the blade, meeting at its tip (grasses, lilies, most monocots). Default "None". */
+  leafVenation: VerdantLeafVenation;
+  /** Leaf Vein Pairs: secondary veins a side (Pinnate), or parallel veins a side (Parallel).
+   * Measured: apple and cherry about 8 .. 12, beech 7 .. 10, hornbeam 10 .. 15, banana 60 ..
+   * 100 (pinnate-parallel); grass blades 5 .. 15 a side. Range 1 .. 100. Default 8. */
+  leafVeinPairs: number;
+  /** Leaf Vein Angle (deg): a secondary vein's angle from the midrib where it leaves it, on a
+   * blade leaf.laminaAspect wide (the first order's). Measured: about 35 .. 60; banana 80. Range 10 .. 89. Default 45. */
+  leafVeinAngleDeg: number;
+  /** Leaf Vein Relief: how deep the veins lie in grooves on the upper face (ridges beneath):
+   * 0 flat, 1 a groove whose wall slopes at about 40 deg (a quilted leaf: viburnum,
+   * hazel). Range 0 .. 1. Default 0.5. */
+  leafVeinRelief01: number;
+  /** Leaf Vein Shade: the share of the light through the lamina a vein holds back (the midrib
+   * all of it, secondaries 0.75 of it, the vein net between them 0.45), seen against the sun. Range 0 .. 1. Default 0.5. */
+  leafVeinShade01: number;
+  /** Leaf Vein Net: how strongly the fine net of veins between the secondaries (the areoles
+   * they close) shows, 0 none. Range 0 .. 1. Default 0.5. */
+  leafVeinNet01: number;
   /** Fruit Bloom. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen
    * (KHR_materials_sheen). Range 0 .. 1. Default 0. */
   reproductiveBloom01: number;

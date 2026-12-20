@@ -7,6 +7,9 @@
   "orders[0].tropism.gravitropism: rooted at the wall's foot"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 4,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 12,
   "ecology.coldestMonthMinC": -12,
   "ecology.coldestMonthMaxC": 12,

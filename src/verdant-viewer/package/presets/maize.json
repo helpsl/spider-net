@@ -6,6 +6,9 @@
   "wood.disusedPipesPerYear: nodes a little swollen, each under its sheath's base"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 15,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 18,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": null,

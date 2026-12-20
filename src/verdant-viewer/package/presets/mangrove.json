@@ -7,6 +7,9 @@
   "environment.waterSurfaceHeightM: about half a metre of sea over the mud at high tide"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 10,
+  "material.leafVeinAngleDeg": 60,
   "ecology.warmestMonthMinC": 24,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": 14,

@@ -7,6 +7,9 @@
   "growth.ripeTimeYears: sweet cherries ripen 60-75 days after bloom, in June and July"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 10,
+  "material.leafVeinAngleDeg": 40,
   "ecology.warmestMonthMinC": 15,
   "ecology.warmestMonthMaxC": 30,
   "ecology.coldestMonthMinC": -22,

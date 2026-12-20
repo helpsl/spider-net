@@ -11,6 +11,9 @@
   "orders[3].lengthRatio: whips from the upper limbs end at staggered heights round a dome about as wide as tall"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 15,
+  "material.leafVeinAngleDeg": 60,
   "staminate.layout": "Catkin",
   "staminate.position": "Axillary",
   "staminate.countPerShoot": 3,

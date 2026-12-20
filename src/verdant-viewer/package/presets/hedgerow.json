@@ -8,6 +8,9 @@
   "orders[0].shadeTolerance01: a hedge cut back each year stays leafy to the ground; the model has no cutting, so lower shoots are kept by tolerating shade"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 7,
+  "material.leafVeinAngleDeg": 45,
   "ecology.warmestMonthMinC": 12,
   "ecology.coldestMonthMinC": -25,
   "ecology.coldestMonthMaxC": 10,

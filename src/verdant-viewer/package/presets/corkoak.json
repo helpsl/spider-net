@@ -7,6 +7,9 @@
   "wood.barkPattern: thick cork, deeply furrowed"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 6,
+  "material.leafVeinAngleDeg": 45,
   "inflorescence.layout": "Solitary",
   "flower.petalLengthM": 0.003,
   "flower.petalAlbedo": [0.254, 0.323, 0.051],

@@ -9,6 +9,9 @@
   "wood.woodAreaPerLeafArea, orders[0].minRadiusRatio: a massive trunk (about 0.7 m on a 5 m tree) and limbs about 15 cm thick right up to the leaf tufts (a radius floor of 0.16 x 0.45 m), barely tapering through each fork"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 10,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 18,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": 8,

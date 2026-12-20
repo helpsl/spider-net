@@ -13,7 +13,8 @@
 //       PlantOutput.materials; meshes wood (tubes), leaves (organs), reproductive and
 //       support, each template's finest level placed through EXT_mesh_gpu_instancing;
 //       POSITION, NORMAL, TEXCOORD_0, COLOR_0 (linear, keyed colours at the season) and
-//       _OCCLUSION (baked AO). Left out: wind, timelines and playback, the crop's bend,
+//       _OCCLUSION (baked AO); the materials' images (PlantMaterials.images: the leaves' veins)
+//       as PNG textures. Left out: wind, timelines and playback, the crop's bend,
 //       per-instance tint and AO, and instances not alive at the age.
 'use strict';
 
@@ -130,6 +131,45 @@
     return r;
   }
 
+  // An RGBA8 image (PlantMaterials.images) as a PNG: its deflate stream in stored blocks
+  // (uncompressed), no colour space chunk (the values are linear, as glTF's normal textures)
+  let crcTable = null;
+  function pngOf(image) {
+    if (!crcTable) {
+      crcTable = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcTable[n] = c >>> 0; }
+    }
+    const crc = (bytes) => { let c = 0xffffffff; for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+    const { width, height, pixels } = image, rowBytes = width * 4 + 1;
+    const raw = new Uint8Array(rowBytes * height);
+    for (let y = 0; y < height; y++) raw.set(pixels.subarray(y * width * 4, (y + 1) * width * 4), y * rowBytes + 1);
+    const BLOCK = 65535, blocks = Math.max(1, Math.ceil(raw.length / BLOCK)), z = new Uint8Array(2 + raw.length + blocks * 5 + 4);
+    z[0] = 0x78; z[1] = 0x01;
+    let at = 2, a = 1, b = 0;
+    for (let i = 0; i < blocks; i++) {
+      const part = raw.subarray(i * BLOCK, Math.min(raw.length, (i + 1) * BLOCK)), n = part.length;
+      z[at++] = i === blocks - 1 ? 1 : 0; z[at++] = n & 255; z[at++] = n >>> 8; z[at++] = ~n & 255; z[at++] = (~n >>> 8) & 255;
+      z.set(part, at); at += n;
+    }
+    for (let i = 0; i < raw.length; i++) { a = (a + raw[i]) % 65521; b = (b + a) % 65521; }
+    new DataView(z.buffer).setUint32(at, ((b << 16) | a) >>> 0);
+    const chunk = (type, data) => {
+      const out = new Uint8Array(12 + data.length), dv = new DataView(out.buffer);
+      dv.setUint32(0, data.length);
+      for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+      out.set(data, 8);
+      dv.setUint32(8 + data.length, crc(out.subarray(4, 8 + data.length)));
+      return out;
+    };
+    const header = new Uint8Array(13), hv = new DataView(header.buffer);
+    hv.setUint32(0, width); hv.setUint32(4, height); header[8] = 8; header[9] = 6;
+    const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', z), chunk('IEND', new Uint8Array(0))];
+    const png = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let o = 0;
+    for (const p of parts) { png.set(p, o); o += p.length; }
+    return png;
+  }
+
   function plantGlb(plant, templates, name) {
     const season = plant.season, sk = plant.seasonKeys;
     const chunks = [], bufferViews = [], accessors = [];
@@ -207,12 +247,19 @@
       const ex = n.extensions && n.extensions.EXT_mesh_gpu_instancing;
       if (ex) for (const a of Object.values(ex.attributes)) delete bufferViews[accessors[a].bufferView].target;
     }
+    // the materials' images (their normalTexture and diffuseTransmissionTexture index them)
+    const images = (plant.materials.images || []).map((im) => ({ bufferView: view(pngOf(im)), mimeType: 'image/png' }));
     const gltf = {
       asset: { version: '2.0', generator: 'Verdant' },
       extensionsUsed: [...extensionsUsed],
       scene: 0, scenes: [{ name: name || 'plant', nodes: nodes.map((_, i) => i) }],
       nodes, meshes, materials, accessors, bufferViews, buffers: [{ byteLength }]
     };
+    if (images.length) {
+      gltf.images = images;
+      gltf.textures = images.map((_, i) => ({ source: i, sampler: 0 }));
+      gltf.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }];
+    }
     if (extensionsUsed.has('EXT_mesh_gpu_instancing')) gltf.extensionsRequired = ['EXT_mesh_gpu_instancing'];
     const json = new TextEncoder().encode(JSON.stringify(gltf)), jsonLength = json.length + ((4 - (json.length % 4)) % 4);
     const binLength = byteLength + ((4 - (byteLength % 4)) % 4), total = 12 + 8 + jsonLength + 8 + binLength;

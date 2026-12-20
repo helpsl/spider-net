@@ -9,6 +9,9 @@
   "inflorescence.peduncleLengthM: a dense plume 20 .. 40 cm long"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 12,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 10,
   "ecology.warmestMonthMaxC": 38,
   "ecology.coldestMonthMinC": -35,

@@ -9,6 +9,9 @@
   "orders[0].leaf.midribAlbedo: a thick pale midrib and pale veins on the wrappers"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 8,
+  "material.leafVeinAngleDeg": 55,
   "ecology.warmestMonthMaxC": 26,
   "ecology.coldestMonthMinC": null,
   "ecology.soilMoistureMin01": 0.35,

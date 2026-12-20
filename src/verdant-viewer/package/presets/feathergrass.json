@@ -5,6 +5,9 @@
   "inflorescence.peduncleGravitropism: hair-fine leaves in a tight tussock; the long pale awns stream and nod above it"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 4,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 18,
   "ecology.warmestMonthMaxC": 34,
   "ecology.coldestMonthMinC": -35,

@@ -5,6 +5,9 @@
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 5,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 15,
   "ecology.warmestMonthMaxC": 28,
   "ecology.coldestMonthMinC": -25,

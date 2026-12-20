@@ -12,6 +12,9 @@
   "orders[0].leaf.complexity: leaflets broader than life, for a full leaf"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 6,
+  "material.leafVeinAngleDeg": 55,
   "ecology.warmestMonthMinC": 16,
   "ecology.warmestMonthMaxC": 35,
   "ecology.coldestMonthMinC": null,

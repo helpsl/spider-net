@@ -7,6 +7,9 @@
   "rosette.crownLeafStagger01: each blade leaves the shank from its own sheath, the outer, oldest ones lowest, the fan opening over the top 10-15 cm"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 12,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 10,
   "ecology.warmestMonthMaxC": 25,
   "ecology.coldestMonthMinC": -12,

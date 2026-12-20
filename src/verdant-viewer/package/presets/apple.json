@@ -13,6 +13,9 @@
   "orders[0].branchingStart01: a clear trunk of about a metre under an open-centred crown, no leader"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 9,
+  "material.leafVeinAngleDeg": 45,
   "ecology.warmestMonthMinC": 14,
   "ecology.coldestMonthMinC": -25,
   "ecology.coldestMonthMaxC": 8,

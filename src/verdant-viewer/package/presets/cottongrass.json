@@ -5,6 +5,9 @@
   "fruit.matureAlbedo: a sedge tussock; each stem carries one white tuft of seed hairs"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 4,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 4,
   "ecology.warmestMonthMaxC": 20,
   "ecology.coldestMonthMinC": -45,

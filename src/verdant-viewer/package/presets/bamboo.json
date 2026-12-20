@@ -11,6 +11,9 @@
   "orders[0].tropism.selfWeightSag: culm tops arch and nod under their leaves"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 8,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 16,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": -8,

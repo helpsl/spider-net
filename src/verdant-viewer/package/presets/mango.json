@@ -7,6 +7,9 @@
   "fruit.setFraction01: of the five flowers drawn for each panicle, so a panicle holds 1 .. 3 fruit as on the tree"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 25,
+  "material.leafVeinAngleDeg": 70,
   "ecology.warmestMonthMinC": 24,
   "ecology.warmestMonthMaxC": 38,
   "ecology.coldestMonthMinC": 8,

@@ -55,6 +55,9 @@
     "LeafComplexity": {
       "enum": ["Simple", "Pinnate", "Palmate", "Needle", "SpineCluster"]
     },
+    "LeafVenation": {
+      "enum": ["None", "Pinnate", "Parallel"]
+    },
     "Lobing": {
       "enum": ["Pinnate", "Palmate"]
     },
@@ -7125,6 +7128,46 @@
           "maximum": 1,
           "default": 0
         },
+        "leafVenation": {
+          "description": "Leaf Venation: the veins drawn into the leaves material's texture (PlantMaterials.images; Material.normalTexture, its relief, and DiffuseTransmission.diffuseTransmissionTexture, the light it holds back), in a blade's uv: u across it (0 one margin, 0.5 the midrib, 1 the other), v along its lamina (0 base, 1 tip; its petiole at 0). None: no texture. Pinnate: a midrib, leafVeinPairs secondaries a side leaving it at leafVeinAngleDeg and curving toward the tip by the margin (most broadleaves; a palmately lobed leaf's lobes each have their own midrib, so palmate venation). Parallel: leafVeinPairs veins a side along the blade, meeting at its tip (grasses, lilies, most monocots).",
+          "$ref": "#/$defs/LeafVenation",
+          "default": "None"
+        },
+        "leafVeinPairs": {
+          "description": "Leaf Vein Pairs: secondary veins a side (Pinnate), or parallel veins a side (Parallel). Measured: apple and cherry about 8 .. 12, beech 7 .. 10, hornbeam 10 .. 15, banana 60 .. 100 (pinnate-parallel); grass blades 5 .. 15 a side.",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 8
+        },
+        "leafVeinAngleDeg": {
+          "description": "Leaf Vein Angle (deg): a secondary vein's angle from the midrib where it leaves it, on a blade leaf.laminaAspect wide (the first order's). Measured: about 35 .. 60; banana 80.",
+          "type": "number",
+          "minimum": 10,
+          "maximum": 89,
+          "default": 45
+        },
+        "leafVeinRelief01": {
+          "description": "Leaf Vein Relief: how deep the veins lie in grooves on the upper face (ridges beneath): 0 flat, 1 a groove whose wall slopes at about 40 deg (a quilted leaf: viburnum, hazel).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        },
+        "leafVeinShade01": {
+          "description": "Leaf Vein Shade: the share of the light through the lamina a vein holds back (the midrib all of it, secondaries 0.75 of it, the vein net between them 0.45), seen against the sun.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        },
+        "leafVeinNet01": {
+          "description": "Leaf Vein Net: how strongly the fine net of veins between the secondaries (the areoles they close) shows, 0 none.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        },
         "reproductiveBloom01": {
           "description": "Fruit Bloom. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen (KHR_materials_sheen).",
           "type": "number",
@@ -7140,7 +7183,7 @@
           "default": 0
         }
       },
-      "required": ["woodRoughness01", "leafRoughness01", "leafTransmittanceRatio", "leafTwoSided", "leafTransmittance", "reproductiveRoughness01", "reproductiveTransmittance", "leafPubescence01", "leafGlaucousness01", "leafCuticleGloss01", "reproductiveBloom01", "reproductiveCuticleGloss01"],
+      "required": ["woodRoughness01", "leafRoughness01", "leafTransmittanceRatio", "leafTwoSided", "leafTransmittance", "reproductiveRoughness01", "reproductiveTransmittance", "leafPubescence01", "leafGlaucousness01", "leafCuticleGloss01", "leafVenation", "leafVeinPairs", "leafVeinAngleDeg", "leafVeinRelief01", "leafVeinShade01", "leafVeinNet01", "reproductiveBloom01", "reproductiveCuticleGloss01"],
       "additionalProperties": false
     },
     "MaterialPatch": {
@@ -7212,6 +7255,46 @@
           "minimum": 0,
           "maximum": 1,
           "default": 0
+        },
+        "leafVenation": {
+          "description": "Leaf Venation: the veins drawn into the leaves material's texture (PlantMaterials.images; Material.normalTexture, its relief, and DiffuseTransmission.diffuseTransmissionTexture, the light it holds back), in a blade's uv: u across it (0 one margin, 0.5 the midrib, 1 the other), v along its lamina (0 base, 1 tip; its petiole at 0). None: no texture. Pinnate: a midrib, leafVeinPairs secondaries a side leaving it at leafVeinAngleDeg and curving toward the tip by the margin (most broadleaves; a palmately lobed leaf's lobes each have their own midrib, so palmate venation). Parallel: leafVeinPairs veins a side along the blade, meeting at its tip (grasses, lilies, most monocots).",
+          "$ref": "#/$defs/LeafVenation",
+          "default": "None"
+        },
+        "leafVeinPairs": {
+          "description": "Leaf Vein Pairs: secondary veins a side (Pinnate), or parallel veins a side (Parallel). Measured: apple and cherry about 8 .. 12, beech 7 .. 10, hornbeam 10 .. 15, banana 60 .. 100 (pinnate-parallel); grass blades 5 .. 15 a side.",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 8
+        },
+        "leafVeinAngleDeg": {
+          "description": "Leaf Vein Angle (deg): a secondary vein's angle from the midrib where it leaves it, on a blade leaf.laminaAspect wide (the first order's). Measured: about 35 .. 60; banana 80.",
+          "type": "number",
+          "minimum": 10,
+          "maximum": 89,
+          "default": 45
+        },
+        "leafVeinRelief01": {
+          "description": "Leaf Vein Relief: how deep the veins lie in grooves on the upper face (ridges beneath): 0 flat, 1 a groove whose wall slopes at about 40 deg (a quilted leaf: viburnum, hazel).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        },
+        "leafVeinShade01": {
+          "description": "Leaf Vein Shade: the share of the light through the lamina a vein holds back (the midrib all of it, secondaries 0.75 of it, the vein net between them 0.45), seen against the sun.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        },
+        "leafVeinNet01": {
+          "description": "Leaf Vein Net: how strongly the fine net of veins between the secondaries (the areoles they close) shows, 0 none.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
         },
         "reproductiveBloom01": {
           "description": "Fruit Bloom. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen (KHR_materials_sheen).",
@@ -9081,6 +9164,46 @@
           "minimum": 0,
           "maximum": 1,
           "default": 0
+        },
+        "material.leafVenation": {
+          "description": "Leaf Venation: the veins drawn into the leaves material's texture (PlantMaterials.images; Material.normalTexture, its relief, and DiffuseTransmission.diffuseTransmissionTexture, the light it holds back), in a blade's uv: u across it (0 one margin, 0.5 the midrib, 1 the other), v along its lamina (0 base, 1 tip; its petiole at 0). None: no texture. Pinnate: a midrib, leafVeinPairs secondaries a side leaving it at leafVeinAngleDeg and curving toward the tip by the margin (most broadleaves; a palmately lobed leaf's lobes each have their own midrib, so palmate venation). Parallel: leafVeinPairs veins a side along the blade, meeting at its tip (grasses, lilies, most monocots).",
+          "$ref": "#/$defs/LeafVenation",
+          "default": "None"
+        },
+        "material.leafVeinPairs": {
+          "description": "Leaf Vein Pairs: secondary veins a side (Pinnate), or parallel veins a side (Parallel). Measured: apple and cherry about 8 .. 12, beech 7 .. 10, hornbeam 10 .. 15, banana 60 .. 100 (pinnate-parallel); grass blades 5 .. 15 a side.",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 8
+        },
+        "material.leafVeinAngleDeg": {
+          "description": "Leaf Vein Angle (deg): a secondary vein's angle from the midrib where it leaves it, on a blade leaf.laminaAspect wide (the first order's). Measured: about 35 .. 60; banana 80.",
+          "type": "number",
+          "minimum": 10,
+          "maximum": 89,
+          "default": 45
+        },
+        "material.leafVeinRelief01": {
+          "description": "Leaf Vein Relief: how deep the veins lie in grooves on the upper face (ridges beneath): 0 flat, 1 a groove whose wall slopes at about 40 deg (a quilted leaf: viburnum, hazel).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        },
+        "material.leafVeinShade01": {
+          "description": "Leaf Vein Shade: the share of the light through the lamina a vein holds back (the midrib all of it, secondaries 0.75 of it, the vein net between them 0.45), seen against the sun.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
+        },
+        "material.leafVeinNet01": {
+          "description": "Leaf Vein Net: how strongly the fine net of veins between the secondaries (the areoles they close) shows, 0 none.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5
         },
         "material.reproductiveBloom01": {
           "description": "Fruit Bloom. The waxy bloom on fruit (grapes, plums, blueberries): a bluish-white sheen (KHR_materials_sheen).",

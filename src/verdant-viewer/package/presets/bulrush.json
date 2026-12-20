@@ -4,6 +4,9 @@
   "inflorescence.spikeFloret: the brown seed-head is one long cylinder of packed scales at the top of a stiff stem"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 12,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 10,
   "ecology.warmestMonthMaxC": 38,
   "ecology.coldestMonthMinC": -35,

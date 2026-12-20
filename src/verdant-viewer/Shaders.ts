@@ -222,6 +222,7 @@ export const VsMain = `#version 300 es
   ${SeasonGlsl}
   out vec3 vN, vC, vW, vP;
   out float vOrd, vAO;
+  out vec2 vUV;                        // the texture's place (MeshStream.uv; a blade: across, along its lamina)
   void main() {
     float size = uVTime > 0.5 ? organSize(aTL, uSeason) : 1.0;
     if (size <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; return; }
@@ -243,7 +244,7 @@ export const VsMain = `#version 300 es
     p.z += cos(uTime * 1.3 + aWind.z * 1.4) * sway * 0.16;
     gl_Position = uVP * vec4(p, 1.0);
     vP = p;
-    vN = normalize(wn); vC = keyedColour(aCol, aCol2, aCol3); vW = aWind; vOrd = aUVOA.z; vAO = aUVOA.w;
+    vN = normalize(wn); vC = keyedColour(aCol, aCol2, aCol3); vW = aWind; vOrd = aUVOA.z; vAO = aUVOA.w; vUV = aUVOA.xy;
   }`;
 
 /** The instances' texture's width in texels (InstanceTexels: an instance is 2 or 3 of them). Its rows run on
@@ -251,6 +252,8 @@ export const VsMain = `#version 300 es
 export const InstTexW = 2048;
 /** Its texture unit. */
 export const InstUnit = 11;
+/** The leaves' vein texture's unit (PlantMaterials.images; FsMain's uVein). */
+export const VeinUnit = 15;
 /** The draw table's binding point (InstanceDraws), and its vec4s an entry. */
 export const DrawsBinding = 1;
 export const DrawVec4s = 14;
@@ -276,6 +279,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
   layout(location=5) in vec4 aTL;      // per-vertex timeline (a cluster's leaves): codes as iTime over uTplTMin + uTplTRange
   layout(location=6) in vec3 aCol2;    // a keyed colour's second key (summer; a fruit's ripe)
   layout(location=15) in vec3 aCol3;   // its third (autumn)
+  layout(location=7) in vec2 aUV;      // unorm16 x 2: its uv (clamped to 0 .. 1)
   // the instance (InstanceSet's streams)
   vec3 iPos;                           // unorm16 x 3 over uPosMin + uPosRange
   float iScale;                        // float16
@@ -334,6 +338,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
   ${SeasonGlsl}
   out vec3 vN, vC, vW, vP;
   out float vOrd, vAO;
+  out vec2 vUV;                        // the texture's place (MeshStream.uv; a blade: across, along its lamina)
   flat out float vNormalUp;
   uvec4 texel(int t) { int row = t / ${InstTexW}; return texelFetch(uInst, ivec3(t % ${InstTexW}, row % uInstRows, row / uInstRows), 0); }
   vec4 bytes(uint w) { return vec4(float(w & 255u), float((w >> 8) & 255u), float((w >> 16) & 255u), float(w >> 24)); }
@@ -430,7 +435,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
       float most = max(col.r, max(col.g, col.b));
       if (most > 1e-4) col *= pow(max(col / most, vec3(1e-3)), vec3(0.5 * (h1 - 0.5))) * (1.0 + 0.1 * (h2 - 0.5));
     }
-    vN = wn; vC = clamp(col * mix(uColRange.x, uColRange.y, iMisc.y), 0.0, 1.0); vW = w; vOrd = iPhOrd.z / 20.0; vAO = iMisc.x * aAO;
+    vN = wn; vC = clamp(col * mix(uColRange.x, uColRange.y, iMisc.y), 0.0, 1.0); vW = w; vOrd = iPhOrd.z / 20.0; vAO = iMisc.x * aAO; vUV = aUV;
   }`;
 
 export const RibFadeReach = 2.5;   // (base radii of a branch, along its parent)
@@ -931,10 +936,12 @@ export const BladeGlsl = `
   ${SeasonGlsl}
   out vec3 vN, vC, vW, vP;
   out float vOrd, vAO;
+  out vec2 vUV;                        // the texture's place (MeshStream.uv; a blade: across, along its lamina)
   const float PI = 3.14159265358979;
   vec3 nrm(vec3 a) { float l = length(a); return l > 1e-7 ? a / l : vec3(0.0, 1.0, 0.0); }
   vec3 perp(vec3 v, vec3 t) { return v - t * dot(v, t); }
-  void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; }
+  vec2 gUV = vec2(0.0);                 // the next vertex's uv (emitVertex)
+  void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vN = vec3(0.0); vC = vec3(0.0); vW = vec3(0.0); vP = vec3(0.0); vOrd = 0.0; vAO = 0.0; vUV = vec2(0.0); }
   // a blade's vertex (row s, column c; under: its underside), bladeMesh's walk step for step
   void bladeVertex(vec3 base, vec3 sDir, vec3 sHint, float len, float halfW, float arch, float camber, float ruffle, float pet,
       float phase, float tint, vec3 k1, vec3 k2, vec3 k3, int rows, int cols, int s, int c, int under,
@@ -980,6 +987,7 @@ export const BladeGlsl = `
       if (uSerr > 0.01) hw *= 1.0 + uSerr * pow(abs(sin(lu * PI * uTeeth)), 2.6) * sin(lu * PI);
     }
     float halfC = float(cols - 1) * 0.5, x = (float(c) - halfC) / halfC, ax = abs(x);
+    gUV = vec2(float(c) / float(cols - 1), lu);
     float lift = sin(uVFold) * hw * ax + camber * hw * 0.55 * x * x + ruffle * hw * 0.34 * x * x * pow(u, 0.7) * sin(u * uRuffleRad + phase + x * 1.6);
     // blisters (BladeShape.bullate): the lift, and its slope across and along
     float gx = 0.0, gu = 0.0;
@@ -1015,7 +1023,7 @@ export const BladeGlsl = `
     pt.x += sin(uTime * 1.7 + w.z + pt.y * 0.08) * sway * 0.22 + sin(uTime * 5.2 + w.z * 2.0) * flut * 0.03;
     pt.z += cos(uTime * 1.3 + w.z * 1.4) * sway * 0.16;
     gl_Position = uVP * vec4(pt, 1.0);
-    vP = pt; vN = n; vC = keyedColour(c1, c2, c3); vW = w; vOrd = ord; vAO = ao;
+    vP = pt; vN = n; vC = keyedColour(c1, c2, c3); vW = w; vOrd = ord; vAO = ao; vUV = gUV;
   }`;
 export const VsOrgan = `#version 300 es
   precision highp float; precision highp int;
@@ -1141,6 +1149,7 @@ export const VsFrond = `#version 300 es
     vec3 nr = nn * cos(th) + cross(tan, nn) * sin(th);
     vec3 g1 = k1 * 0.8, g2 = k2 * 0.8, g3 = k3 * 0.8;
     if (type == 2) { g1 = mix(g1, uStipeCol, 0.6); g2 = mix(g2, uStipeCol, 0.6); g3 = mix(g3, uStipeCol, 0.6); }
+    gUV = vec2(float(j) / 5.0, t);
     emitVertex(b + nr * r, nr, clamp(g1, 0.0, 1.0), clamp(g2, 0.0, 1.0), clamp(g3, 0.0, 1.0), base, timed, r6, vec3(wind.x, wind.y * t, wind.z), 1.0, ao);
   }`;
 
@@ -1272,6 +1281,18 @@ export const FsMainOf = (bark: boolean | 'far', inst = false) => `#version 300 e
   uniform vec2 uCoat;                  // KHR_materials_clearcoat: factor, roughness
   ${inst ? 'flat in float vNormalUp;\n  #define uNormalUp vNormalUp' : 'uniform float uNormalUp;'}   // instances: their normals' tilt to the sky for diffuse light (InstanceSet.normalUp)
   uniform vec4 uAbaxial;               // leaves: the underside's albedo over the upper's (rgb), on (a)
+  ${bark ? '' : `in vec2 vUV;
+  uniform sampler2D uVein;             // the leaves' vein texture (Material.normalTexture): normal (rgb), light passed (a)
+  uniform vec2 uVeinOn;                // its normal map on (x), its transmission's (y)
+  // the vein texture's normal (rgb: along +u, -v, out) in the frame of the surface's uv, from
+  // how the point and its uv change between pixels (the surface's own directions round u and v)
+  vec3 veined(vec3 N, vec3 m) {
+    vec3 dpx = dFdx(vP), dpy = dFdy(vP); vec2 dux = dFdx(vUV), duy = dFdy(vUV);
+    vec3 py = cross(dpy, N), px = cross(N, dpx);
+    vec3 T = py * dux.x + px * duy.x, B = py * dux.y + px * duy.y;
+    if (dot(T, T) < 1e-24 || dot(B, B) < 1e-24) return N;
+    return normalize(normalize(T) * m.x - normalize(B) * m.y + N * m.z);
+  }`}
   out vec4 oCol;
   ${LightGlsl}
   ${bark === 'far' ? 'in vec4 vBark; uniform vec3 uBark, uBark2; uniform vec4 uBarkOld, uBarkYoung; uniform float uBarkOldKind;' : bark ? BarkGlsl : ''}
@@ -1281,7 +1302,14 @@ export const FsMainOf = (bark: boolean | 'far', inst = false) => `#version 300 e
     // diffuse light by the canopy's softened normal; gloss by the surface's own, or a glossy
     // leaf seen side on would mirror the sky all over
     bool backFace = uMat.z > 0.5 && !gl_FrontFacing;
-    vec3 n0 = normalize(vN), nb = normalize(mix(n0, vec3(0.0, 1.0, 0.0), uNormalUp));
+    vec3 n0 = normalize(vN);
+    float passed = 1.0;   // the share of the transmission passed (a vein holds some back)
+    ${bark ? '' : `if (uVeinOn.x > 0.5) {
+      vec4 t = texture(uVein, vUV);
+      n0 = veined(n0, t.xyz * 2.0 - 1.0);
+      if (uVeinOn.y > 0.5) passed = t.a;
+    }`}
+    vec3 nb = normalize(mix(n0, vec3(0.0, 1.0, 0.0), uNormalUp));
     vec3 n = backFace ? -nb : nb, ns = backFace ? -n0 : n0;
     vec3 albedo = vC; float cavity = 1.0;
     ${bark === 'far' ? `
@@ -1350,7 +1378,7 @@ export const FsMainOf = (bark: boolean | 'far', inst = false) => `#version 300 e
     vec3 skyFront = irradiance(n) * vAO, skyBack = irradiance(-n) * vAO;   // (the canopy's light: the sky it sees)
     vec3 lit = rhoD / PI * (sunFront + skyFront);
     // a sheet's transmittance (diffuse transmission: factor × colour, the light through it from behind)
-    lit += uMat.y * uSSS / PI * (sunBack + skyBack);
+    lit += uMat.y * passed * uSSS / PI * (sunBack + skyBack);
     // specular: the sun's lobe, and the sky's in the mirror direction (blurred by the roughness)
     float a = max(rough * rough, 0.002), a2 = a * a;
     vec3 H = normalize(L + V);

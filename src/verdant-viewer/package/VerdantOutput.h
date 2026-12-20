@@ -166,6 +166,9 @@ typedef enum VerdantSiteLimit {
 typedef struct VerdantPlantResult VerdantPlantResult;
 typedef struct VerdantCrown VerdantCrown;
 typedef struct VerdantPlantMaterials VerdantPlantMaterials;
+typedef struct VerdantImage VerdantImage;
+typedef struct VerdantTextureInfo VerdantTextureInfo;
+typedef struct VerdantNormalTextureInfo VerdantNormalTextureInfo;
 typedef struct VerdantBounds VerdantBounds;
 typedef struct VerdantMeshStream VerdantMeshStream;
 typedef struct VerdantTemplateMesh VerdantTemplateMesh;
@@ -402,7 +405,13 @@ struct VerdantMaterial {
   uint32_t extras; /* offset of VerdantMaterialExtras; 0: absent */
   /* Present when the part lets light through, has hairs or a bloom, or a glossy cuticle. */
   uint32_t extensions; /* offset of VerdantMaterialExtensions; 0: absent */
-  uint8_t padding2[4];
+  /* The leaves' veins (material.leafVenation), on a blade's uv (u across, 0.5 the midrib; v
+   * along its lamina, 0 base and petiole, 1 tip): their relief, as glTF's normal map (RGB
+   * 0.5 + 0.5 × the normal in the tangent frame: R along +u, G along -v (toward the image's
+   * top), B out of the face; a vein a groove in the upper face, a ridge beneath). Its image's
+   * A is the light the veins pass (DiffuseTransmission.diffuseTransmissionTexture). Other
+   * parts in the material (petioles, needles, tendrils: u around, v along) read it as it lies. */
+  uint32_t normalTexture; /* offset of VerdantNormalTextureInfo; 0: absent */
 };
 VERDANT_LAYOUT(sizeof(VerdantMaterial) == 72);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, name) == 0);
@@ -411,6 +420,7 @@ VERDANT_LAYOUT(offsetof(VerdantMaterial, doubleSided) == 56);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, alphaMode) == 57);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, extras) == 60);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, extensions) == 64);
+VERDANT_LAYOUT(offsetof(VerdantMaterial, normalTexture) == 68);
 
 /* The output of VerdantMaterials: each material's surface, by the names template parts and
  * organ sets use. */
@@ -419,12 +429,16 @@ struct VerdantPlantMaterials {
   VerdantMaterial leaves;
   VerdantMaterial reproductive;
   VerdantMaterial support;
+  /* The images the materials' textures index (TextureInfo.index): the leaves' vein texture
+   * when material.leafVenation is not None; else empty. */
+  VerdantList images; /* of VerdantImage */
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantMaterials) == 288);
+VERDANT_LAYOUT(sizeof(VerdantPlantMaterials) == 296);
 VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, wood) == 0);
 VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, leaves) == 72);
 VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, reproductive) == 144);
 VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, support) == 216);
+VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, images) == 288);
 
 struct VerdantSiteVigor {
   /* 0 (cannot live there) .. 1 (thrives): the least of its vigor in the medium and under each site factor. */
@@ -534,7 +548,7 @@ struct VerdantPlantOutput {
   /* With the option organsAsMesh (an exporter's): the organ sets built into one mesh. */
   uint32_t organMesh; /* offset of VerdantMeshStream; 0: absent */
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantOutput) == 728);
+VERDANT_LAYOUT(sizeof(VerdantPlantOutput) == 736);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, key) == 0);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, supports) == 8);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, age) == 24);
@@ -551,10 +565,10 @@ VERDANT_LAYOUT(offsetof(VerdantPlantOutput, collider) == 320);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, cropLoad) == 344);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, cropMassKg) == 352);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, materials) == 360);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, site) == 648);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, bounds) == 664);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, stats) == 712);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organMesh) == 724);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, site) == 656);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, bounds) == 672);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, stats) == 720);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organMesh) == 732);
 
 /* The output of VerdantGenerate: the plant and the templates its instance sets place. */
 struct VerdantPlantResult {
@@ -563,9 +577,9 @@ struct VerdantPlantResult {
    * already holds. */
   VerdantList templates; /* of VerdantTemplate */
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantResult) == 736);
+VERDANT_LAYOUT(sizeof(VerdantPlantResult) == 744);
 VERDANT_LAYOUT(offsetof(VerdantPlantResult, plant) == 0);
-VERDANT_LAYOUT(offsetof(VerdantPlantResult, templates) == 728);
+VERDANT_LAYOUT(offsetof(VerdantPlantResult, templates) == 736);
 
 /* The output of VerdantFormCrown: a recorded crown's fronds as the frond shader draws
  * them, one set per layout and number of draws. */
@@ -574,6 +588,37 @@ struct VerdantCrown {
 };
 VERDANT_LAYOUT(sizeof(VerdantCrown) == 8);
 VERDANT_LAYOUT(offsetof(VerdantCrown, groups) == 0);
+
+/* A texture's image: width × height texels of 4 bytes (R, G, B, A), row by row from v = 0
+ * (the image's first row: glTF's top) and in each row from u = 0; the values linear (not
+ * sRGB). Sampled with mipmaps, clamped to its edges (not repeated). */
+struct VerdantImage {
+  uint32_t width;
+  uint32_t height;
+  VerdantList pixels; /* of uint8_t */
+};
+VERDANT_LAYOUT(sizeof(VerdantImage) == 16);
+VERDANT_LAYOUT(offsetof(VerdantImage, width) == 0);
+VERDANT_LAYOUT(offsetof(VerdantImage, height) == 4);
+VERDANT_LAYOUT(offsetof(VerdantImage, pixels) == 8);
+
+/* A texture: its image in PlantMaterials.images, read with the mesh's uv (glTF's
+ * TEXCOORD_0). */
+struct VerdantTextureInfo {
+  uint32_t index;
+};
+VERDANT_LAYOUT(sizeof(VerdantTextureInfo) == 4);
+VERDANT_LAYOUT(offsetof(VerdantTextureInfo, index) == 0);
+
+/* glTF's normalTexture: a texture of tangent-space normals, scale times their lean. */
+struct VerdantNormalTextureInfo {
+  uint32_t index;
+  uint8_t padding0[4];
+  double scale;
+};
+VERDANT_LAYOUT(sizeof(VerdantNormalTextureInfo) == 16);
+VERDANT_LAYOUT(offsetof(VerdantNormalTextureInfo, index) == 0);
+VERDANT_LAYOUT(offsetof(VerdantNormalTextureInfo, scale) == 8);
 
 /* One mesh with one material (a recorded organ set evaluated; a template's level decoded).
  * Attributes are per vertex, tightly packed; `index` holds triangles (three per
@@ -587,7 +632,8 @@ struct VerdantMeshStream {
   VerdantList position; /* of float */
   /* xyz, unit length. */
   VerdantList normal; /* of float */
-  /* uv per vertex: u around (0..1), v along. */
+  /* uv per vertex: u around (0..1), v along. A blade: u across it (0 .. 1, 0.5 the midrib), v
+   * along its lamina (0 its base, 1 its tip; its petiole 0). */
   VerdantList uv; /* of float */
   /* Albedo per vertex (PlantParams' Albedo: the share of light reflected per linear sRGB
    * primary, 0..1), as the parameters give it. */
@@ -1124,10 +1170,17 @@ struct VerdantDiffuseTransmission {
   /* The colour of that light: the transmittance over its greatest channel, linear (not
    * multiplied by the base colour); times diffuseTransmissionFactor, the transmittance. */
   double diffuseTransmissionColorFactor[3];
+  /* Leaves with veins (Material.normalTexture): the share of diffuseTransmissionFactor passed
+   * at each texel, in its image's A (glTF's: the factor times A); 1 on the lamina, less on a
+   * vein. diffuseTransmissionFactor is then the parameters' over A's mean on a blade (at most
+   * 1), so a blade passes on the whole the light the parameters give. */
+  uint32_t diffuseTransmissionTexture; /* offset of VerdantTextureInfo; 0: absent */
+  uint8_t padding0[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantDiffuseTransmission) == 32);
+VERDANT_LAYOUT(sizeof(VerdantDiffuseTransmission) == 40);
 VERDANT_LAYOUT(offsetof(VerdantDiffuseTransmission, diffuseTransmissionFactor) == 0);
 VERDANT_LAYOUT(offsetof(VerdantDiffuseTransmission, diffuseTransmissionColorFactor) == 8);
+VERDANT_LAYOUT(offsetof(VerdantDiffuseTransmission, diffuseTransmissionTexture) == 32);
 
 struct VerdantSheen {
   /* Linear RGB: silvery for hairs, bluish-white for a bloom, scaled by how much. */
@@ -1488,6 +1541,15 @@ static inline const VerdantMaterialExtras* VerdantMaterialGetExtras(const void* 
 static inline const VerdantMaterialExtensions* VerdantMaterialGetExtensions(const void* block, const VerdantMaterial* record) {
   return (const VerdantMaterialExtensions*)VerdantBlockData(block, record->extensions);
 }
+/* Material.normalTexture, or null */
+static inline const VerdantNormalTextureInfo* VerdantMaterialGetNormalTexture(const void* block, const VerdantMaterial* record) {
+  return (const VerdantNormalTextureInfo*)VerdantBlockData(block, record->normalTexture);
+}
+/* PlantMaterials.images: *count elements (null where absent) */
+static inline const VerdantImage* VerdantPlantMaterialsGetImages(const void* block, const VerdantPlantMaterials* record, uint32_t* count) {
+  *count = record->images.count;
+  return (const VerdantImage*)VerdantBlockData(block, record->images.offset);
+}
 /* a block's root, as its call returns it */
 static inline const VerdantPlantMaterials* VerdantPlantMaterialsOf(const void* block) {
   return (const VerdantPlantMaterials*)VerdantBlockData(block, ((const VerdantBlock*)block)->root);
@@ -1549,6 +1611,11 @@ static inline const VerdantFrondOrganSet* VerdantCrownGetGroups(const void* bloc
 /* a block's root, as its call returns it */
 static inline const VerdantCrown* VerdantCrownOf(const void* block) {
   return (const VerdantCrown*)VerdantBlockData(block, ((const VerdantBlock*)block)->root);
+}
+/* Image.pixels: *count elements (null where absent) */
+static inline const uint8_t* VerdantImageGetPixels(const void* block, const VerdantImage* record, uint32_t* count) {
+  *count = record->pixels.count;
+  return (const uint8_t*)VerdantBlockData(block, record->pixels.offset);
 }
 /* MeshStream.position: *count elements (null where absent) */
 static inline const float* VerdantMeshStreamGetPosition(const void* block, const VerdantMeshStream* record, uint32_t* count) {
@@ -1836,6 +1903,10 @@ static inline const VerdantSheen* VerdantMaterialExtensionsGetKHR_materials_shee
 /* MaterialExtensions.KHR_materials_clearcoat, or null */
 static inline const VerdantClearcoat* VerdantMaterialExtensionsGetKHR_materials_clearcoat(const void* block, const VerdantMaterialExtensions* record) {
   return (const VerdantClearcoat*)VerdantBlockData(block, record->KHR_materials_clearcoat);
+}
+/* DiffuseTransmission.diffuseTransmissionTexture, or null */
+static inline const VerdantTextureInfo* VerdantDiffuseTransmissionGetDiffuseTransmissionTexture(const void* block, const VerdantDiffuseTransmission* record) {
+  return (const VerdantTextureInfo*)VerdantBlockData(block, record->diffuseTransmissionTexture);
 }
 /* BladeShape.petioleColor, or null */
 static inline const double* VerdantBladeShapeGetPetioleColor(const void* block, const VerdantBladeShape* record) {

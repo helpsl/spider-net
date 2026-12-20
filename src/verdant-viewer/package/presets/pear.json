@@ -6,6 +6,9 @@
   "wood.barkPattern: cracked into small square plates"
  ],
  "params": {
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 10,
+  "material.leafVeinAngleDeg": 45,
   "ecology.warmestMonthMinC": 15,
   "ecology.warmestMonthMaxC": 30,
   "ecology.coldestMonthMinC": -22,

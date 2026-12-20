@@ -8,6 +8,9 @@
   "rosette.suckerCount: offshoots at the foot of the trunk"
  ],
  "params": {
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 5,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 28,
   "ecology.warmestMonthMaxC": 45,
   "ecology.coldestMonthMinC": 2,
