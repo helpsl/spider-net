@@ -4,7 +4,8 @@
   "orders[0].leaf.sizeM: knee-high and spreading; round scalloped leaves the size of a fingernail, red in autumn",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
-  "wood.barkPattern: smooth and dark with pale lenticels"
+  "wood.barkPattern: smooth and dark with pale lenticels",
+  "orders[0].tropism.gravitropism: spreading, decumbent stems, usually 0.2 .. 0.6 m tall"
  ],
  "params": {
   "staminate.layout": "Catkin",
@@ -52,13 +53,13 @@
   "habit.basalSpreadAngleDeg": 60,
   "orders[0].acrotony01": 0.12,
   "orders[0].shadeTolerance01": 0.55,
-  "orders[0].tropism.gravitropism": -0.1,
+  "orders[0].tropism.gravitropism": 0,
   "orders[0].tropism.selfWeightSag": 0.3,
   "orders[0].tropism.phototropism": 0.45,
   "orders[0].leaf.petioleLengthRatio": 0.12,
   "orders[0].leaf.leafDensity": 1.6,
   "orders[0].leaf.abscission01": 0.2,
-  "orders[0].lengthM": 0.4,
+  "orders[0].lengthM": 0.3,
   "orders[0].radiusScaleM": 0.012,
   "orders[0].leaf.sizeM": 0.012,
   "orderCount": 4,

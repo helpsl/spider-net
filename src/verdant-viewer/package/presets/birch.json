@@ -12,7 +12,7 @@
   "wood.barkPattern: white papery sheets with dark lines and patches"
  ],
  "params": {
-  "wood.oldBarkFromRadiusM": 0.15,
+  "wood.oldBarkFromRadiusM": 0.165,
   "wood.oldBarkPattern": "Furrowed",
   "wood.oldBarkAlbedo": [0.027, 0.023, 0.02],
   "staminate.layout": "Catkin",
@@ -93,11 +93,11 @@
   "orders[2].lengthRatio": 0.75,
   "orders[3].internodeLengthM": 0.04,
   "orders[3].budBreakProb01": 0.4,
-  "orders[3].tropism.gravitropism": 1.5,
+  "orders[3].tropism.gravitropism": 0.8,
   "orders[3].tropism.autotropism01": 0,
   "orders[3].lengthRatio": 0.9,
   "orders[4].internodeLengthM": 0.025,
-  "orders[4].tropism.gravitropism": 2,
+  "orders[4].tropism.gravitropism": 1,
   "orders[4].tropism.autotropism01": 0,
   "orders[4].tropism.phototropism": 0,
   "view.distanceM": 22.6,

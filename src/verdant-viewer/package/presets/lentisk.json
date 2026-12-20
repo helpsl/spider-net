@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: maquis and garrigue: dry, stony, burnt over",
   "orders[0].leaf.pinnaPairCount: leathery evergreen leaves of paired leaflets with no end leaflet; red berries turning black",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "orders[1].budBreakProb01: a dense, compact rounded mound"
  ],
  "params": {
   "ecology.warmestMonthMinC": 21,
@@ -55,7 +56,7 @@
   "orders[0].shortShoots.share01": 0.4,
   "orders[0].shortShoots.leafCount": 4,
   "orders[1].internodeLengthM": 0.06,
-  "orders[1].budBreakProb01": 0.3,
+  "orders[1].budBreakProb01": 0.6,
   "orders[2].internodeLengthM": 0.035,
   "orders[3].internodeLengthM": 0.025,
   "orders[3].lengthRatio": 0.45,

@@ -5,7 +5,8 @@
   "orders[0].needles.perM: needles set singly along the shoots; whorls on short shoots wait on needles.onShortShoots",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
-  "wood.barkPattern: scaly plates, reddish beneath"
+  "wood.barkPattern: scaly plates, reddish beneath",
+  "orders[0].needles.perM: above a long shoot's own (about 1 needle per 1 .. 2 mm) for looks, standing in for the spur-shoot tufts not yet drawn"
  ],
  "params": {
   "staminate.layout": "Catkin",
@@ -63,11 +64,11 @@
   "orders[0].leaf.complexity": "Needle",
   "orders[0].leaf.sizeM": 0.03,
   "orders[0].leaf.laminaAspect": 0.07,
-  "orders[0].needles.perM": 900,
+  "orders[0].needles.perM": 1200,
   "orders[0].needles.angleDeg": 55,
   "orders[0].shadeTolerance01": 0.2,
   "orders[0].leaf.clumpingIndex01": 0.5,
-  "maxAxes": 30000,
+  "maxAxes": 40000,
   "orders[0].lateralLengthTaper": 1,
   "orders[0].branchingStart01": 0.04,
   "wood.disusedPipesPerYear": 0.05,
@@ -91,12 +92,12 @@
   "orders[1].leaf.bearsLeaves": "Yes",
   "orders[1].leaf.foliageStart01": 0.3,
   "orders[2].internodeLengthM": 0.035,
-  "orders[2].budBreakProb01": 0.8,
+  "orders[2].budBreakProb01": 0.9,
   "orders[2].lengthRatio": 0.45,
   "orders[2].leaf.bearsLeaves": "Yes",
   "orders[2].leaf.foliageStart01": 0,
   "orders[3].internodeLengthM": 0.02,
-  "orders[3].budBreakProb01": 0.6,
+  "orders[3].budBreakProb01": 0.9,
   "orders[3].lengthRatio": 0.6,
   "orders[3].leaf.bearsLeaves": "Yes",
   "orders[3].leaf.foliageStart01": 0,
@@ -123,6 +124,7 @@
   "wood.barkAlbedo": [0.195, 0.127, 0.093],
   "wood.barkPattern": "Plated",
   "wood.barkPatternScaleM": 0.04,
-  "wood.barkRelief01": 0.6
+  "wood.barkRelief01": 0.6,
+  "orders[4].budBreakProb01": 0.9
  }
 }

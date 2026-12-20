@@ -5,7 +5,9 @@
   "material.leafGlaucousness01: thick, waxy blue-grey leaves",
   "Century plant (Agave americana): a huge rosette of stiff, toothed, spine-tipped leaves that after decades sends up a single mast many metres tall, branching at the top into flat clusters of yellow flowers",
   "inflorescence.scapeHeightRatio: the mast",
-  "inflorescence.layout: candelabra of side branches, each tipped by a dense flower cluster"
+  "inflorescence.layout: candelabra of side branches, each tipped by a dense flower cluster",
+  "inflorescence.unitsPerTier: about 15 .. 35 near-level side branches over the mast's upper part, each about 0.5 .. 0.7 m",
+  "orders[0].leaf.bladeArch: the outer leaves recurve in their upper half"
  ],
  "params": {
   "ecology.warmestMonthMinC": 18,
@@ -42,9 +44,9 @@
   "orders[0].leaf.laminaCamber": 0.35,
   "orders[0].leaf.marginSerration01": 0.12,
   "orders[0].leaf.marginToothCount": 18,
-  "orders[0].leaf.bladeArch": 0.25,
+  "orders[0].leaf.bladeArch": 0.5,
   "orders[0].leaf.bladeVFoldDeg": 18,
-  "orders[0].leaf.leafDensity": 1.2,
+  "orders[0].leaf.leafDensity": 1.6,
   "orders[0].leaf.abscission01": 0,
   "orders[0].leaf.sizeM": 1.5,
   "orders[0].leaf.springAlbedo": [0.124, 0.2, 0.16],
@@ -56,10 +58,10 @@
   "inflorescence.scapeHeightRatio": 4.5,
   "inflorescence.scapeRadiusM": 0.07,
   "inflorescence.layout": "Panicle",
-  "inflorescence.tierCount": 14,
-  "inflorescence.unitsPerTier": 7,
+  "inflorescence.tierCount": 16,
+  "inflorescence.unitsPerTier": 2,
   "inflorescence.flowersPerCluster": 18,
-  "inflorescence.peduncleLengthM": 2.2,
+  "inflorescence.peduncleLengthM": 2.6,
   "inflorescence.peduncleGravitropism": -0.6,
   "fruit.gravitropism": -0.3,
   "growth.yearsToMaturity": 25,
@@ -75,6 +77,7 @@
   "fruit.radiusM": 0.015,
   "fruit.elongation": 1.8,
   "view.distanceM": 15,
-  "view.targetHeightM": 4
+  "view.targetHeightM": 4,
+  "inflorescence.unitAlong": 0.1
  }
 }

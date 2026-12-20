@@ -54,7 +54,7 @@
   "maxAxes": 5000,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].shortShoots.share01": 0.4,
-  "orders[0].shortShoots.leafCount": 4,
+  "orders[0].shortShoots.leafCount": 6,
   "orders[1].internodeLengthM": 0.04,
   "orders[1].budBreakProb01": 0.5,
   "orders[2].internodeLengthM": 0.025,

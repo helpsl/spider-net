@@ -4,7 +4,8 @@
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
   "material.leafGlaucousness01: waxy leaves, thick",
   "A closed head of overlapping leaves inside a ring of broad, waxy, blue-green wrapper leaves cupped upward (Brassica oleracea var. capitata)",
-  "rosette.innerLeafAngleDeg: wrappers cupped round a round head"
+  "rosette.innerLeafAngleDeg: wrappers cupped round a round head",
+  "orders[0].leaf.midribAlbedo: a thick pale midrib and pale veins on the wrappers"
  ],
  "params": {
   "ecology.warmestMonthMaxC": 26,
@@ -49,9 +50,11 @@
   "rosette.headPeel": 0.4,
   "rosette.headBlanch01": 0.5,
   "rosette.innerLeafAngleDeg": 40,
-  "rosette.outerLeafAngleDeg": 74,
+  "rosette.outerLeafAngleDeg": 50,
   "inflorescence.layout": "None",
   "view.distanceM": 1.1,
-  "view.targetHeightM": 0.14
+  "view.targetHeightM": 0.14,
+  "orders[0].leaf.midribRadiusRatio": 0.015,
+  "orders[0].leaf.midribAlbedo": [0.3, 0.4, 0.28]
  }
 }

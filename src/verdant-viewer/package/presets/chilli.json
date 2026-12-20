@@ -7,7 +7,8 @@
   "material.reproductiveCuticleGloss01: glossy pods",
   "fruit.densityKgPerM3: hollow pods",
   "wood.disusedPipesPerYear: one season, about a 2 cm stem",
-  "Real leaf size (10 cm), ~1.9k leaves: paired leaves on 3 cm internodes, short leafy spurs"
+  "Real leaf size (10 cm), ~1.9k leaves: paired leaves on 3 cm internodes, short leafy spurs",
+  "growth.phenologySpread01: flowers from early summer till frost, so flowers, green pods and red pods are on the bush together"
  ],
  "params": {
   "ecology.warmestMonthMinC": 18,
@@ -63,15 +64,15 @@
   "maxAxes": 2000,
   "orders[0].leaf.leavesPerCluster": 2,
   "orders[0].internodeLengthM": 0.03,
-  "orders[1].budBreakProb01": 0.3,
+  "orders[1].budBreakProb01": 0.6,
   "orders[0].shortShoots.share01": 0.5,
   "orders[0].shortShoots.leafCount": 4,
   "orders[0].shortShoots.lengthRatio": 0.1,
   "inflorescence.layout": "Solitary",
   "inflorescence.position": "Axillary",
-  "growth.bloomTimeYears": 0.3,
+  "growth.bloomTimeYears": 0.33,
   "growth.floweringTimeYears": 0.05,
-  "growth.ripeTimeYears": 0.52,
+  "growth.ripeTimeYears": 0.53,
   "inflorescence.peduncleLengthM": 0.055,
   "inflorescence.peduncleGravitropism": 0.75,
   "fruit.radiusM": 0.009,
@@ -83,6 +84,7 @@
   "fruit.immatureAlbedo": [0.081, 0.178, 0.036],
   "fruit.matureAlbedo": [0.716, 0.011, 0.01],
   "view.distanceM": 1.5,
-  "view.targetHeightM": 0.38
+  "view.targetHeightM": 0.38,
+  "growth.phenologySpread01": 0.45
  }
 }

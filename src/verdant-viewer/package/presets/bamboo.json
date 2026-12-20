@@ -4,10 +4,11 @@
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
   "material.woodRoughness01: glossy culms",
   "habit.basalStemCount: culms lean out from the clump",
-  "orders[0].stemChlorophyll01: yellow-green culms, golden with age",
+  "orders[0].stemChlorophyll01: living culms green to yellow-green, golden only with age",
   "Culms stand straight (no space competition) and bare below 25%; each node above breaks into a fan of five branches (branchComplement), whose fine branchlets carry pairs of real-size leaves (13 cm, ~6k) toward their tips",
   "orders[0].leaf.sheathAlbedo: culm sheaths on the lower nodes",
-  "leaves in two ranks along the branchlet, hanging from their stalks (no tufts)"
+  "leaves in two ranks along the branchlet, hanging from their stalks (no tufts)",
+  "orders[0].tropism.selfWeightSag: culm tops arch and nod under their leaves"
  ],
  "params": {
   "ecology.warmestMonthMinC": 16,
@@ -32,11 +33,11 @@
   "habit.basalSpreadAngleDeg": 14,
   "orders[0].acrotony01": 0.52,
   "wood.pipeModelExponent": 2.15,
-  "orders[0].stemChlorophyll01": 0.75,
+  "orders[0].stemChlorophyll01": 0.9,
   "wood.greenStemAlbedo": [0.153, 0.2, 0.04],
   "wood.barkAlbedo": [0.451, 0.323, 0.084],
   "orders[0].tropism.gravitropism": -0.78,
-  "orders[0].tropism.selfWeightSag": 0.3,
+  "orders[0].tropism.selfWeightSag": 0.6,
   "orders[0].tropism.phototropism": 0.3,
   "orders[0].leaf.laminaAspect": 0.15,
   "orders[0].leaf.bladeArch": 0.45,

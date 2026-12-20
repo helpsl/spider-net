@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMaxC: its site: a temperate field crop of deep loam",
   "habit.subterraneanOrgan: a broad rosette of crinkled leaves over a big white cone of a root",
-  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
+  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
+  "rosette.outerLeafAngleDeg: an upright canopy on ascending petioles"
  ],
  "params": {
   "ecology.warmestMonthMinC": 12,
@@ -48,6 +49,6 @@
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
   "orders[0].leaf.summerAlbedo": [0.067, 0.148, 0.03],
   "rosette.innerLeafAngleDeg": 12,
-  "rosette.outerLeafAngleDeg": 65
+  "rosette.outerLeafAngleDeg": 45
  }
 }

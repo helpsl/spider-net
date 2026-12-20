@@ -75,6 +75,8 @@
   "inflorescence.tierCount": 15,
   "fruit.gravitropism": 0.95,
   "view.distanceM": 1.9,
-  "view.targetHeightM": 0.38
+  "view.targetHeightM": 0.38,
+  "orders[0].leaf.springAlbedo": [0.12, 0.17, 0.11],
+  "orders[0].leaf.summerAlbedo": [0.12, 0.17, 0.11]
  }
 }

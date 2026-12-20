@@ -7,7 +7,8 @@
   "wood.disusedPipesPerYear: about a 42 cm trunk at 12 years",
   "Real leaves (11 cm, ~28k) on pendulous whips: the last order turns toward gravity (gravTrop > 0) with no autotropism, phototropism or space competition to hold it up",
   "yellow-green, a veil of fine whips (2 mm) to near the ground, leaves hanging along them",
-  "wood.barkPattern: deep, crossing ridges"
+  "wood.barkPattern: deep, crossing ridges",
+  "orders[3].lengthRatio: whips from the upper limbs end at staggered heights round a dome about as wide as tall"
  ],
  "params": {
   "staminate.layout": "Catkin",
@@ -52,7 +53,7 @@
   "orders[0].leaf.leafDensity": 1.55,
   "orders[0].lengthM": 8,
   "orders[0].radiusScaleM": 0.42,
-  "orders[0].insertionAngleDeg": 48,
+  "orders[0].insertionAngleDeg": 60,
   "orders[0].bifurcationProb01": 0.1824,
   "orders[0].leaf.sizeM": 0.11,
   "orders[0].leaf.leavesPerCluster": 1,
@@ -71,7 +72,7 @@
   "orders[3].tropism.phototropism": 0,
   "orders[3].spaceCompetition": 0,
   "orders[3].tropism.bendLimit": 4,
-  "orders[3].lengthRatio": 1.25,
+  "orders[3].lengthRatio": 0.9,
   "orders[3].nutationDegPerM": 3,
   "orders[3].tipRadiusRatio": 0.004,
   "orders[3].leaf.droopDeg": 35,

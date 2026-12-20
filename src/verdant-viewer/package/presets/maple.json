@@ -2,7 +2,7 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: temperate broadleaf woodland, deep rich soil",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "Japanese maple (Acer palmatum): opposite (decussate) branching in layered, wider than tall tiers; small deeply cut palmate leaves, red",
+  "Japanese maple (Acer palmatum, a red-leaved Atropurpureum form; the species is green in summer): often several-stemmed and branched low, opposite (decussate) branching in layered tiers, a dome wider than tall; small deeply cut palmate leaves",
   "wood.barkPattern: ridged with age"
  ],
  "params": {
@@ -43,9 +43,9 @@
   "growth.foliageSeasons": 1,
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].phyllotaxis": "Decussate",
-  "orders[0].apicalDominance01": 0.35,
+  "orders[0].apicalDominance01": 0.2,
   "orderCount": 5,
-  "maxAxes": 8000,
+  "maxAxes": 16000,
   "wood.woodAreaPerLeafArea": 8e-05,
   "wood.disusedPipesPerYear": 0.05,
   "wood.barkAlbedo": [0.156, 0.114, 0.098],
@@ -60,7 +60,7 @@
   "orders[0].tropism.selfWeightSag": 0.4,
   "orders[0].tropism.phototropism": 0.3,
   "orders[0].insertionAngleDeg": 55,
-  "orders[0].branchingStart01": 0.25,
+  "orders[0].branchingStart01": 0.1,
   "orders[0].internodeLengthM": 0.25,
   "orders[1].lengthRatio": 0.8,
   "orders[1].insertionAngleDeg": 50,
@@ -87,13 +87,14 @@
   "orders[0].leaf.marginSerration01": 0.1,
   "orders[0].leaf.marginToothCount": 10,
   "orders[0].leaf.petioleLengthRatio": 0.4,
-  "orders[0].leaf.leafDensity": 1.4,
+  "orders[0].leaf.leafDensity": 1.8,
   "orders[0].leaf.springAlbedo": [0.2, 0.014, 0.017],
   "orders[0].leaf.summerAlbedo": [0.2, 0.013, 0.025],
   "orders[0].leaf.autumnAlbedo": [0.65, 0.04, 0.011],
   "inflorescence.layout": "Solitary",
   "environment.season01": 0.35,
   "view.distanceM": 9,
-  "view.targetHeightM": 2.2
+  "view.targetHeightM": 2.2,
+  "habit.basalStemCount": 3
  }
 }

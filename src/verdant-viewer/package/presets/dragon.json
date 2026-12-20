@@ -5,7 +5,8 @@
   "material.leafGlaucousness01: stiff waxy leaves, smooth grey bark",
   "Dragon tree (Dracaena draco): a thick trunk forking again and again into a dense upturned umbrella, each fork ending in a tuft of stiff sword leaves and bare below it",
   "seed: forks only",
-  "wood.barkPattern: smooth, with fine leaf scars"
+  "wood.barkPattern: smooth, with fine leaf scars",
+  "wood.woodAreaPerLeafArea: a massive trunk (about 0.7 m on a 5 m tree) and stout limbs; thick tips need the pachycaul MODEL fix, as tipRadiusRatio feeds the pipe model"
  ],
  "params": {
   "ecology.warmestMonthMinC": 18,
@@ -33,7 +34,7 @@
   "orderCount": 6,
   "maxAxes": 3000,
   "orders[0].budBreakProb01": 0,
-  "wood.woodAreaPerLeafArea": 0.0018,
+  "wood.woodAreaPerLeafArea": 0.004,
   "wood.pipeModelExponent": 2,
   "wood.disusedPipesPerYear": 0,
   "wood.rootFlareRatio": 1.4,

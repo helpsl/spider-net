@@ -26,7 +26,7 @@
   "orders[0].leaf.petioleLengthRatio": 0.12,
   "orders[0].leaf.laminaThicknessM": 0.008,
   "orders[0].leaf.laminaClosure01": 0.98,
-  "orders[0].leaf.bladeArch": -0.55,
+  "orders[0].leaf.bladeArch": -0.2,
   "orders[0].leaf.bladeVFoldDeg": 0,
   "orders[0].leaf.pitcherHoodRatio": 0.9,
   "orders[0].leaf.pitcherWingRatio": 0.8,
@@ -40,6 +40,8 @@
   "orders[0].leaf.normalUpBias01": 0.22,
   "orders[0].leaf.sizeM": 0.4,
   "view.distanceM": 1.15,
-  "view.targetHeightM": 0.24
+  "view.targetHeightM": 0.24,
+  "rosette.innerLeafAngleDeg": 8,
+  "rosette.outerLeafAngleDeg": 25
  }
 }

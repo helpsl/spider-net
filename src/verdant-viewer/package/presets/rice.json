@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: flooded paddies in the warm season",
   "inflorescence.peduncleGravitropism: many tillers; narrow upright leaves; heavy panicles arching over with grain",
-  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
+  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
+  "fruit.radiusM: the grain in its husk 7 .. 10 mm long, 2.5 .. 3.5 mm wide (radius at the range floor, a little broad), straw-gold when ripe; 80 .. 90% of spikelets fill"
  ],
  "params": {
   "ecology.warmestMonthMinC": 22,
@@ -41,7 +42,7 @@
   "orders[0].leaf.laminaPeakPos01": 0.35,
   "orders[0].leaf.laminaApexRoundness01": 0,
   "orders[0].leaf.petioleLengthRatio": 0,
-  "orders[0].leaf.nodeSheathRatio": 0.15,
+  "orders[0].leaf.nodeSheathRatio": 0.9,
   "orders[0].leaf.bladeArch": 0.7,
   "orders[0].leaf.bladeVFoldDeg": 14,
   "orders[0].leaf.marginRuffle01": 0,
@@ -60,7 +61,7 @@
   "inflorescence.peduncleGravitropism": 0.75,
   "flower.petalLengthM": 0.006,
   "flower.petalAlbedo": [0.687, 0.479, 0.065],
-  "fruit.setFraction01": 0,
+  "fruit.setFraction01": 0.85,
   "environment.season01": 0.6,
   "growth.bloomTimeYears": 0.3,
   "growth.floweringTimeYears": 0.1,
@@ -71,6 +72,10 @@
   "habit.basalSpreadAngleDeg": 6,
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
   "orders[0].leaf.autumnAlbedo": [0.65, 0.499, 0.111],
-  "wood.greenStemAlbedo": [0.09, 0.2, 0.04]
+  "wood.greenStemAlbedo": [0.09, 0.2, 0.04],
+  "fruit.radiusM": 0.002,
+  "fruit.elongation": 2.2,
+  "fruit.matureAlbedo": [0.6, 0.45, 0.17],
+  "fruit.densityKgPerM3": 1150
  }
 }

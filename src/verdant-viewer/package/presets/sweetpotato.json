@@ -35,7 +35,7 @@
   "orders[0].phyllotaxis": "Distichous",
   "orders[0].apicalDominance01": 0.42,
   "orderCount": 2,
-  "habit.basalStemCount": 3,
+  "habit.basalStemCount": 5,
   "habit.basalCrownRadiusM": 0.02,
   "habit.basalSpreadAngleDeg": 76,
   "orders[0].acrotony01": 0.18,
@@ -64,7 +64,7 @@
   "orders[0].leaf.abscission01": 0.1,
   "environment.season01": 0.55,
   "orders[0].leaf.droopDeg": 15,
-  "orders[0].lengthM": 1.6,
+  "orders[0].lengthM": 2.5,
   "orders[0].radiusScaleM": 0.006,
   "orders[0].insertionAngleDeg": 52,
   "orders[0].bifurcationProb01": 0.114,
@@ -93,6 +93,7 @@
   "tubers.depthM": 0.12,
   "tubers.lengthM": 0.2,
   "tubers.elongation": 2.6,
-  "tubers.skinAlbedo": [0.434, 0.08, 0.042]
+  "tubers.skinAlbedo": [0.434, 0.08, 0.042],
+  "orders[0].internodeLengthM": 0.05
  }
 }

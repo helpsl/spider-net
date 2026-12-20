@@ -49,7 +49,7 @@
   "orders[0].leaf.summerAlbedo": [0.09, 0.2, 0.08],
   "orders[0].leaf.abaxialAlbedo": [0.323, 0.434, 0.347],
   "rosette.innerLeafAngleDeg": 28,
-  "rosette.outerLeafAngleDeg": 80,
+  "rosette.outerLeafAngleDeg": 60,
   "rosette.deadLeaves01": 0,
   "inflorescence.scapeHeightRatio": 0.45,
   "inflorescence.scapeRadiusM": 0.022,
@@ -72,6 +72,7 @@
   "fruit.aggregation": "PackedDrupelets",
   "fruit.immatureAlbedo": [0.113, 0.2, 0.04],
   "fruit.matureAlbedo": [0.687, 0.352, 0.023],
-  "inflorescence.terminalOrgan": "VegetativeCrown"
+  "inflorescence.terminalOrgan": "VegetativeCrown",
+  "fruit.subunitCount": 150
  }
 }

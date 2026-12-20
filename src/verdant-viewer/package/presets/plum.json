@@ -3,7 +3,9 @@
   "ecology.warmestMonthMinC: its site: temperate orchards and hedges",
   "fruit.matureAlbedo: a small twiggy tree; oval fruit with a bloom on the skin",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "wood.barkPattern: dark, with pale lenticels"
+  "wood.barkPattern: dark, with pale lenticels",
+  "growth.ripeTimeYears: European plums ripen from late August into September",
+  "orders[0].branchingStart01: a clear trunk of about a metre under a rounded crown"
  ],
  "params": {
   "ecology.warmestMonthMinC": 15,
@@ -45,7 +47,7 @@
   "orders[0].acrotony01": 0.35,
   "orders[0].shadeTolerance01": 0.6,
   "orders[0].tropism.gravitropism": -0.15,
-  "orders[0].tropism.selfWeightSag": 0.6,
+  "orders[0].tropism.selfWeightSag": 0.3,
   "orders[0].tropism.phototropism": 0.4,
   "orders[0].lengthM": 2.4,
   "orders[0].radiusScaleM": 0.13,
@@ -66,7 +68,7 @@
   "orders[0].shortShoots.share01": 0.6,
   "orders[0].shortShoots.leafCount": 6,
   "orders[0].leaf.clumpingIndex01": 0.7,
-  "orders[0].branchingStart01": 0.3,
+  "orders[0].branchingStart01": 0.35,
   "orders[1].budBreakProb01": 0.4,
   "orders[1].lengthRatio": 0.85,
   "orders[1].nodeDeflectionDeg": 14,
@@ -86,7 +88,7 @@
   "environment.season01": 0.5,
   "growth.bloomTimeYears": 0.13,
   "growth.floweringTimeYears": 0.05,
-  "growth.ripeTimeYears": 0.55,
+  "growth.ripeTimeYears": 0.45,
   "inflorescence.peduncleLengthM": 0.04,
   "inflorescence.peduncleGravitropism": 0.9,
   "fruit.radiusM": 0.02,

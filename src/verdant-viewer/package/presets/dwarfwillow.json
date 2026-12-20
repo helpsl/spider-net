@@ -88,6 +88,7 @@
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
   "orders[0].leaf.summerAlbedo": [0.09, 0.2, 0.04],
   "orders[0].leaf.autumnAlbedo": [0.65, 0.454, 0.04],
-  "wood.barkAlbedo": [0.102, 0.068, 0.042]
+  "wood.barkAlbedo": [0.102, 0.068, 0.042],
+  "habit.prostrate01": 0.9
  }
 }

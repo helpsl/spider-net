@@ -1,7 +1,8 @@
 {
  "notes": [
   "ecology.warmestMonthMaxC: its site: a hardy cool-season crop, earthed up",
-  "rosette.leafSheathRatio: flat keeled leaves fanned from a long white shank of wrapped sheaths"
+  "rosette.leafSheathRatio: flat keeled leaves fanned from a long white shank of wrapped sheaths",
+  "orders[0].divergenceAngleDeg: leaves in two ranks (half-turn apart), a flat fan; the crown reads divergence, not phyllotaxis"
  ],
  "params": {
   "ecology.warmestMonthMinC": 10,
@@ -26,6 +27,8 @@
   "fruit.densityKgPerM3": 950,
   "habit.meristemLayout": "ApicalRosette",
   "orders[0].branchingHabit": "Monopodial",
+  "orders[0].phyllotaxis": "Distichous",
+  "orders[0].divergenceAngleDeg": 180,
   "orders[0].apicalDominance01": 1,
   "orderCount": 1,
   "wood.pipeModel": "Tips",
@@ -37,7 +40,7 @@
   "orders[0].leaf.laminaAspect": 0.08,
   "orders[0].leaf.laminaPeakPos01": 0.3,
   "orders[0].leaf.petioleLengthRatio": 0,
-  "orders[0].leaf.bladeArch": 0.6,
+  "orders[0].leaf.bladeArch": 0.3,
   "orders[0].leaf.bladeVFoldDeg": 50,
   "orders[0].leaf.laminaCamber": 0.14,
   "orders[0].leaf.marginRuffle01": 0.12,
@@ -46,7 +49,7 @@
   "environment.season01": 0.5,
   "orders[0].leaf.laminaApexRoundness01": 0.85,
   "orders[0].leaf.laminaBaseRoundness01": 0.5,
-  "rosette.leafSheathRatio": 0.5,
+  "rosette.leafSheathRatio": 0.6,
   "orders[0].leaf.sheathAlbedo": [0.589, 0.6, 0.513],
   "rosette.deadLeaves01": 0,
   "rosette.deadLeafCollapse01": 0.85,
@@ -56,7 +59,7 @@
   "rosette.suckerInterval01": 0.25,
   "rosette.suckerSpacingRatio": 1.1,
   "rosette.suckerLeanDeg": 6,
-  "orders[0].lengthM": 0.2,
+  "orders[0].lengthM": 0.25,
   "orders[0].radiusScaleM": 0.018,
   "orders[0].leaf.sizeM": 0.5,
   "inflorescence.layout": "None",

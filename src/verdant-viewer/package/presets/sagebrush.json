@@ -4,7 +4,8 @@
   "orders[0].leaf.summerAlbedo: a gnarled grey shrub: small silver-felted evergreen leaves on twisted, shredding stems",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
-  "wood.barkPattern: shredding in strips"
+  "wood.barkPattern: shredding in strips",
+  "material.leafPubescence01: leaves felted with silvery hairs (not wax)"
  ],
  "params": {
   "ecology.warmestMonthMinC": 16,
@@ -57,7 +58,7 @@
   "orders[0].shortShoots.share01": 0.4,
   "orders[0].shortShoots.leafCount": 4,
   "orders[1].internodeLengthM": 0.04,
-  "orders[1].budBreakProb01": 0.5,
+  "orders[1].budBreakProb01": 0.85,
   "orders[2].internodeLengthM": 0.025,
   "orders[3].internodeLengthM": 0.018,
   "orders[3].lengthRatio": 0.45,
@@ -68,19 +69,20 @@
   "fruit.radiusM": 0.006,
   "view.distanceM": 2.96,
   "view.targetHeightM": 0.57,
-  "orders[0].nodeDeflectionDeg": 14,
+  "orders[0].nodeDeflectionDeg": 25,
   "orders[1].nodeDeflectionDeg": 18,
   "orders[0].leaf.laminaAspect": 0.28,
   "orders[0].leaf.laminaPeakPos01": 0.75,
   "orders[0].leaf.laminaApexRoundness01": 0.8,
-  "orders[2].budBreakProb01": 0.5,
+  "orders[2].budBreakProb01": 0.85,
   "material.leafRoughness01": 0.8,
   "material.leafTransmittanceRatio": 0.15,
   "orders[0].leaf.springAlbedo": [0.167, 0.2, 0.16],
-  "orders[0].leaf.summerAlbedo": [0.157, 0.2, 0.16],
+  "orders[0].leaf.summerAlbedo": [0.18, 0.2, 0.16],
   "wood.barkAlbedo": [0.144, 0.122, 0.098],
   "wood.barkPattern": "Fibrous",
   "wood.barkPatternScaleM": 0.008,
-  "wood.barkRelief01": 0.6
+  "wood.barkRelief01": 0.6,
+  "material.leafPubescence01": 0.75
  }
 }

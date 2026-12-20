@@ -1,7 +1,7 @@
 {
  "notes": [
   "ecology.warmestMonthMinC: its site: mild humid summers, sheltered from wind",
-  "fruit.matureAlbedo: a vigorous vine trained on wires; big round leaves; brown furred fruit hanging under the canes",
+  "fruit.matureAlbedo: a vigorous vine trained over a pergola (a 1.8 m frame of rafters), its canes forming a roof of leaves; big round leaves; brown furred fruit hanging under the canes",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
  ],
  "params": {
@@ -41,10 +41,10 @@
   "orders[0].shortShoots.share01": 0,
   "orders[0].climbing.mode": "Tied",
   "orders[0].climbing.thigmotropism": 1.35,
-  "environment.support.kind": "Trellis",
+  "environment.support.kind": "Pergola",
   "environment.support.offsetM": 0.04,
   "environment.support.spanM": 3,
-  "environment.support.heightM": 1.9,
+  "environment.support.heightM": 1.8,
   "environment.support.lowestWireM": 0.8,
   "environment.support.wireSpacingM": 0.35,
   "environment.support.postRadiusM": 0.04,

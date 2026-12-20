@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: oceanic heath and rough ground, poor acid soil",
   "orders[0].armature.stipularSpineLengthM: all green spine: the leaves are needles and every twig ends sharp; yellow pea flowers",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "orders[1].budBreakProb01: a dense, rounded, impenetrable dark-green mound"
  ],
  "params": {
   "ecology.warmestMonthMinC": 12,
@@ -42,7 +43,7 @@
   "orders[0].acrotony01": 0.12,
   "orders[0].shadeTolerance01": 0.55,
   "orders[0].tropism.gravitropism": -0.4,
-  "orders[0].tropism.selfWeightSag": 0.2,
+  "orders[0].tropism.selfWeightSag": 0.4,
   "orders[0].tropism.phototropism": 0.45,
   "orders[0].leaf.petioleLengthRatio": 0.14,
   "orders[0].leaf.leafDensity": 1.55,
@@ -53,7 +54,7 @@
   "orderCount": 4,
   "maxAxes": 5000,
   "orders[1].internodeLengthM": 0.06,
-  "orders[1].budBreakProb01": 0.55,
+  "orders[1].budBreakProb01": 0.9,
   "orders[2].internodeLengthM": 0.035,
   "orders[3].internodeLengthM": 0.025,
   "orders[3].lengthRatio": 0.45,
@@ -78,7 +79,7 @@
   "orders[4].leaf.bearsLeaves": "Yes",
   "orders[4].leaf.foliageStart01": 0,
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
-  "orders[0].leaf.summerAlbedo": [0.078, 0.172, 0.035],
+  "orders[0].leaf.summerAlbedo": [0.05, 0.1, 0.03],
   "orders[0].armature.stipularSpineLengthM": 0.02,
   "orders[0].armature.stipularSpineAngleDeg": 75,
   "orders[0].armature.albedo": [0.102, 0.195, 0.042],
@@ -87,6 +88,7 @@
   "flower.petalAlbedo": [0.85, 0.553, 0.01],
   "fruit.immatureAlbedo": [0.102, 0.144, 0.042],
   "fruit.matureAlbedo": [0.042, 0.027, 0.016],
-  "inflorescence.peduncleLengthM": 0.004
+  "inflorescence.peduncleLengthM": 0.004,
+  "orders[2].budBreakProb01": 0.8
  }
 }

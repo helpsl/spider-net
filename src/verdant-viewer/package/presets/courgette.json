@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: a warm-season annual of rich soil",
   "orders[0].leaf.petioleLengthRatio: a bush marrow: no runners, great lobed leaves on long hollow stalks round a short stem, the fruit at its centre",
-  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
+  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
+  "growth.phenologySpread01: flowers from July till frost, fresh flowers beside swelling fruit"
  ],
  "params": {
   "ecology.warmestMonthMinC": 18,
@@ -42,18 +43,18 @@
   "environment.season01": 0.5,
   "orders[0].leaf.sizeM": 0.38,
   "inflorescence.layout": "Solitary",
-  "growth.bloomTimeYears": 0.35,
+  "growth.bloomTimeYears": 0.38,
   "growth.floweringTimeYears": 0.05,
-  "growth.ripeTimeYears": 0.45,
+  "growth.ripeTimeYears": 0.52,
   "view.distanceM": 1.69,
   "view.targetHeightM": 0.3,
-  "orders[0].leaf.marginLobeCount": 0,
-  "orders[0].leaf.marginLobeDepth01": 0,
+  "orders[0].leaf.marginLobeCount": 2,
+  "orders[0].leaf.marginLobeDepth01": 0.4,
   "orders[0].leaf.petioleThicknessRatio": 0.03,
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
   "orders[0].leaf.summerAlbedo": [0.068, 0.15, 0.03],
-  "rosette.innerLeafAngleDeg": 12,
-  "rosette.outerLeafAngleDeg": 48,
+  "rosette.innerLeafAngleDeg": 35,
+  "rosette.outerLeafAngleDeg": 70,
   "inflorescence.scapeHeightRatio": 0.3,
   "inflorescence.scapeRadiusM": 0.008,
   "inflorescence.peduncleLengthM": 0.03,
@@ -66,6 +67,8 @@
   "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
   "fruit.matureAlbedo": [0.028, 0.114, 0.019],
   "orders[0].leaf.marginRuffleWaves": 5,
-  "orders[0].leaf.normalUpBias01": 0.6
+  "orders[0].leaf.normalUpBias01": 0.6,
+  "orders[0].leaf.lobing": "Palmate",
+  "growth.phenologySpread01": 0.5
  }
 }

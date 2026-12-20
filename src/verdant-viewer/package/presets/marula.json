@@ -89,6 +89,8 @@
   "growth.bloomTimeYears": 0.2,
   "growth.ripeTimeYears": 0.4,
   "inflorescence.peduncleLengthM": 0.02,
-  "fruit.gravitropism": 0.9
+  "fruit.gravitropism": 0.9,
+  "orders[3].leaf.foliageStart01": 0.7,
+  "orders[0].tipRadiusRatio": 0.014
  }
 }

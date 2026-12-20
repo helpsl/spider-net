@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: temperate orchards and wood edges",
   "inflorescence.peduncleLengthM: fruit in twos and threes on long stalks; glossy banded bark",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "wood.barkPattern: glossy, banded with pale lenticels"
+  "wood.barkPattern: glossy, banded with pale lenticels",
+  "growth.ripeTimeYears: sweet cherries ripen 60-75 days after bloom, in June and July"
  ],
  "params": {
   "ecology.warmestMonthMinC": 15,
@@ -86,7 +87,7 @@
   "environment.season01": 0.5,
   "growth.bloomTimeYears": 0.13,
   "growth.floweringTimeYears": 0.05,
-  "growth.ripeTimeYears": 0.55,
+  "growth.ripeTimeYears": 0.32,
   "inflorescence.peduncleLengthM": 0.045,
   "inflorescence.peduncleGravitropism": 0.9,
   "fruit.radiusM": 0.011,

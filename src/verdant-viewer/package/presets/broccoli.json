@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMaxC: its site: a cool-season crop of rich soil",
   "flower.capitulumRadiusM: a domed head of tight green buds on a thick stalk above the leaves (drawn as one disc head)",
-  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
+  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
+  "inflorescence.scapeHeightRatio: the head, 10 .. 20 cm across, sits at the top of ascending leaves"
  ],
  "params": {
   "ecology.warmestMonthMinC": 10,
@@ -46,16 +47,16 @@
   "orders[0].leaf.sizeM": 0.4,
   "rosette.headLeaves01": 0,
   "rosette.innerLeafAngleDeg": 25,
-  "rosette.outerLeafAngleDeg": 70,
+  "rosette.outerLeafAngleDeg": 50,
   "inflorescence.layout": "Capitulum",
   "view.distanceM": 1.9,
   "view.targetHeightM": 0.28,
-  "flower.capitulumRadiusM": 0.075,
+  "flower.capitulumRadiusM": 0.08,
   "flower.discAlbedo": [0.05, 0.144, 0.042],
   "flower.rayAlbedo": [0.05, 0.144, 0.042],
   "flower.rayFloretCount": 3,
   "flower.rayLengthRatio": 0.2,
-  "inflorescence.scapeHeightRatio": 0.55,
+  "inflorescence.scapeHeightRatio": 1.2,
   "inflorescence.scapeRadiusM": 0.02,
   "inflorescence.peduncleLengthM": 0.03,
   "inflorescence.peduncleGravitropism": -1,

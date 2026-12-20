@@ -45,7 +45,7 @@
   "orders[0].phyllotaxis": "Distichous",
   "orders[0].internodeLengthM": 0.04,
   "orders[0].leaf.complexity": "Simple",
-  "orders[0].leaf.sizeM": 0.13,
+  "orders[0].leaf.sizeM": 0.08,
   "orders[0].leaf.laminaAspect": 0.95,
   "orders[0].leaf.lobing": "Palmate",
   "orders[0].leaf.marginLobeCount": 2,

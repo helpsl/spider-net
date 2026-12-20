@@ -8,7 +8,8 @@
   "fruit.densityKgPerM3: pods with seeds",
   "Runner bean: an annual twining vine winding up a pole, leaves of three broad leaflets, red flowers on racemes, long green pods",
   "fine steps and a helix's curvature: 12 cm steps drew the winding as chords off the pole",
-  "orders[0].leaf.complexity: trifoliate; leaflets broader than life, for a full leaf"
+  "orders[0].leaf.complexity: trifoliate; leaflets broader than life, for a full leaf",
+  "orders[0].budBreakProb01: side shoots from the leaf axils make a leafy column"
  ],
  "params": {
   "ecology.warmestMonthMinC": 14,
@@ -87,6 +88,7 @@
   "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
   "fruit.matureAlbedo": [0.144, 0.323, 0.042],
   "view.distanceM": 3.6,
-  "view.targetHeightM": 1.2
+  "view.targetHeightM": 1.2,
+  "orders[0].budBreakProb01": 0.5
  }
 }

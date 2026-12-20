@@ -1,7 +1,7 @@
 {
  "notes": [
   "ecology.soilDepthNeededM: its site: temperate woodland edge and understorey",
-  "habit.basalStemCount: a stool of many straight rods",
+  "habit.basalStemCount: a stool of 15-30 straight rods",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
   "wood.barkPattern: smooth with pale lenticels"
@@ -55,7 +55,7 @@
   "growth.foliageSeasons": 1,
   "orders[0].branchingHabit": "Sympodial",
   "orders[0].apicalDominance01": 0.45,
-  "habit.basalStemCount": 10,
+  "habit.basalStemCount": 20,
   "habit.basalCrownRadiusM": 0.35,
   "habit.basalSpreadAngleDeg": 22,
   "orders[0].acrotony01": 0.12,

@@ -3,7 +3,8 @@
   "ecology.warmestMonthMaxC: its site: moist woodland floor",
   "material.leafRoughness01: thin fronds",
   "Fronds: a bare stipe for the lowest quarter, ~26 pairs of narrow lobed pinnae swept toward the tip, arching outward",
-  "A crown of mixed ages: croziers in the centre, a few dead fronds outside"
+  "A crown of mixed ages: croziers in the centre, a few dead fronds outside",
+  "orders[0].leaf.marginLobeCount: Dryopteris pinnae are cut into 15 to 25 pairs of round-tipped segments; 12 is the most the blade draws"
  ],
  "params": {
   "ecology.warmestMonthMaxC": 28,
@@ -34,7 +35,9 @@
   "orders[0].leaf.pinnaPairCount": 26,
   "orders[0].leaf.pinnaLengthRatio": 0.17,
   "orders[0].leaf.laminaAspect": 0.17,
-  "orders[0].leaf.marginSerration01": 0.45,
+  "orders[0].leaf.marginSerration01": 0.15,
+  "orders[0].leaf.marginLobeCount": 12,
+  "orders[0].leaf.marginLobeDepth01": 0.75,
   "orders[0].leaf.pinnaAngleDeg": 78,
   "orders[0].leaf.pinnaApexSweepDeg": 30,
   "orders[0].leaf.pinnaDroopDeg": 8,

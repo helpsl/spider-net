@@ -3,7 +3,9 @@
   "ecology.warmestMonthMinC: its site: desert oases: head in the fire, feet in water",
   "orders[0].leaf.pinnaDroopDeg: stiff grey-green fronds of folded leaflets, old ones hanging dead under the crown; dates in heavy bunches",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "wood.barkPattern: clad in the stubs of cut fronds"
+  "wood.barkPattern: clad in the stubs of cut fronds",
+  "orders[0].leaf.leafDensity: a dense crown of about 100 fronds",
+  "rosette.suckerCount: offshoots at the foot of the trunk"
  ],
  "params": {
   "ecology.warmestMonthMinC": 28,
@@ -44,7 +46,7 @@
   "orders[0].leaf.pinnaPairCount": 60,
   "orders[0].leaf.bladeArch": 0.8,
   "orders[0].leaf.bladeVFoldDeg": 28,
-  "orders[0].leaf.leafDensity": 2.6,
+  "orders[0].leaf.leafDensity": 7,
   "orders[0].leaf.abscission01": 0,
   "orders[0].leaf.petioleLengthRatio": 0.16,
   "orders[0].leaf.pinnaLengthRatio": 0.12,
@@ -83,6 +85,9 @@
   "growth.floweringTimeYears": 0.1,
   "growth.ripeTimeYears": 1.3,
   "orders[0].leaf.springAlbedo": [0.131, 0.2, 0.1],
-  "orders[0].leaf.summerAlbedo": [0.113, 0.2, 0.099]
+  "orders[0].leaf.summerAlbedo": [0.113, 0.2, 0.099],
+  "rosette.suckerCount": 2,
+  "rosette.suckerEmergence01": 0.8,
+  "rosette.suckerInterval01": 0.05
  }
 }

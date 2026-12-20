@@ -3,7 +3,8 @@
   "ecology.warmestMonthMinC: its site: tropical uplands under shade trees",
   "orders[1].insertionAngleDeg: upright stems with level paired branches; glossy waved leaves; cherries packed along the branches",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "orders[1].phyllotaxis: leaves of the side branches twisted into one level plane (opposite pairs in life; Distichous is the nearest arrangement)"
  ],
  "params": {
   "ecology.warmestMonthMinC": 20,
@@ -64,7 +65,7 @@
   "fruit.radiusM": 0.007,
   "view.distanceM": 4.2,
   "view.targetHeightM": 1.18,
-  "material.leafCuticleGloss01": 0.6,
+  "material.leafCuticleGloss01": 0.5,
   "material.leafRoughness01": 0.3,
   "material.leafTransmittanceRatio": 0.225,
   "orders[0].phyllotaxis": "Decussate",
@@ -88,6 +89,8 @@
   "inflorescence.peduncleLengthM": 0.005,
   "fruit.elongation": 1.2,
   "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
-  "fruit.matureAlbedo": [0.479, 0.014, 0.012]
+  "fruit.matureAlbedo": [0.479, 0.014, 0.012],
+  "orders[1].phyllotaxis": "Distichous",
+  "orders[1].distichousPlane": "Horizontal"
  }
 }

@@ -37,7 +37,7 @@
   "orders[0].tropism.selfWeightSag": 0.12,
   "orders[0].leaf.complexity": "Simple",
   "orders[0].leaf.sizeM": 0.26,
-  "orders[0].leaf.laminaAspect": 0.045,
+  "orders[0].leaf.laminaAspect": 0.05,
   "orders[0].leaf.laminaPeakPos01": 0.35,
   "orders[0].leaf.laminaApexRoundness01": 0,
   "orders[0].leaf.petioleLengthRatio": 0,

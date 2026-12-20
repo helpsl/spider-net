@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMaxC: its site: a cool-season crop of rich, limy soil",
   "flower.capitulumRadiusM: the white curd is a flower head arrested in bud, cupped in upright leaves (drawn as one disc head)",
-  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
+  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
+  "orders[0].leaf.midribAlbedo: a thick white midrib"
  ],
  "params": {
   "ecology.warmestMonthMinC": 10,
@@ -45,8 +46,8 @@
   "orders[0].leaf.normalUpBias01": 0.5,
   "orders[0].leaf.sizeM": 0.42,
   "rosette.headLeaves01": 0,
-  "rosette.innerLeafAngleDeg": 38,
-  "rosette.outerLeafAngleDeg": 72,
+  "rosette.innerLeafAngleDeg": 15,
+  "rosette.outerLeafAngleDeg": 40,
   "inflorescence.layout": "Capitulum",
   "view.distanceM": 1.9,
   "view.targetHeightM": 0.25,
@@ -61,6 +62,8 @@
   "inflorescence.peduncleGravitropism": -1,
   "growth.bloomTimeYears": 0.3,
   "growth.floweringTimeYears": 0.3,
-  "fruit.setFraction01": 0
+  "fruit.setFraction01": 0,
+  "orders[0].leaf.midribRadiusRatio": 0.015,
+  "orders[0].leaf.midribAlbedo": [0.35, 0.4, 0.33]
  }
 }

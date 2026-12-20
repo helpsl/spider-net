@@ -1,7 +1,8 @@
 {
  "notes": [
   "ecology.warmestMonthMinC: its site: tropical savanna, summer rain, burnt most dry seasons",
-  "orders[0].leaf.sizeM: a tussock taller than a person, straw by the dry season"
+  "orders[0].leaf.sizeM: blades 30-60 cm (Hyparrhenia); the culms, 2.4 m, make the tussock taller than a person, straw by the dry season",
+  "inflorescence.peduncleLengthM: loose panicles 20-40 cm"
  ],
  "params": {
   "ecology.warmestMonthMinC": 22,
@@ -30,7 +31,7 @@
   "orders[0].leaf.leafDensity": 8,
   "orders[0].leaf.abscission01": 0.15,
   "environment.season01": 0.55,
-  "orders[0].leaf.sizeM": 2.4,
+  "orders[0].leaf.sizeM": 0.6,
   "inflorescence.layout": "Panicle",
   "growth.bloomTimeYears": 0.27,
   "growth.floweringTimeYears": 0.05,
@@ -45,7 +46,8 @@
   "orders[0].leaf.springAlbedo": [0.149, 0.2, 0.047],
   "orders[0].leaf.summerAlbedo": [0.2, 0.195, 0.052],
   "orders[0].leaf.autumnAlbedo": [0.61, 0.479, 0.188],
-  "inflorescence.scapeHeightRatio": 1.25,
-  "inflorescence.scapeCount": 9
+  "inflorescence.scapeHeightRatio": 4,
+  "inflorescence.scapeCount": 9,
+  "inflorescence.peduncleLengthM": 0.3
  }
 }

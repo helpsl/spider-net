@@ -32,7 +32,7 @@
   "orders[0].leaf.petioleLengthRatio": 0.8,
   "orders[0].leaf.bladeArch": 0.35,
   "orders[0].leaf.laminaCamber": 0.15,
-  "orders[0].leaf.marginRuffle01": 0.5,
+  "orders[0].leaf.marginRuffle01": 0.15,
   "orders[0].leaf.marginRuffleWaves": 7,
   "orders[0].leaf.laminaApexRoundness01": 0.5,
   "orders[0].leaf.laminaBaseRoundness01": 1,

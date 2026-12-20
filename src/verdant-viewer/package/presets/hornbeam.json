@@ -49,7 +49,7 @@
   "orders[0].leaf.leafDensity": 1.2,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].shortShoots.share01": 0.6,
-  "orders[0].shortShoots.leafCount": 7,
+  "orders[0].shortShoots.leafCount": 3,
   "orders[0].leaf.clumpingIndex01": 0.6,
   "orders[0].leaf.laminaPeakPos01": 0.45,
   "orders[0].leaf.laminaApexRoundness01": 0,
@@ -81,6 +81,7 @@
   "orders[0].leaf.marginToothCount": 14,
   "orders[0].leaf.springAlbedo": [0.107, 0.2, 0.04],
   "orders[0].leaf.summerAlbedo": [0.09, 0.2, 0.04],
-  "orders[0].leaf.autumnAlbedo": [0.65, 0.42, 0.041]
+  "orders[0].leaf.autumnAlbedo": [0.65, 0.42, 0.041],
+  "orders[1].distichousPlane": "Horizontal"
  }
 }

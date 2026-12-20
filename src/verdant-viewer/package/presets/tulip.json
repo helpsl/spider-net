@@ -19,7 +19,7 @@
   "material.leafRoughness01": 0.45,
   "material.leafTransmittanceRatio": 0.375,
   "material.reproductiveRoughness01": 0.45,
-  "material.reproductiveTransmittance": [0.392, 0.309, 0.216],
+  "material.reproductiveTransmittance": [0.3, 0.02, 0.02],
   "fruit.densityKgPerM3": 350,
   "seed": 15091,
   "habit.meristemLayout": "BasalRosette",
@@ -27,12 +27,12 @@
   "orders[0].tropism.gravitropism": -0.8,
   "orders[0].tropism.selfWeightSag": 0.1,
   "orders[0].leaf.complexity": "Simple",
-  "orders[0].leaf.laminaAspect": 0.3,
+  "orders[0].leaf.laminaAspect": 0.36,
   "orders[0].leaf.laminaPeakPos01": 0.35,
   "orders[0].leaf.petioleLengthRatio": 0,
   "orders[0].leaf.laminaCamber": 0.4,
   "orders[0].leaf.bladeArch": 0.3,
-  "orders[0].leaf.leafDensity": 0.25,
+  "orders[0].leaf.leafDensity": 0.12,
   "orders[0].leaf.abscission01": 0,
   "environment.season01": 0.1,
   "orders[0].leaf.sizeM": 0.25,
@@ -58,6 +58,7 @@
   "fruit.elongation": 1.8,
   "fruit.gravitropism": 0,
   "view.distanceM": 0.9,
-  "view.targetHeightM": 0.2
+  "view.targetHeightM": 0.2,
+  "growth.shootDieDownTimeYears": 0.25
  }
 }

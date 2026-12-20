@@ -12,7 +12,9 @@
   "Saguaro arms are not jointed: no constriction; the base swells into the trunk",
   "Arms: out from the trunk, then an elbow up (strong, delayed gravitropism)",
   "A ring of sessile flowers round each apex; red fruit later in the season",
-  "Flowers open over weeks, so an apex carries buds, flowers and red fruit at once"
+  "Flowers open over weeks, so an apex carries buds, flowers and red fruit at once",
+  "wood.ribCount: 12 (a saguaro has 12-24); one areole a rib needs divergenceAngleDeg = 360 / ribCount, and 30 deg is its floor",
+  "orders[0].branchingStart01: arms only from about 2.2 m up the trunk"
  ],
  "params": {
   "ecology.warmestMonthMinC": 18,
@@ -47,7 +49,7 @@
   "wood.pipeModelExponent": 3,
   "wood.pipeModel": "Tips",
   "orders[0].crossSection": "Ribbed",
-  "wood.ribCount": 10,
+  "wood.ribCount": 12,
   "wood.ribDepthRatio": 0.22,
   "orders[0].stemChlorophyll01": 0.92,
   "orders[0].tropism.gravitropism": -0.95,
@@ -77,11 +79,11 @@
   "orders[0].spines.centralAlbedo": [0.068, 0.045, 0.03],
   "orders[0].spines.areoleAlbedo": [0.235, 0.205, 0.156],
   "orders[0].phyllotaxis": "Spiral",
-  "orders[0].divergenceAngleDeg": 36,
-  "orders[0].leaf.leavesPerCluster": 10,
+  "orders[0].divergenceAngleDeg": 30,
+  "orders[0].leaf.leavesPerCluster": 12,
   "orders[0].internodeLengthM": 0.05,
   "orders[0].budBreakProb01": 0.07,
-  "orders[0].branchingStart01": 0.3,
+  "orders[0].branchingStart01": 0.6,
   "orders[0].tipRadiusRatio": 0.9,
   "wood.jointConstriction01": 0,
   "wood.branchCollar01": 0.35,
@@ -112,6 +114,7 @@
   "growth.phenologySpread01": 0.26,
   "fruit.elongation": 1.5,
   "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
-  "fruit.matureAlbedo": [0.539, 0.02, 0.026]
+  "fruit.matureAlbedo": [0.539, 0.02, 0.026],
+  "wood.greenStemAlbedo": [0.12, 0.16, 0.09]
  }
 }

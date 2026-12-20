@@ -4,7 +4,8 @@
   "orders[0].needles.angleDeg: flat ranks of blunt needles on level boughs; cones stand upright at the top",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
-  "wood.barkPattern: smooth when young, then scaly"
+  "wood.barkPattern: smooth when young, then scaly",
+  "wood.barkAlbedo: young shoots grey-brown with short dark hairs, the silvery grey bark (oldBark) on stems past 4 cm"
  ],
  "params": {
   "staminate.layout": "Catkin",
@@ -60,7 +61,7 @@
   "orders[0].insertionAngleDeg": 85,
   "orders[0].bifurcationProb01": 0.0304,
   "orders[0].leaf.springAlbedo": [0.058, 0.127, 0.065],
-  "orders[0].leaf.summerAlbedo": [0.022, 0.048, 0.028],
+  "orders[0].leaf.summerAlbedo": [0.035, 0.075, 0.03],
   "orders[0].leaf.complexity": "Needle",
   "orders[0].leaf.sizeM": 0.025,
   "orders[0].leaf.laminaAspect": 0.1,
@@ -120,9 +121,12 @@
   "fruit.matureAlbedo": [0.195, 0.102, 0.045],
   "view.distanceM": 25.11,
   "view.targetHeightM": 7.65,
-  "wood.barkAlbedo": [0.381, 0.381, 0.342],
-  "wood.barkPattern": "Scaly",
+  "wood.barkAlbedo": [0.2, 0.17, 0.13],
+  "wood.barkPattern": "Smooth",
   "wood.barkPatternScaleM": 0.03,
-  "wood.barkRelief01": 0.4
+  "wood.barkRelief01": 0.4,
+  "wood.oldBarkFromRadiusM": 0.04,
+  "wood.oldBarkPattern": "Scaly",
+  "wood.oldBarkAlbedo": [0.381, 0.381, 0.342]
  }
 }

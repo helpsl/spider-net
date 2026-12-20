@@ -15,7 +15,8 @@
   "Simple leaves, palmately lobed with a heart-shaped base and toothed margin",
   "one leaf a node (no spur rosettes), 12 cm internodes",
   "Bunches: a dense cone of berries about 20 cm long",
-  "wood.barkPattern: shredding in strips"
+  "wood.barkPattern: shredding in strips",
+  "orders[2].climbing.thigmotropism: shoots tucked in between the catch wires (vertical shoot positioning), so the canopy stands as a hedge"
  ],
  "params": {
   "ecology.warmestMonthMinC": 16,
@@ -92,10 +93,10 @@
   "orders[2].lengthRatio": 0.5,
   "orders[2].insertionAngleDeg": 70,
   "orders[2].tropism.gravitropism": -4,
-  "orders[2].climbing.thigmotropism": 0.3,
+  "orders[2].climbing.thigmotropism": 1,
   "orders[2].tropism.bendLimit": 3,
   "orders[2].internodeLengthM": 0.08,
-  "orders[2].budBreakProb01": 0.4,
+  "orders[2].budBreakProb01": 0.7,
   "orders[3].insertionAngleDeg": 40,
   "orders[3].tropism.gravitropism": -0.5,
   "orders[3].tropism.bendLimit": 0.6,

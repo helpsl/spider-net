@@ -2,7 +2,8 @@
  "notes": [
   "ecology.warmestMonthMinC: its site: boreal heath to dry chalk, open ground",
   "orders[0].needles.scaleShootWidthM: scale leaves on flattish sprays, drawn as scaly cords",
-  "wood.barkPattern: thin, shredding in strips"
+  "wood.barkPattern: thin, shredding in strips",
+  "orders[0].branchingStart01: common juniper is several-stemmed and clothed in shoots almost to the ground"
  ],
  "params": {
   "orders[0].needles.scaleShootWidthM": 0.003,
@@ -26,7 +27,7 @@
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].apicalDominance01": 0.75,
   "orderCount": 5,
-  "maxAxes": 9000,
+  "maxAxes": 10000,
   "wood.woodAreaPerLeafArea": 0.0001,
   "wood.disusedPipesPerYear": 0.03,
   "wood.barkAlbedo": [0.144, 0.089, 0.065],
@@ -40,7 +41,7 @@
   "orders[0].tropism.selfWeightSag": 0.1,
   "orders[0].tropism.phototropism": 0.1,
   "orders[0].spaceCompetition": 0,
-  "orders[0].branchingStart01": 0.06,
+  "orders[0].branchingStart01": 0.02,
   "orders[0].budBreakProb01": 0.95,
   "orders[0].internodeLengthM": 0.07,
   "orders[0].insertionAngleDeg": 24,
