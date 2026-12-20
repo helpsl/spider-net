@@ -1258,6 +1258,10 @@ export default class NearTrees {
   NearClustersDrawn = 0;
   /** Whether the clusters nearest are drawn in 3D (NearClusterMetres; for tests: off, all are pictures). */
   NearClusters = true;
+  /** For tests: NearClusterMetres as set (null: as it is). */
+  NearClusterTest: number | null = null;
+  /** For tests: how far the nearest cluster of a tree not drawn whole was from the camera or player in the last frame prepared (from its reach), and of how many trees. */
+  NearestClusterSeen = [Infinity, 0];
   private readonly detailWoodProgram: WebGLProgram;
   private readonly detailTemplateProgram: WebGLProgram;
   private readonly detailWoodUniforms: Record<string, WebGLUniformLocation>;
@@ -2484,15 +2488,18 @@ export default class NearTrees {
       // their kind's whole tree is uploaded (as one drawn whole: a kind at a frame).
       const nearLast = this.nearClustersLast, nearNow = new Map<string, number>();
       let NearClustersDrawn = 0;
-      if (TreePictures && this.Whole && this.NearClusters && NearClusterMetres > 0) {
+      const nearMetres = this.NearClusterTest ?? NearClusterMetres;
+      this.NearestClusterSeen = [Infinity, 0];
+      if (TreePictures && this.Whole && this.NearClusters && nearMetres > 0) {
         const x = vec3.create(), z = vec3.create(), point = [0, 0, 0];
         for (const group of this.groups) {
           if (!group.close)
             continue;
           for (let i = group.first; i < group.first + group.count; i++) {
             const tree = placed[i], kind = this.species[tree.species];
-            if (isWhole[i] || !onScreen[i] || !kind || !(ranks[i] < NearClusterMetres + StickyMetres) || !trees[tree.species])
+            if (isWhole[i] || !onScreen[i] || !kind || !(ranks[i] < nearMetres + StickyMetres) || !trees[tree.species])
               continue;
+            this.NearestClusterSeen[1]++;
             const key = TreeKey(tree), was = nearLast.get(key) ?? 0;
             // (Each cluster's centre in the world, relative to the camera: as treePoint.)
             vec3.scaleAndAdd(x, chart.AxisX, tree.up, -vec3.dot(chart.AxisX, tree.up));
@@ -2509,7 +2516,8 @@ export default class NearTrees {
               const fromEye = Math.hypot(point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]) - reach;
               const fromPlayer = Math.hypot(point[0] - around[0], point[1] - around[1], point[2] - around[2]) - reach;
               near[k] = Math.max(fromEye, 1e-3);
-              if (Math.min(fromEye, fromPlayer) < NearClusterMetres + (((was >>> k) & 1) ? StickyMetres : 0))
+              this.NearestClusterSeen[0] = Math.min(this.NearestClusterSeen[0], fromEye, fromPlayer);
+              if (Math.min(fromEye, fromPlayer) < nearMetres + (((was >>> k) & 1) ? StickyMetres : 0))
                 mask |= 1 << k;
             }
             if (!mask || !ready(tree.species))
