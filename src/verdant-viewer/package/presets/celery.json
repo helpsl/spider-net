@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].leaf.stipeAlbedo: pale, blanched green stalks: [0.18, 0.3, 0.1] once mixed 0.6 with the leaf green",
   "ecology.warmestMonthMaxC: its site: a cool, wet-soil crop",
   "orders[0].leaf.petioleLengthRatio: a tight sheaf of long ribbed stalks, each ending in a cut leaf",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
@@ -42,6 +43,7 @@
   "orders[0].leaf.terminalLeaflet": true,
   "orders[0].leaf.pinnaLengthRatio": 0.22,
   "orders[0].leaf.petioleThicknessRatio": 0.045,
+  "orders[0].leaf.stipeAlbedo": [0.25, 0.39, 0.145],
   "orders[0].leaf.marginLobeCount": 2,
   "orders[0].leaf.marginLobeDepth01": 0.7,
   "orders[0].leaf.marginSerration01": 0.3,

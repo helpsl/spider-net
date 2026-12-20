@@ -219,6 +219,9 @@ export function BladeUniforms(prog: WebGLProgram, B: BladeShape) {
   gl.uniform1f(u('uCoil'), B.coil); gl.uniform1f(u('uGrav'), B.gravity); gl.uniform1f(u('uFloor'), B.floor);
   gl.uniform3fv(u('uVarCol'), B.variegationColor); gl.uniform3fv(u('uGravDir'), B.gravityDir); gl.uniform3fv(u('uUp'), B.up);
   gl.uniform1f(u('uThick'), B.thickness); gl.uniform3fv(u('uAbax'), B.abaxialColor);
+  gl.uniform3f(u('uBull'), B.bullate, B.bullaeAlong, B.bullaeAcross);
+  const pc = B.petioleColor;
+  gl.uniform4f(u('uPetiole'), pc ? pc[0] : 0, pc ? pc[1] : 0, pc ? pc[2] : 0, pc ? 1 : 0);
 }
 
 export function FrondUniforms(prog: WebGLProgram, F: FrondShape) {

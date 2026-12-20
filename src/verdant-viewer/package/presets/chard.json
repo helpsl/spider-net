@@ -1,5 +1,7 @@
 {
  "notes": [
+  "orders[0].leaf.bladeBullate01: blisters about 3 cm between the veins of the broad blade",
+  "orders[0].leaf.petioleAlbedo: a ruby chard's stalk solid red to the base",
   "ecology.warmestMonthMaxC: its site: a cut-and-come-again leaf crop",
   "orders[0].leaf.midribAlbedo: big blistered leaves upright on broad bright-red stalks",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
@@ -33,6 +35,9 @@
   "orders[0].leaf.bladeArch": 0.3,
   "orders[0].leaf.laminaCamber": 0.2,
   "orders[0].leaf.marginRuffle01": 0.45,
+  "orders[0].leaf.bladeBullate01": 0.5,
+  "orders[0].leaf.bullaeAlongCount": 10,
+  "orders[0].leaf.bullaeAcrossCount": 3,
   "orders[0].leaf.marginRuffleWaves": 6,
   "orders[0].leaf.laminaApexRoundness01": 0.6,
   "orders[0].leaf.laminaBaseRoundness01": 0.8,
@@ -46,6 +51,7 @@
   "orders[0].leaf.midribAlbedo": [0.4, 0.01, 0.025],
   "orders[0].leaf.midribRadiusRatio": 0.022,
   "orders[0].leaf.petioleThicknessRatio": 0.035,
+  "orders[0].leaf.petioleAlbedo": [0.35, 0.012, 0.03],
   "material.leafCuticleGloss01": 0.3,
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
   "orders[0].leaf.summerAlbedo": [0.052, 0.114, 0.028],

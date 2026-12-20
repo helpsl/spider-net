@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].leaf.bladeBullate01: wrappers puckered between the raised veins",
   "ecology.warmestMonthMaxC: its site: a cool-season crop of rich, limy soil",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
   "material.leafGlaucousness01: waxy leaves, thick",
@@ -34,6 +35,9 @@
   "orders[0].leaf.bladeVFoldDeg": 4,
   "orders[0].leaf.laminaCamber": 0.5,
   "orders[0].leaf.marginRuffle01": 0.18,
+  "orders[0].leaf.bladeBullate01": 0.3,
+  "orders[0].leaf.bullaeAlongCount": 8,
+  "orders[0].leaf.bullaeAcrossCount": 3,
   "orders[0].leaf.marginRuffleWaves": 7,
   "orders[0].leaf.laminaApexRoundness01": 0.85,
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.124],

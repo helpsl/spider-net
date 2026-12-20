@@ -469,6 +469,8 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             const oldBark = bark ? bark.old : undefined;
             gl.uniform4f(u('uBarkOld'), oldBark ? oldBark.color[0] : 0, oldBark ? oldBark.color[1] : 0, oldBark ? oldBark.color[2] : 0, oldBark && !scene.perfNoBark ? oldBark.fromRadiusM : 0);
             gl.uniform1f(u('uBarkOldKind'), oldBark ? BarkPatterns.indexOf(oldBark.pattern) : 0);
+            const youngBark = bark ? bark.young : undefined;
+            gl.uniform4f(u('uBarkYoung'), youngBark ? youngBark.color[0] : 0, youngBark ? youngBark.color[1] : 0, youngBark ? youngBark.color[2] : 0, youngBark && !scene.perfNoBark ? youngBark.toRadiusM : 0);
             gl.uniform1i(u('uBakeA'), 5);
             gl.uniform1i(u('uBakeB'), 6);
             gl.uniform1i(u('uPts'), 0);

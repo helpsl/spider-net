@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].leaf.petioleAlbedo: long red petioles",
   "ecology.warmestMonthMinC: its site: tropical lowlands, poor soil, drought between rains",
   "habit.subterraneanOrgan: cane-like forking stems; hand-shaped leaves on long red stalks at the top; a cluster of long starchy roots (drawn as tubers)",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
@@ -52,6 +53,7 @@
   "orders[0].leaf.lobeTaper01": 0.3,
   "orders[0].leaf.laminaPeakPos01": 0.55,
   "orders[0].leaf.petioleLengthRatio": 0.8,
+  "orders[0].leaf.petioleAlbedo": [0.25, 0.04, 0.04],
   "orders[0].leaf.bladeArch": 0.24,
   "orders[0].leaf.leafDensity": 1.2,
   "orders[0].leaf.abscission01": 0.1,

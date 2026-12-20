@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.youngBarkToRadiusM: twigs grey-brown, the smooth pale bark from about 2.5 cm across",
   "ecology.warmestMonthMinC: its site: boreal and montane clearings, suckering pioneer",
   "orders[0].leaf.petioleLengthRatio: round leaves on long stalks",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -8,6 +9,8 @@
  ],
  "params": {
   "wood.oldBarkFromRadiusM": 0.14,
+  "wood.youngBarkToRadiusM": 0.012,
+  "wood.youngBarkAlbedo": [0.09, 0.065, 0.045],
   "wood.oldBarkPattern": "Furrowed",
   "wood.oldBarkAlbedo": [0.068, 0.063, 0.051],
   "staminate.layout": "Catkin",

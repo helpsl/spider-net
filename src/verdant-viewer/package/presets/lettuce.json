@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].leaf.bladeBullate01: soft, bubbly (bullate) blades",
   "ecology.warmestMonthMaxC: its site: a cool-season annual of rich soil",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
   "fruit.setFraction01: nearly all set seed",
@@ -39,6 +40,9 @@
   "orders[0].leaf.bladeVFoldDeg": 8,
   "orders[0].leaf.laminaCamber": 0.85,
   "orders[0].leaf.marginRuffle01": 0.5,
+  "orders[0].leaf.bladeBullate01": 0.35,
+  "orders[0].leaf.bullaeAlongCount": 6,
+  "orders[0].leaf.bullaeAcrossCount": 2,
   "orders[0].leaf.marginRuffleWaves": 5,
   "orders[0].leaf.laminaApexRoundness01": 0.7,
   "orders[0].leaf.laminaBaseRoundness01": 0.8,

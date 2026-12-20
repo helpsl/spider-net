@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.youngBarkToRadiusM: shoots dark red-brown and glossy, white from about 2 cm across",
   "ecology.warmestMonthMinC: its site: boreal pioneer of poor acid soil",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
@@ -13,6 +14,8 @@
  ],
  "params": {
   "wood.oldBarkFromRadiusM": 0.165,
+  "wood.youngBarkToRadiusM": 0.01,
+  "wood.youngBarkAlbedo": [0.06, 0.03, 0.022],
   "wood.oldBarkPattern": "Furrowed",
   "wood.oldBarkAlbedo": [0.027, 0.023, 0.02],
   "staminate.layout": "Catkin",

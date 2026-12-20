@@ -558,7 +558,8 @@ export interface Material {
    * solid, its normals point outward. */
   doubleSided: boolean;
   alphaMode: AlphaMode;
-  /** The wood's, when wood.barkPattern is not Smooth or wood.oldBarkFromRadiusM is set: the
+  /** The wood's, when wood.barkPattern is not Smooth or wood.oldBarkFromRadiusM or
+   * wood.youngBarkToRadiusM is set: the
    * bark's pattern for the engine's shader (glTF keeps application data in `extras`). The
    * pattern lies on a tube's surface, by the angle round it and the length along it from its
    * base; it shows on bark and dead bark (a point's tint, TubeSet.tintColors), not on green
@@ -600,6 +601,15 @@ export interface BarkExtras {
    * radius there), in place of the pattern and the point's bark colour; the two meet
    * over a ragged band about that radius. */
   old?: OldBark;
+  /** With wood.youngBarkToRadiusM: the colour of stems thinner than toRadiusM (a tube's radius
+   * there), in place of the point's bark colour; the two meet over a band about that radius. */
+  young?: YoungBark;
+}
+
+export interface YoungBark {
+  toRadiusM: number;
+  /** wood.youngBarkAlbedo. */
+  color: [number, number, number];
 }
 
 export interface OldBark {
@@ -678,6 +688,16 @@ export interface BladeShape {
   teeth: number;
   /** The ruffle's phase from the blade's base to its tip (rad): 2 pi × leaf.marginRuffleWaves. */
   ruffleRad: number;
+  /** leaf.bladeBullate01, bullaeAlongCount, bullaeAcrossCount: with bullate over 0.005, a blade
+   * row (lu over 0) lifts by h = bullate × 0.12 × hw × sin²(pi along lu) × sin²(pi across |x|)
+   * along its up, and its normal (before the up-bias) leans by that lift's slope: it is
+   * norm(up - side (x (sin fold + camber / 2) + gx) - dir gu), gx = bullate × 0.12 ×
+   * sin²(pi along lu) × pi across sin(2 pi across |x|) sign(x) / cos(fold) and gu = bullate ×
+   * 0.12 × hw × sin²(pi across |x|) × pi along sin(2 pi along lu) / (length × max(0.05,
+   * 1 - petiole)). */
+  bullate: number;
+  bullaeAlong: number;
+  bullaeAcross: number;
   /** The blade bent down this much where the petiole ends (degrees). */
   bendDeg: number;
   /** Pale margins: how much, and their colour. */
@@ -699,6 +719,10 @@ export interface BladeShape {
    * way: (a, b, a + 1), (b, b + 1, a + 1). */
   thickness: number;
   abaxialColor: [number, number, number];
+  /** With leaf.petioleAlbedo, on a BladeOrganSet: the petiole's colour; the rows below the
+   * petiole fraction (u < petiole, petiole over 0.01; the underside's too) take it × tint in
+   * every colour key, in place of the leaf's. */
+  petioleColor?: [number, number, number];
 }
 
 /** Parametric organs (API 12): mesh foliage that changes with the plant's age (a

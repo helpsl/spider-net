@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].leaf.bladeBullate01: a savoy spinach: the blade blistered between the veins, blisters about 1.5 cm",
   "ecology.warmestMonthMaxC: its site: a quick cool-season leaf crop; bolts in heat",
   "orders[0].leaf.laminaPeakPos01: a loose rosette of dark, puckered, arrow-shaped leaves on stalks",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
@@ -33,6 +34,9 @@
   "orders[0].leaf.bladeArch": 0.35,
   "orders[0].leaf.laminaCamber": 0.3,
   "orders[0].leaf.marginRuffle01": 0.3,
+  "orders[0].leaf.bladeBullate01": 0.6,
+  "orders[0].leaf.bullaeAlongCount": 7,
+  "orders[0].leaf.bullaeAcrossCount": 2,
   "orders[0].leaf.marginRuffleWaves": 4,
   "orders[0].leaf.laminaApexRoundness01": 0.3,
   "orders[0].leaf.laminaBaseRoundness01": 0.7,

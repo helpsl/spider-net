@@ -602,8 +602,14 @@ export interface FlatParams {
   distichousPlane: DistichousPlane;
   /** Lateral Length Taper to Tip: in full at acrotony 0 (1 = conical), about a fifth at 0.82, none at 1. Range 0 .. 1.05. Default 0.6. */
   lateralLengthTaper: number;
-  /** Ruffle Waves Along the Blade. Range 1 .. 40. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 96: past 12 waves the ruffle is drawn coarser. Default null. */
+  /** Ruffle Waves Along the Blade. Range 1 .. 40. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 192: past 24 waves the ruffle is drawn coarser. Default null. */
   marginRuffleCycles: number | null;
+  /** Blistered (bullate, savoyed) lamina: domes raised between the veins, each up to 0.12 x the blade's half-width high at 1 (0: flat; a savoy cabbage's, a spinach's, a chard's). Range 0 .. 1. Default 0. */
+  bladeBullate: number;
+  /** Blisters Along the Blade: rows of domes from its base to its tip. Range 2 .. 30. Default 8. */
+  bullaeAlong: number;
+  /** Blisters Across: domes between the midrib and each margin. Range 1 .. 5. Default 2. */
+  bullaeAcross: number;
   /** Margin Teeth Count (null = 10). Range 2 .. 60. null: derived (auto). Default null. */
   marginTeeth: number | null;
   /** Lamina Apex (0 Acute .. 1 Blunt). Range 0 .. 1. Default 0. */
@@ -699,6 +705,8 @@ export interface FlatParams {
   midribRadius: number;
   /** Albedo: midrib; null = the leaf's, paler. Measured, green tissue: as the leaf's (red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green), a pale midrib or vein up to 0.4. Range 0.01 .. 0.4 each channel. Default null (the core's own). */
   midribAlbedo: HexColor | null;
+  /** Albedo: petiole; null = the leaf's, a little darker. The leaf stalk's own colour, in every season (a rhubarb's or chard's red stalks, a celery's pale ones). Measured: green stalks as the leaf's; red stalks (anthocyanin) about 0.05 .. 0.4 red over 0.01 .. 0.1 green; pale blanched stalks up to 0.5. Range 0.01 .. 0.6 each channel. Default null (the core's own). */
+  petioleAlbedo: HexColor | null;
   /** Corolla Tube Width. Range 0.2 .. 2. Default 1. */
   corollaTubeWidth: number;
   /** Fruit End Bluntness. Range 0 .. 1. null: derived (auto). Default null. */
@@ -841,6 +849,10 @@ export interface FlatParams {
   oldBarkPattern: BarkPattern;
   /** Albedo: old bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.042, 0.032, 0.024], "#3a322b". */
   oldBarkAlbedo: HexColor;
+  /** Young Bark: the stem radius below which the bark is the young shoots' own colour (0: none; a birch's or an aspen's red-brown twigs under its white limbs, a dogwood's red shoots). Range 0 .. 0.2. Default 0. */
+  youngBarkToRadius: number;
+  /** Albedo: young bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.09, 0.04, 0.025], "#55382c". */
+  youngBarkAlbedo: HexColor;
   /** Albedo: stem green. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Range 0.01 .. 0.2 each channel. Default [0.083, 0.183, 0.037], "#517736". */
   stemGreenAlbedo: HexColor;
   /** Albedo: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry). Range 0.02 .. 0.7 each channel. Default [0.342, 0.418, 0.275], "#9ead8f". */

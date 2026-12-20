@@ -52,7 +52,7 @@ function readPlantResultAt(v, a) {
 
 function readCrownAt(v, a) {
   const o = {};
-  o.groups = list(v, a, 408, readFrondOrganSetAt);
+  o.groups = list(v, a, 440, readFrondOrganSetAt);
   return o;
 }
 
@@ -310,6 +310,15 @@ function readBarkExtrasAt(v, a) {
   let x;
   x = offset(v, a + 48, readOldBarkAt);
   if (x !== null) o.old = x;
+  x = offset(v, a + 52, readYoungBarkAt);
+  if (x !== null) o.young = x;
+  return o;
+}
+
+function readYoungBarkAt(v, a) {
+  const o = {};
+  o.toRadiusM = v.getFloat64(a, true);
+  o.color = fixed(v, a + 8, 3, 8, (v, a) => v.getFloat64(a, true));
   return o;
 }
 
@@ -383,16 +392,22 @@ function readBladeShapeAt(v, a) {
   o.serration = v.getFloat64(a + 64, true);
   o.teeth = v.getFloat64(a + 72, true);
   o.ruffleRad = v.getFloat64(a + 80, true);
-  o.bendDeg = v.getFloat64(a + 88, true);
-  o.variegation = v.getFloat64(a + 96, true);
-  o.variegationColor = fixed(v, a + 104, 3, 8, (v, a) => v.getFloat64(a, true));
-  o.coil = v.getFloat64(a + 128, true);
-  o.gravity = v.getFloat64(a + 136, true);
-  o.gravityDir = fixed(v, a + 144, 3, 8, (v, a) => v.getFloat64(a, true));
-  o.up = fixed(v, a + 168, 3, 8, (v, a) => v.getFloat64(a, true));
-  o.floor = v.getFloat64(a + 192, true);
-  o.thickness = v.getFloat64(a + 200, true);
-  o.abaxialColor = fixed(v, a + 208, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.bullate = v.getFloat64(a + 88, true);
+  o.bullaeAlong = v.getFloat64(a + 96, true);
+  o.bullaeAcross = v.getFloat64(a + 104, true);
+  o.bendDeg = v.getFloat64(a + 112, true);
+  o.variegation = v.getFloat64(a + 120, true);
+  o.variegationColor = fixed(v, a + 128, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.coil = v.getFloat64(a + 152, true);
+  o.gravity = v.getFloat64(a + 160, true);
+  o.gravityDir = fixed(v, a + 168, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.up = fixed(v, a + 192, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.floor = v.getFloat64(a + 216, true);
+  o.thickness = v.getFloat64(a + 224, true);
+  o.abaxialColor = fixed(v, a + 232, 3, 8, (v, a) => v.getFloat64(a, true));
+  let x;
+  x = offset(v, a + 256, (v, a) => fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true)));
+  if (x !== null) o.petioleColor = x;
   return o;
 }
 
@@ -422,12 +437,12 @@ function readFrondOrganSetAt(v, a) {
   o.material = 'leaves';
   o.years = v.getFloat64(a, true);
   o.blade = readBladeShapeAt(v, a + 8);
-  o.frond = readFrondShapeAt(v, a + 240);
-  o.blades = list(v, a + 376, 24, readFrondBladeAt);
-  o.organCount = v.getUint32(a + 384, true);
-  o.organs = typed(v, a + 388, Float32Array);
-  o.drawCount = v.getUint32(a + 396, true);
-  o.draws = typed(v, a + 400, Float32Array);
+  o.frond = readFrondShapeAt(v, a + 272);
+  o.blades = list(v, a + 408, 24, readFrondBladeAt);
+  o.organCount = v.getUint32(a + 416, true);
+  o.organs = typed(v, a + 420, Float32Array);
+  o.drawCount = v.getUint32(a + 428, true);
+  o.draws = typed(v, a + 432, Float32Array);
   return o;
 }
 
@@ -469,8 +484,8 @@ function readBladeOrganSetAt(v, a) {
   o.cols = v.getUint32(a + 4, true);
   o.years = v.getFloat64(a + 8, true);
   o.blade = readBladeShapeAt(v, a + 16);
-  o.organCount = v.getUint32(a + 248, true);
-  o.organs = typed(v, a + 252, Float32Array);
+  o.organCount = v.getUint32(a + 280, true);
+  o.organs = typed(v, a + 284, Float32Array);
   return o;
 }
 

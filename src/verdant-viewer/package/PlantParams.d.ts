@@ -342,8 +342,15 @@ export interface VerdantLeaf {
   /** Margin Undulation. Range 0 .. 1. Default 0. */
   marginRuffle01: number;
   /** Ruffle Waves Along the Blade. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a
-   * wave and at most 96: past 12 waves the ruffle is drawn coarser. Range 1 .. 40. Default null. */
+   * wave and at most 192: past 24 waves the ruffle is drawn coarser. Range 1 .. 40. Default null. */
   marginRuffleWaves: number | null;
+  /** Blistered (bullate, savoyed) lamina: domes raised between the veins, each up to 0.12 x the
+   * blade's half-width high at 1 (0: flat; a savoy cabbage's, a spinach's, a chard's). Range 0 .. 1. Default 0. */
+  bladeBullate01: number;
+  /** Blisters Along the Blade: rows of domes from its base to its tip. Range 2 .. 30. Default 8. */
+  bullaeAlongCount: number;
+  /** Blisters Across: domes between the midrib and each margin. Range 1 .. 5. Default 2. */
+  bullaeAcrossCount: number;
   /** Margin Lobes per side. N a side draw 2N - 1 lobes in all: the last pair is the end lobe. Range 0 .. 12. Default 0. */
   marginLobeCount: number;
   /** Lobe Sinus Depth (to the midrib). Range 0 .. 0.95. Default 0.5. */
@@ -484,6 +491,11 @@ export interface VerdantLeaf {
    * Measured, green tissue: as the leaf's (red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the
    * green), a pale midrib or vein up to 0.4. Range 0.01 .. 0.4 each channel. Default null. */
   midribAlbedo: VerdantAlbedo | null;
+  /** Albedo: petiole; null = the leaf's, a little darker. The leaf stalk's own colour, in every
+   * season (a rhubarb's or chard's red stalks, a celery's pale ones).
+   * Measured: green stalks as the leaf's; red stalks (anthocyanin) about 0.05 .. 0.4 red over
+   * 0.01 .. 0.1 green; pale blanched stalks up to 0.5. Range 0.01 .. 0.6 each channel. Default null. */
+  petioleAlbedo: VerdantAlbedo | null;
 }
 
 /** Needles (leaf.complexity Needle). */
@@ -828,6 +840,12 @@ export interface VerdantWood {
   /** Albedo: old bark.
    * Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.042, 0.032, 0.024]. */
   oldBarkAlbedo: VerdantAlbedo;
+  /** Young Bark: the stem radius below which the bark is the young shoots' own colour (0: none;
+   * a birch's or an aspen's red-brown twigs under its white limbs, a dogwood's red shoots). Range 0 .. 0.2. Default 0. */
+  youngBarkToRadiusM: number;
+  /** Albedo: young bark.
+   * Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.09, 0.04, 0.025]. */
+  youngBarkAlbedo: VerdantAlbedo;
   /** Albedo: stem green.
    * Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage
    * patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2;

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].leaf.petioleAlbedo: hairy stalks, green flushed red",
   "ecology.warmestMonthMaxC: its site: temperate, needs a winter",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
   "Garden strawberry: a low crown of long-stalked trifoliate leaves of toothed leaflets; reddish runners creep out over the ground, each rooting a daughter plant at its tip",
@@ -36,6 +37,7 @@
   "orders[0].leaf.marginSerration01": 0.4,
   "orders[0].leaf.marginToothCount": 20,
   "orders[0].leaf.petioleLengthRatio": 0.6,
+  "orders[0].leaf.petioleAlbedo": [0.1, 0.09, 0.04],
   "orders[0].leaf.bladeArch": 0.3,
   "orders[0].leaf.leafDensity": 0.6,
   "orders[0].leaf.abscission01": 0,

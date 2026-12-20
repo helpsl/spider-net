@@ -925,6 +925,8 @@ export const BladeGlsl = `
   uniform float uX;
   uniform float uPeakPow, uVFold, uNBias, uSag, uApex, uBase, uLobes, uLobeDepth, uSerr, uTeeth, uRuffleRad, uBendDeg, uVarieg, uCoil, uGrav, uFloor, uThick;
   uniform vec3 uVarCol, uGravDir, uUp, uAbax;
+  uniform vec4 uPetiole;               // BladeShape.petioleColor (rgb), present (a)
+  uniform vec3 uBull;                  // BladeShape.bullate, bullaeAlong, bullaeAcross
   ${FrameGlsl}
   ${SeasonGlsl}
   out vec3 vN, vC, vW, vP;
@@ -979,19 +981,29 @@ export const BladeGlsl = `
     }
     float halfC = float(cols - 1) * 0.5, x = (float(c) - halfC) / halfC, ax = abs(x);
     float lift = sin(uVFold) * hw * ax + camber * hw * 0.55 * x * x + ruffle * hw * 0.34 * x * x * pow(u, 0.7) * sin(u * uRuffleRad + phase + x * 1.6);
+    // blisters (BladeShape.bullate): the lift, and its slope across and along
+    float gx = 0.0, gu = 0.0;
+    if (uBull.x > 0.005 && lu > 0.0) {
+      float al = sin(PI * uBull.y * lu), ac = sin(PI * uBull.z * ax), hb0 = uBull.x * 0.12;
+      lift += hb0 * hw * al * al * ac * ac;
+      gx = hb0 * al * al * PI * uBull.z * sin(2.0 * PI * uBull.z * ax) * sign(x) / cos(uVFold);
+      gu = hb0 * hw * ac * ac * PI * uBull.y * sin(2.0 * PI * uBull.y * lu) / (len * max(0.05, 1.0 - pet));
+    }
     pt = p + side * (x * hw * cos(uVFold)) + up * lift;
     float h = dot(pt, uUp);
     if (h < uFloor) pt += uUp * (uFloor - h);
-    n = nrm(mix(nrm(up - side * (x * (sin(uVFold) + camber * 0.5))), vec3(0.0, 1.0, 0.0), uNBias));
+    n = nrm(mix(nrm(up - side * (x * (sin(uVFold) + camber * 0.5) + gx) - d * gu), vec3(0.0, 1.0, 0.0), uNBias));
     float cm = tint * mix(0.88, 1.12, u), vm = uVarieg > 0.01 ? uVarieg * clamp((ax - 0.52) * 2.2, 0.0, 1.0) : 0.0;
     c1 = clamp(mix(k1 * cm, uVarCol, vm), 0.0, 1.0); c2 = clamp(mix(k2 * cm, uVarCol, vm), 0.0, 1.0); c3 = clamp(mix(k3 * cm, uVarCol, vm), 0.0, 1.0);
+    bool petRow = u < pet && pet > 0.01;
+    if (petRow && uPetiole.a > 0.5) { c1 = clamp(uPetiole.rgb * tint, 0.0, 1.0); c2 = c1; c3 = c1; }
     aoMul = 1.0;
     if (under == 1) {
       pt -= up * (uThick * sin(pow(lu, 0.55) * PI) * (1.0 - x * x));
       float hb = dot(pt, uUp);
       if (hb < uFloor) pt += uUp * (uFloor - hb);
       n = nrm(-up + side * (x * 0.75));
-      c1 = clamp(uAbax * tint, 0.0, 1.0); c2 = c1; c3 = c1; aoMul = 0.85;
+      c1 = clamp((petRow && uPetiole.a > 0.5 ? uPetiole.rgb : uAbax) * tint, 0.0, 1.0); c2 = c1; c3 = c1; aoMul = 0.85;
     }
   }
   // the vertex out: grown from base by its timeline, swayed, as VS_MAIN
@@ -1145,6 +1157,7 @@ export const BarkGlsl = `
   uniform vec3 uBark2;                 // the second colour (linear)
   uniform vec4 uBarkOld;               // the old bark's colour (linear) and the stem radius it starts at (m; 0 none)
   uniform float uBarkOldKind;          // the old bark's pattern
+  uniform vec4 uBarkYoung;             // the young bark's colour (linear) and the stem radius it ends at (m; 0 none)
   const float BARK_DEPTH = 0.35;       // the deepest furrow at full relief, in pattern sizes
   float bHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
   vec3 bHash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
@@ -1261,7 +1274,7 @@ export const FsMainOf = (bark: boolean | 'far', inst = false) => `#version 300 e
   uniform vec4 uAbaxial;               // leaves: the underside's albedo over the upper's (rgb), on (a)
   out vec4 oCol;
   ${LightGlsl}
-  ${bark === 'far' ? 'in vec4 vBark; uniform vec3 uBark, uBark2; uniform vec4 uBarkOld; uniform float uBarkOldKind;' : bark ? BarkGlsl : ''}
+  ${bark === 'far' ? 'in vec4 vBark; uniform vec3 uBark, uBark2; uniform vec4 uBarkOld, uBarkYoung; uniform float uBarkOldKind;' : bark ? BarkGlsl : ''}
   vec3 V0() { return normalize(uEye - vP); }
   void main() {
     // a sheet is lit on the side facing the viewer; a closed solid by its own normals
@@ -1274,10 +1287,13 @@ export const FsMainOf = (bark: boolean | 'far', inst = false) => `#version 300 e
     ${bark === 'far' ? `
     // (bark too small on screen for its pattern: its colours' mean, as fsMain(true) far off)
     float old = uBarkOld.a > 0.0 ? vBark.w * smoothstep(0.85, 1.15, length(vBark.xy) / uBarkOld.a) : 0.0;
-    albedo = mix(mix(vC, uBarkOld.rgb, old), uBark2, (old > 0.5 ? uBarkOldKind : uBark.x) > 0.5 ? 0.1 * vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0);` : bark ? `
+    float young = uBarkYoung.a > 0.0 ? vBark.w * (1.0 - smoothstep(0.8, 1.25, length(vBark.xy) / uBarkYoung.a)) : 0.0;
+    albedo = mix(mix(mix(vC, uBarkYoung.rgb, young), uBarkOld.rgb, old), uBark2, (old > 0.5 ? uBarkOldKind : uBark.x) > 0.5 ? 0.1 * vBark.w * smoothstep(0.2, 0.8, length(vBark.xy) / uBark.y) : 0.0);` : bark ? `
     // old bark (extras.bark.old): on stems past its radius, the two meeting over a ragged band
     float old = uBarkOld.a > 0.0 ? vBark.w * smoothstep(0.85, 1.15, length(vBark.xy) / uBarkOld.a + 0.3 * (bNoise(vBark.xyz / uBark.y * 0.6) - 0.5)) : 0.0;
-    vec3 barkColor = mix(vC, uBarkOld.rgb, old);
+    // young bark (extras.bark.young): on stems thinner than its radius
+    float young = uBarkYoung.a > 0.0 ? vBark.w * (1.0 - smoothstep(0.8, 1.25, length(vBark.xy) / uBarkYoung.a)) : 0.0;
+    vec3 barkColor = mix(mix(vC, uBarkYoung.rgb, young), uBarkOld.rgb, old);
     float barkKind = old > 0.5 ? uBarkOldKind : uBark.x;
     albedo = barkColor;
     // bark: full on stems wider than four fifths of the pattern's size, none under a fifth,

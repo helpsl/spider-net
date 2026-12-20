@@ -1567,11 +1567,32 @@
           "default": 0
         },
         "marginRuffleWaves": {
-          "description": "Ruffle Waves Along the Blade. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 96: past 12 waves the ruffle is drawn coarser.",
+          "description": "Ruffle Waves Along the Blade. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 192: past 24 waves the ruffle is drawn coarser.",
           "type": ["number", "null"],
           "minimum": 1,
           "maximum": 40,
           "default": null
+        },
+        "bladeBullate01": {
+          "description": "Blistered (bullate, savoyed) lamina: domes raised between the veins, each up to 0.12 x the blade's half-width high at 1 (0: flat; a savoy cabbage's, a spinach's, a chard's).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "bullaeAlongCount": {
+          "description": "Blisters Along the Blade: rows of domes from its base to its tip.",
+          "type": "number",
+          "minimum": 2,
+          "maximum": 30,
+          "default": 8
+        },
+        "bullaeAcrossCount": {
+          "description": "Blisters Across: domes between the midrib and each margin.",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 5,
+          "default": 2
         },
         "marginLobeCount": {
           "description": "Margin Lobes per side. N a side draw 2N - 1 lobes in all: the last pair is the end lobe.",
@@ -1929,9 +1950,15 @@
           "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
           "items": { "minimum": 0.01, "maximum": 0.4 },
           "default": null
+        },
+        "petioleAlbedo": {
+          "description": "Albedo: petiole; null = the leaf's, a little darker. The leaf stalk's own colour, in every season (a rhubarb's or chard's red stalks, a celery's pale ones). Measured: green stalks as the leaf's; red stalks (anthocyanin) about 0.05 .. 0.4 red over 0.01 .. 0.1 green; pale blanched stalks up to 0.5.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.6 },
+          "default": null
         }
       },
-      "required": ["bearsLeaves", "foliageStart01", "leavesPerCluster", "leafDensity", "sizeM", "sizeAtTipRatio", "complexity", "compoundOrder", "laminaAspect", "laminaPeakPos01", "laminaApexRoundness01", "laminaBaseRoundness01", "laminaThicknessM", "laminaClosure01", "laminaCamber", "laminaBendDeg", "bladeArch", "bladeVFoldDeg", "petioleLengthRatio", "petioleThicknessRatio", "petioleInsertion01", "marginSerration01", "marginToothCount", "marginRuffle01", "marginRuffleWaves", "marginLobeCount", "marginLobeDepth01", "lobing", "lobeTaper01", "palmateFusion01", "plicationDeg", "variantCount", "outlineJitter01", "holeCount", "holeSize01", "holePos01", "tearCount", "tearDepth01", "tearDroop01", "tearGap01", "midribRadiusRatio", "laminaSag", "droopDeg", "angleJitterDeg", "normalUpBias01", "abscission01", "clumpingIndex01", "variegation01", "pinnaPairCount", "subPinnaPairCount", "pinnaLengthRatio", "terminalLeaflet", "pinnaAngleDeg", "pinnaApexSweepDeg", "pinnaDroopDeg", "interjectedLeafletRatio", "palmateHalfSpreadDeg", "circinateCoil", "rachisRadiusRatio", "cladodeWidthRatio", "cladodeThicknessRatio", "cladodeOvalProfile01", "padSinusDeg", "padVeinCount", "pitcherHoodRatio", "pitcherWingRatio", "pitcherLipRatio", "pitcherMouthSlopeRatio", "nodeSheathRatio", "nodeSheathExtent01", "abaxialAlbedo", "springAlbedo", "summerAlbedo", "autumnAlbedo", "variegationAlbedo", "sheathAlbedo", "stipeAlbedo", "midribAlbedo"],
+      "required": ["bearsLeaves", "foliageStart01", "leavesPerCluster", "leafDensity", "sizeM", "sizeAtTipRatio", "complexity", "compoundOrder", "laminaAspect", "laminaPeakPos01", "laminaApexRoundness01", "laminaBaseRoundness01", "laminaThicknessM", "laminaClosure01", "laminaCamber", "laminaBendDeg", "bladeArch", "bladeVFoldDeg", "petioleLengthRatio", "petioleThicknessRatio", "petioleInsertion01", "marginSerration01", "marginToothCount", "marginRuffle01", "marginRuffleWaves", "bladeBullate01", "bullaeAlongCount", "bullaeAcrossCount", "marginLobeCount", "marginLobeDepth01", "lobing", "lobeTaper01", "palmateFusion01", "plicationDeg", "variantCount", "outlineJitter01", "holeCount", "holeSize01", "holePos01", "tearCount", "tearDepth01", "tearDroop01", "tearGap01", "midribRadiusRatio", "laminaSag", "droopDeg", "angleJitterDeg", "normalUpBias01", "abscission01", "clumpingIndex01", "variegation01", "pinnaPairCount", "subPinnaPairCount", "pinnaLengthRatio", "terminalLeaflet", "pinnaAngleDeg", "pinnaApexSweepDeg", "pinnaDroopDeg", "interjectedLeafletRatio", "palmateHalfSpreadDeg", "circinateCoil", "rachisRadiusRatio", "cladodeWidthRatio", "cladodeThicknessRatio", "cladodeOvalProfile01", "padSinusDeg", "padVeinCount", "pitcherHoodRatio", "pitcherWingRatio", "pitcherLipRatio", "pitcherMouthSlopeRatio", "nodeSheathRatio", "nodeSheathExtent01", "abaxialAlbedo", "springAlbedo", "summerAlbedo", "autumnAlbedo", "variegationAlbedo", "sheathAlbedo", "stipeAlbedo", "midribAlbedo", "petioleAlbedo"],
       "additionalProperties": false
     },
     "LeafPatch": {
@@ -2097,11 +2124,32 @@
           "default": 0
         },
         "marginRuffleWaves": {
-          "description": "Ruffle Waves Along the Blade. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 96: past 12 waves the ruffle is drawn coarser.",
+          "description": "Ruffle Waves Along the Blade. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 192: past 24 waves the ruffle is drawn coarser.",
           "type": ["number", "null"],
           "minimum": 1,
           "maximum": 40,
           "default": null
+        },
+        "bladeBullate01": {
+          "description": "Blistered (bullate, savoyed) lamina: domes raised between the veins, each up to 0.12 x the blade's half-width high at 1 (0: flat; a savoy cabbage's, a spinach's, a chard's).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "bullaeAlongCount": {
+          "description": "Blisters Along the Blade: rows of domes from its base to its tip.",
+          "type": "number",
+          "minimum": 2,
+          "maximum": 30,
+          "default": 8
+        },
+        "bullaeAcrossCount": {
+          "description": "Blisters Across: domes between the midrib and each margin.",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 5,
+          "default": 2
         },
         "marginLobeCount": {
           "description": "Margin Lobes per side. N a side draw 2N - 1 lobes in all: the last pair is the end lobe.",
@@ -2459,6 +2507,12 @@
           "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
           "items": { "minimum": 0.01, "maximum": 0.4 },
           "default": null
+        },
+        "petioleAlbedo": {
+          "description": "Albedo: petiole; null = the leaf's, a little darker. The leaf stalk's own colour, in every season (a rhubarb's or chard's red stalks, a celery's pale ones). Measured: green stalks as the leaf's; red stalks (anthocyanin) about 0.05 .. 0.4 red over 0.01 .. 0.1 green; pale blanched stalks up to 0.5.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.6 },
+          "default": null
         }
       },
       "additionalProperties": false
@@ -2619,11 +2673,32 @@
           "default": 0
         },
         "marginRuffleWaves": {
-          "description": "Ruffle Waves Along the Blade. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 96: past 12 waves the ruffle is drawn coarser.",
+          "description": "Ruffle Waves Along the Blade. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 192: past 24 waves the ruffle is drawn coarser.",
           "type": ["number", "null"],
           "minimum": 1,
           "maximum": 40,
           "default": null
+        },
+        "bladeBullate01": {
+          "description": "Blistered (bullate, savoyed) lamina: domes raised between the veins, each up to 0.12 x the blade's half-width high at 1 (0: flat; a savoy cabbage's, a spinach's, a chard's).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "bullaeAlongCount": {
+          "description": "Blisters Along the Blade: rows of domes from its base to its tip.",
+          "type": "number",
+          "minimum": 2,
+          "maximum": 30,
+          "default": 8
+        },
+        "bullaeAcrossCount": {
+          "description": "Blisters Across: domes between the midrib and each margin.",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 5,
+          "default": 2
         },
         "marginLobeCount": {
           "description": "Margin Lobes per side. N a side draw 2N - 1 lobes in all: the last pair is the end lobe.",
@@ -2941,6 +3016,12 @@
           "description": "Albedo: midrib; null = the leaf's, paler. Measured, green tissue: as the leaf's (red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green), a pale midrib or vein up to 0.4.",
           "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
           "items": { "minimum": 0.01, "maximum": 0.4 },
+          "default": null
+        },
+        "petioleAlbedo": {
+          "description": "Albedo: petiole; null = the leaf's, a little darker. The leaf stalk's own colour, in every season (a rhubarb's or chard's red stalks, a celery's pale ones). Measured: green stalks as the leaf's; red stalks (anthocyanin) about 0.05 .. 0.4 red over 0.01 .. 0.1 green; pale blanched stalks up to 0.5.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.6 },
           "default": null
         }
       },
@@ -4326,6 +4407,19 @@
           "items": { "minimum": 0.02, "maximum": 0.75 },
           "default": [0.042, 0.032, 0.024]
         },
+        "youngBarkToRadiusM": {
+          "description": "Young Bark: the stem radius below which the bark is the young shoots' own colour (0: none; a birch's or an aspen's red-brown twigs under its white limbs, a dogwood's red shoots).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.2,
+          "default": 0
+        },
+        "youngBarkAlbedo": {
+          "description": "Albedo: young bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.75 },
+          "default": [0.09, 0.04, 0.025]
+        },
         "greenStemAlbedo": {
           "description": "Albedo: stem green. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
@@ -4333,7 +4427,7 @@
           "default": [0.083, 0.183, 0.037]
         }
       },
-      "required": ["pipeModel", "pipeModelExponent", "woodAreaPerLeafArea", "disusedPipesPerYear", "rootFlareRatio", "caudexSwelling", "stemWaterStorage01", "caudexPeakHeight01", "buttressFlangeCount", "buttressReachRatio", "ribCount", "ribDepthRatio", "internodeConstriction01", "nodalRingBulgeRatio", "junctionWeld", "branchCollar01", "knotSizeRatio", "burlsPerM", "burlSizeRatio", "jointConstriction01", "junctionRadiusSmoothing", "barkAlbedo", "deadBarkAlbedo", "barkPattern", "barkPatternScaleM", "barkRelief01", "barkSecondaryAlbedo", "oldBarkFromRadiusM", "oldBarkPattern", "oldBarkAlbedo", "greenStemAlbedo"],
+      "required": ["pipeModel", "pipeModelExponent", "woodAreaPerLeafArea", "disusedPipesPerYear", "rootFlareRatio", "caudexSwelling", "stemWaterStorage01", "caudexPeakHeight01", "buttressFlangeCount", "buttressReachRatio", "ribCount", "ribDepthRatio", "internodeConstriction01", "nodalRingBulgeRatio", "junctionWeld", "branchCollar01", "knotSizeRatio", "burlsPerM", "burlSizeRatio", "jointConstriction01", "junctionRadiusSmoothing", "barkAlbedo", "deadBarkAlbedo", "barkPattern", "barkPatternScaleM", "barkRelief01", "barkSecondaryAlbedo", "oldBarkFromRadiusM", "oldBarkPattern", "oldBarkAlbedo", "youngBarkToRadiusM", "youngBarkAlbedo", "greenStemAlbedo"],
       "additionalProperties": false
     },
     "WoodPatch": {
@@ -4537,6 +4631,19 @@
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.02, "maximum": 0.75 },
           "default": [0.042, 0.032, 0.024]
+        },
+        "youngBarkToRadiusM": {
+          "description": "Young Bark: the stem radius below which the bark is the young shoots' own colour (0: none; a birch's or an aspen's red-brown twigs under its white limbs, a dogwood's red shoots).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.2,
+          "default": 0
+        },
+        "youngBarkAlbedo": {
+          "description": "Albedo: young bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.75 },
+          "default": [0.09, 0.04, 0.025]
         },
         "greenStemAlbedo": {
           "description": "Albedo: stem green. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
@@ -7633,6 +7740,19 @@
           "items": { "minimum": 0.02, "maximum": 0.75 },
           "default": [0.042, 0.032, 0.024]
         },
+        "wood.youngBarkToRadiusM": {
+          "description": "Young Bark: the stem radius below which the bark is the young shoots' own colour (0: none; a birch's or an aspen's red-brown twigs under its white limbs, a dogwood's red shoots).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.2,
+          "default": 0
+        },
+        "wood.youngBarkAlbedo": {
+          "description": "Albedo: young bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
+          "$ref": "#/$defs/Albedo",
+          "items": { "minimum": 0.02, "maximum": 0.75 },
+          "default": [0.09, 0.04, 0.025]
+        },
         "wood.greenStemAlbedo": {
           "description": "Albedo: stem green. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green.",
           "$ref": "#/$defs/Albedo",
@@ -9349,11 +9469,32 @@
           "default": 0
         },
         "^orders\\[[0-9]+\\]\\.leaf\\.marginRuffleWaves$": {
-          "description": "Ruffle Waves Along the Blade. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 96: past 12 waves the ruffle is drawn coarser.",
+          "description": "Ruffle Waves Along the Blade. null: 3.5 (a peltate pad: 9 round its rim). A blade has 8 rows a wave and at most 192: past 24 waves the ruffle is drawn coarser.",
           "type": ["number", "null"],
           "minimum": 1,
           "maximum": 40,
           "default": null
+        },
+        "^orders\\[[0-9]+\\]\\.leaf\\.bladeBullate01$": {
+          "description": "Blistered (bullate, savoyed) lamina: domes raised between the veins, each up to 0.12 x the blade's half-width high at 1 (0: flat; a savoy cabbage's, a spinach's, a chard's).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "^orders\\[[0-9]+\\]\\.leaf\\.bullaeAlongCount$": {
+          "description": "Blisters Along the Blade: rows of domes from its base to its tip.",
+          "type": "number",
+          "minimum": 2,
+          "maximum": 30,
+          "default": 8
+        },
+        "^orders\\[[0-9]+\\]\\.leaf\\.bullaeAcrossCount$": {
+          "description": "Blisters Across: domes between the midrib and each margin.",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 5,
+          "default": 2
         },
         "^orders\\[[0-9]+\\]\\.leaf\\.marginLobeCount$": {
           "description": "Margin Lobes per side. N a side draw 2N - 1 lobes in all: the last pair is the end lobe.",
@@ -9710,6 +9851,12 @@
           "description": "Albedo: midrib; null = the leaf's, paler. Measured, green tissue: as the leaf's (red about 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green), a pale midrib or vein up to 0.4.",
           "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
           "items": { "minimum": 0.01, "maximum": 0.4 },
+          "default": null
+        },
+        "^orders\\[[0-9]+\\]\\.leaf\\.petioleAlbedo$": {
+          "description": "Albedo: petiole; null = the leaf's, a little darker. The leaf stalk's own colour, in every season (a rhubarb's or chard's red stalks, a celery's pale ones). Measured: green stalks as the leaf's; red stalks (anthocyanin) about 0.05 .. 0.4 red over 0.01 .. 0.1 green; pale blanched stalks up to 0.5.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.01, "maximum": 0.6 },
           "default": null
         },
         "^orders\\[[0-9]+\\]\\.needles$": {

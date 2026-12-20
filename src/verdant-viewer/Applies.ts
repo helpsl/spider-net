@@ -117,6 +117,8 @@ rule('rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius discPitch 
 rule('spikeLength spikeRadius spikeFloretsPerM spikeTaper spikeFloret spikeRows', Both(Flowers, IsSet('inflorescenceType', 'spike')), 'Only for a spike');
 rule('barkPatternScale barkRelief barkSecondaryAlbedo', (s) => s.barkPattern !== 'smooth' || (s.oldBarkFromRadius > 0 && s.oldBarkPattern !== 'smooth'), 'Only with a bark pattern');
 rule('oldBarkPattern oldBarkAlbedo', (s) => s.oldBarkFromRadius > 0, 'No old bark (its radius is 0)');
+rule('bullaeAlong bullaeAcross', (s) => s.bladeBullate > 0, 'No blisters (Blistered Lamina is 0)');
+rule('youngBarkAlbedo', (s) => s.youngBarkToRadius > 0, 'No young bark (its radius is 0)');
 rule('fruitWingLength fruitWingWidth fruitWingSpreadDeg', Both(Flowers, Pos('fruitWingCount')), 'No wings');
 rule('fruitCupuleSpines', Both(Flowers, Pos('fruitCupuleCover')), 'No cupule');
 rule('fruitFaceSeeds', Both(Flowers, Pos('fruitTruncation')), 'No flat face (Distal Truncation 0)');

@@ -1,5 +1,7 @@
 {
  "notes": [
+  "orders[0].leaf.bladeBullate01: the huge blade crumpled in coarse domes between its palmate veins",
+  "orders[0].leaf.petioleAlbedo: the crop is its red stalk",
   "ecology.warmestMonthMaxC: its site: a cold-winter perennial of rich moist soil",
   "orders[0].leaf.midribAlbedo: huge crumpled heart-shaped leaves on thick red stalks",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
@@ -33,6 +35,9 @@
   "orders[0].leaf.bladeArch": 0.35,
   "orders[0].leaf.laminaCamber": 0.15,
   "orders[0].leaf.marginRuffle01": 0.15,
+  "orders[0].leaf.bladeBullate01": 0.6,
+  "orders[0].leaf.bullaeAlongCount": 8,
+  "orders[0].leaf.bullaeAcrossCount": 3,
   "orders[0].leaf.marginRuffleWaves": 7,
   "orders[0].leaf.laminaApexRoundness01": 0.5,
   "orders[0].leaf.laminaBaseRoundness01": 1,
@@ -47,6 +52,7 @@
   "orders[0].leaf.midribAlbedo": [0.4, 0.012, 0.035],
   "orders[0].leaf.midribRadiusRatio": 0.012,
   "orders[0].leaf.petioleThicknessRatio": 0.03,
+  "orders[0].leaf.petioleAlbedo": [0.3, 0.02, 0.035],
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
   "orders[0].leaf.summerAlbedo": [0.067, 0.148, 0.03],
   "rosette.innerLeafAngleDeg": 15,

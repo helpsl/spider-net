@@ -181,6 +181,7 @@ typedef struct VerdantMaterial VerdantMaterial;
 typedef struct VerdantPbrMetallicRoughness VerdantPbrMetallicRoughness;
 typedef struct VerdantMaterialExtras VerdantMaterialExtras;
 typedef struct VerdantBarkExtras VerdantBarkExtras;
+typedef struct VerdantYoungBark VerdantYoungBark;
 typedef struct VerdantOldBark VerdantOldBark;
 typedef struct VerdantMaterialExtensions VerdantMaterialExtensions;
 typedef struct VerdantDiffuseTransmission VerdantDiffuseTransmission;
@@ -392,7 +393,8 @@ struct VerdantMaterial {
   uint8_t doubleSided; /* 0 or 1 */
   uint8_t alphaMode; /* a VerdantAlphaMode */
   uint8_t padding1[2];
-  /* The wood's, when wood.barkPattern is not Smooth or wood.oldBarkFromRadiusM is set: the
+  /* The wood's, when wood.barkPattern is not Smooth or wood.oldBarkFromRadiusM or
+   * wood.youngBarkToRadiusM is set: the
    * bark's pattern for the engine's shader (glTF keeps application data in `extras`). The
    * pattern lies on a tube's surface, by the angle round it and the length along it from its
    * base; it shows on bark and dead bark (a point's tint, TubeSet.tintColors), not on green
@@ -1060,7 +1062,9 @@ struct VerdantBarkExtras {
    * radius there), in place of the pattern and the point's bark colour; the two meet
    * over a ragged band about that radius. */
   uint32_t old; /* offset of VerdantOldBark; 0: absent */
-  uint8_t padding1[4];
+  /* With wood.youngBarkToRadiusM: the colour of stems thinner than toRadiusM (a tube's radius
+   * there), in place of the point's bark colour; the two meet over a band about that radius. */
+  uint32_t young; /* offset of VerdantYoungBark; 0: absent */
 };
 VERDANT_LAYOUT(sizeof(VerdantBarkExtras) == 56);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, pattern) == 0);
@@ -1068,12 +1072,22 @@ VERDANT_LAYOUT(offsetof(VerdantBarkExtras, scaleM) == 8);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, relief01) == 16);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, secondaryColor) == 24);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, old) == 48);
+VERDANT_LAYOUT(offsetof(VerdantBarkExtras, young) == 52);
 
 struct VerdantMaterialExtras {
   VerdantBarkExtras bark;
 };
 VERDANT_LAYOUT(sizeof(VerdantMaterialExtras) == 56);
 VERDANT_LAYOUT(offsetof(VerdantMaterialExtras, bark) == 0);
+
+struct VerdantYoungBark {
+  double toRadiusM;
+  /* wood.youngBarkAlbedo. */
+  double color[3];
+};
+VERDANT_LAYOUT(sizeof(VerdantYoungBark) == 32);
+VERDANT_LAYOUT(offsetof(VerdantYoungBark, toRadiusM) == 0);
+VERDANT_LAYOUT(offsetof(VerdantYoungBark, color) == 8);
 
 struct VerdantOldBark {
   /* wood.oldBarkPattern. */
@@ -1153,6 +1167,16 @@ struct VerdantBladeShape {
   double teeth;
   /* The ruffle's phase from the blade's base to its tip (rad): 2 pi × leaf.marginRuffleWaves. */
   double ruffleRad;
+  /* leaf.bladeBullate01, bullaeAlongCount, bullaeAcrossCount: with bullate over 0.005, a blade
+   * row (lu over 0) lifts by h = bullate × 0.12 × hw × sin²(pi along lu) × sin²(pi across |x|)
+   * along its up, and its normal (before the up-bias) leans by that lift's slope: it is
+   * norm(up - side (x (sin fold + camber / 2) + gx) - dir gu), gx = bullate × 0.12 ×
+   * sin²(pi along lu) × pi across sin(2 pi across |x|) sign(x) / cos(fold) and gu = bullate ×
+   * 0.12 × hw × sin²(pi across |x|) × pi along sin(2 pi along lu) / (length × max(0.05,
+   * 1 - petiole)). */
+  double bullate;
+  double bullaeAlong;
+  double bullaeAcross;
   /* The blade bent down this much where the petiole ends (degrees). */
   double bendDeg;
   /* Pale margins: how much, and their colour. */
@@ -1174,8 +1198,13 @@ struct VerdantBladeShape {
    * way: (a, b, a + 1), (b, b + 1, a + 1). */
   double thickness;
   double abaxialColor[3];
+  /* With leaf.petioleAlbedo, on a BladeOrganSet: the petiole's colour; the rows below the
+   * petiole fraction (u < petiole, petiole over 0.01; the underside's too) take it × tint in
+   * every colour key, in place of the leaf's. */
+  uint32_t petioleColor; /* offset of 3 × double; 0: absent */
+  uint8_t padding0[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantBladeShape) == 232);
+VERDANT_LAYOUT(sizeof(VerdantBladeShape) == 264);
 VERDANT_LAYOUT(offsetof(VerdantBladeShape, peakPow) == 0);
 VERDANT_LAYOUT(offsetof(VerdantBladeShape, vFoldRad) == 8);
 VERDANT_LAYOUT(offsetof(VerdantBladeShape, normalBias) == 16);
@@ -1187,16 +1216,20 @@ VERDANT_LAYOUT(offsetof(VerdantBladeShape, lobeDepth) == 56);
 VERDANT_LAYOUT(offsetof(VerdantBladeShape, serration) == 64);
 VERDANT_LAYOUT(offsetof(VerdantBladeShape, teeth) == 72);
 VERDANT_LAYOUT(offsetof(VerdantBladeShape, ruffleRad) == 80);
-VERDANT_LAYOUT(offsetof(VerdantBladeShape, bendDeg) == 88);
-VERDANT_LAYOUT(offsetof(VerdantBladeShape, variegation) == 96);
-VERDANT_LAYOUT(offsetof(VerdantBladeShape, variegationColor) == 104);
-VERDANT_LAYOUT(offsetof(VerdantBladeShape, coil) == 128);
-VERDANT_LAYOUT(offsetof(VerdantBladeShape, gravity) == 136);
-VERDANT_LAYOUT(offsetof(VerdantBladeShape, gravityDir) == 144);
-VERDANT_LAYOUT(offsetof(VerdantBladeShape, up) == 168);
-VERDANT_LAYOUT(offsetof(VerdantBladeShape, floor) == 192);
-VERDANT_LAYOUT(offsetof(VerdantBladeShape, thickness) == 200);
-VERDANT_LAYOUT(offsetof(VerdantBladeShape, abaxialColor) == 208);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, bullate) == 88);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, bullaeAlong) == 96);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, bullaeAcross) == 104);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, bendDeg) == 112);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, variegation) == 120);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, variegationColor) == 128);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, coil) == 152);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, gravity) == 160);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, gravityDir) == 168);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, up) == 192);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, floor) == 216);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, thickness) == 224);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, abaxialColor) == 232);
+VERDANT_LAYOUT(offsetof(VerdantBladeShape, petioleColor) == 256);
 
 /* A frond's form, shared by a FrondOrganSet's organs (leaf.pinnae*, compoundOrder,
  * circinateCoil, rachisRadius; docs/parametric-organs.md has the walk). */
@@ -1268,15 +1301,15 @@ struct VerdantFrondOrganSet {
   uint32_t drawCount;
   VerdantList draws; /* of float */
 };
-VERDANT_LAYOUT(sizeof(VerdantFrondOrganSet) == 408);
+VERDANT_LAYOUT(sizeof(VerdantFrondOrganSet) == 440);
 VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, years) == 0);
 VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, blade) == 8);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, frond) == 240);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, blades) == 376);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, organCount) == 384);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, organs) == 388);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, drawCount) == 396);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, draws) == 400);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, frond) == 272);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, blades) == 408);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, organCount) == 416);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, organs) == 420);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, drawCount) == 428);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, draws) == 432);
 
 /* One of a frond's blade grids. */
 struct VerdantFrondBlade {
@@ -1353,13 +1386,13 @@ struct VerdantBladeOrganSet {
   VerdantList organs; /* of float */
   uint8_t padding0[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantBladeOrganSet) == 264);
+VERDANT_LAYOUT(sizeof(VerdantBladeOrganSet) == 296);
 VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, rows) == 0);
 VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, cols) == 4);
 VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, years) == 8);
 VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, blade) == 16);
-VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, organCount) == 248);
-VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, organs) == 252);
+VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, organCount) == 280);
+VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, organs) == 284);
 
 /* A plant's vigor on its site (environment.warmestMonthMeanC and the values beside it, against
  * the species' `ecology`) and in its rooting medium (docs/site.md, docs/root-media.md). A world
@@ -1785,6 +1818,10 @@ static inline const uint8_t* VerdantTubeGrowthGetAoKeys(const void* block, const
 static inline const VerdantOldBark* VerdantBarkExtrasGetOld(const void* block, const VerdantBarkExtras* record) {
   return (const VerdantOldBark*)VerdantBlockData(block, record->old);
 }
+/* BarkExtras.young, or null */
+static inline const VerdantYoungBark* VerdantBarkExtrasGetYoung(const void* block, const VerdantBarkExtras* record) {
+  return (const VerdantYoungBark*)VerdantBlockData(block, record->young);
+}
 /* MaterialExtensions.KHR_materials_diffuse_transmission, or null */
 static inline const VerdantDiffuseTransmission* VerdantMaterialExtensionsGetKHR_materials_diffuse_transmission(const void* block, const VerdantMaterialExtensions* record) {
   return (const VerdantDiffuseTransmission*)VerdantBlockData(block, record->KHR_materials_diffuse_transmission);
@@ -1796,6 +1833,10 @@ static inline const VerdantSheen* VerdantMaterialExtensionsGetKHR_materials_shee
 /* MaterialExtensions.KHR_materials_clearcoat, or null */
 static inline const VerdantClearcoat* VerdantMaterialExtensionsGetKHR_materials_clearcoat(const void* block, const VerdantMaterialExtensions* record) {
   return (const VerdantClearcoat*)VerdantBlockData(block, record->KHR_materials_clearcoat);
+}
+/* BladeShape.petioleColor, or null */
+static inline const double* VerdantBladeShapeGetPetioleColor(const void* block, const VerdantBladeShape* record) {
+  return (const double*)VerdantBlockData(block, record->petioleColor);
 }
 /* FrondOrganSet.blades: *count elements (null where absent) */
 static inline const VerdantFrondBlade* VerdantFrondOrganSetGetBlades(const void* block, const VerdantFrondOrganSet* record, uint32_t* count) {

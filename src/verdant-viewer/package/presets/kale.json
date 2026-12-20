@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].leaf.marginRuffle01 0.4: crisped frills about 1 cm deep and 2 cm apart (ruffle 0.4 lifts 0.34 x 0.4 of the 8 cm half-width)",
   "ecology.warmestMonthMaxC: its site: a winter-hardy leaf crop",
   "orders[0].leaf.marginRuffle01: a cabbage that never hearts: a stout stem 30 .. 60 cm tall crowned by long blue-green leaves frilled tight at the edge",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
@@ -33,7 +34,7 @@
   "orders[0].leaf.bladeArch": 0.4,
   "orders[0].leaf.bladeVFoldDeg": 4,
   "orders[0].leaf.laminaCamber": 0.1,
-  "orders[0].leaf.marginRuffle01": 1,
+  "orders[0].leaf.marginRuffle01": 0.4,
   "orders[0].leaf.marginRuffleWaves": 22,
   "orders[0].leaf.laminaApexRoundness01": 0.85,
   "orders[0].leaf.springAlbedo": [0.086, 0.19, 0.119],
