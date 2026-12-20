@@ -11,6 +11,7 @@ import baobab from "./plants/baobab.json";
 import beech from "./plants/beech.json";
 import bilberry from "./plants/bilberry.json";
 import birch from "./plants/birch.json";
+import bulrush from "./plants/bulrush.json";
 import bush from "./plants/bush.json";
 import cactus from "./plants/cactus.json";
 import canopytree from "./plants/canopytree.json";
@@ -23,6 +24,8 @@ import cypress from "./plants/cypress.json";
 import datepalm from "./plants/datepalm.json";
 import doumpalm from "./plants/doumpalm.json";
 import dragon from "./plants/dragon.json";
+import dwarfbirch from "./plants/dwarfbirch.json";
+import dwarfwillow from "./plants/dwarfwillow.json";
 import echeveria from "./plants/echeveria.json";
 import elder from "./plants/elder.json";
 import feathergrass from "./plants/feathergrass.json";
@@ -70,8 +73,8 @@ import willow from "./plants/willow.json";
  */
 const plants = {
   acacia, alder, aloe, araucaria, aspen, avocado, bamboo, banyan, baobab, beech, bilberry, birch,
-  bush, cactus, canopytree, cherry, cocoa, corkoak, cottongrass, creosote, cypress, datepalm,
-  doumpalm, dragon, echeveria, elder, feathergrass, fern, fevertree, fig, gorse, grass, greenalder,
+  bulrush, bush, cactus, canopytree, cherry, cocoa, corkoak, cottongrass, creosote, cypress, datepalm,
+  doumpalm, dragon, dwarfbirch, dwarfwillow, echeveria, elder, feathergrass, fern, fevertree, fig, gorse, grass, greenalder,
   hazel, heather, holly, holmoak, hornbeam, juniper, kapok, lentisk, lime, mango, maple, marula,
   mountainpine, oak, olive, palm, pine, poplar, reed, rowan, sagebrush, savannagrass, silverfir,
   spruce, stonepine, tamarisk, treefern, tulip, willow,

@@ -10,7 +10,8 @@ import { woodsNoise } from "../trees/Woods";
  * wet nor too poor, the tall steppe grasses where the summers are hot and
  * dry, savanna's where it's hot all year; cotton grass on bogs and reed in
  * marsh; heather and bilberry on poor acid heath and moor; sagebrush and
- * creosote bush in the dry scrub and desert. Each is one of Verdant's
+ * creosote bush in the dry scrub and desert; dwarf birch and willow on
+ * the tundra; bulrush at the water's edge. Each is one of Verdant's
  * example plants, and grows where its ecology.* says it does (as the
  * trees: Woods), on the same sites (Woods' SiteAt), in patches of its own
  * (Patch), so the land is the same whenever and wherever it's seen from.
@@ -44,9 +45,13 @@ export const OpenFlora: OpenSpecies[] = [
   // (A bog in summer: white with the cotton grass's tufts.)
   { preset: 'cottongrass', flowers: 0.05, seeds: 0.4 },
   { preset: 'reed', flowers: 0.3, seeds: 0 },
+  { preset: 'bulrush', flowers: 0.05, seeds: 0.2 },
   // (A heath in bloom is purple from afar; its seed capsules don't show.)
   { preset: 'heather', flowers: 0.55, seeds: 0.05 },
   { preset: 'bilberry', flowers: 0.08, seeds: 0.08 },
+  // (The tundra: knee-high birch and willow, gold and red in autumn, bare over the winter.)
+  { preset: 'dwarfbirch', flowers: 0.03, seeds: 0.03 },
+  { preset: 'dwarfwillow', flowers: 0.1, seeds: 0.05 },
   { preset: 'sagebrush', flowers: 0.12, seeds: 0.05 },
   { preset: 'creosote', flowers: 0.25, seeds: 0.1 },
 ];
@@ -59,7 +64,7 @@ const OpenTolerances: Tolerance[] = OpenFlora.map((species) => ToleranceOf({
 /** A species grows where its vigor is past the first, as thick as it gets from the second (as the woods' CoverVigor). */
 const CoverVigor = [0.2, 0.55];
 /** The species grow in patches about this far across, metres (as the woods' stands). */
-export const PatchSize = 240;
+const PatchSize = 240;
 const PatchSalt = 5000;
 
 type Rgb = [number, number, number];
@@ -144,11 +149,15 @@ export function OpenShares(site: Site, patch: (s: number) => number): number[] {
 export const OpenPatch = (u: number, v: number) => (s: number) => woodsNoise(u, v, PatchSize, PatchSalt + s);
 
 /**
- * The open land's colour at a site in `season` over the grass's colour
- * `grass` (linear, OpenColourOf(0, ...)), in the shown (sRGB curve) space
- * the terrain's colours are in: OpenGLSL's openTint. 1 where nothing grows.
+ * The open land's colour at a site in `season` over the grass's there
+ * (linear): the grass's own colour then (`grass`: OpenColourOf(0, the
+ * season the grass is drawn in)) times `grassHere`, its region's tint
+ * (the terrain's ClimateTint, linear: the grass drawn there has it too),
+ * which the other species haven't. 1 where nothing grows (the ground's
+ * grass as it is). OpenGLSL's openRatio; on the sRGB curve (as the
+ * terrain's colours are) its openTint.
  */
-export function OpenTint(site: Site, season: number, grass: Rgb, patch: (s: number) => number = () => 0.5): Rgb {
+export function OpenRatio(site: Site, season: number, grass: Rgb, grassHere: Rgb = [1, 1, 1], patch: (s: number) => number = () => 0.5): Rgb {
   const shares = OpenShares(site, patch);
   if (!shares.some((share) => share > 0))
     return [1, 1, 1];
@@ -157,16 +166,21 @@ export function OpenTint(site: Site, season: number, grass: Rgb, patch: (s: numb
     if (share > 0) {
       const colour = OpenColourOf(s, season);
       for (let c = 0; c < 3; c++)
-        mix[c] += share * colour[c];
+        mix[c] += share * (s === 0 ? colour[c] / grass[c] : colour[c] / (grass[c] * grassHere[c]));
     }
   });
-  return mix.map((m, c) => (m / Math.max(1e-4, grass[c])) ** (1 / 2.2)) as Rgb;
+  return mix as Rgb;
 }
+export const OpenTint = (site: Site, season: number, grass: Rgb, grassHere: Rgb = [1, 1, 1], patch: (s: number) => number = () => 0.5) =>
+  OpenRatio(site, season, grass, grassHere, patch).map((r) => r ** (1 / 2.2)) as Rgb;
 
 function smoothstep(a: number, b: number, x: number) {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 }
+
+/** The two sites openTint takes the mean of where the hollows and bedrock are finer than the points: their hollows' noise this far either side of its middle, their Bedrock's values this far (about the noise's spread). */
+const SpreadOf = { hollow: 0.2, bedrock: 0.2 };
 
 const glsl = (x: number) => Number.isInteger(x) ? x.toFixed(1) : String(x);
 const NoLimit = 1e9;
@@ -175,10 +189,13 @@ const vec3Of = (v: readonly number[]) => `vec3(${v.map(glsl).join(', ')})`;
 const arrayOf = (type: string, items: string[]) => `${type}[](${items.join(', ')})`;
 
 /**
- * OpenTint in GLSL: openTint(site, season, w, patchy) over u_openGrass (the
- * grass's colour now: OpenColourOf(0, DayNight.Season), linear), its
- * patches at chart point w as far as `patchy` (1: as they are; 0: their
- * middle, where a vertex spans many). After SiteGLSL (Site, siteStress, woodsNoise).
+ * OpenRatio in GLSL, openRatio(site, season, w, patchy, grassHere), over
+ * u_openGrass (the grass's colour now: OpenColourOf(0, DayNight.Season),
+ * linear), its patches at chart point w as far as `patchy` (1: as they
+ * are; 0: their middle, where a vertex spans many); and openTint, the
+ * open land on the sRGB curve as seen where the points are `spacing`
+ * apart (see there). After SiteGLSL (siteWith, siteFine, siteStress,
+ * woodsNoise).
  */
 export const OpenGLSL = `
 const int OpenSpecies = ${OpenFlora.length};
@@ -225,19 +242,43 @@ vec3 openColour(int s, float season) {
   float seeds = OpenShows[s].y * openRamp(after, 0.0, b.y) * step(after, ripening + 0.25) * leafy;
   return mix(seen, mix(OpenUnripe[s], OpenRipe[s], openRamp(after, b.y, ripening)), seeds);
 }
-// The open land at a site in 'season' over the grass's colour now, on the sRGB curve (OpenLand's OpenTint): 1 where nothing grows.
-vec3 openTint(Site site, float season, vec2 w, float patchy) {
+// The open land at a site in 'season' over the grass's colour there, linear (OpenLand's OpenRatio): 1 where nothing grows.
+vec3 openRatio(Site site, float season, vec2 w, float patchy, vec3 grassHere) {
   vec3 sum = vec3(0.0);
   float total = 0.0;
+  vec3 grass = max(u_openGrass, vec3(1e-4));
   for (int s = 0; s < OpenSpecies; s++) {
     float v = openVigor(site, s);
     if (!(v > ${glsl(CoverVigor[0])}))
       continue;
     float weight = v * (0.35 + mix(0.5, woodsNoise(w, ${glsl(PatchSize)}, ${PatchSalt} + s), patchy));
     float share = weight * weight * weight * weight * smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, v);
-    sum += share * openColour(s, season);
+    sum += share * openColour(s, season) / (s == 0 ? grass : grass * grassHere);
     total += share;
   }
-  return total > 0.0 ? pow(sum / total / max(u_openGrass, vec3(1e-4)), vec3(1.0 / 2.2)) : vec3(1.0);
+  return total > 0.0 ? sum / total : vec3(1.0);
+}
+// The open land at a point (its site's: Woods' siteAt), on the sRGB curve,
+// as seen where the points are 'spacing' apart: where the hollows' and the
+// bedrock's patches are finer than that (siteFine), the mean of two sites
+// in place of the noise there, a wet hollow on poorer, more acid ground
+// and a dry rise on richer (the bogs and heaths among the rest; the
+// mean of their colours, not the colour of their mean); its own patches'
+// middle too where they're finer. grassHere: its region's grass's tint
+// (ClimateGLSL's climateTint).
+vec3 openTint(vec3 up, float land, float climate, vec2 w, vec2 bedrock, float spacing, float season, vec3 grassHere) {
+  vec2 fine = siteFine(spacing);
+  float patchy = 1.0 - smoothstep(${glsl(PatchSize / 4)}, ${glsl(PatchSize)}, spacing);
+  vec3 ratio = vec3(1.0);
+  grassHere = pow(grassHere, vec3(2.2));
+  if (fine.x < 1.0)
+    ratio = openRatio(siteAt(up, land, climate, w, bedrock), season, w, patchy, grassHere);
+  if (fine.x > 0.0) {
+    vec2 apart = vec2(${glsl(SpreadOf.bedrock)}) * fine.y;
+    vec3 mean = 0.5 * (openRatio(siteWith(up, land, climate, ${glsl(0.5 - SpreadOf.hollow)}, 0.5, bedrock - apart), season, w, patchy, grassHere)
+      + openRatio(siteWith(up, land, climate, ${glsl(0.5 + SpreadOf.hollow)}, 0.5, bedrock + apart), season, w, patchy, grassHere));
+    ratio = mix(ratio, mean, fine.x);
+  }
+  return pow(ratio, vec3(1.0 / 2.2));
 }
 `;

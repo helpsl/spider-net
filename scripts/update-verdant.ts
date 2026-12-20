@@ -57,7 +57,7 @@ const Plants = [
   'tamarisk', 'cherry', 'fig', 'mango', 'avocado', 'cocoa', 'cactus', 'bush', 'gorse',
   'grass',
   // The open land's plants (src/space/open/OpenLand.ts): its grasses, sedges and reeds, its heath and its scrub.
-  'feathergrass', 'savannagrass', 'cottongrass', 'reed', 'heather', 'bilberry', 'sagebrush', 'creosote',
+  'feathergrass', 'savannagrass', 'cottongrass', 'reed', 'bulrush', 'heather', 'bilberry', 'dwarfbirch', 'dwarfwillow', 'sagebrush', 'creosote',
   // The small plants among the grass (src/space/herbs/Herbs.ts).
   'tulip', 'aloe', 'echeveria', 'fern',
 ];

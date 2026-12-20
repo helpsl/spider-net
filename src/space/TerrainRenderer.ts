@@ -17,7 +17,7 @@ import TerrainAir, { AirGLSL } from "./TerrainAir";
 import WoodsMap from "./trees/WoodsMap";
 import WoodsWorkerUrl from "./trees/WoodsWorker.ts?worker";
 import { BedrockGLSL, CanopyGLSL, CanopySize, CoverGLSL, CoverSize, KindsGLSL, LinesGLSL, StandsGLSL, SiteGLSL, TreeSpacing } from "./trees/Woods";
-import { OpenColourOf, OpenGLSL, PatchSize as OpenPatchSize } from "./open/OpenLand";
+import { OpenColourOf, OpenGLSL } from "./open/OpenLand";
 import { Slots, StandCells, StandSizeMost } from "./trees/TreeTypes";
 import { LocalLightsGLSL, LocalLightsUniforms, type default as LocalLights } from "./LocalLights";
 import { CreateRockTexture, CreateSandTexture, CreateSnowTexture, RockTileMetres, SandTileMetres, SnowTileMetres, type DetailTexture } from "./TerrainTextures";
@@ -448,6 +448,7 @@ uniform bool u_woodsMapReady;
 ${KindsGLSL}
 ${StandsGLSL}
 ${BedrockGLSL}
+${ClimateGLSL}
 ${OpenGLSL}
 // The trees drawn round u_standsAround (from the camera): the ground's woods
 // look like them (standsColour) within u_standsReach.x, going over to
@@ -522,7 +523,9 @@ void main() {
   v_relief = relief;
   v_variety = variety;
   v_climate = climate;
-  Site site = siteAt(up, land, climate, w, bedrockAt(u_anchorBase, u_anchorFraction + offset, detail));
+  // (The bedrock's soil on land only.)
+  vec2 bedrock = water ? vec2(0.0) : bedrockAt(u_anchorBase, u_anchorFraction + offset, detail);
+  Site site = siteSeen(up, land, climate, w, bedrock, detail);
   v_treeCover = treeCover(site, land);
   v_woodsColour = u_woodsMapReady ? textureLod(u_woodsMap, up, 0.0) : canopyColour(site, seasonAt(up));
   v_up = up;
@@ -530,9 +533,8 @@ void main() {
   v_chart = w;
   v_grassPoint = u_eyeGrassPoint + u_anchorFromCamera + position;
   v_fromCamera = u_anchorFromCamera + position;
-  // (Its patches as they are where the grid's fine enough to show them; their middle where a cell spans several.)
-  float openSeen = smoothstep(u_openFrom.x, u_openFrom.y, length(v_fromCamera));
-  v_openTint = openSeen > 0.0 ? mix(vec3(1.0), openTint(site, seasonAt(up), w, 1.0 - smoothstep(${(OpenPatchSize / 4).toFixed(1)}, ${OpenPatchSize.toFixed(1)}, detail)), openSeen) : vec3(1.0);
+  float openSeen = water ? 0.0 : smoothstep(u_openFrom.x, u_openFrom.y, length(v_fromCamera));
+  v_openTint = openSeen > 0.0 ? mix(vec3(1.0), openTint(up, land, climate, w, bedrock, detail, seasonAt(up), climateTint(climate)), openSeen) : vec3(1.0);
   // Near the trees drawn, the woods are the same trees: the species they're drawn as here.
   v_stands = vec4(0.0);
   float fromTrees = length(v_fromCamera - u_standsAround);
@@ -980,6 +982,7 @@ ${CanopyGLSL}
 // How the woods look from above, the planet over (WoodsMap; till it's baked, CanopyGLSL's).
 uniform samplerCube u_woodsMap;
 uniform bool u_woodsMapReady;
+${ClimateGLSL}
 ${OpenGLSL}
 void main() {
   vec3 surface = a_direction * u_radius;
@@ -988,7 +991,8 @@ void main() {
   v_land = land;
   v_climate = fractalNoise(base, surface - base, 65536.0, 3, 91, 60000.0);
   Site site = siteAround(a_direction, land, v_climate);
-  v_openTint = openTint(site, seasonAt(a_direction), vec2(0.0), 0.0);
+  // (Its points are tens of kilometres apart: the mean of the land round there.)
+  v_openTint = land > 0.0 ? openTint(a_direction, land, v_climate, vec2(0.0), vec2(0.0), 60000.0, seasonAt(a_direction), climateTint(v_climate)) : vec3(1.0);
   v_canopy = woodedSeen(vec2(0.0), 1e9) * treeCover(site, land);
   v_woodsColour = u_woodsMapReady ? textureLod(u_woodsMap, a_direction, 0.0) : canopyColour(site, seasonAt(a_direction));
   v_up = a_direction;
