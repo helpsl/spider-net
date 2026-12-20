@@ -351,12 +351,12 @@ vec2 onPlane(vec3 d, vec3 r, vec3 u, float s) {
 // pixel by pixel). Its picture there, and that point in the atlas. (Read
 // where the ray meets their planes, three views 45° apart showed three
 // sets of leaves at a pixel, none in the others' places: a smear.)
-vec4 viewPicture(vec2 frame, vec2 cell, out vec2 uv, out vec2 at) {
+vec4 viewPicture(vec2 frame, vec2 cell, out vec2 uv, out vec2 at, out float texels) {
   vec3 d = frameDirection(frame), r, u;
   frameAxes(d, r, u);
   vec2 plane = onPlane(d, r, u, 0.0);
   vec2 gx = dFdx(plane), gy = dFdy(plane);
-  float texels = max(length(gx), length(gy)) * ${CellPixels.toFixed(1)};
+  texels = max(length(gx), length(gy)) * ${CellPixels.toFixed(1)};
   float depth = (textureGrad(u_surfaces, atlasAt(cell, plane, texels * 0.5, ${(CellPixels / 2).toFixed(1)}), gx / u_atlasCells, gy / u_atlasCells).z - 0.5) * 4.0;
   uv = onPlane(d, r, u, depth);
   at = atlasAt(cell, uv, texels, ${CellPixels.toFixed(1)});
@@ -371,11 +371,10 @@ vec4 viewPicture(vec2 frame, vec2 cell, out vec2 uv, out vec2 at) {
 // the leaves are lost; from below, a quarter of a crown's.)
 vec4 clusterPicture(out vec2 dominant) {
   vec2 uv0, uv1, uv2, a0, a1, a2;
-  vec4 p0 = viewPicture(v_cells01.xy - v_block, v_cells01.xy, uv0, a0);
-  vec4 p1 = viewPicture(v_cells01.zw - v_block, v_cells01.zw, uv1, a1);
-  vec4 p2 = viewPicture(v_cell2 - v_block, v_cell2, uv2, a2);
-  vec2 texel = v_local.xy * ${(CellPixels / 2).toFixed(1)};
-  float texels = min(length(dFdx(texel)), length(dFdy(texel)));
+  float texels, t1, t2;
+  vec4 p0 = viewPicture(v_cells01.xy - v_block, v_cells01.xy, uv0, a0, texels);
+  vec4 p1 = viewPicture(v_cells01.zw - v_block, v_cells01.zw, uv1, a1, t1);
+  vec4 p2 = viewPicture(v_cell2 - v_block, v_cell2, uv2, a2, t2);
   float edge = max(min(texels, 1.0) * 0.3, 1e-3);
   vec3 cut = clamp((vec3(p0.a, p1.a, p2.a) - 0.5) / edge + 0.5, 0.0, 1.0) * v_weights;
   vec3 by = vec3(p0.a, p1.a, p2.a) * v_weights;
