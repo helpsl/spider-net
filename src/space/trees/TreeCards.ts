@@ -328,7 +328,7 @@ void main() {
   float rise = length(vec2(slopeLand(broad, w + vec2(${SlopeSpan.toFixed(1)}, 0.0)), slopeLand(broad, w + vec2(0.0, ${SlopeSpan.toFixed(1)}))) - level) / ${SlopeSpan.toFixed(1)};
   if (rise > ${SteepRise})
     return;
-  // The site here, which species stands in this cell (of those grown: its slot) and how thick it stands there (see Woods).
+  // The site here, which species stands in this cell (its slot; none till it's grown) and how thick it stands there (see Woods).
   Site site = siteAt(up, land, climate, w, bedrockAt(u_anchorBase, u_anchorFraction + offset, detail));
   float grows, cover;
   int kind = kindAt(site, land, u_anchorBase, u_anchorFraction + offset, detail, w, c, grows, cover);

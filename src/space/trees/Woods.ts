@@ -130,17 +130,16 @@ export function InRange(species: number, x: number, y: number, z: number) {
  * surface point (x, y, z): of every species (Flora), by a lot among those
  * that grow there, so the same wherever the player is and whichever kinds
  * are grown. `kinds` are the species grown, by slot (-1 an empty slot):
- * `slot` is the winner's, or where it isn't grown (yet), the slot of the
- * one of those that would win among them alone, to stand in for it (-1:
- * none of them grows here). The cell's tree, its size (`vigor`) and how
- * thick it stands (`cover`, 0..1: the cell has a tree if its own chance,
- * with the woods' clearings, is within that) are the winner's: only what
- * it's drawn as waits for it to be grown. Null where nothing lives. As
- * KindsGLSL's kindAt.
+ * `slot` is the winner's, -1 where it isn't grown (yet): the cell's tree
+ * waits for its own species, and is never drawn as another first (it would
+ * turn into its own as that came in). The cell's tree, its size (`vigor`)
+ * and how thick it stands (`cover`, 0..1: the cell has a tree if its own
+ * chance, with the woods' clearings, is within that) are the winner's.
+ * Null where nothing lives. As KindsGLSL's kindAt.
  */
 export function KindAt(site: Site, land: number, x: number, y: number, z: number, u: number, v: number, i: number, j: number, kinds: ArrayLike<number>):
   { slot: number, species: number, vigor: number, cover: number } | null {
-  let winner = -1, best = Infinity, grows = 0, standIn = -1, bestGrown = Infinity;
+  let winner = -1, best = Infinity, grows = 0;
   for (let species = 0; species < Flora.length; species++) {
     const vigor = Vigor(site, Tolerances[species]);
     if (!(vigor > CoverVigor[0]))
@@ -150,16 +149,10 @@ export function KindAt(site: Site, land: number, x: number, y: number, z: number
     const lot = -Math.log(Math.max(cellHash(i, j, LotSalt + species), 1e-7)) / (weight * weight * weight * weight);
     if (lot < best)
       [winner, best, grows] = [species, lot, vigor];
-    if (lot < bestGrown) {
-      const slot = Array.prototype.indexOf.call(kinds, species) as number;
-      if (slot >= 0)
-        [standIn, bestGrown] = [slot, lot];
-    }
   }
   if (winner < 0)
     return null;
-  const own = Array.prototype.indexOf.call(kinds, winner) as number;
-  return { slot: own >= 0 ? own : standIn, species: winner, vigor: grows,
+  return { slot: Array.prototype.indexOf.call(kinds, winner) as number, species: winner, vigor: grows,
     cover: Flora[winner].density * smoothstep(CoverVigor[0], CoverVigor[1], grows) * smoothstep(ShoreHeights[0], ShoreHeights[1], land) };
 }
 
@@ -523,13 +516,12 @@ float vigor(Site site, int s) {
 
 // Which species stands in cell c, at chart point w of a site (its surface
 // point: base + offset, sampled every 'spacing' metres), of every species:
-// the slot it's drawn from (its own, or where it isn't grown, the one that
-// would win of those grown, to stand in for it; -1 if none of them lives
-// there). 'grows': the winner's vigor; 'cover': how thick it stands there,
-// 0..1. (Woods' KindAt.)
+// the slot it's drawn from, -1 if it isn't grown (yet: never drawn as
+// another meanwhile) or nothing lives there. 'grows': the winner's vigor;
+// 'cover': how thick it stands there, 0..1. (Woods' KindAt.)
 int kindAt(Site site, float land, vec3 base, vec3 offset, float spacing, vec2 w, ivec2 c, out float grows, out float cover) {
-  int winner = -1, standIn = -1;
-  float best = 1e30, bestGrown = 1e30;
+  int winner = -1;
+  float best = 1e30;
   grows = 0.0;
   cover = 0.0;
   for (int s = 0; s < Species; s++) {
@@ -544,17 +536,11 @@ int kindAt(Site site, float land, vec3 base, vec3 offset, float spacing, vec2 w,
       best = lot;
       grows = v;
     }
-    int slot = slotOf(s);
-    if (slot >= 0 && lot < bestGrown) {
-      standIn = slot;
-      bestGrown = lot;
-    }
   }
   if (winner < 0)
     return -1;
   cover = SpeciesNeeds[winner].z * smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, grows) * smoothstep(${glsl(ShoreHeights[0])}, ${glsl(ShoreHeights[1])}, land);
-  int own = slotOf(winner);
-  return own >= 0 ? own : standIn;
+  return slotOf(winner);
 }
 float sizeByVigor(float grows) { return ${glsl(StuntedSize)} + ${glsl(1 - StuntedSize)} * grows; }
 `;
@@ -567,11 +553,10 @@ float sizeByVigor(float grows) { return ${glsl(StuntedSize)} + ${glsl(1 - Stunte
  * u_slotWoods how its trees look now (rgb, as WoodsOf's) and how far it's
  * in its range round the player (a: InRange there; ranges are tens of
  * kilometres across, so the same throughout the trees' reach); a < 0 where
- * none of them grows. A cell's tree is drawn from the grown species whose lot comes
- * first (its own, or the one standing in for it: kindAt), and in that race
- * each grown species comes first in proportion to its lot's weight to the
- * fourth, whichever species truly wins the cell; so only the grown ones are
- * counted. After KindsGLSL.
+ * none of them grows. A cell's tree is its winner's, drawn only once that's
+ * grown (kindAt); each species wins in proportion to its lot's weight to
+ * the fourth, so the trees drawn are the grown ones in those proportions:
+ * only the grown ones are counted. After KindsGLSL.
  */
 export const StandsGLSL = `
 uniform int u_slotSpecies[${Slots}];
