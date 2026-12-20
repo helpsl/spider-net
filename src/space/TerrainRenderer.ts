@@ -729,7 +729,7 @@ vec4 woodsSeen(vec4 table, vec3 fromCamera) {
 ${ClimateGLSL}
 ${LinesGLSL}
 ${GrassDetailGLSL}
-uniform vec3 u_grassSeason;   // how far the grass's colour has turned from its colour as grown (GrassRenderer.SeasonShift)
+uniform vec3 u_grassSeason;   // the grass's colour now over its colour as grown (GrassRenderer.SeasonTint)
 uniform vec3 u_toMoon;         // DayNight.ToMoon
 in vec3 v_moonLight;           // the moon's light here, through the air (as sunLight)
 in vec3 v_skyLight;            // the sky's light on level ground here
@@ -848,7 +848,8 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   if (grassy > 0.0 && detail)
     meadow *= mix(vec3(1.0), grassDetail(grassPoint, dpdx, dpdy, up), grassy);
   // The season's colour, near and far: turned as far as the 3D grass and its cards are.
-  meadow = max(meadow + u_grassSeason * (dot(meadow, vec3(0.3, 0.55, 0.15)) * grassy), 0.0);
+  // (The meadow's colour is the cards': the same tint turns it as far.)
+  meadow *= mix(vec3(1.0), u_grassSeason, grassy);
   float pixel = max(length(dpdx), length(dpdy));
   float sandy = 1.0 - smoothstep(0.6, 2.5, h);
   float rocky = smoothstep(0.25, 0.45, slope);
@@ -1050,7 +1051,7 @@ export default class TerrainRenderer {
   private anchored = false;
   /** Goes up by one each time the anchor moves (so anything laid out on the chart knows to start again). */
   ChartVersion = 0;
-  /** How far the grass's colour has turned from its colour as grown (GrassRenderer.SeasonShift), for the grassy ground. */
+  /** The grass's colour now over its colour as grown (GrassRenderer.SeasonTint), for the grassy ground. */
   readonly GrassSeason = vec3.create();
 
   /** The chart (see the notes at the top): its anchor (a unit vector from the planet's centre) and axes, doubles. */
