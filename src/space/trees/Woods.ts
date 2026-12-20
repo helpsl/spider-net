@@ -57,8 +57,13 @@ const Lapse = 0.02;
 const GrassWarmest = ToleranceOf(Plants.grass).warmest[0];
 /** Snow lies all year where the warmest month is cooler than this, °C (flat ground; see the terrain's shader for how it varies about that). */
 const SnowWarmest = 1;
-/** Summers this much hotter (°C) in the driest regions than the wettest (Climate: about -0.5..0.5). */
-const DrySummer = 8;
+/**
+ * Summers this much hotter (°C) in the driest regions than the wettest
+ * (Climate: about -0.5..0.5), and winters this much colder: the dry
+ * regions are the continents' hearts, far from the sea's mild air (their
+ * steppes), the wet ones its coasts.
+ */
+const DrySummer = 8, DryWinter = 12;
 /**
  * Soil moisture in a region neither dry nor wet, and how much less in the driest (Climate 0.5);
  * and the most a wet region's rain alone gives the ground (wetter only by water: low ground, hollows).
@@ -86,6 +91,8 @@ const DeepSoil = 1.8, ThinSoil = 0.35, RockySize = 60, Rocky = [0.6, 0.85], High
  * fertility's value.
  */
 const Fertility = 0.55, FertilityRange = 0.9, SoilPH = 6.3, SoilPHRange = 1.8, AcidPoor = 0.4;
+/** The rain leaches the soil: this much more acid a unit wetter a region (Climate), more lime-rich drier. */
+const ClimatePH = 2;
 /** (The two noises' mix has less spread than either: this much less.) */
 const AcidPoorSpread = Math.hypot(1 - AcidPoor, AcidPoor);
 /** Waterlogged ground (see Waterlogged): how much of a mire and how much of a marsh it is, by the hollows' noise, the region's Climate and the height (0..1 each). */
@@ -130,16 +137,20 @@ const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
  * out at different detail, and must agree on each cell's tree.)
  */
 export function SiteAt(up: ArrayLike<number>, land: number, climate: number, u: number, v: number, bedrock: [number, number]): Site {
+  return SiteWith(up, land, climate, woodsNoise(u, v, HollowSize, 47), woodsNoise(u, v, RockySize, 48), bedrock);
+}
+/** SiteAt with its hollows' and rocky patches' noise given (0.5 for either: the site as it is on average round there). As SiteGLSL's siteWith. */
+export function SiteWith(up: ArrayLike<number>, land: number, climate: number, hollow: number, rocky: number, bedrock: [number, number]): Site {
   const sin = up[0] * PlanetAxis[0] + up[1] * PlanetAxis[1] + up[2] * PlanetAxis[2], s2 = sin * sin;
-  const hollow = woodsNoise(u, v, HollowSize, 47), { mire, marsh } = waterlogged(hollow, climate, land);
+  const { mire, marsh } = waterlogged(hollow, climate, land);
   return {
     warmestMonthC: WarmestAtEquator - WarmestFall * s2 - Lapse * land + DrySummer * climate,
-    coldestMonthC: ColdestAtEquator - ColdestFall * s2 - Lapse * land,
+    coldestMonthC: ColdestAtEquator - ColdestFall * s2 - Lapse * land - DryWinter * climate,
     moisture: clamp01(Math.min(Moist - 2 * DryFall * climate, WetUplands) + LowWet * (1 - smoothstep(LowWetHeights[0], LowWetHeights[1], land)) + HollowWet * (1 - 2 * hollow)
       + WaterloggedWet * Math.max(mire, marsh)),
-    depth: (DeepSoil + (ThinSoil - DeepSoil) * smoothstep(Rocky[0], Rocky[1], woodsNoise(u, v, RockySize, 48))) * (1 - (1 - HighSoil) * smoothstep(HighSoilHeights[0], HighSoilHeights[1], land)),
+    depth: (DeepSoil + (ThinSoil - DeepSoil) * smoothstep(Rocky[0], Rocky[1], rocky)) * (1 - (1 - HighSoil) * smoothstep(HighSoilHeights[0], HighSoilHeights[1], land)),
     fertility: clamp01(Fertility + FertilityRange * bedrock[0]),
-    pH: SoilPH + SoilPHRange * (bedrock[1] + (bedrock[0] - bedrock[1]) * AcidPoor) / AcidPoorSpread - MireAcid * mire,
+    pH: SoilPH + SoilPHRange * (bedrock[1] + (bedrock[0] - bedrock[1]) * AcidPoor) / AcidPoorSpread - MireAcid * mire + ClimatePH * climate,
   };
 }
 
@@ -424,12 +435,12 @@ Site siteWith(vec3 up, float land, float climate, float hollow, float rocky, vec
   float mire = deep * smoothstep(${glsl(MireClimate[0])}, ${glsl(MireClimate[1])}, climate), marsh = deep * (1.0 - smoothstep(${glsl(MarshHeights[0])}, ${glsl(MarshHeights[1])}, land));
   return Site(
     ${glsl(WarmestAtEquator)} - ${glsl(WarmestFall)} * s2 - ${glsl(Lapse)} * land + ${glsl(DrySummer)} * climate,
-    ${glsl(ColdestAtEquator)} - ${glsl(ColdestFall)} * s2 - ${glsl(Lapse)} * land,
+    ${glsl(ColdestAtEquator)} - ${glsl(ColdestFall)} * s2 - ${glsl(Lapse)} * land - ${glsl(DryWinter)} * climate,
     clamp(min(${glsl(Moist)} - ${glsl(2 * DryFall)} * climate, ${glsl(WetUplands)}) + ${glsl(LowWet)} * (1.0 - smoothstep(${glsl(LowWetHeights[0])}, ${glsl(LowWetHeights[1])}, land)) + ${glsl(HollowWet)} * (1.0 - 2.0 * hollow)
       + ${glsl(WaterloggedWet)} * max(mire, marsh), 0.0, 1.0),
     mix(${glsl(DeepSoil)}, ${glsl(ThinSoil)}, smoothstep(${glsl(Rocky[0])}, ${glsl(Rocky[1])}, rocky)) * (1.0 - ${glsl(1 - HighSoil)} * smoothstep(${glsl(HighSoilHeights[0])}, ${glsl(HighSoilHeights[1])}, land)),
     clamp(${glsl(Fertility)} + ${glsl(FertilityRange)} * bedrock.x, 0.0, 1.0),
-    ${glsl(SoilPH)} + ${glsl(SoilPHRange / AcidPoorSpread)} * mix(bedrock.y, bedrock.x, ${glsl(AcidPoor)}) - ${glsl(MireAcid)} * mire);
+    ${glsl(SoilPH)} + ${glsl(SoilPHRange / AcidPoorSpread)} * mix(bedrock.y, bedrock.x, ${glsl(AcidPoor)}) - ${glsl(MireAcid)} * mire + ${glsl(ClimatePH)} * climate);
 }
 // A factor's stress within [low, high]: 0 from 'ramp' inside each limit, 1 at it and beyond.
 float siteStress(float value, vec2 limits, float ramp) {

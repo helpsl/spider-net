@@ -19,6 +19,7 @@ import SpherePrimitive from "./core/primitives/SpherePrimitive";
 import TorusPrimitive from "./core/primitives/TorusPrimitive";
 import GrassRenderer from "./space/grass/GrassRenderer";
 import GrassCards from "./space/grass/GrassCards";
+import { OpenCoverAt } from "./space/open/OpenLand";
 import HerbRenderer from "./space/herbs/HerbRenderer";
 import TreeCards from "./space/trees/TreeCards";
 import HudMarkers from "./space/HudMarkers";
@@ -898,6 +899,7 @@ export default class SpaceGame extends Game {
     // Its colour follows the season, on the terrain's grassy ground too.
     this.grass.UpdateSeason(dayNight.Season);
     vec3.copy(this.terrain.GrassSeason, this.grass.SeasonTint);
+    this.grass.OpenCover = OpenCoverAt(walker?.Position ?? ship.Position);
     this.terrain.UpdateChart(eye);
     this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
       ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta, this.localLights, this.herbs);

@@ -177,15 +177,27 @@ export function ClimateTint(climate: number): [number, number, number] {
   const arid = Math.max(-1, Math.min(1, climate * 5));
   return [0, 1, 2].map((i) => {
     const base = GrassBase[i];
-    const towards = arid > 0 ? base + (Steppe[i] - base) * arid * 0.75 : base + (Lush[i] - base) * -arid * 0.55;
+    const towards = arid > 0 ? base + (Steppe[i] - base) * arid * StrawShare : base + (Lush[i] - base) * -arid * 0.55;
     return towards / base;
   }) as [number, number, number];
 }
-/** ClimateTint at `p` (world, from Planet's frame: the planet's centre at `centre`), for the grass round there. */
-export function ClimateTintAt(p: ArrayLike<number>, centre: ArrayLike<number> = [0, -6_371_000, 0]) {
+/**
+ * How much of a dry region's grass is straw (dead, and so the same all
+ * year): the share its colour goes over to the straw's (ClimateTint).
+ * Only the rest, the live grass, turns with the season; so its tint over
+ * the grass as grown, given the season's (the grass's colour now over as
+ * grown, GrassRenderer.SeasonTint), and ClimateTint's: ClimateTintNow.
+ */
+export const StrawShare = 0.75;
+export function ClimateTintNow(climate: number, season: ArrayLike<number>): [number, number, number] {
+  const straw = Math.max(0, Math.min(1, climate * 5)) * StrawShare, tint = ClimateTint(climate);
+  return tint.map((t, i) => t * (1 + (1 / Math.max(1e-4, season[i]) - 1) * straw)) as [number, number, number];
+}
+/** ClimateTintNow at `p` (world, from Planet's frame: the planet's centre at `centre`), for the grass round there, the season's tint `season`. */
+export function ClimateTintAt(p: ArrayLike<number>, season: ArrayLike<number> = [1, 1, 1], centre: ArrayLike<number> = [0, -6_371_000, 0]) {
   const x = p[0] - centre[0], y = p[1] - centre[1], z = p[2] - centre[2];
   const s = 6_371_000 / Math.hypot(x, y, z);
-  return ClimateTint(Climate(x * s, y * s, z * s));
+  return ClimateTintNow(Climate(x * s, y * s, z * s), season);
 }
 const GrassBase = [0.27, 0.45, 0.20], Steppe = [0.52, 0.47, 0.29], Lush = [0.14, 0.31, 0.12];
 const glslVec = (v: number[]) => `vec3(${v.map((x) => x.toFixed(2)).join(', ')})`;
@@ -194,7 +206,13 @@ export const ClimateGLSL = `
 vec3 climateTint(float climate) {
   float arid = clamp(climate * 5.0, -1.0, 1.0);
   vec3 base = ${glslVec(GrassBase)};
-  return (arid > 0.0 ? mix(base, ${glslVec(Steppe)}, arid * 0.75) : mix(base, ${glslVec(Lush)}, -arid * 0.55)) / base;
+  return (arid > 0.0 ? mix(base, ${glslVec(Steppe)}, arid * ${StrawShare}) : mix(base, ${glslVec(Lush)}, -arid * 0.55)) / base;
+}
+// How much of a region's grass is straw (TerrainNoise's StrawShare): only the rest turns with the season.
+float strawShare(float climate) { return clamp(climate * 5.0, 0.0, 1.0) * ${StrawShare}; }
+// TerrainNoise's ClimateTintNow: the tint in a season whose own tint (the grass's, GrassRenderer.SeasonTint) is 'season'.
+vec3 climateTintNow(float climate, vec3 season) {
+  return climateTint(climate) * mix(vec3(1.0), 1.0 / max(season, vec3(1e-4)), strawShare(climate));
 }`;
 
 /** How much of a great range's belt a point is in (0..1), from a coarse noise value. */

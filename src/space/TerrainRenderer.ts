@@ -449,6 +449,7 @@ ${KindsGLSL}
 ${StandsGLSL}
 ${BedrockGLSL}
 ${ClimateGLSL}
+uniform vec3 u_grassSeason;   // (as the fragment shader's)
 ${OpenGLSL}
 // The trees drawn round u_standsAround (from the camera): the ground's woods
 // look like them (standsColour) within u_standsReach.x, going over to
@@ -533,8 +534,9 @@ void main() {
   v_chart = w;
   v_grassPoint = u_eyeGrassPoint + u_anchorFromCamera + position;
   v_fromCamera = u_anchorFromCamera + position;
-  float openSeen = water ? 0.0 : smoothstep(u_openFrom.x, u_openFrom.y, length(v_fromCamera));
-  v_openTint = openSeen > 0.0 ? mix(vec3(1.0), openTint(up, land, climate, w, bedrock, detail, seasonAt(up), climateTint(climate)), openSeen) : vec3(1.0);
+  float openSeen = smoothstep(u_openFrom.x, u_openFrom.y, length(v_fromCamera));
+  // (Bare where nothing grows near too, as the grass drawn there thins: OpenLand's OpenCover.)
+  v_openTint = water ? vec3(1.0) : openTint(up, land, climate, w, bedrock, detail, seasonAt(up), climateTintNow(climate, u_grassSeason), openSeen);
   // Near the trees drawn, the woods are the same trees: the species they're drawn as here.
   v_stands = vec4(0.0);
   float fromTrees = length(v_fromCamera - u_standsAround);
@@ -863,7 +865,8 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
     meadow *= mix(vec3(1.0), grassDetail(grassPoint, dpdx, dpdy, up), grassy);
   // The season's colour, near and far: turned as far as the 3D grass and its cards are.
   // (The meadow's colour is the cards': the same tint turns it as far.)
-  meadow *= mix(vec3(1.0), u_grassSeason, grassy);
+  // (Only its live grass: a dry region's straw is straw all year. See TerrainNoise's StrawShare.)
+  meadow *= mix(vec3(1.0), u_grassSeason, grassy * (1.0 - strawShare(climate)));
   // What grows there: the open land's own plants, in their colours now (openTint: 1 where it's the grass).
   meadow *= mix(vec3(1.0), openTint, grassy);
   float pixel = max(length(dpdx), length(dpdy));
@@ -983,16 +986,18 @@ ${CanopyGLSL}
 uniform samplerCube u_woodsMap;
 uniform bool u_woodsMapReady;
 ${ClimateGLSL}
+uniform vec3 u_grassSeason;   // (as the fragment shader's)
 ${OpenGLSL}
 void main() {
   vec3 surface = a_direction * u_radius;
   vec3 base = floor(surface + 0.5);
   float land = terrainHeight(base, surface - base, 60000.0);
   v_land = land;
-  v_climate = fractalNoise(base, surface - base, 65536.0, 3, 91, 60000.0);
+  // (Its broadest octave as the woods' map has it, WoodsMapGLSL: the regions show from orbit, the mean of the finer.)
+  v_climate = fractalNoise(base, surface - base, 65536.0, 3, 91, 20000.0);
   Site site = siteAround(a_direction, land, v_climate);
   // (Its points are tens of kilometres apart: the mean of the land round there.)
-  v_openTint = land > 0.0 ? openTint(a_direction, land, v_climate, vec2(0.0), vec2(0.0), 60000.0, seasonAt(a_direction), climateTint(v_climate)) : vec3(1.0);
+  v_openTint = land > 0.0 ? openTint(a_direction, land, v_climate, vec2(0.0), vec2(0.0), 60000.0, seasonAt(a_direction), climateTintNow(v_climate, u_grassSeason), 1.0) : vec3(1.0);
   v_canopy = woodedSeen(vec2(0.0), 1e9) * treeCover(site, land);
   v_woodsColour = u_woodsMapReady ? textureLod(u_woodsMap, a_direction, 0.0) : canopyColour(site, seasonAt(a_direction));
   v_up = a_direction;
