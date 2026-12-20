@@ -65,7 +65,6 @@
   "orders[0].leaf.laminaPeakPos01": 0.5,
   "orders[0].leaf.marginSerration01": 0,
   "orders[0].leaf.petioleLengthRatio": 0.08,
-  "orders[0].leaf.leafDensity": 1.5,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].shortShoots.share01": 0.15,
   "orders[0].shortShoots.leafCount": 4,

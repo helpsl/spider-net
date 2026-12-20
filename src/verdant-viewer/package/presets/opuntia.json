@@ -71,7 +71,6 @@
   "orders[0].insertionAngleDeg": 35,
   "orders[0].leaf.complexity": "SpineCluster",
   "orders[0].leaf.sizeM": 0.018,
-  "orders[0].leaf.leafDensity": 1,
   "orders[0].internodeLengthM": 0.04,
   "orders[0].leaf.leavesPerCluster": 3,
   "orders[0].spines.radialCount": 3,

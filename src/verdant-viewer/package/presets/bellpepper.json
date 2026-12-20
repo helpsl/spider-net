@@ -49,7 +49,6 @@
   "orders[0].leaf.laminaPeakPos01": 0.38,
   "orders[0].leaf.petioleLengthRatio": 0.3,
   "orders[0].leaf.bladeArch": 0.24,
-  "orders[0].leaf.leafDensity": 1.25,
   "orders[0].leaf.abscission01": 0.1,
   "environment.season01": 0.48,
   "orders[0].lengthM": 0.6,

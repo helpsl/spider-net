@@ -58,7 +58,6 @@
   "orders[0].leaf.laminaAspect": 1.2,
   "orders[0].leaf.marginSerration01": 0.2,
   "orders[0].leaf.petioleLengthRatio": 0.15,
-  "orders[0].leaf.leafDensity": 1,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].leaf.springAlbedo": [0.042, 0.023, 0.018],
   "orders[0].leaf.summerAlbedo": [0.04, 0.025, 0.021],

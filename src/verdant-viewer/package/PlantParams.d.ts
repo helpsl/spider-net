@@ -299,7 +299,10 @@ export interface VerdantLeaf {
   foliageStart01: number | null;
   /** Leaves per bud. null = auto. Default null. */
   leavesPerCluster: number | null;
-  /** Leaf Density. Range 0 .. 8. Default 1. */
+  /** Leaf Density: sets the leaves per bud when leavesPerCluster is null (auto: 2 × this per
+   * bud, 3 × on a ribbed stem), and the number of leaves in a basal rosette or tussock (26 ×,
+   * 44 ×) and an apical crown (14 ×). An axis whose leavesPerCluster is given takes that count
+   * as it is, and ignores this. Range 0 .. 8. Default 1. */
   leafDensity: number;
   /** Leaf length (m). Default 0.45. */
   sizeM: number;

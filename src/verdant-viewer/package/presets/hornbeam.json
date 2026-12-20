@@ -46,7 +46,6 @@
   "orders[0].lengthM": 8,
   "orders[0].radiusScaleM": 0.26,
   "orders[0].leaf.sizeM": 0.07,
-  "orders[0].leaf.leafDensity": 1.2,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].shortShoots.share01": 0.6,
   "orders[0].shortShoots.leafCount": 3,

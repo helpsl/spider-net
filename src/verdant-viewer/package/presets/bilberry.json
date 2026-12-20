@@ -45,7 +45,6 @@
   "orders[0].tropism.selfWeightSag": 0.25,
   "orders[0].tropism.phototropism": 0.45,
   "orders[0].leaf.petioleLengthRatio": 0.06,
-  "orders[0].leaf.leafDensity": 1.55,
   "orders[0].leaf.abscission01": 0.2,
   "orders[0].lengthM": 0.17,
   "orders[0].radiusScaleM": 0.003,

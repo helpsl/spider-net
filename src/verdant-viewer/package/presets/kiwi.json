@@ -101,7 +101,6 @@
   "orders[0].leaf.marginToothCount": 14,
   "orders[0].leaf.petioleLengthRatio": 0.4,
   "orders[0].leaf.petioleAlbedo": [0.12, 0.06, 0.03],
-  "orders[0].leaf.leafDensity": 1.8,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].internodeLengthM": 0.12,
   "orders[0].leaf.abscission01": 1,

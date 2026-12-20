@@ -65,7 +65,6 @@
   "orders[0].leaf.sizeM": 0.22,
   "orders[0].leaf.laminaAspect": 1.4,
   "orders[0].leaf.petioleLengthRatio": 0.35,
-  "orders[0].leaf.leafDensity": 1,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].leaf.droopDeg": 20,
   "orders[1].budBreakProb01": 0.15,

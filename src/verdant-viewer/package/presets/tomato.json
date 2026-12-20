@@ -73,7 +73,6 @@
   "orders[0].leaf.marginLobeCount": 2,
   "orders[0].leaf.marginLobeDepth01": 0.3,
   "orders[0].leaf.petioleLengthRatio": 0.15,
-  "orders[0].leaf.leafDensity": 1,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].leaf.droopDeg": 30,
   "orders[1].budBreakProb01": 0.3,

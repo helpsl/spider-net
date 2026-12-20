@@ -1445,7 +1445,7 @@
           "default": null
         },
         "leafDensity": {
-          "description": "Leaf Density.",
+          "description": "Leaf Density: sets the leaves per bud when leavesPerCluster is null (auto: 2 × this per bud, 3 × on a ribbed stem), and the number of leaves in a basal rosette or tussock (26 ×, 44 ×) and an apical crown (14 ×). An axis whose leavesPerCluster is given takes that count as it is, and ignores this.",
           "type": "number",
           "minimum": 0,
           "maximum": 8,
@@ -2016,7 +2016,7 @@
           "default": null
         },
         "leafDensity": {
-          "description": "Leaf Density.",
+          "description": "Leaf Density: sets the leaves per bud when leavesPerCluster is null (auto: 2 × this per bud, 3 × on a ribbed stem), and the number of leaves in a basal rosette or tussock (26 ×, 44 ×) and an apical crown (14 ×). An axis whose leavesPerCluster is given takes that count as it is, and ignores this.",
           "type": "number",
           "minimum": 0,
           "maximum": 8,
@@ -2586,7 +2586,7 @@
           "default": null
         },
         "leafDensity": {
-          "description": "Leaf Density.",
+          "description": "Leaf Density: sets the leaves per bud when leavesPerCluster is null (auto: 2 × this per bud, 3 × on a ribbed stem), and the number of leaves in a basal rosette or tussock (26 ×, 44 ×) and an apical crown (14 ×). An axis whose leavesPerCluster is given takes that count as it is, and ignores this.",
           "type": "number",
           "minimum": 0,
           "maximum": 8,
@@ -9522,7 +9522,7 @@
           "default": null
         },
         "^orders\\[[0-9]+\\]\\.leaf\\.leafDensity$": {
-          "description": "Leaf Density.",
+          "description": "Leaf Density: sets the leaves per bud when leavesPerCluster is null (auto: 2 × this per bud, 3 × on a ribbed stem), and the number of leaves in a basal rosette or tussock (26 ×, 44 ×) and an apical crown (14 ×). An axis whose leavesPerCluster is given takes that count as it is, and ignores this.",
           "type": "number",
           "minimum": 0,
           "maximum": 8,

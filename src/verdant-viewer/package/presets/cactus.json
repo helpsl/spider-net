@@ -57,7 +57,6 @@
   "orders[0].tropism.phototropism": 0.12,
   "orders[0].tropism.autotropism01": 0.12,
   "orders[0].leaf.complexity": "SpineCluster",
-  "orders[0].leaf.leafDensity": 1.1,
   "orders[0].leaf.abscission01": 0,
   "orders[0].lengthM": 3.6,
   "orders[0].radiusScaleM": 0.16,

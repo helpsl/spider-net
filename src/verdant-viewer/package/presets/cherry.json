@@ -62,7 +62,6 @@
   "orders[0].leaf.marginSerration01": 0.15,
   "orders[0].leaf.marginToothCount": 22,
   "orders[0].leaf.petioleLengthRatio": 0.28,
-  "orders[0].leaf.leafDensity": 1.3,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].shortShoots.share01": 0.6,
   "orders[0].shortShoots.leafCount": 6,

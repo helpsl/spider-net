@@ -3,7 +3,6 @@
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "A large trident maple bonsai (Acer buergerianum), about a metre: an old dwarfed tree, root bound, its trunk short, thick at the flared base and quickly tapering with movement in it, a low broad crown of short-jointed twigs and small three-lobed leaves",
   "roots.lateralRootCount: nebari: root shoulders spreading over the soil",
-  "orders[0].leaf.leafDensity: dense, short-jointed twigs",
   "wood.barkPattern: an old tree's bark in small"
  ],
  "params": {
@@ -71,7 +70,6 @@
   "orders[0].leaf.palmateHalfSpreadDeg": 40,
   "orders[0].leaf.lobeTaper01": 0.25,
   "orders[0].leaf.petioleLengthRatio": 0.35,
-  "orders[0].leaf.leafDensity": 2.2,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].shortShoots.share01": 0.5,
   "orders[0].shortShoots.leafCount": 4,

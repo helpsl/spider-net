@@ -66,7 +66,6 @@
   "orders[0].leaf.palmateHalfSpreadDeg": 55,
   "orders[0].leaf.lobeTaper01": 0.3,
   "orders[0].leaf.petioleLengthRatio": 0.35,
-  "orders[0].leaf.leafDensity": 1.4,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[1].budBreakProb01": 0.5,
   "orders[1].lengthRatio": 0.15,

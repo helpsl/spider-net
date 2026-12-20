@@ -6,7 +6,6 @@
   "fruit.densityKgPerM3: hips",
   "Dog rose: many thin canes arching out from the base, pinnate leaves of toothed leaflets, single pink five-petalled flowers, red hips later",
   "orders[0].leaf.complexity: leaflets broader than life, for a full leaf",
-  "orders[0].leaf.leafDensity: old canes leaf from short shoots",
   "orders[0].armature.pricklesPerM: hooked prickles on the canes"
  ],
  "params": {
@@ -58,7 +57,6 @@
   "orders[0].leaf.laminaAspect": 1.2,
   "orders[0].leaf.marginSerration01": 0.2,
   "orders[0].leaf.petioleLengthRatio": 0.15,
-  "orders[0].leaf.leafDensity": 1.6,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].shortShoots.share01": 0.5,
   "orders[0].shortShoots.leafCount": 3,

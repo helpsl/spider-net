@@ -47,7 +47,6 @@
   "orders[0].leaf.marginRuffle01": 0,
   "orders[0].leaf.marginRuffleWaves": 12,
   "orders[0].leaf.leavesPerCluster": 1,
-  "orders[0].leaf.leafDensity": 1,
   "orders[0].leaf.foliageStart01": 0.1,
   "orders[0].leaf.abscission01": 0,
   "orders[0].leaf.summerAlbedo": [0.09, 0.2, 0.04],

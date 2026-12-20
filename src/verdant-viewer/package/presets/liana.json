@@ -48,7 +48,6 @@
   "orders[0].leaf.laminaBaseRoundness01": 0.5,
   "orders[0].leaf.laminaApexRoundness01": 0,
   "orders[0].leaf.petioleLengthRatio": 0.25,
-  "orders[0].leaf.leafDensity": 3,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
   "orders[0].leaf.summerAlbedo": [0.049, 0.108, 0.022],

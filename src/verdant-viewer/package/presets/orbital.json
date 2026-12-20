@@ -26,7 +26,6 @@
   "orders[0].tropism.autotropism01": 0.26,
   "orders[0].torsionDegPerM": 18,
   "orders[0].leaf.petioleLengthRatio": 0.22,
-  "orders[0].leaf.leafDensity": 1.15,
   "orders[0].leaf.abscission01": 0,
   "orders[0].lengthM": 3.8,
   "orders[0].radiusScaleM": 0.065,

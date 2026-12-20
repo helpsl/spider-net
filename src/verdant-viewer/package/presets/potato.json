@@ -87,7 +87,6 @@
   "orders[0].leaf.pinnaApexSweepDeg": 12,
   "orders[0].leaf.petioleLengthRatio": 0.2,
   "orders[0].leaf.rachisRadiusRatio": 0.006,
-  "orders[0].leaf.leafDensity": 1.4,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].leaf.droopDeg": 15,
   "orders[0].leaf.sizeAtTipRatio": 0.7,
