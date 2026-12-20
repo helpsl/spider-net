@@ -320,7 +320,7 @@ void main() {
   float detail = clamp(length(w - u_detailCentre) * 0.04, 1.0, 32.0);
   vec3 offset, up, o, u;
   surfaceFromChart(w, offset, up);
-  float climate = fractalNoise(u_anchorBase, u_anchorFraction + offset, 65536.0, 3, 91, detail);
+  float climate = climateAt(u_anchorBase, u_anchorFraction + offset, detail);
   TerrainBroad broad = terrainBroad(u_anchorBase, u_anchorFraction + offset, detail);
   float land = landAtWith(broad, w, detail, offset, up);
   // Too steep for a tree (Woods' SteepRise: the same ground whatever the detail here, as PlaceTrees)?

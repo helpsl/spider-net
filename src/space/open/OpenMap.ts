@@ -57,7 +57,7 @@ void main() {
     climate = ground.w;
   } else {
     land = terrainHeight(u_anchorBase, u_anchorFraction + offset, ${Cell.toFixed(1)});
-    climate = fractalNoise(u_anchorBase, u_anchorFraction + offset, 65536.0, 3, 91, ${Cell.toFixed(1)});
+    climate = climateAt(u_anchorBase, u_anchorFraction + offset, ${Cell.toFixed(1)});
   }
   Site site = siteAt(up, land, climate, w, bedrockAt(u_anchorBase, u_anchorFraction + offset, ${Cell.toFixed(1)}));
   outShare = vec4(openGrassShare(site, w), 0.0, 0.0, 1.0);

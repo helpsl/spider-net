@@ -507,7 +507,7 @@ void main() {
     vec3 alongZ = (offsetZ + upZ * landZ) - (offset + up * land);
     normal = normalize(cross(alongZ, alongX));
     variety = fractalNoise(u_anchorBase, u_anchorFraction + offset, 1024.0, 1, 81, detail);
-    climate = fractalNoise(u_anchorBase, u_anchorFraction + offset, 65536.0, 3, 91, detail);
+    climate = climateAt(u_anchorBase, u_anchorFraction + offset, detail);
   }
   if (dot(normal, up) < 0.0)
     normal = -normal;
@@ -843,8 +843,11 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   vec3 meadow = mix(vec3(0.38, 0.51, 0.26), dryness > 0.0 ? vec3(0.59, 0.54, 0.29) : vec3(0.24, 0.43, 0.20), abs(dryness));
   // Regions tens of kilometres across: drier ones steppe, the grass gone
   // to straw and the soil showing; wetter ones lusher and darker.
+  // (The straw is straw whatever the grass was: so the drier patches above
+  // go over to it as the rest do, as the 3D grass does from its own colour,
+  // ClimateTint's base; not tinted by as much, which would take them past it.)
   float arid = clamp(climate * 5.0, -1.0, 1.0);
-  meadow *= climateTint(climate);
+  meadow = arid > 0.0 ? mix(meadow, Straw, strawShare(climate)) : meadow * climateTint(climate);
   // The ground in the woods: the understorey, darker than the open meadows.
   vec3 understorey = vec3(0.16, 0.30, 0.14) * (1.0 - 0.25 * variety) * mix(vec3(1.0), vec3(1.35, 1.15, 0.85), max(arid, 0.0) * 0.6);
   // The woods from above: their trees' crowns (Woods' CanopyTable), a little varied.
@@ -989,7 +992,7 @@ void main() {
   float land = terrainHeight(base, surface - base, 60000.0);
   v_land = land;
   // (Its broadest octave as the woods' map has it, WoodsMapGLSL: the regions show from orbit, the mean of the finer.)
-  v_climate = fractalNoise(base, surface - base, 65536.0, 3, 91, 20000.0);
+  v_climate = climateAt(base, surface - base, 20000.0);
   Site site = siteAround(a_direction, land, v_climate);
   // (Its points are tens of kilometres apart: the mean of the land round there.)
   v_openTint = land > 0.0 ? openTint(a_direction, land, v_climate, vec2(0.0), vec2(0.0), 60000.0, seasonAt(a_direction), climateTintNow(v_climate, u_grassSeason)) : vec3(1.0);

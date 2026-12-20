@@ -669,7 +669,7 @@ vec4 woodsAt(vec3 up, float radius) {
   vec3 surface = up * radius;
   vec3 base = floor(surface + 0.5);
   float land = terrainHeight(base, surface - base, 20000.0);
-  float climate = fractalNoise(base, surface - base, 65536.0, 3, 91, 20000.0);
+  float climate = climateAt(base, surface - base, 20000.0);
   Site site = siteAround(up, land, climate);
   int yearStep = int(min(floor(fract(seasonAt(up)) * ${glsl(SeasonSteps)}), ${glsl(SeasonSteps - 1)}));
   vec4 sum = vec4(0.0);
