@@ -139,14 +139,6 @@ const ForestRow = 1024, ForestTreeTexels = 3, ForestCopyTexels = 4, ForestTrees 
  * coming within Settings.WholeTreesWithin doesn't upload one then (megabytes, a stutter).
  */
 const DetailPrefetch = 25;
-/**
- * A cluster of a tree's leaves (of those not drawn whole) within this many
- * metres of the camera or the player (from its reach) is drawn in 3D, as the
- * trees drawn whole are, in place of its picture (see Prepare): a picture
- * close up is magnified past its pixels, and flat. Staying so StickyMetres
- * further out.
- */
-const NearClusterMetres = 4;
 /** A tree drawn whole stays so until this many metres past Settings.WholeTreesWithin (see Prepare). */
 const StickyMetres = 1;
 /**
@@ -467,7 +459,7 @@ layout (location = 1) in float a_reach;
 layout (location = 2) in vec2 a_corner;
 layout (location = 3) in vec2 a_cell;     // its block's first view, in atlas cells
 layout (location = 9) in float a_carrier;   // the limb's sway point that carries the cluster in the wind + 1 (0: none)
-layout (location = 11) in float a_hidden;   // instance: its clusters drawn in 3D instead, a bit each (see NearClusterMetres)
+layout (location = 11) in float a_hidden;   // instance: its clusters drawn in 3D instead, a bit each (see Settings.LeavesWithin)
 uniform float u_crownHeight;              // the crown's middle, in the tree's frame
 // The three views blended (see ClusterFramesGLSL): the card's point and the
 // camera, from the cluster's centre in the tree's frame, in the picture's
@@ -1125,7 +1117,7 @@ export default class NearTrees {
     /** With no pictures: its finer branches (the rest of its tubes), thickest first. */
     twigs: WoodTubes | null,
     instances: WebGLBuffer, crownHeight: number, through: [number, number, number], under: [number, number, number, number], rough: number, height: number, radius: number, box: TreeMesh['Box'], buffers: WebGLBuffer[],
-    /** Its clusters (as its pictures are, in TreeMesh.Clusters' order): each one's centre and reach, in the tree's frame (see NearClusterMetres). */
+    /** Its clusters (as its pictures are, in TreeMesh.Clusters' order): each one's centre and reach, in the tree's frame (see Settings.LeavesWithin). */
     clusters: Float32Array } | undefined)[] = [];
   /** Whether there are trees to draw. */
   private any = false;
@@ -1252,13 +1244,13 @@ export default class NearTrees {
   readonly DetailedInstances = [0, 0];
   /** The trees drawn whole last frame, by where they stand (`placed` is worked out again as the player moves). */
   private wholeLast = new Set<string>();
-  /** The trees with clusters drawn in 3D last frame (see NearClusterMetres), and which (a bit each). */
+  /** The trees with clusters drawn in 3D last frame (see Settings.LeavesWithin), and which (a bit each). */
   private nearClustersLast = new Map<string, number>();
   /** How many clusters were drawn in 3D in place of their pictures in the last frame prepared (for tests and the debug text). */
   NearClustersDrawn = 0;
-  /** Whether the clusters nearest are drawn in 3D (NearClusterMetres; for tests: off, all are pictures). */
+  /** Whether the clusters nearest are drawn in 3D (Settings.LeavesWithin; for tests: off, all are pictures). */
   NearClusters = true;
-  /** For tests: NearClusterMetres as set (null: as it is). */
+  /** For tests: Settings.LeavesWithin as set (null: as it is). */
   NearClusterTest: number | null = null;
   /** For tests: how far the nearest cluster of a tree not drawn whole was from the camera or player in the last frame prepared (from its reach), and of how many trees. */
   NearestClusterSeen = [Infinity, 0];
@@ -2481,14 +2473,15 @@ export default class NearTrees {
           twigs: Math.min(1, Math.max(0, (Settings.WholeTreesWithin - outside) / TwigSwayFade)) });
       }
       // The other trees' clusters nearest the camera or the player (within
-      // NearClusterMetres of their reach, as far again as StickyMetres
+      // Settings.LeavesWithin of their reach, as far again as StickyMetres
       // for one so last frame) drawn in 3D as the trees drawn whole are,
       // in place of their pictures: their leaves, finer branches and own
       // meshes (their trunks and limbs are as the other trees'). Only once
       // their kind's whole tree is uploaded (as one drawn whole: a kind at a frame).
+      // (A picture close up is magnified past its pixels, and flat.)
       const nearLast = this.nearClustersLast, nearNow = new Map<string, number>();
       let NearClustersDrawn = 0;
-      const nearMetres = this.NearClusterTest ?? NearClusterMetres;
+      const nearMetres = this.NearClusterTest ?? Settings.LeavesWithin;
       this.NearestClusterSeen = [Infinity, 0];
       if (TreePictures && this.Whole && this.NearClusters && nearMetres > 0) {
         const x = vec3.create(), z = vec3.create(), point = [0, 0, 0];
@@ -2763,7 +2756,7 @@ export default class NearTrees {
     // crosses a distance where it keeps more or less every frame.)
     // Per set and part of the crown, the bands it keeps (0: off screen):
     // by how far its leaves are all drawn (this.thinNear).
-    // (With `clusters`, only theirs: see NearClusterMetres.)
+    // (With `clusters`, only theirs: see Settings.LeavesWithin.)
     const drawnCluster = (cluster: number) => cluster < MaxClusters && ((clusters!.mask >>> cluster) & 1) === 1;
     const crownNears = Array.from({ length: LeafChunks }, (_, k) => clusters && !drawnCluster(tree.chunkClusters[k]) ? -1 : distance(tree.chunks, k, tree.chunkSpread));
     const sets = tree.sets.map((set) => {
@@ -2920,7 +2913,7 @@ export default class NearTrees {
 
   /**
    * What else of a tree's clusters drawn in 3D there is but their leaves
-   * (see NearClusterMetres): their own meshes' triangles, and their finer
+   * (see Settings.LeavesWithin): their own meshes' triangles, and their finer
    * branches with the sides the thickest of each cluster's needs at its
    * nearest (`clusters.near`, metres), as far as they're TubeMinPixels across.
    */
