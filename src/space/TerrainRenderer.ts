@@ -1052,7 +1052,7 @@ export default class TerrainRenderer {
   /** Goes up by one each time the anchor moves (so anything laid out on the chart knows to start again). */
   ChartVersion = 0;
   /** The grass's colour now over its colour as grown (GrassRenderer.SeasonTint), for the grassy ground. */
-  readonly GrassSeason = vec3.create();
+  readonly GrassSeason = vec3.fromValues(1, 1, 1);
 
   /** The chart (see the notes at the top): its anchor (a unit vector from the planet's centre) and axes, doubles. */
   get Chart() {
