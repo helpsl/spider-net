@@ -1059,6 +1059,10 @@ export interface VerdantRosette {
   headBlanch01: number;
   /** Leaf Sheath (pseudostem), × leaf size. Range 0 .. 1.5. Default 0. */
   leafSheathRatio: number;
+  /** Crown Leaf Stagger: an apical rosette's leaves leave the stem one above another, the
+   * outermost this share of its own length below the tip, the younger ones in proportion
+   * higher (a leek's fan, each blade from its own sheath). 0 = all from the tip. Range 0 .. 0.6. Default 0. */
+  crownLeafStagger01: number;
   /** Albedo: senescent.
    * Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in
    * straw. Range 0.02 .. 0.6 each channel. Default [0.254, 0.147, 0.047]. */

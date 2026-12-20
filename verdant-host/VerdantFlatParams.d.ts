@@ -729,6 +729,12 @@ export interface FlatParams {
   nodeSheathExtent: number;
   /** Leaf Sheath (Pseudostem, x Leaf Size). Range 0 .. 1.5. Default 0. */
   leafSheathLength: number;
+  /**
+   * Crown Leaf Stagger: an apical rosette's leaves leave the stem one above another, the
+   * outermost this share of its own length below the tip, the younger ones in proportion
+   * higher (a leek's fan, each blade from its own sheath). 0 = all from the tip. Range 0 .. 0.6. Default 0.
+   */
+  crownLeafStagger: number;
   /** Albedo: sheath. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw. Range 0.02 .. 0.6 each channel. Default [0.479, 0.371, 0.144], "#b8a46a". */
   sheathAlbedo: HexColor;
   /** Pitcher Hood (x Mouth Width). Range 0 .. 2. Default 0. */

@@ -498,6 +498,7 @@ export const Sections: Section[] = [
       { type: 'range', k: 'nodeSheathLength', lbl: 'Leaf Sheath at Nodes (Culm Sheath, x Internode)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'nodeSheathExtent', lbl: 'Node Sheaths up to (Fraction of Axis)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafSheathLength', lbl: 'Leaf Sheath (Pseudostem, x Leaf Size)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'crownLeafStagger', lbl: 'Crown Leaf Stagger (x Leaf Length)', min: 0, max: 0.6, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'head', lbl: 'Lamina Shape' },
       { type: 'range', k: 'laminaAspect', lbl: 'Lamina Aspect (W/L)', min: 0.01, max: 1.6, step: 0.002, fmt: v => v.toFixed(3) },
       { type: 'range', k: 'laminaPeak', lbl: 'Widest Point along Lamina (Ovate ↔ Obovate)', min: 0.15, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },

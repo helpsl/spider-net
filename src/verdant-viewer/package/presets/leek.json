@@ -3,7 +3,8 @@
   "ecology.warmestMonthMaxC: its site: a hardy cool-season crop, earthed up",
   "rosette.leafSheathRatio: flat keeled leaves fanned from a long white shank of wrapped sheaths",
   "orders[0].divergenceAngleDeg: leaves in two ranks (half-turn apart), a flat fan; the crown reads divergence, not phyllotaxis",
-  "rosette.crownDroopDeg: a mature leek holds 12-14 leaves fanned from near upright (inner) to about 45 deg (outer) before they arch over"
+  "rosette.crownDroopDeg: a mature leek holds 12-14 leaves fanned from near upright (inner) to about 45 deg (outer) before they arch over",
+  "rosette.crownLeafStagger01: each blade leaves the shank from its own sheath, the outer, oldest ones lowest, the fan opening over the top 10-15 cm"
  ],
  "params": {
   "ecology.warmestMonthMinC": 10,
@@ -52,6 +53,7 @@
   "orders[0].leaf.laminaApexRoundness01": 0.85,
   "orders[0].leaf.laminaBaseRoundness01": 0.5,
   "rosette.leafSheathRatio": 0.6,
+  "rosette.crownLeafStagger01": 0.25,
   "orders[0].leaf.sheathAlbedo": [0.589, 0.6, 0.513],
   "rosette.deadLeaves01": 0,
   "rosette.deadLeafCollapse01": 0.85,

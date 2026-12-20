@@ -1,2 +1,2 @@
-verdant-host/ over @helpsl/verdant built from a checkout at commit 68b6356 (no release)
+verdant-host/ over @helpsl/verdant built from a checkout at commit db3d14b (no release)
 Built by scripts/update-verdant.ts --viewer. Don't edit these files: change verdant-host/, then rerun the script.

@@ -5459,6 +5459,13 @@
           "maximum": 1.5,
           "default": 0
         },
+        "crownLeafStagger01": {
+          "description": "Crown Leaf Stagger: an apical rosette's leaves leave the stem one above another, the outermost this share of its own length below the tip, the younger ones in proportion higher (a leek's fan, each blade from its own sheath). 0 = all from the tip.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.6,
+          "default": 0
+        },
         "deadLeafAlbedo": {
           "description": "Albedo: senescent. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw.",
           "$ref": "#/$defs/Albedo",
@@ -5466,7 +5473,7 @@
           "default": [0.254, 0.147, 0.047]
         }
       },
-      "required": ["heading01", "emergingLeaves01", "deadLeaves01", "innerLeafAngleDeg", "outerLeafAngleDeg", "crownDroopDeg", "furledLeaves", "deadLeafCollapse01", "suckerCount", "suckerEmergence01", "suckerInterval01", "suckerSpacingRatio", "suckerLeanDeg", "stolonCount", "stolonLengthM", "stolonEmergence01", "stolonInterval01", "stolonRadiusM", "stolonAlbedo", "floatingLeaves01", "headLeaves01", "headElongation", "headWrapDeg", "headPeel", "headBlanch01", "leafSheathRatio", "deadLeafAlbedo"],
+      "required": ["heading01", "emergingLeaves01", "deadLeaves01", "innerLeafAngleDeg", "outerLeafAngleDeg", "crownDroopDeg", "furledLeaves", "deadLeafCollapse01", "suckerCount", "suckerEmergence01", "suckerInterval01", "suckerSpacingRatio", "suckerLeanDeg", "stolonCount", "stolonLengthM", "stolonEmergence01", "stolonInterval01", "stolonRadiusM", "stolonAlbedo", "floatingLeaves01", "headLeaves01", "headElongation", "headWrapDeg", "headPeel", "headBlanch01", "leafSheathRatio", "crownLeafStagger01", "deadLeafAlbedo"],
       "additionalProperties": false
     },
     "RosettePatch": {
@@ -5644,6 +5651,13 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1.5,
+          "default": 0
+        },
+        "crownLeafStagger01": {
+          "description": "Crown Leaf Stagger: an apical rosette's leaves leave the stem one above another, the outermost this share of its own length below the tip, the younger ones in proportion higher (a leek's fan, each blade from its own sheath). 0 = all from the tip.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.6,
           "default": 0
         },
         "deadLeafAlbedo": {
@@ -8306,6 +8320,13 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1.5,
+          "default": 0
+        },
+        "rosette.crownLeafStagger01": {
+          "description": "Crown Leaf Stagger: an apical rosette's leaves leave the stem one above another, the outermost this share of its own length below the tip, the younger ones in proportion higher (a leek's fan, each blade from its own sheath). 0 = all from the tip.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.6,
           "default": 0
         },
         "rosette.deadLeafAlbedo": {
