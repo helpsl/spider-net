@@ -1,6 +1,7 @@
 import { PlanetAxis } from "../DayNight";
 import { BedrockScale, BedrockSeeds, Climate, RegionNoise } from "../TerrainNoise";
 import { Plants } from "../../verdant/Plants";
+import { LeafYearOf, LeavesAt } from "../../verdant/Season";
 import { PoorSoilStress, SiteRamps, ToleranceOf, Vigor, type Site, type Tolerance } from "../../verdant/Site";
 import { Flora } from "./Flora";
 import { Slots } from "./TreeTypes";
@@ -129,17 +130,16 @@ export function InRange(species: number, x: number, y: number, z: number) {
  * surface point (x, y, z): of every species (Flora), by a lot among those
  * that grow there, so the same wherever the player is and whichever kinds
  * are grown. `kinds` are the species grown, by slot (-1 an empty slot):
- * `slot` is the winner's, or where it isn't grown (yet), the slot of the
- * one of those that would win among them alone, to stand in for it (-1:
- * none of them grows here). The cell's tree, its size (`vigor`) and how
- * thick it stands (`cover`, 0..1: the cell has a tree if its own chance,
- * with the woods' clearings, is within that) are the winner's: only what
- * it's drawn as waits for it to be grown. Null where nothing lives. As
- * KindsGLSL's kindAt.
+ * `slot` is the winner's, -1 where it isn't grown (yet): the cell's tree
+ * waits for its own species, and is never drawn as another first (it would
+ * turn into its own as that came in). The cell's tree, its size (`vigor`)
+ * and how thick it stands (`cover`, 0..1: the cell has a tree if its own
+ * chance, with the woods' clearings, is within that) are the winner's.
+ * Null where nothing lives. As KindsGLSL's kindAt.
  */
 export function KindAt(site: Site, land: number, x: number, y: number, z: number, u: number, v: number, i: number, j: number, kinds: ArrayLike<number>):
   { slot: number, species: number, vigor: number, cover: number } | null {
-  let winner = -1, best = Infinity, grows = 0, standIn = -1, bestGrown = Infinity;
+  let winner = -1, best = Infinity, grows = 0;
   for (let species = 0; species < Flora.length; species++) {
     const vigor = Vigor(site, Tolerances[species]);
     if (!(vigor > CoverVigor[0]))
@@ -149,16 +149,10 @@ export function KindAt(site: Site, land: number, x: number, y: number, z: number
     const lot = -Math.log(Math.max(cellHash(i, j, LotSalt + species), 1e-7)) / (weight * weight * weight * weight);
     if (lot < best)
       [winner, best, grows] = [species, lot, vigor];
-    if (lot < bestGrown) {
-      const slot = Array.prototype.indexOf.call(kinds, species) as number;
-      if (slot >= 0)
-        [standIn, bestGrown] = [slot, lot];
-    }
   }
   if (winner < 0)
     return null;
-  const own = Array.prototype.indexOf.call(kinds, winner) as number;
-  return { slot: own >= 0 ? own : standIn, species: winner, vigor: grows,
+  return { slot: Array.prototype.indexOf.call(kinds, winner) as number, species: winner, vigor: grows,
     cover: Flora[winner].density * smoothstep(CoverVigor[0], CoverVigor[1], grows) * smoothstep(ShoreHeights[0], ShoreHeights[1], land) };
 }
 
@@ -205,6 +199,114 @@ export function CoverTable() {
 }
 
 /**
+ * How the woods look from above, by site and season: every species' crown
+ * there (LeavesAt: its leaves, or its bark where they're down), counted as
+ * ExpectedCover counts it, by how well it does there and how much ground it
+ * covers. What the terrain colours the woods by beyond the trees, and from
+ * orbit (CanopyGLSL), so a wood is the colour its trees are: autumn's where
+ * they've turned, bare where they've fallen.
+ *
+ * By the warmest month and the coldest (CoverRanges), the soil's moisture
+ * (CanopyMoistures steps over its range) and the season (SeasonSteps, as
+ * the trees' pictures are rendered at: TreeCards), in one 3D texture, the
+ * seasons of a moisture one after the other in depth. Red, green, blue:
+ * the crowns' albedo as the terrain's colours are picked (Display's albedo
+ * inverted); alpha: the share of them in leaf.
+ */
+export const CanopyMoistures = 8;
+/** Steps of the year the trees' pictures are rendered again at (TreeCards), as the season changes with the place (DayNight.SeasonAt); the woods' colour (CanopyTable) as they are. */
+export const SeasonSteps = 32;
+export const CanopySize = [CoverSize[0], CoverSize[1], CanopyMoistures * SeasonSteps] as const;
+/** A crown's albedo seen from above, over its leaves' (or bark's) own: the light lost among them, in each other's shade. */
+const CrownShade = 0.5;
+/** Each species' crown at each step of the year (CanopyTable): its albedo (tinted as it's grown: TreeSpecies.tint) and the share in leaf, four a step. */
+const CrownYears = Flora.map((species) => {
+  const year = LeafYearOf(Plants[species.preset], species.settings), steps = new Float32Array(SeasonSteps * 4);
+  for (let step = 0; step < SeasonSteps; step++) {
+    const leaves = LeavesAt(year, (step + 0.5) / SeasonSteps);
+    for (let c = 0; c < 3; c++)
+      steps[step * 4 + c] = species.tint * (leaves.leafy * leaves.leaf[c] + (1 - leaves.leafy) * year.bark[c]);
+    steps[step * 4 + 3] = leaves.leafy;
+  }
+  return steps;
+});
+export function CanopyTable() {
+  const [nx, ny] = CanopySize, table = new Uint8Array(nx * ny * CanopySize[2] * 4);
+  const at = (axis: 0 | 1 | 2, index: number, count: number) => CoverRanges[axis][0] + (CoverRanges[axis][1] - CoverRanges[axis][0]) * index / (count - 1);
+  const shown = (albedo: number) => Math.round(255 * Math.min(1, Math.max(0, CrownShade * albedo) ** (1 / 2.2)));
+  const weights = new Float64Array(Flora.length), grows = new Int32Array(Flora.length);
+  for (let k = 0; k < CanopyMoistures; k++)
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const site = { warmestMonthC: at(0, i, nx), coldestMonthC: at(1, j, ny), moisture: at(2, k, CanopyMoistures), depth: DeepSoil, fertility: Fertility, pH: SoilPH };
+        // The species that grow here, and their shares.
+        let total = 0, growing = 0;
+        for (let species = 0; species < Flora.length; species++) {
+          const vigor = Vigor(site, Tolerances[species]);
+          if (vigor > CoverVigor[0]) {
+            grows[growing] = species;
+            weights[growing] = vigor ** 4 * Flora[species].density * smoothstep(CoverVigor[0], CoverVigor[1], vigor);
+            total += weights[growing++];
+          }
+        }
+        for (let n = 0; n < growing; n++)
+          weights[n] /= total;
+        // (Where nothing grows, the first species' colour: never shown.)
+        if (!(total > 0))
+          [grows[0], weights[0], growing] = [0, 1, 1];
+        for (let step = 0; step < SeasonSteps; step++) {
+          const crown = [0, 0, 0, 0], at = step * 4;
+          for (let n = 0; n < growing; n++) {
+            const years = CrownYears[grows[n]], weight = weights[n];
+            for (let c = 0; c < 4; c++)
+              crown[c] += weight * years[at + c];
+          }
+          const o = (((k * SeasonSteps + step) * ny + j) * nx + i) * 4;
+          table[o] = shown(crown[0]);
+          table[o + 1] = shown(crown[1]);
+          table[o + 2] = shown(crown[2]);
+          table[o + 3] = Math.round(255 * crown[3]);
+        }
+      }
+  return table;
+}
+
+/**
+ * Every species' crown at each step of the year (CrownYears) as a texture's
+ * texels: SeasonSteps across, a row a species; rgb its albedo from above
+ * (CrownShade times its own) as the terrain's colours are picked, alpha the
+ * share in leaf. For the woods' map (WoodsMapGLSL's u_crownYears).
+ */
+export function CrownYearTexels() {
+  const texels = new Uint8Array(SeasonSteps * Flora.length * 4);
+  CrownYears.forEach((years, species) => {
+    for (let i = 0; i < SeasonSteps * 4; i++)
+      texels[species * SeasonSteps * 4 + i] = Math.round(255 * (i % 4 === 3 ? years[i] : Math.min(1, CrownShade * years[i]) ** (1 / 2.2)));
+  });
+  return texels;
+}
+
+/**
+ * How a wood of these species looks from above in `season` (as a texel of
+ * CanopyTable, 0..1: rgb the colour, a the share in leaf): `species` with
+ * their shares of its trees (a Census's). Null for none.
+ */
+export function WoodsOf(species: readonly { species: number, share: number }[], season: number): [number, number, number, number] | null {
+  const step = Math.min(SeasonSteps - 1, Math.floor((((season % 1) + 1) % 1) * SeasonSteps)) * 4;
+  const crown = [0, 0, 0, 0];
+  let total = 0;
+  for (const { species: s, share } of species) {
+    for (let c = 0; c < 4; c++)
+      crown[c] += share * CrownYears[s][step + c];
+    total += share;
+  }
+  if (!(total > 0))
+    return null;
+  const shown = (albedo: number) => Math.min(1, Math.max(0, CrownShade * albedo / total) ** (1 / 2.2));
+  return [shown(crown[0]), shown(crown[1]), shown(crown[2]), crown[3] / total];
+}
+
+/**
  * The species that win most cells round chart point (u, v), out to
  * `reach` metres (more counted near than far), of all there are: what's
  * worth growing there, the most first, each with its share of the cells
@@ -245,6 +347,21 @@ const LimitOf = (x: number) => Math.max(-NoLimit, Math.min(NoLimit, x));
  * on the CPU (for NearTrees: PlaceTrees). On the terrain's chart (metres;
  * see ChartGLSL).
  */
+/**
+ * How wooded the land is on average (SiteGLSL's wooded, over a wide area):
+ * what the woods come to where a pixel spans many of their clearings (see
+ * woodedSeen), out to the view from orbit.
+ */
+export const WoodedMean = (() => {
+  let sum = 0, n = 0;
+  for (let j = 0; j < 400; j++)
+    for (let i = 0; i < 400; i++, n++) {
+      const u = i * 37.3 + j * 0.61, v = j * 41.7 + i * 0.37;
+      sum += smoothstep(0.2, 0.36, woodsNoise(u, v, 160)) * (0.85 + 0.15 * smoothstep(0.3, 0.7, woodsNoise(u, v, 45)));
+    }
+  return sum / n;
+})();
+
 export const SiteGLSL = `
 float cellHash(ivec2 c, int salt) {
   uint h = uint(c.x) * 0x27d4eb2du ^ uint(c.y) * 0x165667b1u ^ uint(salt) * 0x9e3779b9u;
@@ -265,18 +382,34 @@ float woodsNoise(vec2 w, float size) { return woodsNoise(w, size, 41); }
 float wooded(vec2 w) {
   return smoothstep(0.2, 0.36, woodsNoise(w, 160.0)) * (0.85 + 0.15 * smoothstep(0.3, 0.7, woodsNoise(w, 45.0)));
 }
+// ...as seen where a pixel spans 'pixel' metres: the woods themselves while
+// their clearings show, their average (WoodedMean) where a pixel spans many
+// (the output faded, not the noise: the smoothstep's average isn't the
+// smoothstep of the noise's).
+float woodedSeen(vec2 w, float pixel) {
+  float far = smoothstep(40.0, 320.0, pixel);
+  return far >= 1.0 ? ${glsl(Math.round(WoodedMean * 1e4) / 1e4)} : mix(wooded(w), ${glsl(Math.round(WoodedMean * 1e4) / 1e4)}, far);
+}
 
 // A site (Woods' SiteAt): its warmest and coldest months, soil moisture and depth; and its soil's fertility and pH.
 struct Site { float warmest, coldest, moisture, depth, fertility, pH; };
-Site siteAt(vec3 up, float land, float climate, vec2 w, vec2 bedrock) {
+// (hollow, rocky: the woods' noise there that makes hollows wetter and patches rocky.)
+Site siteWith(vec3 up, float land, float climate, float hollow, float rocky, vec2 bedrock) {
   float s = dot(up, vec3(${Array.from(PlanetAxis).map(glsl).join(', ')})), s2 = s * s;
   return Site(
     ${glsl(WarmestAtEquator)} - ${glsl(WarmestFall)} * s2 - ${glsl(Lapse)} * land + ${glsl(DrySummer)} * climate,
     ${glsl(ColdestAtEquator)} - ${glsl(ColdestFall)} * s2 - ${glsl(Lapse)} * land,
-    clamp(min(${glsl(Moist)} - ${glsl(2 * DryFall)} * climate, ${glsl(WetUplands)}) + ${glsl(LowWet)} * (1.0 - smoothstep(${glsl(LowWetHeights[0])}, ${glsl(LowWetHeights[1])}, land)) + ${glsl(HollowWet)} * (1.0 - 2.0 * woodsNoise(w, ${glsl(HollowSize)}, 47)), 0.0, 1.0),
-    mix(${glsl(DeepSoil)}, ${glsl(ThinSoil)}, smoothstep(${glsl(Rocky[0])}, ${glsl(Rocky[1])}, woodsNoise(w, ${glsl(RockySize)}, 48))) * (1.0 - ${glsl(1 - HighSoil)} * smoothstep(${glsl(HighSoilHeights[0])}, ${glsl(HighSoilHeights[1])}, land)),
+    clamp(min(${glsl(Moist)} - ${glsl(2 * DryFall)} * climate, ${glsl(WetUplands)}) + ${glsl(LowWet)} * (1.0 - smoothstep(${glsl(LowWetHeights[0])}, ${glsl(LowWetHeights[1])}, land)) + ${glsl(HollowWet)} * (1.0 - 2.0 * hollow), 0.0, 1.0),
+    mix(${glsl(DeepSoil)}, ${glsl(ThinSoil)}, smoothstep(${glsl(Rocky[0])}, ${glsl(Rocky[1])}, rocky)) * (1.0 - ${glsl(1 - HighSoil)} * smoothstep(${glsl(HighSoilHeights[0])}, ${glsl(HighSoilHeights[1])}, land)),
     clamp(${glsl(Fertility)} + ${glsl(FertilityRange)} * bedrock.x, 0.0, 1.0),
     ${glsl(SoilPH)} + ${glsl(SoilPHRange)} * bedrock.y);
+}
+Site siteAt(vec3 up, float land, float climate, vec2 w, vec2 bedrock) {
+  return siteWith(up, land, climate, woodsNoise(w, ${glsl(HollowSize)}, 47), woodsNoise(w, ${glsl(RockySize)}, 48), bedrock);
+}
+// The site as it is on average round there, wherever on the chart (the globe, from far out): the hollows' and rocky patches' noise at its middle.
+Site siteAround(vec3 up, float land, float climate) {
+  return siteWith(up, land, climate, 0.5, 0.5, vec2(0.0));
 }
 `;
 
@@ -313,6 +446,28 @@ float treeCover(Site site, float land) {
   vec3 size = vec3(${CoverSize.map(glsl).join(', ')});
   vec2 cover = textureLod(u_cover, (clamp(at, 0.0, 1.0) * (size - 1.0) + 0.5) / size, 0.0).rg;
   return mix(cover.g, cover.r, clamp((site.depth - ${glsl(ThinSoil)}) / ${glsl(DeepSoil - ThinSoil)}, 0.0, 1.0)) * smoothstep(${glsl(ShoreHeights[0])}, ${glsl(ShoreHeights[1])}, land);
+}
+`;
+
+/**
+ * How the woods look from above on a site in a season (Woods' CanopyTable,
+ * u_canopy: a 3D texture, linear, clamped): rgb the colour, a the share of
+ * the crowns in leaf. The season's step as the trees' pictures take it (so
+ * the two change together); between moistures, blended. After SiteGLSL.
+ */
+export const CanopyGLSL = `
+uniform highp sampler3D u_canopy;
+vec4 canopyColour(Site site, float season) {
+  vec2 at = (vec2(site.warmest, site.coldest) - vec2(${glsl(CoverRanges[0][0])}, ${glsl(CoverRanges[1][0])}))
+    / vec2(${glsl(CoverRanges[0][1] - CoverRanges[0][0])}, ${glsl(CoverRanges[1][1] - CoverRanges[1][0])});
+  vec2 size = vec2(${glsl(CanopySize[0])}, ${glsl(CanopySize[1])});
+  vec2 st = (clamp(at, 0.0, 1.0) * (size - 1.0) + 0.5) / size;
+  float m = clamp((site.moisture - ${glsl(CoverRanges[2][0])}) / ${glsl(CoverRanges[2][1] - CoverRanges[2][0])}, 0.0, 1.0) * ${glsl(CanopyMoistures - 1)};
+  float m0 = min(floor(m), ${glsl(CanopyMoistures - 2)});
+  float yearStep = min(floor(fract(season) * ${glsl(SeasonSteps)}), ${glsl(SeasonSteps - 1)}) + 0.5;
+  vec4 a = textureLod(u_canopy, vec3(st, (m0 * ${glsl(SeasonSteps)} + yearStep) / ${glsl(CanopySize[2])}), 0.0);
+  vec4 b = textureLod(u_canopy, vec3(st, ((m0 + 1.0) * ${glsl(SeasonSteps)} + yearStep) / ${glsl(CanopySize[2])}), 0.0);
+  return mix(a, b, m - m0);
 }
 `;
 
@@ -361,13 +516,12 @@ float vigor(Site site, int s) {
 
 // Which species stands in cell c, at chart point w of a site (its surface
 // point: base + offset, sampled every 'spacing' metres), of every species:
-// the slot it's drawn from (its own, or where it isn't grown, the one that
-// would win of those grown, to stand in for it; -1 if none of them lives
-// there). 'grows': the winner's vigor; 'cover': how thick it stands there,
-// 0..1. (Woods' KindAt.)
+// the slot it's drawn from, -1 if it isn't grown (yet: never drawn as
+// another meanwhile) or nothing lives there. 'grows': the winner's vigor;
+// 'cover': how thick it stands there, 0..1. (Woods' KindAt.)
 int kindAt(Site site, float land, vec3 base, vec3 offset, float spacing, vec2 w, ivec2 c, out float grows, out float cover) {
-  int winner = -1, standIn = -1;
-  float best = 1e30, bestGrown = 1e30;
+  int winner = -1;
+  float best = 1e30;
   grows = 0.0;
   cover = 0.0;
   for (int s = 0; s < Species; s++) {
@@ -382,19 +536,48 @@ int kindAt(Site site, float land, vec3 base, vec3 offset, float spacing, vec2 w,
       best = lot;
       grows = v;
     }
-    int slot = slotOf(s);
-    if (slot >= 0 && lot < bestGrown) {
-      standIn = slot;
-      bestGrown = lot;
-    }
   }
   if (winner < 0)
     return -1;
   cover = SpeciesNeeds[winner].z * smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, grows) * smoothstep(${glsl(ShoreHeights[0])}, ${glsl(ShoreHeights[1])}, land);
-  int own = slotOf(winner);
-  return own >= 0 ? own : standIn;
+  return slotOf(winner);
 }
 float sizeByVigor(float grows) { return ${glsl(StuntedSize)} + ${glsl(1 - StuntedSize)} * grows; }
+`;
+
+/**
+ * How the trees drawn round a point look on average from above (for the
+ * terrain's woods where they aren't drawn, so they look like the ones that
+ * are): standsColour(site, w) (as kindAt takes them),
+ * with u_slotSpecies each slot's species (-1 an empty slot) and
+ * u_slotWoods how its trees look now (rgb, as WoodsOf's) and how far it's
+ * in its range round the player (a: InRange there; ranges are tens of
+ * kilometres across, so the same throughout the trees' reach); a < 0 where
+ * none of them grows. A cell's tree is its winner's, drawn only once that's
+ * grown (kindAt); each species wins in proportion to its lot's weight to
+ * the fourth, so the trees drawn are the grown ones in those proportions:
+ * only the grown ones are counted. After KindsGLSL.
+ */
+export const StandsGLSL = `
+uniform int u_slotSpecies[${Slots}];
+uniform vec4 u_slotWoods[${Slots}];
+vec4 standsColour(Site site, vec2 w) {
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int k = 0; k < ${Slots}; k++) {
+    int s = u_slotSpecies[k];
+    if (s < 0)
+      continue;
+    float v = vigor(site, s);
+    if (!(v > ${glsl(CoverVigor[0])}))
+      continue;
+    float weight = v * (0.35 + woodsNoise(w, ${glsl(StandSize)}, ${StandSalt} + s)) * u_slotWoods[k].a;
+    float share = weight * weight * weight * weight * SpeciesNeeds[s].z * smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, v);
+    sum += share * vec4(u_slotWoods[k].rgb, 1.0);
+    total += share;
+  }
+  return total > 0.0 ? sum / total : vec4(0.0, 0.0, 0.0, -1.0);
+}
 `;
 
 /** The bedrock at a surface point (TerrainNoise's Bedrock), for SiteGLSL's siteAt: where TerrainNoiseGLSL's fractalNoise is. */
@@ -420,3 +603,44 @@ export function woodsNoise(u: number, v: number, size: number, salt = 41) {
   return (a + (b - a) * fu) + ((c + (d - c) * fu) - (a + (b - a) * fu)) * fv;
 }
 export const wooded = (u: number, v: number) => smoothstep(0.2, 0.36, woodsNoise(u, v, 160)) * (0.85 + 0.15 * smoothstep(0.3, 0.7, woodsNoise(u, v, 45)));
+
+/**
+ * The woods' map, for the planet as a whole (TerrainRenderer's WoodsMap,
+ * baked on the GPU): woodsAt(up), how the woods look from above round
+ * surface direction `up` (rgb, as CanopyTable's; a the share in leaf), as
+ * CanopyTable's but with each species counted only where its range reaches
+ * (Range*: regions tens of kilometres across), so a region's woods are its
+ * own species' colour, from orbit too. At the place's own season
+ * (SeasonGLSL's seasonAt, stepped as the trees' pictures are). Every
+ * species' crowns by the year: u_crownYears (CrownYearTexels). After
+ * TerrainNoiseGLSL, SiteGLSL, KindsGLSL and SeasonGLSL. (A stand's own
+ * noise counts all species alike, on average: left out.)
+ */
+export const WoodsMapGLSL = `
+uniform highp sampler2D u_crownYears;
+vec4 woodsAt(vec3 up, float radius) {
+  vec3 surface = up * radius;
+  vec3 base = floor(surface + 0.5);
+  float land = terrainHeight(base, surface - base, 20000.0);
+  float climate = fractalNoise(base, surface - base, 65536.0, 3, 91, 20000.0);
+  Site site = siteAround(up, land, climate);
+  int yearStep = int(min(floor(fract(seasonAt(up)) * ${glsl(SeasonSteps)}), ${glsl(SeasonSteps - 1)}));
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int s = 0; s < Species; s++) {
+    float v = vigor(site, s);
+    if (!(v > ${glsl(CoverVigor[0])}))
+      continue;
+    float inRange = ${glsl(OutOfRange)} + ${glsl(1 - OutOfRange)} * smoothstep(${glsl(RangeNoise[0])}, ${glsl(RangeNoise[1])}, fractalNoise(base, surface - base, ${glsl(RangeSize)}, 1, ${RangeSeed} + s, 20000.0));
+    float weight = v * inRange;
+    float share = weight * weight * weight * weight * SpeciesNeeds[s].z * smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, v);
+    vec4 crown = texelFetch(u_crownYears, ivec2(yearStep, s), 0);
+    sum += share * vec4(pow(crown.rgb, vec3(2.2)), crown.a);
+    total += share;
+  }
+  if (!(total > 0.0))
+    return texelFetch(u_crownYears, ivec2(yearStep, 0), 0);
+  sum /= total;
+  return vec4(pow(sum.rgb, vec3(1.0 / 2.2)), sum.a);
+}
+`;

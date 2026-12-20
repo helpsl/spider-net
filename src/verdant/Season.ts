@@ -1,4 +1,4 @@
-import type { MeshStream } from "./package/Verdant";
+import type { MeshStream, ParamsPatch } from "./package/Verdant";
 
 /**
  * Reading Verdant's seasons (package/Verdant.d.ts): times are in the plant's
@@ -83,4 +83,68 @@ export function ColourAt(mesh: MeshStream, v: number, c: number, season: number,
   return season < keys[2]
     ? first + (mesh.color2[i] - first) * Ramp(season, keys[0], keys[1])
     : mesh.color2[i] + (mesh.color3[i] - mesh.color2[i]) * Ramp(season, keys[2], keys[3]);
+}
+
+type Rgb = [number, number, number];
+
+/**
+ * A plant's leaves through the year, from its parameters (as ToleranceOf
+ * reads its ecology; Verdant's defaults where they don't say): their
+ * albedos in spring, summer and autumn (orders[0].leaf), the share that
+ * falls (abscission01), when they come out, turn and fall (growth.*), and
+ * the bark's albedo (what shows of a bare crown).
+ */
+export interface LeafYear {
+  spring: Rgb; summer: Rgb; autumn: Rgb; bark: Rgb;
+  shed: number; out: number; turn: number; fall: number;
+}
+
+/** Verdant's defaults (package/PlantParams.d.ts). */
+const LeafDefaults: LeafYear = {
+  spring: [0.09, 0.2, 0.04], summer: [0.067, 0.148, 0.03], autumn: [0.638, 0.12, 0.012], bark: [0.095, 0.047, 0.024],
+  shed: 1, out: 0.1, turn: 0.42, fall: 0.65,
+};
+/** Leaves unfold over this much of the year after they come out; turn over this much (PlantOutput.seasonKeys: [turn, turn + this]); fall over this much. */
+const Unfolding = 0.07, Turning = 0.36, Falling = 0.12;
+
+/** A plant's LeafYear: `over` (a patch on the preset, as the game grows it with) first, then the preset `plant`, then Verdant's defaults. */
+export function LeafYearOf(plant: ParamsPatch, over: ParamsPatch = {}): LeafYear {
+  type Loose = { orders?: { leaf?: Record<string, unknown> }[], growth?: Record<string, unknown>, wood?: Record<string, unknown> };
+  const layers = [over as Loose, plant as Loose];
+  const pick = <T>(read: (p: Loose) => unknown, otherwise: T): T => {
+    for (const layer of layers) {
+      const value = read(layer);
+      if (value !== undefined && value !== null)
+        return value as T;
+    }
+    return otherwise;
+  };
+  const d = LeafDefaults;
+  return {
+    spring: pick((p) => p.orders?.[0]?.leaf?.springAlbedo, d.spring),
+    summer: pick((p) => p.orders?.[0]?.leaf?.summerAlbedo, d.summer),
+    autumn: pick((p) => p.orders?.[0]?.leaf?.autumnAlbedo, d.autumn),
+    bark: pick((p) => p.wood?.barkAlbedo, d.bark),
+    shed: pick((p) => p.orders?.[0]?.leaf?.abscission01, d.shed),
+    out: pick((p) => p.growth?.leafOutTimeYears, d.out),
+    turn: pick((p) => p.growth?.leafAutumnTimeYears, d.turn),
+    fall: pick((p) => p.growth?.leafFallTimeYears, d.fall),
+  };
+}
+
+/**
+ * A crown as a whole in `season`: the share of it in leaf (`leafy`: the
+ * leaves that stay all year, and of those that fall the share out), and
+ * its leaves' albedo then (spring to summer up to when they turn, then to
+ * autumn's, as far as the falling share turns: as ColourAt with the
+ * plant's seasonKeys, [0, turn, turn, turn + Turning]).
+ */
+export function LeavesAt(year: LeafYear, season: number): { leafy: number, leaf: Rgb } {
+  const out = Ramp(season, year.out, year.out + Unfolding) * (1 - Ramp(season, year.fall, year.fall + Falling));
+  const leafy = 1 - year.shed + year.shed * out;
+  const turned = Ramp(season, year.turn, year.turn + Turning) * year.shed;
+  const leaf = [0, 1, 2].map((c) => season < year.turn
+    ? year.spring[c] + (year.summer[c] - year.spring[c]) * Ramp(season, 0, year.turn)
+    : year.summer[c] + (year.autumn[c] - year.summer[c]) * turned) as Rgb;
+  return { leafy, leaf };
 }

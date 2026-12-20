@@ -16,7 +16,7 @@ import { GrowSeason } from "../../verdant/Season";
 import { Slots, TreeInstanceGLSL, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeTemplate } from "./TreeTypes";
 import { ReleaseTree, ReleaseTreeTemplates, TreePieces, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates } from "./TreeDraw";
 import { RootsAsGrownGLSL, TubeVertexGLSL } from "./Tubes";
-import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SiteGLSL, SlopeDetail, SlopeSpan, SteepRise, TreeSpacing } from "./Woods";
+import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SeasonSteps, SiteGLSL, SlopeDetail, SlopeSpan, SteepRise, TreeSpacing, WoodsOf, InRange } from "./Woods";
 import { Flora } from "./Flora";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
@@ -62,8 +62,6 @@ import type { ParamsPatch } from "../../verdant/package/Verdant";
  * - Only wedges on screen are drawn (see Sectors).
  */
 
-/** Steps of the year the trees' pictures are rendered again at, as the season changes with the place (DayNight.SeasonAt). */
-const SeasonSteps = 32;
 
 /** The step of the year (SeasonSteps) the trees' pictures are rendered for in `season` (DayNight.Season): its middle. */
 const SeasonStep = (season: number) => (Math.floor(season * SeasonSteps) + 0.5) / SeasonSteps;
@@ -171,18 +169,17 @@ const NormalBackground: [number, number, number] = [0.5, 0.5, 1];
 /** Trees stand on a grid this many metres apart (one tree a cell, if the ground suits). */
 export const FineSpacing = TreeSpacing;
 /**
- * Beyond Handover metres, one tree in Stride x Stride (the middle one of
- * each block) stands in for the rest: across the HandoverBand before it,
- * the others fade out one by one while it grows to cover for them. Further
- * off, those trees are drawn by the far ring, on a grid Stride times as
- * coarse: the same trees, at the same places, the same size, so there's
- * nothing to see when the rings hand over. (Separate grids for near and
- * far, as before, swapped trees in and out at the hand-over distance:
+ * Beyond Handover metres, only one tree in Stride x Stride (the middle one
+ * of each block) is drawn: across the HandoverBand before it, the others
+ * leave one by one. Further off, those trees are drawn by the far ring, on
+ * a grid Stride times as coarse: the same trees, at the same places, so
+ * there's nothing to see when the rings hand over. Every tree is drawn at
+ * its own size at every distance; the ones not drawn are the ground's
+ * woods (the terrain's crowns: see DrawnReach). (Separate grids for near
+ * and far, as before, swapped trees in and out at the hand-over distance:
  * popping, most visibly on ridges against the sky.)
  */
 const Stride = 3, Handover = 450, HandoverBand = 120;
-/** How much bigger a tree standing in for its neighbours grows. */
-const StandIn = 1.45;
 /** Each tree that leaves (handing over, or at the edge) shrinks away over this many metres. */
 const LeaveBand = 30;
 
@@ -287,7 +284,7 @@ uniform float u_stride;                   // this ring's cells, in fine cells (s
 uniform vec2 u_detailCentre;              // where the terrain's detail is reckoned from: the same for both rings
 out vec3 t_base;    // the tree's foot, from the anchor's surface point
 out vec3 t_up;
-out vec4 t_tree;    // size (0: no tree here), tree (its slot; + Slots if it stands in for its neighbours further off), order (when it fades), yaw
+out vec4 t_tree;    // size (0: no tree here), tree (its slot; + Slots if the far ring draws it too: see Stride), order (when it fades), yaw
 ${ChartGLSL}
 ${SiteGLSL}
 ${BedrockGLSL}
@@ -312,7 +309,7 @@ void main() {
   vec2 cell = (u_playerCell + a_cell) * u_stride + floor(u_stride / 2.0);
   ivec2 c = ivec2(cell);
   ivec2 inBlock = ((c % ${Stride}) + ${Stride}) % ${Stride};
-  float standsIn = inBlock == ivec2(${Math.floor(Stride / 2)}) ? ${Slots.toFixed(1)} : 0.0;
+  float drawnFar = inBlock == ivec2(${Math.floor(Stride / 2)}) ? ${Slots.toFixed(1)} : 0.0;
   vec2 w = (cell + 0.1 + 0.8 * vec2(cellHash(c, 1), cellHash(c, 2))) * ${FineSpacing.toFixed(1)};
   // Woods with clearings (see SiteGLSL: the terrain shades the floor under them).
   float woods = wooded(w);
@@ -331,7 +328,7 @@ void main() {
   float rise = length(vec2(slopeLand(broad, w + vec2(${SlopeSpan.toFixed(1)}, 0.0)), slopeLand(broad, w + vec2(0.0, ${SlopeSpan.toFixed(1)}))) - level) / ${SlopeSpan.toFixed(1)};
   if (rise > ${SteepRise})
     return;
-  // The site here, which species stands in this cell (of those grown: its slot) and how thick it stands there (see Woods).
+  // The site here, which species stands in this cell (its slot; none till it's grown) and how thick it stands there (see Woods).
   Site site = siteAt(up, land, climate, w, bedrockAt(u_anchorBase, u_anchorFraction + offset, detail));
   float grows, cover;
   int kind = kindAt(site, land, u_anchorBase, u_anchorFraction + offset, detail, w, c, grows, cover);
@@ -341,7 +338,7 @@ void main() {
   // A little into the ground, so it never stands above it where the terrain's mesh is coarser.
   t_base = offset + up * (land - 0.4);
   t_up = up;
-  t_tree = vec4((0.9 + 0.45 * cellHash(c, 4)) * sizeByVigor(grows), tree + standsIn, cellHash(c, 3), cellHash(c, 9) * 6.2831853);
+  t_tree = vec4((0.9 + 0.45 * cellHash(c, 4)) * sizeByVigor(grows), tree + drawnFar, cellHash(c, 3), cellHash(c, 9) * 6.2831853);
 }`;
 
 const placeFragmentShader = `#version 300 es
@@ -418,19 +415,18 @@ void main() {
   vec3 base = u_anchorFromCamera + a_base;
   vec3 up = a_up;
 
-  // Handing over (see Stride): near, a tree that stands in for its
-  // neighbours grows towards the hand-over distance, and the rest leave
-  // whole, one by one; far, only those trees, at their grown size. Then
-  // leaving one by one at the far edge.
+  // Handing over (see Stride): near, the trees that the far ring doesn't
+  // draw leave one by one towards the hand-over distance; far, only the
+  // ones it does. Then leaving one by one at the far edge. Each at its own
+  // size throughout.
   float distance = length(base - u_aroundFromCamera);
   float order = a_tree.z;
-  bool standsIn = a_tree.y >= ${Slots.toFixed(1)};
+  bool drawnFar = a_tree.y >= ${Slots.toFixed(1)};
   bool closeUp = false;
   float size = 1.0;
   if (u_ring < 0.5) {
-    if (standsIn) {
+    if (drawnFar) {
       if (distance >= ${Handover.toFixed(1)}) { hide(); return; }
-      size = 1.0 + ${(StandIn - 1).toFixed(2)} * smoothstep(${(Handover - HandoverBand).toFixed(1)}, ${Handover.toFixed(1)}, distance);
     } else {
       // Leaving at its own distance, shrinking away over a short way (fading
       // by coverage left every tree in the band partly covered, which GPUs
@@ -443,7 +439,7 @@ void main() {
     closeUp = distance < u_nearFade.x + (u_nearFade.y - u_nearFade.x) * order;
   } else {
     if (distance < ${Handover.toFixed(1)}) { hide(); return; }
-    size = ${StandIn.toFixed(2)} * leaving(distance, u_fade.x - (u_fade.y - ${LeaveBand.toFixed(1)}) * order);
+    size = leaving(distance, u_fade.x - (u_fade.y - ${LeaveBand.toFixed(1)}) * order);
     if (size <= 0.0) { hide(); return; }
   }
   size *= a_tree.x;
@@ -793,20 +789,59 @@ export default class TreeCards {
    * gone CensusStep further, or the chart's another: `census`, the most
    * common first.
    */
-  private takeCensus(chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, pu: number, pv: number) {
+  private takeCensus(chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number }, pu: number, pv: number, around: ReadonlyVec3) {
     const last = this.censusAt;
     if (this.censusAsked || (last && last.version === chart.Version && Math.hypot(pu - last.u, pv - last.v) < CensusStep))
       return;
     this.censusAsked = true;
-    const version = chart.Version;
+    const version = chart.Version, at: [number, number, number] = [around[0], around[1], around[2]];
     this.near.TakeCensus(chart, pu, pv, TreeCards.Reach + PlaceSlack + CensusStep, (species) => {
       this.census = species;
-      this.censusAt = { version, u: pu, v: pv };
+      this.censusAt = { version, u: pu, v: pv, at };
       this.censusAsked = false;
     });
   }
   private census: { species: number, share: number }[] | null = null;
-  private censusAt: { version: number, u: number, v: number } | null = null;
+  private censusAt: { version: number, u: number, v: number, at: [number, number, number] } | null = null;
+
+  /**
+   * The woods round where the last census was taken (`at`): how they look
+   * from above in `season`, by the species there and their shares (Woods'
+   * WoodsOf: rgb, a the share in leaf). What the terrain colours the woods
+   * by near the trees, so the ones not drawn look like the ones that are;
+   * null till there's been a census.
+   */
+  /**
+   * The species in each slot (-1 an empty one), how their trees look from
+   * above as drawn now (WoodsOf's colour) and how far each is in its range
+   * round `around` (InRange), four a slot: for the terrain's StandsGLSL.
+   * Null till the trees are drawn.
+   */
+  Stands(around: ReadonlyVec3): { species: Int32Array, woods: Float32Array } | null {
+    if (Number.isNaN(this.bakedSeason))
+      return null;
+    if (this.standsFor !== this.kindsVersion || this.standsSeason !== this.bakedSeason) {
+      this.standsFor = this.kindsVersion;
+      this.standsSeason = this.bakedSeason;
+      this.kinds.forEach((species, k) => {
+        this.stands.species[k] = species;
+        const woods = species >= 0 ? WoodsOf([{ species, share: 1 }], this.bakedSeason) : null;
+        this.stands.woods.set((woods ?? [0, 0, 0, 0]).slice(0, 3), k * 4);
+      });
+    }
+    const p = vec3.sub(vec3.create(), around, Centre);
+    vec3.scale(p, p, Radius / vec3.length(p));
+    this.kinds.forEach((species, k) => { this.stands.woods[k * 4 + 3] = species >= 0 ? InRange(species, p[0], p[1], p[2]) : 0; });
+    return this.stands;
+  }
+  private readonly stands = { species: new Int32Array(Slots).fill(-1), woods: new Float32Array(Slots * 4) };
+  private standsFor = -1;
+  private standsSeason = NaN;
+
+  LocalWoods(season: number): { at: ReadonlyVec3, colour: readonly [number, number, number, number] } | null {
+    const colour = this.census && this.censusAt && WoodsOf(this.census, season);
+    return colour ? { at: this.censusAt!.at, colour } : null;
+  }
   private censusAsked = false;
 
   /**
@@ -1187,7 +1222,7 @@ export default class TreeCards {
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
     const pv = Radius * vec3.dot(fromCentre, chart.AxisZ) / along;
     // The species that grow round here, grown one by one as they're wanted.
-    this.takeCensus(chart, pu, pv);
+    this.takeCensus(chart, pu, pv, around);
     // (The season first: a tree that comes in is rendered for the season the others are in.)
     this.followSeason(dayNight.Season);
     this.growNext(dayNight.Season);
@@ -1273,6 +1308,26 @@ export default class TreeCards {
   /** The trees standing round the player, for the terrain to shade the ground under them (see NearTrees.Stand). */
   get Stand() {
     return this.near.Stand;
+  }
+
+  /**
+   * How many of the trees are drawn round `around` (as Draw's), by the
+   * distance from it: all of them out to `thin[0]` metres, `share` of them
+   * from `thin[1]` (the far ring's), and none from `out[1]`, linear between;
+   * null where none are (from too high, or till they're ready). The rest
+   * are the terrain's woods: their crowns (see TerrainRenderer's
+   * litSurface).
+   */
+  DrawnReach(around: ReadonlyVec3): { thin: readonly [number, number], share: number, out: readonly [number, number] } | null {
+    if (HeightAboveGround(around) > TreeCards.Reach || !(TreePictures ? this.atlas : this.nearReady))
+      return null;
+    // (The near ring's trees leave one by one over the HandoverBand: see the cards' vertex shader.)
+    const thin = [Handover - HandoverBand, Handover - 8] as const;
+    // (Without pictures, only the near trees: they stop at the handover.)
+    if (!TreePictures)
+      return { thin, share: 0, out: [Handover - 8, Handover] };
+    const far = Rings[Rings.length - 1];
+    return { thin, share: 1 / (Stride * Stride), out: [far.outer - far.outerBand, far.outer] };
   }
 
   /** A 1 x 1 framebuffer for placing (see Prepare). */

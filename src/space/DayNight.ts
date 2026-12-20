@@ -141,6 +141,8 @@ vec3 starLight() {
 
 /** The season the tropics keep (Verdant's GrowSeason: summer, all in leaf): no winter there to drop leaves for. */
 const TropicalSeason = 0.35;
+/** Latitudes (degrees) from which the seasons start to show, and from which they're wholly the temperate ones. */
+const TemperateFrom = 10, TemperateBy = 25;
 
 /**
  * The season at a place (0..1, Verdant's: 0 the start of spring, 1 the end
@@ -153,11 +155,23 @@ export function SeasonAt(up: ReadonlyVec3, sunLongitude: number) {
   const sinLatitude = vec3.dot(up, PlanetAxis);
   const north = sunLongitude / (2 * Math.PI);
   const temperate = sinLatitude >= 0 ? north : (north + 0.5) % 1;
-  const temperateness = smoothstep(Math.sin(10 * Math.PI / 180), Math.sin(25 * Math.PI / 180), Math.abs(sinLatitude));
+  const temperateness = smoothstep(Math.sin(TemperateFrom * Math.PI / 180), Math.sin(TemperateBy * Math.PI / 180), Math.abs(sinLatitude));
   // (the shorter way round the year from the tropics' season)
   const away = (temperate - TropicalSeason + 1.5) % 1 - 0.5;
   return (TropicalSeason + away * temperateness + 1) % 1;
 }
+
+/** SeasonAt for a shader: seasonAt(up), with u_year the north's season (DayNight.Year). */
+export const SeasonGLSL = `
+uniform float u_year;
+float seasonAt(vec3 up) {
+  float sinLatitude = dot(up, vec3(${Array.from(PlanetAxis).join(', ')}));
+  float temperate = sinLatitude >= 0.0 ? u_year : fract(u_year + 0.5);
+  float temperateness = smoothstep(${Math.sin(TemperateFrom * Math.PI / 180)}, ${Math.sin(TemperateBy * Math.PI / 180)}, abs(sinLatitude));
+  float away = fract(temperate - ${TropicalSeason} + 1.5) - 0.5;
+  return fract(${TropicalSeason} + away * temperateness + 1.0);
+}
+`;
 
 /**
  * The time of day: the planet turning under a sun fixed in space, so the
@@ -246,6 +260,8 @@ export default class DayNight {
 
   /** The season where the camera is (SeasonAt), 0..1 in Verdant's terms (see verdant/Season): 0 the start of spring, 1 the end of winter. */
   Season = TropicalSeason;
+  /** The season in the north's temperate lands (the sun's ecliptic longitude over a whole turn): SeasonGLSL's u_year. */
+  Year = 0;
   /** The low haze's optical depth at 550 nm (mist, dust in the boundary layer, over Earth's aerosol), and how dense it is at the sea for the shaders (AtmosphereGLSL's u_haze: HazeDensity). */
   HazeOpticalDepth = 0.01;
   Haze = HazeDensity(0.01);
@@ -280,6 +296,7 @@ export default class DayNight {
     const sun = SunOnDate(Date.now());
     this.Declination = sun.declination;
     this.Season = SeasonAt(up, sun.longitude);
+    this.Year = sun.longitude / (2 * Math.PI);
     const angle = (this.TimeOfDay - 0.25) * Math.PI * 2;
     this.SkyAngle = angle;
     // The sun goes round the axis: east (+x) at sunrise (on the equinoxes),
