@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].climbing.tendrilProb01: kiwi (Actinidia) has no tendrils: its canes twine and are tied along the pergola",
   "orders[0].leaf.petioleAlbedo: petioles in red-brown hairs",
   "ecology.warmestMonthMinC: its site: mild humid summers, sheltered from wind",
   "fruit.matureAlbedo: a vigorous vine trained over a pergola (a 1.8 m frame of rafters), its canes forming a roof of leaves; big round leaves; brown furred fruit hanging under the canes",
@@ -83,7 +84,7 @@
   "orders[3].insertionAngleDeg": 40,
   "orders[3].tropism.gravitropism": -0.5,
   "orders[3].tropism.bendLimit": 0.6,
-  "orders[0].climbing.tendrilProb01": 0.6,
+  "orders[0].climbing.tendrilProb01": 0,
   "orders[0].climbing.tendrilLengthRatio": 0.5,
   "orders[0].climbing.tendrilCoilTurns": 3,
   "orders[0].acrotony01": 0.28,
