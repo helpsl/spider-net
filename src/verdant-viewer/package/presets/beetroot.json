@@ -1,5 +1,6 @@
 {
  "notes": [
+  "habit.taprootExposed01: the swollen root sits about half above the soil, its dark red shoulder showing under the leaves",
   "ecology.warmestMonthMaxC: its site: a cool-season root crop of rich soil",
   "orders[0].leaf.midribAlbedo: glossy leaves on crimson stalks; a round dark-red root half out of the ground",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
@@ -40,6 +41,7 @@
   "view.distanceM": 1.47,
   "view.targetHeightM": 0.2,
   "habit.subterraneanOrgan": "Taproot",
+  "habit.taprootExposed01": 0.45,
   "fruit.matureAlbedo": [0.144, 0.01, 0.03],
   "inflorescence.layout": "None",
   "orders[0].leaf.midribAlbedo": [0.392, 0.01, 0.051],

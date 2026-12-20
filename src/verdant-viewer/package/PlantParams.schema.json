@@ -4173,6 +4173,13 @@
           "$ref": "#/$defs/SubterraneanOrgan",
           "default": "None"
         },
+        "taprootExposed01": {
+          "description": "Taproot Shoulder: the share of a Taproot's length standing above the soil, the rosette's leaves rising from its top (a beetroot's or a globe radish's shoulder, a bulbing onion's upper half). 0 = all of it below.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.8,
+          "default": 0
+        },
         "clusterMaxSizeRatio": {
           "description": "Twig Clusters: Max Size. Subtrees (an axis of order 1 or more with everything on it) whose axes total at most this fraction of the main axis's length become instances of cluster templates (Template kind 'cluster'), shared by every seed. 0 = off. Range 0 .. 0.5.",
           "type": "number",
@@ -4191,7 +4198,7 @@
           "default": 0.1
         }
       },
-      "required": ["meristemLayout", "basalStemCount", "basalCrownRadiusM", "stemRowLengthM", "clonalSpreadM", "clonalEdgeEmergence01", "basalSpreadAngleDeg", "prostrate01", "subterraneanOrgan", "clusterMaxSizeRatio", "clusterTemplateCount", "clusterAgeStep01"],
+      "required": ["meristemLayout", "basalStemCount", "basalCrownRadiusM", "stemRowLengthM", "clonalSpreadM", "clonalEdgeEmergence01", "basalSpreadAngleDeg", "prostrate01", "subterraneanOrgan", "taprootExposed01", "clusterMaxSizeRatio", "clusterTemplateCount", "clusterAgeStep01"],
       "additionalProperties": false
     },
     "HabitPatch": {
@@ -4254,6 +4261,13 @@
           "description": "Underground storage organ. None; Taproot: one swollen root straight down, in the fruit's mature colour; StolonTubers: stolons from the stem bases, each ending in a tuber (tubers, a plant of branching axes only).",
           "$ref": "#/$defs/SubterraneanOrgan",
           "default": "None"
+        },
+        "taprootExposed01": {
+          "description": "Taproot Shoulder: the share of a Taproot's length standing above the soil, the rosette's leaves rising from its top (a beetroot's or a globe radish's shoulder, a bulbing onion's upper half). 0 = all of it below.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.8,
+          "default": 0
         },
         "clusterMaxSizeRatio": {
           "description": "Twig Clusters: Max Size. Subtrees (an axis of order 1 or more with everything on it) whose axes total at most this fraction of the main axis's length become instances of cluster templates (Template kind 'cluster'), shared by every seed. 0 = off. Range 0 .. 0.5.",
@@ -7636,6 +7650,13 @@
           "description": "Underground storage organ. None; Taproot: one swollen root straight down, in the fruit's mature colour; StolonTubers: stolons from the stem bases, each ending in a tuber (tubers, a plant of branching axes only).",
           "$ref": "#/$defs/SubterraneanOrgan",
           "default": "None"
+        },
+        "habit.taprootExposed01": {
+          "description": "Taproot Shoulder: the share of a Taproot's length standing above the soil, the rosette's leaves rising from its top (a beetroot's or a globe radish's shoulder, a bulbing onion's upper half). 0 = all of it below.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.8,
+          "default": 0
         },
         "habit.clusterMaxSizeRatio": {
           "description": "Twig Clusters: Max Size. Subtrees (an axis of order 1 or more with everything on it) whose axes total at most this fraction of the main axis's length become instances of cluster templates (Template kind 'cluster'), shared by every seed. 0 = off. Range 0 .. 0.5.",

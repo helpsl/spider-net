@@ -1,5 +1,6 @@
 {
  "notes": [
+  "habit.taprootExposed01: a bulbing onion sits about half above the soil, its leaves rising from the neck at its top",
   "ecology.warmestMonthMaxC: its site: a long-day crop of open, weed-free ground",
   "habit.subterraneanOrgan: a fan of hollow blue-green tubes from a bulb at the surface (drawn as a swollen root)",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
@@ -42,6 +43,7 @@
   "view.distanceM": 1.26,
   "view.targetHeightM": 0.25,
   "habit.subterraneanOrgan": "Taproot",
+  "habit.taprootExposed01": 0.5,
   "fruit.matureAlbedo": [0.479, 0.238, 0.023],
   "inflorescence.layout": "None",
   "orders[0].leaf.laminaThicknessM": 0.012,

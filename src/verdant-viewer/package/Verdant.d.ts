@@ -186,7 +186,8 @@ export type Preset = VerdantPreset;
  * habit.clonalSpreadM and clonalEdgeEmergence01: basal stems as a clonal stand, younger outward.
  * inflorescence.culmLeafCount and culmLeafLengthRatio: sheathed stem leaves on scapes (a
  * Flower-kind instance set whose part takes the leaves material). leaf.pinnaPeak01: where a
- * frond's longest pinnae stand (FrondShape.pinnaExp, the outline's exponent). */
+ * frond's longest pinnae stand (FrondShape.pinnaExp, the outline's exponent).
+ * habit.taprootExposed01: a taproot's shoulder above the soil, its rosette on its top. */
 export declare const API_VERSION: 39;
 export type ApiVersion = typeof API_VERSION;
 

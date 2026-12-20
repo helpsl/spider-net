@@ -430,6 +430,12 @@ export interface FlatParams {
   bractAlbedo: HexColor;
   /** Underground Storage Organ: a taproot, or stolons each ending in a tuber. Default "none". */
   subterranean: Subterranean;
+  /**
+   * Taproot Shoulder: the share of a Taproot's length standing above the soil, the rosette's
+   * leaves rising from its top (a beetroot's or a globe radish's shoulder, a bulbing onion's
+   * upper half). 0 = all of it below. Range 0 .. 0.8. Default 0.
+   */
+  taprootExposed: number;
   /** Stolons bearing a tuber, on the whole plant, shared round its stems. Range 1 .. 40. Default 8. */
   /** Pollen Structures: none or catkins (a pollen cone is a short stiff one). Default "none". */
   staminateLayout: StaminateLayout;

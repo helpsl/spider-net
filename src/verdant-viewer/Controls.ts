@@ -447,6 +447,7 @@ export const Sections: Section[] = [
     title: 'Roots', items: [
       { type: 'head', lbl: 'Taproot & Lateral Roots' },
       { type: 'select', k: 'subterranean', lbl: 'Storage Organ', opts: [['none', 'None'], ['taproot', 'Taproot'], ['stolon_tubers', 'Stolons with Tubers']] },
+      { type: 'range', k: 'taprootExposed', lbl: 'Taproot Shoulder above Soil', min: 0, max: 0.8, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'lateralRootCount', lbl: 'Lateral Roots', min: -1, max: 24, step: 1, fmt: v => (v < 0 ? 'Auto' : String(Math.round(v))) },
       { type: 'range', k: 'lateralRootLength', lbl: 'Lateral Root Reach (m)', min: -1, max: 20, step: 0.05, fmt: v => (v < 0 ? 'Auto' : v.toFixed(2)) },
       { type: 'range', k: 'lateralRootDipDeg', lbl: 'Lateral Root Dip (deg)', min: -1, max: 80, step: 1, fmt: v => (v < 0 ? 'Auto' : v.toFixed(0)) },

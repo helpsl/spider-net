@@ -1,5 +1,6 @@
 {
  "notes": [
+  "habit.taprootExposed01: a globe radish shows its upper third to half above the soil",
   "ecology.warmestMonthMaxC: its site: a quick cool-season crop",
   "habit.subterraneanOrgan: a few rough lobed leaves over a small red globe",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
@@ -40,6 +41,7 @@
   "view.distanceM": 1.04,
   "view.targetHeightM": 0.11,
   "habit.subterraneanOrgan": "Taproot",
+  "habit.taprootExposed01": 0.4,
   "fruit.matureAlbedo": [0.578, 0.013, 0.042],
   "inflorescence.layout": "None",
   "orders[0].leaf.marginLobeCount": 5,

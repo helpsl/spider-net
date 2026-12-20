@@ -59,7 +59,7 @@ const DEFAULTS = {
   fruitFlatness: 0.0, fruitLoment: 0.0, fruitGrav: 0.50, fruitCurve: 0.0,
   fruitWingCount: 0, fruitWingLength: 1.5, fruitWingWidth: 0.3, fruitWingSpreadDeg: 0, fruitCupuleCover: 0, fruitCupuleSpines: 0, fruitCalyxPersists: true, fruitTruncation: 0, fruitRipeNodDeg: 0, fruitSizeAtSet: 0, fruitFaceSeeds: 0, fruitFaceSeedRadius: 0.005, fruitFaceSeedSink: 0.6,
   fruitImmatureAlbedo: '#557c38', fruitMatureAlbedo: '#dc2626', bractAlbedo: '#5c192e',
-  subterranean: 'none', tuberCount: 8, tuberStolonLength: 0.12, tuberDepth: 0.08, tuberLength: 0.08, tuberElongation: 1.3, tuberInitiation: 0.4, tuberAlbedo: '#c8a868',
+  subterranean: 'none', taprootExposed: 0, tuberCount: 8, tuberStolonLength: 0.12, tuberDepth: 0.08, tuberLength: 0.08, tuberElongation: 1.3, tuberInitiation: 0.4, tuberAlbedo: '#c8a868',
   debugMode: 0, showCollider: false, showLightDirection: false,
   // perOrder[k] overrides any key for order k and up. null = automatic (the generator derives it).
   perOrder: [], maxBranches: 240,
@@ -179,6 +179,7 @@ const PARAM_TABLE = [
   ['basalSpread', 'habit.basalSpreadAngleDeg', 'n'],
   ['prostrate', 'habit.prostrate01', 'n'],
   ['subterranean', 'habit.subterraneanOrgan', 'e:VerdantSubterraneanOrgan'],
+  ['taprootExposed', 'habit.taprootExposed01', 'n'],
   ['clusterSizeRatio', 'habit.clusterMaxSizeRatio', 'n'],
   ['clusterTemplates', 'habit.clusterTemplateCount', 'n'],
   ['clusterAgeStep', 'habit.clusterAgeStep01', 'n'],

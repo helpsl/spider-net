@@ -757,6 +757,10 @@ export interface VerdantHabit {
    * colour; StolonTubers: stolons from the stem bases, each ending in a tuber (tubers, a plant of
    * branching axes only). Default "None". */
   subterraneanOrgan: VerdantSubterraneanOrgan;
+  /** Taproot Shoulder: the share of a Taproot's length standing above the soil, the rosette's
+   * leaves rising from its top (a beetroot's or a globe radish's shoulder, a bulbing onion's
+   * upper half). 0 = all of it below. Range 0 .. 0.8. Default 0. */
+  taprootExposed01: number;
   /** Twig Clusters: Max Size. Subtrees (an axis of order 1 or more with everything on it)
    * whose axes total at most this fraction of the main axis's length become instances of
    * cluster templates (Template kind 'cluster'), shared by every seed. 0 = off. Range
