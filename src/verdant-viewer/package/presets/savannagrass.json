@@ -1,5 +1,6 @@
 {
  "notes": [
+  "inflorescence.culmLeafCount: the culms are leafy, five sheathed blades 30 .. 45 cm on each",
   "ecology.warmestMonthMinC: its site: tropical savanna, summer rain, burnt most dry seasons",
   "orders[0].leaf.sizeM: blades 30-60 cm (Hyparrhenia); the culms, 2.4 m, make the tussock taller than a person, straw by the dry season",
   "inflorescence.peduncleLengthM: loose panicles 20-40 cm",
@@ -34,6 +35,8 @@
   "environment.season01": 0.55,
   "orders[0].leaf.sizeM": 0.6,
   "inflorescence.layout": "Panicle",
+  "inflorescence.culmLeafCount": 5,
+  "inflorescence.culmLeafLengthRatio": 0.75,
   "growth.bloomTimeYears": 0.27,
   "growth.floweringTimeYears": 0.05,
   "growth.ripeTimeYears": 0.4,

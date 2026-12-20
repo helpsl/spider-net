@@ -1,5 +1,6 @@
 {
  "notes": [
+  "inflorescence.culmLeafCount: two short stem leaves on each flowering stem, their sheaths inflated",
   "ecology.warmestMonthMinC: its site: blanket bog and wet tundra, standing in peat",
   "fruit.matureAlbedo: a sedge tussock; each stem carries one white tuft of seed hairs"
  ],
@@ -32,6 +33,8 @@
   "environment.season01": 0.5,
   "orders[0].leaf.sizeM": 0.38,
   "inflorescence.layout": "Solitary",
+  "inflorescence.culmLeafCount": 2,
+  "inflorescence.culmLeafLengthRatio": 0.3,
   "growth.bloomTimeYears": 0.27,
   "growth.floweringTimeYears": 0.05,
   "growth.ripeTimeYears": 0.4,

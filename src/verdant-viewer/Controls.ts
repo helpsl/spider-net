@@ -593,6 +593,8 @@ export const Sections: Section[] = [
       { type: 'range', k: 'peduncleGrav', lbl: 'Peduncle Gravitropism at 1 g', min: -1, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'scapeCount', lbl: 'Scapes (null = Auto)', min: 1, max: 80, step: 1, fmt: v => v == null ? 'auto' : String(Math.round(v)) },
       { type: 'range', k: 'scapeHeightRatio', lbl: 'Scape Height (x Leaf Size; null = Auto)', min: 0.1, max: 5, step: 0.05, fmt: v => v == null ? 'auto' : v.toFixed(2) },
+      { type: 'range', k: 'culmLeaves', lbl: 'Culm Leaves', min: 0, max: 6, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'culmLeafLength', lbl: 'Culm Leaf Length (x Leaf Size)', min: 0.05, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'scapeRadius', lbl: 'Scape Radius (m)', min: 0.0005, max: 0.08, step: 0.0005, fmt: v => v.toFixed(4) },
       { type: 'head', lbl: 'Bracts & Terminal Organ' },
       { type: 'range', k: 'spatheWrap', lbl: 'Spathe Wrap', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },

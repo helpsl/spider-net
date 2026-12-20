@@ -183,7 +183,9 @@ export type Preset = VerdantPreset;
  * bullaeAcrossCount: a blistered blade (BladeShape.bullate, bullaeAlong, bullaeAcross). A
  * blade has up to 192 rows (was 96), so a ruffle past 12 waves is drawn smoother.
  * orders[].minRadiusRatio: a pachycaul stem radius floor over the pipe model.
- * habit.clonalSpreadM and clonalEdgeEmergence01: basal stems as a clonal stand, younger outward. */
+ * habit.clonalSpreadM and clonalEdgeEmergence01: basal stems as a clonal stand, younger outward.
+ * inflorescence.culmLeafCount and culmLeafLengthRatio: sheathed stem leaves on scapes (a
+ * Flower-kind instance set whose part takes the leaves material). */
 export declare const API_VERSION: 39;
 export type ApiVersion = typeof API_VERSION;
 

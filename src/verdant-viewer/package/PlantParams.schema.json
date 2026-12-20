@@ -5684,6 +5684,20 @@
           "maximum": 0.08,
           "default": 0.012
         },
+        "culmLeafCount": {
+          "description": "Culm Leaves: stem leaves on each scape (a grass's culm), at nodes over its lower two thirds, alternate, each a sheath round the culm most of the way to the next node and a blade arching out from its top, in the leaves' summer albedo. 0 = a bare scape.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 6,
+          "default": 0
+        },
+        "culmLeafLengthRatio": {
+          "description": "A culm leaf's blade length, × the plant's leaf size; each higher one shorter, the top one (the flag leaf) 0.6 of the lowest. Its width is leaf.laminaAspect × its length.",
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1.5,
+          "default": 0.4
+        },
         "peduncleGravitropism": {
           "description": "Peduncle Gravitropism at 1 g: -1 up .. 1 down.",
           "type": "number",
@@ -5834,7 +5848,7 @@
           "default": [0.6, 0.414, 0.14]
         }
       },
-      "required": ["layout", "position", "terminalOrgan", "maxCount", "heightBias", "minHeight01", "peduncleLengthM", "scapeHeightRatio", "scapeCount", "scapeRadiusM", "peduncleGravitropism", "tierCount", "unitsPerTier", "flowersPerCluster", "spikeLengthM", "spikeRadiusM", "spikeFloretsPerM", "spikeTaper01", "spikeFloret", "spikeRowCount", "spikeAwnLengthM", "unitArcDeg", "unitSplay01", "unitAlong", "flowersPerApex", "apexFlowerAngleDeg", "apexFlowerTiltDeg", "apexFlowerProb01", "spatheWrap01", "bractAlbedo", "stalkAlbedo", "spikeletAlbedo", "spikeletRipeAlbedo"],
+      "required": ["layout", "position", "terminalOrgan", "maxCount", "heightBias", "minHeight01", "peduncleLengthM", "scapeHeightRatio", "scapeCount", "scapeRadiusM", "culmLeafCount", "culmLeafLengthRatio", "peduncleGravitropism", "tierCount", "unitsPerTier", "flowersPerCluster", "spikeLengthM", "spikeRadiusM", "spikeFloretsPerM", "spikeTaper01", "spikeFloret", "spikeRowCount", "spikeAwnLengthM", "unitArcDeg", "unitSplay01", "unitAlong", "flowersPerApex", "apexFlowerAngleDeg", "apexFlowerTiltDeg", "apexFlowerProb01", "spatheWrap01", "bractAlbedo", "stalkAlbedo", "spikeletAlbedo", "spikeletRipeAlbedo"],
       "additionalProperties": false
     },
     "InflorescencePatch": {
@@ -5900,6 +5914,20 @@
           "minimum": 0.0005,
           "maximum": 0.08,
           "default": 0.012
+        },
+        "culmLeafCount": {
+          "description": "Culm Leaves: stem leaves on each scape (a grass's culm), at nodes over its lower two thirds, alternate, each a sheath round the culm most of the way to the next node and a blade arching out from its top, in the leaves' summer albedo. 0 = a bare scape.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 6,
+          "default": 0
+        },
+        "culmLeafLengthRatio": {
+          "description": "A culm leaf's blade length, × the plant's leaf size; each higher one shorter, the top one (the flag leaf) 0.6 of the lowest. Its width is leaf.laminaAspect × its length.",
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1.5,
+          "default": 0.4
         },
         "peduncleGravitropism": {
           "description": "Peduncle Gravitropism at 1 g: -1 up .. 1 down.",
@@ -8303,6 +8331,20 @@
           "minimum": 0.0005,
           "maximum": 0.08,
           "default": 0.012
+        },
+        "inflorescence.culmLeafCount": {
+          "description": "Culm Leaves: stem leaves on each scape (a grass's culm), at nodes over its lower two thirds, alternate, each a sheath round the culm most of the way to the next node and a blade arching out from its top, in the leaves' summer albedo. 0 = a bare scape.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 6,
+          "default": 0
+        },
+        "inflorescence.culmLeafLengthRatio": {
+          "description": "A culm leaf's blade length, × the plant's leaf size; each higher one shorter, the top one (the flag leaf) 0.6 of the lowest. Its width is leaf.laminaAspect × its length.",
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1.5,
+          "default": 0.4
         },
         "inflorescence.peduncleGravitropism": {
           "description": "Peduncle Gravitropism at 1 g: -1 up .. 1 down.",

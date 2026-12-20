@@ -1,5 +1,6 @@
 {
  "notes": [
+  "inflorescence.culmLeafCount, peduncleLengthM: each flowering culm carries three sheathed stem leaves, shorter than the basal ones, under a spreading panicle 25 cm long (10 .. 30 cm in the field)",
   "ecology.warmestMonthMinC: its site: almost anywhere with a little soil",
   "fruit.setFraction01: most florets set grain",
   "flower.petalLengthM: florets under 1 cm",
@@ -34,6 +35,9 @@
   "environment.season01": 0.35,
   "orders[0].leaf.sizeM": 1.25,
   "inflorescence.layout": "Panicle",
+  "inflorescence.culmLeafCount": 3,
+  "inflorescence.culmLeafLengthRatio": 0.3,
+  "inflorescence.peduncleLengthM": 0.25,
   "growth.bloomTimeYears": 0.27,
   "growth.floweringTimeYears": 0.05,
   "growth.ripeTimeYears": 0.4,

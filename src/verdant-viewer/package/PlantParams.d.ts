@@ -1090,6 +1090,13 @@ export interface VerdantInflorescence {
   scapeCount: number | null;
   /** A ground rosette's scape radius at its base (m). Range 0.0005 .. 0.08. Default 0.012. */
   scapeRadiusM: number;
+  /** Culm Leaves: stem leaves on each scape (a grass's culm), at nodes over its lower two thirds,
+   * alternate, each a sheath round the culm most of the way to the next node and a blade arching
+   * out from its top, in the leaves' summer albedo. 0 = a bare scape. Range 0 .. 6. Default 0. */
+  culmLeafCount: number;
+  /** A culm leaf's blade length, × the plant's leaf size; each higher one shorter, the top one (the
+   * flag leaf) 0.6 of the lowest. Its width is leaf.laminaAspect × its length. Range 0.05 .. 1.5. Default 0.4. */
+  culmLeafLengthRatio: number;
   /** Peduncle Gravitropism at 1 g: -1 up .. 1 down. Range -1 .. 1. Default 0.45. */
   peduncleGravitropism: number;
   /** Tiers along the Rachis. A tiered whorl's and a panicle's tiers along the rachis; a raceme has 2
