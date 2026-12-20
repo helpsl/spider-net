@@ -80,7 +80,7 @@ const BakeSkip = 1, NormalSkip = 2;
  */
 type Pictures = [WebGLTexture, WebGLTexture, WebGLTexture];
 /** Where there's no picture: a normal straight up; the upper side, open to the sky. */
-const NoNormal: [number, number, number] = [0.5, 1, 0.5], NoSurface: [number, number, number] = [1, 1, 0];
+const NoNormal: [number, number, number] = [0.5, 1, 0.5], NoSurface: [number, number, number] = [1, 1, 0.5];
 /** Round the clusters (transparent): dark foliage, so edges blend to it. */
 const Background: [number, number, number] = [0.14, 0.24, 0.1];
 /**
@@ -309,29 +309,58 @@ vec2 frameGrid(vec3 d, out vec2 base) {
 
 /** The cluster pictures' three views, read and blended (see spriteVertexShader). */
 const clusterViewsGLSL = `
-in vec3 v_view0;
-in vec3 v_view1;
-in vec3 v_view2;
+in vec3 v_local;
+flat in vec3 v_eye;
+flat in vec2 v_block;
 flat in vec4 v_cells01;
 flat in vec2 v_cell2;
 flat in vec3 v_weights;
 in vec2 v_grain;
 uniform sampler2D u_atlas;
+uniform sampler2D u_surfaces;  // and which side of them is seen (1: the upper), how open they are to the sky, and their depth (bakeFragmentShader)
 uniform vec2 u_atlasCells;
-// A view's picture coordinates (0..1 across it) at this pixel, and where
-// that is in the atlas: as TreeCards' (outside a view's picture, that view
-// has nothing; and half a texel inside its cell at the level read, so
-// filtering doesn't take in the next cell's).
-vec2 viewUv(vec3 view) {
-  return view.xy / view.z * 0.5 + 0.5;
-}
+${ClusterFramesGLSL}
 float inView(vec2 uv) {
   return step(abs(uv.x - 0.5), 0.5) * step(abs(uv.y - 0.5), 0.5);
 }
-vec2 atlasAt(vec2 cell, vec2 uv) {
-  float texels = max(length(dFdx(uv)), length(dFdy(uv))) * ${CellPixels.toFixed(1)};
-  float inset = min(0.5 * max(texels, 1.0) / ${CellPixels.toFixed(1)}, 0.5);
+// Where picture point uv (0..1 across it) of the view in atlas cell 'cell'
+// is in the atlas: as TreeCards' (half a texel inside its cell at the
+// level read, so filtering doesn't take in the next cell's; 'texels': a
+// screen pixel's width across the picture, in a view's texels, for a
+// picture 'pixels' across).
+vec2 atlasAt(vec2 cell, vec2 uv, float texels, float pixels) {
+  float inset = min(0.5 * max(texels, 1.0) / pixels, 0.5);
   return (cell + clamp(uv, inset, 1.0 - inset)) / u_atlasCells;
+}
+// Where the ray from the camera through this pixel meets the plane 's'
+// (picture half sizes) out of the cluster's centre towards view d, as that
+// view's picture coordinates (r, u: its picture's axes). In the tree's
+// frame, from the cluster's centre, in the picture's half sizes (v_local,
+// v_eye: the sprites' shader).
+vec2 onPlane(vec3 d, vec3 r, vec3 u, float s) {
+  vec3 ray = v_local - v_eye;
+  float t = (s - dot(v_eye, d)) / min(dot(ray, d), -1e-4);
+  vec3 p = v_eye + ray * t;
+  return vec2(dot(p, r), dot(p, u)) * 0.5 + 0.5;
+}
+// One view (its grid point 'frame', in atlas cell 'cell'), where the ray
+// meets the leaves it shows: first where it meets the view's plane through
+// the cluster's centre, then where it meets the depth the view's leaves
+// stand at there (bakeFragmentShader), read there. Filtered as across the
+// plane (the depth's steps from leaf to leaf would pick the levels read
+// pixel by pixel). Its picture there, and that point in the atlas. (Read
+// where the ray meets their planes, three views 45° apart showed three
+// sets of leaves at a pixel, none in the others' places: a smear.)
+vec4 viewPicture(vec2 frame, vec2 cell, out vec2 uv, out vec2 at) {
+  vec3 d = frameDirection(frame), r, u;
+  frameAxes(d, r, u);
+  vec2 plane = onPlane(d, r, u, 0.0);
+  vec2 gx = dFdx(plane), gy = dFdy(plane);
+  float texels = max(length(gx), length(gy)) * ${CellPixels.toFixed(1)};
+  float depth = (textureGrad(u_surfaces, atlasAt(cell, plane, texels * 0.5, ${(CellPixels / 2).toFixed(1)}), gx / u_atlasCells, gy / u_atlasCells).z - 0.5) * 4.0;
+  uv = onPlane(d, r, u, depth);
+  at = atlasAt(cell, uv, texels, ${CellPixels.toFixed(1)});
+  return textureGrad(u_atlas, at, gx / u_atlasCells, gy / u_atlasCells) * inView(uv);
 }
 // The three views blended: each one's leaves cut out on its own (sharply,
 // about a pixel wide), and how much of the pixel they cover between them
@@ -341,10 +370,11 @@ vec2 atlasAt(vec2 cell, vec2 uv) {
 // ones seen 45° apart don't, the average is under the cut everywhere and
 // the leaves are lost; from below, a quarter of a crown's.)
 vec4 clusterPicture(out vec2 dominant) {
-  vec2 uv0 = viewUv(v_view0), uv1 = viewUv(v_view1), uv2 = viewUv(v_view2);
-  vec2 a0 = atlasAt(v_cells01.xy, uv0), a1 = atlasAt(v_cells01.zw, uv1), a2 = atlasAt(v_cell2, uv2);
-  vec4 p0 = texture(u_atlas, a0) * inView(uv0), p1 = texture(u_atlas, a1) * inView(uv1), p2 = texture(u_atlas, a2) * inView(uv2);
-  vec2 texel = uv0 * ${CellPixels.toFixed(1)};
+  vec2 uv0, uv1, uv2, a0, a1, a2;
+  vec4 p0 = viewPicture(v_cells01.xy - v_block, v_cells01.xy, uv0, a0);
+  vec4 p1 = viewPicture(v_cells01.zw - v_block, v_cells01.zw, uv1, a1);
+  vec4 p2 = viewPicture(v_cell2 - v_block, v_cell2, uv2, a2);
+  vec2 texel = v_local.xy * ${(CellPixels / 2).toFixed(1)};
   float texels = min(length(dFdx(texel)), length(dFdy(texel)));
   float edge = max(min(texels, 1.0) * 0.3, 1e-3);
   vec3 cut = clamp((vec3(p0.a, p1.a, p2.a) - 0.5) / edge + 0.5, 0.0, 1.0) * v_weights;
@@ -430,13 +460,15 @@ layout (location = 2) in vec2 a_corner;
 layout (location = 3) in vec2 a_cell;     // its block's first view, in atlas cells
 layout (location = 9) in float a_carrier;   // the limb's sway point that carries the cluster in the wind + 1 (0: none)
 uniform float u_crownHeight;              // the crown's middle, in the tree's frame
-// The three views blended (see ClusterFramesGLSL): each one's picture
-// coordinates as a ratio (x, y over z), exact across the card, since both
-// are linear in the point on it; which views (atlas cells, flat); and
-// their weights.
-out vec3 v_view0;
-out vec3 v_view1;
-out vec3 v_view2;
+// The three views blended (see ClusterFramesGLSL): the card's point and the
+// camera, from the cluster's centre in the tree's frame, in the picture's
+// half sizes (each view's picture coordinates are worked out from them
+// pixel by pixel, where the ray meets its leaves: see clusterViewsGLSL);
+// which views (atlas cells, flat; the block's first, so the views' places
+// in the grid); and their weights.
+out vec3 v_local;
+flat out vec3 v_eye;
+flat out vec2 v_block;
 flat out vec4 v_cells01;
 flat out vec2 v_cell2;
 flat out vec3 v_weights;
@@ -452,19 +484,6 @@ ${shared}
 ${WindInstancedGLSL}
 ${SunShadeGLSL}
 ${ClusterFramesGLSL}
-// View 'cell' of the cluster (the tree's frame: x, up, z), as a ratio giving
-// its picture coordinates at card point p: where the ray from the camera
-// through p meets the view's plane through the cluster's centre c (half:
-// the picture's half size there). As the cards' (TreeCards' viewAt).
-vec3 viewAt(vec2 cell, vec3 p, vec3 c, vec3 x, vec3 up, vec3 z, float half_) {
-  vec3 d = frameDirection(cell), r, u;
-  frameAxes(d, r, u);
-  vec3 dW = x * d.x + up * d.y + z * d.z;
-  vec3 rW = x * r.x + up * r.y + z * r.z;
-  vec3 uW = x * u.x + up * u.y + z * u.z;
-  float cd = dot(c, dW), pd = dot(p, dW);
-  return vec3((dot(p, rW) * cd - dot(c, rW) * pd) / half_, (dot(p, uW) * cd - dot(c, uW) * pd) / half_, pd);
-}
 void main() {
   vec3 x, z;
   // (In the wind: the picture goes where its limb does.)
@@ -494,9 +513,10 @@ void main() {
     c0 = cellBase + vec2(1.0); c1 = cellBase + vec2(1.0, 0.0); c2 = cellBase + vec2(0.0, 1.0);
     w = vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
   }
-  v_view0 = viewAt(c0, world, centre, treeX, a_up, treeZ, half_);
-  v_view1 = viewAt(c1, world, centre, treeX, a_up, treeZ, half_);
-  v_view2 = viewAt(c2, world, centre, treeX, a_up, treeZ, half_);
+  vec3 fromCentre = world - centre;
+  v_local = vec3(dot(fromCentre, treeX), dot(fromCentre, a_up), dot(fromCentre, treeZ)) / half_;
+  v_eye = -vec3(dot(centre, treeX), dot(centre, a_up), dot(centre, treeZ)) / half_;
+  v_block = a_cell;
   v_cells01 = vec4(a_cell + c0, a_cell + c1);
   v_cell2 = a_cell + c2;
   v_weights = w;
@@ -531,7 +551,6 @@ in vec2 v_shade;
 in vec3 v_treeX;
 in vec3 v_treeZ;
 uniform sampler2D u_normals;   // the pictures' surfaces' normals in the tree's frame, as lit (bakeFragmentShader)
-uniform sampler2D u_surfaces;  // and which side of them is seen (1: the upper) and how open they are to the sky
 uniform vec3 u_through;        // the light through a leaf (TreeMesh's LeafThrough)
 uniform vec4 u_under;          // a leaf's underside's albedo over its upper side's (TreeMesh's LeafUnder; w: 1 where it has one)
 uniform float u_gloss;         // the leaves' roughness (TreeMesh's LeafRough; 0: no gloss drawn)
@@ -1039,6 +1058,7 @@ in vec3 v_at;
 in vec3 v_round;
 uniform float u_normalUp;   // how far the part's normals are turned up (Verdant's normalUp)
 uniform vec3 u_toCamera;
+uniform float u_reach;      // the cluster's (the picture's half size; the view seen from 4 times that, out to 8: see bakeTree)
 layout (location = 0) out vec4 outColor;
 layout (location = 1) out vec4 outNormal;
 layout (location = 2) out vec4 outSurface;
@@ -1060,7 +1080,11 @@ void main() {
   }
   outColor = vec4(colour, 1.0);
   outNormal = vec4(n * 0.5 + 0.5, 1.0);
-  outSurface = vec4(upperSeen, v_open, 0.0, 1.0);
+  // And how far it stands out of the plane through the cluster's centre,
+  // towards the view, in reaches (from -2 to 2): for reading each view where
+  // the ray meets its leaves (see clusterViewsGLSL).
+  float seen = 0.05 + gl_FragCoord.z * (8.0 * u_reach - 0.05);
+  outSurface = vec4(upperSeen, v_open, clamp((4.0 - seen / u_reach) * 0.25 + 0.5, 0.0, 1.0), 1.0);
 }`;
 
 /** A point in a tree's own frame (see Placed.toTree), reused. */
@@ -1352,7 +1376,7 @@ export default class NearTrees {
   }
 
   private baking: { program: WebGLProgram, viewProjection: WebGLUniformLocation | null, instanced: WebGLUniformLocation | null, tubeUniforms: TubeUniforms,
-    normalUp: WebGLUniformLocation | null, ownGreen: WebGLUniformLocation | null, toCamera: WebGLUniformLocation | null } | null = null;
+    normalUp: WebGLUniformLocation | null, ownGreen: WebGLUniformLocation | null, toCamera: WebGLUniformLocation | null, reach: WebGLUniformLocation | null } | null = null;
 
   /** The clusters' pictures' program (see bakeTree): made once (made again each time, it held up a frame on a phone). */
   private bakeProgram() {
@@ -1360,7 +1384,7 @@ export default class NearTrees {
     if (!this.baking) {
       const program = CreateShaderProgram(gl, bakeVertexShader, bakeFragmentShader);
       this.baking = { program, viewProjection: GetUniformLocation(gl, program, 'u_viewProjection'), instanced: GetUniformLocation(gl, program, 'u_instanced'), tubeUniforms: TubeUniformsOf(gl, program),
-        normalUp: gl.getUniformLocation(program, 'u_normalUp'), ownGreen: gl.getUniformLocation(program, 'u_ownGreen'), toCamera: gl.getUniformLocation(program, 'u_toCamera') };
+        normalUp: gl.getUniformLocation(program, 'u_normalUp'), ownGreen: gl.getUniformLocation(program, 'u_ownGreen'), toCamera: gl.getUniformLocation(program, 'u_toCamera'), reach: gl.getUniformLocation(program, 'u_reach') };
     }
     return this.baking;
   }
@@ -1401,7 +1425,7 @@ export default class NearTrees {
       return { entry: this.speciesEntry(tree, [], null) };
     // (Drawn larger than they're kept: see BakeSkip.)
     const cellDrawn = CellPixels << BakeSkip, blockDrawn = ClusterFrames * cellDrawn;
-    const { program: bake, viewProjection: viewProjectionLocation, instanced: instancedLocation, tubeUniforms, normalUp, ownGreen, toCamera } = this.bakeProgram();
+    const { program: bake, viewProjection: viewProjectionLocation, instanced: instancedLocation, tubeUniforms, normalUp, ownGreen, toCamera, reach: reachLocation } = this.bakeProgram();
     const view = mat4.create(), projection = mat4.create(), viewProjection = mat4.create();
 
     // The whole tree: its own meshes (its trunk and limbs, and its clusters, by index ranges) and its copies of templates.
@@ -1476,6 +1500,7 @@ export default class NearTrees {
           + onGPU.sets.reduce((sum, set) => sum + set.runs[cluster * 2 + 1] * set.indexCount / 3, 0);
         const left = (cluster - first) * blockDrawn;
         mat4.ortho(projection, -reach, reach, -reach, reach, 0.05, reach * 8);
+        gl.uniform1f(reachLocation, reach);
         for (let j = 0; j < ClusterFrames; j++)
           for (let i = 0; i < ClusterFrames; i++) {
             if (drawn > 0 && drawn + triangles > BakeTriangles) {
