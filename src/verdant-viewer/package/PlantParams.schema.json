@@ -1760,6 +1760,13 @@
           "maximum": 1,
           "default": 1
         },
+        "deadLeavesKept01": {
+          "description": "Dead Leaves Kept: the share of the bare nodes below foliageStart01 that keep their dead leaf, dry and hanging down the axis (a sugarcane's trash, a ripening cereal's lower leaves), coloured rosette.deadLeafAlbedo. Simple leaves only. 0 = all shed.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
         "clumpingIndex01": {
           "description": "Foliage Clumping Index (shade share).",
           "type": "number",
@@ -1986,7 +1993,7 @@
           "default": null
         }
       },
-      "required": ["bearsLeaves", "foliageStart01", "leavesPerCluster", "leafDensity", "sizeM", "sizeAtTipRatio", "complexity", "compoundOrder", "laminaAspect", "laminaPeakPos01", "laminaApexRoundness01", "laminaBaseRoundness01", "laminaThicknessM", "laminaClosure01", "laminaCamber", "laminaBendDeg", "bladeArch", "bladeVFoldDeg", "petioleLengthRatio", "petioleThicknessRatio", "petioleInsertion01", "marginSerration01", "marginToothCount", "marginRuffle01", "marginRuffleWaves", "bladeBullate01", "bullaeAlongCount", "bullaeAcrossCount", "marginLobeCount", "marginLobeDepth01", "lobing", "lobeTaper01", "palmateFusion01", "plicationDeg", "variantCount", "outlineJitter01", "holeCount", "holeSize01", "holePos01", "tearCount", "tearDepth01", "tearDroop01", "tearGap01", "midribRadiusRatio", "laminaSag", "droopDeg", "angleJitterDeg", "normalUpBias01", "abscission01", "clumpingIndex01", "variegation01", "pinnaPairCount", "subPinnaPairCount", "pinnaLengthRatio", "pinnaPeak01", "terminalLeaflet", "pinnaAngleDeg", "pinnaApexSweepDeg", "pinnaDroopDeg", "interjectedLeafletRatio", "palmateHalfSpreadDeg", "circinateCoil", "rachisRadiusRatio", "cladodeWidthRatio", "cladodeThicknessRatio", "cladodeOvalProfile01", "padSinusDeg", "padVeinCount", "pitcherHoodRatio", "pitcherWingRatio", "pitcherLipRatio", "pitcherMouthSlopeRatio", "nodeSheathRatio", "nodeSheathExtent01", "abaxialAlbedo", "springAlbedo", "summerAlbedo", "autumnAlbedo", "variegationAlbedo", "sheathAlbedo", "stipeAlbedo", "midribAlbedo", "petioleAlbedo"],
+      "required": ["bearsLeaves", "foliageStart01", "leavesPerCluster", "leafDensity", "sizeM", "sizeAtTipRatio", "complexity", "compoundOrder", "laminaAspect", "laminaPeakPos01", "laminaApexRoundness01", "laminaBaseRoundness01", "laminaThicknessM", "laminaClosure01", "laminaCamber", "laminaBendDeg", "bladeArch", "bladeVFoldDeg", "petioleLengthRatio", "petioleThicknessRatio", "petioleInsertion01", "marginSerration01", "marginToothCount", "marginRuffle01", "marginRuffleWaves", "bladeBullate01", "bullaeAlongCount", "bullaeAcrossCount", "marginLobeCount", "marginLobeDepth01", "lobing", "lobeTaper01", "palmateFusion01", "plicationDeg", "variantCount", "outlineJitter01", "holeCount", "holeSize01", "holePos01", "tearCount", "tearDepth01", "tearDroop01", "tearGap01", "midribRadiusRatio", "laminaSag", "droopDeg", "angleJitterDeg", "normalUpBias01", "abscission01", "deadLeavesKept01", "clumpingIndex01", "variegation01", "pinnaPairCount", "subPinnaPairCount", "pinnaLengthRatio", "pinnaPeak01", "terminalLeaflet", "pinnaAngleDeg", "pinnaApexSweepDeg", "pinnaDroopDeg", "interjectedLeafletRatio", "palmateHalfSpreadDeg", "circinateCoil", "rachisRadiusRatio", "cladodeWidthRatio", "cladodeThicknessRatio", "cladodeOvalProfile01", "padSinusDeg", "padVeinCount", "pitcherHoodRatio", "pitcherWingRatio", "pitcherLipRatio", "pitcherMouthSlopeRatio", "nodeSheathRatio", "nodeSheathExtent01", "abaxialAlbedo", "springAlbedo", "summerAlbedo", "autumnAlbedo", "variegationAlbedo", "sheathAlbedo", "stipeAlbedo", "midribAlbedo", "petioleAlbedo"],
       "additionalProperties": false
     },
     "LeafPatch": {
@@ -2323,6 +2330,13 @@
           "minimum": 0,
           "maximum": 1,
           "default": 1
+        },
+        "deadLeavesKept01": {
+          "description": "Dead Leaves Kept: the share of the bare nodes below foliageStart01 that keep their dead leaf, dry and hanging down the axis (a sugarcane's trash, a ripening cereal's lower leaves), coloured rosette.deadLeafAlbedo. Simple leaves only. 0 = all shed.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
         },
         "clumpingIndex01": {
           "description": "Foliage Clumping Index (shade share).",
@@ -2879,6 +2893,13 @@
           "minimum": 0,
           "maximum": 1,
           "default": 1
+        },
+        "deadLeavesKept01": {
+          "description": "Dead Leaves Kept: the share of the bare nodes below foliageStart01 that keep their dead leaf, dry and hanging down the axis (a sugarcane's trash, a ripening cereal's lower leaves), coloured rosette.deadLeafAlbedo. Simple leaves only. 0 = all shed.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
         },
         "clumpingIndex01": {
           "description": "Foliage Clumping Index (shade share).",
@@ -9815,6 +9836,13 @@
           "minimum": 0,
           "maximum": 1,
           "default": 1
+        },
+        "^orders\\[[0-9]+\\]\\.leaf\\.deadLeavesKept01$": {
+          "description": "Dead Leaves Kept: the share of the bare nodes below foliageStart01 that keep their dead leaf, dry and hanging down the axis (a sugarcane's trash, a ripening cereal's lower leaves), coloured rosette.deadLeafAlbedo. Simple leaves only. 0 = all shed.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
         },
         "^orders\\[[0-9]+\\]\\.leaf\\.clumpingIndex01$": {
           "description": "Foliage Clumping Index (shade share).",

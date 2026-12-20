@@ -43,7 +43,7 @@ const DEFAULTS = {
   petioleRatio: 0.08, petioleThickness: 0, petioleInsertion: 0.0, laminaThickness: 0.0, laminaClosure: 0.0,
   marginSerration: 0.0, variegation: 0.0, abaxialAlbedo: '#486a46',
   pinnaePairs: 8, bladeArch: 0.22, bladeVFold: 14, laminaCamber: 0.0, marginRuffle: 0.0,
-  rosetteHeading: 0.0, leafDensity: 1.0, abscission: 1.0, season: 0.32, normalBias: 0.55,
+  rosetteHeading: 0.0, leafDensity: 1.0, abscission: 1.0, deadLeavesKept: 0, season: 0.32, normalBias: 0.55,
   trunkHeight: 5.5, trunkRadius: 0.36, flare: 1.4, insertionAngle: 46, forkProb: 0.1596, leafSize: 0.45,
   inflorescenceType: 'none', inflPos: 'terminal', terminalOrgan: 'none',
   // Times as fractions of the year; fruitFallTime null = a quarter year after ripe.
@@ -508,6 +508,7 @@ const PARAM_TABLE = [
   ['leafAngleJitterDeg', 'orders.leaf.angleJitterDeg', 'n'],
   ['normalBias', 'orders.leaf.normalUpBias01', 'n'],
   ['abscission', 'orders.leaf.abscission01', 'n'],
+  ['deadLeavesKept', 'orders.leaf.deadLeavesKept01', 'n'],
   ['clumpingIndex', 'orders.leaf.clumpingIndex01', 'n'],
   ['variegation', 'orders.leaf.variegation01', 'n'],
   ['pinnaePairs', 'orders.leaf.pinnaPairCount', 'n'],

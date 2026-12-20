@@ -262,6 +262,12 @@ export interface FlatParams {
   leafDensity: number;
   /** Deciduousness (Share of Leaves Shed Each Year). Range 0 .. 1. Default 1. */
   abscission: number;
+  /**
+   * Dead Leaves Kept: the share of the bare nodes below foliageStart01 that keep their dead
+   * leaf, dry and hanging down the axis (a sugarcane's trash, a ripening cereal's lower
+   * leaves), coloured rosette.deadLeafAlbedo. Simple leaves only. 0 = all shed. Range 0 .. 1. Default 0.
+   */
+  deadLeavesKept: number;
   /** Season. Range 0 .. 1. Default 0.32. */
   season: number;
   /** Canopy Normal Up-Bias. Range 0 .. 1. Default 0.55. */

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].leaf.deadLeavesKept01: the lower cane keeps most of its dry leaves (trash) clinging by their sheaths unless stripped; few varieties shed them cleanly",
   "ecology.warmestMonthMinC: its site: wet tropics and irrigated lowlands",
   "habit.basalStemCount: a stool of thick jointed canes, bare below, with long arching blades at the top",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
@@ -49,6 +50,7 @@
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].leaf.leafDensity": 1,
   "orders[0].leaf.foliageStart01": 0.6,
+  "orders[0].leaf.deadLeavesKept01": 0.7,
   "orders[0].leaf.abscission01": 0,
   "orders[0].leaf.summerAlbedo": [0.099, 0.2, 0.04],
   "inflorescence.layout": "None",
