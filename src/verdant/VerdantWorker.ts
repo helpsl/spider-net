@@ -22,7 +22,7 @@ export type ToWorker =
 /** Worker → page. */
 export type FromWorker =
   /** A plant: Verdant's PlantResult as its block, and its recorded organ sets' meshes (MeshStream blocks), each with the set's material. */
-  | { type: 'plant', id: number, block: ArrayBuffer, recorded: { material: 'leaves' | 'reproductive', block: ArrayBuffer }[], leafUnder: [number, number, number] }
+  | { type: 'plant', id: number, block: ArrayBuffer, recorded: { material: 'leaves' | 'reproductive', block: ArrayBuffer }[], leafUnder: [number, number, number], leafThroughGiven: boolean }
   | { type: 'error', id: number, message: string }
   /** A twig-cluster pool baked (Verdant's ClusterPoolHandler). */
   | { type: 'clusterPool', key: string, pool: ArrayBuffer };
@@ -64,7 +64,9 @@ scope.onmessage = (event: MessageEvent<ToWorker>) => {
     const leaf = module.defaults().orders[0].leaf, asked = message.params.orders?.[0]?.leaf;
     const under = asked?.abaxialAlbedo ?? leaf.abaxialAlbedo, upper = asked?.summerAlbedo ?? leaf.summerAlbedo;
     const leafUnder = under.map((v, c) => v / Math.max(1e-4, upper[c])) as [number, number, number];
-    post({ type: 'plant', id: message.id, block, recorded, leafUnder }, [block, ...recorded.map((r) => r.block)]);
+    // Whether the light through a leaf is given outright (material.leafTransmittance), not its albedo at the season times a ratio (see Season's LeafThroughAt).
+    const given = message.params.material?.leafTransmittance !== undefined ? message.params.material.leafTransmittance : module.defaults().material.leafTransmittance;
+    post({ type: 'plant', id: message.id, block, recorded, leafUnder, leafThroughGiven: given !== null && given !== undefined }, [block, ...recorded.map((r) => r.block)]);
   }).catch((e: unknown) => {
     if (message.type === 'generate')
       post({ type: 'error', id: message.id, message: e instanceof Error ? e.message : String(e) });

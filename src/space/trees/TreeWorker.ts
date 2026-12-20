@@ -2,7 +2,7 @@
 import type { InstanceSet, MeshStream } from "../../verdant/package/Verdant";
 import type { Plant, PlantTemplate as Template } from "../../verdant/VerdantGenerator";
 import { DecodeInstances, InstanceFloats as LeafInstanceStride } from "../../verdant/Instances";
-import { ColourAt, CropWeightAt, TimelineAt } from "../../verdant/Season";
+import { ColourAt, CropWeightAt, GrowSeason, TimelineAt } from "../../verdant/Season";
 import { CrossSection, DecodeTubes, ProfileSides, TubeTexels, type TubePiece } from "./Tubes";
 import { BuildTreeWind, TubePositions } from "./Wind";
 import { ShadeCells, type TreeShade, DetailedChunks, LeafChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, DetailedTemplateBytes, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreeTubes, type TreeSpecies, type TreeReply, type TreeRequest } from "./TreeTypes";
@@ -91,7 +91,7 @@ const BranchRadius = 0.006;
  */
 function Merge(plant: Plant, season: number, leafScale: number, tint: number, trunkOrders: number, templates: Map<string, TreeTemplate>): TreeMesh {
   // (The leaves' material: as DetailedTemplateOf's.)
-  const leaves = plant.materials.leaves, through = leaves.extensions?.KHR_materials_diffuse_transmission;
+  const leaves = plant.materials.leaves;
   const vertices: number[] = [];
   /** The rest of the own meshes' triangles, each with where it is (its centroid, or its leaf's base), for clustering, and whether it's there this season. */
   const rest: number[] = [];
@@ -393,7 +393,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   return {
     Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Height: height, Radius: radius,
     Box: [box[0], box[1], box[2], box[3], box[4], box[5]], Clusters: Float32Array.from(clusters), Sets: sets, ...wood,
-    LeafThrough: (through?.diffuseTransmissionColorFactor ?? [1, 1, 1]).map((c) => c * (through?.diffuseTransmissionFactor ?? 0)) as [number, number, number],
+    LeafThrough: LeafThroughAt(plant, season),
     LeafUnder: [...plant.leafUnder, leaves.doubleSided ? 1 : 0] as [number, number, number, number],
     LeafRough: leaves.pbrMetallicRoughness.roughnessFactor,
   };
@@ -848,6 +848,54 @@ function TemplateReach(template: Template) {
   return reach;
 }
 
+/** An sRGB channel (the meshes' colours: VerdantGenerator's ToSrgb) back to linear. */
+const FromSrgb = (c: number) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+
+const throughs = new WeakMap<Plant, Map<number, [number, number, number]>>();
+/**
+ * The light through the plant's leaves in `season` (its glTF diffuse
+ * transmission: factor × colour, linear). Verdant works it out as the
+ * leaves' albedo at the season they're grown for times a ratio
+ * (LeafTransmittance), so a red maple glows red against the sun and an
+ * autumn crown orange; but the game grows each plant once, at GrowSeason,
+ * and shows it in every season. So: the grown plant's, times its leaves'
+ * albedo now over then (each channel, linear, over all its leaves), as
+ * Verdant would have it grown for now. Given outright (leafTransmittance),
+ * it's the same all year.
+ */
+function LeafThroughAt(plant: Plant, season: number): [number, number, number] {
+  const through = plant.materials.leaves.extensions?.KHR_materials_diffuse_transmission;
+  const grown = (through?.diffuseTransmissionColorFactor ?? [1, 1, 1]).map((c) => c * (through?.diffuseTransmissionFactor ?? 0)) as [number, number, number];
+  if (plant.leafThroughGiven || !through)
+    return grown;
+  let byPlant = throughs.get(plant);
+  if (!byPlant)
+    throughs.set(plant, byPlant = new Map());
+  const known = byPlant.get(season);
+  if (known)
+    return known;
+  const now = [0, 0, 0], then = [0, 0, 0];
+  const add = (mesh: MeshStream | null | undefined) => {
+    if (!mesh || !mesh.color)
+      return;
+    for (let v = 0; v < mesh.vertexCount; v++)
+      for (let c = 0; c < 3; c++) {
+        now[c] += FromSrgb(ColourAt(mesh, v, c, season, plant.seasonKeys));
+        then[c] += FromSrgb(ColourAt(mesh, v, c, GrowSeason, plant.seasonKeys));
+      }
+  };
+  for (const template of plant.templates.values())
+    for (const part of template.parts)
+      if (part.material === 'leaves')
+        add([...part.lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0));
+  for (const { material, mesh } of plant.recordedMeshes)
+    if (material === 'leaves')
+      add(mesh);
+  const at = grown.map((g, c) => then[c] > 1e-9 ? Math.min(1, g * now[c] / then[c]) : g) as [number, number, number];
+  byPlant.set(season, at);
+  return at;
+}
+
 /**
  * A template for drawing whole (DetailedTemplate) in `season`: each part at
  * its coarsest level of detail, without the triangles that aren't there
@@ -856,9 +904,9 @@ function TemplateReach(template: Template) {
  * cluster's vertices).
  */
 function DetailedTemplateOf(template: Template, season: number, plant: Plant): DetailedTemplate {
-  // The leaves' material: the light through a leaf, and its underside.
-  const leaves = plant.materials.leaves, through = leaves.extensions?.KHR_materials_diffuse_transmission;
-  const leafThrough = (through?.diffuseTransmissionColorFactor ?? [1, 1, 1]).map((c) => c * (through?.diffuseTransmissionFactor ?? 0)) as [number, number, number];
+  // The leaves' material: the light through a leaf (in the season), and its underside.
+  const leaves = plant.materials.leaves;
+  const leafThrough = LeafThroughAt(plant, season);
   const leafUnder: [number, number, number, number] = [...plant.leafUnder, leaves.doubleSided ? 1 : 0];
   const fruit = template.timeline === 'fruit';
   const parts: DetailedTemplate['Parts'] = [];
