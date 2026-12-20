@@ -738,6 +738,13 @@ export interface VerdantHabit {
   /** A planted row: the basal stems stand evenly along a row this long (m) instead of in the ring (a
    * hedgerow's). 0 = the ring. Range 0 .. 30. Default 0. */
   stemRowLengthM: number;
+  /** Clonal Stand: the basal stems rise over a patch this radius (m), off creeping rhizomes or
+   * rooting stems, instead of from the ring; the farther out a stem stands, the later it emerged
+   * (clonalEdgeEmergence01), so the stand is youngest and lowest at its edge. 0 = the ring. Range 0 .. 15. Default 0. */
+  clonalSpreadM: number;
+  /** When a clonal stand's outermost stems emerged, as a fraction of the time to maturity; nearer
+   * ones emerged in proportion to their distance from the centre. Range 0 .. 0.9. Default 0.6. */
+  clonalEdgeEmergence01: number;
   /** Basal Spread. Range 0 .. 78. Default 2. */
   basalSpreadAngleDeg: number;
   /** Prostrate (Procumbent) Habit at 1 g. Range 0 .. 1. Default 0. */

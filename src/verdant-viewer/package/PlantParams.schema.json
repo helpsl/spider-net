@@ -4119,6 +4119,20 @@
           "maximum": 30,
           "default": 0
         },
+        "clonalSpreadM": {
+          "description": "Clonal Stand: the basal stems rise over a patch this radius (m), off creeping rhizomes or rooting stems, instead of from the ring; the farther out a stem stands, the later it emerged (clonalEdgeEmergence01), so the stand is youngest and lowest at its edge. 0 = the ring.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 15,
+          "default": 0
+        },
+        "clonalEdgeEmergence01": {
+          "description": "When a clonal stand's outermost stems emerged, as a fraction of the time to maturity; nearer ones emerged in proportion to their distance from the centre.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.9,
+          "default": 0.6
+        },
         "basalSpreadAngleDeg": {
           "description": "Basal Spread.",
           "type": "number",
@@ -4156,7 +4170,7 @@
           "default": 0.1
         }
       },
-      "required": ["meristemLayout", "basalStemCount", "basalCrownRadiusM", "stemRowLengthM", "basalSpreadAngleDeg", "prostrate01", "subterraneanOrgan", "clusterMaxSizeRatio", "clusterTemplateCount", "clusterAgeStep01"],
+      "required": ["meristemLayout", "basalStemCount", "basalCrownRadiusM", "stemRowLengthM", "clonalSpreadM", "clonalEdgeEmergence01", "basalSpreadAngleDeg", "prostrate01", "subterraneanOrgan", "clusterMaxSizeRatio", "clusterTemplateCount", "clusterAgeStep01"],
       "additionalProperties": false
     },
     "HabitPatch": {
@@ -4186,6 +4200,20 @@
           "minimum": 0,
           "maximum": 30,
           "default": 0
+        },
+        "clonalSpreadM": {
+          "description": "Clonal Stand: the basal stems rise over a patch this radius (m), off creeping rhizomes or rooting stems, instead of from the ring; the farther out a stem stands, the later it emerged (clonalEdgeEmergence01), so the stand is youngest and lowest at its edge. 0 = the ring.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 15,
+          "default": 0
+        },
+        "clonalEdgeEmergence01": {
+          "description": "When a clonal stand's outermost stems emerged, as a fraction of the time to maturity; nearer ones emerged in proportion to their distance from the centre.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.9,
+          "default": 0.6
         },
         "basalSpreadAngleDeg": {
           "description": "Basal Spread.",
@@ -7526,6 +7554,20 @@
           "minimum": 0,
           "maximum": 30,
           "default": 0
+        },
+        "habit.clonalSpreadM": {
+          "description": "Clonal Stand: the basal stems rise over a patch this radius (m), off creeping rhizomes or rooting stems, instead of from the ring; the farther out a stem stands, the later it emerged (clonalEdgeEmergence01), so the stand is youngest and lowest at its edge. 0 = the ring.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 15,
+          "default": 0
+        },
+        "habit.clonalEdgeEmergence01": {
+          "description": "When a clonal stand's outermost stems emerged, as a fraction of the time to maturity; nearer ones emerged in proportion to their distance from the centre.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.9,
+          "default": 0.6
         },
         "habit.basalSpreadAngleDeg": {
           "description": "Basal Spread.",

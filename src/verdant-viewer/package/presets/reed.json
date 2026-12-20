@@ -1,5 +1,6 @@
 {
  "notes": [
+  "habit.clonalSpreadM, basalStemCount: a patch of a stand spreading by rhizome, 1.2 m across with its shorter, younger canes at the edge, at the low end of a field stand's 50 .. 200 canes a square metre",
   "ecology.warmestMonthMinC: its site: shallow water and wet margins, in wide stands",
   "habit.basalStemCount: a stand of jointed canes off one creeping rhizome, each ending in a plume",
   "inflorescence.layout: the plume is a panicle at each tip; leaning one-sided plumes wait on inflorescence.scapeLeanDeg",
@@ -66,9 +67,11 @@
   "environment.season01": 0.6,
   "growth.bloomTimeYears": 0.3,
   "growth.floweringTimeYears": 0.1,
-  "view.distanceM": 5.08,
+  "view.distanceM": 6.2,
   "view.targetHeightM": 1.45,
-  "habit.basalStemCount": 24,
+  "habit.basalStemCount": 60,
+  "habit.clonalSpreadM": 0.6,
+  "habit.clonalEdgeEmergence01": 0.5,
   "habit.basalCrownRadiusM": 0.3,
   "habit.basalSpreadAngleDeg": 4,
   "orders[0].leaf.springAlbedo": [0.115, 0.2, 0.041],

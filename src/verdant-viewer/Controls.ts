@@ -313,6 +313,8 @@ export const Sections: Section[] = [
       { type: 'range', k: 'orders', lbl: 'Branch Orders', min: 1, max: 8, step: 1, fmt: v => String(Math.round(v)) },
       { type: 'range', k: 'stemCount', lbl: 'Basal Stems', min: 1, max: 60, step: 1, fmt: v => String(Math.round(v)) },
       { type: 'range', k: 'stemRowLength', lbl: 'Stems Planted in a Row (m; 0 = Ring)', min: 0, max: 30, step: 0.1, fmt: v => v.toFixed(1) },
+      { type: 'range', k: 'clonalSpread', lbl: 'Clonal Stand Radius', min: 0, max: 15, step: 0.1, fmt: v => v.toFixed(1) + ' m' },
+      { type: 'range', k: 'clonalEdgeEmergence', lbl: 'Clonal Edge Emergence', min: 0, max: 0.9, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'basalSpread', lbl: 'Basal Spread', min: 0, max: 78, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'prostrate', lbl: 'Prostrate (Procumbent) Habit at 1 g', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'head', lbl: 'Branching' },

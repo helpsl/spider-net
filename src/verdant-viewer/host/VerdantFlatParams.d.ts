@@ -115,6 +115,17 @@ export interface FlatParams {
   crownRadius: number;
   /** Basal stems along a planted row this long (m); 0 = the ring. Default 0. */
   stemRowLength: number;
+  /**
+   * Clonal Stand: the basal stems rise over a patch this radius (m), off creeping rhizomes or
+   * rooting stems, instead of from the ring; the farther out a stem stands, the later it emerged
+   * (clonalEdgeEmergence01), so the stand is youngest and lowest at its edge. 0 = the ring. Range 0 .. 15. Default 0.
+   */
+  clonalSpread: number;
+  /**
+   * When a clonal stand's outermost stems emerged, as a fraction of the time to maturity; nearer
+   * ones emerged in proportion to their distance from the centre. Range 0 .. 0.9. Default 0.6.
+   */
+  clonalEdgeEmergence: number;
   /** Basal Spread. Range 0 .. 78. Default 2. */
   basalSpread: number;
   /** Basitony ↔ Acrotony (Shrub ↔ Tree): lateral length from lateralLengthTaper's taper (0) to longest at mid-axis (1); sets the auto spawnStart and bearsLeaves. Range 0 .. 1. Default 0.82. */
