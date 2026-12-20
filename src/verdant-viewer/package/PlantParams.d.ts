@@ -421,6 +421,10 @@ export interface VerdantLeaf {
   subPinnaPairCount: number;
   /** Pinna Length (of the frond). null = auto. Range 0 .. 0.5. Default null. */
   pinnaLengthRatio: number | null;
+  /** Where along the blade (0 base .. 1 tip) a frond's longest pinnae stand: its outline
+   * sin(π u^e) with u^e = 0.5 here, shorter pinnae below and above (0.45: a lanceolate fern
+   * frond's). null = about 0.34 (e = 0.65). Range 0.15 .. 0.8. Default null. */
+  pinnaPeak01: number | null;
   /** Terminal Leaflet (odd-pinnate). Default false. */
   terminalLeaflet: boolean;
   /** Pinna Angle to Rachis. Range 10 .. 90. Default 59.8. */

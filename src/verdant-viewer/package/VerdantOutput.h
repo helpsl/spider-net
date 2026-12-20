@@ -1241,8 +1241,10 @@ struct VerdantFrondShape {
   double subPairs;
   uint8_t terminal; /* 0 or 1 */
   uint8_t padding1[7];
-  /* A pinna's length (× the frond's, × ageF^1.5, × its place's envelope). */
+  /* A pinna's length (× the frond's, × ageF^1.5, × its place's envelope sin(π u^pinnaExp), u
+   * its place along the blade, 0..1). */
   double pinnaLength;
+  double pinnaExp;
   double angleDeg;
   double apexSweepDeg;
   double droopDeg;
@@ -1259,22 +1261,23 @@ struct VerdantFrondShape {
   double stipeEnd;
   double stipeColor[3];
 };
-VERDANT_LAYOUT(sizeof(VerdantFrondShape) == 136);
+VERDANT_LAYOUT(sizeof(VerdantFrondShape) == 144);
 VERDANT_LAYOUT(offsetof(VerdantFrondShape, pairs) == 0);
 VERDANT_LAYOUT(offsetof(VerdantFrondShape, bipinnate) == 8);
 VERDANT_LAYOUT(offsetof(VerdantFrondShape, subPairs) == 16);
 VERDANT_LAYOUT(offsetof(VerdantFrondShape, terminal) == 24);
 VERDANT_LAYOUT(offsetof(VerdantFrondShape, pinnaLength) == 32);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, angleDeg) == 40);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, apexSweepDeg) == 48);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, droopDeg) == 56);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, circinateCoil) == 64);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, rachisRadius) == 72);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, aspect) == 80);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, stipe) == 88);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, segments) == 96);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, stipeEnd) == 104);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, stipeColor) == 112);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, pinnaExp) == 40);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, angleDeg) == 48);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, apexSweepDeg) == 56);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, droopDeg) == 64);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, circinateCoil) == 72);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, rachisRadius) == 80);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, aspect) == 88);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, stipe) == 96);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, segments) == 104);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, stipeEnd) == 112);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, stipeColor) == 120);
 
 /* Fronds (pinnate leaves of a rosette, leaf.leafComplexity pinnate): each a rachis
  * walk bearing pinnae, each pinna a blade (BladeShape), with the stipe and rachis as
@@ -1301,15 +1304,15 @@ struct VerdantFrondOrganSet {
   uint32_t drawCount;
   VerdantList draws; /* of float */
 };
-VERDANT_LAYOUT(sizeof(VerdantFrondOrganSet) == 440);
+VERDANT_LAYOUT(sizeof(VerdantFrondOrganSet) == 448);
 VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, years) == 0);
 VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, blade) == 8);
 VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, frond) == 272);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, blades) == 408);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, organCount) == 416);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, organs) == 420);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, drawCount) == 428);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, draws) == 432);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, blades) == 416);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, organCount) == 424);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, organs) == 428);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, drawCount) == 436);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, draws) == 440);
 
 /* One of a frond's blade grids. */
 struct VerdantFrondBlade {

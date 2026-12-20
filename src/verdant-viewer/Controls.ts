@@ -537,6 +537,7 @@ export const Sections: Section[] = [
       { type: 'range', k: 'pinnaePairs', lbl: 'Pinna Pairs / Lobes (Palmate: at Least 3)', min: 1, max: 60, step: 1, fmt: v => String(Math.round(v)) },
       { type: 'check', k: 'pinnaTerminal', lbl: 'Terminal Leaflet (Imparipinnate)' },
       { type: 'range', k: 'subPinnaePairs', lbl: 'Pinnule Pairs (Bipinnate)', min: 1, max: 12, step: 1, fmt: v => String(Math.round(v)) },
+      { type: 'range', k: 'pinnaPeak', lbl: 'Longest Pinnae at (null = Auto)', min: 0.15, max: 0.8, step: 0.01, fmt: v => v == null ? 'auto' : v.toFixed(2) },
       { type: 'range', k: 'pinnaLengthFrac', lbl: 'Pinna Length (of Frond; left = auto)', min: 0, max: 0.5, step: 0.005, fmt: v => (v != null && v > 0 ? v.toFixed(3) : 'auto') },
       { type: 'range', k: 'interjectedLeafletRatio', lbl: 'Interjected Leaflets (of the Pinnae There; 0 none)', min: 0, max: 0.6, step: 0.01, fmt: v => (v > 0 ? v.toFixed(2) : 'none') },
       { type: 'range', k: 'pinnaAngleDeg', lbl: 'Pinna Angle to Rachis', min: 10, max: 90, step: 1, fmt: v => Math.round(v) + '°' },

@@ -1795,6 +1795,13 @@
           "maximum": 0.5,
           "default": null
         },
+        "pinnaPeak01": {
+          "description": "Where along the blade (0 base .. 1 tip) a frond's longest pinnae stand: its outline sin(π u^e) with u^e = 0.5 here, shorter pinnae below and above (0.45: a lanceolate fern frond's). null = about 0.34 (e = 0.65).",
+          "type": ["number", "null"],
+          "minimum": 0.15,
+          "maximum": 0.8,
+          "default": null
+        },
         "terminalLeaflet": {
           "description": "Terminal Leaflet (odd-pinnate).",
           "type": "boolean",
@@ -1979,7 +1986,7 @@
           "default": null
         }
       },
-      "required": ["bearsLeaves", "foliageStart01", "leavesPerCluster", "leafDensity", "sizeM", "sizeAtTipRatio", "complexity", "compoundOrder", "laminaAspect", "laminaPeakPos01", "laminaApexRoundness01", "laminaBaseRoundness01", "laminaThicknessM", "laminaClosure01", "laminaCamber", "laminaBendDeg", "bladeArch", "bladeVFoldDeg", "petioleLengthRatio", "petioleThicknessRatio", "petioleInsertion01", "marginSerration01", "marginToothCount", "marginRuffle01", "marginRuffleWaves", "bladeBullate01", "bullaeAlongCount", "bullaeAcrossCount", "marginLobeCount", "marginLobeDepth01", "lobing", "lobeTaper01", "palmateFusion01", "plicationDeg", "variantCount", "outlineJitter01", "holeCount", "holeSize01", "holePos01", "tearCount", "tearDepth01", "tearDroop01", "tearGap01", "midribRadiusRatio", "laminaSag", "droopDeg", "angleJitterDeg", "normalUpBias01", "abscission01", "clumpingIndex01", "variegation01", "pinnaPairCount", "subPinnaPairCount", "pinnaLengthRatio", "terminalLeaflet", "pinnaAngleDeg", "pinnaApexSweepDeg", "pinnaDroopDeg", "interjectedLeafletRatio", "palmateHalfSpreadDeg", "circinateCoil", "rachisRadiusRatio", "cladodeWidthRatio", "cladodeThicknessRatio", "cladodeOvalProfile01", "padSinusDeg", "padVeinCount", "pitcherHoodRatio", "pitcherWingRatio", "pitcherLipRatio", "pitcherMouthSlopeRatio", "nodeSheathRatio", "nodeSheathExtent01", "abaxialAlbedo", "springAlbedo", "summerAlbedo", "autumnAlbedo", "variegationAlbedo", "sheathAlbedo", "stipeAlbedo", "midribAlbedo", "petioleAlbedo"],
+      "required": ["bearsLeaves", "foliageStart01", "leavesPerCluster", "leafDensity", "sizeM", "sizeAtTipRatio", "complexity", "compoundOrder", "laminaAspect", "laminaPeakPos01", "laminaApexRoundness01", "laminaBaseRoundness01", "laminaThicknessM", "laminaClosure01", "laminaCamber", "laminaBendDeg", "bladeArch", "bladeVFoldDeg", "petioleLengthRatio", "petioleThicknessRatio", "petioleInsertion01", "marginSerration01", "marginToothCount", "marginRuffle01", "marginRuffleWaves", "bladeBullate01", "bullaeAlongCount", "bullaeAcrossCount", "marginLobeCount", "marginLobeDepth01", "lobing", "lobeTaper01", "palmateFusion01", "plicationDeg", "variantCount", "outlineJitter01", "holeCount", "holeSize01", "holePos01", "tearCount", "tearDepth01", "tearDroop01", "tearGap01", "midribRadiusRatio", "laminaSag", "droopDeg", "angleJitterDeg", "normalUpBias01", "abscission01", "clumpingIndex01", "variegation01", "pinnaPairCount", "subPinnaPairCount", "pinnaLengthRatio", "pinnaPeak01", "terminalLeaflet", "pinnaAngleDeg", "pinnaApexSweepDeg", "pinnaDroopDeg", "interjectedLeafletRatio", "palmateHalfSpreadDeg", "circinateCoil", "rachisRadiusRatio", "cladodeWidthRatio", "cladodeThicknessRatio", "cladodeOvalProfile01", "padSinusDeg", "padVeinCount", "pitcherHoodRatio", "pitcherWingRatio", "pitcherLipRatio", "pitcherMouthSlopeRatio", "nodeSheathRatio", "nodeSheathExtent01", "abaxialAlbedo", "springAlbedo", "summerAlbedo", "autumnAlbedo", "variegationAlbedo", "sheathAlbedo", "stipeAlbedo", "midribAlbedo", "petioleAlbedo"],
       "additionalProperties": false
     },
     "LeafPatch": {
@@ -2350,6 +2357,13 @@
           "type": ["number", "null"],
           "minimum": 0,
           "maximum": 0.5,
+          "default": null
+        },
+        "pinnaPeak01": {
+          "description": "Where along the blade (0 base .. 1 tip) a frond's longest pinnae stand: its outline sin(π u^e) with u^e = 0.5 here, shorter pinnae below and above (0.45: a lanceolate fern frond's). null = about 0.34 (e = 0.65).",
+          "type": ["number", "null"],
+          "minimum": 0.15,
+          "maximum": 0.8,
           "default": null
         },
         "terminalLeaflet": {
@@ -2899,6 +2913,13 @@
           "type": ["number", "null"],
           "minimum": 0,
           "maximum": 0.5,
+          "default": null
+        },
+        "pinnaPeak01": {
+          "description": "Where along the blade (0 base .. 1 tip) a frond's longest pinnae stand: its outline sin(π u^e) with u^e = 0.5 here, shorter pinnae below and above (0.45: a lanceolate fern frond's). null = about 0.34 (e = 0.65).",
+          "type": ["number", "null"],
+          "minimum": 0.15,
+          "maximum": 0.8,
           "default": null
         },
         "terminalLeaflet": {
@@ -9786,6 +9807,13 @@
           "type": ["number", "null"],
           "minimum": 0,
           "maximum": 0.5,
+          "default": null
+        },
+        "^orders\\[[0-9]+\\]\\.leaf\\.pinnaPeak01$": {
+          "description": "Where along the blade (0 base .. 1 tip) a frond's longest pinnae stand: its outline sin(π u^e) with u^e = 0.5 here, shorter pinnae below and above (0.45: a lanceolate fern frond's). null = about 0.34 (e = 0.65).",
+          "type": ["number", "null"],
+          "minimum": 0.15,
+          "maximum": 0.8,
           "default": null
         },
         "^orders\\[[0-9]+\\]\\.leaf\\.terminalLeaflet$": {

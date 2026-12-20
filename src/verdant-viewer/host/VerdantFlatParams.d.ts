@@ -575,6 +575,12 @@ export interface FlatParams {
   gravTropOnset: number;
   /** Pinna Length (of Frond; left = auto). Range 0 .. 0.5. null: derived (auto). Default null. */
   pinnaLengthFrac: number | null;
+  /**
+   * Where along the blade (0 base .. 1 tip) a frond's longest pinnae stand: its outline
+   * sin(π u^e) with u^e = 0.5 here, shorter pinnae below and above (0.45: a lanceolate fern
+   * frond's). null = about 0.34 (e = 0.65). Range 0.15 .. 0.8. Default null.
+   */
+  pinnaPeak: number | null;
   /** Terminal Leaflet (Imparipinnate). Default false. */
   pinnaTerminal: boolean;
   /** Pinna Angle to Rachis. Range 10 .. 90. Default 59.8. */

@@ -1040,7 +1040,7 @@ export const VsFrond = `#version 300 es
   precision highp float; precision highp int;
   uniform highp sampler2D uOrg, uLay;
   uniform int uPairs, uBip, uSubPairs, uSegs, uStipeEnd, uEntries;
-  uniform float uPinLen, uPinAng, uSweep, uDroop, uCirc, uRachR, uAspect, uStipe;
+  uniform float uPinLen, uPinExp, uPinAng, uSweep, uDroop, uCirc, uRachR, uAspect, uStipe;
   uniform vec3 uStipeCol;
   ${BladeGlsl}
   vec4 R(int j) { return texelFetch(uOrg, ivec2(j, gl_InstanceID), 0); }
@@ -1096,7 +1096,7 @@ export const VsFrond = `#version 300 es
         float pu = (float(k) + 0.5) / float(uPairs);
         // (the segment it leaves from: the first whose end passes it)
         while (si < uSegs && !(pu < ((float(si + 1) * du - uStipe) / span))) { rstep(si, p, d, side, up, arch, ageF, coil, du, ds); si++; }
-        float pLen = sz * pinFrac * sin(pow(pu, 0.65) * PI);
+        float pLen = sz * pinFrac * sin(pow(pu, uPinExp) * PI);
         if (pLen < 0.006) { hide(); return; }
         float angB = radians(uPinAng) - radians(uSweep) * clamp((pu - 0.55) / 0.45, 0.0, 1.0), droop = radians(uDroop);
         int d0 = k * (1 + nb);

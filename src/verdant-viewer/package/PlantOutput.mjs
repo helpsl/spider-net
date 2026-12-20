@@ -52,7 +52,7 @@ function readPlantResultAt(v, a) {
 
 function readCrownAt(v, a) {
   const o = {};
-  o.groups = list(v, a, 440, readFrondOrganSetAt);
+  o.groups = list(v, a, 448, readFrondOrganSetAt);
   return o;
 }
 
@@ -418,16 +418,17 @@ function readFrondShapeAt(v, a) {
   o.subPairs = v.getFloat64(a + 16, true);
   o.terminal = v.getUint8(a + 24) !== 0;
   o.pinnaLength = v.getFloat64(a + 32, true);
-  o.angleDeg = v.getFloat64(a + 40, true);
-  o.apexSweepDeg = v.getFloat64(a + 48, true);
-  o.droopDeg = v.getFloat64(a + 56, true);
-  o.circinateCoil = v.getFloat64(a + 64, true);
-  o.rachisRadius = v.getFloat64(a + 72, true);
-  o.aspect = v.getFloat64(a + 80, true);
-  o.stipe = v.getFloat64(a + 88, true);
-  o.segments = v.getFloat64(a + 96, true);
-  o.stipeEnd = v.getFloat64(a + 104, true);
-  o.stipeColor = fixed(v, a + 112, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.pinnaExp = v.getFloat64(a + 40, true);
+  o.angleDeg = v.getFloat64(a + 48, true);
+  o.apexSweepDeg = v.getFloat64(a + 56, true);
+  o.droopDeg = v.getFloat64(a + 64, true);
+  o.circinateCoil = v.getFloat64(a + 72, true);
+  o.rachisRadius = v.getFloat64(a + 80, true);
+  o.aspect = v.getFloat64(a + 88, true);
+  o.stipe = v.getFloat64(a + 96, true);
+  o.segments = v.getFloat64(a + 104, true);
+  o.stipeEnd = v.getFloat64(a + 112, true);
+  o.stipeColor = fixed(v, a + 120, 3, 8, (v, a) => v.getFloat64(a, true));
   return o;
 }
 
@@ -438,11 +439,11 @@ function readFrondOrganSetAt(v, a) {
   o.years = v.getFloat64(a, true);
   o.blade = readBladeShapeAt(v, a + 8);
   o.frond = readFrondShapeAt(v, a + 272);
-  o.blades = list(v, a + 408, 24, readFrondBladeAt);
-  o.organCount = v.getUint32(a + 416, true);
-  o.organs = typed(v, a + 420, Float32Array);
-  o.drawCount = v.getUint32(a + 428, true);
-  o.draws = typed(v, a + 432, Float32Array);
+  o.blades = list(v, a + 416, 24, readFrondBladeAt);
+  o.organCount = v.getUint32(a + 424, true);
+  o.organs = typed(v, a + 428, Float32Array);
+  o.drawCount = v.getUint32(a + 436, true);
+  o.draws = typed(v, a + 440, Float32Array);
   return o;
 }
 

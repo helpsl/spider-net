@@ -229,7 +229,7 @@ export function FrondUniforms(prog: WebGLProgram, F: FrondShape) {
   const u = (k: string) => Loc(prog, k);
   gl.uniform1i(u('uPairs'), F.pairs); gl.uniform1i(u('uBip'), F.bipinnate ? 1 : 0); gl.uniform1i(u('uSubPairs'), F.subPairs);
   gl.uniform1i(u('uSegs'), F.segments); gl.uniform1i(u('uStipeEnd'), F.stipeEnd);
-  gl.uniform1f(u('uPinLen'), F.pinnaLength); gl.uniform1f(u('uPinAng'), F.angleDeg); gl.uniform1f(u('uSweep'), F.apexSweepDeg);
+  gl.uniform1f(u('uPinLen'), F.pinnaLength); gl.uniform1f(u('uPinExp'), F.pinnaExp); gl.uniform1f(u('uPinAng'), F.angleDeg); gl.uniform1f(u('uSweep'), F.apexSweepDeg);
   gl.uniform1f(u('uDroop'), F.droopDeg); gl.uniform1f(u('uCirc'), F.circinateCoil); gl.uniform1f(u('uRachR'), F.rachisRadius);
   gl.uniform1f(u('uAspect'), F.aspect); gl.uniform1f(u('uStipe'), F.stipe); gl.uniform3fv(u('uStipeCol'), F.stipeColor);
 }

@@ -759,8 +759,10 @@ export interface FrondShape {
   bipinnate: boolean;
   subPairs: number;
   terminal: boolean;
-  /** A pinna's length (× the frond's, × ageF^1.5, × its place's envelope). */
+  /** A pinna's length (× the frond's, × ageF^1.5, × its place's envelope sin(π u^pinnaExp), u
+   * its place along the blade, 0..1). */
   pinnaLength: number;
+  pinnaExp: number;
   angleDeg: number;
   apexSweepDeg: number;
   droopDeg: number;

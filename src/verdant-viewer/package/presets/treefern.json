@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].leaf.pinnaPeak01: lanceolate fronds, the lowest pinnae much reduced, broadest a little below the middle",
   "ecology.warmestMonthMinC: its site: wet forest gullies, cloud forest; never dry air",
   "orders[0].leaf.circinateCoil: a fibrous trunk under a crown of fern fronds; new fronds unroll, dead ones hang as a skirt",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -45,6 +46,7 @@
   "orders[0].leaf.abscission01": 0,
   "orders[0].leaf.petioleLengthRatio": 0.2,
   "orders[0].leaf.pinnaLengthRatio": 0.2,
+  "orders[0].leaf.pinnaPeak01": 0.42,
   "orders[0].leaf.pinnaAngleDeg": 78,
   "orders[0].leaf.pinnaApexSweepDeg": 30,
   "orders[0].leaf.pinnaDroopDeg": 12,

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].leaf.pinnaPeak01: the leaflets larger toward the leaf's tip, the lowest pair small, the end leaflet largest",
   "ecology.warmestMonthMinC: its site: a warm-season annual of rich soil",
   "growth.shootDieDownTimeYears: herbaceous: the shoots die with the season",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
@@ -65,6 +66,7 @@
   "orders[0].leaf.complexity": "Pinnate",
   "orders[0].leaf.pinnaPairCount": 4,
   "orders[0].leaf.pinnaLengthRatio": 0.25,
+  "orders[0].leaf.pinnaPeak01": 0.6,
   "orders[0].leaf.terminalLeaflet": true,
   "orders[0].leaf.sizeM": 0.32,
   "orders[0].leaf.laminaAspect": 1,
