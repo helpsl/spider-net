@@ -826,8 +826,10 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
 
   vec3 sand = vec3(0.76, 0.70, 0.50);
   // Drier on ridges and in some broad patches (yellower), lusher in hollows (deeper green).
+  // (Matched to the grass's cards as they render beside it, in summer and
+  // autumn alike: the field's colour where they hand over to it.)
   float dryness = clamp(variety * 1.4 + relief / 50.0, -0.6, 0.8);
-  vec3 meadow = mix(vec3(0.27, 0.45, 0.20), dryness > 0.0 ? vec3(0.42, 0.47, 0.22) : vec3(0.17, 0.38, 0.15), abs(dryness));
+  vec3 meadow = mix(vec3(0.38, 0.51, 0.26), dryness > 0.0 ? vec3(0.59, 0.54, 0.29) : vec3(0.24, 0.43, 0.20), abs(dryness));
   // Regions tens of kilometres across: drier ones steppe, the grass gone
   // to straw and the soil showing; wetter ones lusher and darker.
   float arid = clamp(climate * 5.0, -1.0, 1.0);
