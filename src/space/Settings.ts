@@ -76,6 +76,12 @@ export interface GameSettings {
    */
   WholeTreesWithin: number;
   /**
+   * Of the other near trees, their clusters of leaves with the camera or
+   * the player within this many metres of their reach are drawn in 3D as
+   * a whole tree's are (NearTrees' near clusters), not as pictures; 0: none.
+   */
+  LeavesWithin: number;
+  /**
    * The grass is 3D tussocks out to this many metres from the player
    * (GrassRenderer's tier), pictures beyond. Taken as the game loads.
    */
@@ -106,7 +112,7 @@ export const SolidNearDistance = 250;
 const StorageKey = 'space-game-settings-2';
 const OldStorageKey = 'space-game-settings';
 const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeWind: true, TreeBudget: true, TreeDetail: 'Normal', TreeDistance3D: 40, LeafPictureSize: 64, CompressLeafPictures: true,
-  WholeTreesWithin: 1.5, GrassDistance: 12 };
+  WholeTreesWithin: 1.5, LeavesWithin: 10, GrassDistance: 12 };
 
 function load(): GameSettings {
   try {

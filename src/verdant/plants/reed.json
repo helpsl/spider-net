@@ -1,0 +1,114 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 10,
+  "warmestMonthMaxC": 38,
+  "coldestMonthMinC": -35,
+  "coldestMonthMaxC": 15,
+  "soilMoistureMin01": 0.75,
+  "soilMoistureMax01": 1,
+  "soilDepthNeededM": 0.2,
+  "soilFertilityNeeded01": 0.3,
+  "soilPHMin": 4.5,
+  "soilPHMax": 8.5
+ },
+ "seed": 11465,
+ "roots": {
+  "vigorInWaterCulture01": 1,
+  "vigorInMist01": 1
+ },
+ "material": {
+  "leafRoughness01": 0.5,
+  "leafTransmittanceRatio": 0.675
+ },
+ "orders": [
+  {
+   "branchingHabit": "Monopodial",
+   "phyllotaxis": "Distichous",
+   "apicalDominance01": 1,
+   "stemChlorophyll01": 0.9,
+   "lengthM": 2.8,
+   "radiusScaleM": 0.006,
+   "tipRadiusRatio": 0.3,
+   "internodeLengthM": 0.2,
+   "tropism": {
+    "gravitropism": -1.2,
+    "selfWeightSag": 0.15
+   },
+   "leaf": {
+    "complexity": "Simple",
+    "sizeM": 0.42,
+    "laminaAspect": 0.07,
+    "laminaPeakPos01": 0.35,
+    "laminaApexRoundness01": 0,
+    "petioleLengthRatio": 0,
+    "nodeSheathRatio": 0.15,
+    "bladeArch": 0.6,
+    "bladeVFoldDeg": 14,
+    "marginRuffle01": 0,
+    "marginRuffleWaves": 12,
+    "leavesPerCluster": 1,
+    "leafDensity": 1,
+    "foliageStart01": 0.2,
+    "abscission01": 0,
+    "springAlbedo": [
+     0.115,
+     0.2,
+     0.041
+    ],
+    "summerAlbedo": [
+     0.099,
+     0.2,
+     0.043
+    ],
+    "autumnAlbedo": [
+     0.584,
+     0.434,
+     0.144
+    ]
+   }
+  }
+ ],
+ "orderCount": 1,
+ "wood": {
+  "disusedPipesPerYear": 0,
+  "woodAreaPerLeafArea": 0.00006,
+  "internodeConstriction01": 0.04,
+  "nodalRingBulgeRatio": 0.03
+ },
+ "inflorescence": {
+  "layout": "Panicle",
+  "position": "Terminal",
+  "maxCount": 16,
+  "tierCount": 9,
+  "unitsPerTier": 6,
+  "peduncleLengthM": 0.3,
+  "peduncleGravitropism": -0.25
+ },
+ "flower": {
+  "petalLengthM": 0.004,
+  "petalAlbedo": [
+   0.195,
+   0.102,
+   0.084
+  ]
+ },
+ "fruit": {
+  "setFraction01": 0
+ },
+ "environment": {
+  "season01": 0.6
+ },
+ "growth": {
+  "bloomTimeYears": 0.3,
+  "floweringTimeYears": 0.1
+ },
+ "view": {
+  "distanceM": 5.08,
+  "targetHeightM": 1.45
+ },
+ "habit": {
+  "basalStemCount": 24,
+  "basalCrownRadiusM": 0.55,
+  "basalSpreadAngleDeg": 4
+ }
+}

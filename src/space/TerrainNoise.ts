@@ -96,17 +96,66 @@ function fractalNoise(x: number, y: number, z: number, scale: number, octaves: n
   return sum / (1 - 2 ** -octaves);
 }
 
-/** Ridged noise in [0, 1]: sharp crests where the noise crosses zero. */
+/**
+ * What a ridged octave comes to on average, `m` octaves after one whose
+ * weight was `weight` (m = 0: that octave itself): measured (Monte Carlo
+ * over valueNoise), at weight 1 and at 0.25, and between them by weight.
+ * The octaves too fine for the spacing stand in at that: so the land seen
+ * from afar is as high as the land it stands for is on average, not only
+ * its broad shape (the ridges are all above 0: leaving them out would
+ * sink the mountains, and the land round them, from afar).
+ */
+const RidgedMeans = [[0.5, 0.5], [0.3358, 0.3754], [0.2355, 0.2814], [0.1687, 0.2111], [0.1221, 0.1587], [0.0893, 0.119], [0.0652, 0.089], [0.048, 0.0665]];
+const ridgedMean = (m: number, weight: number) => weight * (RidgedMeans[m][0] + (RidgedMeans[m][1] - RidgedMeans[m][0]) * (1 - weight) / 0.75);
+
+/** valueNoise's variance (as -1..1): measured. */
+const NoiseVariance = 0.1607;
+/**
+ * How much (a standard deviation) of fractalNoise(…, scale, octaves, …)
+ * sampled every `spacing` metres doesn't show: its octaves too fine for
+ * that (octaveFade), each about 0 on average but some way either side.
+ */
+function unshownSpread(scale: number, octaves: number, spacing: number) {
+  let variance = 0, amplitude = 0.5, cell = scale;
+  for (let i = 0; i < octaves; i++) {
+    const hidden = (1 - (spacing < cell * 0.5 ? octaveFade(cell, spacing) : 0)) * amplitude;
+    variance += hidden * hidden;
+    amplitude *= 0.5;
+    cell *= 0.5;
+  }
+  return Math.sqrt(variance * NoiseVariance) / (1 - 2 ** -octaves);
+}
+/**
+ * How much of the mountains show where the land is `land` (the continents
+ * and regions: about -1..1), squared; on average over what of it doesn't
+ * show (`spread`, as unshownSpread: three points, Gauss–Hermite), so the
+ * mountains from afar are as much as they are on average there, not only
+ * where the broad land alone would have them.
+ */
+function mountainMask(land: number, spread: number) {
+  const at = (l: number) => { const t = Math.min(Math.max((l - 0.05) * 3, 0), 1); return t * t; };
+  if (spread <= 0)
+    return at(land);
+  const d = Math.sqrt(3) * spread;
+  return (4 * at(land) + at(land - d) + at(land + d)) / 6;
+}
+
+/** Ridged noise in [0, 1]: sharp crests where the noise crosses zero. (Sampled every `spacing` metres: the octaves finer than that as they are on average, ridgedMean.) */
 function ridgedNoise(x: number, y: number, z: number, scale: number, octaves: number, seed: number, spacing = 0) {
-  let sum = 0, amplitude = 0.5, weight = 1, f = 1 / scale, cell = scale;
-  for (let i = 0; i < octaves && spacing < cell * 0.5; i++) {
+  let sum = 0, amplitude = 0.5, weight = 1, f = 1 / scale, cell = scale, i = 0;
+  for (; i < octaves && spacing < cell * 0.5; i++) {
     let n = 1 - Math.abs(valueNoise(x * f + OctaveShift[0] * i, y * f + OctaveShift[1] * i, z * f + OctaveShift[2] * i, seed + i) * 2 - 1);
     n *= n * weight;
+    const shown = octaveFade(cell, spacing);
+    sum += (n * shown + ridgedMean(0, weight) * (1 - shown)) * amplitude;
     weight = Math.min(Math.max(n * 1.5, 0), 1);
-    sum += n * amplitude * octaveFade(cell, spacing);
     amplitude *= 0.5;
     f *= 2;
     cell *= 0.5;
+  }
+  for (let m = 0; i < octaves; i++, m++) {
+    sum += ridgedMean(m, weight) * amplitude;
+    amplitude *= 0.5;
   }
   return sum / (1 - 2 ** -octaves);
 }
@@ -118,36 +167,45 @@ function ridgedNoise(x: number, y: number, z: number, scale: number, octaves: nu
  * the shaders' terrainHeight).
  */
 export function TerrainHeight(x: number, y: number, z: number, spacing = 0): number {
-  const planet = fractalNoise(x, y, z, PlanetScale, 6, PlanetSeed);
+  const planet = fractalNoise(x, y, z, PlanetScale, 6, PlanetSeed, spacing);
   const region = fractalNoise(x, y, z, RegionScale, 3, 11, spacing);
   const hills = fractalNoise(x, y, z, HillScale, 6, 23, spacing);
   const land = planet * 2.2 + region * 0.5;
-  const mountainMask = Math.min(Math.max((land - 0.05) * 3, 0), 1);
-  const range = mountainRange(fractalNoise(x, y, z, RangeScale, 1, 71));
-  const belt = mountainBelt(fractalNoise(x, y, z, BeltScale, 2, BeltSeed));
+  const mask = mountainMask(land, Math.hypot(2.2 * unshownSpread(PlanetScale, 6, spacing), 0.5 * unshownSpread(RegionScale, 3, spacing)));
+  const range = mountainRange(fractalNoise(x, y, z, RangeScale, 1, 71, spacing));
+  const belt = meanBelt(fractalNoise(x, y, z, BeltScale, 2, BeltSeed, spacing), unshownSpread(BeltScale, 2, spacing));
   let mountains = 0, massif = 0;
-  if (mountainMask > 0) {
-    const wx = fractalNoise(x, y, z, WarpScale, 1, 61) * WarpMetres;
-    const wy = fractalNoise(x, y, z, WarpScale, 1, 64) * WarpMetres;
-    const wz = fractalNoise(x, y, z, WarpScale, 1, 67) * WarpMetres;
+  if (mask > 0) {
+    const wx = fractalNoise(x, y, z, WarpScale, 1, 61, spacing) * WarpMetres;
+    const wy = fractalNoise(x, y, z, WarpScale, 1, 64, spacing) * WarpMetres;
+    const wz = fractalNoise(x, y, z, WarpScale, 1, 67, spacing) * WarpMetres;
     mountains = ridgedNoise(x + wx, y + wy, z + wz, RidgeScale, 6, 41, spacing);
     if (belt > 0)
       massif = ridgedNoise(x + wx * 2, y + wy * 2, z + wz * 2, MassifScale, 7, 141, spacing);
   }
-  const mask = mountainMask * mountainMask;
   return land * 120 + hills * 28 * (0.6 + 0.4 * range) + mask * mountains * 340 * range + mask * belt * massif * MassifMetres - 12;
 }
 
 /** Regions this wide are drier or wetter (Climate). */
 const ClimateScale = 2 ** 16;
+/**
+ * The regions' bounds bent by this much, metres, over this wide (as the
+ * mountains' ridges are): value noise's own lattice would otherwise show,
+ * its regions' edges running square with it (the more as their colours
+ * go over quickly from one to the next: ClimateTint).
+ */
+const ClimateWarpScale = 2 ** 17, ClimateWarp = 30000;
 
 /**
  * How dry (+) or wet (-) the region round a surface point is, about -0.5..0.5:
  * the land's colour from afar and the grass's near (ClimateTint) go by it.
  * (TerrainHeights works out the same for the GPU, its fourth channel.)
  */
-export function Climate(x: number, y: number, z: number) {
-  return fractalNoise(x, y, z, ClimateScale, 3, 91);
+export function Climate(x: number, y: number, z: number, spacing = 0) {
+  const wx = fractalNoise(x, y, z, ClimateWarpScale, 1, 95, spacing) * ClimateWarp;
+  const wy = fractalNoise(x, y, z, ClimateWarpScale, 1, 96, spacing) * ClimateWarp;
+  const wz = fractalNoise(x, y, z, ClimateWarpScale, 1, 97, spacing) * ClimateWarp;
+  return fractalNoise(x + wx, y + wy, z + wz, ClimateScale, 3, 91, spacing);
 }
 
 /**
@@ -177,30 +235,58 @@ export function ClimateTint(climate: number): [number, number, number] {
   const arid = Math.max(-1, Math.min(1, climate * 5));
   return [0, 1, 2].map((i) => {
     const base = GrassBase[i];
-    const towards = arid > 0 ? base + (Steppe[i] - base) * arid * 0.75 : base + (Lush[i] - base) * -arid * 0.55;
+    const towards = arid > 0 ? base + (Steppe[i] - base) * arid * StrawShare : base + (Lush[i] - base) * -arid * 0.55;
     return towards / base;
   }) as [number, number, number];
 }
-/** ClimateTint at `p` (world, from Planet's frame: the planet's centre at `centre`), for the grass round there. */
-export function ClimateTintAt(p: ArrayLike<number>, centre: ArrayLike<number> = [0, -6_371_000, 0]) {
+/**
+ * How much of a dry region's grass is straw (dead, and so the same all
+ * year): the share its colour goes over to the straw's (ClimateTint).
+ * Only the rest, the live grass, turns with the season; so its tint over
+ * the grass as grown, given the season's (the grass's colour now over as
+ * grown, GrassRenderer.SeasonTint), and ClimateTint's: ClimateTintNow.
+ */
+export const StrawShare = 0.75;
+export function ClimateTintNow(climate: number, season: ArrayLike<number>): [number, number, number] {
+  const straw = Math.max(0, Math.min(1, climate * 5)) * StrawShare, tint = ClimateTint(climate);
+  return tint.map((t, i) => t * (1 + (1 / Math.max(1e-4, season[i]) - 1) * straw)) as [number, number, number];
+}
+/** ClimateTintNow at `p` (world, from Planet's frame: the planet's centre at `centre`), for the grass round there, the season's tint `season`. */
+export function ClimateTintAt(p: ArrayLike<number>, season: ArrayLike<number> = [1, 1, 1], centre: ArrayLike<number> = [0, -6_371_000, 0]) {
   const x = p[0] - centre[0], y = p[1] - centre[1], z = p[2] - centre[2];
   const s = 6_371_000 / Math.hypot(x, y, z);
-  return ClimateTint(Climate(x * s, y * s, z * s));
+  return ClimateTintNow(Climate(x * s, y * s, z * s), season);
 }
 const GrassBase = [0.27, 0.45, 0.20], Steppe = [0.52, 0.47, 0.29], Lush = [0.14, 0.31, 0.12];
 const glslVec = (v: number[]) => `vec3(${v.map((x) => x.toFixed(2)).join(', ')})`;
 /** ClimateTint in GLSL. */
 export const ClimateGLSL = `
+// The straw a dry region's grass goes over to (TerrainNoise's Steppe).
+const vec3 Straw = ${glslVec(Steppe)};
 vec3 climateTint(float climate) {
   float arid = clamp(climate * 5.0, -1.0, 1.0);
   vec3 base = ${glslVec(GrassBase)};
-  return (arid > 0.0 ? mix(base, ${glslVec(Steppe)}, arid * 0.75) : mix(base, ${glslVec(Lush)}, -arid * 0.55)) / base;
+  return (arid > 0.0 ? mix(base, ${glslVec(Steppe)}, arid * ${StrawShare}) : mix(base, ${glslVec(Lush)}, -arid * 0.55)) / base;
+}
+// How much of a region's grass is straw (TerrainNoise's StrawShare): only the rest turns with the season.
+float strawShare(float climate) { return clamp(climate * 5.0, 0.0, 1.0) * ${StrawShare}; }
+// TerrainNoise's ClimateTintNow: the tint in a season whose own tint (the grass's, GrassRenderer.SeasonTint) is 'season'.
+vec3 climateTintNow(float climate, vec3 season) {
+  return climateTint(climate) * mix(vec3(1.0), 1.0 / max(season, vec3(1e-4)), strawShare(climate));
 }`;
 
 /** How much of a great range's belt a point is in (0..1), from a coarse noise value. */
 function mountainBelt(n: number) {
   const t = Math.min(Math.max((n - 0.05) / 0.25, 0), 1);
   return t * t * (3 - 2 * t);
+}
+
+/** mountainBelt on average over what of the noise doesn't show (`spread`, as unshownSpread: as mountainMask). */
+function meanBelt(n: number, spread: number) {
+  if (spread <= 0)
+    return mountainBelt(n);
+  const d = Math.sqrt(3) * spread;
+  return (4 * mountainBelt(n) + mountainBelt(n - d) + mountainBelt(n + d)) / 6;
 }
 
 /** How high the mountains are here (about 0.35 to 1.8), from a coarse noise value. */
@@ -278,18 +364,61 @@ float fractalNoise(vec3 base, vec3 offset, float scale, int octaves, int seed, f
   return sum / total;
 }
 
+// How dry (+) or wet (-) the region round a point is (TerrainNoise's Climate), sampled every 'spacing' metres.
+float climateAt(vec3 base, vec3 offset, float spacing) {
+  vec3 warp = vec3(
+    fractalNoise(base, offset, ${ClimateWarpScale.toFixed(1)}, 1, 95, spacing),
+    fractalNoise(base, offset, ${ClimateWarpScale.toFixed(1)}, 1, 96, spacing),
+    fractalNoise(base, offset, ${ClimateWarpScale.toFixed(1)}, 1, 97, spacing)) * ${ClimateWarp.toFixed(1)};
+  return fractalNoise(base, offset + warp, ${ClimateScale.toFixed(1)}, 3, 91, spacing);
+}
+
+// (TerrainNoise's unshownSpread and mountainMask.)
+float unshownSpread(float scale, int octaves, float spacing) {
+  float variance = 0.0, amplitude = 0.5, cellSize = scale;
+  for (int i = 0; i < octaves; i++) {
+    float hidden = (1.0 - (spacing < cellSize * 0.5 ? octaveFade(cellSize, spacing) : 0.0)) * amplitude;
+    variance += hidden * hidden;
+    amplitude *= 0.5;
+    cellSize *= 0.5;
+  }
+  return sqrt(variance * ${NoiseVariance}) / (1.0 - exp2(-float(octaves)));
+}
+float mountainMaskAt(float land) {
+  float t = clamp((land - 0.05) * 3.0, 0.0, 1.0);
+  return t * t;
+}
+float mountainMask(float land, float spread) {
+  if (spread <= 0.0)
+    return mountainMaskAt(land);
+  float d = sqrt(3.0) * spread;
+  return (4.0 * mountainMaskAt(land) + mountainMaskAt(land - d) + mountainMaskAt(land + d)) / 6.0;
+}
+// (TerrainNoise's RidgedMeans and ridgedMean: what a ridged octave comes to on average.)
+const vec2 RidgedMeans[${RidgedMeans.length}] = vec2[${RidgedMeans.length}](${RidgedMeans.map(([a, b]) => `vec2(${a}, ${b})`).join(', ')});
+float ridgedMean(int m, float weight) {
+  vec2 r = RidgedMeans[m];
+  return weight * (r.x + (r.y - r.x) * (1.0 - weight) / 0.75);
+}
 float ridgedNoise(vec3 base, vec3 offset, float scale, int octaves, int seed, float spacing) {
   float sum = 0.0, amplitude = 0.5, weight = 1.0, frequency = 1.0 / scale, cellSize = scale;
   float total = 1.0 - exp2(-float(octaves));
+  // (m: how many octaves are too fine to show, past the last that does; -1 while they show.)
+  int m = -1;
   for (int i = 0; i < octaves; i++) {
-    if (spacing >= cellSize * 0.5)
-      break;
+    if (m >= 0 || spacing >= cellSize * 0.5) {
+      m++;
+      sum += ridgedMean(m, weight) * amplitude;
+      amplitude *= 0.5;
+      continue;
+    }
     vec3 cell, f;
     latticePoint(base, offset, frequency, OctaveShift * float(i), cell, f);
     float n = 1.0 - abs(valueNoise(cell, f, seed + i) * 2.0 - 1.0);
     n *= n * weight;
+    float shown = octaveFade(cellSize, spacing);
+    sum += (n * shown + ridgedMean(0, weight) * (1.0 - shown)) * amplitude;
     weight = clamp(n * 1.5, 0.0, 1.0);
-    sum += n * amplitude * octaveFade(cellSize, spacing);
     amplitude *= 0.5;
     frequency *= 2.0;
     cellSize *= 0.5;
@@ -319,7 +448,10 @@ vec3 terrainWarp(vec3 base, vec3 offset, float spacing) {
 // A point's broad parts other than the continents (broad.planet, set already): how high its mountains are, their belts and their ridges' bend.
 void terrainRanges(inout TerrainBroad broad, vec3 base, vec3 offset, float spacing) {
   broad.range = clamp(1.05 + fractalNoise(base, offset, ${RangeScale.toFixed(1)}, 1, 71, spacing) * 1.6, 0.35, 1.8);
-  broad.belt = smoothstep(0.05, 0.3, fractalNoise(base, offset, ${BeltScale.toFixed(1)}, 2, ${BeltSeed}, spacing));
+  float belt = fractalNoise(base, offset, ${BeltScale.toFixed(1)}, 2, ${BeltSeed}, spacing), spread = unshownSpread(${BeltScale.toFixed(1)}, 2, spacing);
+  // (On average over what of it doesn't show: TerrainNoise's meanBelt.)
+  broad.belt = spread <= 0.0 ? smoothstep(0.05, 0.3, belt)
+    : (4.0 * smoothstep(0.05, 0.3, belt) + smoothstep(0.05, 0.3, belt - sqrt(3.0) * spread) + smoothstep(0.05, 0.3, belt + sqrt(3.0) * spread)) / 6.0;
   broad.warp = vec3(0.0);
   // Only where there can be mountains (whatever the region adds).
   if (broad.planet * 2.2 + 0.5 > 0.05)
@@ -352,17 +484,16 @@ float terrainHeightWith(TerrainBroad broad, vec3 base, vec3 offset, float spacin
   float region = fractalNoise(base, offset, ${RegionScale.toFixed(1)}, 3, 11, spacing);
   float hills = fractalNoise(base, offset, ${HillScale.toFixed(1)}, 6, 23, spacing);
   float land = broad.planet * 2.2 + region * 0.5;
-  float mountainMask = clamp((land - 0.05) * 3.0, 0.0, 1.0);
+  float mask = mountainMask(land, length(vec2(2.2 * unshownSpread(${PlanetScale.toFixed(1)}, 6, spacing), 0.5 * unshownSpread(${RegionScale.toFixed(1)}, 3, spacing))));
   float mountains = 0.0, massif = 0.0;
-  if (mountainMask > 0.0) {
+  if (mask > 0.0) {
     mountains = ridgedNoise(base, offset + broad.warp, ${RidgeScale.toFixed(1)}, 6, 41, spacing);
     if (broad.belt > 0.0)
       massif = ridgedNoise(base, offset + broad.warp * 2.0, ${MassifScale.toFixed(1)}, 7, 141, spacing);
   }
-  float mask = mountainMask * mountainMask;
   float hillHeight = hills * 28.0 * (0.6 + 0.4 * broad.range);
   float mountainHeight = mask * mountains * 340.0 * broad.range + mask * broad.belt * massif * ${MassifMetres.toFixed(1)};
-  relief = hillHeight + (mountainMask > 0.0 ? mask * ((mountains - 0.35) * 340.0 * broad.range * 0.4 + broad.belt * (massif - 0.35) * ${MassifMetres.toFixed(1)} * 0.1) : 0.0);
+  relief = hillHeight + (mask > 0.0 ? mask * ((mountains - 0.35) * 340.0 * broad.range * 0.4 + broad.belt * (massif - 0.35) * ${MassifMetres.toFixed(1)} * 0.1) : 0.0);
   return land * 120.0 + hillHeight + mountainHeight - 12.0;
 }
 

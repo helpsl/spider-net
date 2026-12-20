@@ -5,7 +5,7 @@ import { DecodeInstances, InstanceFloats as LeafInstanceStride } from "../../ver
 import { ColourAt, CropWeightAt, GrowSeason, TimelineAt } from "../../verdant/Season";
 import { CrossSection, DecodeTubes, ProfileSides, TubeTexels, type TubePiece } from "./Tubes";
 import { BuildTreeWind, TubePositions } from "./Wind";
-import { ShadeCells, type TreeShade, DetailedChunks, LeafChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, DetailedTemplateBytes, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreeTubes, type TreeSpecies, type TreeReply, type TreeRequest } from "./TreeTypes";
+import { ShadeCells, type TreeShade, ChunksACluster, NoCluster, DetailedChunks, LeafChunks, DetailedInstanceBytes, MaxClusters, DetailedRank, DetailedTemplateBytes, ThinBands, ThinGrowth, TreeFloatsPerVertex, TreeInstanceFloats, TwigSides, type TreeSet, type TreeTemplate, type DetailedReply, type DetailedTemplate, type DetailedTree, type TreeMesh, type TreeTubes, type TreeSpecies, type TreeReply, type TreeRequest } from "./TreeTypes";
 
 /**
  * Prepares trees grown by Verdant (in its own worker: VerdantGenerator) for
@@ -42,7 +42,7 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
     const trees = only !== undefined ? [detailed(only)] : plants.map((_, s) => detailed(s));
     const reply: DetailedReply = { detailedSeason: message.detailedSeason, only, trees, templates: [...templates.values()] };
     (self as unknown as DedicatedWorkerGlobalScope).postMessage(reply, [
-      ...trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, ...t.Sets.flatMap((set) => [set.Instances.buffer, set.Ranges.buffer]), t.Chunks.buffer, t.WoodChunks.buffer, t.WoodRanges.buffer, t.TubeRings.buffer, t.TubeSegments.buffer, t.TubeRanges.buffer, t.TubeTips.buffer, t.TipRanges.buffer, t.TubeRadii.buffer, t.SegmentRadii.buffer, t.TipRadii.buffer]),
+      ...trees.flatMap((t) => [t.Vertices.buffer, t.Indices.buffer, ...t.Sets.flatMap((set) => [set.Instances.buffer, set.Ranges.buffer]), t.Chunks.buffer, t.ChunkClusters.buffer, t.ClusterIndices.buffer, t.ClusterIndexRanges.buffer, t.ClusterSegmentRanges.buffer, t.ClusterTipRanges.buffer, t.WoodChunks.buffer, t.WoodRanges.buffer, t.TubeRings.buffer, t.TubeSegments.buffer, t.TubeRanges.buffer, t.TubeTips.buffer, t.TipRanges.buffer, t.TubeRadii.buffer, t.SegmentRadii.buffer, t.TipRadii.buffer]),
       ...reply.templates.flatMap((t) => t.Parts.flatMap((part) => [part.Vertices.buffer, part.Indices.buffer])),
     ]);
     return;
@@ -344,6 +344,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     const carrier = [...carried].reduce((best, entry) => entry[1] > best[1] ? entry : best, [0, 0])[0];
     clusters.push(...centre, reach, out > 1e-3 ? centre[0] / out : 0, out > 1e-3 ? centre[2] / out : 1, first, indices.length - first, carrier);
   });
+  // (Where they are and which are drawn, for the tree drawn whole: see Detailed's ChunkClusters.)
+  pictureClusters.set(plant, { centres: centres.map((centre) => [...centre]), drawn: Int32Array.from(centres, (_, c) => kept.indexOf(c)) });
   // Each part's copies there now, sorted by cluster (each cluster a run).
   const sets: TreeSet[] = instanced.map(({ key, leaf, normalUp, instances, there }, i) => {
     const runs = new Uint32Array(kept.length * 2);
@@ -422,6 +424,32 @@ function Bend(px: number, py: number, pz: number, bx: number, by: number, th: nu
  * (TreeSpecies.leafScale): true to size, a tree switching to 3D thinned
  * out as if into another season.
  */
+/**
+ * Each plant's picture clusters (see Merge): their centres (in the tree's
+ * frame, as Verdant's instances are, without the crop's bend), and each's
+ * place among those drawn (TreeMesh.Clusters; -1: not drawn). The same
+ * all year, so the tree drawn whole sorts its leaves, twigs and own meshes
+ * by them too: those of the clusters nearest the camera are drawn in 3D in
+ * place of their pictures (NearTrees' near clusters).
+ */
+const pictureClusters = new WeakMap<Plant, { centres: number[][], drawn: Int32Array }>();
+
+/** A plant's picture clusters (pictureClusters), worked out by Merge if it hasn't been yet. */
+function PictureClustersOf(plant: Plant, season: number, leafScale: number, tint: number, trunkOrders: number) {
+  if (!pictureClusters.has(plant))
+    Merge(plant, season, leafScale, tint, trunkOrders, new Map());
+  const { centres, drawn } = pictureClusters.get(plant)!;
+  /** The drawn cluster nearest a point (as Merge's nearest), or -1. */
+  return (x: number, y: number, z: number) => {
+    let best = 0, bestDistance = Infinity;
+    for (let c = 0; c < centres.length; c++) {
+      const d = (x - centres[c][0]) ** 2 + (y - centres[c][1]) ** 2 + (z - centres[c][2]) ** 2;
+      if (d < bestDistance) { bestDistance = d; best = c; }
+    }
+    return drawn[best];
+  };
+}
+
 /** For each of a plant's own meshes (recordedMeshes), the tube point each vertex rides: see MeshTubePoints. */
 const meshTubePoints = new WeakMap<Plant, Uint32Array[]>();
 
@@ -502,6 +530,7 @@ function MeshTubePoints(plant: Plant): Uint32Array[] {
 function Detailed(plant: Plant, season: number, tint: number, leafScale: number, trunkOrders: number, templates: Map<string, DetailedTemplate>): DetailedTree {
   const { seasonKeys } = plant;
   const crop = CropWeightAt(plant.cropLoad, season);
+  const clusterOf = PictureClustersOf(plant, season, leafScale, tint, trunkOrders);
   // The wood as Verdant's tubes (the GPU builds them, with as many sides
   // as each needs: see NearTrees).
   // Its rig for the wind (Wind.ts), and with it which sway point carries each ring.
@@ -541,7 +570,7 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
     }
   }
   // Each set's instances there now, where they are and how far they reach.
-  const found: { set: InstanceSet, template: Template, kept: { j: number, size: number, ripeness: number, at: number[], reach: number, area: number }[], scale: number }[] = [];
+  const found: { set: InstanceSet, template: Template, kept: { j: number, size: number, ripeness: number, at: number[], reach: number, area: number, cluster: number }[], scale: number }[] = [];
   for (const set of plant.instanceSets) {
     const template = plant.templates.get(set.template);
     if (!template)
@@ -562,16 +591,28 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
           j, size, ripeness, at: [0, 1, 2].map((a) => I[o + a] + (load ? load[j * 3 + a] * crop : 0)),
           reach: reach * Math.hypot(I[o + 3], I[o + 4], I[o + 5]) * Math.min(1, size) * scale,
           area: area * (Math.hypot(I[o + 3], I[o + 4], I[o + 5]) * Math.min(1, size) * scale) ** 2,
+          // (Its picture's cluster: as Merge's, by where it grows without the crop's bend.)
+          cluster: clusterOf(I[o], I[o + 1], I[o + 2]),
         });
       }
     }
     if (kept.length)
       found.push({ set, template, kept, scale });
   }
-  // The crown split into parts (LeafChunks), each instance in one.
+  // The crown split into parts (LeafChunks), each instance in one: each
+  // picture cluster's in ChunksACluster of their own (so a cluster's can be
+  // drawn in 3D in place of its picture), those in none after them.
   const all = found.flatMap(({ kept }) => kept);
   const chunkOf = new Map<object, number>();
-  Partition(all, 0, all.length, 0, LeafChunks, chunkOf);
+  const chunkClusters = new Uint8Array(LeafChunks).fill(NoCluster);
+  for (let cluster = -1; cluster < MaxClusters; cluster++) {
+    const block = cluster < 0 ? MaxClusters : cluster, mine = all.filter((k) => k.cluster === cluster);
+    if (!mine.length)
+      continue;
+    Partition(mine, 0, mine.length, block * ChunksACluster, ChunksACluster, chunkOf);
+    if (cluster >= 0)
+      chunkClusters.fill(cluster, block * ChunksACluster, (block + 1) * ChunksACluster);
+  }
   const chunks = new Float32Array(LeafChunks * 4), chunkSpread = new Float32Array(LeafChunks);
   const low = Array.from({ length: LeafChunks }, () => [Infinity, Infinity, Infinity]);
   const high = Array.from({ length: LeafChunks }, () => [-Infinity, -Infinity, -Infinity]);
@@ -728,12 +769,46 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   for (let r = 1; r < woodRanges.length; r++)
     woodRanges[r] += woodRanges[r - 1];
   const orderCounts = byOrder.map((_, order) => woodRanges[(order + 1) * DetailedChunks]);
+  // What else is in each picture cluster (see DetailedTree.ChunkClusters), as
+  // Merge puts it there: the own meshes' triangles by where they are, and
+  // the finer branches (but for the stretches thick enough to be wood of
+  // their own: as Merge's inWood) by their segments' middles, each tip
+  // with its segment. (Thickest first in each, as the others.)
+  const byCluster = <T>(list: T[], cluster: (item: T) => number, radius: (item: T) => number) => {
+    const order = list.map((item) => ({ item, cluster: cluster(item), radius: radius(item) })).filter((entry) => entry.cluster >= 0)
+      .sort((a, b) => a.cluster - b.cluster || b.radius - a.radius);
+    const ranges = new Uint32Array(MaxClusters + 1);
+    order.forEach((entry) => ranges[entry.cluster + 1]++);
+    for (let r = 1; r < ranges.length; r++)
+      ranges[r] += ranges[r - 1];
+    return { order, ranges };
+  };
+  const ownByCluster = byCluster(triangles, (triangle) => clusterOf(triangle.at[0], triangle.at[1], triangle.at[2]), () => 0);
+  const clusterIndices = new Uint32Array(ownByCluster.order.length * 3);
+  ownByCluster.order.forEach(({ item }, t) => clusterIndices.set(byOrder[item.order].slice(item.first, item.first + 3), t * 3));
+  const twigClusterOf = new Map<number, number>();
+  const twigSegments = byCluster(tubes.Segments.filter((segment) => !(segment.order <= trunkOrders || segment.radius >= BranchRadius)), (segment) => {
+    const cluster = clusterOf(segment.at[0], segment.at[1], segment.at[2]);
+    twigClusterOf.set(segment.ring + 1, cluster);
+    return cluster;
+  }, (segment) => segment.radius);
+  const twigTips = byCluster(tips, (tip) => twigClusterOf.get(tip.ring & 0x7fffffff) ?? -1, (tip) => tip.radius);
+  const joined = <A extends Uint32Array | Float32Array>(first: A, more: ArrayLike<number>): A => {
+    const out = new (first.constructor as { new(length: number): A })(first.length + more.length);
+    out.set(first);
+    out.set(more, first.length);
+    return out;
+  };
+  const after = (ranges: Uint32Array, first: number) => ranges.map((r) => r + first);
   return {
     Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Carriers: Uint16Array.from(meshCarriers), LimbCarriers: Uint16Array.from(meshLimbCarriers), OrderCounts: orderCounts, WoodChunks: woodChunks, WoodRanges: woodRanges, Sets: sets, Chunks: chunks, ChunkSpread: chunkSpread,
     Shade: ShadeOf(all, tubes), SeasonKeys: [...seasonKeys], Tint: tint,
     TubeRings: tubes.Rings, Wind: wind && { Data: wind.Data, Count: wind.Count, Limbs: wind.Limbs, Reach: wind.Reach, ReferenceSpeed: wind.ReferenceSpeed },
-    TubeSegments: segmentsSorted.rings, TubeRanges: segmentsSorted.ranges, TubeTips: tipsSorted.rings, TipRanges: tipsSorted.ranges, TubeRadii: tubeRadii,
-    SegmentRadii: segmentsSorted.radii, TipRadii: tipsSorted.radii,
+    TubeSegments: joined(segmentsSorted.rings, twigSegments.order.map(({ item }) => item.ring)), TubeRanges: segmentsSorted.ranges,
+    TubeTips: joined(tipsSorted.rings, twigTips.order.map(({ item }) => item.ring)), TipRanges: tipsSorted.ranges, TubeRadii: tubeRadii,
+    SegmentRadii: joined(segmentsSorted.radii, twigSegments.order.map(({ radius }) => radius)), TipRadii: joined(tipsSorted.radii, twigTips.order.map(({ radius }) => radius)),
+    ChunkClusters: chunkClusters, ClusterIndices: clusterIndices, ClusterIndexRanges: ownByCluster.ranges.map((r) => r * 3),
+    ClusterSegmentRanges: after(twigSegments.ranges, segmentsSorted.rings.length), ClusterTipRanges: after(twigTips.ranges, tipsSorted.rings.length),
     TrunkOrders: trunkOrders, ProfileSides: ProfileSides(plant.tubes), ...(({ rib, pad }) => ({ Rib: rib, Pad: pad }))(CrossSection(plant.tubes)),
   };
 }

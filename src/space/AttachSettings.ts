@@ -31,7 +31,7 @@ const Switches: { key: SwitchKey, label: string, detail: string }[] = [
 ];
 
 /** The settings shown as a choice of a few: their labels, what they do, and the choices (value, name). */
-const Choices: { key: 'TreeDetail' | 'TreeDistance3D' | 'LeafPictureSize' | 'WholeTreesWithin' | 'GrassDistance', label: string, detail: string, options: [GameSettings['TreeDetail'] | number, string][] }[] = [
+const Choices: { key: 'TreeDetail' | 'TreeDistance3D' | 'LeafPictureSize' | 'WholeTreesWithin' | 'LeavesWithin' | 'GrassDistance', label: string, detail: string, options: [GameSettings['TreeDetail'] | number, string][] }[] = [
   {
     key: 'TreeDetail', label: 'Tree detail',
     detail: 'How many branches and leaves each tree has. Lower is lighter on the GPU and quicker to load. Takes effect when the game is next loaded.',
@@ -46,6 +46,11 @@ const Choices: { key: 'TreeDetail' | 'TreeDistance3D' | 'LeafPictureSize' | 'Who
     key: 'WholeTreesWithin', label: 'Whole trees within',
     detail: 'Trees this near (to their branches\' reach) are drawn whole, every leaf and twig; further ones keep their trunk and limbs in 3D with their foliage as pictures. Each whole tree is up to a few million triangles: further is much heavier on the GPU.',
     options: [[1.5, '1.5 m'], [5, '5 m'], [15, '15 m']],
+  },
+  {
+    key: 'LeavesWithin', label: '3D leaves within',
+    detail: 'Of the other trees, the clusters of leaves this near are drawn leaf by leaf instead of as pictures, which look blurred close up. Further is heavier on the GPU.',
+    options: [[0, 'Off'], [5, '5 m'], [10, '10 m'], [20, '20 m']],
   },
   {
     key: 'GrassDistance', label: '3D grass within',
