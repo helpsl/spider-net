@@ -387,7 +387,7 @@ export const Sections: Section[] = [
   {
     title: 'Climbing & Support', items: [
       { type: 'head', lbl: 'Climbing Habit' },
-      { type: 'select', k: 'climbingMode', lbl: 'Climbing Mechanism', opts: [['none', 'None'], ['twining', 'Twining'], ['adventitious_cling', 'Root Climber (Adventitious Roots)'], ['tied', 'Tied (trained)']] },
+      { type: 'select', k: 'climbingMode', lbl: 'Climbing Mechanism', opts: [['none', 'None'], ['twining', 'Twining'], ['adventitious_cling', 'Root Climber (Adventitious Roots)'], ['tied', 'Tied (trained)'], ['tendril', 'Tendril (held by its tendrils)']] },
       { type: 'range', k: 'circumnutationRadius', lbl: 'Circumnutation Sweep Radius (m, 0 = reach 1.8 m)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'thigmoWeight', lbl: 'Thigmotropism Weight', min: 0, max: 4, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'selfSupportLength', lbl: 'Self-Support Length (m beyond a support, 0 = any)', min: 0, max: 3, step: 0.05, fmt: v => v.toFixed(2) },

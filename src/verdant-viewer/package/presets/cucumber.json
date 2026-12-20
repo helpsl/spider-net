@@ -3,7 +3,7 @@
   "ecology.warmestMonthMinC: its site: a warm-season annual, grown up strings or canes",
   "fruit.elongation: a climbing vine; angular rough leaves; long fruit hanging from the leaf bases",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
-  "orders[0].climbing.mode: does not twine: climbs by unbranched tendrils, one a node, 10-30 cm, and is tied in to its cane"
+  "orders[0].climbing.mode: does not twine: climbs by unbranched tendrils, one a node, 10-30 cm, gripping its cane or netting; growers tie it in only now and then"
  ],
  "params": {
   "ecology.warmestMonthMinC": 20,
@@ -41,7 +41,7 @@
   "environment.support.offsetM": 0.03,
   "environment.support.heightM": 2.2,
   "environment.support.postRadiusM": 0.015,
-  "orders[0].climbing.mode": "Tied",
+  "orders[0].climbing.mode": "Tendril",
   "orders[0].climbing.thigmotropism": 4,
   "orders[0].climbing.contactGapM": 0.001,
   "orders[0].climbing.circumnutationRadiusM": 0.2,

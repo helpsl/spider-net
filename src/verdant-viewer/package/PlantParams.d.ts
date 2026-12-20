@@ -31,7 +31,7 @@ export type VerdantTransmittance = [number, number, number];
 
 export type VerdantBranchingHabit = 'Monopodial' | 'Sympodial' | 'Dichotomous';
 
-export type VerdantClimbingMode = 'None' | 'Twining' | 'AdventitiousCling' | 'Tied';
+export type VerdantClimbingMode = 'None' | 'Twining' | 'AdventitiousCling' | 'Tied' | 'Tendril';
 
 export type VerdantCrossSection = 'Circular' | 'Ribbed' | 'CladodeFlat';
 
@@ -270,7 +270,9 @@ export interface VerdantTropism {
 
 /** Climbing and touch. */
 export interface VerdantClimbing {
-  /** Climbing Mechanism. None, Twining, AdventitiousCling, Tied (thigmotropism: its own weight). Default "None". */
+  /** Climbing Mechanism. None, Twining, AdventitiousCling, Tied (thigmotropism: its own weight),
+   * Tendril (drawn in by its tendrils from as far as they reach, then up the support standing
+   * off it by a third of their length, held by them: a pea's, a cucumber's). Default "None". */
   mode: VerdantClimbingMode;
   /** Thigmotropism Weight. Range 0 .. 4. Default 0. */
   thigmotropism: number;

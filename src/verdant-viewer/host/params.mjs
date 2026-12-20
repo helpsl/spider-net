@@ -588,7 +588,7 @@ const PARAM_TABLE = [
 
 const ENUMS = {
   VerdantBranchingHabit: ['Monopodial', 'Sympodial', 'Dichotomous'],
-  VerdantClimbingMode: ['None', 'Twining', 'AdventitiousCling', 'Tied'],
+  VerdantClimbingMode: ['None', 'Twining', 'AdventitiousCling', 'Tied', 'Tendril'],
   VerdantCrossSection: ['Circular', 'Ribbed', 'CladodeFlat'],
   VerdantDistichousPlane: ['Random', 'Horizontal'],
   VerdantFloralSymmetry: ['Actinomorphic', 'Zygomorphic'],

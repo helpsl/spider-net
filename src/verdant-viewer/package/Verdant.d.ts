@@ -189,7 +189,8 @@ export type Preset = VerdantPreset;
  * frond's longest pinnae stand (FrondShape.pinnaExp, the outline's exponent).
  * habit.taprootExposed01: a taproot's shoulder above the soil, its rosette on its top.
  * rosette.crownLeafStagger01: an apical rosette's leaves leave the stem staggered down it.
- * orders[].leaf.deadLeavesKept01: dead leaves kept, hanging, on an axis's bare lower nodes. */
+ * orders[].leaf.deadLeavesKept01: dead leaves kept, hanging, on an axis's bare lower nodes.
+ * ClimbingMode.Tendril: a stem held off its support by its own tendrils. */
 export declare const API_VERSION: 39;
 export type ApiVersion = typeof API_VERSION;
 

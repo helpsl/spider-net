@@ -23,7 +23,7 @@
       "enum": ["Monopodial", "Sympodial", "Dichotomous"]
     },
     "ClimbingMode": {
-      "enum": ["None", "Twining", "AdventitiousCling", "Tied"]
+      "enum": ["None", "Twining", "AdventitiousCling", "Tied", "Tendril"]
     },
     "CrossSection": {
       "enum": ["Circular", "Ribbed", "CladodeFlat"]
@@ -1311,7 +1311,7 @@
       "type": "object",
       "properties": {
         "mode": {
-          "description": "Climbing Mechanism. None, Twining, AdventitiousCling, Tied (thigmotropism: its own weight).",
+          "description": "Climbing Mechanism. None, Twining, AdventitiousCling, Tied (thigmotropism: its own weight), Tendril (drawn in by its tendrils from as far as they reach, then up the support standing off it by a third of their length, held by them: a pea's, a cucumber's).",
           "$ref": "#/$defs/ClimbingMode",
           "default": "None"
         },
@@ -1371,7 +1371,7 @@
       "type": "object",
       "properties": {
         "mode": {
-          "description": "Climbing Mechanism. None, Twining, AdventitiousCling, Tied (thigmotropism: its own weight).",
+          "description": "Climbing Mechanism. None, Twining, AdventitiousCling, Tied (thigmotropism: its own weight), Tendril (drawn in by its tendrils from as far as they reach, then up the support standing off it by a third of their length, held by them: a pea's, a cucumber's).",
           "$ref": "#/$defs/ClimbingMode",
           "default": "None"
         },
@@ -9452,7 +9452,7 @@
           "$ref": "#/$defs/ClimbingPatch"
         },
         "^orders\\[[0-9]+\\]\\.climbing\\.mode$": {
-          "description": "Climbing Mechanism. None, Twining, AdventitiousCling, Tied (thigmotropism: its own weight).",
+          "description": "Climbing Mechanism. None, Twining, AdventitiousCling, Tied (thigmotropism: its own weight), Tendril (drawn in by its tendrils from as far as they reach, then up the support standing off it by a third of their length, held by them: a pea's, a cucumber's).",
           "$ref": "#/$defs/ClimbingMode",
           "default": "None"
         },
