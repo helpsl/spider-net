@@ -346,6 +346,31 @@ precision mediump float;
 out vec4 outColor;
 void main() { outColor = vec4(0.0); }`;
 
+/**
+ * A view's picture coordinates (0..1 across it) at this pixel, and where
+ * that is in the atlas. The card is a little bigger than its pictures:
+ * outside a view's picture, that view has nothing (it was clamped to the
+ * picture's edge, which drew the edge's texels out across the rest of the
+ * card). And kept half a texel inside its cell at the level the GPU reads
+ * there, so filtering doesn't take in the next cell's (its tree's trunk,
+ * at the bottom of the view above, showed as bars standing over crowns).
+ */
+const CellLookupGLSL = `
+vec2 viewUv(vec3 view) {
+  return view.xy / view.z * 0.5 + 0.5;
+}
+float inView(vec2 uv) {
+  return step(abs(uv.x - 0.5), 0.5) * step(abs(uv.y - 0.5), 0.5);
+}
+vec2 atlasAt(vec2 cell, vec2 uv) {
+  float texels = max(length(dFdx(uv)), length(dFdy(uv))) * u_cellPixels;
+  float inset = min(0.5 * max(texels, 1.0) / u_cellPixels, 0.5);
+  return (cell + clamp(uv, inset, 1.0 - inset)) / vec2(${AtlasColumns.toFixed(1)}, ${AtlasRows.toFixed(1)});
+}
+vec4 pictureAt(vec2 cell, vec2 uv) {
+  return texture(u_atlas, atlasAt(cell, uv)) * inView(uv);
+}`;
+
 const cardVertexShader = `#version 300 es
 precision highp float;
 invariant gl_Position;   // the same in the depth prepass and the colour pass (see CutOut)
@@ -533,19 +558,13 @@ uniform vec3 u_moonColor;
 out vec4 outColor;
 uniform float u_exposure;   // DayNight.Exposure
 
-// A view's picture coordinates (0..1 across it) at this pixel, and where that is in the atlas.
-vec2 viewUv(vec3 view) {
-  return clamp(view.xy / view.z * 0.5 + 0.5, 0.0, 1.0);
-}
-vec2 atlasAt(vec2 cell, vec2 uv) {
-  return (cell + uv) / vec2(${AtlasColumns.toFixed(1)}, ${AtlasRows.toFixed(1)});
-}
+${CellLookupGLSL}
 
 void main() {
   vec2 uv0 = viewUv(v_view0), uv1 = viewUv(v_view1), uv2 = viewUv(v_view2);
-  vec4 p0 = texture(u_atlas, atlasAt(v_cells01.xy, uv0));
-  vec4 p1 = texture(u_atlas, atlasAt(v_cells01.zw, uv1));
-  vec4 p2 = texture(u_atlas, atlasAt(v_cell2, uv2));
+  vec4 p0 = pictureAt(v_cells01.xy, uv0);
+  vec4 p1 = pictureAt(v_cells01.zw, uv1);
+  vec4 p2 = pictureAt(v_cell2, uv2);
   // The three views blended: their coverage by weight (one outline,
   // between theirs, not the union or a dither), their colours by weight
   // and coverage.
@@ -604,16 +623,12 @@ flat in vec4 v_cells01;
 flat in vec2 v_cell2;
 flat in vec4 v_weights;
 uniform sampler2D u_atlas;
+uniform float u_cellPixels;
 out vec4 outColor;
-vec2 viewUv(vec3 view) {
-  return clamp(view.xy / view.z * 0.5 + 0.5, 0.0, 1.0);
-}
-vec2 atlasAt(vec2 cell, vec2 uv) {
-  return (cell + uv) / vec2(${AtlasColumns.toFixed(1)}, ${AtlasRows.toFixed(1)});
-}
+${CellLookupGLSL}
 void main() {
-  float a = dot(v_weights.xyz, vec3(texture(u_atlas, atlasAt(v_cells01.xy, viewUv(v_view0))).a,
-    texture(u_atlas, atlasAt(v_cells01.zw, viewUv(v_view1))).a, texture(u_atlas, atlasAt(v_cell2, viewUv(v_view2))).a));
+  float a = dot(v_weights.xyz, vec3(pictureAt(v_cells01.xy, viewUv(v_view0)).a,
+    pictureAt(v_cells01.zw, viewUv(v_view1)).a, pictureAt(v_cell2, viewUv(v_view2)).a));
   if (a < 0.5)
     discard;
   outColor = vec4(0.0);

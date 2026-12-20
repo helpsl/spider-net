@@ -318,11 +318,20 @@ flat in vec3 v_weights;
 in vec2 v_grain;
 uniform sampler2D u_atlas;
 uniform vec2 u_atlasCells;
+// A view's picture coordinates (0..1 across it) at this pixel, and where
+// that is in the atlas: as TreeCards' (outside a view's picture, that view
+// has nothing; and half a texel inside its cell at the level read, so
+// filtering doesn't take in the next cell's).
 vec2 viewUv(vec3 view) {
-  return clamp(view.xy / view.z * 0.5 + 0.5, 0.0, 1.0);
+  return view.xy / view.z * 0.5 + 0.5;
+}
+float inView(vec2 uv) {
+  return step(abs(uv.x - 0.5), 0.5) * step(abs(uv.y - 0.5), 0.5);
 }
 vec2 atlasAt(vec2 cell, vec2 uv) {
-  return (cell + uv) / u_atlasCells;
+  float texels = max(length(dFdx(uv)), length(dFdy(uv))) * ${CellPixels.toFixed(1)};
+  float inset = min(0.5 * max(texels, 1.0) / ${CellPixels.toFixed(1)}, 0.5);
+  return (cell + clamp(uv, inset, 1.0 - inset)) / u_atlasCells;
 }
 // The three views blended: each one's leaves cut out on its own (sharply,
 // about a pixel wide), and how much of the pixel they cover between them
@@ -334,7 +343,7 @@ vec2 atlasAt(vec2 cell, vec2 uv) {
 vec4 clusterPicture(out vec2 dominant) {
   vec2 uv0 = viewUv(v_view0), uv1 = viewUv(v_view1), uv2 = viewUv(v_view2);
   vec2 a0 = atlasAt(v_cells01.xy, uv0), a1 = atlasAt(v_cells01.zw, uv1), a2 = atlasAt(v_cell2, uv2);
-  vec4 p0 = texture(u_atlas, a0), p1 = texture(u_atlas, a1), p2 = texture(u_atlas, a2);
+  vec4 p0 = texture(u_atlas, a0) * inView(uv0), p1 = texture(u_atlas, a1) * inView(uv1), p2 = texture(u_atlas, a2) * inView(uv2);
   vec2 texel = uv0 * ${CellPixels.toFixed(1)};
   float texels = min(length(dFdx(texel)), length(dFdy(texel)));
   float edge = max(min(texels, 1.0) * 0.3, 1e-3);
