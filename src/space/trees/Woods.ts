@@ -404,6 +404,10 @@ Site siteWith(vec3 up, float land, float climate, float hollow, float rocky, vec
     clamp(${glsl(Fertility)} + ${glsl(FertilityRange)} * bedrock.x, 0.0, 1.0),
     ${glsl(SoilPH)} + ${glsl(SoilPHRange)} * bedrock.y);
 }
+// A factor's stress within [low, high]: 0 from 'ramp' inside each limit, 1 at it and beyond.
+float siteStress(float value, vec2 limits, float ramp) {
+  return clamp(1.0 - min(value - limits.x, limits.y - value) / ramp, 0.0, 1.0);
+}
 Site siteAt(vec3 up, float land, float climate, vec2 w, vec2 bedrock) {
   return siteWith(up, land, climate, woodsNoise(w, ${glsl(HollowSize)}, 47), woodsNoise(w, ${glsl(RockySize)}, 48), bedrock);
 }
@@ -498,10 +502,6 @@ const vec3 SpeciesNeeds[Species] = vec3[](${Tolerances.map((t, s) => `vec3(${[t.
 uniform ivec4 u_slotOf[${SlotVectors}];   // each species' slot, four a vector (-1: not grown)
 int slotOf(int species) { return u_slotOf[species / 4][species % 4]; }
 
-// A factor's stress within [low, high]: 0 from 'ramp' inside each limit, 1 at it and beyond.
-float siteStress(float value, vec2 limits, float ramp) {
-  return clamp(1.0 - min(value - limits.x, limits.y - value) / ramp, 0.0, 1.0);
-}
 // How well species s does at a site, 0..1 (Verdant's vigor: Site.ts's Vigor).
 float vigor(Site site, int s) {
   float stress = max(max(siteStress(site.warmest, SpeciesTemperatures[s].xy, ${glsl(SiteRamps.warmest)}), siteStress(site.coldest, SpeciesTemperatures[s].zw, ${glsl(SiteRamps.coldest)})),

@@ -1,0 +1,91 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 22,
+  "warmestMonthMaxC": 40,
+  "coldestMonthMinC": 5,
+  "coldestMonthMaxC": 25,
+  "soilMoistureMin01": 0.15,
+  "soilMoistureMax01": 0.8,
+  "soilDepthNeededM": 0.3,
+  "soilFertilityNeeded01": 0.2,
+  "soilPHMin": 5,
+  "soilPHMax": 8
+ },
+ "seed": 44423,
+ "fruit": {
+  "setFraction01": 0.8,
+  "densityKgPerM3": 600,
+  "radiusM": 0.003,
+  "elongation": 2.6,
+  "immatureAlbedo": [
+   0.165,
+   0.2,
+   0.067
+  ],
+  "matureAlbedo": [
+   0.479,
+   0.323,
+   0.144
+  ]
+ },
+ "flower": {
+  "petalLengthM": 0.005
+ },
+ "material": {
+  "leafRoughness01": 0.6,
+  "leafTransmittanceRatio": 0.675
+ },
+ "habit": {
+  "meristemLayout": "CaespitoseTussock",
+  "basalCrownRadiusM": 0.32
+ },
+ "orders": [
+  {
+   "tropism": {
+    "selfWeightSag": 0.55
+   },
+   "leaf": {
+    "complexity": "Simple",
+    "laminaAspect": 0.01,
+    "bladeArch": 0.55,
+    "bladeVFoldDeg": 42,
+    "leafDensity": 8,
+    "abscission01": 0.15,
+    "sizeM": 2.4,
+    "springAlbedo": [
+     0.149,
+     0.2,
+     0.047
+    ],
+    "summerAlbedo": [
+     0.2,
+     0.195,
+     0.052
+    ],
+    "autumnAlbedo": [
+     0.61,
+     0.479,
+     0.188
+    ]
+   }
+  }
+ ],
+ "environment": {
+  "season01": 0.55
+ },
+ "inflorescence": {
+  "layout": "Panicle",
+  "peduncleGravitropism": -0.2,
+  "scapeHeightRatio": 1.25,
+  "scapeCount": 9
+ },
+ "growth": {
+  "bloomTimeYears": 0.27,
+  "floweringTimeYears": 0.05,
+  "ripeTimeYears": 0.4
+ },
+ "view": {
+  "distanceM": 5.98,
+  "targetHeightM": 1.5
+ }
+}

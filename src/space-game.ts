@@ -18,6 +18,7 @@ import CylinderPrimitive from "./core/primitives/CylinderPrimitive";
 import SpherePrimitive from "./core/primitives/SpherePrimitive";
 import TorusPrimitive from "./core/primitives/TorusPrimitive";
 import GrassRenderer from "./space/grass/GrassRenderer";
+import GrassCards from "./space/grass/GrassCards";
 import HerbRenderer from "./space/herbs/HerbRenderer";
 import TreeCards from "./space/trees/TreeCards";
 import HudMarkers from "./space/HudMarkers";
@@ -196,6 +197,9 @@ export default class SpaceGame extends Game {
     this.sky = new SkyRenderer(gl);
     this.bodies = new MoonRenderer(gl);
     this.grass = new GrassRenderer(gl);
+    // The open land's own colours past the grass drawn (to the cards' reach), over as far again.
+    this.terrain.OpenFrom[0] = GrassCards.Reach;
+    this.terrain.OpenFrom[1] = 2 * GrassCards.Reach;
     this.herbs = new HerbRenderer(gl);
     this.trees = new TreeCards(gl);
     this.markers = new HudMarkers(this.Content, this.font, SpaceGame.screenWidth, SpaceGame.screenHeight);

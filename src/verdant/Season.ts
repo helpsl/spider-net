@@ -105,7 +105,7 @@ const LeafDefaults: LeafYear = {
   shed: 1, out: 0.1, turn: 0.42, fall: 0.65,
 };
 /** Leaves unfold over this much of the year after they come out; turn over this much (PlantOutput.seasonKeys: [turn, turn + this]); fall over this much. */
-const Unfolding = 0.07, Turning = 0.36, Falling = 0.12;
+export const Unfolding = 0.07, Turning = 0.36, Falling = 0.12;
 
 /** A plant's LeafYear: `over` (a patch on the preset, as the game grows it with) first, then the preset `plant`, then Verdant's defaults. */
 export function LeafYearOf(plant: ParamsPatch, over: ParamsPatch = {}): LeafYear {
