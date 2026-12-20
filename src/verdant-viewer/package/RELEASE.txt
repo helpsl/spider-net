@@ -1,2 +1,2 @@
-@helpsl/verdant built from a checkout at commit 9a5881d (no release)
+@helpsl/verdant built from a checkout at commit d41befa (no release)
 Copied by scripts/update-verdant.ts --viewer. Don't edit these files: change Verdant, then rerun the script.

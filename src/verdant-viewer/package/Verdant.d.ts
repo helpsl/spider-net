@@ -181,7 +181,8 @@ export type Preset = VerdantPreset;
  * pattern too). leaf.petioleAlbedo: a leaf stalk's own colour, on petiole tubes and a
  * blade's petiole rows (BladeShape.petioleColor). leaf.bladeBullate01, bullaeAlongCount,
  * bullaeAcrossCount: a blistered blade (BladeShape.bullate, bullaeAlong, bullaeAcross). A
- * blade has up to 192 rows (was 96), so a ruffle past 12 waves is drawn smoother. */
+ * blade has up to 192 rows (was 96), so a ruffle past 12 waves is drawn smoother.
+ * orders[].minRadiusRatio: a pachycaul stem radius floor over the pipe model. */
 export declare const API_VERSION: 39;
 export type ApiVersion = typeof API_VERSION;
 

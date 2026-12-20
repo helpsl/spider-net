@@ -6,7 +6,7 @@
   "Dragon tree (Dracaena draco): a thick trunk forking again and again into a dense upturned umbrella, each fork ending in a tuft of stiff sword leaves and bare below it",
   "seed: forks only",
   "wood.barkPattern: smooth, with fine leaf scars",
-  "wood.woodAreaPerLeafArea: a massive trunk (about 0.7 m on a 5 m tree) and stout limbs; thick tips need the pachycaul MODEL fix, as tipRadiusRatio feeds the pipe model"
+  "wood.woodAreaPerLeafArea, orders[0].minRadiusRatio: a massive trunk (about 0.7 m on a 5 m tree) and limbs about 15 cm thick right up to the leaf tufts (a radius floor of 0.16 x 0.45 m), barely tapering through each fork"
  ],
  "params": {
   "ecology.warmestMonthMinC": 18,
@@ -45,6 +45,7 @@
   "wood.barkSecondaryAlbedo": [0.068, 0.054, 0.04],
   "orders[0].lengthM": 3.2,
   "orders[0].radiusScaleM": 0.45,
+  "orders[0].minRadiusRatio": 0.16,
   "orders[0].tropism.gravitropism": -0.5,
   "orders[0].tropism.selfWeightSag": 0.05,
   "orders[0].tropism.phototropism": 0.1,

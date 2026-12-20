@@ -422,6 +422,7 @@ export const Sections: Section[] = [
       { type: 'head', lbl: 'Caudex' },
       { type: 'range', k: 'caudexSwelling', lbl: 'Caudex Swelling (Pachycaul)', min: 0, max: 1.4, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'caudexPeak', lbl: 'Caudex Peak Height', min: 0.15, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'minRadiusFraction', lbl: 'Stem Radius Floor (Pachycaul)', min: 0, max: 0.6, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'head', lbl: 'Nodal Rings & Constrictions (Culm)' },
       { type: 'range', k: 'nodalRingBulge', lbl: 'Nodal Ring Bulge (Culm)', min: 0, max: 0.5, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'internodeConstriction', lbl: 'Internode Constriction (Waist Between Nodes)', min: 0, max: 0.85, step: 0.02, fmt: v => v.toFixed(2) },

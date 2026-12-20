@@ -528,6 +528,13 @@
           "type": "number",
           "default": 0.35
         },
+        "minRadiusRatio": {
+          "description": "Stem Radius Floor (pachycaul): no node of this order is thinner than this fraction of orders[0].radiusScaleM, from the shoot's first year on, so forks barely taper; the tip node still tapers (tipTaper01), so a stout stem ends abruptly. Under leaf-area pipes the wood below keeps the radius its leaves give it. 0: off (the pipe model alone).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.6,
+          "default": 0
+        },
         "tropism": {
           "$ref": "#/$defs/Tropism"
         },
@@ -550,7 +557,7 @@
           "$ref": "#/$defs/Armature"
         }
       },
-      "required": ["lengthM", "radiusScaleM", "tipRadiusRatio", "branchingHabit", "apicalDominance01", "acrotony01", "crossSection", "stemChlorophyll01", "dieback01", "shadeTolerance01", "spaceCompetition", "windFlagging01", "windFlagWeight", "buoyancy", "lengthRatio", "lateralLengthJitterMin", "lateralLengthJitterMax", "lateralLengthTaper", "internodeLengthM", "minNodesPerAxis", "branchingStart01", "earlyShootStart01", "budBreakProb01", "shootsPerBud", "shootsPerBudSpreadDeg", "insertionAngleDeg", "insertionAngleJitterDeg", "phyllotaxis", "divergenceAngleDeg", "whorlCount", "whorlTwistDeg", "pairTwistDeg", "rankJitterDeg", "azimuthJitterDeg", "distichousPlane", "bifurcationProb01", "forkAngleDeg", "forkShootCount", "forkContinuesAxis", "forkLengthRatioMin", "forkLengthRatioMax", "nodeDeflectionDeg", "torsionDegPerM", "nutationDegPerM", "nutationWavelengthM", "segmentsPerM", "junctionCap01", "tipTaper01", "tropism", "climbing", "leaf", "needles", "shortShoots", "spines", "armature"],
+      "required": ["lengthM", "radiusScaleM", "tipRadiusRatio", "branchingHabit", "apicalDominance01", "acrotony01", "crossSection", "stemChlorophyll01", "dieback01", "shadeTolerance01", "spaceCompetition", "windFlagging01", "windFlagWeight", "buoyancy", "lengthRatio", "lateralLengthJitterMin", "lateralLengthJitterMax", "lateralLengthTaper", "internodeLengthM", "minNodesPerAxis", "branchingStart01", "earlyShootStart01", "budBreakProb01", "shootsPerBud", "shootsPerBudSpreadDeg", "insertionAngleDeg", "insertionAngleJitterDeg", "phyllotaxis", "divergenceAngleDeg", "whorlCount", "whorlTwistDeg", "pairTwistDeg", "rankJitterDeg", "azimuthJitterDeg", "distichousPlane", "bifurcationProb01", "forkAngleDeg", "forkShootCount", "forkContinuesAxis", "forkLengthRatioMin", "forkLengthRatioMax", "nodeDeflectionDeg", "torsionDegPerM", "nutationDegPerM", "nutationWavelengthM", "segmentsPerM", "junctionCap01", "tipTaper01", "minRadiusRatio", "tropism", "climbing", "leaf", "needles", "shortShoots", "spines", "armature"],
       "additionalProperties": false
     },
     "OrderParamsPatch": {
@@ -842,6 +849,13 @@
           "description": "Radius factor at an axis's tip.",
           "type": "number",
           "default": 0.35
+        },
+        "minRadiusRatio": {
+          "description": "Stem Radius Floor (pachycaul): no node of this order is thinner than this fraction of orders[0].radiusScaleM, from the shoot's first year on, so forks barely taper; the tip node still tapers (tipTaper01), so a stout stem ends abruptly. Under leaf-area pipes the wood below keeps the radius its leaves give it. 0: off (the pipe model alone).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.6,
+          "default": 0
         },
         "tropism": {
           "$ref": "#/$defs/TropismPatch"
@@ -1141,6 +1155,13 @@
           "description": "Radius factor at an axis's tip.",
           "type": "number",
           "default": 0.35
+        },
+        "minRadiusRatio": {
+          "description": "Stem Radius Floor (pachycaul): no node of this order is thinner than this fraction of orders[0].radiusScaleM, from the shoot's first year on, so forks barely taper; the tip node still tapers (tipTaper01), so a stout stem ends abruptly. Under leaf-area pipes the wood below keeps the radius its leaves give it. 0: off (the pipe model alone).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.6,
+          "default": 0
         },
         "tropism": {
           "$ref": "#/$defs/TropismPatch"
@@ -9196,6 +9217,13 @@
           "description": "Radius factor at an axis's tip.",
           "type": "number",
           "default": 0.35
+        },
+        "^orders\\[[0-9]+\\]\\.minRadiusRatio$": {
+          "description": "Stem Radius Floor (pachycaul): no node of this order is thinner than this fraction of orders[0].radiusScaleM, from the shoot's first year on, so forks barely taper; the tip node still tapers (tipTaper01), so a stout stem ends abruptly. Under leaf-area pipes the wood below keeps the radius its leaves give it. 0: off (the pipe model alone).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.6,
+          "default": 0
         },
         "^orders\\[[0-9]+\\]\\.tropism$": {
           "$ref": "#/$defs/TropismPatch"

@@ -522,6 +522,13 @@ export interface FlatParams {
   junctionCap: number;
   /** Radius factor at an axis's tip. Default 0.35. */
   tipTaper: number;
+  /**
+   * Stem Radius Floor (pachycaul): no node of this order is thinner than this fraction of
+   * orders[0].radiusScaleM, from the shoot's first year on, so forks barely taper; the tip node
+   * still tapers (tipTaper01), so a stout stem ends abruptly. Under leaf-area pipes the wood below
+   * keeps the radius its leaves give it. 0: off (the pipe model alone). Range 0 .. 0.6. Default 0.
+   */
+  minRadiusFraction: number;
   /** Junction Weld (Shading Blend). Range 0 .. 3. Default 1. */
   junctionBlend: number;
   /** Branch Collar Swelling. Range 0 .. 1. Default 0. */

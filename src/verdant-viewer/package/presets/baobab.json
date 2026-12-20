@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].minRadiusRatio: short, thick limbs ending abruptly in stubby twigs about 7 cm thick (a radius floor of 0.05 x 0.68 m)",
   "ecology.warmestMonthMinC: its site: hot savanna with a long dry season",
   "roots.vigorInWaterCulture01: a succulent: rots at the foot in standing water, lasts long dry",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
@@ -55,6 +56,7 @@
   "orders[0].tropism.phototropism": 0.05,
   "orders[0].lengthM": 8,
   "orders[0].radiusScaleM": 0.68,
+  "orders[0].minRadiusRatio": 0.05,
   "orders[0].insertionAngleDeg": 58,
   "orders[0].bifurcationProb01": 0.38,
   "orders[0].forkShootCount": 3,

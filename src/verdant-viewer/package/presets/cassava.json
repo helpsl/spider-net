@@ -1,5 +1,6 @@
 {
  "notes": [
+  "orders[0].minRadiusRatio: stout, pithy stems about 2.5 cm thick to their leafy tips (a radius floor of 0.6 x 2 cm), knobbed with leaf scars",
   "orders[0].leaf.petioleAlbedo: long red petioles",
   "ecology.warmestMonthMinC: its site: tropical lowlands, poor soil, drought between rains",
   "habit.subterraneanOrgan: cane-like forking stems; hand-shaped leaves on long red stalks at the top; a cluster of long starchy roots (drawn as tubers)",
@@ -60,6 +61,7 @@
   "environment.season01": 0.48,
   "orders[0].lengthM": 1.5,
   "orders[0].radiusScaleM": 0.02,
+  "orders[0].minRadiusRatio": 0.6,
   "orders[0].insertionAngleDeg": 44,
   "orders[0].bifurcationProb01": 0.12,
   "orders[0].leaf.sizeM": 0.25,
