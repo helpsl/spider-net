@@ -2,8 +2,7 @@ import type { ParamsPatch } from "../../verdant/package/Verdant";
 import { Plants, type PlantName } from "../../verdant/Plants";
 import { Falling, LeafYearOf, LeavesAt, Ramp, Turning, Unfolding, type LeafYear } from "../../verdant/Season";
 import { PoorSoilStress, SiteRamps, ToleranceOf, Vigor, type Site, type Tolerance } from "../../verdant/Site";
-import { Bedrock, Climate, TerrainHeight } from "../TerrainNoise";
-import { SiteWith, woodsNoise } from "../trees/Woods";
+import { woodsNoise } from "../trees/Woods";
 
 /**
  * The open land: what grows where there are no woods, as it grows on its
@@ -154,16 +153,14 @@ export function OpenShares(site: Site, patch: (s: number) => number): number[] {
 /**
  * How much of the ground the open land's plants cover at a site, 0 (bare)
  * .. 1: as thick as the best of them grows there (by its vigor, as the
- * woods' cover). The 3D grass and its cards grow as thick (OpenCoverAt).
+ * woods' cover).
  */
 export function OpenCover(site: Site) {
   return Math.max(0, ...OpenTolerances.map((tolerance) => smoothstep(CoverVigor[0], CoverVigor[1], Vigor(site, tolerance))));
 }
-/** OpenCover round a point on the ground (world, from Planet's frame: the planet's centre at `centre`), its hollows and rocky patches as on average: the grass drawn round the player's. */
-export function OpenCoverAt(p: ArrayLike<number>, centre: ArrayLike<number> = [0, -6_371_000, 0]) {
-  const x = p[0] - centre[0], y = p[1] - centre[1], z = p[2] - centre[2], l = Math.hypot(x, y, z), s = 6_371_000 / l;
-  const up = [x / l, y / l, z / l], sx = x * s, sy = y * s, sz = z * s;
-  return OpenCover(SiteWith(up, TerrainHeight(sx, sy, sz), Climate(sx, sy, sz), 0.5, 0.5, Bedrock(sx, sy, sz)));
+/** The grass's share of the ground at a site (its share of the open land there, times OpenCover): as much of the 3D grass and its cards grows there (OpenMap). */
+export function OpenGrassShare(site: Site, patch: (s: number) => number) {
+  return OpenShares(site, patch)[0] * OpenCover(site);
 }
 
 /** OpenShares' patches at chart point (u, v). */
@@ -178,7 +175,7 @@ export const OpenPatch = (u: number, v: number) => (s: number) => woodsNoise(u, 
  * grass as it is). OpenGLSL's openRatio; on the sRGB curve (as the
  * terrain's colours are) its openTint.
  */
-export function OpenRatio(site: Site, season: number, grass: Rgb, grassHere: Rgb = [1, 1, 1], patch: (s: number) => number = () => 0.5, seen = 1): Rgb {
+export function OpenRatio(site: Site, season: number, grass: Rgb, grassHere: Rgb = [1, 1, 1], patch: (s: number) => number = () => 0.5): Rgb {
   const shares = OpenShares(site, patch), cover = OpenCover(site);
   const mix = shares.some((share) => share > 0) ? [0, 0, 0] : [1, 1, 1];
   shares.forEach((share, s) => {
@@ -190,7 +187,7 @@ export function OpenRatio(site: Site, season: number, grass: Rgb, grassHere: Rgb
   });
   return mix.map((m, c) => {
     const bare = (BareDry[c] + (BareWet[c] - BareDry[c]) * site.moisture) / (grass[c] * grassHere[c]);
-    return bare + (1 + (m - 1) * seen - bare) * cover;
+    return bare + (m - bare) * cover;
   }) as Rgb;
 }
 export const OpenTint = (site: Site, season: number, grass: Rgb, grassHere: Rgb = [1, 1, 1], patch: (s: number) => number = () => 0.5) =>
@@ -211,7 +208,7 @@ const vec3Of = (v: readonly number[]) => `vec3(${v.map(glsl).join(', ')})`;
 const arrayOf = (type: string, items: string[]) => `${type}[](${items.join(', ')})`;
 
 /**
- * OpenRatio in GLSL, openRatio(site, season, w, patchy, grassHere, seen), over
+ * OpenRatio in GLSL, openRatio(site, season, w, patchy, grassHere), over
  * u_openGrass (the grass's colour now: OpenColourOf(0, DayNight.Season),
  * linear), its patches at chart point w as far as `patchy` (1: as they
  * are; 0: their middle, where a vertex spans many); and openTint, the
@@ -265,8 +262,8 @@ vec3 openColour(int s, float season) {
   return mix(seen, mix(OpenUnripe[s], OpenRipe[s], openRamp(after, b.y, ripening)), seeds);
 }
 // The open land at a site in 'season' over the grass's colour there, linear (OpenLand's OpenRatio): its plants
-// as far as they're 'seen' (else the grass), over the bare ground as far as they cover it.
-vec3 openRatio(Site site, float season, vec2 w, float patchy, vec3 grassHere, float seen) {
+// over the bare ground as far as they cover it.
+vec3 openRatio(Site site, float season, vec2 w, float patchy, vec3 grassHere) {
   vec3 sum = vec3(0.0);
   float total = 0.0, cover = 0.0;
   vec3 grass = max(u_openGrass, vec3(1e-4));
@@ -275,17 +272,32 @@ vec3 openRatio(Site site, float season, vec2 w, float patchy, vec3 grassHere, fl
     if (!(v > ${glsl(CoverVigor[0])}))
       continue;
     cover = max(cover, smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, v));
-    if (seen <= 0.0)
-      continue;
     float weight = v * (0.35 + mix(0.5, woodsNoise(w, ${glsl(PatchSize)}, ${PatchSalt} + s), patchy));
     float share = weight * weight * weight * weight * smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, v);
     sum += share * openColour(s, season) / (s == 0 ? grass : grass * grassHere);
     total += share;
   }
-  vec3 plants = total > 0.0 ? mix(vec3(1.0), sum / total, seen) : vec3(1.0);
+  vec3 plants = total > 0.0 ? sum / total : vec3(1.0);
   return mix(mix(${vec3Of(BareDry)}, ${vec3Of(BareWet)}, site.moisture) / (grass * grassHere), plants, cover);
 }
-// The open land at a point (its site's: Woods' siteAt), on the sRGB curve, its plants as far as they're 'seen',
+// The grass's share of the ground at a site (OpenLand's OpenGrassShare): its share of the open land, times how much of the ground plants cover.
+float openGrassShare(Site site, vec2 w) {
+  float grass = 0.0, total = 0.0, cover = 0.0;
+  for (int s = 0; s < OpenSpecies; s++) {
+    float v = openVigor(site, s);
+    if (!(v > ${glsl(CoverVigor[0])}))
+      continue;
+    float grows = smoothstep(${glsl(CoverVigor[0])}, ${glsl(CoverVigor[1])}, v);
+    cover = max(cover, grows);
+    float weight = v * (0.35 + woodsNoise(w, ${glsl(PatchSize)}, ${PatchSalt} + s));
+    float share = weight * weight * weight * weight * grows;
+    total += share;
+    if (s == 0)
+      grass = share;
+  }
+  return total > 0.0 ? grass / total * cover : 0.0;
+}
+// The open land at a point (its site's: Woods' siteAt), on the sRGB curve,
 // as seen where the points are 'spacing' apart: where the hollows' and the
 // bedrock's patches are finer than that (siteFine), the mean of two sites
 // in place of the noise there, a wet hollow on poorer, more acid ground
@@ -293,17 +305,17 @@ vec3 openRatio(Site site, float season, vec2 w, float patchy, vec3 grassHere, fl
 // mean of their colours, not the colour of their mean); its own patches'
 // middle too where they're finer. grassHere: its region's grass's tint
 // (ClimateGLSL's climateTint).
-vec3 openTint(vec3 up, float land, float climate, vec2 w, vec2 bedrock, float spacing, float season, vec3 grassHere, float seen) {
+vec3 openTint(vec3 up, float land, float climate, vec2 w, vec2 bedrock, float spacing, float season, vec3 grassHere) {
   vec2 fine = siteFine(spacing);
   float patchy = 1.0 - smoothstep(${glsl(PatchSize / 4)}, ${glsl(PatchSize)}, spacing);
   vec3 ratio = vec3(1.0);
   grassHere = pow(grassHere, vec3(2.2));
   if (fine.x < 1.0)
-    ratio = openRatio(siteAt(up, land, climate, w, bedrock), season, w, patchy, grassHere, seen);
+    ratio = openRatio(siteAt(up, land, climate, w, bedrock), season, w, patchy, grassHere);
   if (fine.x > 0.0) {
     vec2 apart = vec2(${glsl(SpreadOf.bedrock)}) * fine.y;
-    vec3 mean = 0.5 * (openRatio(siteWith(up, land, climate, ${glsl(0.5 - SpreadOf.hollow)}, 0.5, bedrock - apart), season, w, patchy, grassHere, seen)
-      + openRatio(siteWith(up, land, climate, ${glsl(0.5 + SpreadOf.hollow)}, 0.5, bedrock + apart), season, w, patchy, grassHere, seen));
+    vec3 mean = 0.5 * (openRatio(siteWith(up, land, climate, ${glsl(0.5 - SpreadOf.hollow)}, 0.5, bedrock - apart), season, w, patchy, grassHere)
+      + openRatio(siteWith(up, land, climate, ${glsl(0.5 + SpreadOf.hollow)}, 0.5, bedrock + apart), season, w, patchy, grassHere));
     ratio = mix(ratio, mean, fine.x);
   }
   return pow(ratio, vec3(1.0 / 2.2));

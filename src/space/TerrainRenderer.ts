@@ -398,11 +398,7 @@ out float v_climate;   // regions tens of kilometres across, drier (+) or wetter
 out float v_treeCover; // how thick the woods are on this site, 0 (none) .. 1 (Woods' CoverTable)
 out vec4 v_woodsColour; // how the woods look from above here in this season (Woods' CanopyTable): rgb, and a the share in leaf
 out vec4 v_stands;      // how the trees drawn round here look from above (StandsGLSL), and how much they're what's seen here (a: 0 none)
-out vec3 v_openTint;    // the open land here over the grass (OpenLand's openTint), as far as it's seen past the grass drawn
-// The open land's colour fades in over these distances from the camera
-// (metres: TerrainRenderer.OpenFrom), where the grass drawn near (all of
-// it the grass: OpenLand's reference) gives over to the ground's.
-uniform vec2 u_openFrom;
+out vec3 v_openTint;    // the open land here over the grass (OpenLand's openTint)
 // The air between the camera and this point: light it scatters towards the
 // camera, and how much of the point's own light gets through; and the
 // sunlight reaching the point (reddened by the air it came through).
@@ -534,9 +530,8 @@ void main() {
   v_chart = w;
   v_grassPoint = u_eyeGrassPoint + u_anchorFromCamera + position;
   v_fromCamera = u_anchorFromCamera + position;
-  float openSeen = smoothstep(u_openFrom.x, u_openFrom.y, length(v_fromCamera));
-  // (Bare where nothing grows near too, as the grass drawn there thins: OpenLand's OpenCover.)
-  v_openTint = water ? vec3(1.0) : openTint(up, land, climate, w, bedrock, detail, seasonAt(up), climateTintNow(climate, u_grassSeason), openSeen);
+  // (Near and far alike: the grass drawn near grows only as far as the grass does here, OpenMap.)
+  v_openTint = water ? vec3(1.0) : openTint(up, land, climate, w, bedrock, detail, seasonAt(up), climateTintNow(climate, u_grassSeason));
   // Near the trees drawn, the woods are the same trees: the species they're drawn as here.
   v_stands = vec4(0.0);
   float fromTrees = length(v_fromCamera - u_standsAround);
@@ -997,7 +992,7 @@ void main() {
   v_climate = fractalNoise(base, surface - base, 65536.0, 3, 91, 20000.0);
   Site site = siteAround(a_direction, land, v_climate);
   // (Its points are tens of kilometres apart: the mean of the land round there.)
-  v_openTint = land > 0.0 ? openTint(a_direction, land, v_climate, vec2(0.0), vec2(0.0), 60000.0, seasonAt(a_direction), climateTintNow(v_climate, u_grassSeason), 1.0) : vec3(1.0);
+  v_openTint = land > 0.0 ? openTint(a_direction, land, v_climate, vec2(0.0), vec2(0.0), 60000.0, seasonAt(a_direction), climateTintNow(v_climate, u_grassSeason)) : vec3(1.0);
   v_canopy = woodedSeen(vec2(0.0), 1e9) * treeCover(site, land);
   v_woodsColour = u_woodsMapReady ? textureLod(u_woodsMap, a_direction, 0.0) : canopyColour(site, seasonAt(a_direction));
   v_up = a_direction;
@@ -1080,12 +1075,6 @@ export default class TerrainRenderer {
   ChartVersion = 0;
   /** The grass's colour now over its colour as grown (GrassRenderer.SeasonTint), for the grassy ground. */
   readonly GrassSeason = vec3.fromValues(1, 1, 1);
-  /**
-   * Over what distances from the camera (metres) the open land's own
-   * colours (OpenLand) fade in: past the grass drawn (all of it the grass),
-   * so the ground there is the grass it gives over to.
-   */
-  readonly OpenFrom: [number, number] = [180, 360];
 
   /** The chart (see the notes at the top): its anchor (a unit vector from the planet's centre) and axes, doubles. */
   get Chart() {
@@ -1139,7 +1128,7 @@ export default class TerrainRenderer {
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
       'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', ...MoonUniformNames, ...LocalLightsUniforms,
-      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_openGrass', 'u_openFrom', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
+      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_openGrass', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
       'u_soilCentre', 'u_soilReach', 'u_treesAround', 'u_treesReach', 'u_treesShare', 'u_woodsMap', 'u_woodsMapReady', 'u_standsAround', 'u_standsReach', 'u_slotSpecies', 'u_slotWoods', 'u_localWoods', 'u_localAround', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
       'u_waterTime', 'u_ring', 'u_coarseOffset', 'u_cover', 'u_canopy', 'u_year', 'u_stand', 'u_crowns',
     ].map((name) => [name, uniformLocation(name)]));
@@ -1324,7 +1313,6 @@ export default class TerrainRenderer {
     gl.uniform3fv(u.u_grassMean, this.grassTexture.Mean);
     gl.uniform3fv(u.u_grassSeason, this.GrassSeason);
     gl.uniform3fv(u.u_openGrass, OpenColourOf(0, dayNight.Season));
-    gl.uniform2fv(u.u_openFrom, this.OpenFrom);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.meadowTexture.Texture);
     gl.uniform1i(u.u_meadowTexture, 1);
