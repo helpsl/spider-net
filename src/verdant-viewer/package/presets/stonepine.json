@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 34161 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: Mediterranean coasts, sand and dry hills",
   "orders[0].branchingStart01: a bare bole and limbs that all rise to one level: the umbrella",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -74,7 +75,7 @@
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.06],
   "orders[0].leaf.summerAlbedo": [0.068, 0.151, 0.052],
   "orders[0].leaf.clumpingIndex01": 0.5,
-  "maxAxes": 20000,
+  "maxAxes": 38000,
   "orders[0].branchingStart01": 0.72,
   "orders[0].internodeLengthM": 0.6,
   "orders[0].whorlCount": 4,

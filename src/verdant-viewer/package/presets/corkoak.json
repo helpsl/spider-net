@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 15152 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: western Mediterranean, acid sandy soil, fire-prone",
   "orders[1].nodeDeflectionDeg: a short thick bole in deep cork and a few crooked limbs under an open crown",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -64,7 +65,7 @@
   "orders[0].branchingHabit": "Sympodial",
   "orders[0].apicalDominance01": 0.25,
   "orderCount": 6,
-  "maxAxes": 12000,
+  "maxAxes": 17000,
   "orders[0].lengthM": 7,
   "orders[0].radiusScaleM": 0.42,
   "orders[0].leaf.sizeM": 0.05,

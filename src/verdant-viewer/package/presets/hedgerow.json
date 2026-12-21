@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 28643 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: temperate hedges and scrub, lime-tolerant",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "A field hedgerow of hawthorn (Crataegus monogyna): a row of shrubs planted close, grown up into one another into a dense twiggy wall; small lobed leaves, white blossom, red haws",
@@ -52,7 +53,7 @@
   "orders[0].insertionAngleDeg": 50,
   "orders[0].branchingStart01": 0.1,
   "orderCount": 4,
-  "maxAxes": 14000,
+  "maxAxes": 32000,
   "orders[1].internodeLengthM": 0.06,
   "orders[1].budBreakProb01": 0.8,
   "orders[1].lengthRatio": 0.5,

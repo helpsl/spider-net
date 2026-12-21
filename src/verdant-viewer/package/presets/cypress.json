@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 146450 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: Mediterranean hills, dry stony limy soil",
   "orders[0].insertionAngleDeg: every limb held against the trunk: a dark spire",
   "orders[0].needles.scaleShootWidthM: scale leaves pressed to the shoot, drawn as scaly cords",
@@ -27,7 +28,7 @@
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].apicalDominance01": 0.75,
   "orderCount": 5,
-  "maxAxes": 16000,
+  "maxAxes": 162000,
   "wood.woodAreaPerLeafArea": 0.0001,
   "wood.disusedPipesPerYear": 0.03,
   "wood.barkAlbedo": [0.195, 0.144, 0.107],

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 75006 axes it grows, so the crown is never cut short",
   "orders[0].spaceCompetition: fastigiate: its limbs hold up against the trunk however crowded",
   "ecology.warmestMonthMinC: its site: riversides and floodplains",
   "Lombardy poplar (Populus nigra 'Italica'): fastigiate, every limb held steeply up against the trunk in a column five times taller than wide",
@@ -39,7 +40,7 @@
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].apicalDominance01": 0.75,
   "orderCount": 5,
-  "maxAxes": 4000,
+  "maxAxes": 83000,
   "wood.woodAreaPerLeafArea": 0.0001,
   "wood.disusedPipesPerYear": 0.03,
   "wood.barkAlbedo": [0.156, 0.136, 0.112],

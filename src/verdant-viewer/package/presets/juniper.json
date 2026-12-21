@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 30251 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: boreal heath to dry chalk, open ground",
   "orders[0].needles.scaleShootWidthM: scale leaves on flattish sprays, drawn as scaly cords",
   "wood.barkPattern: thin, shredding in strips",
@@ -27,7 +28,7 @@
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].apicalDominance01": 0.75,
   "orderCount": 5,
-  "maxAxes": 10000,
+  "maxAxes": 34000,
   "wood.woodAreaPerLeafArea": 0.0001,
   "wood.disusedPipesPerYear": 0.03,
   "wood.barkAlbedo": [0.144, 0.089, 0.065],

@@ -195,7 +195,8 @@ export type Preset = VerdantPreset;
  * leafVeinNet01: the leaves' veins as a texture (PlantMaterials.images), their relief
  * Material.normalTexture and the light they hold back
  * DiffuseTransmission.diffuseTransmissionTexture. A blade's uv v runs along its lamina (0 at
- * its base and on its petiole; was along the whole leaf). */
+ * its base and on its petiole; was along the whole leaf). maxAxes: range 20 .. 400000 (was
+ * 40000), as a grown tree's peak memory no longer scales with every axis it ever held. */
 export declare const API_VERSION: 39;
 export type ApiVersion = typeof API_VERSION;
 

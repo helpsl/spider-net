@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 58946 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: temperate woodland on moist, limy soil",
   "orders[0].phyllotaxis: opposite buds, stout upturned twigs and an open crown of feathered leaves",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -57,7 +58,7 @@
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].apicalDominance01": 0.6,
   "orderCount": 5,
-  "maxAxes": 12000,
+  "maxAxes": 65000,
   "orders[0].lengthM": 12.5,
   "orders[0].radiusScaleM": 0.34,
   "orders[0].leaf.sizeM": 0.28,

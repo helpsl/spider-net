@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 25064 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: mild oceanic woodland understorey",
   "orders[0].leaf.marginSerration01: glossy evergreen leaves with a few spined teeth, the margin waved",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -37,7 +38,7 @@
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].apicalDominance01": 0.7,
   "orderCount": 5,
-  "maxAxes": 15000,
+  "maxAxes": 28000,
   "orders[0].acrotony01": 0.5,
   "orders[0].shadeTolerance01": 0.85,
   "orders[0].tropism.gravitropism": -0.3,

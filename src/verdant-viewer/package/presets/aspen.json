@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 12281 axes it grows, so the crown is never cut short",
   "wood.youngBarkToRadiusM: twigs grey-brown, the smooth pale bark from about 2.5 cm across",
   "ecology.warmestMonthMinC: its site: boreal and montane clearings, suckering pioneer",
   "orders[0].leaf.petioleLengthRatio: round leaves on long stalks",
@@ -53,7 +54,7 @@
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].apicalDominance01": 0.7,
   "orderCount": 5,
-  "maxAxes": 8000,
+  "maxAxes": 14000,
   "orders[0].acrotony01": 0.5,
   "orders[0].shadeTolerance01": 0.4,
   "orders[0].tropism.gravitropism": -0.3,

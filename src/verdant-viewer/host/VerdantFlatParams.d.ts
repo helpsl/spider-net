@@ -496,7 +496,7 @@ export interface FlatParams {
   tuberAlbedo: HexColor;
   /** Entry k overrides any key for order k and above, e.g. [null, {"phyllo": "distichous", "gravTrop": 0}]. Default []. */
   perOrder: (OrderOverride | null)[];
-  /** Max Axes (Safety Cap): rounded, at least 1, no upper limit in the core. Range 20 .. 40000. Default 240. */
+  /** Max Axes (Safety Cap): rounded, at least 1, no upper limit in the core. Range 20 .. 400000. Default 240. */
   maxBranches: number;
   /** Shared Templates Across Seeds: instanced shapes from the settings, not the seed. Default false. */
   /** Twig Clusters: Max Size (of the main axis; 0 = off). Default 0. */

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 50809 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: boreal and montane, acid soil, shallow-rooted",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
@@ -76,7 +77,7 @@
   "orders[0].needles.angleDeg": 55,
   "orders[0].shadeTolerance01": 0.6,
   "orders[0].leaf.clumpingIndex01": 0.5,
-  "maxAxes": 40000,
+  "maxAxes": 56000,
   "orders[0].lateralLengthTaper": 1,
   "orders[0].branchingStart01": 0.04,
   "wood.disusedPipesPerYear": 0.05,

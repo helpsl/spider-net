@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 22721 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: boreal and heath: dry, poor, sandy soil",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
@@ -84,7 +85,7 @@
   "orders[0].leaf.springAlbedo": [0.086, 0.19, 0.066],
   "orders[0].leaf.summerAlbedo": [0.051, 0.113, 0.046],
   "orders[0].leaf.clumpingIndex01": 0.5,
-  "maxAxes": 20000,
+  "maxAxes": 25000,
   "orders[0].branchingStart01": 0.55,
   "orders[0].internodeLengthM": 0.6,
   "orders[0].whorlCount": 4,

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 27022 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: the tree line: snow, wind and scree",
   "habit.basalStemCount: several stems that lie out from the base and turn up; never a tall trunk",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -74,7 +75,7 @@
   "orders[0].leaf.springAlbedo": [0.063, 0.14, 0.056],
   "orders[0].leaf.summerAlbedo": [0.036, 0.08, 0.035],
   "orders[0].leaf.clumpingIndex01": 0.5,
-  "maxAxes": 20000,
+  "maxAxes": 30000,
   "orders[0].branchingStart01": 0.25,
   "orders[0].internodeLengthM": 0.22,
   "orders[0].whorlCount": 4,

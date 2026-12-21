@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 218719 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: lowland rainforest, an emergent above the canopy",
   "wood.buttressFlangeCount: plank buttresses under a long bare bole; the limbs stand out level in tiers",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -37,7 +38,7 @@
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].apicalDominance01": 0.75,
   "orderCount": 5,
-  "maxAxes": 3000,
+  "maxAxes": 241000,
   "orders[0].lengthM": 30,
   "orders[0].radiusScaleM": 0.85,
   "orders[0].leaf.sizeM": 0.24,

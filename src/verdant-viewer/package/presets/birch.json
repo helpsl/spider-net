@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 17101 axes it grows, so the crown is never cut short",
   "wood.youngBarkToRadiusM: shoots dark red-brown and glossy, white from about 2 cm across",
   "ecology.warmestMonthMinC: its site: boreal pioneer of poor acid soil",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -57,7 +58,7 @@
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].apicalDominance01": 0.7,
   "orderCount": 5,
-  "maxAxes": 8000,
+  "maxAxes": 19000,
   "orders[0].acrotony01": 0.5,
   "orders[0].shadeTolerance01": 0.4,
   "orders[0].tropism.gravitropism": -0.3,

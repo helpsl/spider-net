@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 57060 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: temperate broadleaf woodland, deep rich soil",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "Japanese maple (Acer palmatum, a red-leaved Atropurpureum form; the species is green in summer): often several-stemmed and branched low, opposite (decussate) branching in layered tiers, a dome wider than tall; small deeply cut palmate leaves",
@@ -48,7 +49,7 @@
   "orders[0].phyllotaxis": "Decussate",
   "orders[0].apicalDominance01": 0.2,
   "orderCount": 5,
-  "maxAxes": 16000,
+  "maxAxes": 63000,
   "wood.woodAreaPerLeafArea": 8e-05,
   "wood.disusedPipesPerYear": 0.05,
   "wood.barkAlbedo": [0.156, 0.114, 0.098],

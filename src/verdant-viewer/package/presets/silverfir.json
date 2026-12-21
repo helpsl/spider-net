@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 245917 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: montane forest, moist air, deep shade when young",
   "orders[0].needles.angleDeg: flat ranks of blunt needles on level boughs; cones stand upright at the top",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -69,7 +70,7 @@
   "orders[0].needles.angleDeg": 78,
   "orders[0].shadeTolerance01": 0.9,
   "orders[0].leaf.clumpingIndex01": 0.5,
-  "maxAxes": 30000,
+  "maxAxes": 271000,
   "orders[0].lateralLengthTaper": 1,
   "orders[0].branchingStart01": 0.04,
   "wood.disusedPipesPerYear": 0.05,

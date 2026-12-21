@@ -86,7 +86,7 @@ export interface VerdantPlantParams {
   /** Axis orders grown (1 .. 8); orders[0 .. orderCount - 1] are read. Default 3. */
   orderCount: number;
   /** Safety cap on axes grown. Rounded, at least 1; the core sets no upper limit. Herbs and shrubs
-   * take hundreds, trees with full crowns 2000 .. 30000. Range 20 .. 40000. Default 240. */
+   * take hundreds, trees with full crowns 15000 .. 300000. Range 20 .. 400000. Default 240. */
   maxAxes: number;
   /** Axis orders: orders[0] complete; orders[k] (k >= 1) only what differs from the order
    * below (null: nothing), inherited by the orders above. A lateral (k >= 1) whose

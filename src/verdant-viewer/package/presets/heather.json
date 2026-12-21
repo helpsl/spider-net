@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 4281 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: open heath and moor on poor acid soil",
   "orders[0].needles.perM: wiry stems clothed in tiny overlapping leaves, purple with flowers in late summer",
   "habit.basalStemCount: an established plant throws dozens of stems from its woody base",
@@ -54,7 +55,7 @@
   "orders[0].radiusScaleM": 0.004,
   "orders[0].leaf.sizeM": 0.005,
   "orderCount": 5,
-  "maxAxes": 4000,
+  "maxAxes": 5000,
   "orders[1].internodeLengthM": 0.015,
   "orders[1].budBreakProb01": 0.6,
   "orders[2].internodeLengthM": 0.01,

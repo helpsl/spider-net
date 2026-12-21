@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 166027 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: boreal and subalpine, light-demanding",
   "orders[0].leaf.abscission01: the one deciduous conifer here: soft needles that turn gold and fall",
   "orders[0].needles.perM: needles set singly along the shoots; whorls on short shoots wait on needles.onShortShoots",
@@ -68,7 +69,7 @@
   "orders[0].needles.angleDeg": 55,
   "orders[0].shadeTolerance01": 0.2,
   "orders[0].leaf.clumpingIndex01": 0.5,
-  "maxAxes": 40000,
+  "maxAxes": 183000,
   "orders[0].lateralLengthTaper": 1,
   "orders[0].branchingStart01": 0.04,
   "wood.disusedPipesPerYear": 0.05,

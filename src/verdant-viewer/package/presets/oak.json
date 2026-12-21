@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 65464 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: temperate broadleaf woodland, deep soil",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
@@ -70,7 +71,7 @@
   "orders[0].branchingHabit": "Sympodial",
   "orders[0].apicalDominance01": 0.15,
   "orderCount": 6,
-  "maxAxes": 12000,
+  "maxAxes": 73000,
   "orders[0].lengthM": 11,
   "orders[0].radiusScaleM": 0.4,
   "orders[0].leaf.sizeM": 0.11,

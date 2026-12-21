@@ -109,10 +109,10 @@
           "default": 3
         },
         "maxAxes": {
-          "description": "Safety cap on axes grown. Rounded, at least 1; the core sets no upper limit. Herbs and shrubs take hundreds, trees with full crowns 2000 .. 30000.",
+          "description": "Safety cap on axes grown. Rounded, at least 1; the core sets no upper limit. Herbs and shrubs take hundreds, trees with full crowns 15000 .. 300000.",
           "type": "number",
           "minimum": 20,
-          "maximum": 40000,
+          "maximum": 400000,
           "default": 240
         },
         "orders": {
@@ -187,10 +187,10 @@
           "default": 3
         },
         "maxAxes": {
-          "description": "Safety cap on axes grown. Rounded, at least 1; the core sets no upper limit. Herbs and shrubs take hundreds, trees with full crowns 2000 .. 30000.",
+          "description": "Safety cap on axes grown. Rounded, at least 1; the core sets no upper limit. Herbs and shrubs take hundreds, trees with full crowns 15000 .. 300000.",
           "type": "number",
           "minimum": 20,
-          "maximum": 40000,
+          "maximum": 400000,
           "default": 240
         },
         "orders": {
@@ -7365,10 +7365,10 @@
           "default": 3
         },
         "maxAxes": {
-          "description": "Safety cap on axes grown. Rounded, at least 1; the core sets no upper limit. Herbs and shrubs take hundreds, trees with full crowns 2000 .. 30000.",
+          "description": "Safety cap on axes grown. Rounded, at least 1; the core sets no upper limit. Herbs and shrubs take hundreds, trees with full crowns 15000 .. 300000.",
           "type": "number",
           "minimum": 20,
-          "maximum": 40000,
+          "maximum": 400000,
           "default": 240
         },
         "orders": {

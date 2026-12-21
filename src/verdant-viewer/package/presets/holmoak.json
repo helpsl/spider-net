@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 27428 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: Mediterranean evergreen woodland, summer drought",
   "orders[0].leaf.abscission01: small leathery evergreen leaves, dark above and grey-felted beneath, in a dense round head",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -63,7 +64,7 @@
   "orders[0].branchingHabit": "Sympodial",
   "orders[0].apicalDominance01": 0.32,
   "orderCount": 6,
-  "maxAxes": 25000,
+  "maxAxes": 31000,
   "orders[0].lengthM": 5.7,
   "orders[0].radiusScaleM": 0.34,
   "orders[0].leaf.sizeM": 0.055,

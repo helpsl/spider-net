@@ -1,5 +1,6 @@
 {
  "notes": [
+  "maxAxes: above the 13199 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: warm and moist",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
   "material.woodRoughness01: glossy culms",
@@ -52,7 +53,7 @@
   "orders[0].insertionAngleDeg": 44,
   "orders[0].bifurcationProb01": 0.019,
   "orders[0].leaf.sizeM": 0.13,
-  "maxAxes": 6000,
+  "maxAxes": 15000,
   "orders[0].leaf.sheathAlbedo": [0.539, 0.418, 0.188],
   "orders[0].internodeLengthM": 0.3,
   "orders[0].shootsPerBud": 5,
