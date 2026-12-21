@@ -12,7 +12,7 @@ import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, 
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { BarkPatterns, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, VsTubeWind, WindUnit, WindUnitRest, VeinUnit, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake, FsWater } from './Shaders';
+import { FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, VsTubeWind, WindUnit, WindUnitRest, VeinUnit, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake, FsWater } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
 import { BakeTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { BindWind, WindFitError, WindTubes, type WindStep } from './Wind';
@@ -21,7 +21,7 @@ import { SetPlaying, SetStat, ShowError, ShowToast, SyncTimeUi, SyncUi } from '.
 // The materials' images on the GPU (PlantMaterials.images), for the materials they came with
 let veinImages: unknown = null;
 const veinTextures: (WebGLTexture | null)[] = [];
-/** The materials' image `index` as a texture: mipmapped, clamped at its edges, linear values. */
+/** The materials' image `index` as a texture: mipmapped, repeating or clamped at its edges (Image.repeat), linear values. */
 function VeinTexture(index: number): WebGLTexture | null {
   const gl = scene.gl, images = scene.curMaterials ? scene.curMaterials.images : null;
   if (!images || index >= images.length) return null;
@@ -38,8 +38,9 @@ function VeinTexture(index: number): WebGLTexture | null {
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const wrap = image.repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
     const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     veinTextures[index] = t;
@@ -502,11 +503,21 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             const bark = curMaterials && curMaterials.wood && curMaterials.wood.extras && curMaterials.wood.extras.bark;
             gl.uniform1i(u('uLen'), 7);
             gl.uniform1f(u('uThin'), TubeThinPx / (shadow ? sunView.pxPerRad : LodPxPerRad(canvas)));
-            gl.uniform3f(u('uBark'), bark && !scene.perfNoBark ? BarkPatterns.indexOf(bark.pattern) : 0, bark ? bark.scaleM : 1, bark ? bark.relief01 : 0);
+            // the bark's maps (BarkExtras.texture, OldBark.texture) on units 8 .. 10 and 4 (free in the tube pass)
+            const maps = bark && bark.texture && !scene.perfNoBark ? bark.texture : undefined;
+            const oldMaps = bark && bark.old && bark.old.texture && !scene.perfNoBark ? bark.old.texture : undefined;
+            const tile = maps || oldMaps;
+            gl.uniform3f(u('uBark'), maps ? 1 : 0, bark ? bark.scaleM : 1, bark ? bark.relief01 : 0);
+            gl.uniform2f(u('uBarkTile'), tile ? tile.tileM[0] : 1, tile ? tile.tileM[1] : 1);
+            ([[maps && maps.normal, 8, 'uBarkN'], [maps && maps.detail, 9, 'uBarkD'], [oldMaps && oldMaps.normal, 10, 'uBarkOldN'], [oldMaps && oldMaps.detail, 4, 'uBarkOldD']] as const).forEach(([index, unit, name]) => {
+              gl.uniform1i(u(name), unit);
+              gl.activeTexture(gl.TEXTURE0 + unit);
+              gl.bindTexture(gl.TEXTURE_2D, index !== undefined ? VeinTexture(index) : null);
+            });
             gl.uniform3fv(u('uBark2'), bark ? bark.secondaryColor : [0, 0, 0]);
             const oldBark = bark ? bark.old : undefined;
             gl.uniform4f(u('uBarkOld'), oldBark ? oldBark.color[0] : 0, oldBark ? oldBark.color[1] : 0, oldBark ? oldBark.color[2] : 0, oldBark && !scene.perfNoBark ? oldBark.fromRadiusM : 0);
-            gl.uniform1f(u('uBarkOldKind'), oldBark ? BarkPatterns.indexOf(oldBark.pattern) : 0);
+            gl.uniform1f(u('uBarkOldKind'), oldMaps ? 1 : 0);
             const youngBark = bark ? bark.young : undefined;
             gl.uniform4f(u('uBarkYoung'), youngBark ? youngBark.color[0] : 0, youngBark ? youngBark.color[1] : 0, youngBark ? youngBark.color[2] : 0, youngBark && !scene.perfNoBark ? youngBark.toRadiusM : 0);
             gl.uniform1i(u('uBakeA'), 5);

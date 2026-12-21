@@ -38,17 +38,25 @@ export interface PlantMaterials {
 
 /** A texture's image: width × height texels of 4 bytes (R, G, B, A), row by row from v = 0
  * (the image's first row: glTF's top) and in each row from u = 0; the values linear (not
- * sRGB). Sampled with mipmaps, clamped to its edges (not repeated). */
+ * sRGB). Sampled with mipmaps; clamped to its edges, or repeated both ways when repeat. */
 export interface Image {
   width: number;
   height: number;
   pixels: Uint8Array;
+  /** A tile (the bark's maps): glTF's REPEAT wrap; else CLAMP_TO_EDGE. */
+  repeat: boolean;
 }
 
 /** A texture: its image in PlantMaterials.images, read with the mesh's uv (glTF's
  * TEXCOORD_0). */
 export interface TextureInfo {
   index: number;
+}
+
+/** glTF's occlusionTexture: the light let in, in the image's R, strength times its fall from 1. */
+export interface OcclusionTextureInfo {
+  index: number;
+  strength: number;
 }
 
 /** glTF's normalTexture: a texture of tangent-space normals, scale times their lean. */
@@ -597,8 +605,12 @@ export interface Material {
    * 0.5 + 0.5 × the normal in the tangent frame: R along +u, G along -v (toward the image's
    * top), B out of the face; a vein a groove in the upper face, a ridge beneath). Its image's
    * A is the light the veins pass (DiffuseTransmission.diffuseTransmissionTexture). Other
-   * parts in the material (petioles, needles, tendrils: u around, v along) read it as it lies. */
+   * parts in the material (petioles, needles, tendrils: u around, v along) read it as it lies.
+   * The wood's: its bark's (BarkExtras.texture.normal), in the tile's uv, scale relief01. */
   normalTexture?: NormalTextureInfo;
+  /** The wood's, with bark maps: their occlusion (BarkExtras.texture.detail's R), in the tile's
+   * uv, strength relief01. */
+  occlusionTexture?: OcclusionTextureInfo;
 }
 
 export type MaterialName = 'wood' | 'leaves' | 'reproductive' | 'support';
@@ -636,6 +648,26 @@ export interface BarkExtras {
   /** With wood.youngBarkToRadiusM: the colour of stems thinner than toRadiusM (a tube's radius
    * there), in place of the point's bark colour; the two meet over a band about that radius. */
   young?: YoungBark;
+  /** The pattern's maps, when it is not Smooth. */
+  texture?: BarkTexture;
+}
+
+/** A bark pattern's maps (PlantMaterials.images, repeating): one tile tileM[0] round a stem
+ * (4 pattern sizes) and tileM[1] along it (8). On a tube: u the
+ * turns round it times n, the whole number of tiles nearest its girth over tileM[0] (at least
+ * 1; where the girth moves from one n to the next, the two read and blended, so no seam
+ * shows); v the length along it from its base over tileM[1]. Drawn on bark and dead bark (a
+ * point's tint), fully on stems wider than 0.8 scaleM, not under 0.2 scaleM. */
+export interface BarkTexture {
+  /** glTF's normal map (RGB 0.5 + 0.5 × the normal: R round the stem, toward +u; G along -v; B
+   * out of the bark) at full relief, its lean times relief01 (Material.normalTexture.scale); A 1. */
+  normal: number;
+  /** R the occlusion at full relief (glTF's occlusionTexture, its strength relief01: 1 +
+   * relief01 × (R - 1)); G the second colour's share (secondaryColor in
+   * place of the bark's); B the bark colour's brightness over 2 (the colour times 2 B); A the
+   * height (1 the outer bark, 0 a furrow's floor), for parallax. */
+  detail: number;
+  tileM: [number, number];
 }
 
 export interface YoungBark {
@@ -650,6 +682,8 @@ export interface OldBark {
   fromRadiusM: number;
   /** wood.oldBarkAlbedo. */
   color: [number, number, number];
+  /** Its pattern's maps, when it is not Smooth (the same tile as BarkExtras.texture's). */
+  texture?: BarkTexture;
 }
 
 export interface MaterialExtensions {

@@ -168,6 +168,7 @@ typedef struct VerdantCrown VerdantCrown;
 typedef struct VerdantPlantMaterials VerdantPlantMaterials;
 typedef struct VerdantImage VerdantImage;
 typedef struct VerdantTextureInfo VerdantTextureInfo;
+typedef struct VerdantOcclusionTextureInfo VerdantOcclusionTextureInfo;
 typedef struct VerdantNormalTextureInfo VerdantNormalTextureInfo;
 typedef struct VerdantBounds VerdantBounds;
 typedef struct VerdantMeshStream VerdantMeshStream;
@@ -184,6 +185,7 @@ typedef struct VerdantMaterial VerdantMaterial;
 typedef struct VerdantPbrMetallicRoughness VerdantPbrMetallicRoughness;
 typedef struct VerdantMaterialExtras VerdantMaterialExtras;
 typedef struct VerdantBarkExtras VerdantBarkExtras;
+typedef struct VerdantBarkTexture VerdantBarkTexture;
 typedef struct VerdantYoungBark VerdantYoungBark;
 typedef struct VerdantOldBark VerdantOldBark;
 typedef struct VerdantMaterialExtensions VerdantMaterialExtensions;
@@ -410,10 +412,15 @@ struct VerdantMaterial {
    * 0.5 + 0.5 × the normal in the tangent frame: R along +u, G along -v (toward the image's
    * top), B out of the face; a vein a groove in the upper face, a ridge beneath). Its image's
    * A is the light the veins pass (DiffuseTransmission.diffuseTransmissionTexture). Other
-   * parts in the material (petioles, needles, tendrils: u around, v along) read it as it lies. */
+   * parts in the material (petioles, needles, tendrils: u around, v along) read it as it lies.
+   * The wood's: its bark's (BarkExtras.texture.normal), in the tile's uv, scale relief01. */
   uint32_t normalTexture; /* offset of VerdantNormalTextureInfo; 0: absent */
+  /* The wood's, with bark maps: their occlusion (BarkExtras.texture.detail's R), in the tile's
+   * uv, strength relief01. */
+  uint32_t occlusionTexture; /* offset of VerdantOcclusionTextureInfo; 0: absent */
+  uint8_t padding2[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantMaterial) == 72);
+VERDANT_LAYOUT(sizeof(VerdantMaterial) == 80);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, name) == 0);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, pbrMetallicRoughness) == 8);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, doubleSided) == 56);
@@ -421,6 +428,7 @@ VERDANT_LAYOUT(offsetof(VerdantMaterial, alphaMode) == 57);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, extras) == 60);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, extensions) == 64);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, normalTexture) == 68);
+VERDANT_LAYOUT(offsetof(VerdantMaterial, occlusionTexture) == 72);
 
 /* The output of VerdantMaterials: each material's surface, by the names template parts and
  * organ sets use. */
@@ -433,12 +441,12 @@ struct VerdantPlantMaterials {
    * when material.leafVenation is not None; else empty. */
   VerdantList images; /* of VerdantImage */
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantMaterials) == 296);
+VERDANT_LAYOUT(sizeof(VerdantPlantMaterials) == 328);
 VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, wood) == 0);
-VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, leaves) == 72);
-VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, reproductive) == 144);
-VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, support) == 216);
-VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, images) == 288);
+VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, leaves) == 80);
+VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, reproductive) == 160);
+VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, support) == 240);
+VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, images) == 320);
 
 struct VerdantSiteVigor {
   /* 0 (cannot live there) .. 1 (thrives): the least of its vigor in the medium and under each site factor. */
@@ -548,7 +556,7 @@ struct VerdantPlantOutput {
   /* With the option organsAsMesh (an exporter's): the organ sets built into one mesh. */
   uint32_t organMesh; /* offset of VerdantMeshStream; 0: absent */
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantOutput) == 736);
+VERDANT_LAYOUT(sizeof(VerdantPlantOutput) == 768);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, key) == 0);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, supports) == 8);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, age) == 24);
@@ -565,10 +573,10 @@ VERDANT_LAYOUT(offsetof(VerdantPlantOutput, collider) == 320);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, cropLoad) == 344);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, cropMassKg) == 352);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, materials) == 360);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, site) == 656);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, bounds) == 672);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, stats) == 720);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organMesh) == 732);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, site) == 688);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, bounds) == 704);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, stats) == 752);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organMesh) == 764);
 
 /* The output of VerdantGenerate: the plant and the templates its instance sets place. */
 struct VerdantPlantResult {
@@ -577,9 +585,9 @@ struct VerdantPlantResult {
    * already holds. */
   VerdantList templates; /* of VerdantTemplate */
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantResult) == 744);
+VERDANT_LAYOUT(sizeof(VerdantPlantResult) == 776);
 VERDANT_LAYOUT(offsetof(VerdantPlantResult, plant) == 0);
-VERDANT_LAYOUT(offsetof(VerdantPlantResult, templates) == 736);
+VERDANT_LAYOUT(offsetof(VerdantPlantResult, templates) == 768);
 
 /* The output of VerdantFormCrown: a recorded crown's fronds as the frond shader draws
  * them, one set per layout and number of draws. */
@@ -591,16 +599,20 @@ VERDANT_LAYOUT(offsetof(VerdantCrown, groups) == 0);
 
 /* A texture's image: width × height texels of 4 bytes (R, G, B, A), row by row from v = 0
  * (the image's first row: glTF's top) and in each row from u = 0; the values linear (not
- * sRGB). Sampled with mipmaps, clamped to its edges (not repeated). */
+ * sRGB). Sampled with mipmaps; clamped to its edges, or repeated both ways when repeat. */
 struct VerdantImage {
   uint32_t width;
   uint32_t height;
   VerdantList pixels; /* of uint8_t */
+  /* A tile (the bark's maps): glTF's REPEAT wrap; else CLAMP_TO_EDGE. */
+  uint8_t repeat; /* 0 or 1 */
+  uint8_t padding0[3];
 };
-VERDANT_LAYOUT(sizeof(VerdantImage) == 16);
+VERDANT_LAYOUT(sizeof(VerdantImage) == 20);
 VERDANT_LAYOUT(offsetof(VerdantImage, width) == 0);
 VERDANT_LAYOUT(offsetof(VerdantImage, height) == 4);
 VERDANT_LAYOUT(offsetof(VerdantImage, pixels) == 8);
+VERDANT_LAYOUT(offsetof(VerdantImage, repeat) == 16);
 
 /* A texture: its image in PlantMaterials.images, read with the mesh's uv (glTF's
  * TEXCOORD_0). */
@@ -609,6 +621,16 @@ struct VerdantTextureInfo {
 };
 VERDANT_LAYOUT(sizeof(VerdantTextureInfo) == 4);
 VERDANT_LAYOUT(offsetof(VerdantTextureInfo, index) == 0);
+
+/* glTF's occlusionTexture: the light let in, in the image's R, strength times its fall from 1. */
+struct VerdantOcclusionTextureInfo {
+  uint32_t index;
+  uint8_t padding0[4];
+  double strength;
+};
+VERDANT_LAYOUT(sizeof(VerdantOcclusionTextureInfo) == 16);
+VERDANT_LAYOUT(offsetof(VerdantOcclusionTextureInfo, index) == 0);
+VERDANT_LAYOUT(offsetof(VerdantOcclusionTextureInfo, strength) == 8);
 
 /* glTF's normalTexture: a texture of tangent-space normals, scale times their lean. */
 struct VerdantNormalTextureInfo {
@@ -1111,20 +1133,46 @@ struct VerdantBarkExtras {
   /* With wood.youngBarkToRadiusM: the colour of stems thinner than toRadiusM (a tube's radius
    * there), in place of the point's bark colour; the two meet over a band about that radius. */
   uint32_t young; /* offset of VerdantYoungBark; 0: absent */
+  /* The pattern's maps, when it is not Smooth. */
+  uint32_t texture; /* offset of VerdantBarkTexture; 0: absent */
+  uint8_t padding1[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantBarkExtras) == 56);
+VERDANT_LAYOUT(sizeof(VerdantBarkExtras) == 64);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, pattern) == 0);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, scaleM) == 8);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, relief01) == 16);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, secondaryColor) == 24);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, old) == 48);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, young) == 52);
+VERDANT_LAYOUT(offsetof(VerdantBarkExtras, texture) == 56);
 
 struct VerdantMaterialExtras {
   VerdantBarkExtras bark;
 };
-VERDANT_LAYOUT(sizeof(VerdantMaterialExtras) == 56);
+VERDANT_LAYOUT(sizeof(VerdantMaterialExtras) == 64);
 VERDANT_LAYOUT(offsetof(VerdantMaterialExtras, bark) == 0);
+
+/* A bark pattern's maps (PlantMaterials.images, repeating): one tile tileM[0] round a stem
+ * (4 pattern sizes) and tileM[1] along it (8). On a tube: u the
+ * turns round it times n, the whole number of tiles nearest its girth over tileM[0] (at least
+ * 1; where the girth moves from one n to the next, the two read and blended, so no seam
+ * shows); v the length along it from its base over tileM[1]. Drawn on bark and dead bark (a
+ * point's tint), fully on stems wider than 0.8 scaleM, not under 0.2 scaleM. */
+struct VerdantBarkTexture {
+  /* glTF's normal map (RGB 0.5 + 0.5 × the normal: R round the stem, toward +u; G along -v; B
+   * out of the bark) at full relief, its lean times relief01 (Material.normalTexture.scale); A 1. */
+  uint32_t normal;
+  /* R the occlusion at full relief (glTF's occlusionTexture, its strength relief01: 1 +
+   * relief01 × (R - 1)); G the second colour's share (secondaryColor in
+   * place of the bark's); B the bark colour's brightness over 2 (the colour times 2 B); A the
+   * height (1 the outer bark, 0 a furrow's floor), for parallax. */
+  uint32_t detail;
+  double tileM[2];
+};
+VERDANT_LAYOUT(sizeof(VerdantBarkTexture) == 24);
+VERDANT_LAYOUT(offsetof(VerdantBarkTexture, normal) == 0);
+VERDANT_LAYOUT(offsetof(VerdantBarkTexture, detail) == 4);
+VERDANT_LAYOUT(offsetof(VerdantBarkTexture, tileM) == 8);
 
 struct VerdantYoungBark {
   double toRadiusM;
@@ -1142,11 +1190,15 @@ struct VerdantOldBark {
   double fromRadiusM;
   /* wood.oldBarkAlbedo. */
   double color[3];
+  /* Its pattern's maps, when it is not Smooth (the same tile as BarkExtras.texture's). */
+  uint32_t texture; /* offset of VerdantBarkTexture; 0: absent */
+  uint8_t padding1[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantOldBark) == 40);
+VERDANT_LAYOUT(sizeof(VerdantOldBark) == 48);
 VERDANT_LAYOUT(offsetof(VerdantOldBark, pattern) == 0);
 VERDANT_LAYOUT(offsetof(VerdantOldBark, fromRadiusM) == 8);
 VERDANT_LAYOUT(offsetof(VerdantOldBark, color) == 16);
+VERDANT_LAYOUT(offsetof(VerdantOldBark, texture) == 40);
 
 struct VerdantMaterialExtensions {
   /* Light through a thin part (leaves, petals): a Khronos release candidate; an engine
@@ -1545,6 +1597,10 @@ static inline const VerdantMaterialExtensions* VerdantMaterialGetExtensions(cons
 static inline const VerdantNormalTextureInfo* VerdantMaterialGetNormalTexture(const void* block, const VerdantMaterial* record) {
   return (const VerdantNormalTextureInfo*)VerdantBlockData(block, record->normalTexture);
 }
+/* Material.occlusionTexture, or null */
+static inline const VerdantOcclusionTextureInfo* VerdantMaterialGetOcclusionTexture(const void* block, const VerdantMaterial* record) {
+  return (const VerdantOcclusionTextureInfo*)VerdantBlockData(block, record->occlusionTexture);
+}
 /* PlantMaterials.images: *count elements (null where absent) */
 static inline const VerdantImage* VerdantPlantMaterialsGetImages(const void* block, const VerdantPlantMaterials* record, uint32_t* count) {
   *count = record->images.count;
@@ -1891,6 +1947,14 @@ static inline const VerdantOldBark* VerdantBarkExtrasGetOld(const void* block, c
 /* BarkExtras.young, or null */
 static inline const VerdantYoungBark* VerdantBarkExtrasGetYoung(const void* block, const VerdantBarkExtras* record) {
   return (const VerdantYoungBark*)VerdantBlockData(block, record->young);
+}
+/* BarkExtras.texture, or null */
+static inline const VerdantBarkTexture* VerdantBarkExtrasGetTexture(const void* block, const VerdantBarkExtras* record) {
+  return (const VerdantBarkTexture*)VerdantBlockData(block, record->texture);
+}
+/* OldBark.texture, or null */
+static inline const VerdantBarkTexture* VerdantOldBarkGetTexture(const void* block, const VerdantOldBark* record) {
+  return (const VerdantBarkTexture*)VerdantBlockData(block, record->texture);
 }
 /* MaterialExtensions.KHR_materials_diffuse_transmission, or null */
 static inline const VerdantDiffuseTransmission* VerdantMaterialExtensionsGetKHR_materials_diffuse_transmission(const void* block, const VerdantMaterialExtensions* record) {

@@ -13,7 +13,7 @@
 //       PlantOutput.materials; meshes wood (tubes), leaves (organs), reproductive and
 //       support, each template's finest level placed through EXT_mesh_gpu_instancing;
 //       POSITION, NORMAL, TEXCOORD_0, COLOR_0 (linear, keyed colours at the season) and
-//       _OCCLUSION (baked AO); the materials' images (PlantMaterials.images: the leaves' veins)
+//       _OCCLUSION (baked AO); the materials' images (PlantMaterials.images: the leaves' veins, the bark's maps)
 //       as PNG textures. Left out: wind, timelines and playback, the crop's bend,
 //       per-instance tint and AO, and instances not alive at the age.
 'use strict';
@@ -220,7 +220,8 @@
       meshes.push({ name: meshName, primitives: p });
       nodes.push({ name: meshName, mesh: meshes.length - 1, ...extra });
     };
-    addMesh('wood', [plant.tubes ? primitive(tubesToMesh(plant.tubes), 'wood') : null]);
+    const barkMaps = plant.materials.wood.extras && plant.materials.wood.extras.bark && plant.materials.wood.extras.bark.texture;
+    addMesh('wood', [plant.tubes ? primitive(tubesToMesh(plant.tubes, { barkTile: barkMaps ? barkMaps.tileM : undefined }), 'wood') : null]);
     addMesh('leaves', [primitive(plant.organMesh, 'leaves')]);
     addMesh('support', [primitive(supportMesh(plant.supports), 'support')]);
     liveInstances(plant, templates).forEach(({ t, d }, si) => {
@@ -257,8 +258,9 @@
     };
     if (images.length) {
       gltf.images = images;
-      gltf.textures = images.map((_, i) => ({ source: i, sampler: 0 }));
-      gltf.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }];
+      // (sampler 0 clamped at the edges, 1 repeating: Image.repeat)
+      gltf.textures = images.map((_, i) => ({ source: i, sampler: plant.materials.images[i].repeat ? 1 : 0 }));
+      gltf.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }, { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }];
     }
     if (extensionsUsed.has('EXT_mesh_gpu_instancing')) gltf.extensionsRequired = ['EXT_mesh_gpu_instancing'];
     const json = new TextEncoder().encode(JSON.stringify(gltf)), jsonLength = json.length + ((4 - (json.length % 4)) % 4);

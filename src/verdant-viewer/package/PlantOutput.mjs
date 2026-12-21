@@ -46,7 +46,7 @@ const SiteLimitNames = ['RootMedium', 'CoolSummer', 'HotSummer', 'Frost', 'MildW
 function readPlantResultAt(v, a) {
   const o = {};
   o.plant = readPlantOutputAt(v, a);
-  o.templates = list(v, a + 736, 96, readTemplateAt);
+  o.templates = list(v, a + 768, 96, readTemplateAt);
   return o;
 }
 
@@ -59,10 +59,10 @@ function readCrownAt(v, a) {
 function readPlantMaterialsAt(v, a) {
   const o = {};
   o.wood = readMaterialAt(v, a);
-  o.leaves = readMaterialAt(v, a + 72);
-  o.reproductive = readMaterialAt(v, a + 144);
-  o.support = readMaterialAt(v, a + 216);
-  o.images = list(v, a + 288, 16, readImageAt);
+  o.leaves = readMaterialAt(v, a + 80);
+  o.reproductive = readMaterialAt(v, a + 160);
+  o.support = readMaterialAt(v, a + 240);
+  o.images = list(v, a + 320, 20, readImageAt);
   return o;
 }
 
@@ -71,12 +71,20 @@ function readImageAt(v, a) {
   o.width = v.getUint32(a, true);
   o.height = v.getUint32(a + 4, true);
   o.pixels = typed(v, a + 8, Uint8Array);
+  o.repeat = v.getUint8(a + 16) !== 0;
   return o;
 }
 
 function readTextureInfoAt(v, a) {
   const o = {};
   o.index = v.getUint32(a, true);
+  return o;
+}
+
+function readOcclusionTextureInfoAt(v, a) {
+  const o = {};
+  o.index = v.getUint32(a, true);
+  o.strength = v.getFloat64(a + 8, true);
   return o;
 }
 
@@ -308,6 +316,8 @@ function readMaterialAt(v, a) {
   if (x !== null) o.extensions = x;
   x = offset(v, a + 68, readNormalTextureInfoAt);
   if (x !== null) o.normalTexture = x;
+  x = offset(v, a + 72, readOcclusionTextureInfoAt);
+  if (x !== null) o.occlusionTexture = x;
   return o;
 }
 
@@ -336,6 +346,16 @@ function readBarkExtrasAt(v, a) {
   if (x !== null) o.old = x;
   x = offset(v, a + 52, readYoungBarkAt);
   if (x !== null) o.young = x;
+  x = offset(v, a + 56, readBarkTextureAt);
+  if (x !== null) o.texture = x;
+  return o;
+}
+
+function readBarkTextureAt(v, a) {
+  const o = {};
+  o.normal = v.getUint32(a, true);
+  o.detail = v.getUint32(a + 4, true);
+  o.tileM = fixed(v, a + 8, 2, 8, (v, a) => v.getFloat64(a, true));
   return o;
 }
 
@@ -351,6 +371,9 @@ function readOldBarkAt(v, a) {
   o.pattern = BarkPatternNames[v.getUint8(a)];
   o.fromRadiusM = v.getFloat64(a + 8, true);
   o.color = fixed(v, a + 16, 3, 8, (v, a) => v.getFloat64(a, true));
+  let x;
+  x = offset(v, a + 40, readBarkTextureAt);
+  if (x !== null) o.texture = x;
   return o;
 }
 
@@ -539,10 +562,10 @@ function readPlantOutputAt(v, a) {
   x = offset(v, a + 352, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.cropMassKg = x;
   o.materials = readPlantMaterialsAt(v, a + 360);
-  o.site = readSiteVigorAt(v, a + 656);
-  o.bounds = readBoundsAt(v, a + 672);
-  o.stats = readPlantStatsAt(v, a + 720);
-  x = offset(v, a + 732, readMeshStreamAt);
+  o.site = readSiteVigorAt(v, a + 688);
+  o.bounds = readBoundsAt(v, a + 704);
+  o.stats = readPlantStatsAt(v, a + 752);
+  x = offset(v, a + 764, readMeshStreamAt);
   if (x !== null) o.organMesh = x;
   return o;
 }

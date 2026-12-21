@@ -196,7 +196,11 @@ export type Preset = VerdantPreset;
  * Material.normalTexture and the light they hold back
  * DiffuseTransmission.diffuseTransmissionTexture. A blade's uv v runs along its lamina (0 at
  * its base and on its petiole; was along the whole leaf). maxAxes: range 20 .. 400000 (was
- * 40000), as a grown tree's peak memory no longer scales with every axis it ever held. */
+ * 40000), as a grown tree's peak memory no longer scales with every axis it ever held.
+ * BarkExtras.texture and OldBark.texture: a bark pattern's maps (BarkTexture: a normal map;
+ * occlusion, second colour, brightness and height), tiling round and along a tube; the
+ * wood's Material.normalTexture and occlusionTexture (OcclusionTextureInfo) take them.
+ * Image.repeat: a tile's wrap. */
 export declare const API_VERSION: 39;
 export type ApiVersion = typeof API_VERSION;
 

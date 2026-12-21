@@ -328,6 +328,8 @@ globalThis.VerdantConstants = Object.freeze({
 
   function tubesToMesh(set, opts = {}) {
     const crop = opts.crop || 0, caps = opts.caps !== false;
+    // opts.barkTile: the bark maps' tile (BarkTexture.tileM): uv in tiles, a whole number round each tube
+    const tile = opts.barkTile;
     const sidesOf = opts.sides || ((r, order) => (order === 0 ? 12 : order === 1 ? 8 : 6));
     const R = reader(set);
     const P = [], N = [], UV = [], C = [], AO = [], WD = [], OR = [], I = [];
@@ -339,6 +341,7 @@ globalThis.VerdantConstants = Object.freeze({
       const tangentAt = (j) => norm(sub(R.pos(Math.min(j + 1, last), crop), R.pos(j > first ? j - 1 : j, crop)));
       for (let j = first; j <= last; j++) ring.push({ c: R.pos(j, crop), tan: tangentAt(j), j });
       const order = tb.order, cs = set.crossSection || {};
+      const round = tile ? Math.max(1, Math.round(2 * Math.PI * R.radius(first) / tile[0])) : 1, alongTile = tile ? tile[1] : 1;
       let S = Math.max(3, sidesOf(R.radius(first), order));
       if (tb.profiled) S = Math.max(S, cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? (cs.buttressCount || 0) * 6 : 0);
       // a profiled tube's radii across (TubeSet.crossSection) at angle th, its slope round, and its shade
@@ -386,7 +389,7 @@ globalThis.VerdantConstants = Object.freeze({
           else rad = norm([0, 1, 2].map((a) => g.n[a] * ct / Math.max(1e-5, rx) + g.b[a] * st / Math.max(1e-5, ry)));
           const nn = phi ? norm(rad.map((v, a) => v * Math.cos(phi) + g.tan[a] * Math.sin(phi))) : rad;
           N.push(nn[0], nn[1], nn[2]);
-          UV.push(s / S, g.v + along);
+          UV.push(s / S * round, (g.v + along) / alongTile);
           C.push(col[0] * shade, col[1] * shade, col[2] * shade); AO.push(g.m.ao); WD.push(g.m.sway, g.m.flutter, g.m.phase); OR.push(order);
         }
         return base;
@@ -399,7 +402,7 @@ globalThis.VerdantConstants = Object.freeze({
         for (let c = 1; c <= 3; c++) { const phi = c / 3 * Math.PI / 2, cur = emit(tip, phi, Math.sin(phi) * tip.r * 0.65); band(prev, cur); prev = cur; }
       } else if (caps && tb.capEnd === 1) {   // flat: a fan to the centre
         const centre = P.length / 3;
-        P.push(...tip.c); N.push(...tip.tan); UV.push(0.5, tip.v); C.push(...tintColour(set.tintColors, tip.m.tint)); AO.push(tip.m.ao); WD.push(tip.m.sway, tip.m.flutter, tip.m.phase); OR.push(order);
+        P.push(...tip.c); N.push(...tip.tan); UV.push(0.5 * round, tip.v / alongTile); C.push(...tintColour(set.tintColors, tip.m.tint)); AO.push(tip.m.ao); WD.push(tip.m.sway, tip.m.flutter, tip.m.phase); OR.push(order);
         const rimBase = emit({ ...tip });
         for (let s = 0; s < S; s++) I.push(rimBase + s, rimBase + s + 1, centre);
         for (let s = 0; s <= S; s++) N.splice((rimBase + s) * 3, 3, ...tip.tan);
@@ -438,7 +441,7 @@ globalThis.VerdantConstants = Object.freeze({
 //       PlantOutput.materials; meshes wood (tubes), leaves (organs), reproductive and
 //       support, each template's finest level placed through EXT_mesh_gpu_instancing;
 //       POSITION, NORMAL, TEXCOORD_0, COLOR_0 (linear, keyed colours at the season) and
-//       _OCCLUSION (baked AO); the materials' images (PlantMaterials.images: the leaves' veins)
+//       _OCCLUSION (baked AO); the materials' images (PlantMaterials.images: the leaves' veins, the bark's maps)
 //       as PNG textures. Left out: wind, timelines and playback, the crop's bend,
 //       per-instance tint and AO, and instances not alive at the age.
 'use strict';
@@ -645,7 +648,8 @@ globalThis.VerdantConstants = Object.freeze({
       meshes.push({ name: meshName, primitives: p });
       nodes.push({ name: meshName, mesh: meshes.length - 1, ...extra });
     };
-    addMesh('wood', [plant.tubes ? primitive(tubesToMesh(plant.tubes), 'wood') : null]);
+    const barkMaps = plant.materials.wood.extras && plant.materials.wood.extras.bark && plant.materials.wood.extras.bark.texture;
+    addMesh('wood', [plant.tubes ? primitive(tubesToMesh(plant.tubes, { barkTile: barkMaps ? barkMaps.tileM : undefined }), 'wood') : null]);
     addMesh('leaves', [primitive(plant.organMesh, 'leaves')]);
     addMesh('support', [primitive(supportMesh(plant.supports), 'support')]);
     liveInstances(plant, templates).forEach(({ t, d }, si) => {
@@ -682,8 +686,9 @@ globalThis.VerdantConstants = Object.freeze({
     };
     if (images.length) {
       gltf.images = images;
-      gltf.textures = images.map((_, i) => ({ source: i, sampler: 0 }));
-      gltf.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }];
+      // (sampler 0 clamped at the edges, 1 repeating: Image.repeat)
+      gltf.textures = images.map((_, i) => ({ source: i, sampler: plant.materials.images[i].repeat ? 1 : 0 }));
+      gltf.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }, { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }];
     }
     if (extensionsUsed.has('EXT_mesh_gpu_instancing')) gltf.extensionsRequired = ['EXT_mesh_gpu_instancing'];
     const json = new TextEncoder().encode(JSON.stringify(gltf)), jsonLength = json.length + ((4 - (json.length % 4)) % 4);
