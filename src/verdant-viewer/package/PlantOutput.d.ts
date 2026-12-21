@@ -368,6 +368,11 @@ export interface InstanceSet {
    * position by g(t) / g(lifeMax), g(x) = s² (3 - 2 s), s = clamp((x - appear) /
    * (years - appear), 0, 1) (years: the tubes' `years`), and leave it out while g(t) < 0.05. */
   swells: boolean;
+  /** Fallen leaves lying on the ground under the plant (growth.leafLitterYears): flat on
+   * the substrate, face up, where they fell (each up to 0.3 of its fall from under
+   * where it grew). Those on the ground at the plant's age, each in `life` from the year it
+   * fell (never gone, being there at the age); no wind, no timeline: there all year. */
+  litter: boolean;
   /** Growth playback: the tube (PlantOutput.tubes, its index) whose growing tip carries
    * each instance, 0xffffffff none: flowers and fruit at an axis's apex. The instance's
    * place is where it is at lifeMax; at growth time t it moves by tip(t) - tip(lifeMax),

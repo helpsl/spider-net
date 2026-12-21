@@ -707,6 +707,11 @@ export interface VerdantGrowth {
   yearsToMaturity: number;
   /** Leaf Longevity (Years on the Shoot). Years of growth that keep leaves. Range 0.5 .. 40. Default 3. */
   foliageSeasons: number;
+  /** Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies
+   * on the ground under the plant before it has rotted away, drawn there as instances in
+   * rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left:
+   * ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5. Range 0 .. 10. Default 0. */
+  leafLitterYears: number;
   /** How long, as at most this fraction of yearsToMaturity, a young plant's coarse axes carry
    * stand-in leaves (0..1). Default 0.15. */
   juvenileFoliage01: number;
@@ -1464,6 +1469,11 @@ export interface VerdantHostOptions {
   organsAsMesh: boolean;
   /** The blade organs' level of detail (null: the core's own). Default null. */
   bladeLod: number | null;
+  /** true: every normal is its surface's own, none leant toward the plant's +Y in a twig
+   * cluster's template or an organ's mesh (for an engine that lights foliage physically;
+   * InstanceSet.normalUp and BladeShape.normalBias still give the lean, for one that wants
+   * it). false: those meshes come with leaf.normalUpBias01 in their normals. Default false. */
+  trueNormals: boolean;
 }
 
 /** An example parameter set: a patch, and how the page frames it. */

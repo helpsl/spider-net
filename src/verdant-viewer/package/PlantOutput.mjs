@@ -238,6 +238,7 @@ function readInstanceSetAt(v, a) {
   x = offset(v, a + 184, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.lifeMax = x;
   o.swells = v.getUint8(a + 188) !== 0;
+  o.litter = v.getUint8(a + 189) !== 0;
   x = (v.getUint32(a + 192, true) ? typed(v, a + 192, Uint32Array) : null);
   if (x !== null) o.anchorTube = x;
   x = (v.getUint32(a + 200, true) ? typed(v, a + 200, Uint32Array) : null);

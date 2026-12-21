@@ -202,7 +202,10 @@ export type Preset = VerdantPreset;
  * wood's Material.normalTexture and occlusionTexture (OcclusionTextureInfo) take them.
  * Image.repeat: a tile's wrap. material.leafPigmentSpread01, leafAlbedoSpread01,
  * leafShadePigment01: each leaf's own chlorophyll and brightness, by chance and by its light;
- * InstanceSet.pigmentMax and instance byte 23 (was reserved) carry the pigment. */
+ * InstanceSet.pigmentMax and instance byte 23 (was reserved) carry the pigment.
+ * HostOptions.trueNormals: no up-bias baked into twig clusters' and organs' normals.
+ * growth.leafLitterYears: fallen leaves lying under the plant, as instance sets
+ * (InstanceSet.litter). */
 export declare const API_VERSION: 39;
 export type ApiVersion = typeof API_VERSION;
 

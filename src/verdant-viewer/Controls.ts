@@ -291,6 +291,7 @@ export const Sections: Section[] = [
       { type: 'range', k: 'season', lbl: 'Season (0 Spring .. 1 End of Winter)', min: 0, max: 1, step: 0.01, regen: false, fmt: v => v.toFixed(2) },   // (live: leaves, flowers, fruit)
       { type: 'head', lbl: 'Leaf Phenology' },
       { type: 'range', k: 'foliageSeasons', lbl: 'Leaf Longevity (Years on the Shoot)', min: 0.5, max: 40, step: 0.5, fmt: v => v.toFixed(1) + ' yr' },
+      { type: 'range', k: 'leafLitterYears', lbl: 'Leaf Litter (Years on the Ground)', min: 0, max: 10, step: 0.5, fmt: v => v.toFixed(1) + ' yr' },
       { type: 'range', k: 'abscission', lbl: 'Deciduousness (Share of Leaves Shed Each Year)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'deadLeavesKept', lbl: 'Dead Leaves Kept (Bare Lower Nodes)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'leafOutTime', lbl: 'Leaf Flush (Bud Burst, Time of Year)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },

@@ -4003,6 +4003,13 @@
           "maximum": 40,
           "default": 3
         },
+        "leafLitterYears": {
+          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 0
+        },
         "juvenileFoliage01": {
           "description": "How long, as at most this fraction of yearsToMaturity, a young plant's coarse axes carry stand-in leaves (0..1).",
           "type": "number",
@@ -4058,7 +4065,7 @@
           "default": null
         }
       },
-      "required": ["yearsToMaturity", "foliageSeasons", "juvenileFoliage01", "phenologySpread01", "bloomTimeYears", "floweringTimeYears", "ripeTimeYears", "fruitFallTimeYears", "leafOutTimeYears", "leafAutumnTimeYears", "leafFallTimeYears", "shootDieDownTimeYears"],
+      "required": ["yearsToMaturity", "foliageSeasons", "leafLitterYears", "juvenileFoliage01", "phenologySpread01", "bloomTimeYears", "floweringTimeYears", "ripeTimeYears", "fruitFallTimeYears", "leafOutTimeYears", "leafAutumnTimeYears", "leafFallTimeYears", "shootDieDownTimeYears"],
       "additionalProperties": false
     },
     "GrowthPatch": {
@@ -4078,6 +4085,13 @@
           "minimum": 0.5,
           "maximum": 40,
           "default": 3
+        },
+        "leafLitterYears": {
+          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 0
         },
         "juvenileFoliage01": {
           "description": "How long, as at most this fraction of yearsToMaturity, a young plant's coarse axes carry stand-in leaves (0..1).",
@@ -7477,6 +7491,11 @@
           "type": ["number", "null"],
           "default": null
         },
+        "trueNormals": {
+          "description": "true: every normal is its surface's own, none leant toward the plant's +Y in a twig cluster's template or an organ's mesh (for an engine that lights foliage physically; InstanceSet.normalUp and BladeShape.normalBias still give the lean, for one that wants it). false: those meshes come with leaf.normalUpBias01 in their normals.",
+          "type": "boolean",
+          "default": false
+        },
         "environment.gravityMps2": {
           "description": "Gravity (m/s²). 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG). Below 1 g the main axis follows the light harder (up to 0.3 g), laterals stand out toward a right angle, nutation weakens, and roots run shallow, wander and turn from the light: docs/gravity.md.",
           "type": "number",
@@ -7699,6 +7718,13 @@
           "minimum": 0.5,
           "maximum": 40,
           "default": 3
+        },
+        "growth.leafLitterYears": {
+          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 0
         },
         "growth.juvenileFoliage01": {
           "description": "How long, as at most this fraction of yearsToMaturity, a young plant's coarse axes carry stand-in leaves (0..1).",

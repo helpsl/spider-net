@@ -293,7 +293,7 @@ export function SetUniforms(set: InstSet): InstUniforms {
     posMin: set.positionMin, posRange: set.positionRange, colRange: set.colorRange, phRange: set.phaseRange,
     // (bendMax, loadOffsetMax: there with their streams)
     swayMax: set.swayMax, normalUp: set.normalUp, pigmentMax: set.pigmentMax || 0, bendMax: set.bend ? set.bendMax as number : 0, loadMax: set.loadOffset ? set.loadOffsetMax as number : 0, tMin: tm, tRange: tr, tStream: set.timeline ? 1 : 0,
-    lifeMode: LifeMode(set), lifeMax: set.lifeMax || 0, foliage: set.tkind === 'leaf', cluster: set.tkind === 'cluster', swells: !!set.swells, ripeNod: set.ripeNod || 0, sizeAtSet: set.sizeAtSet || 0,   // (a needle instance is a shoot's segment: scaled, its shoot would gap; it keeps its size)
+    lifeMode: LifeMode(set), lifeMax: set.lifeMax || 0, foliage: set.tkind === 'leaf' && !set.litter, cluster: set.tkind === 'cluster', swells: !!set.swells, ripeNod: set.ripeNod || 0, sizeAtSet: set.sizeAtSet || 0,   // (a needle instance is a shoot's segment: scaled, its shoot would gap; it keeps its size)
   };
 }
 

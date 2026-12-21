@@ -72,6 +72,8 @@ export interface FlatParams {
   yearsToMaturity: number;
   /** Leaf Longevity (Years on the Shoot). Range 0.5 .. 40. Default 3. */
   foliageSeasons: number;
+  /** Leaf Litter (Years on the Ground): how long a fallen leaf lies under the plant before it has rotted; 0 none. Range 0 .. 10. Default 0. */
+  leafLitterYears: number;
   /** Water Surface Y (m). Range 0 .. 8. Default 0. */
   waterLevel: number;
   /** Aquatic Buoyancy at 1 g. Range -1 .. 1. Default 0. */
