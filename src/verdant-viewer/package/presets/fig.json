@@ -1,11 +1,15 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: Mediterranean, dry summers, roots in rock",
   "orders[0].leaf.marginLobeCount: wide and low on smooth grey limbs; big hand-lobed leaves; figs sit at the leaf bases",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "orders[0].leaf.laminaApexRoundness01: broad lobes with blunt, rounded tips, cut about half way in"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Pinnate",
   "material.leafVeinPairs": 6,
   "material.leafVeinAngleDeg": 50,

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: Mediterranean hills, long dry summers, limy soil",
   "orders[0].leaf.abaxialAlbedo: narrow grey-green leaves, silver beneath, on a gnarled fluted bole",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -8,6 +9,9 @@
   "wood.ribDepthRatio: an old bole twisted, fluted and lumpy with burls"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "ecology.warmestMonthMinC": 21,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": -7,

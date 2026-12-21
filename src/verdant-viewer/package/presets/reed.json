@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "habit.clonalSpreadM, basalStemCount: a patch of a stand spreading by rhizome, 1.2 m across with its shorter, younger canes at the edge, at the low end of a field stand's 50 .. 200 canes a square metre",
   "ecology.warmestMonthMinC: its site: shallow water and wet margins, in wide stands",
   "habit.basalStemCount: a stand of jointed canes off one creeping rhizome, each ending in a plume",
@@ -9,6 +10,9 @@
   "inflorescence.peduncleLengthM: a dense plume 20 .. 40 cm long"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Parallel",
   "material.leafVeinPairs": 12,
   "material.leafVeinRelief01": 0.3,

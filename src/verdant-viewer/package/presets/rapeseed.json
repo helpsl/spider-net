@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: a temperate oil crop; whole fields turn yellow in spring",
   "inflorescence.layout: branching stems of blue-green leaves, each ending in a long spike of yellow flowers, then thin pods",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
@@ -7,6 +8,9 @@
   "orders[0].leaf.marginLobeCount: lower leaves lyrate-pinnatifid, a big end lobe and a few pairs of side lobes"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Pinnate",
   "material.leafVeinPairs": 7,
   "material.leafVeinAngleDeg": 50,

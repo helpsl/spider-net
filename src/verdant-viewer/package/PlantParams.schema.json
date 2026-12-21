@@ -7128,6 +7128,27 @@
           "maximum": 1,
           "default": 0
         },
+        "leafPigmentSpread01": {
+          "description": "Leaf Pigment Spread: how far one leaf's chlorophyll differs from the plant's mean, each leaf (and needle shoot) its own: 1 about the spread measured within one crown (the colour × (colour / its greatest channel)^e, e up to ±0.25: more pigment takes more of the red and blue a leaf already absorbs than of its green). 0 every leaf the same colour.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "leafAlbedoSpread01": {
+          "description": "Leaf Albedo Spread: how far one leaf's brightness differs from the mean (its albedo times 1 ± half this), apart from its pigment.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5,
+          "default": 0
+        },
+        "leafShadePigment01": {
+          "description": "Leaf Shade Pigment: the share of a leaf's pigment set by its light rather than by chance: shade leaves hold more chlorophyll (darker, bluer green), sun leaves less. 0 all chance; measured crowns about 0.3 .. 0.6.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
         "leafVenation": {
           "description": "Leaf Venation: the veins drawn into the leaves material's texture (PlantMaterials.images; Material.normalTexture, its relief, and DiffuseTransmission.diffuseTransmissionTexture, the light it holds back), in a blade's uv: u across it (0 one margin, 0.5 the midrib, 1 the other), v along its lamina (0 base, 1 tip; its petiole at 0). None: no texture. Pinnate: a midrib, leafVeinPairs secondaries a side leaving it at leafVeinAngleDeg and curving toward the tip by the margin (most broadleaves; a palmately lobed leaf's lobes each have their own midrib, so palmate venation). Parallel: leafVeinPairs veins a side along the blade, meeting at its tip (grasses, lilies, most monocots).",
           "$ref": "#/$defs/LeafVenation",
@@ -7183,7 +7204,7 @@
           "default": 0
         }
       },
-      "required": ["woodRoughness01", "leafRoughness01", "leafTransmittanceRatio", "leafTwoSided", "leafTransmittance", "reproductiveRoughness01", "reproductiveTransmittance", "leafPubescence01", "leafGlaucousness01", "leafCuticleGloss01", "leafVenation", "leafVeinPairs", "leafVeinAngleDeg", "leafVeinRelief01", "leafVeinShade01", "leafVeinNet01", "reproductiveBloom01", "reproductiveCuticleGloss01"],
+      "required": ["woodRoughness01", "leafRoughness01", "leafTransmittanceRatio", "leafTwoSided", "leafTransmittance", "reproductiveRoughness01", "reproductiveTransmittance", "leafPubescence01", "leafGlaucousness01", "leafCuticleGloss01", "leafPigmentSpread01", "leafAlbedoSpread01", "leafShadePigment01", "leafVenation", "leafVeinPairs", "leafVeinAngleDeg", "leafVeinRelief01", "leafVeinShade01", "leafVeinNet01", "reproductiveBloom01", "reproductiveCuticleGloss01"],
       "additionalProperties": false
     },
     "MaterialPatch": {
@@ -7251,6 +7272,27 @@
         },
         "leafCuticleGloss01": {
           "description": "Leaf Cuticle Gloss. A smooth, thick cuticle: a clear glossy coat over the leaf's colour (KHR_materials_clearcoat). Ivy, holly about 0.5; matte leaves 0.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "leafPigmentSpread01": {
+          "description": "Leaf Pigment Spread: how far one leaf's chlorophyll differs from the plant's mean, each leaf (and needle shoot) its own: 1 about the spread measured within one crown (the colour × (colour / its greatest channel)^e, e up to ±0.25: more pigment takes more of the red and blue a leaf already absorbs than of its green). 0 every leaf the same colour.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "leafAlbedoSpread01": {
+          "description": "Leaf Albedo Spread: how far one leaf's brightness differs from the mean (its albedo times 1 ± half this), apart from its pigment.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5,
+          "default": 0
+        },
+        "leafShadePigment01": {
+          "description": "Leaf Shade Pigment: the share of a leaf's pigment set by its light rather than by chance: shade leaves hold more chlorophyll (darker, bluer green), sun leaves less. 0 all chance; measured crowns about 0.3 .. 0.6.",
           "type": "number",
           "minimum": 0,
           "maximum": 1,
@@ -9160,6 +9202,27 @@
         },
         "material.leafCuticleGloss01": {
           "description": "Leaf Cuticle Gloss. A smooth, thick cuticle: a clear glossy coat over the leaf's colour (KHR_materials_clearcoat). Ivy, holly about 0.5; matte leaves 0.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "material.leafPigmentSpread01": {
+          "description": "Leaf Pigment Spread: how far one leaf's chlorophyll differs from the plant's mean, each leaf (and needle shoot) its own: 1 about the spread measured within one crown (the colour × (colour / its greatest channel)^e, e up to ±0.25: more pigment takes more of the red and blue a leaf already absorbs than of its green). 0 every leaf the same colour.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "material.leafAlbedoSpread01": {
+          "description": "Leaf Albedo Spread: how far one leaf's brightness differs from the mean (its albedo times 1 ± half this), apart from its pigment.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5,
+          "default": 0
+        },
+        "material.leafShadePigment01": {
+          "description": "Leaf Shade Pigment: the share of a leaf's pigment set by its light rather than by chance: shade leaves hold more chlorophyll (darker, bluer green), sun leaves less. 0 all chance; measured crowns about 0.3 .. 0.6.",
           "type": "number",
           "minimum": 0,
           "maximum": 1,

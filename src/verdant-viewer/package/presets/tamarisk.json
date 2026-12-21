@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: desert washes, salt flats and coasts with groundwater",
   "orders[0].needles.perM: slender arching rods clothed in tiny grey-green leaves; plumes of pink flowers",
   "orders[0].needles.scaleShootWidthM: minute scale leaves clothing the shoots, drawn as scaly cords",
@@ -9,6 +10,9 @@
   "growth.bloomTimeYears: racemes in dense terminal plumes from late spring through summer, about 30 .. 50 small pink flowers each"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "orders[0].needles.scaleShootWidthM": 0.003,
   "orders[0].needles.sprayFlatness01": 0,
   "ecology.warmestMonthMinC": 24,

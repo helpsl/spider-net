@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: desert: dry, poor soil, hardly any frost",
   "roots.vigorInWaterCulture01: a succulent: rots at the foot in standing water, lasts long dry",
   "fruit.setFraction01: about 60% of the flowers set fruit",
@@ -17,6 +18,9 @@
   "orders[0].branchingStart01: arms only from about 2.2 m up the trunk"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "ecology.warmestMonthMinC": 18,
   "ecology.warmestMonthMaxC": 45,
   "ecology.coldestMonthMinC": -2,

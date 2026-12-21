@@ -200,7 +200,9 @@ export type Preset = VerdantPreset;
  * BarkExtras.texture and OldBark.texture: a bark pattern's maps (BarkTexture: a normal map;
  * occlusion, second colour, brightness and height), tiling round and along a tube; the
  * wood's Material.normalTexture and occlusionTexture (OcclusionTextureInfo) take them.
- * Image.repeat: a tile's wrap. */
+ * Image.repeat: a tile's wrap. material.leafPigmentSpread01, leafAlbedoSpread01,
+ * leafShadePigment01: each leaf's own chlorophyll and brightness, by chance and by its light;
+ * InstanceSet.pigmentMax and instance byte 23 (was reserved) carry the pigment. */
 export declare const API_VERSION: 39;
 export type ApiVersion = typeof API_VERSION;
 

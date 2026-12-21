@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 245917 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: montane forest, moist air, deep shade when young",
   "orders[0].needles.angleDeg: flat ranks of blunt needles on level boughs; cones stand upright at the top",
@@ -9,6 +10,9 @@
   "wood.barkAlbedo: young shoots grey-brown with short dark hairs, the silvery grey bark (oldBark) on stems past 4 cm"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "staminate.layout": "Catkin",
   "staminate.position": "Axillary",
   "staminate.countPerShoot": 4,

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 34161 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: Mediterranean coasts, sand and dry hills",
   "orders[0].branchingStart01: a bare bole and limbs that all rise to one level: the umbrella",
@@ -8,6 +9,9 @@
   "wood.barkPattern: broad orange plates between dark fissures"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "staminate.layout": "Catkin",
   "staminate.position": "Axillary",
   "staminate.countPerShoot": 10,

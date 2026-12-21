@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "inflorescence.culmLeafCount, peduncleLengthM: each flowering culm carries three sheathed stem leaves, shorter than the basal ones, under a spreading panicle 25 cm long (10 .. 30 cm in the field)",
   "ecology.warmestMonthMinC: its site: almost anywhere with a little soil",
   "fruit.setFraction01: most florets set grain",
@@ -8,6 +9,9 @@
   "Hundreds of fine blades (1.5 cm wide on 1.25 m)"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Parallel",
   "material.leafVeinPairs": 6,
   "material.leafVeinRelief01": 0.3,

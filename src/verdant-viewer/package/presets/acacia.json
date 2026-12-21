@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: hot dry savanna",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "Umbrella thorn (Vachellia tortilis): a short trunk, limbs from low on it that rise and spread into a broad flat-topped crown; tiny bipinnate leaves",
@@ -8,6 +9,9 @@
   "orders[1].tropism.gravitropism: the main limbs rise in a V from the trunk and spread, not droop"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "ecology.warmestMonthMinC": 24,
   "ecology.warmestMonthMaxC": 44,
   "ecology.coldestMonthMinC": 10,

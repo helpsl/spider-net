@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: cold dry steppe and semi-desert basins",
   "orders[0].leaf.summerAlbedo: a gnarled grey shrub: small silver-felted evergreen leaves on twisted, shredding stems",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -8,6 +9,9 @@
   "material.leafPubescence01: leaves felted with silvery hairs (not wax)"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "ecology.warmestMonthMinC": 16,
   "ecology.warmestMonthMaxC": 34,
   "ecology.coldestMonthMinC": -30,

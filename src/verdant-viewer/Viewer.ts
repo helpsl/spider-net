@@ -467,7 +467,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           const uKeysLoc = Loc(prog, 'uKeys'), uVTimeLoc = Loc(prog, 'uVTime');
           const uMatLoc = Loc(prog, 'uMat'), uSSSLoc = Loc(prog, 'uSSS');
           const uSheenLoc = Loc(prog, 'uSheen'), uCoatLoc = Loc(prog, 'uCoat');
-          const uAbaxialLoc = Loc(prog, 'uAbaxial'), uVaryLoc = Loc(prog, 'uVary');
+          const uAbaxialLoc = Loc(prog, 'uAbaxial');
           const uVeinLoc = Loc(prog, 'uVein'), uVeinOnLoc = Loc(prog, 'uVeinOn');
           if (uVeinLoc) gl.uniform1i(uVeinLoc, VeinUnit);
           const setMat = (name: string | undefined) => {
@@ -481,7 +481,6 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             gl.uniform4f(uSheenLoc, ...sheen, sh ? sh.sheenRoughnessFactor : 0);
             gl.uniform2f(uCoatLoc, cc ? cc.clearcoatFactor : 0, cc ? cc.clearcoatRoughnessFactor : 0);
             gl.uniform4f(uAbaxialLoc, abaxial[0], abaxial[1], abaxial[2], name === 'leaves' && (!q || q.doubleSided) ? 1 : 0);
-            gl.uniform1f(uVaryLoc, name === 'leaves' ? 1 : 0);
             // the leaves' veins (normalTexture; its image's A the transmission's)
             const vein = q && q.normalTexture ? VeinTexture(q.normalTexture.index) : null;
             if (uVeinOnLoc) gl.uniform2f(uVeinOnLoc, vein ? 1 : 0, vein && dt && dt.diffuseTransmissionTexture ? 1 : 0);

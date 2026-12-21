@@ -1,10 +1,14 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: temperate plains; the staple of bread",
   "inflorescence.spikeRowCount: a few tillers from one seed, each a jointed straw ending in a stiff upright ear of two ranks",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Parallel",
   "material.leafVeinPairs": 8,
   "material.leafVeinRelief01": 0.3,

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: oceanic heath and rough ground, poor acid soil",
   "orders[0].armature.stipularSpineLengthM: all green spine: the leaves are needles and every twig ends sharp; yellow pea flowers",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -7,6 +8,9 @@
   "orders[1].budBreakProb01: a dense, rounded, impenetrable dark-green mound"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "ecology.warmestMonthMinC": 12,
   "ecology.warmestMonthMaxC": 25,
   "ecology.coldestMonthMinC": -12,

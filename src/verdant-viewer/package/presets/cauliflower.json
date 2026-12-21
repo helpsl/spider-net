@@ -1,11 +1,15 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMaxC: its site: a cool-season crop of rich, limy soil",
   "flower.capitulumRadiusM: the white curd is a flower head arrested in bud, cupped in upright leaves (drawn as one disc head)",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
   "orders[0].leaf.midribAlbedo: a thick white midrib"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Pinnate",
   "material.leafVeinPairs": 8,
   "material.leafVeinAngleDeg": 55,

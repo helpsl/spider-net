@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: tropical uplands under shade trees",
   "orders[1].insertionAngleDeg: upright stems with level paired branches; glossy waved leaves; cherries packed along the branches",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -7,6 +8,9 @@
   "orders[1].phyllotaxis: leaves of the side branches twisted into one level plane (opposite pairs in life; Distichous is the nearest arrangement)"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Pinnate",
   "material.leafVeinPairs": 9,
   "material.leafVeinAngleDeg": 55,

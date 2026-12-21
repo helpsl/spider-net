@@ -1,9 +1,13 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: pond and ditch margins, in still shallow water",
   "inflorescence.spikeFloret: the brown seed-head is one long cylinder of packed scales at the top of a stiff stem"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Parallel",
   "material.leafVeinPairs": 12,
   "material.leafVeinRelief01": 0.3,

@@ -282,7 +282,7 @@ export interface FruitCollider {
  * | 19     | unorm8 | wind flutter (added to the template's, at most 1) |
  * | 20..21 | unorm16 | wind phase: phaseRange[0] + value × (phaseRange[1] - phaseRange[0]) (radians) |
  * | 22     | uint8 | branch order × 20 (leaves at order + 0.5, flowers at + 0.8) |
- * | 23     | — | 0 (reserved) |
+ * | 23     | snorm8 | pigment: value × pigmentMax is the exponent e of its colour × (colour / its greatest channel)^e (each key's); 0 in sets with no pigmentMax |
  *
  * The shading normal is rotated, then leant toward the plant's +Y by `normalUp` (0..1:
  * normalize(mix(n, up, normalUp)); foliage shading). */
@@ -300,6 +300,9 @@ export interface InstanceSet {
   phaseRange: [number, number];
   /** How far shading normals lean toward +Y (the same for the whole set). */
   normalUp: number;
+  /** Leaves, needle shoots and twig clusters: byte 23's scale (see the table; a cluster's
+   * leaves also each have their own in its template's colours). 0: none. */
+  pigmentMax: number;
   /** Organs and fruit (a template with `timeline`): when each comes and goes, 4 times in
    * the plant's year (season units: 0 start of spring; each flower's own stage and cycle
    * already in them: a time past 1 or below 0 is next or last year). This stream is

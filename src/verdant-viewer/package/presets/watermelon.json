@@ -1,10 +1,14 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: a hot-summer annual of sandy soil",
   "orders[0].leaf.marginLobeDepth01: trailing stems; deeply cut grey-green leaves; great smooth fruit lying on the ground",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Pinnate",
   "material.leafVeinPairs": 4,
   "material.leafVeinAngleDeg": 50,

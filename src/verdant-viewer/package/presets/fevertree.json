@@ -1,10 +1,14 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: savanna pans and riverbanks that flood",
   "wood.barkAlbedo: smooth yellow-green bark that does the work of leaves; an open, layered crown",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "ecology.warmestMonthMinC": 24,
   "ecology.warmestMonthMaxC": 38,
   "ecology.coldestMonthMinC": 4,

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "orders[0].minRadiusRatio: short, thick limbs ending abruptly in stubby twigs about 7 cm thick (a radius floor of 0.05 x 0.68 m)",
   "ecology.warmestMonthMinC: its site: hot savanna with a long dry season",
   "roots.vigorInWaterCulture01: a succulent: rots at the foot in standing water, lasts long dry",
@@ -13,6 +14,9 @@
   "limbs: short, rising, crooked, wind-flagged; few orders of stubby twigs"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Pinnate",
   "material.leafVeinPairs": 10,
   "material.leafVeinAngleDeg": 55,

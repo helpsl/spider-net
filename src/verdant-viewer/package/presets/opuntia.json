@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: dry and stony, some frost",
   "roots.vigorInWaterCulture01: a succulent: rots at the foot in standing water, lasts long dry",
   "fruit.setFraction01: most flowers set",
@@ -13,6 +14,9 @@
   "growth.floweringTimeYears: a pad's flowers open over some weeks"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "ecology.warmestMonthMinC": 18,
   "ecology.warmestMonthMaxC": 42,
   "ecology.coldestMonthMinC": -10,

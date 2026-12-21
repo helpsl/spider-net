@@ -1,11 +1,15 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "habit.taprootExposed01: a bulbing onion sits about half above the soil, its leaves rising from the neck at its top",
   "ecology.warmestMonthMaxC: its site: a long-day crop of open, weed-free ground",
   "habit.subterraneanOrgan: a fan of hollow blue-green tubes from a bulb at the surface (drawn as a swollen root)",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Parallel",
   "material.leafVeinPairs": 10,
   "material.leafVeinRelief01": 0.3,

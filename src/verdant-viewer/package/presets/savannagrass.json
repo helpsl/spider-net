@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "inflorescence.culmLeafCount: the culms are leafy, five sheathed blades 30 .. 45 cm on each",
   "ecology.warmestMonthMinC: its site: tropical savanna, summer rain, burnt most dry seasons",
   "orders[0].leaf.sizeM: blades 30-60 cm (Hyparrhenia); the culms, 2.4 m, make the tussock taller than a person, straw by the dry season",
@@ -7,6 +8,9 @@
   "inflorescence.scapeCount: a mature tussock sends up dozens of leafy culms"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Parallel",
   "material.leafVeinPairs": 6,
   "material.leafVeinRelief01": 0.3,

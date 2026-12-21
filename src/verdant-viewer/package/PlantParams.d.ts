@@ -1404,6 +1404,18 @@ export interface VerdantMaterial {
   /** Leaf Cuticle Gloss. A smooth, thick cuticle: a clear glossy coat over the leaf's colour
    * (KHR_materials_clearcoat). Ivy, holly about 0.5; matte leaves 0. Range 0 .. 1. Default 0. */
   leafCuticleGloss01: number;
+  /** Leaf Pigment Spread: how far one leaf's chlorophyll differs from the plant's mean, each
+   * leaf (and needle shoot) its own: 1 about the spread measured within one crown (the
+   * colour × (colour / its greatest channel)^e, e up to ±0.25: more pigment takes more of the
+   * red and blue a leaf already absorbs than of its green). 0 every leaf the same colour. Range 0 .. 1. Default 0. */
+  leafPigmentSpread01: number;
+  /** Leaf Albedo Spread: how far one leaf's brightness differs from the mean (its albedo
+   * times 1 ± half this), apart from its pigment. Range 0 .. 0.5. Default 0. */
+  leafAlbedoSpread01: number;
+  /** Leaf Shade Pigment: the share of a leaf's pigment set by its light rather than by
+   * chance: shade leaves hold more chlorophyll (darker, bluer green), sun leaves less. 0 all
+   * chance; measured crowns about 0.3 .. 0.6. Range 0 .. 1. Default 0. */
+  leafShadePigment01: number;
   /** Leaf Venation: the veins drawn into the leaves material's texture (PlantMaterials.images;
    * Material.normalTexture, its relief, and DiffuseTransmission.diffuseTransmissionTexture,
    * the light it holds back), in a blade's uv: u across it (0 one margin, 0.5 the midrib, 1

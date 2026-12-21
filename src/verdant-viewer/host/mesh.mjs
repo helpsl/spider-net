@@ -97,6 +97,8 @@ globalThis.VerdantConstants = Object.freeze({
       pos, scale: s, X, Y, Z, ao: u8(16), color: set.colorRange[0] + u8(17) * (set.colorRange[1] - set.colorRange[0]),
       sway: u8(18) * set.swayMax, flutter: u8(19), phase: set.phaseRange[0] + dv.getUint16(b + 20, true) / 65535 * (set.phaseRange[1] - set.phaseRange[0]),
       order: dv.getUint8(b + 22) / 20, normalUp: set.normalUp,
+      // the exponent of its colour x (colour / its greatest channel)^pigment
+      pigment: set.pigmentMax ? Math.max(-1, dv.getInt8(b + 23) / 127) * set.pigmentMax : 0,
       /** @type {number[] | null} */ timeline: null, bend: [0, 0, 0], loadOffset: [0, 0, 0], life: lifeYears(set, i),
       anchorTube: set.anchorTube && set.anchorTube[i] !== 0xffffffff ? set.anchorTube[i] : -1,
       attachPoint: set.attachPoint && set.attachPoint[i] !== 0xffffffff ? set.attachPoint[i] : -1

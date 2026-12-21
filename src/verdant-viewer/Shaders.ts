@@ -295,12 +295,12 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
   uniform int uInstRows;               // its rows a layer
   layout(std140) uniform Draws { highp vec4 uD[${cap * DrawVec4s}]; };
   uniform int uDrawBase;               // the draw's entry (with a multi-draw: its first's)
-  uniform float uVary;                 // 1: leaves, each its own chlorophyll
   // the draw's entry
   float uKind;                         // the instances' timelines: 0 none, 1 organ, 2 fruit (by season)
   vec3 uPosMin, uPosRange;             // the set's ranges (InstanceSet)
   vec2 uColRange, uPhRange;
   float uSwayMax, uNormalUp, uBendMax, uLoadMax;
+  float uPigmentMax;                   // InstanceSet.pigmentMax: byte 23's scale (0: none)
   vec4 uTMin, uTRange;
   float uTStream;                      // 1: per-instance times (iTime), 0: the set's (uTMin)
   vec3 uTplMin, uTplRange;             // the level's ranges (TemplateMesh)
@@ -353,7 +353,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
     uTplTMin = uD[e + 9]; uTplTRange = uD[e + 10];
     uTplFlutter = d11.xy; uKind = d11.z; uDrawKeys = d11.w;
     uCullBound = d12.xy;
-    uRipeNod = uD[e + 13].x; uSizeAtSet = uD[e + 13].y;
+    uRipeNod = uD[e + 13].x; uSizeAtSet = uD[e + 13].y; uPigmentMax = uD[e + 13].z;
     // the instance: its record (24 bytes), its bend or years and its times, its crop move
     int packed = int(d12.w), stride = packed & 3, attachIn = packed >> 2, t = int(d12.z) + gl_InstanceID * stride;
     uvec4 a = texel(t), b = texel(t + 1);
@@ -427,13 +427,10 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
     gl_Position = uVP * vec4(p, 1.0);
     vP = p;
     vec3 col = uKind > 1.5 ? mix(templateColour(aCol), templateColour(aCol2), ripe) : keyedColour(templateColour(aCol), templateColour(aCol2), templateColour(aCol3), uDrawKeys);
-    if (uVary > 0.5) {
-      // each leaf's own chlorophyll (about the spread measured within a crown): more of it
-      // takes more of the channels it already absorbs (red, blue) than of the green; its
-      // brightness a little apart from that
-      float h1 = fract(sin(dot(iPos, vec3(12.9898, 78.233, 37.719))) * 43758.5453), h2 = fract(h1 * 113.17 + 0.37);
-      float most = max(col.r, max(col.g, col.b));
-      if (most > 1e-4) col *= pow(max(col / most, vec3(1e-3)), vec3(0.5 * (h1 - 0.5))) * (1.0 + 0.1 * (h2 - 0.5));
+    if (uPigmentMax > 0.0) {
+      // its own pigment (byte 23, snorm8): colour x (colour / its greatest channel)^e
+      float most = max(col.r, max(col.g, col.b)), e = max((iPhOrd.w > 127.5 ? iPhOrd.w - 256.0 : iPhOrd.w) / 127.0, -1.0) * uPigmentMax;
+      if (most > 1e-4) col *= pow(max(col / most, vec3(1e-3)), vec3(e));
     }
     vN = wn; vC = clamp(col * mix(uColRange.x, uColRange.y, iMisc.y), 0.0, 1.0); vW = w; vOrd = iPhOrd.z / 20.0; vAO = iMisc.x * aAO; vUV = aUV;
   }`;

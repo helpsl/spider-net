@@ -1,11 +1,15 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "A large trident maple bonsai (Acer buergerianum), about a metre: an old dwarfed tree, root bound, its trunk short, thick at the flared base and quickly tapering with movement in it, a low broad crown of short-jointed twigs and small three-lobed leaves",
   "roots.lateralRootCount: nebari: root shoulders spreading over the soil",
   "wood.barkPattern: an old tree's bark in small"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "roots.vigorInWaterCulture01": 0.5,
   "roots.vigorInMist01": 0.5,
   "habit.clusterMaxSizeRatio": 0.12,

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "orders[0].leaf.pinnaPeak01: lanceolate fronds, the lowest pinnae much reduced, broadest a little below the middle",
   "ecology.warmestMonthMinC: its site: wet forest gullies, cloud forest; never dry air",
   "orders[0].leaf.circinateCoil: a fibrous trunk under a crown of fern fronds; new fronds unroll, dead ones hang as a skirt",
@@ -8,6 +9,9 @@
   "orders[0].leaf.subPinnaPairCount: Dicksonia pinnae carry 20 or more pairs of pinnules; 12 is the most the frond draws"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "ecology.warmestMonthMinC": 14,
   "ecology.warmestMonthMaxC": 28,
   "ecology.coldestMonthMinC": 2,

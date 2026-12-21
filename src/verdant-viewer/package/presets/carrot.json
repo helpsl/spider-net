@@ -1,10 +1,14 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMaxC: its site: a cool-season root crop of deep stone-free soil",
   "habit.subterraneanOrgan: a tuft of feathery twice-cut leaves over one long orange root",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "ecology.warmestMonthMinC": 10,
   "ecology.warmestMonthMaxC": 26,
   "ecology.coldestMonthMinC": -8,

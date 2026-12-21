@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "orders[0].leaf.bladeBullate01: wrappers puckered between the raised veins",
   "ecology.warmestMonthMaxC: its site: a cool-season crop of rich, limy soil",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
@@ -9,6 +10,9 @@
   "orders[0].leaf.midribAlbedo: a thick pale midrib and pale veins on the wrappers"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Pinnate",
   "material.leafVeinPairs": 8,
   "material.leafVeinAngleDeg": 55,

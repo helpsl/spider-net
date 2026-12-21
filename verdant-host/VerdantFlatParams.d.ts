@@ -400,6 +400,12 @@ export interface FlatParams {
   leafVeinShade: number;
   /** Leaf Vein Net: how strongly the fine net of veins between the secondaries shows, 0 none. Range 0 .. 1. Default 0.5. */
   leafVeinNet: number;
+  /** Leaf Pigment Spread: how far one leaf's chlorophyll differs from the plant's mean (1 about the spread within one crown). Range 0 .. 1. Default 0. */
+  leafPigmentSpread: number;
+  /** Leaf Albedo Spread: how far one leaf's brightness differs from the mean (its albedo times 1 ± half this). Range 0 .. 0.5. Default 0. */
+  leafAlbedoSpread: number;
+  /** Leaf Shade Pigment: the share of a leaf's pigment set by its light rather than by chance. Range 0 .. 1. Default 0. */
+  leafShadePigment: number;
   reproBloom: number;
   reproCuticleGloss: number;
   /** Widest Point (Ovoid ↔ Obovoid). Range 0.18 .. 0.82. Default 0.5. */

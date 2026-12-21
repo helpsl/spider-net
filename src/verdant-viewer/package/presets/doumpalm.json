@@ -1,11 +1,15 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: hot dry savanna and desert rivers, groundwater within reach",
   "orders[0].branchingHabit: the palm that forks: each trunk splits in two, each arm ends in a head of stiff fans",
   "roots.vigorInWaterCulture01: a succulent: rots at the foot in standing water, lasts long dry",
   "wood.barkPattern: ringed with leaf scars"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Parallel",
   "material.leafVeinPairs": 4,
   "material.leafVeinRelief01": 0.3,

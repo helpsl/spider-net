@@ -1,11 +1,15 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: a warm-summer field crop",
   "orders[0].leaf.pinnaPairCount: a bushy hairy herb; leaves of three; short pods in clusters at the nodes, yellowing as they fill",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
   "orders[0].branchingHabit: one main stem, branches from the lower nodes, leafy to the base; leaflets 6-15 cm"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Pinnate",
   "material.leafVeinPairs": 6,
   "material.leafVeinAngleDeg": 50,

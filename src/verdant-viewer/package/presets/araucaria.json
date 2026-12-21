@@ -1,11 +1,15 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: cool, wet mountain slopes",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "Monkey puzzle (Araucaria araucana): a straight trunk with tiers of five limbs, level then turning up at the ends, every limb and the trunk clad in stiff overlapping triangular leaves; the lower tiers shed, leaving an umbrella crown",
   "wood.barkPattern: ridged in rings where the old leaves stood"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "ecology.warmestMonthMinC": 12,
   "ecology.warmestMonthMaxC": 26,
   "ecology.coldestMonthMinC": -8,

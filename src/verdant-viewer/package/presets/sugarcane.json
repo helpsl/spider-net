@@ -1,11 +1,15 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "orders[0].leaf.deadLeavesKept01: the lower cane keeps most of its dry leaves (trash) clinging by their sheaths unless stripped; few varieties shed them cleanly",
   "ecology.warmestMonthMinC: its site: wet tropics and irrigated lowlands",
   "habit.basalStemCount: a stool of thick jointed canes, bare below, with long arching blades at the top",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Parallel",
   "material.leafVeinPairs": 15,
   "material.leafVeinRelief01": 0.3,

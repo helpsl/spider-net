@@ -1,11 +1,15 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: a warm-season annual of rich soil",
   "orders[0].leaf.petioleLengthRatio: a bush marrow: no runners, great lobed leaves on long hollow stalks round a short stem, the fruit at its centre",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
   "growth.phenologySpread01: flowers from July till frost, fresh flowers beside swelling fruit"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Pinnate",
   "material.leafVeinPairs": 4,
   "material.leafVeinAngleDeg": 50,

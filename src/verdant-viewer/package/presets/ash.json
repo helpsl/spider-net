@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 58946 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: temperate woodland on moist, limy soil",
   "orders[0].phyllotaxis: opposite buds, stout upturned twigs and an open crown of feathered leaves",
@@ -8,6 +9,9 @@
   "wood.barkPattern: a net of ridges and furrows"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Pinnate",
   "material.leafVeinPairs": 10,
   "material.leafVeinAngleDeg": 55,

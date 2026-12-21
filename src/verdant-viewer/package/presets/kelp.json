@@ -1,11 +1,15 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: marine: site values for land do not apply",
   "roots.vigorInWaterCulture01: an alga, at home in water (the holdfast only anchors it)",
   "material.leafRoughness01: slick, thin fronds",
   "Bull kelp (Nereocystis): a holdfast on the seabed, a single slender stipe rising 6 m to a floating bulb at the surface, long ribbon blades trailing in the current"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "ecology.warmestMonthMinC": null,
   "ecology.warmestMonthMaxC": null,
   "ecology.coldestMonthMinC": null,

@@ -1,11 +1,15 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "orders[0].climbing.mode: a pea climbs by its leaf tendrils, the stem held a little off the stake or pea-sticks, not wound round them",
   "ecology.warmestMonthMinC: its site: a cool-season annual, sown early",
   "orders[0].leaf.terminalLeaflet: weak stems held up by leaf tendrils; paired grey-green leaflets; white flowers; plump pods",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Pinnate",
   "material.leafVeinPairs": 5,
   "material.leafVeinAngleDeg": 50,

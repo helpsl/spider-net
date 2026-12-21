@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 30251 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: boreal heath to dry chalk, open ground",
   "orders[0].needles.scaleShootWidthM: scale leaves on flattish sprays, drawn as scaly cords",
@@ -7,6 +8,9 @@
   "orders[0].branchingStart01: common juniper is several-stemmed and clothed in shoots almost to the ground"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "orders[0].needles.scaleShootWidthM": 0.003,
   "orders[0].needles.sprayFlatness01": 0.5,
   "ecology.warmestMonthMinC": 8,

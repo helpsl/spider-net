@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: a tropical epiphyte: no soil of its own",
   "an epiphyte, shown as it grows: its roots in humid air; potting soil smothers them",
   "fruit.setFraction01: rarely pollinated: a capsule now and then",
@@ -12,6 +13,9 @@
   "flower.petalLengthM: flowers about 6 x 9 cm"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Parallel",
   "material.leafVeinPairs": 5,
   "material.leafVeinRelief01": 0.3,

@@ -1,6 +1,12 @@
 {
+ "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)"
+ ],
  "notes": [],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "flower.variantCount": 3,
   "flower.petalJitter01": 0.3,
   "flower.petalLengthM": 0.07425,

@@ -1,10 +1,14 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: frost-free tropics, acid sandy soil",
   "fruit.aggregation: a rosette of stiff toothed swords; one fused fruit of many on a short stout stalk",
   "roots.vigorInWaterCulture01: a succulent: rots at the foot in standing water, lasts long dry"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Parallel",
   "material.leafVeinPairs": 10,
   "material.leafVeinRelief01": 0.3,

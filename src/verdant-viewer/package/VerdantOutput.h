@@ -897,7 +897,7 @@ VERDANT_LAYOUT(offsetof(VerdantFruitCollider, massKg) == 16);
  * | 19     | unorm8 | wind flutter (added to the template's, at most 1) |
  * | 20..21 | unorm16 | wind phase: phaseRange[0] + value × (phaseRange[1] - phaseRange[0]) (radians) |
  * | 22     | uint8 | branch order × 20 (leaves at order + 0.5, flowers at + 0.8) |
- * | 23     | — | 0 (reserved) |
+ * | 23     | snorm8 | pigment: value × pigmentMax is the exponent e of its colour × (colour / its greatest channel)^e (each key's); 0 in sets with no pigmentMax |
  *
  * The shading normal is rotated, then leant toward the plant's +Y by `normalUp` (0..1:
  * normalize(mix(n, up, normalUp)); foliage shading). */
@@ -916,6 +916,9 @@ struct VerdantInstanceSet {
   double phaseRange[2];
   /* How far shading normals lean toward +Y (the same for the whole set). */
   double normalUp;
+  /* Leaves, needle shoots and twig clusters: byte 23's scale (see the table; a cluster's
+   * leaves also each have their own in its template's colours). 0: none. */
+  double pigmentMax;
   /* Organs and fruit (a template with `timeline`): when each comes and goes, 4 times in
    * the plant's year (season units: 0 start of spring; each flower's own stage and cycle
    * already in them: a time past 1 or below 0 is next or last year). This stream is
@@ -993,7 +996,7 @@ struct VerdantInstanceSet {
    * move and turn, and sways on its own only by its sway byte. Absent: none has one. */
   VerdantList attachPoint; /* of uint32_t; offset 0: absent */
 };
-VERDANT_LAYOUT(sizeof(VerdantInstanceSet) == 200);
+VERDANT_LAYOUT(sizeof(VerdantInstanceSet) == 208);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, templateId) == 0);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, count) == 8);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, instances) == 12);
@@ -1003,20 +1006,21 @@ VERDANT_LAYOUT(offsetof(VerdantInstanceSet, colorRange) == 72);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, swayMax) == 88);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, phaseRange) == 96);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, normalUp) == 112);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, timeline) == 120);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, timelineMin) == 128);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, timelineRange) == 132);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, bend) == 136);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, bendMax) == 144);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, ripeNod) == 148);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, sizeAtSet) == 152);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, loadOffset) == 156);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, loadOffsetMax) == 164);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, life) == 168);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, lifeMax) == 176);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, swells) == 180);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, anchorTube) == 184);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, attachPoint) == 192);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, pigmentMax) == 120);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, timeline) == 128);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, timelineMin) == 136);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, timelineRange) == 140);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, bend) == 144);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, bendMax) == 152);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, ripeNod) == 156);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, sizeAtSet) == 160);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, loadOffset) == 164);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, loadOffsetMax) == 172);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, life) == 176);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, lifeMax) == 184);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, swells) == 188);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, anchorTube) == 192);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, attachPoint) == 200);
 
 /* How a plant's tubes sway in the wind, tube for tube and point for point with its TubeSet.
  * The wood is a beam (orders.tropism.stemModulusGpa) under the wind's pressure on its bark

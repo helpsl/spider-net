@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "flower.stamenCount: about 200 yellow stamens ring the young receptacle, 2 .. 2.5 cm long",
   "flower.petalTipAlbedo: petals white to pale pink at the base, deepening to rose at their tips",
   "orders[0].leaf.sizeM: emergent pads 0.6 .. 0.9 m across, bowl-shaped, with a pale navel over the petiole and about 20 veins radiating from it",
@@ -17,6 +18,9 @@
   "flower.corollaCup: a cupped bloom facing up; some pads float"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "ecology.warmestMonthMinC": 18,
   "ecology.warmestMonthMaxC": 38,
   "ecology.coldestMonthMinC": -8,

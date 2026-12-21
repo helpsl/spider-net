@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: tundra, bog and high moor",
   "orders[0].leaf.sizeM: knee-high and spreading; round scalloped leaves the size of a fingernail, red in autumn",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -8,6 +9,9 @@
   "orders[0].tropism.gravitropism: spreading, decumbent stems, usually 0.2 .. 0.6 m tall"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Pinnate",
   "material.leafVeinPairs": 5,
   "material.leafVeinAngleDeg": 45,

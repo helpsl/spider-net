@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "habit.clonalSpreadM: a mat spreading by underground stems, the shoots rising through it over about 60 cm, youngest at the edge",
   "ecology.warmestMonthMinC: its site: snowbeds, fellfield and tundra: the smallest of trees",
   "orders[0].tropism.gravitropism: woody stems that creep flat at the surface; only leaves and catkins lift a few centimetres",
@@ -7,6 +8,9 @@
   "habit.clusterMaxSizeRatio: twig clusters where they pay"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Pinnate",
   "material.leafVeinPairs": 6,
   "material.leafVeinAngleDeg": 50,

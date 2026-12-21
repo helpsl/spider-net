@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "orders[0].leaf.pinnaPeak01: a lanceolate frond, broadest near its middle, the pinnae shorter toward the base and tapering to the tip",
   "ecology.warmestMonthMaxC: its site: moist woodland floor",
   "material.leafRoughness01: thin fronds",
@@ -8,6 +9,9 @@
   "orders[0].leaf.marginLobeCount: Dryopteris pinnae are cut into 15 to 25 pairs of round-tipped segments; 12 is the most the blade draws"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "ecology.warmestMonthMaxC": 28,
   "ecology.coldestMonthMaxC": 15,
   "ecology.soilMoistureMin01": 0.4,

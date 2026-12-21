@@ -1,11 +1,15 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: a warm-season crop of rich soil",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
   "Maize (Zea mays): one unbranched culm 2.4 m, two ranks of long arching strap leaves sheathing the stem, a tassel at the top and a husked ear in an axil",
   "wood.disusedPipesPerYear: nodes a little swollen, each under its sheath's base"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "material.leafVenation": "Parallel",
   "material.leafVeinPairs": 15,
   "material.leafVeinRelief01": 0.3,
