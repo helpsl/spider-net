@@ -274,7 +274,8 @@ export interface VerdantTropism {
 export interface VerdantClimbing {
   /** Climbing Mechanism. None, Twining, AdventitiousCling, Tied (thigmotropism: its own weight),
    * Tendril (drawn in by its tendrils from as far as they reach, then up the support standing
-   * off it by a third of their length, held by them: a pea's, a cucumber's). Default "None". */
+   * off it by a third of their length, held by them: a pea's, a cucumber's; where they reach
+   * the support it neither sways from nor arches off it). Default "None". */
   mode: VerdantClimbingMode;
   /** Thigmotropism Weight. Range 0 .. 4. Default 0. */
   thigmotropism: number;
@@ -288,7 +289,8 @@ export interface VerdantClimbing {
   tendrilProb01: number;
   /** Tendril Length (× leaf size). Range 0.1 .. 2. Default 0.6. */
   tendrilLengthRatio: number;
-  /** Tendril Coil Turns. Range 0.5 .. 12. Default 4. */
+  /** Tendril Coil Turns: a free tendril's helix; one that grasps a post, beam or wire winds on
+   * it, as many turns as its length past the grasp allows, up to this. Range 0.5 .. 12. Default 4. */
   tendrilCoilTurns: number;
 }
 
@@ -1106,9 +1108,10 @@ export interface VerdantInflorescence {
    * ground). Strobilus: not read (a fixed 0.05 m stalk). Capitulum: the head's neck, at
    * least 0.08 × the head's scale, read only when flower.capitulumRadiusM is set. Umbel:
    * the peduncle; its rays are 0.45 × this, at least 0.06 m. Raceme, Panicle and
-   * TieredWhorl: the whole rachis (a tussock's spikelet raceme sizes its own); a panicle's
-   * side branches are up to 0.24 × this. Spike: the bare stalk under the spike, bent by
-   * peduncleGravitropism (none on a scape). Default 0.16. */
+   * TieredWhorl: the whole rachis (a tussock's spikelet raceme sizes its own; a raceme's
+   * lengthens, and its pedicels up to the fruit's radius, until its ripe fruit don't
+   * overlap); a panicle's side branches are up to 0.24 × this. Spike: the bare stalk under
+   * the spike, bent by peduncleGravitropism (none on a scape). Default 0.16. */
   peduncleLengthM: number;
   /** A ground rosette's scape (its leafless flowering stem) height, × leaf size. null = auto (about
    * 1.1). Range 0.1 .. 5. Default null. */
