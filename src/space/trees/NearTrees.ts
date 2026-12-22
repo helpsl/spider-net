@@ -176,6 +176,14 @@ const WholeTriangles: Record<GameSettings['TreeDetail'], number> = { Low: 0.8e6,
 const CoarserMost = 4, CoarserMostNoPictures = 10;
 const LeafPrunePixels = 14, LeafPrunePixelsUnbudgeted = 3;   // (the second with Settings.TreeBudget off)
 /**
+ * A leaf thinned out further off is shrunk to nothing between the distance
+ * its rank keeps it to and this many times that (see detailFragmentShader's
+ * vertex shader), not dropped in a frame; and the trees drawn whole are
+ * made coarser by at most CoarserStep a frame (each step moves where every
+ * leaf goes), so either is a fade.
+ */
+const ThinFadeEnd = 1.15, CoarserStep = 1.03;
+/**
  * Twigs of trees drawn whole are left out further off too (by each part of
  * the crown's distance): branches of order OutsideOrders + 1 within this
  * many metres, the next order within half of it, and so on.
@@ -812,7 +820,12 @@ void main() {
   vec3 anchor = u_positionMin.xyz + vec3(a_placing.xyz) / 65535.0 * u_positionRange.xyz;
   float far = length(treePoint(anchor));
   float keep = clamp(u_thin.x * u_thin.x / max(far * far, 1e-6), u_thin.y, 1.0);
-  if (detailedRank(a_placing.xyz) >= keep) {
+  // (Not dropped all at once where its rank leaves it out, which showed as
+  // leaves coming and going: shrunk to nothing over the last ThinFadeEnd of
+  // the distance it's kept to, u_thin.x over the square root of its rank.)
+  float rank = detailedRank(a_placing.xyz);
+  float fade = rank < u_thin.y ? 1.0 : clamp((${ThinFadeEnd.toFixed(2)} - far * sqrt(rank) / max(u_thin.x, 1e-6)) / ${(ThinFadeEnd - 1).toFixed(2)}, 0.0, 1.0);
+  if (fade <= 0.0) {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
     return;
   }
@@ -830,6 +843,7 @@ void main() {
   p += 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p);
   normal += 2.0 * cross(q.xyz, cross(q.xyz, normal) + q.w * normal);
   float scale = unpackHalf2x16(a_placing.w).x / sqrt(keep);
+  scale *= fade;
   vec3 local = anchor + p * (scale * a_look.z * u_positionMin.w);
   // (In the wind: as the point that carries it has moved and turned.)
   if (a_carrier > 0u) {
@@ -2546,16 +2560,16 @@ export default class NearTrees {
     }
     this.wholeLast = new Set([...whole].map(TreeKey));
     // The next frame's leaves by this one's count (their number goes about
-    // as one over the square of leafCoarser): coarser at once, finer by a
-    // tenth a frame at most, and only once well under (so it settles).
+    // as one over the square of leafCoarser): coarser or finer by CoarserStep
+    // a frame at most (a fade, not a jump), finer only once well under (so it settles).
     this.WholeLeafTrianglesDrawn = leafTriangles;
     this.WholeWoodTrianglesDrawn = woodTriangles;
     // (The other trees' wood as the last frame drew it counts too; and with no pictures their leaves and twigs, which are thinned with the whole trees'.)
     const most = Settings.TreeBudget ? WholeTriangles[Settings.TreeDetail] : Infinity, sent = leafTriangles + woodTriangles + this.OtherTrianglesDrawn;
     if (sent > most)
-      this.leafCoarser = Math.min(this.leafCoarser * Math.sqrt(sent / most), TreePictures ? CoarserMost : CoarserMostNoPictures);
+      this.leafCoarser = Math.min(this.leafCoarser * Math.min(Math.sqrt(sent / most), CoarserStep), TreePictures ? CoarserMost : CoarserMostNoPictures);
     else if (sent < most * 0.8)
-      this.leafCoarser = Math.max(1, this.leafCoarser * Math.max(0.9, Math.sqrt(sent / (most * 0.9))));
+      this.leafCoarser = Math.max(1, this.leafCoarser * Math.max(1 / CoarserStep, Math.sqrt(sent / (most * 0.9))));
 
     // Each species' trees in reach, relative to the camera, with their fades.
     const counts = Array.from(this.species, () => 0);
@@ -2773,7 +2787,7 @@ export default class NearTrees {
     const sets = tree.sets.map((set) => {
       const all = this.thinNear(set.decode.leafSize * size, viewProjection, this.leafCoarser);
       const bands = crownNears.map((near) => {
-        const keep = near < 0 ? 0 : Math.min(1, (all / near) ** 2);
+        const keep = near < 0 ? 0 : Math.min(1, (all * ThinFadeEnd / near) ** 2);
         // The bands below what it keeps, and the one it's in.
         let kept = keep > 0 ? 1 : 0;
         while (kept && kept < ThinBands.length && ThinBands[kept - 1] < keep)
@@ -3282,7 +3296,7 @@ export default class NearTrees {
         gl.uniform2f(f.u_colorRange, d.colorRange[0], d.colorRange[1]);
         for (const band of bands) {
           // The copies the band's nearest tree keeps: the first so many, by rank.
-          const keep = band.nearest <= near ? 1 : Math.max(least, (near / band.nearest) ** 2);
+          const keep = band.nearest <= near * ThinFadeEnd ? 1 : Math.max(least, (near * ThinFadeEnd / band.nearest) ** 2);
           let low = 0, end = set.ranks.length;
           while (low < end) {
             const middle = (low + end) >> 1;
