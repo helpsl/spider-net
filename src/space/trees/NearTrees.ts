@@ -180,9 +180,10 @@ const LeafPrunePixels = 14, LeafPrunePixelsUnbudgeted = 3;   // (the second with
  * its rank keeps it to and this many times that (see detailFragmentShader's
  * vertex shader), not dropped in a frame; and the trees drawn whole are
  * made coarser by at most CoarserStep a frame (each step moves where every
- * leaf goes), so either is a fade.
+ * leaf goes), so either is a fade; unless they're more than CoarserJump
+ * times WholeTriangles, when they're made coarser at once.
  */
-const ThinFadeEnd = 1.15, CoarserStep = 1.03;
+const ThinFadeEnd = 1.15, CoarserStep = 1.03, CoarserJump = 1.3;
 /**
  * Twigs of trees drawn whole are left out further off too (by each part of
  * the crown's distance): branches of order OutsideOrders + 1 within this
@@ -2014,7 +2015,14 @@ export default class NearTrees {
 
   /** Whether whole trees' finer twigs are left out by distance (OutsideOrders, FineWoodNear): Settings.TreeBudget. */
   get TwigBudget() {
-    return Settings.TreeBudget;
+    return this.Budget;
+  }
+  /** For tests: Settings.TreeBudget as set (null: as it is), and WholeTriangles (null: by Settings.TreeDetail). */
+  BudgetTest: boolean | null = null;
+  CapTest: number | null = null;
+  /** Settings.TreeBudget (or a test's). */
+  get Budget() {
+    return this.BudgetTest ?? Settings.TreeBudget;
   }
   /**
    * How much coarser than LeafPrunePixels and BladeLevelPixels the whole
@@ -2036,7 +2044,7 @@ export default class NearTrees {
   /** LeafPrunePixels as a test set it on one view (null: by Settings.TreeBudget). */
   LeafPruneSet: number | null = null;
   get LeafPrune() {
-    return this.LeafPruneSet ?? (Settings.TreeBudget ? LeafPrunePixels : LeafPrunePixelsUnbudgeted);
+    return this.LeafPruneSet ?? (this.Budget ? LeafPrunePixels : LeafPrunePixelsUnbudgeted);
   }
   set LeafPrune(pixels: number) {
     this.LeafPruneSet = pixels;
@@ -2561,13 +2569,14 @@ export default class NearTrees {
     this.wholeLast = new Set([...whole].map(TreeKey));
     // The next frame's leaves by this one's count (their number goes about
     // as one over the square of leafCoarser): coarser or finer by CoarserStep
-    // a frame at most (a fade, not a jump), finer only once well under (so it settles).
+    // a frame at most (a fade, not a jump), but coarser at once when well over
+    // (CoarserJump: frames over it stutter); finer only once well under (so it settles).
     this.WholeLeafTrianglesDrawn = leafTriangles;
     this.WholeWoodTrianglesDrawn = woodTriangles;
     // (The other trees' wood as the last frame drew it counts too; and with no pictures their leaves and twigs, which are thinned with the whole trees'.)
-    const most = Settings.TreeBudget ? WholeTriangles[Settings.TreeDetail] : Infinity, sent = leafTriangles + woodTriangles + this.OtherTrianglesDrawn;
+    const most = this.Budget ? this.CapTest ?? WholeTriangles[Settings.TreeDetail] : Infinity, sent = leafTriangles + woodTriangles + this.OtherTrianglesDrawn;
     if (sent > most)
-      this.leafCoarser = Math.min(this.leafCoarser * Math.min(Math.sqrt(sent / most), CoarserStep), TreePictures ? CoarserMost : CoarserMostNoPictures);
+      this.leafCoarser = Math.min(this.leafCoarser * (sent > most * CoarserJump ? Math.sqrt(sent / most) : Math.min(Math.sqrt(sent / most), CoarserStep)), TreePictures ? CoarserMost : CoarserMostNoPictures);
     else if (sent < most * 0.8)
       this.leafCoarser = Math.max(1, this.leafCoarser * Math.max(1 / CoarserStep, Math.sqrt(sent / (most * 0.9))));
 
@@ -2698,7 +2707,7 @@ export default class NearTrees {
       };
       for (const band of bands) {
         Object.assign(band, fit(wood, band, TubeMinPixels, TubeMinPixels * this.leafCoarser));
-        band.twigs = species.twigs ? fit(species.twigs, band, (Settings.TreeBudget ? TwigMinPixels : TwigMinPixelsUnbudgeted) * this.leafCoarser) : undefined;
+        band.twigs = species.twigs ? fit(species.twigs, band, (this.Budget ? TwigMinPixels : TwigMinPixelsUnbudgeted) * this.leafCoarser) : undefined;
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, species.instances);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, list.length * InstanceFloats);
