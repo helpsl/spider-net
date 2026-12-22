@@ -9,6 +9,7 @@ import type DayNight from "../DayNight";
 import { FindVisibleSectors, SectorOffsets, Sectors } from "../grass/Sectors";
 import { Centre, EarthHeightAboveGround as HeightAboveGround, Position, Radius } from "../Planet";
 import { ChartGLSL, ChartUniformNames, LogDepthGLSL, SetChartUniforms } from "../TerrainRenderer";
+import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
 import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
 import { Plants } from "../../verdant/Plants";
@@ -216,8 +217,8 @@ const WorthGrowing = 0.003;
 /** A species takes a slot from the one least wanted there, if that still grows round the player, only if it has this many times its share of the trees, and this much more. */
 const ReplaceShare = 1.5, ReplaceLeast = 0.004;
 
-/** Floats a tree's placement takes (see placeVertexShader): base, up, (size, slot, order, yaw). */
-const PlacementFloats = 10;
+/** Floats a tree's placement takes (see placeVertexShader): base, up, (size, slot, order, yaw), (chart point, land). */
+const PlacementFloats = 13;
 
 const bakeVertexShader = `#version 300 es
 precision highp float;
@@ -285,6 +286,7 @@ uniform vec2 u_detailCentre;              // where the terrain's detail is recko
 out vec3 t_base;    // the tree's foot, from the anchor's surface point
 out vec3 t_up;
 out vec4 t_tree;    // size (0: no tree here), tree (its slot; + Slots if the far ring draws it too: see Stride), order (when it fades), yaw
+out vec3 t_ground;  // its chart point, and the land's height there that its base stands on
 ${ChartGLSL}
 ${SiteGLSL}
 ${BedrockGLSL}
@@ -304,6 +306,7 @@ void main() {
   t_base = vec3(0.0);
   t_up = vec3(0.0);
   t_tree = vec4(0.0);
+  t_ground = vec3(0.0);
   // The fine cell this is (the far ring's cells are the middle of a block of them):
   // everything about a tree comes from it, so both rings agree.
   vec2 cell = (u_playerCell + a_cell) * u_stride + floor(u_stride / 2.0);
@@ -335,9 +338,10 @@ void main() {
   if (kind < 0 || cellHash(c, 6) > woods * cover)
     return;
   float tree = float(kind);
-  // A little into the ground, so it never stands above it where the terrain's mesh is coarser.
+  // A little into the ground (drawn, it's moved onto the ground the terrain's mesh draws: see the card shader).
   t_base = offset + up * (land - 0.4);
   t_up = up;
+  t_ground = vec3(w, land);
   t_tree = vec4((0.9 + 0.45 * cellHash(c, 4)) * sizeByVigor(grows), tree + drawnFar, cellHash(c, 3), cellHash(c, 9) * 6.2831853);
 }`;
 
@@ -378,6 +382,7 @@ layout (location = 0) in vec2 a_corner;   // -1..1 across the card
 layout (location = 1) in vec3 a_base;     // instance: the tree's placement (see placeVertexShader)
 layout (location = 2) in vec3 a_up;
 layout (location = 3) in vec4 a_tree;
+layout (location = 4) in vec3 a_ground;   // its chart point, and the land it was placed on
 uniform mat4 u_viewProjection;            // camera-relative
 uniform vec3 u_anchorFromCamera;          // the anchor's surface point, relative to the camera
 uniform vec3 u_chartX;                    // the chart's X axis: trees' headings are from it
@@ -407,6 +412,7 @@ out vec3 v_transmittance;
 ${LogDepthGLSL}
 ${AtmosphereGLSL}
 ${FramesGLSL}
+${HeightsGLSL}
 
 void hide() {
   gl_Position = vec4(0.0, 0.0, 2.0, 1.0);   // outside the view: nothing drawn
@@ -437,8 +443,13 @@ float leaving(float distance, float end) {
 
 void main() {
   if (a_tree.x <= 0.0) { hide(); return; }
-  vec3 base = u_anchorFromCamera + a_base;
   vec3 up = a_up;
+  // On the ground as the terrain's mesh draws it now (its detail there is
+  // coarser than the noise the tree was placed by, further off: by tens of
+  // metres at a few km), as the grass cards.
+  vec4 ground;
+  vec2 gradient;
+  vec3 base = u_anchorFromCamera + a_base + (groundAt(a_ground.xy, ground, gradient) ? up * (ground.x - a_ground.z) : vec3(0.0));
 
   // Handing over (see Stride): near, the trees that the far ring doesn't
   // draw leave one by one towards the hand-over distance; far, only the
@@ -697,14 +708,14 @@ export default class TreeCards {
     this.gl = gl;
     this.near = new NearTrees(gl);
     const names = ['u_viewProjection', 'u_anchorFromCamera', 'u_chartX', 'u_aroundFromCamera', 'u_ring', 'u_nearFade', 'u_fade', 'u_trees', 'u_time', 'u_aerial',
-      'u_logDepthFar', 'u_centreFromCamera', 'u_exposure', 'u_atlas', 'u_normals', 'u_cellPixels', 'u_coverage', 'u_toSun', 'u_haze', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonColor'];
+      'u_logDepthFar', 'u_centreFromCamera', 'u_exposure', 'u_atlas', 'u_normals', 'u_cellPixels', 'u_coverage', 'u_toSun', 'u_haze', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonColor', ...TerrainHeights.UniformNames];
     const make = (fragment: string) => {
       const program = CreateShaderProgram(gl, cardVertexShader, fragment);
       return { program, u: UniformsOf(gl, program, names) };
     };
     this.programs = { smooth: make(cardFragmentShader), depth: make(cardDepthFragmentShader), colour: make(cardColourFragmentShader) };
     this.placeProgram = CreateShaderProgram(gl, placeVertexShader, placeFragmentShader,
-      [{ varyings: ['t_base', 't_up', 't_tree'], bufferMode: gl.INTERLEAVED_ATTRIBS }]);
+      [{ varyings: ['t_base', 't_up', 't_tree', 't_ground'], bufferMode: gl.INTERLEAVED_ATTRIBS }]);
     // (Placing doesn't use the anchor's position relative to the camera: placements are relative to the anchor.)
     this.placeUniforms = {
       u_anchorFromCamera: null,
@@ -737,7 +748,7 @@ export default class TreeCards {
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, placements);
-      for (const location of [1, 2, 3]) {
+      for (const location of [1, 2, 3, 4]) {
         gl.enableVertexAttribArray(location);
         gl.vertexAttribDivisor(location, 1);
       }
@@ -1366,7 +1377,7 @@ export default class TreeCards {
    * placed by Prepare this frame for the same camera.
    * @param viewProjection Camera-relative (the camera at `eye`).
    */
-  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number },
+  Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number, Heights?: TerrainHeights },
     around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number) {
     this.CardsDrawn = 0;
     if (HeightAboveGround(around) > TreeCards.Reach || !(TreePictures ? this.atlas : this.nearReady))
@@ -1411,6 +1422,10 @@ export default class TreeCards {
       gl.uniform1i(u.u_normals, 1);
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform1f(u.u_cellPixels, this.cellPixels);
+      if (chart.Heights)
+        chart.Heights.Bind(u, 2);
+      else
+        gl.uniform1i(u.u_heightsReady, 0);
       gl.disable(gl.CULL_FACE);
       // Smooth (alpha to coverage, where the canvas is multisampled) only if
       // chosen: see CutOut. (The alpha isn't written: the canvas would show the page through.)
@@ -1440,6 +1455,7 @@ export default class TreeCards {
           gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, start);
           gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, start + 12);
           gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, start + 24);
+          gl.vertexAttribPointer(4, 3, gl.FLOAT, false, stride, start + 40);
           gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
           if (pass !== 'depth')
             this.CardsDrawn += count;
