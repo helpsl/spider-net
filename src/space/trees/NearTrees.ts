@@ -166,15 +166,19 @@ const DetailedKept = 8;
  * where they'd be more (several trees whole at once, in a dense wood),
  * their leaves are thinned and drawn coarser, and their twigs left out and
  * with fewer sides, by as much as brings them to it (leafCoarser; no more
- * than CoarserMost times). Measured on a phone (PowerVR DXT-48-1536, 974 x
+ * than CoarserMost times): their leaves' templates coarser first (up to
+ * LevelMost times: measured against the trees as authored, as good as
+ * unseen, and the most triangles for the least change), and only then their
+ * leaves thinned and their wood coarser (thinning leaves that can be seen
+ * shows: those left are grown to make up the area). Measured on a phone (PowerVR DXT-48-1536, 974 x
  * 549, its screen 120 Hz): 40 frames a second with seven trees' 1.5 million
  * of leaves and 1.06 million of branches, 60 with either alone. High is
  * for a GPU with room to spare: the trees close to as authored (a dense
  * wood's whole trees are six to ten million as they are).
  */
 const WholeTriangles: Record<GameSettings['TreeDetail'], number> = { Low: 0.8e6, Normal: 1.4e6, High: 10e6, Ultra: 20e6 };
-const CoarserMost = 4, CoarserMostNoPictures = 10;
-const LeafPrunePixels = 14, LeafPrunePixelsUnbudgeted = 3;   // (the second with Settings.TreeBudget off)
+const LevelMost = 3, CoarserMost = LevelMost * 20, CoarserMostNoPictures = LevelMost * 50;
+const LeafPrunePixels = 3;
 /**
  * A leaf thinned out further off is shrunk to nothing between the distance
  * its rank keeps it to and this many times that (see detailFragmentShader's
@@ -2031,6 +2035,14 @@ export default class NearTrees {
    * (Prepare), coarser at once where there are too many, finer again slowly.
    */
   private leafCoarser = 1;
+  /** How much coarser the leaves' templates are drawn (of leafCoarser: up to LevelMost). */
+  private get levelCoarser() {
+    return Math.min(this.leafCoarser, LevelMost);
+  }
+  /** How much further the leaves are thinned and the wood coarser (of leafCoarser: what LevelMost doesn't make up). */
+  private get thinCoarser() {
+    return Math.max(1, this.leafCoarser / LevelMost);
+  }
   /** The whole trees' leaves' triangles sent to the GPU in the last frame prepared. */
   WholeLeafTrianglesDrawn = 0;
   /** The other trees' wood's triangles the last frame drawn sent; and with no pictures their leaves' and twigs'. */
@@ -2041,10 +2053,10 @@ export default class NearTrees {
   WholeWoodTrianglesDrawn = 0;
   /** BladeLevelPixels (a field, so a test can try others on one view). */
   LeafLevel = BladeLevelPixels;
-  /** LeafPrunePixels as a test set it on one view (null: by Settings.TreeBudget). */
+  /** LeafPrunePixels as a test set it on one view (null: as it is). */
   LeafPruneSet: number | null = null;
   get LeafPrune() {
-    return this.LeafPruneSet ?? (this.Budget ? LeafPrunePixels : LeafPrunePixelsUnbudgeted);
+    return this.LeafPruneSet ?? LeafPrunePixels;
   }
   set LeafPrune(pixels: number) {
     this.LeafPruneSet = pixels;
@@ -2706,8 +2718,8 @@ export default class NearTrees {
         return { sides, pieces, groups };
       };
       for (const band of bands) {
-        Object.assign(band, fit(wood, band, TubeMinPixels, TubeMinPixels * this.leafCoarser));
-        band.twigs = species.twigs ? fit(species.twigs, band, (this.Budget ? TwigMinPixels : TwigMinPixelsUnbudgeted) * this.leafCoarser) : undefined;
+        Object.assign(band, fit(wood, band, TubeMinPixels, TubeMinPixels * this.thinCoarser));
+        band.twigs = species.twigs ? fit(species.twigs, band, (this.Budget ? TwigMinPixels : TwigMinPixelsUnbudgeted) * this.thinCoarser) : undefined;
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, species.instances);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, list.length * InstanceFloats);
@@ -2794,7 +2806,7 @@ export default class NearTrees {
     const drawnCluster = (cluster: number) => cluster < MaxClusters && ((clusters!.mask >>> cluster) & 1) === 1;
     const crownNears = Array.from({ length: LeafChunks }, (_, k) => clusters && !drawnCluster(tree.chunkClusters[k]) ? -1 : distance(tree.chunks, k, tree.chunkSpread));
     const sets = tree.sets.map((set) => {
-      const all = this.thinNear(set.decode.leafSize * size, viewProjection, this.leafCoarser);
+      const all = this.thinNear(set.decode.leafSize * size, viewProjection, this.thinCoarser);
       const bands = crownNears.map((near) => {
         const keep = near < 0 ? 0 : Math.min(1, (all * ThinFadeEnd / near) ** 2);
         // The bands below what it keeps, and the one it's in.
@@ -2814,7 +2826,7 @@ export default class NearTrees {
         const rows = [...part.finer.map((level) => level.rows), part.rows];
         return pixels.map((across) => {
           let level = rows.length - 1;
-          while (level > 0 && rows[level] * this.LeafLevel * this.leafCoarser < across)
+          while (level > 0 && rows[level] * this.LeafLevel * this.levelCoarser < across)
             level--;
           return level;
         });
@@ -2846,7 +2858,7 @@ export default class NearTrees {
       // as WoodNearest from its wood, not touching it. All but the trunk as
       // if on so much coarser a screen, where the whole trees are over
       // WholeTriangles: see leafCoarser.)
-      const across = Math.max(near, WoodNearest) * pixel * (order > 0 ? this.leafCoarser : 1);
+      const across = Math.max(near, WoodNearest) * pixel * (order > 0 ? this.thinCoarser : 1);
       if (order > trunkOrders && radius * 2 < across * TubeMinPixels)
         return 0;
       const most = order <= trunkOrders || !this.TwigBudget ? TubeSides[TubeSides.length - 1] : 6;
@@ -2876,7 +2888,7 @@ export default class NearTrees {
         let end = count ? ranges[slot + 1] : first;
         if (count && order > trunkOrders) {
           // (The first thinner than that: thickest first, so by halving.)
-          const least = nears[slot % DetailedChunks] * pixel * this.leafCoarser * TubeMinPixels / (2 * size);
+          const least = nears[slot % DetailedChunks] * pixel * this.thinCoarser * TubeMinPixels / (2 * size);
           let low = first;
           while (low < end) {
             const middle = (low + end) >> 1;
@@ -2968,7 +2980,7 @@ export default class NearTrees {
       const ownFirst = tree.clusterIndexRanges[c], ownCount = tree.clusterIndexRanges[c + 1] - ownFirst;
       if (ownCount > 0)
         add(woodRuns, ownFirst, ownCount);
-      const across = Math.max(clusters.near[c], WoodNearest) * pixel * this.leafCoarser;
+      const across = Math.max(clusters.near[c], WoodNearest) * pixel * this.thinCoarser;
       ([[tree.clusterSegmentRanges, tree.tubes.segmentRadii, tubeRuns.segments], [tree.clusterTipRanges, tree.tubes.tipRadii, tubeRuns.tips]] as const).forEach(([ranges, radii, into]) => {
         const first = ranges[c];
         let end = ranges[c + 1];
@@ -3101,7 +3113,7 @@ export default class NearTrees {
         gl.uniform1f(u.u_fruit, set.fruit ? 1 : 0);
         const d = set.decode;
         gl.uniform4f(u.u_positionMin, d.positionMin[0], d.positionMin[1], d.positionMin[2], d.scale);
-        gl.uniform2f(u.u_thin, this.thinNear(d.leafSize * size, viewProjection, this.leafCoarser), this.Thin ? ThinBands[0] : 1);
+        gl.uniform2f(u.u_thin, this.thinNear(d.leafSize * size, viewProjection, this.thinCoarser), this.Thin ? ThinBands[0] : 1);
         gl.uniform4f(u.u_positionRange, d.positionRange[0], d.positionRange[1], d.positionRange[2], d.bendMax);
         gl.uniform2f(u.u_colorRange, d.colorRange[0], d.colorRange[1]);
         set.arrays.forEach((array, part) => (drawn[part] ?? []).forEach((levelRuns, level) => {
@@ -3299,7 +3311,7 @@ export default class NearTrees {
         gl.uniform1f(f.u_fruit, set.fruit ? 1 : 0);
         const d = set.decode;
         gl.uniform4f(f.u_positionMin, d.positionMin[0], d.positionMin[1], d.positionMin[2], d.scale);
-        const near = this.thinNear(d.leafSize, viewProjection, this.leafCoarser);
+        const near = this.thinNear(d.leafSize, viewProjection, this.thinCoarser);
         gl.uniform2f(f.u_thin, near, least);
         gl.uniform4f(f.u_positionRange, d.positionRange[0], d.positionRange[1], d.positionRange[2], d.bendMax);
         gl.uniform2f(f.u_colorRange, d.colorRange[0], d.colorRange[1]);
