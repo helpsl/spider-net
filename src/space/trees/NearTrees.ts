@@ -233,8 +233,14 @@ const WoodBandNear = 6, WoodBandStep = 1.3;
 const NearTipBands = 1;
 
 /** Sets of instances of fewer vertices than this in all are drawn whole (splitting them would cost more in draws than it saves). */
-/** A blade is drawn at the coarsest level whose rows are at least this many pixels apart (Verdant's viewer's BladeLodPx). */
-const BladeLevelPixels = 4;
+/**
+ * A blade is drawn at the coarsest level whose rows are at least this many
+ * pixels apart. (Verdant's viewer's BladeLodPx is 4: measured on one load at
+ * Ultra against itself, 12 drew 61% fewer of the leaves' triangles, and its
+ * shots differed from 4's no more than two shots of 4 did, in a crown seen
+ * from under it.)
+ */
+const BladeLevelPixels = 12;
 const MinSplitVertices = 30000;
 /** Two runs of a set's instances with fewer vertices than this between them are drawn as one. */
 const JoinVertices = 12000;
