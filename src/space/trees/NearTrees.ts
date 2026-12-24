@@ -2906,14 +2906,18 @@ export default class NearTrees {
     const tubeRuns: TubeRuns = { segments: TubeSides.map(() => []), tips: TubeSides.map(() => []) };
     ([[tree.tubes.segmentRanges, tubeRuns.segments], [tree.tubes.tipRanges, tubeRuns.tips]] as const).forEach(([ranges, into], t) => {
       for (let slot = 0; slot + 1 < ranges.length; slot++) {
-        const count = sides[slot] ?? 0, first = ranges[slot], end = tubeEnds[t][slot];
+        const count = sides[slot] ?? 0, first = ranges[slot], end = tubeEnds[t][slot], order = Math.floor(slot / DetailedChunks);
         if (!count || end <= first)
           continue;
-        const runs = into[TubeSides.indexOf(count)];
-        if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] === first)
-          runs[runs.length - 1] += end - first;
-        else
-          runs.push(first, end - first);
+        // (The trunk all with the sides of its thickest, so its rings meet;
+        // the rest each with as many as it needs itself, thickest first: as
+        // the part's thickest, a twig had as many as the limb beside it.)
+        if (order === 0) {
+          addRun(into[TubeSides.indexOf(count)], first, end - first);
+          continue;
+        }
+        const near = nears[slot % DetailedChunks], across = Math.max(near, WoodNearest) * pixel * this.thinCoarser;
+        splitBySides(into, first, end, t ? tree.tubes.tipRadii : tree.tubes.segmentRadii, size, across, count, order > trunkOrders);
       }
     });
     const runs = tree.sets.map((set, s) => {
@@ -2967,19 +2971,13 @@ export default class NearTrees {
     clusters: { mask: number, near: number[] }, size: number, pixel: number) {
     const woodRuns: number[] = [];
     const tubeRuns: TubeRuns = { segments: TubeSides.map(() => []), tips: TubeSides.map(() => []) };
-    const add = (runs: number[], first: number, count: number) => {
-      if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] === first)
-        runs[runs.length - 1] += count;
-      else
-        runs.push(first, count);
-    };
     const most = this.TwigBudget ? 6 : TubeSides[TubeSides.length - 1];
     for (let c = 0; c < MaxClusters; c++) {
       if (!((clusters.mask >>> c) & 1))
         continue;
       const ownFirst = tree.clusterIndexRanges[c], ownCount = tree.clusterIndexRanges[c + 1] - ownFirst;
       if (ownCount > 0)
-        add(woodRuns, ownFirst, ownCount);
+        addRun(woodRuns, ownFirst, ownCount);
       const across = Math.max(clusters.near[c], WoodNearest) * pixel * this.thinCoarser;
       ([[tree.clusterSegmentRanges, tree.tubes.segmentRadii, tubeRuns.segments], [tree.clusterTipRanges, tree.tubes.tipRadii, tubeRuns.tips]] as const).forEach(([ranges, radii, into]) => {
         const first = ranges[c];
@@ -2998,9 +2996,7 @@ export default class NearTrees {
         }
         if (end <= first)
           return;
-        const widest = radii[first] * size;
-        const sides = widest * 2 < across * RibbonPixels ? 2 : TubeSides.find((n) => n > 2 && (n === most || widest * (1 - Math.cos(Math.PI / n)) < across * 0.5)) ?? most;
-        add(into[TubeSides.indexOf(sides)], first, end - first);
+        splitBySides(into, first, end, radii, size, across, most, true);
       });
     }
     return { woodRuns, tubeRuns };
@@ -3512,4 +3508,46 @@ interface WoodTubes {
   sides: number;
   rib: number[];
   pad: number[];
+}
+
+/** Adds the run of `count` from `first` to `runs` (pairs of first and count), joined to the last where it follows on. */
+function addRun(runs: number[], first: number, count: number) {
+  if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] === first)
+    runs[runs.length - 1] += count;
+  else
+    runs.push(first, count);
+}
+
+/**
+ * The sides a tube `radius` metres round needs where a pixel is `across`
+ * metres (no more than `most`): a ribbon narrower than RibbonPixels (with
+ * `ribbons`), else the fewest of TubeSides whose flats are within half a
+ * pixel of round.
+ */
+function TubeSidesFor(radius: number, across: number, most: number, ribbons: boolean) {
+  if (ribbons && radius * 2 < across * RibbonPixels)
+    return 2;
+  return TubeSides.find((n) => n > 2 && (n >= most || radius * (1 - Math.cos(Math.PI / n)) < across * 0.5)) ?? most;
+}
+
+/**
+ * The pieces from `first` to `end` (thickest first: their `radii`, times
+ * `size`) into `into`'s runs by the sides each needs (TubeSidesFor): as
+ * many runs as side counts among them, each found by halving.
+ */
+function splitBySides(into: number[][], first: number, end: number, radii: Float32Array, size: number, across: number, most: number, ribbons: boolean) {
+  let start = first;
+  while (start < end) {
+    const sides = TubeSidesFor(radii[start] * size, across, most, ribbons);
+    let low = start + 1, high = end;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (TubeSidesFor(radii[middle] * size, across, most, ribbons) >= sides)
+        low = middle + 1;
+      else
+        high = middle;
+    }
+    addRun(into[TubeSides.indexOf(sides)], start, low - start);
+    start = low;
+  }
 }
