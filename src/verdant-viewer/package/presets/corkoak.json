@@ -1,5 +1,6 @@
 {
  "notes": [
+  "fruit.groundYears: about how long a fallen fruit lies under the tree (acorns are taken or sprout by spring; an estimate)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 15152 axes it grows, so the crown is never cut short",
@@ -10,6 +11,7 @@
   "wood.barkPattern: thick cork, deeply furrowed"
  ],
  "params": {
+  "fruit.groundYears": 0.4,
   "growth.leafLitterYears": 3,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,

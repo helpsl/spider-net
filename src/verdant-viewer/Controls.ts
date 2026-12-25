@@ -679,6 +679,7 @@ export const Sections: Section[] = [
       { type: 'range', k: 'fruitTruncation', lbl: 'Distal Truncation (a flat face)', min: 0, max: 0.6, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'fruitRipeNodDeg', lbl: 'Ripe Nod', min: 0, max: 150, step: 1, fmt: v => v.toFixed(0) + '°' },
       { type: 'range', k: 'fruitSizeAtSet', lbl: 'Size at Set (share of full)', min: 0, max: 0.9, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'fruitGroundYears', lbl: 'Fallen Fruit (Years on the Ground)', min: 0, max: 10, step: 0.05, fmt: v => v.toFixed(2) + ' yr' },
       { type: 'range', k: 'fruitFaceSeeds', lbl: 'Seeds in the Face', min: 0, max: 60, step: 1, fmt: v => v.toFixed(0) },
       { type: 'range', k: 'fruitFaceSeedRadius', lbl: 'Face Seed Radius (m)', min: 0.001, max: 0.05, step: 0.0005, fmt: v => v.toFixed(4) },
       { type: 'range', k: 'fruitFaceSeedSink', lbl: 'Face Seed Sink (in their pits)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },

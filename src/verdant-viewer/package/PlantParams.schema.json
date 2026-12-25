@@ -6805,6 +6805,13 @@
           "maximum": 0.9,
           "default": 0
         },
+        "groundYears": {
+          "description": "Fallen Fruit (Years on the Ground): how long a fruit that has fallen lies under the plant before it has rotted, been eaten or sprouted, drawn there ripe as instances (InstanceSet.litter); 0 none. Field estimates: windfall apples, pears, plums 0.1 .. 0.3; acorns, beech mast, chestnuts, walnuts about 0.4 (taken or sprouting by spring); pine and spruce cones 2 .. 5. Fir and cedar cones shatter on the tree: 0.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 0
+        },
         "faceSeedCount": {
           "description": "Seeds set in the flat face a distal truncation leaves, on the golden angle (a lotus's receptacle holds about 10 .. 30); 0 = none.",
           "type": "number",
@@ -6839,7 +6846,7 @@
           "default": [0.716, 0.019, 0.019]
         }
       },
-      "required": ["aggregation", "subunitCount", "radiusM", "elongation", "densityKgPerM3", "setFraction01", "variantCount", "asymmetry01", "peakPos01", "distalTaper01", "endBluntness01", "polarIndent01", "ribCount", "ribDepth01", "flatness01", "locularBulge01", "gravitropism", "curvature01", "wingCount", "wingLengthRatio", "wingWidthRatio", "wingSpreadDeg", "cupuleCover01", "cupuleSpines01", "calyxPersists", "distalTruncation01", "ripeNodDeg", "sizeAtSet01", "faceSeedCount", "faceSeedRadiusM", "faceSeedSink01", "immatureAlbedo", "matureAlbedo"],
+      "required": ["aggregation", "subunitCount", "radiusM", "elongation", "densityKgPerM3", "setFraction01", "variantCount", "asymmetry01", "peakPos01", "distalTaper01", "endBluntness01", "polarIndent01", "ribCount", "ribDepth01", "flatness01", "locularBulge01", "gravitropism", "curvature01", "wingCount", "wingLengthRatio", "wingWidthRatio", "wingSpreadDeg", "cupuleCover01", "cupuleSpines01", "calyxPersists", "distalTruncation01", "ripeNodDeg", "sizeAtSet01", "groundYears", "faceSeedCount", "faceSeedRadiusM", "faceSeedSink01", "immatureAlbedo", "matureAlbedo"],
       "additionalProperties": false
     },
     "FruitPatch": {
@@ -7034,6 +7041,13 @@
           "type": "number",
           "minimum": 0,
           "maximum": 0.9,
+          "default": 0
+        },
+        "groundYears": {
+          "description": "Fallen Fruit (Years on the Ground): how long a fruit that has fallen lies under the plant before it has rotted, been eaten or sprouted, drawn there ripe as instances (InstanceSet.litter); 0 none. Field estimates: windfall apples, pears, plums 0.1 .. 0.3; acorns, beech mast, chestnuts, walnuts about 0.4 (taken or sprouting by spring); pine and spruce cones 2 .. 5. Fir and cedar cones shatter on the tree: 0.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
           "default": 0
         },
         "faceSeedCount": {
@@ -9132,6 +9146,13 @@
           "type": "number",
           "minimum": 0,
           "maximum": 0.9,
+          "default": 0
+        },
+        "fruit.groundYears": {
+          "description": "Fallen Fruit (Years on the Ground): how long a fruit that has fallen lies under the plant before it has rotted, been eaten or sprouted, drawn there ripe as instances (InstanceSet.litter); 0 none. Field estimates: windfall apples, pears, plums 0.1 .. 0.3; acorns, beech mast, chestnuts, walnuts about 0.4 (taken or sprouting by spring); pine and spruce cones 2 .. 5. Fir and cedar cones shatter on the tree: 0.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
           "default": 0
         },
         "fruit.faceSeedCount": {

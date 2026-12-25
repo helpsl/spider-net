@@ -988,7 +988,10 @@ struct VerdantInstanceSet {
   /* Fallen leaves lying on the ground under the plant (growth.leafLitterYears): flat on
    * the substrate, face up, where they fell (each up to 0.3 of its fall from under
    * where it grew). Those on the ground at the plant's age, each in `life` from the year it
-   * fell (never gone, being there at the age); no wind, no timeline: there all year. */
+   * fell (never gone, being there at the age); no wind, no timeline: there all year.
+   * Fallen fruit (fruit.groundYears) likewise, lying on their sides, each up to 0.1 of its
+   * fall (0.3 winged) from under where it hung; ripe, with a fruit timeline from the fall
+   * till it is gone (t0 = t1 = t2 the fall), or there all year when they lie a year or more. */
   uint8_t litter; /* 0 or 1 */
   uint8_t padding1[2];
   /* Growth playback: the tube (PlantOutput.tubes, its index) whose growing tip carries

@@ -205,7 +205,8 @@ export type Preset = VerdantPreset;
  * InstanceSet.pigmentMax and instance byte 23 (was reserved) carry the pigment.
  * HostOptions.trueNormals: no up-bias baked into twig clusters' and organs' normals.
  * growth.leafLitterYears: fallen leaves lying under the plant, as instance sets
- * (InstanceSet.litter).
+ * (InstanceSet.litter). fruit.groundYears: fallen fruit lying under the plant, as litter sets
+ * of the fruit's template that keep a fruit timeline (there from the fall till gone).
  * An output block longer than PART_BYTES comes in parts (VerdantOutputPart), each but the
  * last PART_BYTES long, so a large plant's block needs no one span of the module's memory: the
  * generated module and worker join them; a C host joins them, or reads a block of one part

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "fruit.groundYears: about how long a fallen fruit lies under the tree (fallen peaches rot within weeks; an estimate)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: warm-summer orchards, drained soil",
   "orders[0].leaf.laminaAspect: long folded leaves that hang; pink blossom on bare wood; downy fruit",
@@ -7,6 +8,7 @@
   "wood.barkPattern: smooth with pale lenticels"
  ],
  "params": {
+  "fruit.groundYears": 0.1,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
   "material.leafShadePigment01": 0.4,

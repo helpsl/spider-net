@@ -448,6 +448,8 @@ export interface FlatParams {
   fruitRipeNodDeg: number;
   /** Size at Set: the fruit's size as it sets, a share of its full size (0 grows from nothing; a lotus's receptacle is already about a third of its width in the open flower). Range 0 .. 0.9. Default 0. */
   fruitSizeAtSet: number;
+  /** Fallen Fruit (Years on the Ground): how long a fallen fruit lies under the plant before it has rotted, been eaten or sprouted; 0 none. Range 0 .. 10. Default 0. */
+  fruitGroundYears: number;
   /** Seeds set in the flat face a distal truncation leaves, on the golden angle (a lotus's receptacle holds about 10 .. 30); 0 = none. Range 0 .. 60. Default 0. */
   fruitFaceSeeds: number;
   /** A face seed's radius across (m) on a full-size fruit; it is a little longer along the axis. Range 0.001 .. 0.05. Default 0.005. */

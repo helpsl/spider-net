@@ -1,5 +1,6 @@
 {
  "notes": [
+  "fruit.groundYears: about how long a fallen fruit lies under the tree (windfall apples rot or are eaten within weeks to two months; an estimate)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: temperate orchard, needs a winter",
@@ -15,6 +16,7 @@
   "orders[0].branchingStart01: a clear trunk of about a metre under an open-centred crown, no leader"
  ],
  "params": {
+  "fruit.groundYears": 0.2,
   "growth.leafLitterYears": 1,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,

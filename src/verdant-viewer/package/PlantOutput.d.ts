@@ -372,7 +372,10 @@ export interface InstanceSet {
   /** Fallen leaves lying on the ground under the plant (growth.leafLitterYears): flat on
    * the substrate, face up, where they fell (each up to 0.3 of its fall from under
    * where it grew). Those on the ground at the plant's age, each in `life` from the year it
-   * fell (never gone, being there at the age); no wind, no timeline: there all year. */
+   * fell (never gone, being there at the age); no wind, no timeline: there all year.
+   * Fallen fruit (fruit.groundYears) likewise, lying on their sides, each up to 0.1 of its
+   * fall (0.3 winged) from under where it hung; ripe, with a fruit timeline from the fall
+   * till it is gone (t0 = t1 = t2 the fall), or there all year when they lie a year or more. */
   litter: boolean;
   /** Growth playback: the tube (PlantOutput.tubes, its index) whose growing tip carries
    * each instance, 0xffffffff none: flowers and fruit at an axis's apex. The instance's

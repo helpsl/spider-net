@@ -1358,6 +1358,12 @@ export interface VerdantFruit {
   /** Size at Set: the fruit's size as it sets, a share of its full size (0 grows from nothing;
    * a lotus's receptacle is already about a third of its width in the open flower). Range 0 .. 0.9. Default 0. */
   sizeAtSet01: number;
+  /** Fallen Fruit (Years on the Ground): how long a fruit that has fallen lies under the plant
+   * before it has rotted, been eaten or sprouted, drawn there ripe as instances
+   * (InstanceSet.litter); 0 none. Field estimates: windfall apples, pears, plums 0.1 .. 0.3;
+   * acorns, beech mast, chestnuts, walnuts about 0.4 (taken or sprouting by spring); pine and
+   * spruce cones 2 .. 5. Fir and cedar cones shatter on the tree: 0. Range 0 .. 10. Default 0. */
+  groundYears: number;
   /** Seeds set in the flat face a distal truncation leaves, on the golden angle (a lotus's
    * receptacle holds about 10 .. 30); 0 = none. Range 0 .. 60. Default 0. */
   faceSeedCount: number;

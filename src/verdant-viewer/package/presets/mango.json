@@ -1,5 +1,6 @@
 {
  "notes": [
+  "fruit.groundYears: about how long a fallen fruit lies under the tree (fallen mangoes rot within weeks in the heat; an estimate)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: monsoon tropics with a dry season",
   "inflorescence.peduncleLengthM: a dense dark evergreen dome; long hanging leaves; fruit dangling on long stalks",
@@ -8,6 +9,7 @@
   "fruit.setFraction01: of the five flowers drawn for each panicle, so a panicle holds 1 .. 3 fruit as on the tree"
  ],
  "params": {
+  "fruit.groundYears": 0.1,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
   "material.leafShadePigment01": 0.4,
