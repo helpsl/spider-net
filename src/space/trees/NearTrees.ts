@@ -2801,9 +2801,10 @@ export default class NearTrees {
   /**
    * What of a tree to draw whole (relative to the camera, as in the
    * shaders), as runs (first, count, ...), runs next to each other joined:
-   * - Per set, its instances in the parts of its crown on screen (Cull),
-   *   and of those only the bands a part keeps at its distance (Thin: see
-   *   ThinBands; the shader thins them finer). Small sets are drawn whole.
+   * - Per set, part and level, its instances in the parts of its crown on
+   *   screen (Cull) at that level, and of those only the bands a part keeps
+   *   at its distance (Thin: see ThinBands; the shader thins them finer).
+   *   Small sets are drawn whole. (A level is a draw: see leafIds.)
    * - Its wood (in indices): in the parts on screen, the orders a part
    *   keeps at its distance (see FineWoodNear), and no finer than
    *   OutsideOrders unless the camera or the player is in the tree.
@@ -2834,17 +2835,15 @@ export default class NearTrees {
     };
     /**
      * Joins slot runs: those of `ranges` (slots of `chunks` each) whose
-     * `wanted` says so, and across up to `gap` unwanted between two (drawn
-     * too: a draw costs the CPU more than a few vertices cost the GPU, and
-     * the shader leaves out what's thinned).
+     * `wanted` says so, those next to each other as one.
      */
-    const joined = (ranges: Uint32Array, chunks: number, wanted: (group: number, k: number) => boolean, gap = 0) => {
+    const joined = (ranges: Uint32Array, chunks: number, wanted: (group: number, k: number) => boolean) => {
       const runs: number[] = [];
       for (let slot = 0; slot + 1 < ranges.length; slot++) {
         const first = ranges[slot], count = ranges[slot + 1] - first;
         if (!count || !wanted(Math.floor(slot / chunks), slot % chunks))
           continue;
-        if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] + gap >= first)
+        if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] >= first)
           runs[runs.length - 1] = first + count - runs[runs.length - 2];
         else
           runs.push(first, count);
@@ -3409,7 +3408,7 @@ export default class NearTrees {
  * across, can be on screen: against the sides and near plane of the view
  * (camera-relative viewProjection; WebGL's clip depth is -w..w).
  */
-/** A tree drawn whole's set of instances of a template, uploaded: a vertex array per part of the template, each pointed at its instances from `pointedAt` on. */
+/** A tree drawn whole's set of instances of a template, uploaded: a vertex array per part of the template and level, and its instances as a texture (see detailByIdVertexShader). */
 /**
  * A kind's foliage for drawing every tree of it at once (see
  * forestTemplateVertexShader), made from `tree` (the kind whole): each set's
