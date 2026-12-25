@@ -32,7 +32,7 @@ export interface Constants {
   readonly YEARS_NEVER: 1000000000;
   /** The bytes in each part of an output block but its last (VerdantOutputPart): a block
    * longer than this comes in parts, to be joined in the host's own memory. */
-  readonly PART_BYTES: 16777216;
+  readonly PART_BYTES: 1048576;
 }
 
 /** Why packed parameters were not read. */
