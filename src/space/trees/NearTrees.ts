@@ -133,6 +133,8 @@ const ForestBandNear = 6, ForestBandStep = 1.7;
 const ForestOwnReach = 60;
 /** Copies and trees a row of their textures (see forestTemplateVertexShader), texels a tree, and most trees a frame. */
 const ForestRow = 1024, ForestTreeTexels = 3, ForestCopyTexels = 4, ForestTrees = 4096;
+/** A tree drawn whole's instances a row of their texture, and texels each (see detailByIdVertexShader). */
+const WholeInstanceRow = 1024, WholeInstanceTexels = 4;
 /**
  * Kinds of tree within this many metres (as Settings.WholeTreesWithin) are uploaded for
  * drawing whole ahead of time, while there's room (DetailedKept), so
@@ -166,15 +168,32 @@ const DetailedKept = 8;
  * where they'd be more (several trees whole at once, in a dense wood),
  * their leaves are thinned and drawn coarser, and their twigs left out and
  * with fewer sides, by as much as brings them to it (leafCoarser; no more
- * than CoarserMost times). Measured on a phone (PowerVR DXT-48-1536, 974 x
+ * than CoarserMost times): their leaves' templates coarser first (up to
+ * LevelMost times: measured against the trees as authored, as good as
+ * unseen, and the most triangles for the least change), and only then their
+ * leaves thinned and their wood coarser (thinning leaves that can be seen
+ * shows: those left are grown to make up the area). Measured on a phone (PowerVR DXT-48-1536, 974 x
  * 549, its screen 120 Hz): 40 frames a second with seven trees' 1.5 million
- * of leaves and 1.06 million of branches, 60 with either alone. High is
+ * of leaves and 1.06 million of branches, 60 with either alone. Normal's
+ * 2.5 million is about that: under it, a crown looked up into differed from
+ * the trees as authored about 2.2 (a mean of the blurred pixels, 0 to 255,
+ * where two shots of one view differ 0.6 to 0.9), against about 5 at 1.4
+ * million; with no limits, about 4.2 million there, about 1.3. High is
  * for a GPU with room to spare: the trees close to as authored (a dense
  * wood's whole trees are six to ten million as they are).
  */
-const WholeTriangles: Record<GameSettings['TreeDetail'], number> = { Low: 0.8e6, Normal: 1.4e6, High: 10e6, Ultra: 20e6 };
-const CoarserMost = 4, CoarserMostNoPictures = 10;
-const LeafPrunePixels = 14, LeafPrunePixelsUnbudgeted = 3;   // (the second with Settings.TreeBudget off)
+const WholeTriangles: Record<GameSettings['TreeDetail'], number> = { Low: 0.8e6, Normal: 2.5e6, High: 10e6, Ultra: 20e6 };
+const LevelMost = 3, CoarserMost = LevelMost * 20, CoarserMostNoPictures = LevelMost * 50;
+const LeafPrunePixels = 3;
+/**
+ * A leaf thinned out further off is shrunk to nothing between the distance
+ * its rank keeps it to and this many times that (see detailFragmentShader's
+ * vertex shader), not dropped in a frame; and the trees drawn whole are
+ * made coarser by at most CoarserStep a frame (each step moves where every
+ * leaf goes), so either is a fade; unless they're more than CoarserJump
+ * times WholeTriangles, when they're made coarser at once.
+ */
+const ThinFadeEnd = 1.15, CoarserStep = 1.03, CoarserJump = 1.3;
 /**
  * Twigs of trees drawn whole are left out further off too (by each part of
  * the crown's distance): branches of order OutsideOrders + 1 within this
@@ -220,11 +239,15 @@ const WoodBandNear = 6, WoodBandStep = 1.3;
 const NearTipBands = 1;
 
 /** Sets of instances of fewer vertices than this in all are drawn whole (splitting them would cost more in draws than it saves). */
-/** A blade is drawn at the coarsest level whose rows are at least this many pixels apart (Verdant's viewer's BladeLodPx). */
-const BladeLevelPixels = 4;
+/**
+ * A blade is drawn at the coarsest level whose rows are at least this many
+ * pixels apart. (Verdant's viewer's BladeLodPx is 4: measured on one load at
+ * Ultra against itself, 12 drew 61% fewer of the leaves' triangles, and its
+ * shots differed from 4's no more than two shots of 4 did, in a crown seen
+ * from under it.)
+ */
+const BladeLevelPixels = 12;
 const MinSplitVertices = 30000;
-/** Two runs of a set's instances with fewer vertices than this between them are drawn as one. */
-const JoinVertices = 12000;
 
 /** Rings a row of the trunks' pieces' textures (see woodVertexShader). */
 const PieceRow = 2048;
@@ -812,7 +835,12 @@ void main() {
   vec3 anchor = u_positionMin.xyz + vec3(a_placing.xyz) / 65535.0 * u_positionRange.xyz;
   float far = length(treePoint(anchor));
   float keep = clamp(u_thin.x * u_thin.x / max(far * far, 1e-6), u_thin.y, 1.0);
-  if (detailedRank(a_placing.xyz) >= keep) {
+  // (Not dropped all at once where its rank leaves it out, which showed as
+  // leaves coming and going: shrunk to nothing over the last ThinFadeEnd of
+  // the distance it's kept to, u_thin.x over the square root of its rank.)
+  float rank = detailedRank(a_placing.xyz);
+  float fade = rank < u_thin.y ? 1.0 : clamp((${ThinFadeEnd.toFixed(2)} - far * sqrt(rank) / max(u_thin.x, 1e-6)) / ${(ThinFadeEnd - 1).toFixed(2)}, 0.0, 1.0);
+  if (fade <= 0.0) {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
     return;
   }
@@ -830,6 +858,7 @@ void main() {
   p += 2.0 * cross(q.xyz, cross(q.xyz, p) + q.w * p);
   normal += 2.0 * cross(q.xyz, cross(q.xyz, normal) + q.w * normal);
   float scale = unpackHalf2x16(a_placing.w).x / sqrt(keep);
+  scale *= fade;
   vec3 local = anchor + p * (scale * a_look.z * u_positionMin.w);
   // (In the wind: as the point that carries it has moved and turned.)
   if (a_carrier > 0u) {
@@ -859,6 +888,31 @@ void main() {
   // (The surface's own normal, for its gloss; a sheet: below -1, by how open it is to the sky.)
   v_bark = vec4((treePoint(normal) - u_base) / u_tree.y, -1.0 - (0.45 + 0.55 * open));
 }`;
+
+/**
+ * The leaves of a tree drawn whole, an instance a leaf: which from a_id (the
+ * frame's list of those drawn at the part's level: see Prepare's leafIds),
+ * read from a texture of the set's instances (WholeInstanceTexels each:
+ * DetailedInstanceBytes in three, then the sway point that carries it + 1),
+ * so each level is a draw however its leaves lie in the set (pointed at as
+ * runs, a level's leaves among the others' were drawn at the finer level).
+ */
+const detailByIdVertexShader = detailTemplateVertexShader
+  .replace(/layout \(location = 6\) in uvec4 a_placing;[^\n]*\n/, 'layout (location = 6) in uint a_id;       // which of the set\'s instances\nuniform highp usampler2D u_instances;     // the set\'s instances (WholeInstanceTexels each), WholeInstanceRow a row\nuvec4 a_placing;\n')
+  .replace(/layout \(location = 7\) in vec4 a_turn;[^\n]*\n/, 'vec4 a_turn;\n')
+  .replace(/layout \(location = 8\) in vec4 a_look;[^\n]*\n/, 'vec4 a_look;\n')
+  .replace(/layout \(location = 9\) in uvec2 a_bend;[^\n]*\n/, 'uvec2 a_bend;\n')
+  .replace(/layout \(location = 10\) in uint a_carrier;[^\n]*\n/, 'uint a_carrier;\n')
+  .replace('void main() {\n  // (What of the template', `void main() {
+  ivec2 at = ivec2(int(a_id % ${WholeInstanceRow}u) * ${WholeInstanceTexels}, int(a_id / ${WholeInstanceRow}u));
+  a_placing = texelFetch(u_instances, at, 0);
+  uvec4 turn = texelFetch(u_instances, at + ivec2(1, 0), 0), more = texelFetch(u_instances, at + ivec2(2, 0), 0);
+  // (As the attributes read them: signed and unsigned normalised.)
+  a_turn = max((vec4(turn) - vec4(greaterThanEqual(turn, uvec4(32768u))) * 65536.0) / 32767.0, -1.0);
+  a_look = vec4(more.x & 255u, more.x >> 8u, more.y & 255u, more.y >> 8u) / 255.0;
+  a_bend = more.zw;
+  a_carrier = texelFetch(u_instances, at + ivec2(3, 0), 0).x;
+  // (What of the template`);
 
 /**
  * With no pictures (Settings.TreePictures off), every tree close up has its
@@ -1233,8 +1287,18 @@ export default class NearTrees {
   /** The trees drawn whole this frame, and how many of their own meshes' indices (OrderCounts: all, for the ones the camera or player is in). */
   /** Trees drawn whole this frame: where, and per set the runs of its instances drawn (first, count, ...: see Prepare). */
   private detailedNow: { tree: number, base: number[], up: ReadonlyVec3, yaw: number, size: number, slope: [number, number], inside: boolean, runs: number[][][][], woodRuns: number[], tubeRuns: TubeRuns, pose: [number, number] | null, twigs: number,
+    /** Per set, part and level of its leaves (of `runs`): where in the frame's leafIds they start, and how many. */
+    leafAt?: [number, number][][][],
     /** Of a tree with only its nearest clusters drawn so (see Settings.LeavesWithin): its place among the placed trees, and the wind's strength on its limbs (0: they stand still, so does it). */
     clustersOf?: { tree: number, strength: number } }[] = [];
+  /**
+   * The frame's leaves of the trees drawn whole, each level's together
+   * (detailedNow's leafAt): their indices in their sets, as the buffer
+   * their vertex arrays read them from (see detailByIdVertexShader).
+   */
+  private leafIds = new Uint32Array(0);
+  private readonly leafIdBuffer: WebGLBuffer;
+  private leafIdBytes = 0;
   /** Tube segments and tips drawn last frame (for checking the cost), and their triangles. */
   readonly TubesDrawn = [0, 0];
   /** Whether trees drawn whole leave out the parts of their crowns off screen, and thin out those further off (for measuring). */
@@ -1294,7 +1358,8 @@ export default class NearTrees {
     // (The trunk and limbs are solid: no discard, so the early depth test works.)
     this.woodProgram = CreateShaderProgram(gl, woodVertexShader, detailFragmentShader);
     this.detailWoodProgram = CreateShaderProgram(gl, detailWoodVertexShader, detailFragmentShader);
-    this.detailTemplateProgram = CreateShaderProgram(gl, detailTemplateVertexShader, detailFragmentShader);
+    this.detailTemplateProgram = CreateShaderProgram(gl, detailByIdVertexShader, detailFragmentShader);
+    this.leafIdBuffer = gl.createBuffer()!;
     const common = ['u_viewProjection', 'u_chartX', 'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonColor', 'u_coverage', ...SunShadeUniformNames];
     this.shade = new SunShade(gl);
     // (Whole trees are solid: no u_coverage.)
@@ -1308,7 +1373,7 @@ export default class NearTrees {
     this.windPoses = new WindPoses(gl);
     this.limbPoses = new WindPoses(gl, LimbSlotRows, LimbPosesMost);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-    this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin', 'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_gloss', ...WindUniformNames]
+    this.detailTemplateUniforms = Object.fromEntries([...detail, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin', 'u_templateMin', 'u_templateRange', 'u_leaf', 'u_through', 'u_under', 'u_gloss', 'u_instances', ...WindUniformNames]
       .map((name) => [name, GetUniformLocation(gl, this.detailTemplateProgram, name)]));
     this.forestProgram = CreateShaderProgram(gl, forestTemplateVertexShader, detailFragmentShader);
     this.forestUniforms = UniformsOf(gl, this.forestProgram, [...common, 'u_season', 'u_seasonKeys', 'u_fruit', 'u_tint', 'u_positionMin', 'u_positionRange', 'u_colorRange', 'u_thin',
@@ -1727,18 +1792,33 @@ export default class NearTrees {
       const template = this.templateBuffer(set.Template);
       if (!template)
         continue;
-      const instances = buffer(gl.ARRAY_BUFFER, set.Instances), carriers = buffer(gl.ARRAY_BUFFER, set.Carriers.length ? set.Carriers : new Uint16Array(1));
-      buffers.push(instances, carriers);
+      // Its instances as a texture (see detailByIdVertexShader), in their order.
+      const places = new Uint16Array(set.Instances.buffer, set.Instances.byteOffset, set.Count * DetailedInstanceBytes / 2);
+      const rows = Math.max(1, Math.ceil(set.Count / WholeInstanceRow)), data = new Uint16Array(rows * WholeInstanceRow * WholeInstanceTexels * 4);
+      for (let k = 0; k < set.Count; k++) {
+        data.set(places.subarray(k * 12, k * 12 + 12), k * WholeInstanceTexels * 4);
+        data[k * WholeInstanceTexels * 4 + 12] = set.Carriers[k] ?? 0;
+      }
+      const texture = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16UI, WholeInstanceRow * WholeInstanceTexels, rows, 0, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, data);
+      gl.bindTexture(gl.TEXTURE_2D, null);
       const arrayOf = (part: { vertices: WebGLBuffer, indices: WebGLBuffer }) => {
         const array = gl.createVertexArray()!;
         gl.bindVertexArray(array);
         this.templateAttributes(part.vertices);
-        this.instanceAttributes(instances, 0, carriers);
+        // (Which instances: the frame's leafIds, pointed at as each level's are drawn.)
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.leafIdBuffer);
+        gl.enableVertexAttribArray(6);
+        gl.vertexAttribIPointer(6, 1, gl.UNSIGNED_INT, 4, 0);
+        gl.vertexAttribDivisor(6, 1);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.indices);
         return array;
       };
-      const arrays = template.parts.map(arrayOf), finer = template.parts.map((part) => part.finer.map((level) => ({ array: arrayOf(level), pointedAt: 0 })));
-      sets.push({ arrays, finer, pointedAt: arrays.map(() => 0), parts: template.parts, instances: set.Count, buffer: instances, carriers, ranges: set.Ranges, fruit: template.fruit, decode: set.Decode });
+      const arrays = template.parts.map(arrayOf), finer = template.parts.map((part) => part.finer.map((level) => ({ array: arrayOf(level) })));
+      sets.push({ arrays, finer, parts: template.parts, instances: set.Count, texture, ranges: set.Ranges, fruit: template.fruit, decode: set.Decode });
     }
     // Its wood as tubes: the rings as a texture, and the segments
     // and tips as instances (each a vertex array, pointed at a run's first
@@ -1929,33 +2009,11 @@ export default class NearTrees {
     gl.deleteTexture(tree.tubes.rings);
     if (tree.wind)
       gl.deleteTexture(tree.wind.texture);
-    tree.sets.forEach((set) => [...set.arrays, ...set.finer.flat().map((level) => level.array)].forEach((array) => gl.deleteVertexArray(array)));
+    tree.sets.forEach((set) => {
+      [...set.arrays, ...set.finer.flat().map((level) => level.array)].forEach((array) => gl.deleteVertexArray(array));
+      gl.deleteTexture(set.texture);
+    });
     tree.buffers.forEach((buffer) => gl.deleteBuffer(buffer));
-  }
-
-  /**
-   * A template's instance attributes (locations 6-9) from `instances`, from
-   * instance `first` on, in the vertex array bound. (See
-   * DetailedInstanceBytes and the shader's a_placing..a_bend: whole vectors
-   * of four 16-bit or 8-bit values, or two 16-bit, each on a 4-byte
-   * boundary.)
-   */
-  private instanceAttributes(instances: WebGLBuffer, first: number, carriers: WebGLBuffer) {
-    const { gl } = this, at0 = first * DetailedInstanceBytes;
-    gl.bindBuffer(gl.ARRAY_BUFFER, carriers);
-    gl.enableVertexAttribArray(10);
-    gl.vertexAttribIPointer(10, 1, gl.UNSIGNED_SHORT, 2, first * 2);
-    gl.vertexAttribDivisor(10, 1);
-    gl.bindBuffer(gl.ARRAY_BUFFER, instances);
-    ([[6, 4, gl.UNSIGNED_SHORT, 0, true], [7, 4, gl.SHORT, 8, false], [8, 4, gl.UNSIGNED_BYTE, 16, false], [9, 2, gl.UNSIGNED_SHORT, 20, true]] as const)
-      .forEach(([at, size, type, offset, integer]) => {
-        gl.enableVertexAttribArray(at);
-        if (integer)
-          gl.vertexAttribIPointer(at, size, type, DetailedInstanceBytes, at0 + offset);
-        else
-          gl.vertexAttribPointer(at, size, type, true, DetailedInstanceBytes, at0 + offset);
-        gl.vertexAttribDivisor(at, 1);
-      });
   }
 
   /**
@@ -1990,17 +2048,17 @@ export default class NearTrees {
     if (scissor) gl.enable(gl.SCISSOR_TEST);
   }
 
-  /** Points a set's part's vertex array (bound) at its instances from `first` on (see instanceAttributes), if it isn't already. */
-  private pointInstances(set: DetailedSetBuffers, part: number, first: number) {
-    if (set.pointedAt[part] === first)
-      return;
-    this.instanceAttributes(set.buffer, first, set.carriers);
-    set.pointedAt[part] = first;
-  }
 
   /** Whether whole trees' finer twigs are left out by distance (OutsideOrders, FineWoodNear): Settings.TreeBudget. */
   get TwigBudget() {
-    return Settings.TreeBudget;
+    return this.Budget;
+  }
+  /** For tests: Settings.TreeBudget as set (null: as it is), and WholeTriangles (null: by Settings.TreeDetail). */
+  BudgetTest: boolean | null = null;
+  CapTest: number | null = null;
+  /** Settings.TreeBudget (or a test's). */
+  get Budget() {
+    return this.BudgetTest ?? Settings.TreeBudget;
   }
   /**
    * How much coarser than LeafPrunePixels and BladeLevelPixels the whole
@@ -2009,6 +2067,14 @@ export default class NearTrees {
    * (Prepare), coarser at once where there are too many, finer again slowly.
    */
   private leafCoarser = 1;
+  /** How much coarser the leaves' templates are drawn (of leafCoarser: up to LevelMost). */
+  private get levelCoarser() {
+    return Math.min(this.leafCoarser, LevelMost);
+  }
+  /** How much further the leaves are thinned and the wood coarser (of leafCoarser: what LevelMost doesn't make up). */
+  private get thinCoarser() {
+    return Math.max(1, this.leafCoarser / LevelMost);
+  }
   /** The whole trees' leaves' triangles sent to the GPU in the last frame prepared. */
   WholeLeafTrianglesDrawn = 0;
   /** The other trees' wood's triangles the last frame drawn sent; and with no pictures their leaves' and twigs'. */
@@ -2019,10 +2085,10 @@ export default class NearTrees {
   WholeWoodTrianglesDrawn = 0;
   /** BladeLevelPixels (a field, so a test can try others on one view). */
   LeafLevel = BladeLevelPixels;
-  /** LeafPrunePixels as a test set it on one view (null: by Settings.TreeBudget). */
+  /** LeafPrunePixels as a test set it on one view (null: as it is). */
   LeafPruneSet: number | null = null;
   get LeafPrune() {
-    return this.LeafPruneSet ?? (Settings.TreeBudget ? LeafPrunePixels : LeafPrunePixelsUnbudgeted);
+    return this.LeafPruneSet ?? LeafPrunePixels;
   }
   set LeafPrune(pixels: number) {
     this.LeafPruneSet = pixels;
@@ -2545,17 +2611,46 @@ export default class NearTrees {
       }
     }
     this.wholeLast = new Set([...whole].map(TreeKey));
+    // Each level's leaves of each set and part listed together, for the draws (one a level: see leafIds).
+    let ids = 0;
+    for (const { runs } of this.detailedNow)
+      for (const set of runs)
+        for (const part of set)
+          for (const levelRuns of part)
+            for (let r = 1; r < levelRuns.length; r += 2)
+              ids += levelRuns[r];
+    if (this.leafIds.length < ids)
+      this.leafIds = new Uint32Array(Math.ceil(ids * 1.25));
+    const leafIds = this.leafIds;
+    let at = 0;
+    for (const entry of this.detailedNow)
+      entry.leafAt = entry.runs.map((set) => set.map((part) => part.map((levelRuns) => {
+        const first = at;
+        for (let r = 0; r < levelRuns.length; r += 2)
+          for (let id = levelRuns[r], end = id + levelRuns[r + 1]; id < end; id++)
+            leafIds[at++] = id;
+        return [first, at - first] as [number, number];
+      })));
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.leafIdBuffer);
+    if (this.leafIdBytes < leafIds.byteLength) {
+      gl.bufferData(gl.ARRAY_BUFFER, leafIds.byteLength, gl.DYNAMIC_DRAW);
+      this.leafIdBytes = leafIds.byteLength;
+    }
+    if (at)
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, leafIds, 0, at);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
     // The next frame's leaves by this one's count (their number goes about
-    // as one over the square of leafCoarser): coarser at once, finer by a
-    // tenth a frame at most, and only once well under (so it settles).
+    // as one over the square of leafCoarser): coarser or finer by CoarserStep
+    // a frame at most (a fade, not a jump), but coarser at once when well over
+    // (CoarserJump: frames over it stutter); finer only once well under (so it settles).
     this.WholeLeafTrianglesDrawn = leafTriangles;
     this.WholeWoodTrianglesDrawn = woodTriangles;
     // (The other trees' wood as the last frame drew it counts too; and with no pictures their leaves and twigs, which are thinned with the whole trees'.)
-    const most = Settings.TreeBudget ? WholeTriangles[Settings.TreeDetail] : Infinity, sent = leafTriangles + woodTriangles + this.OtherTrianglesDrawn;
+    const most = this.Budget ? this.CapTest ?? WholeTriangles[Settings.TreeDetail] : Infinity, sent = leafTriangles + woodTriangles + this.OtherTrianglesDrawn;
     if (sent > most)
-      this.leafCoarser = Math.min(this.leafCoarser * Math.sqrt(sent / most), TreePictures ? CoarserMost : CoarserMostNoPictures);
+      this.leafCoarser = Math.min(this.leafCoarser * (sent > most * CoarserJump ? Math.sqrt(sent / most) : Math.min(Math.sqrt(sent / most), CoarserStep)), TreePictures ? CoarserMost : CoarserMostNoPictures);
     else if (sent < most * 0.8)
-      this.leafCoarser = Math.max(1, this.leafCoarser * Math.max(0.9, Math.sqrt(sent / (most * 0.9))));
+      this.leafCoarser = Math.max(1, this.leafCoarser * Math.max(1 / CoarserStep, Math.sqrt(sent / (most * 0.9))));
 
     // Each species' trees in reach, relative to the camera, with their fades.
     const counts = Array.from(this.species, () => 0);
@@ -2683,8 +2778,8 @@ export default class NearTrees {
         return { sides, pieces, groups };
       };
       for (const band of bands) {
-        Object.assign(band, fit(wood, band, TubeMinPixels, TubeMinPixels * this.leafCoarser));
-        band.twigs = species.twigs ? fit(species.twigs, band, (Settings.TreeBudget ? TwigMinPixels : TwigMinPixelsUnbudgeted) * this.leafCoarser) : undefined;
+        Object.assign(band, fit(wood, band, TubeMinPixels, TubeMinPixels * this.thinCoarser));
+        band.twigs = species.twigs ? fit(species.twigs, band, (this.Budget ? TwigMinPixels : TwigMinPixelsUnbudgeted) * this.thinCoarser) : undefined;
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, species.instances);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instanceData, 0, list.length * InstanceFloats);
@@ -2706,9 +2801,10 @@ export default class NearTrees {
   /**
    * What of a tree to draw whole (relative to the camera, as in the
    * shaders), as runs (first, count, ...), runs next to each other joined:
-   * - Per set, its instances in the parts of its crown on screen (Cull),
-   *   and of those only the bands a part keeps at its distance (Thin: see
-   *   ThinBands; the shader thins them finer). Small sets are drawn whole.
+   * - Per set, part and level, its instances in the parts of its crown on
+   *   screen (Cull) at that level, and of those only the bands a part keeps
+   *   at its distance (Thin: see ThinBands; the shader thins them finer).
+   *   Small sets are drawn whole. (A level is a draw: see leafIds.)
    * - Its wood (in indices): in the parts on screen, the orders a part
    *   keeps at its distance (see FineWoodNear), and no finer than
    *   OutsideOrders unless the camera or the player is in the tree.
@@ -2739,17 +2835,15 @@ export default class NearTrees {
     };
     /**
      * Joins slot runs: those of `ranges` (slots of `chunks` each) whose
-     * `wanted` says so, and across up to `gap` unwanted between two (drawn
-     * too: a draw costs the CPU more than a few vertices cost the GPU, and
-     * the shader leaves out what's thinned).
+     * `wanted` says so, those next to each other as one.
      */
-    const joined = (ranges: Uint32Array, chunks: number, wanted: (group: number, k: number) => boolean, gap = 0) => {
+    const joined = (ranges: Uint32Array, chunks: number, wanted: (group: number, k: number) => boolean) => {
       const runs: number[] = [];
       for (let slot = 0; slot + 1 < ranges.length; slot++) {
         const first = ranges[slot], count = ranges[slot + 1] - first;
         if (!count || !wanted(Math.floor(slot / chunks), slot % chunks))
           continue;
-        if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] + gap >= first)
+        if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] >= first)
           runs[runs.length - 1] = first + count - runs[runs.length - 2];
         else
           runs.push(first, count);
@@ -2771,9 +2865,9 @@ export default class NearTrees {
     const drawnCluster = (cluster: number) => cluster < MaxClusters && ((clusters!.mask >>> cluster) & 1) === 1;
     const crownNears = Array.from({ length: LeafChunks }, (_, k) => clusters && !drawnCluster(tree.chunkClusters[k]) ? -1 : distance(tree.chunks, k, tree.chunkSpread));
     const sets = tree.sets.map((set) => {
-      const all = this.thinNear(set.decode.leafSize * size, viewProjection, this.leafCoarser);
+      const all = this.thinNear(set.decode.leafSize * size, viewProjection, this.thinCoarser);
       const bands = crownNears.map((near) => {
-        const keep = near < 0 ? 0 : Math.min(1, (all / near) ** 2);
+        const keep = near < 0 ? 0 : Math.min(1, (all * ThinFadeEnd / near) ** 2);
         // The bands below what it keeps, and the one it's in.
         let kept = keep > 0 ? 1 : 0;
         while (kept && kept < ThinBands.length && ThinBands[kept - 1] < keep)
@@ -2791,7 +2885,7 @@ export default class NearTrees {
         const rows = [...part.finer.map((level) => level.rows), part.rows];
         return pixels.map((across) => {
           let level = rows.length - 1;
-          while (level > 0 && rows[level] * this.LeafLevel * this.leafCoarser < across)
+          while (level > 0 && rows[level] * this.LeafLevel * this.levelCoarser < across)
             level--;
           return level;
         });
@@ -2823,7 +2917,7 @@ export default class NearTrees {
       // as WoodNearest from its wood, not touching it. All but the trunk as
       // if on so much coarser a screen, where the whole trees are over
       // WholeTriangles: see leafCoarser.)
-      const across = Math.max(near, WoodNearest) * pixel * (order > 0 ? this.leafCoarser : 1);
+      const across = Math.max(near, WoodNearest) * pixel * (order > 0 ? this.thinCoarser : 1);
       if (order > trunkOrders && radius * 2 < across * TubeMinPixels)
         return 0;
       const most = order <= trunkOrders || !this.TwigBudget ? TubeSides[TubeSides.length - 1] : 6;
@@ -2853,7 +2947,7 @@ export default class NearTrees {
         let end = count ? ranges[slot + 1] : first;
         if (count && order > trunkOrders) {
           // (The first thinner than that: thickest first, so by halving.)
-          const least = nears[slot % DetailedChunks] * pixel * this.leafCoarser * TubeMinPixels / (2 * size);
+          const least = nears[slot % DetailedChunks] * pixel * this.thinCoarser * TubeMinPixels / (2 * size);
           let low = first;
           while (low < end) {
             const middle = (low + end) >> 1;
@@ -2871,14 +2965,18 @@ export default class NearTrees {
     const tubeRuns: TubeRuns = { segments: TubeSides.map(() => []), tips: TubeSides.map(() => []) };
     ([[tree.tubes.segmentRanges, tubeRuns.segments], [tree.tubes.tipRanges, tubeRuns.tips]] as const).forEach(([ranges, into], t) => {
       for (let slot = 0; slot + 1 < ranges.length; slot++) {
-        const count = sides[slot] ?? 0, first = ranges[slot], end = tubeEnds[t][slot];
+        const count = sides[slot] ?? 0, first = ranges[slot], end = tubeEnds[t][slot], order = Math.floor(slot / DetailedChunks);
         if (!count || end <= first)
           continue;
-        const runs = into[TubeSides.indexOf(count)];
-        if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] === first)
-          runs[runs.length - 1] += end - first;
-        else
-          runs.push(first, end - first);
+        // (The trunk all with the sides of its thickest, so its rings meet;
+        // the rest each with as many as it needs itself, thickest first: as
+        // the part's thickest, a twig had as many as the limb beside it.)
+        if (order === 0) {
+          addRun(into[TubeSides.indexOf(count)], first, end - first);
+          continue;
+        }
+        const near = nears[slot % DetailedChunks], across = Math.max(near, WoodNearest) * pixel * this.thinCoarser;
+        splitBySides(into, first, end, t ? tree.tubes.tipRadii : tree.tubes.segmentRadii, size, across, count, order > trunkOrders);
       }
     });
     const runs = tree.sets.map((set, s) => {
@@ -2887,22 +2985,18 @@ export default class NearTrees {
       return set.parts.map((part, p) => {
         if (!part.finer.length)
           return [set.instances * vertices < MinSplitVertices ? (bands.some((b) => b > 0) ? [0, set.instances] : [])
-            : joined(set.ranges, LeafChunks, (band, k) => band < bands[k], Math.ceil(JoinVertices / Math.max(1, vertices)))];
+            : joined(set.ranges, LeafChunks, (band, k) => band < bands[k])];
         const levels = partLevels[p];
-        // Each level's runs, in one pass over the slots. A run takes in
-        // the next (and what's between them, and at the finer level of the
-        // two) where that's fewer than JoinVertices more to draw: a draw
-        // costs the CPU more than those cost the GPU.
-        const counts = [...part.finer.map((level) => level.count), part.count];
-        const byLevel: number[][] = counts.map(() => []);
+        // Each level's runs, in one pass over the slots: each part of the
+        // crown at its own level (a level is a draw however many runs it
+        // has: see leafIds), so nothing drawn finer than it is chosen.
+        const byLevel: number[][] = [...part.finer.map(() => []), []];
         let level = -1, start = 0, end = 0;
         for (let slot = 0; slot + 1 < set.ranges.length; slot++) {
           const first = set.ranges[slot], count = set.ranges[slot + 1] - first, k = slot % LeafChunks;
           if (!count || Math.floor(slot / LeafChunks) >= bands[k])
             continue;
-          const finer = Math.min(level, levels[k]);
-          if (level >= 0 && (end - start) * (counts[finer] - counts[level]) + (first - end) * counts[finer] + count * (counts[finer] - counts[levels[k]]) <= JoinVertices) {
-            level = finer;
+          if (level === levels[k] && first === end) {
             end = first + count;
             continue;
           }
@@ -2932,20 +3026,14 @@ export default class NearTrees {
     clusters: { mask: number, near: number[] }, size: number, pixel: number) {
     const woodRuns: number[] = [];
     const tubeRuns: TubeRuns = { segments: TubeSides.map(() => []), tips: TubeSides.map(() => []) };
-    const add = (runs: number[], first: number, count: number) => {
-      if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] === first)
-        runs[runs.length - 1] += count;
-      else
-        runs.push(first, count);
-    };
     const most = this.TwigBudget ? 6 : TubeSides[TubeSides.length - 1];
     for (let c = 0; c < MaxClusters; c++) {
       if (!((clusters.mask >>> c) & 1))
         continue;
       const ownFirst = tree.clusterIndexRanges[c], ownCount = tree.clusterIndexRanges[c + 1] - ownFirst;
       if (ownCount > 0)
-        add(woodRuns, ownFirst, ownCount);
-      const across = Math.max(clusters.near[c], WoodNearest) * pixel * this.leafCoarser;
+        addRun(woodRuns, ownFirst, ownCount);
+      const across = Math.max(clusters.near[c], WoodNearest) * pixel * this.thinCoarser;
       ([[tree.clusterSegmentRanges, tree.tubes.segmentRadii, tubeRuns.segments], [tree.clusterTipRanges, tree.tubes.tipRadii, tubeRuns.tips]] as const).forEach(([ranges, radii, into]) => {
         const first = ranges[c];
         let end = ranges[c + 1];
@@ -2963,9 +3051,7 @@ export default class NearTrees {
         }
         if (end <= first)
           return;
-        const widest = radii[first] * size;
-        const sides = widest * 2 < across * RibbonPixels ? 2 : TubeSides.find((n) => n > 2 && (n === most || widest * (1 - Math.cos(Math.PI / n)) < across * 0.5)) ?? most;
-        add(into[TubeSides.indexOf(sides)], first, end - first);
+        splitBySides(into, first, end, radii, size, across, most, true);
       });
     }
     return { woodRuns, tubeRuns };
@@ -3013,7 +3099,7 @@ export default class NearTrees {
     const posed = this.windPoses.Any;
     if (posed)
       this.windPoses.Bind(PoseTurnUnit, PoseMoveUnit);
-    for (const { tree, base, up, yaw, size, slope, runs, woodRuns, tubeRuns, pose } of this.detailedNow) {
+    for (const { tree, base, up, yaw, size, slope, runs, woodRuns, tubeRuns, pose, leafAt } of this.detailedNow) {
       const buffers = this.detailedBuffers.get(tree);
       if (!buffers)
         continue;
@@ -3078,11 +3164,15 @@ export default class NearTrees {
         gl.uniform1f(u.u_fruit, set.fruit ? 1 : 0);
         const d = set.decode;
         gl.uniform4f(u.u_positionMin, d.positionMin[0], d.positionMin[1], d.positionMin[2], d.scale);
-        gl.uniform2f(u.u_thin, this.thinNear(d.leafSize * size, viewProjection, this.leafCoarser), this.Thin ? ThinBands[0] : 1);
+        gl.uniform2f(u.u_thin, this.thinNear(d.leafSize * size, viewProjection, this.thinCoarser), this.Thin ? ThinBands[0] : 1);
         gl.uniform4f(u.u_positionRange, d.positionRange[0], d.positionRange[1], d.positionRange[2], d.bendMax);
         gl.uniform2f(u.u_colorRange, d.colorRange[0], d.colorRange[1]);
-        set.arrays.forEach((array, part) => (drawn[part] ?? []).forEach((levelRuns, level) => {
-          if (!levelRuns.length)
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, set.texture);
+        gl.uniform1i(u.u_instances, 0);
+        set.arrays.forEach((array, part) => (drawn[part] ?? []).forEach((_, level) => {
+          const [first, count] = leafAt?.[s]?.[part]?.[level] ?? [0, 0];
+          if (!count)
             return;
           // (The part's finer levels, finest first, then its coarsest.)
           const fine = set.finer[part][level], of = fine ? set.parts[part].finer[level] : set.parts[part];
@@ -3093,18 +3183,12 @@ export default class NearTrees {
           gl.uniform3fv(u.u_through, of.through);
           gl.uniform4fv(u.u_under, of.under);
           gl.uniform1f(u.u_gloss, this.LeafGloss ? of.rough : 0);
-          for (let r = 0; r < levelRuns.length; r += 2) {
-            // (No base instance in WebGL 2: the instances are pointed at from the run's first.)
-            if (!fine)
-              this.pointInstances(set, part, levelRuns[r]);
-            else if (fine.pointedAt !== levelRuns[r]) {
-              this.instanceAttributes(set.buffer, levelRuns[r], set.carriers);
-              fine.pointedAt = levelRuns[r];
-            }
-            gl.drawElementsInstanced(gl.TRIANGLES, of.count, of.indexType, 0, levelRuns[r + 1]);
-            if (part === 0)
-              this.DetailedInstances[0] += levelRuns[r + 1];
-          }
+          // (The level's leaves, from where they start in the frame's leafIds: no base instance in WebGL 2.)
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.leafIdBuffer);
+          gl.vertexAttribIPointer(6, 1, gl.UNSIGNED_INT, 4, first * 4);
+          gl.drawElementsInstanced(gl.TRIANGLES, of.count, of.indexType, 0, count);
+          if (part === 0)
+            this.DetailedInstances[0] += count;
         }));
       });
     }
@@ -3276,13 +3360,13 @@ export default class NearTrees {
         gl.uniform1f(f.u_fruit, set.fruit ? 1 : 0);
         const d = set.decode;
         gl.uniform4f(f.u_positionMin, d.positionMin[0], d.positionMin[1], d.positionMin[2], d.scale);
-        const near = this.thinNear(d.leafSize, viewProjection, this.leafCoarser);
+        const near = this.thinNear(d.leafSize, viewProjection, this.thinCoarser);
         gl.uniform2f(f.u_thin, near, least);
         gl.uniform4f(f.u_positionRange, d.positionRange[0], d.positionRange[1], d.positionRange[2], d.bendMax);
         gl.uniform2f(f.u_colorRange, d.colorRange[0], d.colorRange[1]);
         for (const band of bands) {
           // The copies the band's nearest tree keeps: the first so many, by rank.
-          const keep = band.nearest <= near ? 1 : Math.max(least, (near / band.nearest) ** 2);
+          const keep = band.nearest <= near * ThinFadeEnd ? 1 : Math.max(least, (near * ThinFadeEnd / band.nearest) ** 2);
           let low = 0, end = set.ranks.length;
           while (low < end) {
             const middle = (low + end) >> 1;
@@ -3324,7 +3408,7 @@ export default class NearTrees {
  * across, can be on screen: against the sides and near plane of the view
  * (camera-relative viewProjection; WebGL's clip depth is -w..w).
  */
-/** A tree drawn whole's set of instances of a template, uploaded: a vertex array per part of the template, each pointed at its instances from `pointedAt` on. */
+/** A tree drawn whole's set of instances of a template, uploaded: a vertex array per part of the template and level, and its instances as a texture (see detailByIdVertexShader). */
 /**
  * A kind's foliage for drawing every tree of it at once (see
  * forestTemplateVertexShader), made from `tree` (the kind whole): each set's
@@ -3340,15 +3424,14 @@ interface ForestKind {
 }
 
 interface DetailedSetBuffers {
+  /** Per part, a vertex array (its coarsest level), its instances by the frame's leafIds. */
   arrays: WebGLVertexArrayObject[];
-  pointedAt: number[];
-  /** Per part, its finer levels' vertex arrays (TemplatePart.finer), each pointed at its instances from `pointedAt` on. */
-  finer: { array: WebGLVertexArrayObject, pointedAt: number }[][];
+  /** Per part, its finer levels' vertex arrays (TemplatePart.finer), as `arrays`. */
+  finer: { array: WebGLVertexArrayObject }[][];
   parts: (TemplatePart & { finer: TemplatePart[] })[];
   instances: number;
-  buffer: WebGLBuffer;
-  /** DetailedTree.Sets' Carriers. */
-  carriers: WebGLBuffer;
+  /** Its instances, with DetailedTree.Sets' Carriers (see detailByIdVertexShader). */
+  texture: WebGLTexture;
   /** See DetailedTree.Sets' Ranges. */
   ranges: Uint32Array;
   fruit: boolean;
@@ -3477,4 +3560,46 @@ interface WoodTubes {
   sides: number;
   rib: number[];
   pad: number[];
+}
+
+/** Adds the run of `count` from `first` to `runs` (pairs of first and count), joined to the last where it follows on. */
+function addRun(runs: number[], first: number, count: number) {
+  if (runs.length && runs[runs.length - 2] + runs[runs.length - 1] === first)
+    runs[runs.length - 1] += count;
+  else
+    runs.push(first, count);
+}
+
+/**
+ * The sides a tube `radius` metres round needs where a pixel is `across`
+ * metres (no more than `most`): a ribbon narrower than RibbonPixels (with
+ * `ribbons`), else the fewest of TubeSides whose flats are within half a
+ * pixel of round.
+ */
+function TubeSidesFor(radius: number, across: number, most: number, ribbons: boolean) {
+  if (ribbons && radius * 2 < across * RibbonPixels)
+    return 2;
+  return TubeSides.find((n) => n > 2 && (n >= most || radius * (1 - Math.cos(Math.PI / n)) < across * 0.5)) ?? most;
+}
+
+/**
+ * The pieces from `first` to `end` (thickest first: their `radii`, times
+ * `size`) into `into`'s runs by the sides each needs (TubeSidesFor): as
+ * many runs as side counts among them, each found by halving.
+ */
+function splitBySides(into: number[][], first: number, end: number, radii: Float32Array, size: number, across: number, most: number, ribbons: boolean) {
+  let start = first;
+  while (start < end) {
+    const sides = TubeSidesFor(radii[start] * size, across, most, ribbons);
+    let low = start + 1, high = end;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (TubeSidesFor(radii[middle] * size, across, most, ribbons) >= sides)
+        low = middle + 1;
+      else
+        high = middle;
+    }
+    addRun(into[TubeSides.indexOf(sides)], start, low - start);
+    start = low;
+  }
 }
