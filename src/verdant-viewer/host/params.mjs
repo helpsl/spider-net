@@ -9,7 +9,8 @@ globalThis.VerdantConstants = Object.freeze({
   "CROWN_PLACE_STRIDE": 20,
   "TIME_ALWAYS": -2,
   "TIME_NEVER": 3,
-  "YEARS_NEVER": 1000000000
+  "YEARS_NEVER": 1000000000,
+  "PART_BYTES": 16777216
 });
 // ---- verdant-host/VerdantParams.js
 // Converts between Verdant's nested parameter structs (PlantParams.d.ts), which the

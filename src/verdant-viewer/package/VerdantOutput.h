@@ -3,7 +3,8 @@
 //
 // What the library returns: each call's output is one block of bytes, a record at its root
 // and everything it holds after it, found by offsets from the block's start (no pointers),
-// so the block can be copied, sent to another thread or saved as it is
+// so the block can be copied, sent to another thread or saved as it is (the library holds it
+// in parts of PART_BYTES, which the host joins: VerdantOutputPart)
 // (docs/definitions.md: how a record is laid out). C reads it through the structs and
 // accessors of VerdantOutput.h, TypeScript through PlantOutput.mjs's readers, which give
 // these records as objects and their arrays as views of the block.

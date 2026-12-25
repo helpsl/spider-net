@@ -36,3 +36,7 @@ typedef enum VerdantDecodeError {
 
 /** A fall or death time that never comes (fruit that never falls). */
 #define VERDANT_YEARS_NEVER (1000000000.0)
+
+/** The bytes in each part of an output block but its last (VerdantOutputPart): a block
+ * longer than this comes in parts, to be joined in the host's own memory. */
+#define VERDANT_PART_BYTES 16777216

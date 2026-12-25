@@ -72,7 +72,13 @@ export async function load(source, { raw = false } = {}) {
   const block = (pointer, read, name, optional) => {
     if (!pointer) return optional ? failed(name) : (failed(name), (() => { throw new Error('Verdant ' + name + ': no result'); })());
     const byteCount = new Uint32Array(W.memory.buffer, pointer, 1)[0];
-    const copy = W.memory.buffer.slice(pointer, pointer + byteCount);
+    // (joined from its parts: a large block is never one span of the module's memory)
+    const copy = new ArrayBuffer(byteCount), joined = new Uint8Array(copy);
+    for (let index = 0, at = 0; at < byteCount; index++) {
+      const part = W.VerdantOutputPart(index, scratch) >>> 0, length = word();
+      joined.set(bytesAt(part, length), at);
+      at += length;
+    }
     W.VerdantOutputFree();
     return raw ? copy : read(copy);
   };
