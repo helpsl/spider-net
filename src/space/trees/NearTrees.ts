@@ -172,11 +172,15 @@ const DetailedKept = 8;
  * leaves thinned and their wood coarser (thinning leaves that can be seen
  * shows: those left are grown to make up the area). Measured on a phone (PowerVR DXT-48-1536, 974 x
  * 549, its screen 120 Hz): 40 frames a second with seven trees' 1.5 million
- * of leaves and 1.06 million of branches, 60 with either alone. High is
+ * of leaves and 1.06 million of branches, 60 with either alone. Normal's
+ * 2.5 million is about that: under it, a crown looked up into differed from
+ * the trees as authored about 2.2 (a mean of the blurred pixels, 0 to 255,
+ * where two shots of one view differ 0.6 to 0.9), against about 5 at 1.4
+ * million; with no limits, about 4.2 million there, about 1.3. High is
  * for a GPU with room to spare: the trees close to as authored (a dense
  * wood's whole trees are six to ten million as they are).
  */
-const WholeTriangles: Record<GameSettings['TreeDetail'], number> = { Low: 0.8e6, Normal: 1.4e6, High: 10e6, Ultra: 20e6 };
+const WholeTriangles: Record<GameSettings['TreeDetail'], number> = { Low: 0.8e6, Normal: 2.5e6, High: 10e6, Ultra: 20e6 };
 const LevelMost = 3, CoarserMost = LevelMost * 20, CoarserMostNoPictures = LevelMost * 50;
 const LeafPrunePixels = 3;
 /**
