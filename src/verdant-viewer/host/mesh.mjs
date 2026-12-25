@@ -10,7 +10,7 @@ globalThis.VerdantConstants = Object.freeze({
   "TIME_ALWAYS": -2,
   "TIME_NEVER": 3,
   "YEARS_NEVER": 1000000000,
-  "PART_BYTES": 1048576
+  "PART_BYTES": 262144
 });
 // ---- verdant-host/VerdantOutput.js
 // @ts-check

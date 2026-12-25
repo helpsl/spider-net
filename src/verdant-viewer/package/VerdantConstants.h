@@ -39,4 +39,4 @@ typedef enum VerdantDecodeError {
 
 /** The bytes in each part of an output block but its last (VerdantOutputPart): a block
  * longer than this comes in parts, to be joined in the host's own memory. */
-#define VERDANT_PART_BYTES 1048576
+#define VERDANT_PART_BYTES 262144
