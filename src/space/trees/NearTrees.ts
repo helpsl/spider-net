@@ -144,6 +144,14 @@ const DetailPrefetch = 25;
 /** A tree drawn whole stays so until this many metres past Settings.WholeTreesWithin (see Prepare). */
 const StickyMetres = 1;
 /**
+ * Over this many metres before Settings.WholeTreesWithin (to StickyMetres
+ * past it, where one drawn whole stops being so) a tree's clusters beyond
+ * Settings.LeavesWithin come in 3D too, nearest first: so it has them all
+ * by when it's drawn whole, and its leaves aren't hundreds of thousands
+ * more in a frame (nor fewer, going away).
+ */
+const WholeLeavesRamp = 8;
+/**
  * A whole tree's twigs' own bend in the wind comes in over this many metres
  * within Settings.WholeTreesWithin (none where the tree becomes whole or stops being so:
  * the others' twigs, in their pictures, go as their limbs do, and nothing
@@ -2559,8 +2567,11 @@ export default class NearTrees {
             continue;
           for (let i = group.first; i < group.first + group.count; i++) {
             const tree = placed[i], kind = this.species[tree.species];
-            if (isWhole[i] || !onScreen[i] || !kind || !(ranks[i] < nearMetres + StickyMetres) || !trees[tree.species])
+            if (isWhole[i] || !onScreen[i] || !kind || !(ranks[i] < Math.max(nearMetres, Settings.WholeTreesWithin + WholeLeavesRamp) + StickyMetres) || !trees[tree.species])
               continue;
+            // (Nearing where it's drawn whole, the rest of its clusters too: see WholeLeavesRamp. All of them by StickyMetres past it.)
+            const fill = this.Whole ? Math.min(1, Math.max(0, (Settings.WholeTreesWithin + WholeLeavesRamp - ranks[i]) / (WholeLeavesRamp - StickyMetres))) : 0;
+            const within = nearMetres + fill * ((kind.height + 2 * kind.radius) * tree.size + Settings.WholeTreesWithin + StickyMetres);
             this.NearestClusterSeen[1]++;
             const key = TreeKey(tree), was = nearLast.get(key) ?? 0;
             // (Each cluster's centre in the world, relative to the camera: as treePoint.)
@@ -2579,7 +2590,7 @@ export default class NearTrees {
               const fromPlayer = Math.hypot(point[0] - around[0], point[1] - around[1], point[2] - around[2]) - reach;
               near[k] = Math.max(fromEye, 1e-3);
               this.NearestClusterSeen[0] = Math.min(this.NearestClusterSeen[0], fromEye, fromPlayer);
-              if (Math.min(fromEye, fromPlayer) < nearMetres + (((was >>> k) & 1) ? StickyMetres : 0))
+              if (Math.min(fromEye, fromPlayer) < within + (((was >>> k) & 1) ? StickyMetres : 0))
                 mask |= 1 << k;
             }
             if (!mask || !ready(tree.species))
