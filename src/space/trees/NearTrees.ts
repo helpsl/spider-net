@@ -153,8 +153,8 @@ const StickyMetres = 1;
 const WholeLeavesRamp = 4;
 /**
  * A part of a crown's leaves go finer over this much of its distance
- * (BladeLevelPixels' ratio): from this much further off than where all
- * of them are, a share of them the nearer it is.
+ * (BladeLevelPixels' ratio), a share at a time the nearer it is: centred
+ * on where all of them used to, so as many triangles on the whole.
  */
 const LevelBlend = 1.5;
 /**
@@ -2906,11 +2906,12 @@ export default class NearTrees {
         if (!part.finer.length)
           return [];
         const rows = [...part.finer.map((level) => level.rows), part.rows];
+        const each = this.LeafLevel * this.levelCoarser * Math.sqrt(LevelBlend);
         return pixels.map((across, k) => {
           let level = rows.length - 1;
-          while (level > 0 && rows[level] * this.LeafLevel * this.levelCoarser < across)
+          while (level > 0 && rows[level] * each < across)
             level--;
-          blends[p][k] = level > 0 ? Math.min(1, Math.max(0, (across / (rows[level] * this.LeafLevel * this.levelCoarser) * LevelBlend - 1) / (LevelBlend - 1))) : 0;
+          blends[p][k] = level > 0 ? Math.min(1, Math.max(0, (across / (rows[level] * each) * LevelBlend - 1) / (LevelBlend - 1))) : 0;
           return level;
         });
       });
