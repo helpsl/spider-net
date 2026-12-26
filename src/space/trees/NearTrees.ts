@@ -608,7 +608,8 @@ void main() {
  * centimetres, so the holes go with the picture (of the screen, they'd
  * stand still as it went by, as on a pane in front). Behind its leaves
  * coming in (the square of their share): their gaps and its holes don't
- * line up, so half and half would cover a fifth less than either.
+ * line up, so half and half would cover less than either (of leaves that
+ * cover four fifths, a fifth less: 1 - 0.6 x 0.6).
  */
 const DissolveGLSL = `
 bool dissolved(float fill) {
