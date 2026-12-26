@@ -150,7 +150,7 @@ const StickyMetres = 1;
  * by when it's drawn whole, and its leaves aren't hundreds of thousands
  * more in a frame (nor fewer, going away).
  */
-const WholeLeavesRamp = 8;
+const WholeLeavesRamp = 4;
 /**
  * A whole tree's twigs' own bend in the wind comes in over this many metres
  * within Settings.WholeTreesWithin (none where the tree becomes whole or stops being so:
