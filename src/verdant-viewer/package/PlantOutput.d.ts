@@ -1020,7 +1020,15 @@ export interface BarkShape {
  * turns round it times n, the whole number of tiles nearest its girth over tileM[0] (at least
  * 1; where the girth moves from one n to the next, the two read and blended, so no seam
  * shows); v the length along it from its base over tileM[1]. Drawn on bark and dead bark (a
- * point's tint), fully on stems wider than 0.8 scaleM, not under 0.2 scaleM. */
+ * point's tint), fully on stems wider than 0.8 scaleM, not under 0.2 scaleM. The tile repeats
+ * seamlessly both ways, but drawn as it is its blocks repeat on a grid, every tileM[1] up the
+ * stem and n times round it: an engine with its own shader should read it stochastically, as
+ * the viewer does (hex or triangle tiling, Heitz and Neyret 2018: offsets round and along, not
+ * rotated, so the furrows run along the stem; histogram-preserving blending, so the contrast
+ * holds; the lattice a whole number of cells round the tube, so it closes). glTF has no such
+ * sampling: an export (the viewer's glb) carries the plain repeating tile, a whole number of
+ * tiles round each tube at its base girth and tileM[1] along it, so it shows no seams but does
+ * repeat. */
 export interface BarkTexture {
   /** glTF's normal map (RGB 0.5 + 0.5 × the normal: R round the stem, toward +u; G along -v; B
    * out of the bark) at full relief, its lean times relief01 (Material.normalTexture.scale); A 1. */

@@ -2,6 +2,7 @@ import { MakeProg, Loc } from './Gl';
 import { M4, V3 } from './Math';
 import { scene } from './Scene';
 import { SkyCells } from './Shaders';
+import { SunCells, SunSamples } from './SunVolume';
 
 /**
  * The sky the plant leaves each place around it: for a surface there facing ±x, ±y or ±z, the
@@ -11,9 +12,13 @@ import { SkyCells } from './Shaders';
  * each axis; filled from SkyDirs depth draws of the passes from directions spread evenly over
  * the sky (equal solid angles), each cell weighing each direction by its cosine to each facing.
  * Read by LightGlsl's skyVisibility. Its texture holds two sets of SkyCells slices: +x, -x, +z,
- * -z, then (past one slice between, so the sets never blend) +y.
+ * -z, then (past one slice between, so the sets never blend) +y. Each draw is framed on the
+ * plant's bounds as the sun's is, its pixels as many (SkySide), so leaves smaller than a pixel
+ * are no fewer in it than in the sun's.
  */
-export const SkyDirs = 32, SkySide = 256;
+export const SkyDirs = 32, SkySide = SunCells * SunSamples;
+/** The directions drawn in a frame while it is being filled (a change shown SkyDirs / it frames later). */
+export const SkyDirsPerFrame = 4;
 
 export interface SkyVolume {
   depth: WebGLTexture;
@@ -29,6 +34,8 @@ export interface SkyVolume {
   size: number[];
   cell: number;
   filled: boolean;
+  /** The box its texture was filled over (as min, size, cell). */
+  shown: { min: number[]; size: number[]; cell: number };
 }
 
 const VsFull = `#version 300 es
@@ -52,7 +59,8 @@ const FsSkyGather = `#version 300 es
     for (int k = 0; k < ${SkyDirs}; k++) {
       vec4 c = uVPs[k] * vec4(p, 1.0);
       vec3 q = c.xyz / c.w * 0.5 + 0.5;
-      float open = q.z < texture(uDepths, vec3(q.xy, float(k))).r ? 1.0 : 0.0;
+      float z = texture(uDepths, vec3(q.xy, float(k))).r;
+      float open = any(lessThan(q.xy, vec2(0.0))) || any(greaterThan(q.xy, vec2(1.0))) || z >= 1.0 || q.z < z ? 1.0 : 0.0;   // (none met there: open)
       vec3 d = uDirs[k];
       vec4 w = max(vec4(d.x, -d.x, d.z, -d.z), 0.0);
       seen += w * open; all += w;
@@ -94,20 +102,31 @@ export function MakeSkyVolume(): SkyVolume {
     dirs.push([r * Math.cos(a), y, r * Math.sin(a)]);
   }
   gl.uniform3fv(Loc(gather, 'uDirs'), dirs.flat());
-  return { depth, depthFbo, tex, texFbo, gather, dirs, vps: dirs.map(() => new Float32Array(16)), min: [0, 0, 0], size: [1, 1, 1], cell: 1, filled: false };
+  return { depth, depthFbo, tex, texFbo, gather, dirs, vps: dirs.map(() => new Float32Array(16)), min: [0, 0, 0], size: [1, 1, 1], cell: 1, filled: false, shown: { min: [0, 0, 0], size: [1, 1, 1], cell: 1 } };
 }
 
-/** Sets the box over the bounds and the ground under them, and each direction's view over it. */
+/** Sets the box over the bounds and the ground under them, and each direction's view over the bounds. */
 export function AimSkyVolume(v: SkyVolume, min: readonly number[], max: readonly number[]) {
   const wide = Math.max(max[0] - min[0], max[2] - min[2], 0.05);
   const lo = [min[0] - wide / 2, Math.min(0, min[1]), min[2] - wide / 2], hi = [max[0] + wide / 2, Math.max(max[1], 0.05) + 0.05 * wide, max[2] + wide / 2];
   v.min = lo;
   v.size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
   v.cell = Math.max(v.size[0], v.size[1], v.size[2]) / SkyCells;
-  const c = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2], r = 0.5 * Math.hypot(v.size[0], v.size[1], v.size[2]);
+  const c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2], r = Math.max(0.05, 0.5 * Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]));
   v.dirs.forEach((d, k) => {
     const up = Math.abs(d[1]) > 0.99 ? [1, 0, 0] : [0, 1, 0];
-    v.vps[k] = new Float32Array(M4.mul(M4.ortho(-r, r, -r, r, 0.01 * r, 4 * r), M4.lookAt(V3.addS(c, d, 2 * r), c, up)));
+    const view = M4.lookAt(V3.addS(c, d, 2 * r), c, up);
+    const a = [Infinity, Infinity, Infinity], b = [-Infinity, -Infinity, -Infinity];
+    for (let j = 0; j < 8; j++) {
+      const p = [j & 1 ? max[0] : min[0], j & 2 ? max[1] : min[1], j & 4 ? max[2] : min[2]];
+      for (let i = 0; i < 3; i++) {
+        const q = view[i] * p[0] + view[4 + i] * p[1] + view[8 + i] * p[2] + view[12 + i];
+        a[i] = Math.min(a[i], q);
+        b[i] = Math.max(b[i], q);
+      }
+    }
+    const half = 0.51 * Math.max(b[0] - a[0], b[1] - a[1], 0.02), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, pad = 0.01 * r;
+    v.vps[k] = new Float32Array(M4.mul(M4.ortho(mx - half, mx + half, my - half, my + half, -b[2] - pad, -a[2] + pad), view));
   });
 }
 
@@ -148,4 +167,5 @@ export function SkyGather(v: SkyVolume) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.enable(gl.DEPTH_TEST);
   v.filled = true;
+  v.shown = { min: v.min.slice(), size: v.size.slice(), cell: v.cell };
 }

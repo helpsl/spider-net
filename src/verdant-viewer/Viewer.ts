@@ -7,13 +7,13 @@ import { BucketLods, CardMaskTexture, DrawInstances, HairBlend, HairShellsOver, 
 import { Clamp, M4 } from './Math';
 import { hexToRgb } from './host/params';
 import { AimSunVolume, MakeSunVolume, SunDepthEnd, SunDepthStart, SunView } from './SunVolume';
-import { AimSkyVolume, MakeSkyVolume, SkyDepthStart, SkyGather } from './SkyVolume';
+import { AimSkyVolume, MakeSkyVolume, SkyDepthStart, SkyDirs, SkyDirsPerFrame, SkyGather } from './SkyVolume';
 import { DaylightNow, GroundAlbedo } from './Sky';
 import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, PlaceCrownFronds, RecX, type AxisBladesGl, type CrownFrondGl } from './Organs';
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { FsInstShadow, CardUnit, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, VsTubeWind, WindUnit, WindUnitRest, VeinUnit, UndersideUnit, SkinUnit, SkinNormalUnit, PetalUnit, DrawsBinding, DrawVec4s, ShadowUnit, SkyUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake, FsWater } from './Shaders';
+import { FsInstShadow, CardUnit, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, BarkLutUnit, VsTubeWind, WindUnit, WindUnitRest, VeinUnit, UndersideUnit, SkinUnit, SkinNormalUnit, PetalUnit, DrawsBinding, DrawVec4s, ShadowUnit, SkyUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake, FsWater } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
 import { BakeTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { BindWind, WindFitError, WindTubes, type WindStep } from './Wind';
@@ -47,6 +47,88 @@ function VeinTexture(index: number): WebGLTexture | null {
     veinTextures[index] = t;
   }
   return veinTextures[index];
+}
+
+// The bark's maps as Heitz and Neyret's (2018) stochastic tiling reads them: each channel
+// carried to a Gaussian of its histogram (byte 128 + 32 × the deviate, ±4σ), and a table
+// per image back (BarkLutUnit: row the image's index, 256 deviates over ±4σ to the channel)
+const barkGauss: (WebGLTexture | null)[] = [];
+let barkGaussImages: unknown = null, barkLut: WebGLTexture | null = null;
+/** The standard normal's quantile (Acklam's rational approximation, |error| < 1.2e-9). */
+function NormalQuantile(p: number): number {
+  const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239];
+  const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572];
+  const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+  const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
+  const tail = (q: number) => (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+  if (p < 0.02425) return tail(Math.sqrt(-2 * Math.log(p)));
+  if (p > 1 - 0.02425) return -tail(Math.sqrt(-2 * Math.log(1 - p)));
+  const q = p - 0.5, r = q * q;
+  return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+}
+/** The standard normal's distribution (Abramowitz and Stegun 7.1.26 on erf, |error| < 1.5e-7). */
+function NormalCdf(x: number): number {
+  const z = Math.abs(x) / Math.SQRT2, t = 1 / (1 + 0.3275911 * z);
+  const erf = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z);
+  return x >= 0 ? 0.5 * (1 + erf) : 0.5 * (1 - erf);
+}
+/** The bark image `index` carried to Gaussians, mipmapped and repeating, its row of the table back written. */
+function BarkGaussTexture(index: number): WebGLTexture | null {
+  const gl = scene.gl, images = scene.curMaterials ? scene.curMaterials.images : null;
+  if (!images || index >= images.length) return null;
+  if (barkGaussImages !== images) {
+    for (const t of barkGauss) if (t) gl.deleteTexture(t);
+    barkGauss.length = 0;
+    barkGaussImages = images;
+    if (barkLut) gl.deleteTexture(barkLut);
+    barkLut = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, barkLut);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, images.length, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+  if (!barkGauss[index]) {
+    const image = images[index], px = new Uint8Array(image.pixels.buffer, image.pixels.byteOffset, image.pixels.byteLength);
+    const texels = image.width * image.height, out = new Uint8Array(px.length), lut = new Uint8Array(256 * 4);
+    for (let ch = 0; ch < 4; ch++) {
+      const count = new Float64Array(256);
+      for (let i = ch; i < px.length; i += 4) count[px[i]]++;
+      // each value to the deviate at the middle of its share of the histogram
+      const toGauss = new Uint8Array(256);
+      let below = 0;
+      for (let v = 0; v < 256; v++) {
+        const g = count[v] > 0 ? NormalQuantile(Math.min(1 - 1e-6, Math.max(1e-6, (below + count[v] / 2) / texels))) : 0;
+        toGauss[v] = Math.round(Math.min(255, Math.max(0, 128 + 32 * g)));
+        below += count[v];
+      }
+      for (let i = ch; i < px.length; i += 4) out[i] = toGauss[px[i]];
+      // and back: each deviate to the value at its quantile, between the values' shares
+      for (let k = 0; k < 256; k++) {
+        const target = NormalCdf((k - 128) / 32) * texels;
+        let v = 0, cum = 0;
+        while (v < 255 && cum + count[v] < target) cum += count[v++];
+        const share = count[v] > 0 ? Math.min(1, Math.max(0, (target - cum) / count[v])) : 0.5;
+        lut[k * 4 + ch] = Math.round(Math.min(255, Math.max(0, v + share - 0.5)));
+      }
+    }
+    const t = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, image.width, image.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    gl.bindTexture(gl.TEXTURE_2D, barkLut);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, index, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, lut);
+    barkGauss[index] = t;
+  }
+  return barkGauss[index];
 }
 
 /** A measurement of the GPU's time under way (gpuTime): a part of the frame drawn alone, a few times. */
@@ -208,8 +290,9 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const median = (a: number[]) => a.slice().sort((x, y) => x - y)[a.length >> 1];
     // (in the stats bar: once for each plant shown, and again on a click)
     let gpuFor: TubeGl | null = null, gpuWait = 0, reporting = false;
-    let sunDrawn: string | null = null, sunRedraws = 0;
-    let skyDrawn: string | null = null;   // (what the sky's volume shows)   // (what the sun's volume shows: sunKey; how often it was drawn)
+    let sunDrawn: string | null = null, sunRedraws = 0;   // (what the sun's volume shows: sunKey; how often it was drawn)
+    // (what the sky's volume shows, and what it is being drawn for, through its next direction)
+    let skyDrawn: string | null = null, skyDrawing: string | null = null, skyNext = 0;
     // (the report's tries of the wind: bent each frame but the plant drawn at rest; or bent once, held)
     let windTry: '' | 'rest' | 'hold' = '', windHeldT = 0;
     const showGpu = async () => {
@@ -437,8 +520,8 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         const sh = ex(day.sh);
         for (let q = 0; q < 9; q++) put(68 + q * 4, sh.slice(q * 3, q * 3 + 3));
         for (let q = 0; q < 5; q++) put(104 + q * 4, day.perez.slice(q * 3, q * 3 + 3));
-        put(FrameFloats - 8, [...skyVol.min, shadowsOn && skyVol.filled ? 1 : 0]);
-        put(FrameFloats - 4, [...skyVol.size, skyVol.cell]);
+        put(FrameFloats - 8, [...skyVol.shown.min, shadowsOn && skyVol.filled ? 1 : 0]);
+        put(FrameFloats - 4, [...skyVol.shown.size, skyVol.shown.cell]);
         [vp, sunVol.vp].forEach((m, q) => {
           put(0, m);
           put(32, q ? sunView.eye : eye);
@@ -598,8 +681,13 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             ([[maps && maps.normal, 8, 'uBarkN'], [maps && maps.detail, 9, 'uBarkD'], [oldMaps && oldMaps.normal, 10, 'uBarkOldN'], [oldMaps && oldMaps.detail, 4, 'uBarkOldD']] as const).forEach(([index, unit, name]) => {
               gl.uniform1i(u(name), unit);
               gl.activeTexture(gl.TEXTURE0 + unit);
-              gl.bindTexture(gl.TEXTURE_2D, index !== undefined ? VeinTexture(index) : null);
+              gl.bindTexture(gl.TEXTURE_2D, index !== undefined ? BarkGaussTexture(index) : null);
             });
+            const lutRows = scene.curMaterials ? scene.curMaterials.images.length : 1, row = (index: number | undefined) => ((index || 0) + 0.5) / lutRows;
+            gl.uniform4f(u('uBarkLutRow'), row(maps && maps.normal), row(maps && maps.detail), row(oldMaps && oldMaps.normal), row(oldMaps && oldMaps.detail));
+            gl.uniform1i(u('uBarkLut'), BarkLutUnit);
+            gl.activeTexture(gl.TEXTURE0 + BarkLutUnit);
+            gl.bindTexture(gl.TEXTURE_2D, maps || oldMaps ? barkLut : null);
             gl.uniform3fv(u('uBark2'), bark ? bark.secondaryColor : [0, 0, 0]);
             const outer = bark ? bark.outer : undefined;
             gl.uniform4f(u('uBarkOuter'), outer ? outer.color[0] : 0, outer ? outer.color[1] : 0, outer ? outer.color[2] : 0, outer && !scene.perfNoBark ? 1 : 0);
@@ -793,9 +881,9 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       };
       // the sun's view of the plant into its volume when what it shows has changed (not the wind:
       // drawn at rest), and while its levels are still being picked; then bound for the frame's passes
-      const sunKey = shadowsOn ? JSON.stringify([
-        Array.from(sunVol.vp), scene.shadowVer, GrowNow(), OrganNow(), cropW, { ...state, wind: 0 },
+      const shownKey = shadowsOn ? JSON.stringify([scene.shadowVer, GrowNow(), OrganNow(), cropW, { ...state, wind: 0 },
         tubeGL?.bake.key, tubeGL?.slots[1].selKey, tubeGL?.slots[1].ver]) : null;
+      const sunKey = shadowsOn ? JSON.stringify(Array.from(sunVol.vp)) + shownKey : null;
       const drawSun = () => {
         sunRedraws++;
         const shown = drawnTris;
@@ -812,25 +900,36 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         drawSun();
       }
       // the sky's view of the plant from each of its directions, once the sun's levels are picked
-      // (its draws take them), when what it shows has changed but for the sun
-      const skyKey = shadowsOn ? JSON.stringify([skyVol.min, skyVol.size, scene.shadowVer, GrowNow(), OrganNow(), cropW, { ...state, wind: 0 },
-        tubeGL?.bake.key, tubeGL?.slots[1].selKey, tubeGL?.slots[1].ver]) : null;
+      // (its draws take them), when what it shows has changed but for the sun: SkyDirsPerFrame
+      // of them a frame, the volume drawn before shown until all are (a change meanwhile: begun again)
+      const skyKey = shadowsOn ? JSON.stringify([skyVol.min, skyVol.size]) + shownKey : null;
       if (shadowsOn && skyKey !== skyDrawn && !SlotsBusy(instMeshes, 1)) {
-        skyDrawn = skyKey;
+        if (skyKey !== skyDrawing) { skyDrawing = skyKey; skyNext = 0; }
         const shown = drawnTris, r = Math.hypot(...skyVol.size);
         BindWind(tubeGL, false);
-        skyVol.dirs.forEach((d, k) => {
+        skyVol.dirs.slice(skyNext, skyNext + SkyDirsPerFrame).forEach((d, j) => {
+          const k = skyNext + j;
           gl.bindBuffer(gl.UNIFORM_BUFFER, frameBufs[1]);
           gl.bufferSubData(gl.UNIFORM_BUFFER, 0, skyVol.vps[k]);
           gl.bufferSubData(gl.UNIFORM_BUFFER, 32 * 4, new Float32Array([skyVol.min[0] + skyVol.size[0] / 2 + d[0] * 1000 * r, skyVol.min[1] + skyVol.size[1] / 2 + d[1] * 1000 * r, skyVol.min[2] + skyVol.size[2] / 2 + d[2] * 1000 * r]));
           SkyDepthStart(skyVol, k);
           drawPasses(undefined, true);
         });
+        skyNext += SkyDirsPerFrame;
         gl.bindBuffer(gl.UNIFORM_BUFFER, frameBufs[1]);
         gl.bufferSubData(gl.UNIFORM_BUFFER, 0, sunVol.vp);
         gl.bufferSubData(gl.UNIFORM_BUFFER, 32 * 4, new Float32Array(sunView.eye));
         gl.bindBuffer(gl.UNIFORM_BUFFER, null);
-        SkyGather(skyVol);
+        if (skyNext >= SkyDirs) {
+          SkyGather(skyVol);
+          skyDrawn = skyKey;
+          const box = new Float32Array([...skyVol.shown.min, 1, ...skyVol.shown.size, skyVol.shown.cell]);
+          for (const buf of frameBufs) {
+            gl.bindBuffer(gl.UNIFORM_BUFFER, buf);
+            gl.bufferSubData(gl.UNIFORM_BUFFER, (FrameFloats - 8) * 4, box);
+          }
+          gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+        }
         BindWind(tubeGL, true);
         gl.viewport(0, 0, canvas.width, canvas.height);
         drawnTris = shown;

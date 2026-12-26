@@ -61,6 +61,8 @@ export const SeasonGlsl = `
 export const ShadowUnit = 12;
 /** The sky's volume's texture unit (SkyVolume). */
 export const SkyUnit = 18;
+/** The bark maps' tables back from Gaussians (BarkGlsl's uBarkLut). */
+export const BarkLutUnit = 19;
 /** The sky's volume's cells along each axis. */
 export const SkyCells = 64;
 /**
@@ -1464,29 +1466,74 @@ export const BarkGlsl = `
   uniform vec4 uBarkOld;               // the old bark's colour (linear) and the stem radius it starts at (m; 0 none)
   uniform float uBarkOldKind;          // the old bark has maps of its own (1) or none (0)
   uniform vec4 uBarkYoung;             // the young bark's colour (linear) and the stem radius it ends at (m; 0 none)
-  uniform sampler2D uBarkN, uBarkD, uBarkOldN, uBarkOldD;   // the maps: normal; occlusion, second share, brightness / 2, height
+  uniform sampler2D uBarkN, uBarkD, uBarkOldN, uBarkOldD;   // the maps: normal; occlusion, second share, brightness / 2, height, each channel as a Gaussian (128 + 32 × the deviate)
+  uniform sampler2D uBarkLut;          // the tables back: a row an image (256 deviates over ±4σ to the channel)
+  uniform vec4 uBarkLutRow;            // the rows of uBarkN, uBarkD, uBarkOldN, uBarkOldD
   float bHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
   float bNoise(vec3 p) {
     vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(mix(bHash(i), bHash(i + vec3(1, 0, 0)), f.x), mix(bHash(i + vec3(0, 1, 0)), bHash(i + vec3(1, 1, 0)), f.x), f.y),
                mix(mix(bHash(i + vec3(0, 0, 1)), bHash(i + vec3(1, 0, 1)), f.x), mix(bHash(i + vec3(0, 1, 1)), bHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
   }
-  // the maps at q (vBark.xyz): their normal (round, along, out) and detail, blended between
-  // the two whole numbers of tiles round the stem nearest its girth
+  // a lattice point's offset into the tile (tiles round, along): its cell's own (an integer hash)
+  vec2 bOffset(ivec3 c) {
+    uvec3 h = uvec3(c) * uvec3(1597334673u, 3812015801u, 2798796415u);
+    uint k = (h.x ^ h.y ^ h.z) * 1597334677u;
+    return vec2(k >> 16, k & 65535u) / 65536.0;
+  }
+  // stochastic tiling (Heitz and Neyret 2018): the tile read at three offsets, one a corner of
+  // the lattice's triangle the point is in (cells 2 pattern sizes round and 4 along, a whole
+  // number round the stem, so the lattice closes where the angle wraps), their Gaussians
+  // weighted by the point's place in the triangle and summed keeping their variance. Offsets
+  // only: the furrows keep running along the stem. (tile: tiles round and along; n the tiles
+  // round, of a share; g, w2: the weighted sums, of the normal and detail maps' Gaussians)
+  void bStochastic(vec2 tile, vec2 gx, vec2 gy, float n, float share, bool old, inout vec4 gn, inout vec4 gd, inout float w2) {
+    vec2 cell = tile * 2.0;
+    vec2 p = vec2(cell.x - 0.5 * cell.y, cell.y), base = floor(p), f = p - base;
+    float z = 1.0 - f.x - f.y;
+    vec3 w; ivec2 v1, v2, v3;
+    ivec2 b = ivec2(base);
+    if (z > 0.0) { w = vec3(z, f.y, f.x); v1 = b; v2 = b + ivec2(0, 1); v3 = b + ivec2(1, 0); }
+    else { w = vec3(-z, 1.0 - f.y, 1.0 - f.x); v1 = b + ivec2(1, 1); v2 = b + ivec2(1, 0); v3 = b + ivec2(0, 1); }
+    // (sharpened, so each offset holds most of its cell: less of three patterns at once)
+    w = w * w * w; w /= w.x + w.y + w.z;
+    int around = int(2.0 * n);
+    ivec2 vs[3] = ivec2[3](v1, v2, v3);
+    for (int k = 0; k < 3; k++) {
+      // (a lattice point's place round the stem: x - y/2 in cells, wrapped)
+      ivec2 c = vs[k];
+      int x = c.x + (c.y >> 1);
+      x = ((x % around) + around) % around;
+      vec2 o = bOffset(ivec3(x, c.y, int(n) * 2 + (c.y & 1)));
+      vec2 at = tile + o;
+      vec4 tn = old ? textureGrad(uBarkOldN, at, gx, gy) : textureGrad(uBarkN, at, gx, gy);
+      vec4 td = old ? textureGrad(uBarkOldD, at, gx, gy) : textureGrad(uBarkD, at, gx, gy);
+      float wk = share * w[k];
+      gn += wk * (tn - 128.0 / 255.0); gd += wk * (td - 128.0 / 255.0); w2 += wk * wk;
+    }
+  }
+  // a channel's value from its Gaussian (deviates over ±4σ, as the maps keep them), by its row's table
+  vec4 bBack(vec4 g, float row) {
+    vec4 u = clamp((g * 255.0 + 128.5) / 256.0, 0.5 / 256.0, 255.5 / 256.0);
+    return vec4(texture(uBarkLut, vec2(u.r, row)).r, texture(uBarkLut, vec2(u.g, row)).g, texture(uBarkLut, vec2(u.b, row)).b, texture(uBarkLut, vec2(u.a, row)).a);
+  }
+  // the maps at q (vBark.xyz): their normal (round, along, out) and detail, the tile read
+  // stochastically at the two whole numbers of tiles round the stem nearest its girth, the two
+  // blended in keeping their variance too
   void barkMaps(vec3 q, bool old, out vec3 m, out vec4 d) {
     float turn = atan(q.y, q.x) / 6.2831853, girth = 6.2831853 * length(q.xy) / uBarkTile.x;
     float n0 = max(1.0, floor(girth)), w = clamp(girth - n0, 0.0, 1.0), v = q.z / uBarkTile.y;
     // (the gradients without the jump where the angle wraps)
     float tx = dFdx(turn), ty = dFdy(turn); tx -= floor(tx + 0.5); ty -= floor(ty + 0.5);
     vec2 gx = vec2(tx, dFdx(v)), gy = vec2(ty, dFdy(v));
-    vec2 a = vec2(turn * n0, v), b = vec2(turn * (n0 + 1.0), v);
-    vec2 gxa = gx * vec2(n0, 1.0), gya = gy * vec2(n0, 1.0), gxb = gx * vec2(n0 + 1.0, 1.0), gyb = gy * vec2(n0 + 1.0, 1.0);
-    vec4 na, nb, da, db;
-    if (old) { na = textureGrad(uBarkOldN, a, gxa, gya); nb = textureGrad(uBarkOldN, b, gxb, gyb); da = textureGrad(uBarkOldD, a, gxa, gya); db = textureGrad(uBarkOldD, b, gxb, gyb); }
-    else { na = textureGrad(uBarkN, a, gxa, gya); nb = textureGrad(uBarkN, b, gxb, gyb); da = textureGrad(uBarkD, a, gxa, gya); db = textureGrad(uBarkD, b, gxb, gyb); }
+    vec4 gn = vec4(0.0), gd = vec4(0.0); float w2 = 0.0;
+    if (w < 0.999) bStochastic(vec2(turn * n0, v), gx * vec2(n0, 1.0), gy * vec2(n0, 1.0), n0, 1.0 - w, old, gn, gd, w2);
+    if (w > 0.001) bStochastic(vec2(turn * (n0 + 1.0), v), gx * vec2(n0 + 1.0, 1.0), gy * vec2(n0 + 1.0, 1.0), n0 + 1.0, w, old, gn, gd, w2);
+    float keep = inversesqrt(max(w2, 1e-6));
+    vec4 n_ = bBack(gn * keep, old ? uBarkLutRow.z : uBarkLutRow.x), d_ = bBack(gd * keep, old ? uBarkLutRow.w : uBarkLutRow.y);
     // (made at full relief: the lean and the occlusion times the relief, as glTF's scale and strength)
-    m = mix(na.xyz, nb.xyz, w) * 2.0 - 1.0; m.y = -m.y; m.xy *= uBark.z;
-    d = mix(da, db, w); d.r = 1.0 + uBark.z * (d.r - 1.0);
+    m = n_.xyz * 2.0 - 1.0; m.y = -m.y; m.xy *= uBark.z;
+    d = d_; d.r = 1.0 + uBark.z * (d.r - 1.0);
   }
   // a height (m) over the surface as a bend of its normal N, from how it changes between pixels
   vec3 bumped(vec3 N, float h) {
