@@ -161,7 +161,10 @@ const LevelBlend = 1.5;
  * A cluster comes in 3D over this many metres (centred on
  * Settings.LeavesWithin): its leaves a share at a time (by rank, least
  * first), its picture dissolving pixel by pixel by the same share, not
- * one for the other in a frame.
+ * one for the other in a frame. (And over half as far again as the
+ * tree's clusters reach further in 3D nearing it drawn whole,
+ * WholeLeavesRamp: that grows ten times as fast as one walks, past a
+ * cluster in a frame; so all of them by the time it is.)
  */
 const ClusterBlend = 2;
 /**
@@ -505,6 +508,7 @@ layout (location = 11) in float a_hidden;   // instance: its clusters drawn in 3
 layout (location = 12) in float a_within;   // instance: how near its clusters come in 3D (ClusterBlend; below -1000: none)
 uniform float u_crownHeight;              // the crown's middle, in the tree's frame
 uniform vec3 u_player;                    // the player, relative to the camera
+uniform float u_clustersNear;             // how near any tree's clusters come in 3D (Settings.LeavesWithin)
 // The three views blended (see ClusterFramesGLSL): the card's point and the
 // camera, from the cluster's centre in the tree's frame, in the picture's
 // half sizes (each view's picture coordinates are worked out from them
@@ -593,7 +597,8 @@ void main() {
   if (cluster < ${MaxClusters}u && a_within > -1000.0) {
     vec3 still = treePoint(a_centre, x, z);
     float away = min(length(still), length(still - u_player)) - a_reach * a_tree.y;
-    v_fill = clamp((a_within + ${(ClusterBlend / 2).toFixed(2)} - away) / ${ClusterBlend.toFixed(2)}, 0.0, 1.0);
+    float over = ${ClusterBlend.toFixed(2)} + max(a_within - u_clustersNear, 0.0) * 0.5;
+    v_fill = clamp((a_within + over * 0.5 - away) / over, 0.0, 1.0);
   }
 }`;
 
@@ -1442,7 +1447,7 @@ export default class NearTrees {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, ForestRow * ForestTreeTexels, ForestTrees / ForestRow);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    const spriteNames = [...common, 'u_crownHeight', 'u_player', 'u_atlasCells', 'u_atlas', 'u_normals', 'u_surfaces', 'u_through', 'u_under', 'u_gloss', 'u_dither', ...WindInstancedUniformNames];
+    const spriteNames = [...common, 'u_crownHeight', 'u_player', 'u_clustersNear', 'u_atlasCells', 'u_atlas', 'u_normals', 'u_surfaces', 'u_through', 'u_under', 'u_gloss', 'u_dither', ...WindInstancedUniformNames];
     const sprite = (fragment: string) => {
       const program = CreateShaderProgram(gl, spriteVertexShader, fragment);
       return { program, u: UniformsOf(gl, program, spriteNames) };
@@ -2622,7 +2627,9 @@ export default class NearTrees {
               continue;
             // (Nearing where it's drawn whole, the rest of its clusters too: see WholeLeavesRamp. All of them by StickyMetres past it.)
             const ramp = this.Whole ? Math.min(1, Math.max(0, (Settings.WholeTreesWithin + WholeLeavesRamp - ranks[i]) / (WholeLeavesRamp - StickyMetres))) : 0;
-            const within = nearMetres + ramp * ((kind.height + 2 * kind.radius) * tree.size + Settings.WholeTreesWithin + StickyMetres);
+            // (As the pictures have it: a float, and over ClusterBlend and half as far again as it's past nearMetres.)
+            const within = Math.fround(nearMetres + ramp * ((kind.height + 2 * kind.radius) * tree.size + Settings.WholeTreesWithin + StickyMetres));
+            const blendOver = ClusterBlend + Math.max(within - Math.fround(nearMetres), 0) / 2;
             this.NearestClusterSeen[1]++;
             // (Each cluster's centre in the world, relative to the camera: as treePoint.)
             vec3.scaleAndAdd(x, chart.AxisX, tree.up, -vec3.dot(chart.AxisX, tree.up));
@@ -2641,7 +2648,7 @@ export default class NearTrees {
               near[k] = Math.max(fromEye, 1e-3);
               this.NearestClusterSeen[0] = Math.min(this.NearestClusterSeen[0], fromEye, fromPlayer);
               // (As the picture works it out: spriteVertexShader's v_fill.)
-              fill[k] = Math.min(1, Math.max(0, (within + ClusterBlend / 2 - Math.min(fromEye, fromPlayer)) / ClusterBlend));
+              fill[k] = Math.min(1, Math.max(0, (within + blendOver / 2 - Math.min(fromEye, fromPlayer)) / blendOver));
               if (fill[k] > 0)
                 mask |= 1 << k;
               if (fill[k] >= 1)
@@ -3363,6 +3370,7 @@ export default class NearTrees {
         gl.bindTexture(gl.TEXTURE_2D, species.pictures[0]);
         gl.uniform1f(u.u_crownHeight, species.crownHeight);
         gl.uniform3fv(u.u_player ?? null, this.playerFromEye);
+        gl.uniform1f(u.u_clustersNear ?? null, this.NearClusterTest ?? Settings.LeavesWithin);
         gl.uniform3fv(u.u_through ?? null, species.through);
         gl.uniform4fv(u.u_under ?? null, species.under);
         gl.uniform1f(u.u_gloss ?? null, this.LeafGloss ? species.rough : 0);
