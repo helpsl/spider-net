@@ -2938,42 +2938,56 @@ export default class NearTrees {
     // (With `clusters`, only theirs: see Settings.LeavesWithin.)
     const drawnCluster = (cluster: number) => cluster < MaxClusters && ((clusters!.mask >>> cluster) & 1) === 1;
     const crownNears = Array.from({ length: LeafChunks }, (_, k) => clusters && !drawnCluster(tree.chunkClusters[k]) ? -1 : distance(tree.chunks, k, tree.chunkSpread));
+    // (Only the parts of the crown drawn worked out: of a tree drawn by its
+    // clusters, a few of them.)
+    const seen: number[] = [];
+    for (let k = 0; k < LeafChunks; k++)
+      if (crownNears[k] >= 0)
+        seen.push(k);
+    const each = this.LeafLevel * this.levelCoarser * Math.sqrt(LevelBlend);
     const sets = tree.sets.map((set) => {
       const all = this.thinNear(set.decode.leafSize * size, viewProjection, this.thinCoarser);
-      const keeps = crownNears.map((near) => near < 0 ? 0 : Math.min(1, (all * ThinFadeEnd / near) ** 2));
-      const bands = keeps.map((keep) => {
-        // The bands below what it keeps, and the one it's in.
-        let kept = keep > 0 ? 1 : 0;
-        while (kept && kept < ThinBands.length && ThinBands[kept - 1] < keep)
-          kept++;
-        return kept;
-      });
+      const keeps = new Float32Array(LeafChunks), bands = new Uint8Array(LeafChunks);
       // Per part of the template, the level of each part of the crown (of
       // its finer ones, finest first, then the coarsest): a part of the
       // crown at the coarsest whose rows are BladeLevelPixels apart there,
-      // as Verdant's viewer picks a blade's level.
-      const pixels = crownNears.map((near) => near < 0 ? 0 : set.decode.leafSize * size / (near * pixel));
-      // And how many of its leaves are at the next finer already (0 to 1):
-      // more of them the nearer it is to needing it (LevelBlend), so a part
-      // of the crown goes finer a few leaves at a time, not all at once.
-      const blends = set.parts.map(() => [] as number[]);
-      const levels = set.parts.map((part, p) => {
-        if (!part.finer.length)
-          return [];
-        const rows = [...part.finer.map((level) => level.rows), part.rows];
-        const each = this.LeafLevel * this.levelCoarser * Math.sqrt(LevelBlend);
-        return pixels.map((across, k) => {
+      // as Verdant's viewer picks a blade's level. And how many of its
+      // leaves are at the next finer already (0 to 1): more of them the
+      // nearer it is to needing it (LevelBlend), so a part of the crown
+      // goes finer a few leaves at a time, not all at once.
+      const rowsOf = set.parts.map((part) => part.finer.length ? [...part.finer.map((level) => level.rows), part.rows] : null);
+      const levels = set.parts.map(() => new Uint8Array(LeafChunks)), blends = set.parts.map(() => new Float32Array(LeafChunks));
+      let most = 0;
+      for (const k of seen) {
+        const near = crownNears[k], keep = keeps[k] = Math.min(1, (all * ThinFadeEnd / near) ** 2);
+        // The bands below what it keeps, and the one it's in.
+        let kept = 1;
+        while (kept < ThinBands.length && ThinBands[kept - 1] < keep)
+          kept++;
+        bands[k] = kept;
+        most = Math.max(most, kept);
+        const across = set.decode.leafSize * size / (near * pixel);
+        for (let p = 0; p < rowsOf.length; p++) {
+          const rows = rowsOf[p];
+          if (!rows)
+            continue;
           let level = rows.length - 1;
           while (level > 0 && rows[level] * each < across)
             level--;
+          levels[p][k] = level;
           blends[p][k] = level > 0 ? Math.min(1, Math.max(0, (across / (rows[level] * each) * LevelBlend - 1) / (LevelBlend - 1))) : 0;
-          return level;
-        });
-      });
-      return { keeps, bands, levels, blends };
+        }
+      }
+      // The slots drawn from, in order (band by band).
+      const slots: number[] = [];
+      for (let band = 0; band < most; band++)
+        for (const k of seen)
+          if (band < bands[k])
+            slots.push(band * LeafChunks + k);
+      return { keeps, bands, levels, blends, slots };
     });
     const runs = tree.sets.map((set, s) => {
-      const { keeps, bands, levels: partLevels, blends } = sets[s];
+      const { keeps, bands, levels: partLevels, blends, slots } = sets[s];
       // Of a slot (band and part of the crown), how many it draws: those the
       // shader doesn't thin away at the part's nearest (least rank first in
       // each slot: TreeWorker), of its band it's in; all those below it.
@@ -2999,7 +3013,7 @@ export default class NearTrees {
         return low - first;
       };
       const drawnAt = new Uint32Array(set.ranges.length - 1);
-      for (let slot = 0; slot + 1 < set.ranges.length; slot++)
+      for (const slot of slots)
         drawnAt[slot] = drawnOf(slot, set.ranges[slot], set.ranges[slot + 1] - set.ranges[slot]);
       return set.parts.map((part, p) => {
         const levels = partLevels[p], blend = blends[p];
@@ -3017,7 +3031,7 @@ export default class NearTrees {
           else
             into.push(first, count);
         };
-        for (let slot = 0; slot + 1 < set.ranges.length; slot++) {
+        for (const slot of slots) {
           const first = set.ranges[slot], drawn = drawnAt[slot], k = slot % LeafChunks;
           if (!drawn)
             continue;
