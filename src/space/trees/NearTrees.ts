@@ -158,6 +158,13 @@ const WholeLeavesRamp = 4;
  */
 const LevelBlend = 1.5;
 /**
+ * A cluster comes in 3D over this many metres (centred on
+ * Settings.LeavesWithin): its leaves a share at a time (by rank, least
+ * first), its picture dissolving pixel by pixel by the same share, not
+ * one for the other in a frame.
+ */
+const ClusterBlend = 2;
+/**
  * A whole tree's twigs' own bend in the wind comes in over this many metres
  * within Settings.WholeTreesWithin (none where the tree becomes whole or stops being so:
  * the others' twigs, in their pictures, go as their limbs do, and nothing
@@ -252,7 +259,6 @@ const WoodBandNear = 6, WoodBandStep = 1.3;
 /** Bands up the tips of the other trees' trunks and limbs (TubeGrid): a cone, as small as they are on screen. */
 const NearTipBands = 1;
 
-/** Sets of instances of fewer vertices than this in all are drawn whole (splitting them would cost more in draws than it saves). */
 /**
  * A blade is drawn at the coarsest level whose rows are at least this many
  * pixels apart. (Verdant's viewer's BladeLodPx is 4: measured on one load at
@@ -261,14 +267,13 @@ const NearTipBands = 1;
  * from under it.)
  */
 const BladeLevelPixels = 12;
-const MinSplitVertices = 30000;
 
 /** Rings a row of the trunks' pieces' textures (see woodVertexShader). */
 const PieceRow = 2048;
 
 /** Floats per tree drawn: its foot (relative to the camera, 3), up (3), heading, size, fade, the ground's slope (Placed.slope, 2), and its slot among the poses in the wind (WindInstancedGLSL's a_pose: 2). */
-/** Per tree (see Prepare): where, its up, heading, size, fade, slope, its slot among the limbs' poses, and its clusters drawn in 3D (a bit each: their pictures left out). */
-const InstanceFloats = 14;
+/** Per tree (see Prepare): where, its up, heading, size, fade, slope, its slot among the limbs' poses, its clusters drawn all in 3D (a bit each: their pictures left out), and how near its clusters come in 3D (ClusterBlend; below -1000: none). */
+const InstanceFloats = 15;
 
 /**
  * A root's point on the ground the tree stands on (TubeVertexGLSL's
@@ -497,7 +502,9 @@ layout (location = 2) in vec2 a_corner;
 layout (location = 3) in vec2 a_cell;     // its block's first view, in atlas cells
 layout (location = 9) in float a_carrier;   // the limb's sway point that carries the cluster in the wind + 1 (0: none)
 layout (location = 11) in float a_hidden;   // instance: its clusters drawn in 3D instead, a bit each (see Settings.LeavesWithin)
+layout (location = 12) in float a_within;   // instance: how near its clusters come in 3D (ClusterBlend; below -1000: none)
 uniform float u_crownHeight;              // the crown's middle, in the tree's frame
+uniform vec3 u_player;                    // the player, relative to the camera
 // The three views blended (see ClusterFramesGLSL): the card's point and the
 // camera, from the cluster's centre in the tree's frame, in the picture's
 // half sizes (each view's picture coordinates are worked out from them
@@ -518,6 +525,7 @@ out float v_fade;
 out vec2 v_shade;                          // the sun's light left where the cluster is (below 0: none read), and how much the picture is lit leaf by leaf
 out vec3 v_treeX;                          // the tree's own x and z in the world (its y: v_up), for the picture's normals
 out vec3 v_treeZ;
+flat out float v_fill;                     // how much of the cluster is in 3D already: so much of its picture's pixels left out
 ${shared}
 ${WindInstancedGLSL}
 ${SunShadeGLSL}
@@ -580,7 +588,21 @@ void main() {
   uint cluster = uint(a_cell.y / ${ClusterFrames}.0 + 0.5) * ${BlocksAcross}u + uint(a_cell.x / ${ClusterFrames}.0 + 0.5);
   if (((uint(a_hidden) >> cluster) & 1u) != 0u)
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+  // (Coming in 3D: as Prepare works it out for its leaves, from where it stands out of the wind.)
+  v_fill = 0.0;
+  if (cluster < ${MaxClusters}u && a_within > -1000.0) {
+    vec3 still = treePoint(a_centre, x, z);
+    float away = min(length(still), length(still - u_player)) - a_reach * a_tree.y;
+    v_fill = clamp((a_within + ${(ClusterBlend / 2).toFixed(2)} - away) / ${ClusterBlend.toFixed(2)}, 0.0, 1.0);
+  }
 }`;
+
+/** Whether a cluster's picture leaves this pixel out as it comes in 3D (v_fill of it): pixel by pixel, a hash of where. */
+const DissolveGLSL = `
+bool dissolved(float fill) {
+  return fill > 0.0 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) < fill;
+}
+`;
 
 const spriteFragmentShader = `#version 300 es
 precision highp float;
@@ -592,18 +614,20 @@ in float v_fade;
 in vec2 v_shade;
 in vec3 v_treeX;
 in vec3 v_treeZ;
+flat in float v_fill;
 uniform sampler2D u_normals;   // the pictures' surfaces' normals in the tree's frame, as lit (bakeFragmentShader)
 uniform vec3 u_through;        // the light through a leaf (TreeMesh's LeafThrough)
 uniform vec4 u_under;          // a leaf's underside's albedo over its upper side's (TreeMesh's LeafUnder; w: 1 where it has one)
 uniform float u_gloss;         // the leaves' roughness (TreeMesh's LeafRough; 0: no gloss drawn)
 out vec4 outColor;
 ${lightingGLSL}
+${DissolveGLSL}
 void main() {
   vec2 dominant;
   vec4 picture = clusterPicture(dominant);
   float alpha = picture.a * v_fade;
   //CUT
-  if (!covered(alpha))
+  if (!covered(alpha) || dissolved(v_fill))
     discard;
   //END
   // As the cards are lit, each cluster as facing out from the crown. (A
@@ -651,10 +675,14 @@ const spriteDepthFragmentShader = `#version 300 es
 precision highp float;
 ${clusterViewsGLSL}
 uniform bool u_dither;   // no samples to share out (the canvas isn't multisampled)
+flat in float v_fill;
 out vec4 outColor;
 ${CoverGLSL}
+${DissolveGLSL}
 void main() {
   vec2 dominant;
+  if (dissolved(v_fill))
+    discard;
   // (Where the views' leaves don't line up, they cover part of the pixel: as many of its samples, see CoverGLSL.)
   float cover = coverOf(clusterPicture(dominant).a, v_grain, u_dither);
   if (cover < 0.125)
@@ -1325,7 +1353,8 @@ export default class NearTrees {
   /** The trees drawn whole last frame, by where they stand (`placed` is worked out again as the player moves). */
   private wholeLast = new Set<string>();
   /** The trees with clusters drawn in 3D last frame (see Settings.LeavesWithin), and which (a bit each). */
-  private nearClustersLast = new Map<string, number>();
+  /** The player relative to the camera, as last prepared (for the pictures coming in 3D: ClusterBlend). */
+  private readonly playerFromEye = new Float32Array(3);
   /** How many clusters were drawn in 3D in place of their pictures in the last frame prepared (for tests and the debug text). */
   NearClustersDrawn = 0;
   /** Whether the clusters nearest are drawn in 3D (Settings.LeavesWithin; for tests: off, all are pictures). */
@@ -1400,7 +1429,7 @@ export default class NearTrees {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, ForestRow * ForestTreeTexels, ForestTrees / ForestRow);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    const spriteNames = [...common, 'u_crownHeight', 'u_atlasCells', 'u_atlas', 'u_normals', 'u_surfaces', 'u_through', 'u_under', 'u_gloss', 'u_dither', ...WindInstancedUniformNames];
+    const spriteNames = [...common, 'u_crownHeight', 'u_player', 'u_atlasCells', 'u_atlas', 'u_normals', 'u_surfaces', 'u_through', 'u_under', 'u_gloss', 'u_dither', ...WindInstancedUniformNames];
     const sprite = (fragment: string) => {
       const program = CreateShaderProgram(gl, spriteVertexShader, fragment);
       return { program, u: UniformsOf(gl, program, spriteNames) };
@@ -2129,7 +2158,7 @@ export default class NearTrees {
     const { gl } = this;
     gl.bindBuffer(gl.ARRAY_BUFFER, instances);
     const stride = InstanceFloats * 4;
-    [[4, 0, 3], [5, 3, 3], [6, 6, 3], [7, 9, 2], [8, 11, 2], [11, 13, 1]].forEach(([location, offset, size]) => {
+    [[4, 0, 3], [5, 3, 3], [6, 6, 3], [7, 9, 2], [8, 11, 2], [11, 13, 1], [12, 14, 1]].forEach(([location, offset, size]) => {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, first * stride + offset * 4);
       gl.vertexAttribDivisor(location, 1);
@@ -2369,7 +2398,7 @@ export default class NearTrees {
   /** The crowns of the trees near the player this frame, for the exposure (AutoExposure): spheres, 4 numbers each (centre relative to the camera, radius). */
   readonly Crowns: number[] = [];
   /** Prepare's working figures for each placed tree (see there). */
-  private eachTree = { onScreen: new Uint8Array(0), whole: new Uint8Array(0), nearest: new Float64Array(0), rank: new Float64Array(0), band: new Int32Array(0), hidden: new Uint32Array(0) };
+  private eachTree = { onScreen: new Uint8Array(0), whole: new Uint8Array(0), nearest: new Float64Array(0), rank: new Float64Array(0), band: new Int32Array(0), hidden: new Uint32Array(0), within: new Float32Array(0) };
 
   /**
    * Places the trees near `around` (the player) and uploads them, relative
@@ -2397,6 +2426,8 @@ export default class NearTrees {
     }
     const a = chart.Anchor;
     const fromCentre = vec3.sub(Position(), around, Centre);
+    for (let a = 0; a < 3; a++)
+      this.playerFromEye[a] = around[a] - eye[a];
     vec3.normalize(this.upHere, fromCentre);
     const along = vec3.dot(fromCentre, a);
     const pu = Radius * vec3.dot(fromCentre, chart.AxisX) / along;
@@ -2433,9 +2464,9 @@ export default class NearTrees {
     // (Thousands of trees a frame with no pictures: in arrays kept from frame to frame, by the tree's place in `placed`.)
     if (this.eachTree.onScreen.length < placed.length) {
       const room = placed.length * 2;
-      this.eachTree = { onScreen: new Uint8Array(room), whole: new Uint8Array(room), nearest: new Float64Array(room), rank: new Float64Array(room), band: new Int32Array(room), hidden: new Uint32Array(room) };
+      this.eachTree = { onScreen: new Uint8Array(room), whole: new Uint8Array(room), nearest: new Float64Array(room), rank: new Float64Array(room), band: new Int32Array(room), hidden: new Uint32Array(room), within: new Float32Array(room) };
     }
-    const { onScreen, whole: isWhole, nearest: nearestOf, rank: ranks, band: bandsOf, hidden } = this.eachTree;
+    const { onScreen, whole: isWhole, nearest: nearestOf, rank: ranks, band: bandsOf, hidden, within: withinOf } = this.eachTree;
     const planes = ScreenPlanes(viewProjection), centre = [0, 0, 0];
     // (How far a tree of size 1 reaches from its foot at most: twice its box's, as `rank` below has it.)
     let kindReach = 0;
@@ -2444,6 +2475,7 @@ export default class NearTrees {
         kindReach = Math.max(kindReach, 2 * Math.hypot(Math.max(-kind.box[0], kind.box[3]), Math.max(-kind.box[1], kind.box[4]), Math.max(-kind.box[2], kind.box[5])), kind.height / 2 + 1.1 * Math.max(kind.height / 2, kind.radius));
     isWhole.fill(0, 0, placed.length);
     hidden.fill(0, 0, placed.length);
+    withinOf.fill(-1e4, 0, placed.length);
     ranks.fill(Infinity, 0, placed.length);
     for (const group of this.groups) {
       // A block all off screen and too far to be drawn whole or uploaded: none of its trees looked at.
@@ -2558,13 +2590,11 @@ export default class NearTrees {
           twigs: Math.min(1, Math.max(0, (Settings.WholeTreesWithin - outside) / TwigSwayFade)) });
       }
       // The other trees' clusters nearest the camera or the player (within
-      // Settings.LeavesWithin of their reach, as far again as StickyMetres
-      // for one so last frame) drawn in 3D as the trees drawn whole are,
-      // in place of their pictures: their leaves, finer branches and own
+      // Settings.LeavesWithin of their reach, coming in over ClusterBlend)
+      // drawn in 3D as the trees drawn whole are, in place of their pictures: their leaves, finer branches and own
       // meshes (their trunks and limbs are as the other trees'). Only once
       // their kind's whole tree is uploaded (as one drawn whole: a kind at a frame).
       // (A picture close up is magnified past its pixels, and flat.)
-      const nearLast = this.nearClustersLast, nearNow = new Map<string, number>();
       let NearClustersDrawn = 0;
       const nearMetres = this.NearClusterTest ?? Settings.LeavesWithin;
       this.NearestClusterSeen = [Infinity, 0];
@@ -2575,20 +2605,19 @@ export default class NearTrees {
             continue;
           for (let i = group.first; i < group.first + group.count; i++) {
             const tree = placed[i], kind = this.species[tree.species];
-            if (isWhole[i] || !onScreen[i] || !kind || !(ranks[i] < Math.max(nearMetres, Settings.WholeTreesWithin + WholeLeavesRamp) + StickyMetres) || !trees[tree.species])
+            if (isWhole[i] || !onScreen[i] || !kind || !(ranks[i] < Math.max(nearMetres, Settings.WholeTreesWithin + WholeLeavesRamp) + Math.max(StickyMetres, ClusterBlend / 2)) || !trees[tree.species])
               continue;
             // (Nearing where it's drawn whole, the rest of its clusters too: see WholeLeavesRamp. All of them by StickyMetres past it.)
-            const fill = this.Whole ? Math.min(1, Math.max(0, (Settings.WholeTreesWithin + WholeLeavesRamp - ranks[i]) / (WholeLeavesRamp - StickyMetres))) : 0;
-            const within = nearMetres + fill * ((kind.height + 2 * kind.radius) * tree.size + Settings.WholeTreesWithin + StickyMetres);
+            const ramp = this.Whole ? Math.min(1, Math.max(0, (Settings.WholeTreesWithin + WholeLeavesRamp - ranks[i]) / (WholeLeavesRamp - StickyMetres))) : 0;
+            const within = nearMetres + ramp * ((kind.height + 2 * kind.radius) * tree.size + Settings.WholeTreesWithin + StickyMetres);
             this.NearestClusterSeen[1]++;
-            const key = TreeKey(tree), was = nearLast.get(key) ?? 0;
             // (Each cluster's centre in the world, relative to the camera: as treePoint.)
             vec3.scaleAndAdd(x, chart.AxisX, tree.up, -vec3.dot(chart.AxisX, tree.up));
             vec3.normalize(x, x);
             vec3.cross(z, x, tree.up);
             const c = Math.cos(tree.yaw), sn = Math.sin(tree.yaw), spheres = kind.clusters;
-            let mask = 0;
-            const near: number[] = [];
+            let mask = 0, all = 0;
+            const near: number[] = [], fill: number[] = [];
             for (let k = 0; k * 4 < spheres.length; k++) {
               const px = spheres[k * 4], py = spheres[k * 4 + 1], pz = spheres[k * 4 + 2], along = px * c + pz * sn, across = pz * c - px * sn;
               for (let a = 0; a < 3; a++)
@@ -2598,17 +2627,21 @@ export default class NearTrees {
               const fromPlayer = Math.hypot(point[0] - around[0], point[1] - around[1], point[2] - around[2]) - reach;
               near[k] = Math.max(fromEye, 1e-3);
               this.NearestClusterSeen[0] = Math.min(this.NearestClusterSeen[0], fromEye, fromPlayer);
-              if (Math.min(fromEye, fromPlayer) < within + (((was >>> k) & 1) ? StickyMetres : 0))
+              // (As the picture works it out: spriteVertexShader's v_fill.)
+              fill[k] = Math.min(1, Math.max(0, (within + ClusterBlend / 2 - Math.min(fromEye, fromPlayer)) / ClusterBlend));
+              if (fill[k] > 0)
                 mask |= 1 << k;
+              if (fill[k] >= 1)
+                all |= 1 << k;
             }
             if (!mask || !ready(tree.species))
               continue;
             const buffers = this.detailedBuffers.get(tree.species)!;
             const base = [tree.base[0] - eye[0], tree.base[1] - eye[1], tree.base[2] - eye[2]];
-            const { runs, woodRuns, tubeRuns } = this.detailedRuns(buffers, viewProjection, chart.AxisX, base, tree.up, tree.yaw, tree.size, false, { mask, near });
+            const { runs, woodRuns, tubeRuns } = this.detailedRuns(buffers, viewProjection, chart.AxisX, base, tree.up, tree.yaw, tree.size, false, { mask, near, fill });
             count(buffers, runs, tubeRuns, woodRuns);
-            hidden[i] = mask;
-            nearNow.set(key, mask);
+            hidden[i] = all;
+            withinOf[i] = within;
             for (let m = mask; m; m &= m - 1)
               NearClustersDrawn++;
             // (Their twigs without their own sway: the tree's limbs carry them, as they do its pictures.)
@@ -2617,7 +2650,6 @@ export default class NearTrees {
           }
         }
       }
-      this.nearClustersLast = nearNow;
       this.NearClustersDrawn = NearClustersDrawn;
       // The nearest kind coming not uploaded yet, if there's room for it.
       if (!uploaded && this.detailedBuffers.size < DetailedKept) {
@@ -2715,12 +2747,13 @@ export default class NearTrees {
         data[o + 6] = tree.yaw; data[o + 7] = tree.size; data[o + 8] = fade;
         data[o + 9] = tree.slope[0]; data[o + 10] = tree.slope[1];
         data[o + 13] = hidden[i];
+        data[o + 14] = withinOf[i];
         // (Its slot among the poses in the wind, if it's near enough and there's one left: posed by PoseWind.)
         data[o + 11] = data[o + 12] = -1;
         if (limbRig && nearestOf[i] < LimbWindRange && this.limbPosed.length < LimbPosesMost) {
           [data[o + 11], data[o + 12]] = this.limbPoses.Corner(this.limbPosed.length);
           this.limbPosed.push({ rig: limbRig, yaw: tree.yaw, strength: Math.min(1, (LimbWindRange - nearestOf[i]) / LimbWindFade) });
-          if (hidden[i])
+          if (withinOf[i] > -1000)
             limbStrength.set(i, this.limbPosed[this.limbPosed.length - 1].strength);
         }
         // (With no pictures: the frame's trees as a texture too: where it stands and its heading; its up and size; its slot among the poses.)
@@ -2821,18 +2854,20 @@ export default class NearTrees {
    * What of a tree to draw whole (relative to the camera, as in the
    * shaders), as runs (first, count, ...), runs next to each other joined:
    * - Per set, part and level, its instances in the parts of its crown on
-   *   screen (Cull) at that level, and of those only the bands a part keeps
-   *   at its distance (Thin: see ThinBands; the shader thins them finer).
-   *   Small sets are drawn whole. (A level is a draw: see leafIds.)
+   *   screen (Cull) at that level (or blending to the next finer: see
+   *   LevelBlend), and of those only those a part keeps at its distance
+   *   (Thin: see ThinBands; the shader thins them finer). (A level is a
+   *   draw: see leafIds.)
    * - Its wood (in indices): in the parts on screen, the orders a part
    *   keeps at its distance (see FineWoodNear), and no finer than
    *   OutsideOrders unless the camera or the player is in the tree.
-   * A tree all on screen and near is a draw a set and part, as before.
+   * With `clusters`, only those clusters' leaves (of one coming in, its
+   * share: `fill`) and wood (clusterWood).
    */
   private detailedRuns(tree: { sets: DetailedSetBuffers[], chunks: Float32Array, chunkSpread: Float32Array, woodChunks: Float32Array, woodRanges: Uint32Array, tubes: TubeBuffers,
     chunkClusters: Uint8Array, clusterIndexRanges: Uint32Array, clusterSegmentRanges: Uint32Array, clusterTipRanges: Uint32Array },
     viewProjection: ReadonlyMat4, chartX: ReadonlyVec3, base: number[], up: ReadonlyVec3, yaw: number, size: number, inside: boolean,
-    clusters?: { mask: number, near: number[] }) {
+    clusters?: { mask: number, near: number[], fill: number[] }) {
     const x = vec3.scaleAndAdd(vec3.create(), chartX, up, -vec3.dot(chartX, up));
     vec3.normalize(x, x);
     const z = vec3.cross(vec3.create(), x, up);
@@ -2917,6 +2952,65 @@ export default class NearTrees {
       });
       return { keeps, bands, levels, blends };
     });
+    const runs = tree.sets.map((set, s) => {
+      const { keeps, bands, levels: partLevels, blends } = sets[s];
+      // Of a slot (band and part of the crown), how many it draws: those the
+      // shader doesn't thin away at the part's nearest (least rank first in
+      // each slot: TreeWorker), of its band it's in; all those below it.
+      // (And of a cluster coming in 3D, its share: see ClusterBlend.) Once
+      // a slot for all the parts.
+      const drawnOf = (slot: number, first: number, count: number) => {
+        const k = slot % LeafChunks, band = Math.floor(slot / LeafChunks);
+        if (!count || band >= bands[k])
+          return 0;
+        const share = clusters ? clusters.fill[tree.chunkClusters[k]] ?? 0 : 1;
+        const thinned = this.Thin && band + 1 === bands[k];
+        if (!thinned && share >= 1)
+          return count;
+        const most = Math.min(thinned ? Math.max(keeps[k], ThinBands[0]) : 1, share);
+        let low = first, end = first + count;
+        while (low < end) {
+          const middle = (low + end) >> 1;
+          if (set.ranks[middle] < most)
+            low = middle + 1;
+          else
+            end = middle;
+        }
+        return low - first;
+      };
+      const drawnAt = new Uint32Array(set.ranges.length - 1);
+      for (let slot = 0; slot + 1 < set.ranges.length; slot++)
+        drawnAt[slot] = drawnOf(slot, set.ranges[slot], set.ranges[slot + 1] - set.ranges[slot]);
+      return set.parts.map((part, p) => {
+        const levels = partLevels[p], blend = blends[p];
+        // Each level's runs, in one pass over the slots: each part of the
+        // crown at its own level (a level is a draw however many runs it
+        // has: see leafIds), and its blend's share of each slot (its first)
+        // at the next finer.
+        const byLevel: number[][] = [...part.finer.map(() => []), []];
+        const add = (level: number, first: number, count: number) => {
+          if (count <= 0)
+            return;
+          const into = byLevel[level];
+          if (into.length && into[into.length - 2] + into[into.length - 1] === first)
+            into[into.length - 1] += count;
+          else
+            into.push(first, count);
+        };
+        for (let slot = 0; slot + 1 < set.ranges.length; slot++) {
+          const first = set.ranges[slot], drawn = drawnAt[slot], k = slot % LeafChunks;
+          if (!drawn)
+            continue;
+          // (A part with no finer levels: all at its own.)
+          const level = part.finer.length ? levels[k] : 0, finer = level > 0 ? Math.round(drawn * blend[k]) : 0;
+          add(level - 1, first, finer);
+          add(level, first + finer, drawn - finer);
+        }
+        return byLevel;
+      });
+    });
+    if (clusters)
+      return { runs, ...this.clusterWood(tree, clusters, size, pixel) };
     // Per part of the wood, how far it is, and the orders it keeps.
     const nears = Array.from({ length: DetailedChunks }, (_, k) => distance(tree.woodChunks, k));
     const orders: number[] = [];
@@ -3004,61 +3098,6 @@ export default class NearTrees {
         splitBySides(into, first, end, t ? tree.tubes.tipRadii : tree.tubes.segmentRadii, size, across, count, order > trunkOrders);
       }
     });
-    const runs = tree.sets.map((set, s) => {
-      const { keeps, bands, levels: partLevels, blends } = sets[s];
-      // Of a slot (band and part of the crown), how many it draws: those the
-      // shader doesn't thin away at the part's nearest (least rank first in
-      // each slot: TreeWorker), of its band it's in; all those below it.
-      const drawnOf = (slot: number, first: number, count: number) => {
-        const k = slot % LeafChunks, band = Math.floor(slot / LeafChunks);
-        if (!count || band >= bands[k])
-          return 0;
-        if (!this.Thin || band + 1 < bands[k])
-          return count;
-        const most = Math.max(keeps[k], ThinBands[0]);
-        let low = first, end = first + count;
-        while (low < end) {
-          const middle = (low + end) >> 1;
-          if (set.ranks[middle] < most)
-            low = middle + 1;
-          else
-            end = middle;
-        }
-        return low - first;
-      };
-      const vertices = set.parts.reduce((a, part) => a + part.count, 0);
-      return set.parts.map((part, p) => {
-        if (!part.finer.length)
-          return [set.instances * vertices < MinSplitVertices ? (bands.some((b) => b > 0) ? [0, set.instances] : [])
-            : joined(set.ranges, LeafChunks, (band, k) => band < bands[k])];
-        const levels = partLevels[p], blend = blends[p];
-        // Each level's runs, in one pass over the slots: each part of the
-        // crown at its own level (a level is a draw however many runs it
-        // has: see leafIds), and its blend's share of each slot (its first)
-        // at the next finer.
-        const byLevel: number[][] = [...part.finer.map(() => []), []];
-        const add = (level: number, first: number, count: number) => {
-          if (count <= 0)
-            return;
-          const into = byLevel[level];
-          if (into.length && into[into.length - 2] + into[into.length - 1] === first)
-            into[into.length - 1] += count;
-          else
-            into.push(first, count);
-        };
-        for (let slot = 0; slot + 1 < set.ranges.length; slot++) {
-          const first = set.ranges[slot], drawn = drawnOf(slot, first, set.ranges[slot + 1] - first), k = slot % LeafChunks;
-          if (!drawn)
-            continue;
-          const finer = levels[k] > 0 ? Math.round(drawn * blend[k]) : 0;
-          add(levels[k] - 1, first, finer);
-          add(levels[k], first + finer, drawn - finer);
-        }
-        return byLevel;
-      });
-    });
-    if (clusters)
-      return { runs, ...this.clusterWood(tree, clusters, size, pixel) };
     return { runs, woodRuns: joined(tree.woodRanges, DetailedChunks, (order, k) => order <= orders[k]), tubeRuns };
   }
 
@@ -3310,6 +3349,7 @@ export default class NearTrees {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, species.pictures[0]);
         gl.uniform1f(u.u_crownHeight, species.crownHeight);
+        gl.uniform3fv(u.u_player ?? null, this.playerFromEye);
         gl.uniform3fv(u.u_through ?? null, species.through);
         gl.uniform4fv(u.u_under ?? null, species.under);
         gl.uniform1f(u.u_gloss ?? null, this.LeafGloss ? species.rough : 0);
