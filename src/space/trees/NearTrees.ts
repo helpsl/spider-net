@@ -606,7 +606,9 @@ void main() {
  * Whether a cluster's picture leaves this point out as it comes in 3D
  * (v_fill of it): a hash of where on the card, in cells of a few
  * centimetres, so the holes go with the picture (of the screen, they'd
- * stand still as it went by, as on a pane in front).
+ * stand still as it went by, as on a pane in front). Behind its leaves
+ * coming in (the square of their share): their gaps and its holes don't
+ * line up, so half and half would cover a fifth less than either.
  */
 const DissolveGLSL = `
 bool dissolved(float fill) {
@@ -618,7 +620,7 @@ bool dissolved(float fill) {
   h ^= h >> 16;
   h *= 0x7feb352du;
   h ^= h >> 15;
-  return float(h >> 8) / 16777216.0 < fill;
+  return float(h >> 8) / 16777216.0 < fill * fill;
 }
 `;
 
