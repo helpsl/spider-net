@@ -4,7 +4,8 @@
   "orders[0].climbing.mode: a pea climbs by its leaf tendrils, the stem held a little off the stake or pea-sticks, not wound round them",
   "ecology.warmestMonthMinC: its site: a cool-season annual, sown early",
   "orders[0].leaf.terminalLeaflet: weak stems held up by leaf tendrils; paired grey-green leaflets; white flowers; plump pods",
-  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
+  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
+  "fruit.valveCount: the pod 5 .. 10 cm, splitting along both seams into 2 valves when dry, 4 .. 10 round seeds 5 .. 8 mm across in a row (fruit.seedCount, seedRadiusM; Flora of China, Pisum sativum)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -87,6 +88,11 @@
   "fruit.elongation": 5,
   "fruit.curvature01": 0.1,
   "fruit.gravitropism": 0.95,
+  "fruit.valveCount": 2,
+  "fruit.valveOpenDeg": 35,
+  "fruit.seedCount": 6,
+  "fruit.seedRadiusM": 0.0035,
+  "fruit.seedAlbedo": [0.12, 0.25, 0.05],
   "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
   "fruit.matureAlbedo": [0.195, 0.434, 0.068],
   "view.distanceM": 2.87,

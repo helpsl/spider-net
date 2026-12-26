@@ -7,7 +7,8 @@
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
   "wood.buttressReachRatio: an old tree's plank buttresses run metres out and up the bole, at the range's top",
-  "wood.woodAreaPerLeafArea: a thick bole, 1.5 .. 3 m across above the buttresses"
+  "wood.woodAreaPerLeafArea: a thick bole, 1.5 .. 3 m across above the buttresses",
+  "wood.fluteCount: the buttresses run on up the bole as shallow flutes; the tiered limbs swell the bole under them (estimates from photographs)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -37,6 +38,12 @@
   "material.leafTransmittanceRatio": 0.525,
   "growth.leafOutTimeYears": 0.16,
   "wood.disusedPipesPerYear": 0.04,
+  "wood.fluteCount": 6,
+  "wood.fluteDepthRatio": 0.05,
+  "wood.lumpDepthRatio": 0.03,
+  "wood.limbLobeRatio": 0.3,
+  "wood.oldWoodOnsetRadiusM": 0.1,
+  "wood.oldWoodFullRadiusM": 0.8,
   "growth.yearsToMaturity": 60,
   "growth.foliageSeasons": 1,
   "orders[0].branchingHabit": "Monopodial",

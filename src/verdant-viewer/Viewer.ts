@@ -3,16 +3,17 @@ import { plantGlb } from './host/mesh';
 import { cropWeightAt } from './host/output';
 import { InitCamera } from './Camera';
 import { BindBlock, Loc, MakeProg } from './Gl';
-import { BucketLods, DrawInstances, MoveAnchored, PickLods, PickMin, SlotsBusy, SortMs } from './Instances';
+import { BucketLods, CardMaskTexture, DrawInstances, HairBlend, HairShellsOver, MoveAnchored, PickLods, PickMin, SlotsBusy, SortBudgetMs, type HairPass } from './Instances';
 import { Clamp, M4 } from './Math';
 import { hexToRgb } from './host/params';
 import { AimSunVolume, MakeSunVolume, SunDepthEnd, SunDepthStart, SunView } from './SunVolume';
+import { AimSkyVolume, MakeSkyVolume, SkyDepthStart, SkyGather } from './SkyVolume';
 import { DaylightNow, GroundAlbedo } from './Sky';
 import { BladeUniforms, EvalRecorded, FrondUniforms, OrganNow, PlaceAxisBlades, PlaceCrownFronds, RecX, type AxisBladesGl, type CrownFrondGl } from './Organs';
 import { ClientBusy, Regenerate, RegenerateLive } from './Plant';
 import { ActivePresetName, PresetParams } from './Preset';
 import { cam, scene, state } from './Scene';
-import { FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, VsTubeWind, WindUnit, WindUnitRest, VeinUnit, DrawsBinding, DrawVec4s, ShadowUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake, FsWater } from './Shaders';
+import { FsInstShadow, CardUnit, FrameBinding, FrameFloats, FsLine, FsMain, FsMainOf, FsNone, FsSky, FsTubeBake, FsTubeSel, VsTubeWind, WindUnit, WindUnitRest, VeinUnit, UndersideUnit, SkinUnit, SkinNormalUnit, PetalUnit, DrawsBinding, DrawVec4s, ShadowUnit, SkyUnit, VsFrond, VsInstOf, VsInstPick, VsLine, VsMain, VsOrgan, VsSky, VsTube, VsTubeBake, FsWater } from './Shaders';
 import { CamTarget, GrowNow, LeafMul, SetTime, TimeFromState, TimeMax } from './Time';
 import { BakeTubes, CompactTubes, LodPxPerRad, PickTubes, TubeFarSides, TubeRanges, TubeThinPx, ViewFov, ViewFrustum, ViewOf, type TubeGl } from './Tubes';
 import { BindWind, WindFitError, WindTubes, type WindStep } from './Wind';
@@ -76,8 +77,10 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
     if (!context) throw new Error('WebGL2 is not supported in this browser.');
     const gl = scene.gl = context;
+    // (a lost context draws nothing, the page otherwise as it was: say so)
+    canvas.addEventListener('webglcontextlost', () => ShowError('The GPU dropped the view (out of its memory, or reset): reload the page.'));
 
-    const progMain = scene.progMain = MakeProg(VsMain, FsMain);
+    const progMain = scene.progMain = MakeProg(VsMain, FsMainOf(false, false, true));
     // the instances' draws (VsInstOf): the draw table's entries a binding, and a multi-draw where there is one
     {
       const B = scene.instBatchGpu, align = gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT) as number;
@@ -98,8 +101,10 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const progFrond = scene.progFrond = MakeProg(VsFrond, FsMain);
     // the sun's volume (SunVolume): each pass's vertex shader with no colour, its depth from the sun
     const sunVol = MakeSunVolume();
+    // the sky the plant leaves each place (SkyVolume): the same draws from over the sky
+    const skyVol = MakeSkyVolume();
     const shadowProgs = new Map<WebGLProgram, WebGLProgram>([
-      [progMain, MakeProg(VsMain, FsNone)], [progInst, MakeProg(vsInst, FsNone)], [progTube, MakeProg(VsTube, FsNone)],
+      [progMain, MakeProg(VsMain, FsNone)], [progInst, MakeProg(vsInst, FsInstShadow)], [progTube, MakeProg(VsTube, FsNone)],
       [progTubeFar, MakeProg(VsTube, FsNone)], [progOrgan, MakeProg(VsOrgan, FsNone)], [progFrond, MakeProg(VsFrond, FsNone)],
     ]);
     const progSky = MakeProg(VsSky, FsSky);
@@ -110,6 +115,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       BindBlock(p, 'Draws', DrawsBinding);
       gl.useProgram(p);
       gl.uniform1i(Loc(p, 'uShadow'), ShadowUnit);
+      gl.uniform1i(Loc(p, 'uSkyVis'), SkyUnit);
       gl.uniform1i(Loc(p, 'uWindBent'), WindUnit);
       gl.uniform1i(Loc(p, 'uWindRest'), WindUnitRest);
     }
@@ -202,7 +208,8 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
     const median = (a: number[]) => a.slice().sort((x, y) => x - y)[a.length >> 1];
     // (in the stats bar: once for each plant shown, and again on a click)
     let gpuFor: TubeGl | null = null, gpuWait = 0, reporting = false;
-    let sunDrawn: string | null = null, sunRedraws = 0;   // (what the sun's volume shows: sunKey; how often it was drawn)
+    let sunDrawn: string | null = null, sunRedraws = 0;
+    let skyDrawn: string | null = null;   // (what the sky's volume shows)   // (what the sun's volume shows: sunKey; how often it was drawn)
     // (the report's tries of the wind: bent each frame but the plant drawn at rest; or bent once, held)
     let windTry: '' | 'rest' | 'hold' = '', windHeldT = 0;
     const showGpu = async () => {
@@ -342,10 +349,12 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       ShowToast('Copied the report');
     });
     el('perf-close').addEventListener('click', () => reportPanel.classList.remove('show'));
+    let frameMs = 0;   // the last frame's time (SortBudgetMs)
     const loop = (now: number) => {
       const cpuFrom = performance.now();
       const dt = Math.min(0.05, (now - lastT) * 0.001);
       if (now > lastT && now - lastT < 2000) showFps(now - lastT);   // (not a hidden tab's gap)
+      frameMs = now > lastT ? Math.min(2000, now - lastT) : 0;
       lastT = now;
       let drawnTris = 0;
       if (scene.ontogenyPlaying) {
@@ -378,7 +387,9 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         target[1] + Math.sin(cam.pitch) * cam.dist,
         target[2] + Math.cos(cam.pitch) * Math.cos(cam.yaw) * cam.dist,
       ];
-      const proj = M4.persp(ViewFov, canvas.width / canvas.height, 0.05, 80);
+      // (80 m deep, or 3 × the zoom past 26 m: its near plane moved with it, so the depth's precision holds)
+      const far = Math.max(80, 3 * cam.dist);
+      const proj = M4.persp(ViewFov, canvas.width / canvas.height, Math.max(0.05, far / 1600), far);
       proj[8] = scene.viewShift[0];   // (clip x and y gain these × -z: the picture moves by them, in half-screens)
       proj[9] = -scene.viewShift[1];
       const vp = M4.mul(proj, M4.lookAt(eye, target, [0, 1, 0]));
@@ -389,6 +400,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
       // its levels of detail picked for its own pixels (SunView)
       const shadowsOn = day.sun[1] > 0 && state.debugMode === 0;
       if (shadowsOn) AimSunVolume(sunVol, day.sunDir, scene.curBounds.min, scene.curBounds.max);
+      AimSkyVolume(skyVol, scene.curBounds.min, scene.curBounds.max);
       const pxPerRad = LodPxPerRad(canvas);
       const sunView = SunView(sunVol);
       // the tubes' sides by size on screen (and in the sun's volume), and what's in view: picked on the GPU
@@ -425,6 +437,8 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         const sh = ex(day.sh);
         for (let q = 0; q < 9; q++) put(68 + q * 4, sh.slice(q * 3, q * 3 + 3));
         for (let q = 0; q < 5; q++) put(104 + q * 4, day.perez.slice(q * 3, q * 3 + 3));
+        put(FrameFloats - 8, [...skyVol.min, shadowsOn && skyVol.filled ? 1 : 0]);
+        put(FrameFloats - 4, [...skyVol.size, skyVol.cell]);
         [vp, sunVol.vp].forEach((m, q) => {
           put(0, m);
           put(32, q ? sunView.eye : eye);
@@ -456,6 +470,27 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           gl.bindVertexArray(lineVAO);
           gl.drawArrays(gl.LINES, 0, lineCount);
         }
+        // (the camera's pass: hairs close up, Material.hairs; a fruit's skin and petals the reproductive material's)
+        const hairs: HairPass | undefined = shadow || only !== undefined || !curMaterials ? undefined : {
+          of: (name: string) => curMaterials?.[name === 'fruitSkin' || name === 'petals' ? 'reproductive' : name as 'wood' | 'leaves' | 'reproductive' | 'support']?.hairs,
+          pxPerRad: LodPxPerRad(canvas), eye,
+        };
+        // a mesh's hairs over the plant's bounds: drawn again by `draw` a shell at a time
+        const drawHairs = (prog: WebGLProgram, mat: string | undefined, draw: () => void) => {
+          const h = hairs && mat ? hairs.of(mat) : undefined, uShell = Loc(prog, 'uShell'), uHair = Loc(prog, 'uHair');
+          if (!hairs || !h || !uShell || !uHair) return;
+          const lo = scene.curBounds.min, hi = scene.curBounds.max;
+          const most = HairShellsOver(h.lengthM, hairs, lo, [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]);
+          if (!most) return;
+          gl.uniform4f(uHair, h.color[0], h.color[1], h.color[2], h.cover01);
+          HairBlend(true);
+          for (let k = 1; k <= most; k++) {
+            gl.uniform4f(uShell, k / most, h.lengthM, hairs.pxPerRad, most);
+            draw();
+          }
+          gl.uniform4f(uShell, 0, 0, 0, 0);
+          HairBlend(false);
+        };
         for (const base of [progMain, progInst, progTube, progTubeFar, progOrgan, progFrond]) {
           const prog = shadow ? shadowProgs.get(base)! : base;
           const tubePass = base === progTube || base === progTubeFar;
@@ -470,9 +505,25 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
           const uAbaxialLoc = Loc(prog, 'uAbaxial');
           const uVeinLoc = Loc(prog, 'uVein'), uVeinOnLoc = Loc(prog, 'uVeinOn');
           if (uVeinLoc) gl.uniform1i(uVeinLoc, VeinUnit);
+          const uUnderLoc = Loc(prog, 'uUnder'), uUnderOnLoc = Loc(prog, 'uUnderOn');
+          if (uUnderLoc) gl.uniform1i(uUnderLoc, UndersideUnit);
+          const uSkinOnLoc = Loc(prog, 'uSkinOn'), uPetalOnLoc = Loc(prog, 'uPetalOn');
+          ([['uSkin', SkinUnit], ['uSkinN', SkinNormalUnit], ['uPetal', PetalUnit]] as const).forEach(([name, unit]) => { const l = Loc(prog, name); if (l) gl.uniform1i(l, unit); });
+          const uCardMaskLoc = Loc(prog, 'uCardMask'), uCardCutLoc = Loc(prog, 'uCardCut');
+          if (uCardMaskLoc) {
+            gl.uniform1i(uCardMaskLoc, CardUnit);
+            gl.activeTexture(gl.TEXTURE0 + CardUnit);
+            gl.bindTexture(gl.TEXTURE_2D_ARRAY, CardMaskTexture());
+            gl.activeTexture(gl.TEXTURE0);
+          }
           const setMat = (name: string | undefined) => {
-            // (a mesh without a material's name: drawn as without materials)
-            const q = curMaterials && name && name !== 'images' ? curMaterials[name as 'wood' | 'leaves' | 'reproductive' | 'support'] : undefined;
+            // (a mesh without a material's name: drawn as without materials; a fruit's skin and
+            // petals, PartMaterial fruitSkin and petals: the reproductive material's light, their
+            // pattern drawn below from PlantMaterials.fruitSkin and petals)
+            const surface = name === 'fruitSkin' || name === 'petals';
+            const q = curMaterials && name && name !== 'images' ? curMaterials[surface ? 'reproductive' : name as 'wood' | 'leaves' | 'reproductive' | 'support' | 'leafCards'] : undefined;
+            // (the cards' alpha test: PlantMaterials.leafCards, alphaMode MASK)
+            if (uCardCutLoc) gl.uniform1f(uCardCutLoc, q && q.alphaMode === 'MASK' && q.alphaCutoff != null ? q.alphaCutoff : 0.5);
             const dt = q && q.extensions && q.extensions.KHR_materials_diffuse_transmission;
             gl.uniform4f(uMatLoc, q ? q.pbrMetallicRoughness.roughnessFactor : 0.7, dt ? dt.diffuseTransmissionFactor || 0 : 0, !q || q.doubleSided ? 1 : 0, 0);
             gl.uniform3fv(uSSSLoc, dt && dt.diffuseTransmissionColorFactor ? dt.diffuseTransmissionColorFactor : [1, 1, 1]);
@@ -480,13 +531,44 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             const sheen: readonly [number, number, number] = sh ? sh.sheenColorFactor : [0, 0, 0];
             gl.uniform4f(uSheenLoc, ...sheen, sh ? sh.sheenRoughnessFactor : 0);
             gl.uniform2f(uCoatLoc, cc ? cc.clearcoatFactor : 0, cc ? cc.clearcoatRoughnessFactor : 0);
-            gl.uniform4f(uAbaxialLoc, abaxial[0], abaxial[1], abaxial[2], name === 'leaves' && (!q || q.doubleSided) ? 1 : 0);
+            gl.uniform4f(uAbaxialLoc, abaxial[0], abaxial[1], abaxial[2], (name === 'leaves' || name === 'leafCards') && (!q || q.doubleSided) ? 1 : 0);
             // the leaves' veins (normalTexture; its image's A the transmission's)
             const vein = q && q.normalTexture ? VeinTexture(q.normalTexture.index) : null;
             if (uVeinOnLoc) gl.uniform2f(uVeinOnLoc, vein ? 1 : 0, vein && dt && dt.diffuseTransmissionTexture ? 1 : 0);
             if (vein) {
               gl.activeTexture(gl.TEXTURE0 + VeinUnit);
               gl.bindTexture(gl.TEXTURE_2D, vein);
+            }
+            // the leaves' underside (its sori): its own image on back faces
+            const under = vein && q && q.underside ? VeinTexture(q.underside.texture.index) : null;
+            if (uUnderOnLoc) gl.uniform4f(uUnderOnLoc, ...(q && q.underside ? q.underside.soriColor : [0, 0, 0]) as [number, number, number], under ? 1 : 0);
+            if (under) {
+              gl.activeTexture(gl.TEXTURE0 + UndersideUnit);
+              gl.bindTexture(gl.TEXTURE_2D, under);
+            }
+            // a fruit's skin and the petals (PlantMaterials.fruitSkin, petals)
+            if (uSkinOnLoc || uPetalOnLoc) {
+              const skin = name === 'fruitSkin' && curMaterials ? curMaterials.fruitSkin : undefined;
+              const petals = name === 'petals' && curMaterials ? curMaterials.petals : undefined;
+              gl.uniform4f(uSkinOnLoc, skin && skin.pattern !== undefined ? 1 : 0, skin && skin.normal !== undefined ? 1 : 0, skin ? skin.blush01 : 0, skin ? skin.stripeContrast01 : 0);
+              if (skin) {
+                gl.uniform4f(Loc(prog, 'uBlush'), skin.blushColor[0], skin.blushColor[1], skin.blushColor[2], skin.blushStreaks01);
+                gl.uniform3fv(Loc(prog, 'uBlushToward'), skin.blushToward);
+                gl.uniform3fv(Loc(prog, 'uRusset'), skin.russetColor);
+                gl.uniform3fv(Loc(prog, 'uLenticel'), skin.lenticelColor);
+                gl.uniform3fv(Loc(prog, 'uNetting'), skin.nettingColor);
+              }
+              gl.uniform4f(uPetalOnLoc, petals ? 1 : 0, petals ? petals.edgeTranslucency01 : 0, petals ? petals.lobeCount : 1, 0);
+              if (petals) {
+                gl.uniform3fv(Loc(prog, 'uPetalVein'), petals.veinColor);
+                gl.uniform3fv(Loc(prog, 'uPetalEye'), petals.eyeColor);
+                gl.uniform3fv(Loc(prog, 'uPetalSpot'), petals.spotColor);
+              }
+              ([[skin && skin.pattern, SkinUnit], [skin && skin.normal, SkinNormalUnit], [petals && petals.texture, PetalUnit]] as const).forEach(([index, unit]) => {
+                gl.activeTexture(gl.TEXTURE0 + unit);
+                gl.bindTexture(gl.TEXTURE_2D, index !== undefined ? VeinTexture(index) : null);
+              });
+              gl.activeTexture(gl.TEXTURE0);
             }
           };
           if (tubePass && tubeGL) {
@@ -499,6 +581,11 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
               gl.activeTexture(gl.TEXTURE0 + i);
               gl.bindTexture(gl.TEXTURE_2D, t);
             });
+            // (lobes of limbs shed, in growth playback: unit 11)
+            gl.activeTexture(gl.TEXTURE11);
+            gl.bindTexture(gl.TEXTURE_2D, tubeGL.shedTex);
+            gl.uniform1i(u('uShed'), 11);
+            gl.uniform3f(u('uShedT'), bk.t, ts.growth ? ts.growth.age : 0, tubeGL.shedTex ? 1 : 0);
             const bark = curMaterials && curMaterials.wood && curMaterials.wood.extras && curMaterials.wood.extras.bark;
             gl.uniform1i(u('uLen'), 7);
             gl.uniform1f(u('uThin'), TubeThinPx / (shadow ? sunView.pxPerRad : LodPxPerRad(canvas)));
@@ -514,11 +601,20 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
               gl.bindTexture(gl.TEXTURE_2D, index !== undefined ? VeinTexture(index) : null);
             });
             gl.uniform3fv(u('uBark2'), bark ? bark.secondaryColor : [0, 0, 0]);
+            const outer = bark ? bark.outer : undefined;
+            gl.uniform4f(u('uBarkOuter'), outer ? outer.color[0] : 0, outer ? outer.color[1] : 0, outer ? outer.color[2] : 0, outer && !scene.perfNoBark ? 1 : 0);
             const oldBark = bark ? bark.old : undefined;
             gl.uniform4f(u('uBarkOld'), oldBark ? oldBark.color[0] : 0, oldBark ? oldBark.color[1] : 0, oldBark ? oldBark.color[2] : 0, oldBark && !scene.perfNoBark ? oldBark.fromRadiusM : 0);
             gl.uniform1f(u('uBarkOldKind'), oldMaps ? 1 : 0);
             const youngBark = bark ? bark.young : undefined;
             gl.uniform4f(u('uBarkYoung'), youngBark ? youngBark.color[0] : 0, youngBark ? youngBark.color[1] : 0, youngBark ? youngBark.color[2] : 0, youngBark && !scene.perfNoBark ? youngBark.toRadiusM : 0);
+            // moss and lichen over the bark (BarkExtras.moss, lichen)
+            ([[bark && bark.moss, 'uMoss', 'uMossAt', 'uMossForm'], [bark && bark.lichen, 'uLichen', 'uLichenAt', 'uLichenForm']] as const).forEach(([layer, colorName, atName, formName]) => {
+              const on = layer && !scene.perfNoBark;
+              gl.uniform4f(u(colorName), on ? layer.color[0] : 0, on ? layer.color[1] : 0, on ? layer.color[2] : 0, on ? layer.cover01 : 0);
+              gl.uniform4f(u(atName), on ? layer.upward01 : 0, on ? layer.shade01 : 0, on ? layer.fullFromRadiusM : 1, on ? layer.patchM : 1);
+              gl.uniform4f(u(formName), on ? layer.furrowToRidgeRatio : 1, on ? layer.halfHeightM : 0, on ? layer.patchiness01 : 1, 0);
+            });
             gl.uniform1i(u('uBakeA'), 5);
             gl.uniform1i(u('uBakeB'), 6);
             gl.uniform1i(u('uPts'), 0);
@@ -529,10 +625,15 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             gl.uniform2fv(u('uDieDown'), ts.dieDown || [2, 3]);
             gl.uniform1f(u('uJunction'), ts.junctionSwell || 0);
             gl.uniform1f(u('uRootJunction'), ts.rootJunctionSwell || 0);
+            gl.uniform2f(u('uJointBark'), ts.barkRidge || 0, ts.collarWrinkles || 0);
             // (an older build's set may have none)
             const cs: Partial<TubeSet['crossSection']> = ts.crossSection || {};
             gl.uniform4f(u('uRib'), cs.ribCount || 0, cs.ribDepth || 0, cs.buttressCount || 0, cs.buttressReach || 0);
             gl.uniform3f(u('uPad'), cs.padWidth || 1, cs.padThickness || 1, cs.padRadius || 0);
+            gl.uniform3f(u('uCorner'), cs.cornerRounding || 0, (cs.cornerRoundRadius || [0, 0])[0], (cs.cornerRoundRadius || [0, 0])[1]);
+            const oldWood = cs.oldWoodRadius || [0, 0];
+            gl.uniform4f(u('uFlute'), cs.fluteCount || 0, cs.fluteDepth || 0, cs.fluteTwist || 0, cs.lumpDepth || 0);
+            gl.uniform4f(u('uOld'), cs.lumpLength || 1, cs.lobeMax || 0, oldWood[0], oldWood[1]);
             tubeGL.draws.forEach((d, k) => {
               const n = slot.count[k];
               if (!n || (d.sides <= TubeFarSides) !== (base === progTubeFar)) return;
@@ -555,17 +656,21 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             gl.activeTexture(gl.TEXTURE0);
             gl.uniform1i(u('uOrg'), 0);
             for (const e of recGL) if (e.blades) PlaceAxisBlades(e.blades, RecX(e.os));
-            for (const o of [...organGL, ...recGL.filter(e => e.blades && e.blades.n).map(e => e.blades as AxisBladesGl)]) {
-              const os = o.set, B = os.blade;
-              gl.bindTexture(gl.TEXTURE_2D, o.tex);
-              gl.uniform1i(u('uRows'), os.rows);
-              gl.uniform1i(u('uCols'), os.cols);
-              gl.uniform1f(u('uX'), Clamp(OrganNow() / Math.max(0.05, os.years), 0.08, 1));
-              BladeUniforms(prog, B);
-              gl.bindVertexArray(o.vao);
-              gl.drawElementsInstanced(gl.TRIANGLES, o.count, gl.UNSIGNED_SHORT, 0, o.n);
-              drawnTris += o.count / 3 * o.n;
-            }
+            const blades = () => {
+              for (const o of [...organGL, ...recGL.filter(e => e.blades && e.blades.n).map(e => e.blades as AxisBladesGl)]) {
+                const os = o.set, B = os.blade;
+                gl.bindTexture(gl.TEXTURE_2D, o.tex);
+                gl.uniform1i(u('uRows'), os.rows);
+                gl.uniform1i(u('uCols'), os.cols);
+                gl.uniform1f(u('uX'), Clamp(OrganNow() / Math.max(0.05, os.years), 0.08, 1));
+                BladeUniforms(prog, B);
+                gl.bindVertexArray(o.vao);
+                gl.drawElementsInstanced(gl.TRIANGLES, o.count, gl.UNSIGNED_SHORT, 0, o.n);
+                drawnTris += o.count / 3 * o.n;
+              }
+            };
+            blades();
+            drawHairs(prog, 'leaves', blades);
             gl.bindTexture(gl.TEXTURE_2D, null);
           } else if (base === progFrond) {
             const u = (k: string) => Loc(prog, k);
@@ -615,8 +720,12 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
               gl.uniform1f(Loc(prog, 'uOrigin'), m.origin);
               gl.uniform1f(uRateXLoc, Clamp(OrganNow() / Math.max(0.05, m.years), 0.08, 1) - 1);
               gl.bindVertexArray(m.vao);
-              gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
-              drawnTris += m.count / 3;
+              const mesh = () => {
+                gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+                drawnTris += m.count / 3;
+              };
+              mesh();
+              drawHairs(prog, m.mat, mesh);
             }
             gl.uniform1f(uRateXLoc, 0);
             // recorded organ sets: re-evaluated at the organs' time where cheap
@@ -631,8 +740,12 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
               gl.uniform1f(uVTimeLoc, m.vtime);
               gl.uniform1f(Loc(prog, 'uOrigin'), m.origin);
               gl.bindVertexArray(m.vao);
-              gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
-              drawnTris += m.count / 3;
+              const mesh = () => {
+                gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+                drawnTris += m.count / 3;
+              };
+              mesh();
+              drawHairs(prog, m.mat, mesh);
             }
           } else {
             const pxPerRad = LodPxPerRad(canvas);
@@ -646,7 +759,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
               gl.uniform3fv(Loc(prog, 'uCullU'), VF.up);
               gl.uniform4f(Loc(prog, 'uCullC'), VF.cV, VF.sV, VF.cH, VF.sH);
             }
-            scene.jobUntil = performance.now() + SortMs;
+            scene.jobUntil = performance.now() + SortBudgetMs(frameMs);
             // (the shadow's pass: the levels picked for the sun's view, sorted on the GPU too)
             const slot = shadow ? 1 : 0, at = shadow ? sunView : view, px = shadow ? sunView.pxPerRad : pxPerRad;
             if (scene.progInstPick) {
@@ -656,7 +769,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
             for (const im of instMeshes) if (im && im.lod) BucketLods(im, im.slots[slot], at, px, 0.12);
             for (const im of instMeshes) if (im && !im.lod && im.anch) MoveAnchored(im, curPlayback ? g : curTop);
             const pass = { g, leafK: LeafMul(g) / LeafMul(curTop), growIn: Math.max(0.5, 0.1 * curYears), years: curYears, playback: curPlayback, cull: !!VF && !shadow };
-            const tris = DrawInstances(prog, instMeshes, pass, slot, setMat);
+            const tris = DrawInstances(prog, instMeshes, pass, slot, setMat, hairs);
             if (!shadow) drawnTris += tris;
           }
         }
@@ -698,8 +811,34 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
         sunDrawn = sunKey;
         drawSun();
       }
+      // the sky's view of the plant from each of its directions, once the sun's levels are picked
+      // (its draws take them), when what it shows has changed but for the sun
+      const skyKey = shadowsOn ? JSON.stringify([skyVol.min, skyVol.size, scene.shadowVer, GrowNow(), OrganNow(), cropW, { ...state, wind: 0 },
+        tubeGL?.bake.key, tubeGL?.slots[1].selKey, tubeGL?.slots[1].ver]) : null;
+      if (shadowsOn && skyKey !== skyDrawn && !SlotsBusy(instMeshes, 1)) {
+        skyDrawn = skyKey;
+        const shown = drawnTris, r = Math.hypot(...skyVol.size);
+        BindWind(tubeGL, false);
+        skyVol.dirs.forEach((d, k) => {
+          gl.bindBuffer(gl.UNIFORM_BUFFER, frameBufs[1]);
+          gl.bufferSubData(gl.UNIFORM_BUFFER, 0, skyVol.vps[k]);
+          gl.bufferSubData(gl.UNIFORM_BUFFER, 32 * 4, new Float32Array([skyVol.min[0] + skyVol.size[0] / 2 + d[0] * 1000 * r, skyVol.min[1] + skyVol.size[1] / 2 + d[1] * 1000 * r, skyVol.min[2] + skyVol.size[2] / 2 + d[2] * 1000 * r]));
+          SkyDepthStart(skyVol, k);
+          drawPasses(undefined, true);
+        });
+        gl.bindBuffer(gl.UNIFORM_BUFFER, frameBufs[1]);
+        gl.bufferSubData(gl.UNIFORM_BUFFER, 0, sunVol.vp);
+        gl.bufferSubData(gl.UNIFORM_BUFFER, 32 * 4, new Float32Array(sunView.eye));
+        gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+        SkyGather(skyVol);
+        BindWind(tubeGL, true);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        drawnTris = shown;
+      }
       gl.activeTexture(gl.TEXTURE0 + ShadowUnit);
       gl.bindTexture(gl.TEXTURE_3D, shadowsOn ? sunVol.tex : null);
+      gl.activeTexture(gl.TEXTURE0 + SkyUnit);
+      gl.bindTexture(gl.TEXTURE_3D, shadowsOn && skyVol.filled ? skyVol.tex : null);
       gl.activeTexture(gl.TEXTURE0);
       // a plant new on screen, once it stands still: measured over the next frames
       if (tubeGL !== gpuFor) {

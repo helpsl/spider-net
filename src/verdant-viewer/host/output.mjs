@@ -214,6 +214,9 @@ globalThis.VerdantConstants = Object.freeze({
     const tubes = set.tubes.slice(), points = set.points.slice(), tv = new DataView(tubes.buffer), pv = new DataView(points.buffer);
     const gp = new DataView(g.points.buffer, g.points.byteOffset), radiusMax = Math.max(set.radiusMax, g.radiusMax);
     const formedAt = (/** @type {number} */ j) => gp.getUint16(j * TUBE_GROWTH_POINT_BYTES, true) / 65535 * g.timeMax;
+    // (TubeGrowth.shedLobes: each record's offset by its point)
+    const shed = new Map(), sl = g.shedLobes, sv = new DataView(sl ? sl.buffer : new ArrayBuffer(0), sl ? sl.byteOffset : 0, sl ? sl.byteLength : 0);
+    for (let o = 0; o + 12 <= sv.byteLength; o += 12) shed.set(sv.getUint32(o, true), o);
     for (let i = 0; i < set.tubeCount; i++) {
       const tube = decodeTube(set, i), first = tube.first;
       let shown = 0;
@@ -229,6 +232,19 @@ globalThis.VerdantConstants = Object.freeze({
           let a = ao[0];
           for (let q = 0; q + 1 < TUBE_AO_TIMES.length; q++) if (x > TUBE_AO_TIMES[q]) a = ao[q] + (ao[q + 1] - ao[q]) * Math.min(1, (x - TUBE_AO_TIMES[q]) / (TUBE_AO_TIMES[q + 1] - TUBE_AO_TIMES[q]));
           points[c + 10] = Math.round(a * 255);
+        }
+        // (lobes under limbs: none before the point's limbs began, growing in to the age; and those
+        // of limbs shed, from when they began to when shed, gone once grown over)
+        const onset = gp.getUint8(j * TUBE_GROWTH_POINT_BYTES + 15) / 255 * g.age, lobesIn = Math.min(1, Math.max(0, (t - onset) / Math.max(1e-9, g.age - onset)));
+        const sh = shed.get(j);
+        let shedIn = 0;
+        if (sh !== undefined) {
+          const t0 = sv.getUint8(sh + 8) / 255 * g.age, t1 = sv.getUint8(sh + 9) / 255 * g.age, t2 = sv.getUint8(sh + 10) / 255 * g.age;
+          shedIn = Math.min(1, Math.max(0, t < t1 ? (t - t0) / Math.max(t1 - t0, 1e-6) : 1 - (t - t1) / Math.max(t2 - t1, 1e-6)));
+        }
+        for (let q = 0; q < 4; q++) {
+          const lobe = pv.getInt8(c + 12 + q) / 127 * lobesIn + (sh !== undefined ? Math.max(-1, sv.getInt8(sh + 4 + q) / 127) * shedIn : 0);
+          pv.setInt8(c + 12 + q, Math.round(Math.min(1, Math.max(-1, lobe)) * 127));
         }
         if (k === shown) {
           // (the growing tip: from the last point formed toward this one)

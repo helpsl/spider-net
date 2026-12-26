@@ -11,7 +11,8 @@
   "the trunk stands straight (no lean to the light or the wind), bears limbs over its upper half and forks at its top into three, wide apart",
   "digitate leaves: seven narrow leaflets, a sparse wet-season crown",
   "in leaf for the wet season only: the leaves yellow and are shed as it ends",
-  "limbs: short, rising, crooked, wind-flagged; few orders of stubby twigs"
+  "limbs: short, rising, crooked, wind-flagged; few orders of stubby twigs",
+  "wood.fluteCount: the bole folded into broad vertical ridges, lumpy, swelling into its limbs (estimates from photographs of Adansonia digitata)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -48,6 +49,13 @@
   "wood.woodAreaPerLeafArea": 0.0013,
   "wood.pipeModelExponent": 2,
   "wood.disusedPipesPerYear": 0.12,
+  "wood.fluteCount": 10,
+  "wood.fluteDepthRatio": 0.08,
+  "wood.lumpDepthRatio": 0.12,
+  "wood.lumpLengthRatio": 1,
+  "wood.limbLobeRatio": 0.3,
+  "wood.oldWoodOnsetRadiusM": 0.15,
+  "wood.oldWoodFullRadiusM": 0.8,
   "wood.junctionRadiusSmoothing": 0.8,
   "wood.junctionWeld": 0.25,
   "wood.caudexSwelling": 0.9,

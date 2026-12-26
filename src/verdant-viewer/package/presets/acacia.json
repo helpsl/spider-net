@@ -6,7 +6,8 @@
   "Umbrella thorn (Vachellia tortilis): a short trunk, limbs from low on it that rise and spread into a broad flat-topped crown; tiny bipinnate leaves",
   "orders[0].armature.stipularSpineLengthM: paired white stipular spines",
   "wood.barkPattern: rough, fissured bark",
-  "orders[1].tropism.gravitropism: the main limbs rise in a V from the trunk and spread, not droop"
+  "orders[1].tropism.gravitropism: the main limbs rise in a V from the trunk and spread, not droop",
+  "orders[0].leaf.rachillaRadiusRatio: each pinna's leaflets on its own slender stalk (rachilla), about 0.3 mm across on the 5 cm leaf: an estimate from the leaf's proportions (the floras give the leaf's size and pinna count, not the stalks' width)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -66,6 +67,7 @@
   "orders[4].internodeLengthM": 0.025,
   "orders[0].leaf.complexity": "Pinnate",
   "orders[0].leaf.compoundOrder": 2,
+  "orders[0].leaf.rachillaRadiusRatio": 0.003,
   "orders[0].leaf.pinnaPairCount": 3,
   "orders[0].leaf.subPinnaPairCount": 6,
   "orders[0].leaf.sizeM": 0.05,

@@ -6,7 +6,8 @@
   "orders[0].leaf.circinateCoil: a fibrous trunk under a crown of fern fronds; new fronds unroll, dead ones hang as a skirt",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "wood.barkPattern: a mantle of old roots",
-  "orders[0].leaf.subPinnaPairCount: Dicksonia pinnae carry 20 or more pairs of pinnules; 12 is the most the frond draws"
+  "orders[0].leaf.subPinnaPairCount: Dicksonia pinnae carry 20 or more pairs of pinnules; 12 is the most the frond draws",
+  "orders[0].leaf.rachillaRadiusRatio: each pinna's own rachis about 3 .. 4 mm across where it leaves the frond's, carrying its pinnules: an estimate from the frond's proportions"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -41,6 +42,7 @@
   "orders[0].tropism.phototropism": 0.4,
   "orders[0].leaf.complexity": "Pinnate",
   "orders[0].leaf.compoundOrder": 2,
+  "orders[0].leaf.rachillaRadiusRatio": 0.0008,
   "orders[0].leaf.laminaAspect": 0.35,
   "orders[0].leaf.pinnaPairCount": 28,
   "orders[0].leaf.subPinnaPairCount": 12,

@@ -15,9 +15,11 @@ export type Phyllo = 'spiral' | 'distichous' | 'decussate' | 'whorled';
 export type CrossSectionMode = 'circular' | 'ribbed' | 'cladode_flat';
 export type ClimbingMode = 'none' | 'twining' | 'adventitious_cling' | 'tied' | 'tendril';
 export type LeafComplexity = 'simple' | 'pinnate' | 'palmate' | 'needle' | 'spine_cluster';
-export type LeafVenation = 'none' | 'pinnate' | 'parallel';
+export type LeafVenation = 'none' | 'pinnate' | 'parallel' | 'dichotomous';
+export type LeafSori = 'none' | 'dots' | 'lines';
 export type Lobing = 'pinnate' | 'palmate';
-export type InflorescenceType = 'none' | 'solitary' | 'raceme' | 'tiered_whorl' | 'panicle' | 'umbel' | 'capitulum' | 'strobilus' | 'spike';
+export type InflorescenceType = 'none' | 'solitary' | 'raceme' | 'tiered_whorl' | 'panicle' | 'umbel' | 'capitulum' | 'strobilus' | 'spike' | 'cyme';
+export type CymeForm = 'dichasial' | 'scorpioid';
 export type SpikeFloret = 'scale' | 'spikelet' | 'flower';
 export type StaminateLayout = 'none' | 'catkin';
 export type StaminatePosition = 'terminal' | 'axillary';
@@ -157,6 +159,30 @@ export interface FlatParams {
   buttressCount: number;
   /** Buttress Reach. Range 0 .. 1.4. Default 0. */
   buttressReach: number;
+  /** Stem Corners: stems angled in section, a rounded regular polygon of this many corners (under 3: round). Range 0 .. 8. Default 0. */
+  stemCorners: number;
+  /** Stem Corner Rounding: each corner's radius x the stem's radius, 0 sharp, 1 round. Range 0 .. 1. Default 0.3. */
+  stemCornerRounding: number;
+  /** Stem Corners Round Off (m of radius): a lignifying stem's corners round from half this radius to round at it (lavender, rosemary, sage 0.002 .. 0.004). 0: never (mint, basil, nettle, sedges). Range 0 .. 0.05. Default 0. */
+  stemCornerRoundRadius: number;
+  /** Flutes: ridges and grooves up an old stem, this many round it (under 2: none). Range 0 .. 16. Default 0. */
+  fluteCount: number;
+  /** Flute Depth: half the ridge-to-groove depth, x radius. Range 0 .. 0.35. Default 0. */
+  fluteDepth: number;
+  /** Flute Twist: the flutes' lean from the axis at the trunk's surface, degrees (the spiral grain). Range -45 .. 45. Default 0. */
+  fluteTwist: number;
+  /** Lumps: an old stem's broad irregularity, x radius. Range 0 .. 0.3. Default 0. */
+  lumpDepth: number;
+  /** Lump Length: how far along the stem the lumps change, x the trunk's radius at breast height. Range 0.3 .. 10. Default 1.5. */
+  lumpLength: number;
+  /** Limb Lobes: the stem swollen under each large limb, x the limb's radius. Range 0 .. 1. Default 0. */
+  limbLobe: number;
+  /** Limb Lobe Length: how far down the stem a lobe fades, x the stem's diameter. Range 0.5 .. 10. Default 2.5. */
+  limbLobeLength: number;
+  /** Old Wood Onset (m): the stem radius the flutes, lumps and lobes begin at. Range 0.002 .. 1. Default 0.04. */
+  oldWoodOnsetRadius: number;
+  /** Old Wood Full (m): the stem radius they are full from. Range 0.005 .. 3. Default 0.25. */
+  oldWoodFullRadius: number;
   /** Internode Constriction: a waist midway between two nodes, the stem narrowed there by this fraction of its radius; a stem may have a nodal ring too. Range 0 .. 0.85. Default 0. */
   internodeConstriction: number;
   /** Nodal Ring Bulge (Culm): a ring at each node, the stem swollen there by this x radius. Range 0 .. 0.5. Default 0. */
@@ -296,6 +322,14 @@ export interface FlatParams {
   inflorescenceType: InflorescenceType;
   /** Inflorescence Position. Default "terminal". */
   inflPos: InflPos;
+  /** Cauliflorous: the highest branch order that bears flowers along its old wood (0 the trunk alone; more, ramiflory). Range 0 .. 8. Default 0. */
+  cauliflorousMaxOrder: number;
+  /** Cauliflorous: flowers at each place on the old wood, side by side round the stem (a fascicle). Range 1 .. 12. Default 1. */
+  cauliflorousCluster: number;
+  /** Cauliflorous: the share of the old wood's nodes that flower; null = every other node at about a half. Range 0 .. 1. Default null. */
+  cauliflorousNodeShare: number | null;
+  /** Axillary: flowers in every leaf axil, whether or not a branch grew there; false = only at the nodes that bore a branch. Default false. */
+  axillaryLeafNodes: boolean;
   /** Terminal Organ. Default "none". */
   terminalOrgan: TerminalOrgan;
   /** Growth dates (the plant's year, see PlantParams.d.ts VerdantGrowth). */
@@ -316,19 +350,43 @@ export interface FlatParams {
   petalJitter: number;
   /** Corolla Whorls (Double). Range 1 .. 4. Default 1. */
   corollaWhorls: number;
+  /** Outer Whorl Angle off the flower's axis (0 upright, 90 flat, past 90 hanging: an iris's falls); null = from corollaCup. Range 0 .. 170. Default null. */
+  outerWhorlAngleDeg: number | null;
+  /** Inner Whorl Angle off the flower's axis (an iris's standards about 15); null = from corollaCup. Range 0 .. 170. Default null. */
+  innerWhorlAngleDeg: number | null;
+  /** Inner Whorl Length (× the outer's). Range 0.1 .. 2. Default 0.68. */
+  innerWhorlLength: number;
+  /** Inner Whorl Width (× the outer's). Range 0.2 .. 3. Default 1. */
+  innerWhorlWidth: number;
+  /** Inner Whorl Apex (Pointed↔Rounded); null = the petal apex. Range 0 .. 1. Default null. */
+  innerWhorlApexShape: number | null;
+  /** Albedo of the innermost whorl's tepals; null = the petal albedo. Range 0.01 .. 0.85 each channel. Default null. */
+  innerWhorlAlbedo: HexColor | null;
   /** Corolla Fusion (Free ↔ Sympetalous). Range 0 .. 1. Default 0. */
   corollaFusion: number;
   /** Floral Symmetry. Default "actinomorphic". */
   floralSymmetry: FloralSymmetry;
-  /** Spathe Wrap. Range 0 .. 1. Default 0. */
+  /** Spathe Wrap: the spathe's length as a share of spatheLength; above 0.08 a spathe (a large bract) stands at the stalk's top, below the flowers. Range 0 .. 1. Default 0. */
   spatheWrap: number;
+  /** Spathes: bracts like it evenly round the stalk's top (a bougainvillea's 3). Range 1 .. 12. Default 1. */
+  spatheCount: number;
+  /** A spathe's length (m) at a spatheWrap of 1; null = 1.94 × the petal length, at least 8 cm. Range 0.005 .. 0.6. Default null. */
+  spatheLength: number | null;
+  /** A spathe's width over its length. Range 0.1 .. 1.5. Default 0.96. */
+  spatheWidth: number;
+  /** The angle (degrees) a spathe leans from the stalk's line; null = about 16. Range 0 .. 120. Default null. */
+  spatheSpread: number | null;
+  /** Albedo of the spathe, from its base; null = the petal albedo. Range 0.01 .. 0.85 each channel. Default null. */
+  spatheAlbedo: HexColor | null;
+  /** Albedo of the spathe's tip; null = the spathe albedo (white, when that is null too). Range 0.01 .. 0.85 each channel. Default null. */
+  spatheTipAlbedo: HexColor | null;
   /** Albedo: petal. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.85, 0.717, 0.76], "#eddce2". */
   petalAlbedo: HexColor;
   /** Albedo of the petal tips, the petal's colour running to it from the base; null = the petal albedo, a little paler at the tip. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default null. */
   petalTipAlbedo: HexColor | null;
   /** Peduncle length (m): a solitary flower's stalk is 0.55 of it; a strobilus ignores it; a capitulum's neck; an umbel's peduncle (rays 0.45 of it, at least 0.06 m); a raceme's, panicle's or tiered whorl's whole rachis. Default 0.16. */
   peduncleLen: number;
-  /** A ground rosette's scape height (x leaf size); null = auto. Range 0.1 .. 5. Default null. */
+  /** A ground rosette's scape height (x leaf size); a water rosette's above the water (0: the flower floats on it); null = auto. Range 0 .. 5. Default null. */
   scapeHeightRatio: number | null;
   /** Scapes (flowering stems) of a ground rosette or tussock. Range 1 .. 80. null = auto. Default null. */
   scapeCount: number | null;
@@ -347,18 +405,38 @@ export interface FlatParams {
   culmLeafLength: number;
   /** Peduncle Gravitropism at 1 g. Range -1 .. 1. Default 0.45. */
   peduncleGrav: number;
-  /** Tiers along the Rachis. Range 1 .. 16. A tiered whorl's and a panicle's tiers along the rachis; a raceme has 2 x this many florets, at least 4; the other layouts do not read it. Default 4. */
+  /** Peduncle Bend: how far (degrees) a lone flower's, capitulum's or umbel's peduncle turns its head off the stalk's line, down toward gravity (90 level); null = none. Range 0 .. 180. Default null. */
+  peduncleBend: number | null;
+  /** Tiers along the Rachis. Range 1 .. 48. A tiered whorl's and a panicle's tiers along the rachis; a raceme has 2 x this many florets, at least 4; the other layouts do not read it. Default 4. */
   whorlTiers: number;
-  /** Flowers / Branches / Rays per Tier. Range 1 .. 20. A tiered whorl's units in each whorl; a panicle's side branches in a tier, fewer toward the tip (to a quarter), at least 2; an umbel's rays; a raceme does not read it. Default 6. */
+  /** The rachis's radius at its base (m), tapering to 0.45 of it at the tip; null = from the layout (a tiered whorl's 2.8 cm). Range 0.0003 .. 0.05. Default null. */
+  rachisRadius: number | null;
+  /** A raceme's flowers at each node: 1 alternate, on the golden angle; more, in whorls of this many (an arrowhead's 3). Range 1 .. 24. Default 1. */
+  flowersPerWhorl: number;
+  /** How long (years) a raceme's, a flowering spike's or a cyme's flowering runs, base to tip (a cyme's first flower to its youngest): each flower opens and fruits later by its place times this; 0 = together. Range 0 .. 0.4. Default 0. */
+  acropetalYears: number;
+  /** A cyme's branching: dichasial, two laterals under each flower; scorpioid, one on alternate sides, coiled at its tip. Default 'dichasial'. */
+  cymeForm: CymeForm;
+  /** A cyme's flowers; a dichasium's are 1, 3, 7, 15, 31 or 63 (the nearest is drawn). Range 1 .. 63. Default 7. */
+  cymeFlowers: number;
+  /** Flowers / Branches / Rays per Tier. Range 1 .. 200. A tiered whorl's units in each whorl; a panicle's side branches in a tier, fewer toward the tip (to a quarter), at least 2; an umbel's rays; a raceme does not read it. Default 6. */
   unitsPerTier: number;
-  /** Flowers in the cluster at each side branch's tip (panicle) or spoke's tip (umbel). Range 1 .. 40. Default 1. */
+  /** Flowers in the cluster at each side branch's tip (panicle) or spoke's tip (umbel). Range 1 .. 60. Default 1. */
   panicleClusterSize: number;
+  /** An umbel's ray length (m); null = 0.45 × peduncleLen, at least 0.06. Range 0.003 .. 0.5. Default null. */
+  umbelRayLength: number | null;
+  /** The angle (degrees) an umbel's outermost rays stand from its peduncle, the rays spread evenly within it, each umbellet facing along its ray; null = every ray at about 57 degrees, in a ring. Range 5 .. 175. Default null. */
+  umbelRaySpread: number | null;
+  /** A compound umbel's secondary rays (m), drawn as stalks; null = 1.5 × petal length, at least 6 mm, not drawn. Range 0.001 .. 0.2. Default null. */
+  umbelletRayLength: number | null;
   /** A spike's length (m): the part of its axis that bears florets. Range 0.005 .. 0.6. Default 0.08. */
   spikeLength: number;
   /** A spike's radius at its widest, florets included (m). Range 0.001 .. 0.06. Default 0.008. */
   spikeRadius: number;
   /** A spike's florets per metre of its length (4 to 600 are drawn). Range 20 .. 3000. Default 400. */
   spikeFloretsPerM: number;
+  /** A flowering spike's flowers, each opening in its place, spread over its florets (no more than them); null = its florets, at most 60. Range 1 .. 600. Default null. */
+  spikeFlowerCount: number | null;
   /** How far a spike narrows toward its tip (0 a cylinder, 1 to a point). Range 0 .. 1. Default 0.3. */
   spikeTaper: number;
   /** What a spike's florets are. scale, spikelet, flower. Default "spikelet". */
@@ -369,7 +447,7 @@ export interface FlatParams {
   spikeAwnLength: number;
   /** Fruit Structure. Default "simple". */
   fruitAggregation: FruitAggregation;
-  /** Fruit Radius (m). Range 0.002 .. 0.32. Default 0.045. */
+  /** Fruit Radius (m). Range 0.0003 .. 0.32. Default 0.045. */
   fruitScale: number;
   /** Fruit Elongation (L/W). Range 0.45 .. 16. Default 1.1. */
   fruitElongation: number;
@@ -388,9 +466,11 @@ export interface FlatParams {
   /** Flower & Fruit Transmittance: the share of light through petals and thin fruit skin in each primary. Measured: white petals about 0.2 .. 0.4, pigmented ones their own colour at up to that; cones and thick fruit 0. Range 0 .. 0.6 each channel. Default [0.26, 0.206, 0.144], "#8b7d6a". */
   reproTransmittance: HexColor;
   leafPubescence: number;
+  /** Leaf hair length (m) drawn close up, leafPubescence their cover (0: the sheen alone). Range 0 .. 0.006. Default 0. */
+  leafHairLength: number;
   leafGlaucousness: number;
   leafCuticleGloss: number;
-  /** Leaf Venation: the veins drawn into the leaves material's texture, in a blade's uv. none: no texture; pinnate: a midrib and leafVeinPairs secondaries a side (most broadleaves; a palmately lobed leaf's lobes each have their own); parallel: leafVeinPairs veins a side along the blade (grasses, most monocots). Default none. */
+  /** Leaf Venation: the veins drawn into the leaves material's texture, in a blade's uv. none: no texture; pinnate: a midrib and leafVeinPairs secondaries a side (most broadleaves; a palmately lobed leaf's lobes each have their own); parallel: leafVeinPairs veins a side along the blade (grasses, most monocots); dichotomous: no midrib, veins forking in two from the base, leafVeinPairs a side by the end (ginkgo). Default none. */
   leafVenation: LeafVenation;
   /** Leaf Vein Pairs: secondary veins a side (pinnate), or parallel veins a side. Measured: apple and cherry about 8 .. 12, beech 7 .. 10, hornbeam 10 .. 15, banana 60 .. 100; grass blades 5 .. 15 a side. Range 1 .. 100. Default 8. */
   leafVeinPairs: number;
@@ -402,6 +482,16 @@ export interface FlatParams {
   leafVeinShade: number;
   /** Leaf Vein Net: how strongly the fine net of veins between the secondaries shows, 0 none. Range 0 .. 1. Default 0.5. */
   leafVeinNet: number;
+  /** Leaf Sori: a fern's spore clusters beneath, drawn into the veins' texture (with leafVenation pinnate) on each secondary: raised in its relief, holding back the light through the lamina. none; dots: one round sorus a secondary (Dryopteris, Polypodium); lines: along each secondary (Asplenium, hart's-tongue). Default "none". */
+  leafSori: LeafSori;
+  /** Leaf Sorus Size: a dot's radius or a line's half-width (x the lamina's length). Measured: Dryopteris about 0.03 on a pinnule; hart's-tongue about 0.002. Range 0.001 .. 0.1. Default 0.03. */
+  leafSoriSize: number;
+  /** Leaf Sori From: where across the blade (0 midrib .. 1 margin) a dot sits or a line starts, on its secondary. Range 0 .. 1. Default 0.3. */
+  leafSoriFrom: number;
+  /** Leaf Sori To: where across the blade a line ends (lines). Measured: hart's-tongue 0.6 .. 0.8. Range 0 .. 1. Default 0.7. */
+  leafSoriTo: number;
+  /** Albedo: the sori on the frond's underside. Range 0.01 .. 0.4 each channel. Default [0.10, 0.05, 0.02], "#593f27". */
+  leafSoriAlbedo: HexColor;
   /** Leaf Pigment Spread: how far one leaf's chlorophyll differs from the plant's mean (1 about the spread within one crown). Range 0 .. 1. Default 0. */
   leafPigmentSpread: number;
   /** Leaf Albedo Spread: how far one leaf's brightness differs from the mean (its albedo times 1 ± half this). Range 0 .. 0.5. Default 0. */
@@ -409,6 +499,12 @@ export interface FlatParams {
   /** Leaf Shade Pigment: the share of a leaf's pigment set by its light rather than by chance. Range 0 .. 1. Default 0. */
   leafShadePigment: number;
   reproBloom: number;
+  /** Fruit and flower pubescence: hairs' cover, a sheen in their colour. Range 0 .. 1. Default 0. */
+  reproPubescence: number;
+  /** Fruit and flower hair length (m) drawn close up (0: the sheen alone). Range 0 .. 0.006. Default 0. */
+  reproHairLength: number;
+  /** Fruit and flower hair albedo (sRGB hex of the linear albedo); null: silvery. */
+  reproHairAlbedo: string | null;
   reproCuticleGloss: number;
   /** Widest Point (Ovoid ↔ Obovoid). Range 0.18 .. 0.82. Default 0.5. */
   fruitPeak: number;
@@ -436,6 +532,10 @@ export interface FlatParams {
   fruitWingWidth: number;
   /** Wing Lean off the Fruit's Axis. Range 0 .. 90. Default 0. */
   fruitWingSpreadDeg: number;
+  /** Short wings beside the long, all evenly round the fruit, at most 5 in all (a dipterocarp's 2). Range 0 .. 4. Default 0. */
+  fruitShortWings: number;
+  /** A short wing's length over a long one's. Range 0.05 .. 1. Default 0.25. */
+  fruitShortWingRatio: number;
   /** Cupule (the share of the fruit a cup covers from its base: an acorn's cup, a husk, a burr). Range 0 .. 1. Default 0. */
   fruitCupuleCover: number;
   /** Cupule Spines (0 a smooth cup .. 1 a chestnut's burr). Range 0 .. 1. Default 0. */
@@ -456,6 +556,68 @@ export interface FlatParams {
   fruitFaceSeedRadius: number;
   /** How deep the face seeds sit in their pits: 0 standing on the face, 1 sunk level with it. Range 0 .. 1. Default 0.6. */
   fruitFaceSeedSink: number;
+  /** Blush: a second colour on the fruit's sunny side, coming as it ripens: the share of a fully lit fruit's skin it covers. Range 0 .. 1. Default 0. */
+  fruitBlush: number;
+  /** Albedo: the blush. Range 0.01 .. 0.8 each channel. Default [0.3, 0.02, 0.025], "#95272c". */
+  fruitBlushAlbedo: HexColor;
+  /** Blush Streaks: how much the blush is broken into streaks along the stripes. Range 0 .. 1. Default 0. */
+  fruitBlushStreaks: number;
+  /** Stripes: bands or streaks from stalk to tip, round the fruit; 0 = none. Range 0 .. 60. Default 0. */
+  fruitStripeCount: number;
+  /** How much darker the stripes are than the skin's own colour. Range 0 .. 1. Default 0. */
+  fruitStripeContrast: number;
+  /** Lenticels (or speckles): mean distance between the dots (m); 0 = none. Range 0 .. 0.02. Default 0. */
+  fruitLenticelSpacing: number;
+  /** A lenticel's radius over that spacing. Range 0.03 .. 0.45. Default 0.12. */
+  fruitLenticelRadius: number;
+  /** Albedo: the lenticels. Range 0.01 .. 0.8 each channel. Default [0.5, 0.42, 0.24], "#bcad86". */
+  fruitLenticelAlbedo: HexColor;
+  /** Oil Glands: mean distance between the oil glands pitting a citrus peel (m); 0 = none. Range 0 .. 0.005. Default 0. */
+  fruitOilGlandSpacing: number;
+  /** Russet: the share of the skin covered by brown cork, from the stalk end out. Range 0 .. 1. Default 0. */
+  fruitRusset: number;
+  /** Albedo: the russet. Range 0.01 .. 0.8 each channel. Default [0.24, 0.13, 0.05], "#86653f". */
+  fruitRussetAlbedo: HexColor;
+  /** Netting: mean size of the cells of a muskmelon's raised net (m); 0 = none. Range 0 .. 0.03. Default 0. */
+  fruitNettingSpacing: number;
+  /** Albedo: the netting. Range 0.01 .. 0.8 each channel. Default [0.42, 0.37, 0.25], "#ada489". */
+  fruitNettingAlbedo: HexColor;
+  /** Petal Veins: coloured veins (nectar guides) fanning from the base across a petal; 0 = none. Range 0 .. 30. Default 0. */
+  petalVeins: number;
+  /** How far along the petal the veins run. Range 0.05 .. 1. Default 0.6. */
+  petalVeinReach: number;
+  /** Albedo: the veins. Range 0.01 .. 0.85 each channel. Default [0.3, 0.05, 0.2], "#953f7c". */
+  petalVeinAlbedo: HexColor;
+  /** Petal Eye: the throat colour toward a petal's base, as far as this share of its length; 0 = none. Range 0 .. 0.9. Default 0. */
+  petalEyeReach: number;
+  /** Albedo: the eye. Range 0.01 .. 0.85 each channel. Default [0.85, 0.6, 0.03], "#edcb30". */
+  petalEyeAlbedo: HexColor;
+  /** Petal Spots: dots over a petal's lower part; 0 = none. Range 0 .. 80. Default 0. */
+  petalSpots: number;
+  /** How far along the petal the spots reach. Range 0.05 .. 1. Default 0.5. */
+  petalSpotReach: number;
+  /** Albedo: the spots. Range 0.01 .. 0.85 each channel. Default [0.12, 0.02, 0.04], "#612738". */
+  petalSpotAlbedo: HexColor;
+  /** Petal Edge Translucency: how much more light a petal's margin and tip pass than its middle. Range 0 .. 1. Default 0. */
+  petalEdgeTranslucency: number;
+  /** Beak: a slender stalk from the fruit's tip to its pappus (m, on a full-size fruit; 0 none). Range 0 .. 0.1. Default 0. */
+  fruitBeakLength: number;
+  /** Pappus: a parasol of bristles at the fruit's tip, each this long (m; 0 none). Range 0 .. 0.1. Default 0. */
+  fruitPappusLength: number;
+  /** How far (degrees) the pappus bristles spread from the fruit's axis. Range 5 .. 120. Default 75. */
+  fruitPappusSpreadDeg: number;
+  /** Albedo: pappus. Range 0.02 .. 0.85 each channel. Default [0.8, 0.8, 0.78], "#e7e7e5". */
+  fruitPappusAlbedo: HexColor;
+  /** Valves: a dehiscent fruit splits into this many when ripe and stays open till it falls; 0 (or 1) stays closed. Range 0 .. 6. Default 0. */
+  fruitValves: number;
+  /** How far (degrees) an open fruit's valves turn back from its axis. Range 5 .. 170. Default 60. */
+  fruitValveOpenDeg: number;
+  /** Seeds an open fruit bares (a pod's in a row, a capsule's round its axis). Range 0 .. 40. Default 0. */
+  fruitSeedCount: number;
+  /** A bared seed's radius (m, in a full-size fruit). Range 0.0003 .. 0.05. Default 0.004. */
+  fruitSeedRadius: number;
+  /** Albedo: seed (the bared seeds, or a cotton boll's lint). Range 0.02 .. 0.85 each channel. Default [0.2, 0.1, 0.04], "#7c5938". */
+  fruitSeedAlbedo: HexColor;
   /** Albedo: fruit immature. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Range 0.01 .. 0.2 each channel. Default [0.09, 0.2, 0.04], "#557c38". */
   fruitImmatureAlbedo: HexColor;
   /** Albedo: fruit mature. Measured, ripe fruit skin: about 0.02 .. 0.7 by pigment (a red apple about 0.3 of red light, a lemon about 0.7 of red and green). Range 0.01 .. 0.8 each channel. Default [0.716, 0.019, 0.019], "#dc2626". */
@@ -479,12 +641,16 @@ export interface FlatParams {
   staminateCount: number;
   /** Shoots Bearing Catkins. Range 0 .. 1. Default 0.6. */
   staminateShootShare: number;
-  /** Catkin Length (m). Range 0.004 .. 0.3. Default 0.05. */
+  /** Catkin Length (m); a cycad's cone 0.3 .. 0.6. Range 0.004 .. 0.8. Default 0.05. */
   staminateLength: number;
-  /** Catkin Radius (m). Range 0.0008 .. 0.02. Default 0.004. */
+  /** Catkin Radius (m). Range 0.0008 .. 0.2. Default 0.004. */
   staminateRadius: number;
+  /** A bare stalk under each catkin or pollen cone (m); 0 = stalkless. Range 0 .. 0.3. Default 0. */
+  staminateStalkLength: number;
   /** Catkin Hang (0 stands, 1 plumb). Range 0 .. 1. Default 1. */
   staminatePendulous: number;
+  /** How far a terminal catkin's bud points off its shoot's line (degrees), the catkin standing that far out from the tip; null = 34. Range 0 .. 90. Default null. */
+  staminateTipLean: number | null;
   /** Its albedo in flower. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default [0.584, 0.456, 0.098], "#c9b458". */
   staminateAlbedo: HexColor;
   /** Catkins Out (Year). Range 0 .. 1. Default 0.12. */
@@ -516,12 +682,18 @@ export interface FlatParams {
   /** Twig Clusters: Age Step. Default 0.1. */
   clusterAgeStep: number;
   /** Flowers and fruit as instances with timelines. Default true. */
-  /** Whorl Count (Whorled). Range 2 .. 8. Default 4. */
+  /** Whorl Count (Whorled): buds a node. Measured: Galium 4 .. 9; Hippuris 6 .. 12; horsetail 10 .. 20 (to 40); Casuarina 6 .. 20. Range 2 .. 40. Default 4. */
   whorlCount: number;
   /** Whorl Twist (Whorled): the turn (degrees) between successive whorls. null: 180 / whorlCount, each member over a gap of the whorl below. Range 0 .. 180. null: derived (auto). Default null. */
   whorlTwist: number | null;
   /** Pair Twist (Decussate). Range 0 .. 180. Default 90. */
   pairTwist: number;
+  /** Juvenile Nodes (heteroblasty): an axis's first this many nodes are juvenile, set by juvenilePhyllo and bearing the juvenile leaf (juvenileSizeRatio, juvenileLaminaAspect, juvenilePetioleRatio, juvenileLaminaBaseShape, juvenileAlbedo); above them phyllo and the adult leaf. 0 none. Measured: sunflower 2 .. 5 opposite pairs below the spiral; hemp 3 .. 8 decussate pairs below alternate; Eucalyptus globulus 20 .. 60 juvenile nodes. Range 0 .. 200. Default 0. */
+  juvenileNodeCount: number;
+  /** Juvenile Phyllotaxis: the juvenile nodes' (juvenileNodeCount). Default "decussate". */
+  juvenilePhyllo: Phyllo;
+  /** Stem Corners (this order's): as stemCorners, for this order's stems (a horsetail's 4-angled branches on its ribbed stem). Under 3: round. Range 0 .. 8. null: stemCorners. Default null. */
+  orderStemCorners: number | null;
   /** Random spread (degrees) of each rank's azimuth: a distichous leaf's, a decussate pair's (its two buds stay opposite). Default 11.459155902616464. */
   rankJitter: number;
   /** Random spread (degrees) of each bud's azimuth. Default 8.594366926962348. */
@@ -597,10 +769,38 @@ export interface FlatParams {
   branchCollar: number;
   /** Knots where branches were shed (x the shed branch's base radius; 0 = none). Default 0. */
   knotSize: number;
+  /** Years a shaded-out branch stands as dead wood per cm of its base diameter (0 = falls at death). Default 0. */
+  deadBranchYears: number;
+  /** Branch Bark Ridge: the raised, darker ridge of bark in a branch's crotch, round its upper side and down its flanks; its height, 1 an eighth of the branch's base radius. 0 = none. Range 0 .. 1. Default 0. */
+  branchBarkRidge: number;
+  /** Collar Wrinkles: the bark of a branch's collar folded in rings round its base; their depth, 1 a fortieth of the branch's base radius. 0 = none. Range 0 .. 1. Default 0. */
+  collarWrinkles: number;
+  /** Winter bud length at a shoot tip, m (an axil's 0.75 of it; 0 = none). Default 0. */
+  budLength: number;
+  /** Bud width x its length. Range 0.1 .. 1.2. Default 0.5. */
+  budWidth: number;
+  /** Bud angle to the stem, degrees. Range 0 .. 80. Default 35. */
+  budAngle: number;
+  /** Bud scale albedo (sRGB hex of the linear albedo). */
+  budAlbedo: string;
+  /** Leaf scar width x the stem's diameter (0 = none). Range 0 .. 1. Default 0. */
+  leafScar: number;
+  /** Leaf scar albedo (sRGB hex of the linear albedo). */
+  leafScarAlbedo: string;
   /** Burls per metre of trunk and main limbs. Default 0. */
   burlDensity: number;
   /** Burl size (x the stem's radius). Default 0.45. */
   burlSize: number;
+  /** Branch scars where branches were shed: the eye's half height (x the shed branch's base radius; 0 = none). Range 0 .. 2. Default 0. */
+  branchScarSize: number;
+  /** Branch scar width: the eye's width over its height. Range 0.5 .. 4. Default 1.5. */
+  branchScarWidth: number;
+  /** Branch scar chevron: each arm's reach round the stem (x the eye's half width; 0 = none). Range 0 .. 4. Default 0. */
+  branchScarChevron: number;
+  /** Branch scar chevron droop: the arms' fall below the horizontal (degrees). Range 0 .. 70. Default 30. */
+  branchScarChevronDroop: number;
+  /** Albedo: branch scars (the eye and its chevron, at their darkest). Measured, dark bark and scar tissue: about 0.02 .. 0.1. Range 0.01 .. 0.3 each channel. Default [0.035, 0.032, 0.03], "#353230". */
+  branchScarAlbedo: HexColor;
   /** Constriction at Articulations (Ribbed / Cladode). Range 0 .. 0.8. Default 0.42. */
   jointConstriction: number;
   /** Radius Smoothing at Junctions. Range 0 .. 4. Default 1. */
@@ -635,6 +835,8 @@ export interface FlatParams {
   circinateCoil: number;
   /** Rachis / Stipe Radius (of Frond). Range 0.001 .. 0.02. Default 0.008. */
   rachisRadiusFrac: number;
+  /** Rachilla Radius (of Frond): a twice-pinnate leaf's secondary stalks, each pinna's own rachis carrying its pinnules, tapering to half at its last pinnules. 0: none drawn. Measured: jacaranda about 0.0012, tree fern 0.0008, carrot 0.002, acacia 0.003. Range 0 .. 0.01. Default 0. */
+  rachillaRadiusFrac: number;
   /** Rosette: Emerging Leaves (Inner). Range 0 .. 0.6. Default 0. */
   rosetteYoungFraction: number;
   /** Rosette: Marcescent (Dead, Retained) Leaves. Range 0 .. 0.6. Default 0. */
@@ -691,6 +893,14 @@ export interface FlatParams {
   laminaApexShape: number;
   /** Lamina Base (0 Tapered .. 1 Rounded). Range 0 .. 1. Default 0. */
   laminaBaseShape: number;
+  /** Falcate (sickle) lamina: the blade's rows moved sideways by this × its length × u². Range 0 .. 0.4. Default 0. */
+  laminaFalcate: number;
+  /** Apex Notch: the tip notched this share of the blade's length (emarginate 0.03 .. 0.08, obcordate 0.15 .. 0.3: wood sorrel). Range 0 .. 0.4. Default 0. */
+  laminaApexNotch01: number;
+  /** Oblique Base: one half of the blade setting off this share of its length higher (elm, lime 0.04 .. 0.1; begonia 0.15 .. 0.3). Range 0 .. 0.6. Default 0. */
+  laminaBaseOblique01: number;
+  /** Lamina Keel: a thick lamina's underside from a lens (0) to a keel (1): three-angled (ice plant). Range 0 .. 1. Default 0. */
+  laminaKeel01: number;
   /** Tears Along Veins (per Side). Range 0 .. 16. Default 0. */
   laminaTears: number;
   /** Cladode Width (x Radius). Range 0.5 .. 8. Default 1.45. */
@@ -721,12 +931,28 @@ export interface FlatParams {
   marginLobes: number;
   /** Lobe Sinus Depth (to Midrib). Range 0 .. 0.95. Default 0.5. */
   marginLobeDepth: number;
+  /** Lobe Sweep: a simple blade's pinnate lobes leaning toward the apex (positive) or the base (negative: runcinate, a dandelion's about -45). Range -60 .. 60. Default 0. */
+  marginLobeSweepDeg: number;
+  /** Basal Lobes: two lobes either side of the petiole's top, each this share of the blade's length past it (0 none; cordate 0.15 .. 0.3, sagittate 0.5 .. 1, hastate 0.2 .. 0.5). Range 0 .. 1.2. Default 0. */
+  basalLobeLengthRatio: number;
+  /** Basal Lobe Angle off straight back (0 .. 35 sagittate, 70 .. 110 hastate). Range 0 .. 120. Default 25. */
+  basalLobeAngleDeg: number;
+  /** Basal Lobe Width: a basal lobe's width over its length, × the blade's. Range 0.1 .. 2. Default 1. */
+  basalLobeWidthRatio: number;
+  /** Lamina Roll: the blade's faces turned about its midrib (90: edge-on, equitant: iris). Range 0 .. 90. Default 0. */
+  laminaRollDeg: number;
+  /** Capillary Forks: a simple blade forked this many times over into thread-like segments (each into two, each fork a quarter turn round from the last), the threads laminaAspect × the leaf's length across. 0: an ordinary blade. Measured: water crowfoot 3 .. 4, hornwort 1 .. 2. Range 0 .. 6. Default 0. */
+  capillaryForks: number;
+  /** Capillary Fork Angle between the two arms of each fork. About 50 (water crowfoot), 30 .. 40 (hornwort). Range 5 .. 120. Default 45. */
+  capillaryForkAngleDeg: number;
   /** Lobing: pinnate (along the midrib) or palmate (2N + 1 lobes from the petiole's top). Default "pinnate". */
   lobing: Lobing;
   /** Palmate Lobing: Outer Lobes Shorter by. Range 0 .. 0.9. Default 0.35. */
   lobeTaper: number;
   /** Fan Leaf: the share of a palmate compound leaf's segments joined to their neighbours from the base (0 free leaflets .. 1 one blade: a fan palm's). Range 0 .. 1. Default 0. */
   palmateFusion: number;
+  /** Fan Leaf Notch: of an even fan, the share of the joined length cut back between its middle two segments, so it is two-lobed (ginkgo about 0.3 .. 0.6). Range 0 .. 1. Default 0. */
+  fanNotch01: number;
   /** Fan Leaf Pleating: how steeply the joined blade folds between its segments. Range 0 .. 60. Default 25. */
   plicationDeg: number;
   leafVariants: number;
@@ -739,6 +965,12 @@ export interface FlatParams {
   corollaCup: number;
   /** Petal Apex (Pointed↔Rounded). Range 0 .. 1. Default 0. */
   petalApexShape: number;
+  /** Teeth across each petal's or ray's tip: 2 a notched tip, more a toothed or fringed one; 0 entire. Range 0 .. 24. Default 0. */
+  petalTeeth: number;
+  /** How deep the tip's teeth cut, a share of the petal's length. Range 0.02 .. 0.6. Default 0.15. */
+  petalToothDepth: number;
+  /** A hooded bract over each flower, cupped and arching over its upper side, in the bract colour: its length over the petal's; 0 none. Range 0 .. 3. Default 0. */
+  hoodBractRatio: number;
   /** Share (0..1) of leaves that float on the water surface. Default 0. */
   floatingLeafFraction: number;
   /** Pitch (degrees from vertical) of a rosette's inner leaves. null: derived (auto). Default null. */
@@ -757,6 +989,8 @@ export interface FlatParams {
   tendrilLength: number;
   /** Tendril Coil Turns. Range 0.5 .. 12. Default 4. */
   tendrilCoils: number;
+  /** Trained along wires: shoots drawn to the nearest wire or beam and run along it, turning up to the next at its end; 0 = to posts as before. Range 0 .. 1. Default 0. */
+  climbAlongWires: number;
   /** Leaf Sheath at Nodes (Culm Sheath, x Internode). Range 0 .. 1.5. Default 0. */
   nodeSheathLength: number;
   /** Node Sheaths up to (Fraction of Axis). Range 0 .. 1. Default 1. */
@@ -798,10 +1032,44 @@ export interface FlatParams {
   stamenCount: number;
   /** Stamen length (× petal length). Range 0.05 .. 1.2. Default 0.25. */
   stamenLength: number;
+  /** The stamens' anthers' albedo; null: the floral centre's. */
+  antherAlbedo: HexColor | null;
+  /** The stamens' filaments' albedo; null: the floral centre's, paled. */
+  filamentAlbedo: HexColor | null;
   /** Pitcher Mouth Slope (x Mouth Width). Range 0 .. 1.5. Default 0. */
   pitcherMouthSlope: number;
   /** Leaf Size at Axis Tip (x Base). Range 0.1 .. 2. Default 1. */
   leafSizeApical: number;
+  /** Juvenile Leaf Size (x leafSize): a juvenile node's leaves (juvenileNodeCount). Measured: Eucalyptus globulus about 0.5. Range 0.1 .. 3. Default 1. */
+  juvenileSizeRatio: number;
+  /** Juvenile Lamina Aspect (width / length) of a juvenile node's leaves. null: leafAspect. Measured: Eucalyptus globulus juvenile 0.4 .. 0.8, adult 0.1 .. 0.2. Range 0.01 .. 1.6. Default null. */
+  juvenileLaminaAspect: number | null;
+  /** Juvenile Petiole Ratio (of leaf length) of a juvenile node's leaves. null: petioleRatio. Sessile 0. Range 0 .. 0.8. Default null. */
+  juvenilePetioleRatio: number | null;
+  /** Juvenile Lamina Base (0 tapered .. 1 rounded) of a juvenile node's leaves. null: laminaBaseShape. Range 0 .. 1. Default null. */
+  juvenileLaminaBaseShape: number | null;
+  /** Juvenile Leaf Albedo: a juvenile node's leaves' spring and summer colour. null: the adult's. Measured: glaucous juvenile eucalypt leaves about [0.12, 0.16, 0.13]. Range 0.01 .. 0.4 each channel. Default null (the core's own). */
+  juvenileAlbedo: HexColor | null;
+  /** Submerged Leaves (heterophylly): of the leaves formed under water, this share in the submerged form (a rosette's outermost; on an axis, the nodes in this lower share of the water's depth). 0 none. Measured: arrowhead about 0.3; water crowfoot 1. Range 0 .. 1. Default 0. */
+  submergedLeafShare01: number;
+  /** Submerged Leaf Size (× leafSize). Measured: arrowhead's ribbons about 1.3. Range 0.1 .. 4. Default 1. */
+  submergedSizeRatio: number;
+  /** Submerged Lamina Aspect (width / length) of a ribbon or of each thread-like segment. Measured: arrowhead's ribbons 0.02 .. 0.03. Range 0.005 .. 1. Default 0.03. */
+  submergedLaminaAspect: number;
+  /** Submerged Segments: 0 a ribbon; above 0, a submerged leaf cut pinnately into this many pairs of thread-like segments (capillary: water crowfoot about 10, water milfoil 13 .. 18). Range 0 .. 30. Default 0. */
+  submergedSegmentPairs: number;
+  /** Submerged Buoyancy: a submerged leaf's lift in water (above 0.2 it lies along the surface where it reaches it). Ribbons about 0.5; capillary leaves about 0.1. Range 0 .. 1. Default 0.5. */
+  submergedBuoyancy: number;
+  /** Submerged Leaf Albedo: a submerged leaf's colour. null: the aerial leaf's. Measured: about [0.08, 0.17, 0.04]. Range 0.01 .. 0.4 each channel. Default null (the core's own). */
+  submergedAlbedo: HexColor | null;
+  /** Submerged Forks: the submerged form's capillary forks (its threads submergedLaminaAspect × its length across); above 0 in place of submergedSegmentPairs. Measured: water crowfoot 3 .. 4. Range 0 .. 6. Default 0. */
+  submergedForkCount: number;
+  /** Floating Leaves (heterophylly): of a rosette in water, this share of its leaves, next inside the submerged ones, lie flat on the surface as plain blades on petioles run up to it. 0 none. Arrowhead about 0.2. Range 0 .. 1. Default 0. */
+  floatingFormShare01: number;
+  /** Floating Blade Length (× the aerial blade's). Arrowhead about 0.5. Range 0.05 .. 4. Default 1. */
+  floatingFormSizeRatio: number;
+  /** Floating Blade Aspect (width / length). null: laminaAspect. Elliptic about 0.35 .. 0.5. Range 0.02 .. 1.5. Default null (the core's own). */
+  floatingFormLaminaAspect: number | null;
   /** Borne Only Above (Fraction of Crown). Range 0 .. 0.95. Default 0. */
   inflHeightMin: number;
   /** Light Extinction by Foliage (k). Range 0 .. 1.5. Default 0.5. */
@@ -822,6 +1090,8 @@ export interface FlatParams {
   woodAreaPerLeafArea: number;
   /** Disused Pipes per Year of Wood Age. Range 0 .. 2. Default 0.13. */
   disusedPipesPerYear: number;
+  /** Stem Form: the disused pipes' growth with the wood's age, 1 linear; past 1 they gather in the old wood low on a stem, so the bole tapers more toward its top (Scots pine and silver birch 3, fitted to Laasasenaho's stem volume equations). Range 1 .. 4. Default 1. */
+  disusedPipesAgeExponent: number;
   /** Needles per Metre of Shoot. Range 50 .. 3000. Default 600. */
   needlesPerM: number;
   /** Needle Angle to Shoot. Range 10 .. 90. Default 55. */
@@ -834,6 +1104,14 @@ export interface FlatParams {
   scaleShootWidth: number;
   /** Scale-leaf Spray Flatness (0 a round cord, turned any way .. 1 a flat one, lying level: a thuja's). Range 0 .. 1. Default 0. */
   sprayFlatness: number;
+  /** Needles on Short Shoots: with shortShootFraction, a spur bears a tuft of shortShootLeaves needles from its tip, splayed up to shortShootLeafAngleDeg, on old wood too. Measured: larch 20 .. 40 a spur; cedar 15 .. 45. Default false. */
+  needlesOnShortShoots: boolean;
+  /** Scale-leaf Branchlets: ultimate branchlets per metre of a scale-leaved shoot (scaleShootWidth), alternately either side, drawn in the shoot's instances. 0 none. Measured: Thuja 200 .. 600; Cupressus, Juniperus 100 .. 300; heather's short shoots 200 .. 400. Range 0 .. 600. Default 0. */
+  scaleBranchletDensity: number;
+  /** Scale-leaf Branchlet Length (m). Measured: 5 .. 20 mm. Range 0.002 .. 0.08. Default 0.01. */
+  scaleBranchletLength: number;
+  /** Scale-leaf Branchlet Angle to the shoot (degrees). Range 10 .. 90. Default 45. */
+  scaleBranchletAngle: number;
   /** Foliage Clumping Index (shade share). Range 0.05 .. 1. Default 1. */
   clumpingIndex: number;
   /** Short Shoots (Share of Buds). Range 0 .. 1. Default 0. */
@@ -866,6 +1144,12 @@ export interface FlatParams {
   stipularSpineLength: number;
   /** Stipular Spine Angle to the Stem. Range 10 .. 90. Default 60. */
   stipularSpineAngleDeg: number;
+  /** Stipular Spine Hook: how far a spine curves from base to tip, back toward the stem's base (jujube's short spine about 90 .. 140; 0 straight). Range 0 .. 180. Default 0. */
+  stipularSpineHookDeg: number;
+  /** Second Spine Length: the pair's second spine as a share of the first's length; 0: one spine a node (argan). Jujube's hooked spine about 0.2 .. 0.5. Range 0 .. 2. Default 1. */
+  secondSpineLength: number;
+  /** Second Spine Hook: the second spine's curve; null: the first's. Range 0 .. 180. Default null. */
+  secondSpineHookDeg: number | null;
   /** Prickles (outgrowths of the bark) per metre of stem (0: none). Range 0 .. 200. Default 0. */
   prickleDensity: number;
   /** Prickle Length. Range 0.001 .. 0.03. Default 0.006. */
@@ -890,6 +1174,12 @@ export interface FlatParams {
   capitulumRadius: number | null;
   /** Disc floret spacing (m): the disc florets, achenes as the head ripens, set this far apart in a golden-angle spiral over the receptacle (a sunflower's about 0.005); null = a smooth disc. Range 0.001 .. 0.02. Default null. */
   discPitch: number | null;
+  /** Capitulum fruit: the achenes a head ripens, on its receptacle; 0 = none. Range 0 .. 2000. Default 0. */
+  capitulumFruits: number;
+  /** The angle (degrees) a capitulum's outermost fruit point from its axis (a seed clock's 160 .. 170). Range 0 .. 180. Default 90. */
+  capitulumFruitSpread: number;
+  /** How deep a capitulum's fruit stand in the head, a share of their length. Range 0 .. 1. Default 0. */
+  capitulumFruitSink: number;
   /** Open disc florets: the outer share of the disc's radius whose florets are open (anthesis runs from the rim in), drawn in openFloretAlbedo; null = the disc albedo throughout. Range 0 .. 1. Default 0.3. */
   openFloretShare: number;
   /** Albedo: open disc florets (their corollas and pollen); null = none drawn apart. Measured, petals and other floral parts: white petals about 0.6 .. 0.85; a pigmented petal reflects its own colour up to that and absorbs the rest down to about 0.02. Range 0.01 .. 0.85 each channel. Default null. */
@@ -912,6 +1202,8 @@ export interface FlatParams {
   apexFlowerTiltDeg: number;
   /** Apex Flowering Chance. Range 0 .. 1. Default 0.48. */
   apexFlowerProb: number;
+  /** Flowering Spurs: the share of short shoots that bear a cluster of flowers, then fruit, at their tip on wood a year old or more (Terminal). 0 none. Range 0 .. 1. Default 0. */
+  spurFlowerShare: number;
   /** Albedo: bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.095, 0.047, 0.024], "#573d2b". */
   barkAlbedo: HexColor;
   /** Albedo: dead bark. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw. Range 0.02 .. 0.6 each channel. Default [0.178, 0.162, 0.133], "#757066". */
@@ -924,6 +1216,34 @@ export interface FlatParams {
   barkRelief: number;
   /** Albedo: the bark pattern's second albedo: furrows and fissures, the fresh bark under shed patches, lenticels, scars. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.027, 0.02, 0.02], "#2e2727". */
   barkSecondaryAlbedo: HexColor;
+  /** Albedo: the outer bark where the pattern shows (ridge and plate tops, old bark left between shed patches, a eucalypt's hanging strips), on stems wide enough for the pattern, thinner ones keeping barkAlbedo; null = barkAlbedo. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default null. */
+  barkOuterAlbedo: HexColor | null;
+  /** Bark Furrow Twist (degrees): the furrows', plates' and fibres' lean round the stem as they rise. Range -45 .. 45. Default 0. */
+  barkTwist: number;
+  /** Bark Ridge Interlace: 0 ridges side by side, 1 a net round lens-shaped furrows (ash); braided strips on Fibrous. Range 0 .. 1. Default 0. */
+  barkInterlace: number;
+  /** Bark Ridge Breaks: cracks across the ridges, 0 unbroken, 1 short blocks (oak). Range 0 .. 1. Default 0.5. */
+  barkRidgeBreak: number;
+  /** Bark Crack Spacing: the cross-cracks' spacing along a ridge, × the pattern size (a ridge about 0.87 of it across); 0 the pattern's own net of cracks. Furrowed. Range 0 .. 8. Default 0. */
+  barkCrackSpacing: number;
+  /** Bark Furrow Width: a furrow's (or fissure's) width over a ridge's (or plate's). Range 0.05 .. 3. Default 0.3. */
+  barkFurrowWidth: number;
+  /** Bark Ridge Flatness: 0 rounded ridges and layered plates, 1 flat-topped. Range 0 .. 1. Default 0. */
+  barkRidgeFlat: number;
+  /** Bark Plate Aspect: a plate's, flake's or shed patch's length over its width; 0 the pattern's own. Range 0 .. 6. Default 0. */
+  barkPlateAspect: number;
+  /** Bark Crack Depth: how deep the cracks between plates go, 1 to the furrow's floor. Range 0 .. 1. Default 1. */
+  barkCrackDepth: number;
+  /** Bark Lenticel Length: a lenticel's length round the stem, × the pattern size. Range 0.1 .. 4. Default 1. */
+  barkLenticelLength: number;
+  /** Bark Lenticel Spacing: the rows' spacing along the stem, × the pattern size; 0 the pattern's own. Range 0 .. 4. Default 0. */
+  barkLenticelSpacing: number;
+  /** Bark Peel Curl: how far peeling edges curl back. Range 0 .. 1. Default 0. */
+  barkPeelCurl: number;
+  /** Bark Peel Share: the share of the bark peeling; 0 the pattern's own. Range 0 .. 1. Default 0. */
+  barkPeelShare: number;
+  /** Bark Irregularity: how much the pattern's scale wanders. Range 0 .. 1. Default 0.5. */
+  barkIrregularity: number;
   /** Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0: one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper trunk). Range 0 .. 1. Default 0. */
   oldBarkFromRadius: number;
   /** Old Bark Pattern. Default "furrowed". */
@@ -934,6 +1254,34 @@ export interface FlatParams {
   youngBarkToRadius: number;
   /** Albedo: young bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.09, 0.04, 0.025], "#55382c". */
   youngBarkAlbedo: HexColor;
+  /** Moss over the bark where it grows best (0..1; 0 none). Default 0. */
+  mossCover: number;
+  /** Moss albedo. */
+  mossAlbedo: HexColor;
+  /** How strongly moss keeps to the bark's upper side (0..1). Default 0.7. */
+  mossUpward: number;
+  /** How strongly moss keeps to the shade (0..1). Default 0.7. */
+  mossShade: number;
+  /** Moss's density in a furrow of full depth over that on the ridges (0..6; 1 alike). Default 2.5. */
+  mossFurrowToRidge: number;
+  /** The height up the stem (m) over which moss's density halves (0..30; 0 the same at every height). Default 0. */
+  mossHalfHeight: number;
+  /** Moss in separate patches (1) or one film whose density shows (0). Default 1. */
+  mossPatchiness: number;
+  /** Lichen over the bark where it grows best (0..1; 0 none). Default 0. */
+  lichenCover: number;
+  /** Lichen albedo. */
+  lichenAlbedo: HexColor;
+  /** How strongly lichen keeps to the bark's upper side (0..1). Default 0.2. */
+  lichenUpward: number;
+  /** How strongly lichen keeps to the shade (0..1). Default 0. */
+  lichenShade: number;
+  /** Lichen's density in a furrow of full depth over that on the ridges (0..6; 0 the ridges alone). Default 0.4. */
+  lichenFurrowToRidge: number;
+  /** The height up the stem (m) over which lichen's density halves (0..30; 0 the same at every height). Default 0. */
+  lichenHalfHeight: number;
+  /** Lichen in separate patches (1) or one crust whose density shows (0). Default 1. */
+  lichenPatchiness: number;
   /** Albedo: stem green. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Range 0.01 .. 0.2 each channel. Default [0.083, 0.183, 0.037], "#517736". */
   stemGreenAlbedo: HexColor;
   /** Albedo: velamen (an epiphyte's aerial roots), and a tuber plant's stolons. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry). Range 0.02 .. 0.7 each channel. Default [0.342, 0.418, 0.275], "#9ead8f". */
@@ -954,7 +1302,7 @@ export interface FlatParams {
   areoleAlbedo: HexColor;
   /** Albedo: spines and prickles on the stem. Measured, spines and hairs: dark brown about 0.05, white up to about 0.7. Range 0.02 .. 0.8 each channel. Default [0.479, 0.397, 0.254], "#b8a98a". */
   armatureAlbedo: HexColor;
-  /** Albedo: calyx. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Range 0.01 .. 0.2 each channel. Default [0.075, 0.166, 0.034], "#4d7134". */
+  /** Albedo: calyx. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. A coloured calyx is a petal's (fuchsia's red sepals): up to about 0.85, down to 0.02. Range 0.01 .. 0.85 each channel. Default [0.075, 0.166, 0.034], "#4d7134". */
   calyxAlbedo: HexColor;
   /** Albedo: stalk. Measured, green tissue (leaf spectra over the sRGB primaries; the ColorChecker foliage patch is [0.095, 0.15, 0.056]): green about 0.05 .. 0.15, pale young growth up to 0.2; chlorophyll absorbs much of the red and blue, not all. When green is its largest channel: red 0.45 .. 0.9 and blue 0.2 .. 0.8 of the green. Range 0.01 .. 0.2 each channel. Default [0.085, 0.188, 0.038], "#527837". */
   stalkAlbedo: HexColor;

@@ -115,6 +115,7 @@ export interface TubeGl {
   aoTex: WebGLTexture | null;
   /** A ribbed tube's points near a branch's base: the branch. */
   borneTex: WebGLTexture | null;
+  shedTex: WebGLTexture | null;            // a point's lobes of limbs shed (TubeGrowth.shedLobes): RG32UI, the lobes' word and the times'
   /** Each point's length along its tube. */
   lenTex: WebGLTexture;
   bake: TubeBake;
@@ -145,6 +146,9 @@ export interface TubeGl {
   ends: Float32Array;
   radius: Float32Array;
   most: Uint8Array;
+  /** A tube's old wood (TubeSet.crossSection): the most it widens a radius by, and how much more sharply that bends than its circle, a share of the widening (TubeProfile). */
+  profile: Float32Array;
+  profileBend: number;
   may: Uint16Array;
   /** Whether a tube is drawn at the set's own time (not one shed, of a set with its growth). */
   shows: Uint8Array;
@@ -216,6 +220,7 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
     }
     borneTex = tex(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, borne, pr);
   }
+  let shedTex: WebGLTexture | null = null, shedSize: Float32Array | null = null;   // (shedSize: a point's shed lobes' widening × lobeMax, for the pick)
   let loadTex: WebGLTexture | null = null, aoTex: WebGLTexture | null = null, growPtsTex: WebGLTexture | null = null, growTubesTex: WebGLTexture | null = null, endTex: WebGLTexture | null = null;
   if (ts.loadOffset) {
     const lo = new Int16Array(pr * W * 3);
@@ -223,26 +228,54 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
     loadTex = tex(gl.RGB16I, gl.RGB_INTEGER, gl.SHORT, lo, pr);
   }
   if (grow && gt) {
-    // (the records' spare byte: 1 on a tube's first point, which is no growing tip)
+    // (the records' byte 15, when a point's lobes begin, to 7 bits; its top bit set on a tube's first
+    // point, which is no growing tip)
     const g = words(grow.points, np, pr), tubes = new Uint32Array(tr * W), end = new Float32Array(pr * W);
+    for (let j = 0; j < np; j++) g[j * 4 + 3] = ((g[j * 4 + 3] & 0xffffff) | (Math.min(127, (g[j * 4 + 3] >>> 24) + 1 >> 1) << 24)) >>> 0;
     for (let i = 0; i < nt; i++) {
       tubes[i] = gt.getUint32(i * 4, true);
       if (!tCount[i]) continue;
-      g[tFirst[i] * 4 + 3] |= 1 << 24;
+      g[tFirst[i] * 4 + 3] = (g[tFirst[i] * 4 + 3] | 0x80000000) >>> 0;
       const dc = gt.getUint16(i * 4 + 2, true);
       end.fill(dc === 0xffff ? grow.age : Math.min(grow.age, dc / 65534 * grow.age), tFirst[i], tFirst[i] + tCount[i]);
     }
     growPtsTex = tex(gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, g, pr);
     growTubesTex = tex(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, tubes, tr);
     endTex = tex(gl.R32F, gl.RED, gl.FLOAT, end, pr);
+    if (grow.shedLobes && grow.shedLobes.length) {
+      const sv = new DataView(grow.shedLobes.buffer, grow.shedLobes.byteOffset, grow.shedLobes.byteLength), sh = new Uint32Array(pr * W * 2);
+      for (let o = 0; o + 12 <= grow.shedLobes.length; o += 12) {
+        const j = sv.getUint32(o, true);
+        if (j < np) {
+          sh[j * 2] = sv.getUint32(o + 4, true); sh[j * 2 + 1] = sv.getUint32(o + 8, true);
+          (shedSize ||= new Float32Array(np))[j] = Math.hypot(sv.getInt8(o + 4), sv.getInt8(o + 5)) / 127 + Math.hypot(sv.getInt8(o + 6), sv.getInt8(o + 7)) / 127;
+        }
+      }
+      shedTex = tex(gl.RG32UI, gl.RG_INTEGER, gl.UNSIGNED_INT, sh, pr);
+    }
     if (grow.aoKeys) {
       const av = new DataView(grow.aoKeys.buffer, grow.aoKeys.byteOffset), a = new Uint32Array(pr * W);
       for (let i = 0; i < np; i++) a[i] = av.getUint32(i * 4, true);
       aoTex = tex(gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, a, pr);
     }
   }
-  // (a set without a cross section: no ribs, no buttresses, and no pad, as its absent fields gave)
-  const cs = ts.crossSection || { ribCount: 0, ribDepth: 0, buttressCount: 0, buttressReach: 0, padRadius: 0, padWidth: 0, padThickness: 0 };
+  // (a set without a cross section: no ribs, no buttresses, no pad and no old wood, as its absent fields gave)
+  const cs = ts.crossSection || { ribCount: 0, ribDepth: 0, buttressCount: 0, buttressReach: 0, padRadius: 0, padWidth: 0, padThickness: 0, cornerRounding: 0, cornerRoundRadius: [0, 0], fluteCount: 0, fluteDepth: 0, fluteTwist: 0, lumpDepth: 0, lumpLength: 1, lobeMax: 0, oldWoodRadius: [0, 0] };
+  // old wood's flutes, lumps and lobes (VsTube's oldWood): a tube's most widening, a share of its
+  // radius, over its points; flutes r d cos(N th + 0.6 sin th) bend up to d (N + 0.6)^2 more
+  // sharply than the circle, lumps up to 6 times their depth, lobes twice theirs
+  const oldWood = cs.oldWoodRadius && cs.oldWoodRadius[1] > 0 ? cs.oldWoodRadius : null, fluteDepth = cs.fluteCount >= 2 ? cs.fluteDepth : 0;
+  const profile = new Float32Array(nt);
+  // a polygonal stem of N corners (a tube's record's byte 12): its flats lie inside its circle by
+  // `cornerInset(N)` of r, its corners (radius cornerRounding r, rounder as it thickens) bend
+  // 1 / cornerRounding as sharply
+  const cornerQ = Math.max(0.1, cs.cornerRounding || 0);
+  const cornerInset = (N: number) => N >= 3 ? 1 - ((1 - cs.cornerRounding) * Math.cos(Math.PI / N) + cs.cornerRounding) : 0;
+  let cornerBend = 0;
+  for (let i = 0; i < nt; i++) { const N = ts.tubes[i * 16 + 12]; if (N >= 3) cornerBend = Math.max(cornerBend, (1 / cornerQ - 1) / Math.max(1e-6, cornerInset(N))); }
+  const profileBend = Math.max(fluteDepth > 0 ? (cs.fluteCount + 0.6) ** 2 : 0, cs.lumpDepth > 0 ? 6 : 0, cs.lobeMax > 0 ? 2 : 0, cornerBend);
+  const grownIn = (r: number) => { const x = Math.min(1, Math.max(0, (r - oldWood![0]) / (oldWood![1] - oldWood![0]))); return x * x * (3 - 2 * x); };
+  const lobeAt = (i: number, b: number) => Math.max(-1, src.getInt8(i * 16 + b) / 127) * cs.lobeMax;
   const padSides = cs.padRadius > 0 && cs.padWidth > 2 * cs.padThickness ? PadSides : 0;   // (a flat pad's faces and rim want more sides than a round stem of its order)
   const tMaxS = new Uint8Array(nt), tR = new Float32Array(nt), tPick = new Float32Array(nt);
   // (a ribbed outline r (1 + d cos N th) bends up to d N^2 more sharply than its circle, a trunk's
@@ -250,11 +283,19 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
   // wide, to keep the same error on screen)
   const ribBend = cs.ribCount > 0 ? cs.ribDepth * cs.ribCount * cs.ribCount : 0, buttressBend = 5 * cs.buttressReach * cs.buttressCount * cs.buttressCount;
   for (let i = 0; i < nt; i++) {
-    const order = ts.tubes[i * 16 + 14], profiled = ts.tubes[i * 16 + 15] & 32;
+    const order = ts.tubes[i * 16 + 14], profiled = ts.tubes[i * 16 + 15] & 32, corners = ts.tubes[i * 16 + 12] >= 3 ? ts.tubes[i * 16 + 12] : 0;
     tMaxS[i] = order === 0 ? 12 : order === 1 ? 8 : 6;
     // (a profiled tube: enough sides for its ribs or buttresses)
+    if (profiled && corners) profile[i] = cornerInset(corners);
+    if (profiled && oldWood) {
+      for (let q = tFirst[i]; q < tFirst[i] + tCount[i]; q++) {
+        const lobes = cs.lobeMax > 0 ? Math.hypot(lobeAt(q, 12), lobeAt(q, 13)) + Math.hypot(lobeAt(q, 14), lobeAt(q, 15)) + (shedSize ? shedSize[q] * cs.lobeMax : 0) : 0;
+        profile[i] = Math.max(profile[i], grownIn(radiusAt(q)) * (fluteDepth + cs.lumpDepth + lobes));
+      }
+    }
     if (profiled) {
-      const want = Math.max(tMaxS[i], cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? cs.buttressCount * 6 : 0, padSides);
+      const want = Math.max(tMaxS[i], cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? cs.buttressCount * 6 : 0, padSides,
+        profile[i] > 0 ? Math.max(corners ? 12 : 16, fluteDepth > 0 ? Math.min(48, cs.fluteCount * 4) : 0, Math.min(48, corners * 4)) : 0);
       tMaxS[i] = TubeSides.find(S => S >= want) || 48;
     }
     tR[i] = tCount[i] ? radiusAt(tFirst[i]) : 0;   // (its base's)
@@ -325,7 +366,7 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
       all.hi[k] = Math.max(all.hi[k], hi[k]);
     }
     selA[i * 4 + 3] = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + tR[i] + give;
-    selB.set([tPick[i], tMaxS[i], reach[i], 0], i * 4);
+    selB.set([tPick[i], tMaxS[i], reach[i], profile[i]], i * 4);
   }
   // (each tube's cell of the set's box, by its sphere's centre)
   const cellOf = Uint16Array.from({ length: nt }, (_, i) => [0, 1, 2].reduce((cell, k) =>
@@ -405,8 +446,13 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
     gl.bufferData(gl.ARRAY_BUFFER, new Uint32Array(out), gl.STATIC_DRAW);
     return { buf, off };
   };
+  // A child's first segment runs to its second point whatever the step, as two pieces: its
+  // collar (the tube's number with the top bit set) and the rest (VsTube)
   const segments = (c: TubeClass) => (tube: number, out: number[]) => {
-    if (eligible(tube, c)) for (let j = 0, step = TubeSteps[stepAt(tube, c)]; j + 1 < tCount[tube]; j += step) out.push(tFirst[tube] + j, tube);
+    if (!eligible(tube, c)) return;
+    const step = TubeSteps[stepAt(tube, c)], child = c.sides !== TubeRibbon && tv.getUint32(tube * 16 + 6, true) !== 0xffffffff;
+    if (child && tCount[tube] > 1) out.push(tFirst[tube], (tube | 0x80000000) >>> 0, tFirst[tube], tube);
+    for (let j = child ? 1 : 0; j + 1 < tCount[tube]; j += step) out.push(tFirst[tube] + j, tube);
   };
   const tips = (c: TubeClass) => (tube: number, out: number[]) => { if (eligible(tube, c) && ((ts.tubes[tube * 16 + 15] >> 2) & 3) === 2) out.push(tube, 0); };
   const grid = (S: number, rings: number) => {   // quads between consecutive rings of S + 1 vertices (a ribbon: of its two)
@@ -442,11 +488,11 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
   });
   gl.bindVertexArray(null);
   return {
-    texs, bufs, vaos, fbos, draws, set: ts, ptsTex, tubesTex, loadTex, growPtsTex, growTubesTex, aoTex, borneTex, lenTex, bake, wind, still, reach,
+    texs, bufs, vaos, fbos, draws, set: ts, ptsTex, tubesTex, loadTex, growPtsTex, growTubesTex, aoTex, borneTex, shedTex, lenTex, bake, wind, still, reach,
     windReach: reach.reduce((m, v) => Math.max(m, v), 0),
     selA: selATex, selB: selBTex, stepTex, slots, bound, radiusMin,
     rankRadius: Float32Array.from(byRadius[0], i => tPick[i]), rankKey: Float32Array.from(byKey[0], i => key[i]), cellRanks: [byRadius[1], byKey[1]],
-    sphere: selA, ends, radius: tPick, most: tMaxS, may: new Uint16Array(nt),
+    sphere: selA, ends, radius: tPick, most: tMaxS, profile, profileBend, may: new Uint16Array(nt),
     shows: Uint8Array.from({ length: nt }, (_, i) => (tv.getUint16(i * 16 + 4, true) ? 1 : 0)),
   };
 }
@@ -513,6 +559,15 @@ export const TubeErrPx = 1;
 export const TubeCurveSides = 8;
 export const TubeCurveRings = 4;
 export const PadSides = 16;
+/**
+ * A tube's old wood (TubeSet.crossSection) widens it by at most `profile` of its radius: under
+ * TubeProfilePx on screen the round tube is as near as its sides keep it (TubeErrPx), so it is
+ * picked as round; from there its sides are picked as for a circle as much wider as its outline
+ * bends more sharply (1 + profile × profileBend).
+ */
+export const TubeProfilePx = TubeErrPx;
+/** A tube's radius in pixels for its sides: its old wood's widened from TubeProfilePx (FsTubeSel's). */
+export const TubeProfiledPx = (rPx: number, profile: number, bend: number) => profile > 0 && rPx * profile >= TubeProfilePx ? rPx * (1 + profile * bend) : rPx;
 /** A set's box is cut in this many cells a side: its tubes drawn block by block (TubeBlock). */
 export const TubeCells = 4;
 /**
@@ -634,6 +689,7 @@ export function TubeRanges(tg: TubeGl, slot: TubeSlot, view: View | null, pxPerR
   if (!InFrustum(F, B[0], B[1], B[2], B[3])) return changed();
   const centre = Math.hypot(eye[0] - B[0], eye[1] - B[1], eye[2] - B[2]), near = Math.max(0.05, centre - B[3]), far = centre + B[3];
   if (far <= near * TubeWholeWithin) {
+    const widen = 1 + tg.profile.reduce((m, v) => Math.max(m, v), 0) * tg.profileBend;
     for (const d of tg.draws) {
       const c = TubeClasses[d.cls];
       // (a class of eight sides or more also holds the tubes that may have no more: any size above)
@@ -641,7 +697,8 @@ export function TubeRanges(tg: TubeGl, slot: TubeSlot, view: View | null, pxPerR
       if (tg.radiusMin * pxPerRad / far > hi * slack) continue;
       // (the thinnest: those not dropped as too thin)
       if (d.cls === TubeThinClass) add(d, 0, FirstAtMost(tg.rankKey, 0, nt, TubeThinPx * near / pxPerRad / slack));
-      else add(d, hi === Infinity ? 0 : FirstAtMost(tg.rankRadius, 0, nt, hi * far / pxPerRad * slack), FirstAtMost(tg.rankRadius, 0, nt, c.lo * near / pxPerRad / slack));
+      // (an old wood's tube may be picked as one as much wider as its outline bends: TubeProfiledPx)
+      else add(d, hi === Infinity ? 0 : FirstAtMost(tg.rankRadius, 0, nt, hi * far / pxPerRad * slack), FirstAtMost(tg.rankRadius, 0, nt, c.lo * near / pxPerRad / slack / widen));
     }
     return changed();
   }
@@ -666,7 +723,7 @@ export function TubeRanges(tg: TubeGl, slot: TubeSlot, view: View | null, pxPerR
       dNear = Math.max(0.05, d - move) / edge;
       dFar = Math.max(0.05, d + move) * edge;
     }
-    const most = tg.most[i], pxMax = tg.radius[i] * pxPerRad / dNear, pxMin = tg.radius[i] * pxPerRad / dFar;
+    const most = tg.most[i], pxMax = TubeProfiledPx(tg.radius[i] * pxPerRad / dNear, tg.profile[i], tg.profileBend), pxMin = TubeProfiledPx(tg.radius[i] * pxPerRad / dFar, tg.profile[i], tg.profileBend);
     if (pxMax < TubeThinPx && ThinShare(i) * TubeThinPx > pxMax) continue;
     let bits = 1 << ClassAt(pxMin, most) | 1 << ClassAt(pxMax, most);
     for (let q = 0; q < TubeSpans.length; q++) if (TubeSpans[q].hi > pxMin && TubeSpans[q].hi < pxMax) bits |= 1 << ClassAt(TubeSpans[q].hi * 1.0001, most);
@@ -778,6 +835,8 @@ export function PickTubes(tg: TubeGl, slot: TubeSlot, view: View | null, pxPerRa
   gl.uniform1f(u('uThinPx'), TubeThinPx);
   gl.uniform1f(u('uWindPush'), scene.windPush);
   gl.uniform1f(u('uCapPx'), TubeCapPx);
+  gl.uniform1f(u('uProfilePx'), TubeProfilePx);
+  gl.uniform1f(u('uProfileBend'), tg.profileBend);
   gl.bindFramebuffer(gl.FRAMEBUFFER, slot.selFbo);
   gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
   gl.viewport(0, 0, TubeTexW, Math.max(1, Math.ceil(ts.tubeCount / TubeTexW)));
@@ -868,6 +927,9 @@ export function RestPoints(tg: TubeGl, t: number, cropW: number) {
     }
     a[i * 4 + 3] = pv.getUint16(i * 16 + 8, true) / 65535 * at.radiusMax;
     b[i * 2] = at.points[i * 16 + 10] / 255;
+    // (the share of its lobes under limbs grown in by t: TubeGrowth's byte 15)
+    const onset = play ? grow!.points[i * 16 + 15] / 255 * grow!.age : 0;
+    b[i * 2 + 1] = play ? Math.min(1, Math.max(0, (t - onset) / Math.max(1e-9, grow!.age - onset))) : 1;
   }
   return { a, b };
 }

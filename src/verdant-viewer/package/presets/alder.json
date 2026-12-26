@@ -7,7 +7,8 @@
   "orders[0].leaf.laminaApexRoundness01: round leaves blunt or notched at the tip, dropped green; small woody cones",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
-  "wood.barkPattern: fissured into small plates with age"
+  "wood.barkPattern: fissured into small plates with age",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: alder's smooth grey bark shows the crotch ridges dark and raised (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs"
  ],
  "params": {
   "growth.leafLitterYears": 1,
@@ -64,6 +65,8 @@
   "orders[0].radiusScaleM": 0.24,
   "orders[0].insertionAngleDeg": 62,
   "wood.barkAlbedo": [0.078, 0.065, 0.051],
+  "wood.branchBarkRidge01": 0.6,
+  "wood.branchCollarWrinkles01": 0.4,
   "wood.barkPattern": "Plated",
   "wood.barkPatternScaleM": 0.03,
   "wood.barkRelief01": 0.4,

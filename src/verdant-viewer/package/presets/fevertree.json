@@ -3,7 +3,8 @@
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: savanna pans and riverbanks that flood",
   "wood.barkAlbedo: smooth yellow-green bark that does the work of leaves; an open, layered crown",
-  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
+  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
+  "orders[0].leaf.rachillaRadiusRatio: each pinna's leaflets on its own slender stalk (rachilla), about 0.4 mm across on the 7 cm leaf: an estimate from the leaf's proportions (the floras give the leaf's size and pinna count, not the stalks' width)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -61,6 +62,7 @@
   "orders[4].internodeLengthM": 0.025,
   "orders[0].leaf.complexity": "Pinnate",
   "orders[0].leaf.compoundOrder": 2,
+  "orders[0].leaf.rachillaRadiusRatio": 0.003,
   "orders[0].leaf.pinnaPairCount": 3,
   "orders[0].leaf.subPinnaPairCount": 6,
   "orders[0].leaf.sizeM": 0.07,

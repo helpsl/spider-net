@@ -34,11 +34,11 @@ function blockView(block) {
   return v;
 }
 const TemplateKindNames = ['leaf', 'needles', 'cluster', 'flower', 'fruit'];
-const PartMaterialNames = ['wood', 'leaves', 'reproductive'];
+const PartMaterialNames = ['wood', 'leaves', 'reproductive', 'fruitSkin', 'petals'];
 const LodKindNames = ['rows', 'needles', 'hull', 'none', 'distance'];
 const TimelineKindNames = ['organ', 'fruit'];
-const MaterialNameNames = ['wood', 'leaves', 'reproductive', 'support'];
-const AlphaModeNames = ['OPAQUE'];
+const MaterialNameNames = ['wood', 'leaves', 'reproductive', 'support', 'fruitSkin', 'petals'];
+const AlphaModeNames = ['OPAQUE', 'MASK'];
 const BarkPatternNames = ['Smooth', 'Furrowed', 'Plated', 'Scaly', 'PeelingPapery', 'ExfoliatingPatches', 'Fibrous', 'Lenticellate', 'RingScarred', 'LeafBases'];
 const ColliderTypeNames = ['capsule', 'cylinder'];
 const OrganMaterialNames = ['leaves', 'reproductive'];
@@ -47,23 +47,64 @@ const SiteLimitNames = ['RootMedium', 'CoolSummer', 'HotSummer', 'Frost', 'MildW
 function readPlantResultAt(v, a) {
   const o = {};
   o.plant = readPlantOutputAt(v, a);
-  o.templates = list(v, a + 768, 96, readTemplateAt);
+  o.templates = list(v, a + 952, 96, readTemplateAt);
   return o;
 }
 
 function readCrownAt(v, a) {
   const o = {};
-  o.groups = list(v, a, 448, readFrondOrganSetAt);
+  o.groups = list(v, a, 464, readFrondOrganSetAt);
   return o;
 }
 
 function readPlantMaterialsAt(v, a) {
   const o = {};
   o.wood = readMaterialAt(v, a);
-  o.leaves = readMaterialAt(v, a + 80);
-  o.reproductive = readMaterialAt(v, a + 160);
-  o.support = readMaterialAt(v, a + 240);
-  o.images = list(v, a + 320, 20, readImageAt);
+  o.leaves = readMaterialAt(v, a + 96);
+  o.reproductive = readMaterialAt(v, a + 192);
+  o.support = readMaterialAt(v, a + 288);
+  o.images = list(v, a + 384, 20, readImageAt);
+  let x;
+  x = offset(v, a + 392, readFruitSkinAt);
+  if (x !== null) o.fruitSkin = x;
+  x = offset(v, a + 396, readPetalPatternAt);
+  if (x !== null) o.petals = x;
+  x = offset(v, a + 400, readMaterialAt);
+  if (x !== null) o.leafCards = x;
+  return o;
+}
+
+function readFruitSkinAt(v, a) {
+  const o = {};
+  o.material = readMaterialAt(v, a);
+  o.skinColor = fixed(v, a + 96, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.blush01 = v.getFloat64(a + 120, true);
+  o.blushColor = fixed(v, a + 128, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.blushStreaks01 = v.getFloat64(a + 152, true);
+  o.blushToward = fixed(v, a + 160, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.stripeContrast01 = v.getFloat64(a + 184, true);
+  o.russetColor = fixed(v, a + 192, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.lenticelColor = fixed(v, a + 216, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.nettingColor = fixed(v, a + 240, 3, 8, (v, a) => v.getFloat64(a, true));
+  let x;
+  x = offset(v, a + 264, (v, a) => v.getUint32(a, true));
+  if (x !== null) o.pattern = x;
+  x = offset(v, a + 268, (v, a) => v.getUint32(a, true));
+  if (x !== null) o.normal = x;
+  return o;
+}
+
+function readPetalPatternAt(v, a) {
+  const o = {};
+  o.material = readMaterialAt(v, a);
+  o.baseColor = fixed(v, a + 96, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.tipColor = fixed(v, a + 120, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.veinColor = fixed(v, a + 144, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.eyeColor = fixed(v, a + 168, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.spotColor = fixed(v, a + 192, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.edgeTranslucency01 = v.getFloat64(a + 216, true);
+  o.lobeCount = v.getFloat64(a + 224, true);
+  o.texture = v.getUint32(a + 232, true);
   return o;
 }
 
@@ -86,6 +127,13 @@ function readOcclusionTextureInfoAt(v, a) {
   const o = {};
   o.index = v.getUint32(a, true);
   o.strength = v.getFloat64(a + 8, true);
+  return o;
+}
+
+function readLeafUndersideAt(v, a) {
+  const o = {};
+  o.texture = readNormalTextureInfoAt(v, a);
+  o.soriColor = fixed(v, a + 16, 3, 8, (v, a) => v.getFloat64(a, true));
   return o;
 }
 
@@ -170,7 +218,7 @@ function readTemplateAt(v, a) {
   const o = {};
   o.id = hash(v, a);
   o.kind = TemplateKindNames[v.getUint8(a + 8)];
-  o.parts = list(v, a + 12, 12, readTemplatePartAt);
+  o.parts = list(v, a + 12, 16, readTemplatePartAt);
   o.lodKind = LodKindNames[v.getUint8(a + 20)];
   let x;
   x = (v.getUint32(a + 24, true) ? Array.from(typed(v, a + 24, Float64Array)) : null);
@@ -191,6 +239,17 @@ function readTemplatePartAt(v, a) {
   const o = {};
   o.material = PartMaterialNames[v.getUint8(a)];
   o.lods = list(v, a + 4, 4, (v, a) => offset(v, a, readTemplateMeshAt));
+  let x;
+  x = offset(v, a + 12, readLeafCardsAt);
+  if (x !== null) o.cards = x;
+  return o;
+}
+
+function readLeafCardsAt(v, a) {
+  const o = {};
+  o.fromLevel = v.getUint32(a, true);
+  o.count = v.getUint32(a + 4, true);
+  o.mask = readImageAt(v, a + 8);
   return o;
 }
 
@@ -258,15 +317,17 @@ function readTubeSetAt(v, a) {
   o.radiusMax = v.getFloat64(a + 72, true);
   o.junctionSwell = v.getFloat64(a + 80, true);
   o.rootJunctionSwell = v.getFloat64(a + 88, true);
-  o.crossSection = readTubeCrossSectionAt(v, a + 96);
-  o.tintColors = list(v, a + 152, 24, (v, a) => fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true)));
-  o.dieDown = offset(v, a + 160, (v, a) => fixed(v, a, 2, 8, (v, a) => v.getFloat64(a, true)));
+  o.barkRidge = v.getFloat64(a + 96, true);
+  o.collarWrinkles = v.getFloat64(a + 104, true);
+  o.crossSection = readTubeCrossSectionAt(v, a + 112);
+  o.tintColors = list(v, a + 256, 24, (v, a) => fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true)));
+  o.dieDown = offset(v, a + 264, (v, a) => fixed(v, a, 2, 8, (v, a) => v.getFloat64(a, true)));
   let x;
-  x = (v.getUint32(a + 164, true) ? typed(v, a + 164, Int16Array) : null);
+  x = (v.getUint32(a + 268, true) ? typed(v, a + 268, Int16Array) : null);
   if (x !== null) o.loadOffset = x;
-  x = offset(v, a + 172, (v, a) => v.getFloat64(a, true));
+  x = offset(v, a + 276, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.loadOffsetMax = x;
-  x = offset(v, a + 176, readTubeGrowthAt);
+  x = offset(v, a + 280, readTubeGrowthAt);
   if (x !== null) o.growth = x;
   return o;
 }
@@ -290,6 +351,15 @@ function readTubeCrossSectionAt(v, a) {
   o.padRadius = v.getFloat64(a + 32, true);
   o.buttressCount = v.getFloat64(a + 40, true);
   o.buttressReach = v.getFloat64(a + 48, true);
+  o.cornerRounding = v.getFloat64(a + 56, true);
+  o.cornerRoundRadius = fixed(v, a + 64, 2, 8, (v, a) => v.getFloat64(a, true));
+  o.fluteCount = v.getFloat64(a + 80, true);
+  o.fluteDepth = v.getFloat64(a + 88, true);
+  o.fluteTwist = v.getFloat64(a + 96, true);
+  o.lumpDepth = v.getFloat64(a + 104, true);
+  o.lumpLength = v.getFloat64(a + 112, true);
+  o.lobeMax = v.getFloat64(a + 120, true);
+  o.oldWoodRadius = fixed(v, a + 128, 2, 8, (v, a) => v.getFloat64(a, true));
   return o;
 }
 
@@ -303,6 +373,8 @@ function readTubeGrowthAt(v, a) {
   let x;
   x = (v.getUint32(a + 40, true) ? typed(v, a + 40, Uint8Array) : null);
   if (x !== null) o.aoKeys = x;
+  x = (v.getUint32(a + 48, true) ? typed(v, a + 48, Uint8Array) : null);
+  if (x !== null) o.shedLobes = x;
   return o;
 }
 
@@ -310,17 +382,31 @@ function readMaterialAt(v, a) {
   const o = {};
   o.name = MaterialNameNames[v.getUint8(a)];
   o.pbrMetallicRoughness = readPbrMetallicRoughnessAt(v, a + 8);
-  o.doubleSided = v.getUint8(a + 56) !== 0;
-  o.alphaMode = AlphaModeNames[v.getUint8(a + 57)];
+  o.doubleSided = v.getUint8(a + 64) !== 0;
+  o.alphaMode = AlphaModeNames[v.getUint8(a + 65)];
   let x;
-  x = offset(v, a + 60, readMaterialExtrasAt);
+  x = offset(v, a + 68, (v, a) => v.getFloat64(a, true));
+  if (x !== null) o.alphaCutoff = x;
+  x = offset(v, a + 72, readMaterialExtrasAt);
   if (x !== null) o.extras = x;
-  x = offset(v, a + 64, readMaterialExtensionsAt);
+  x = offset(v, a + 76, readMaterialExtensionsAt);
   if (x !== null) o.extensions = x;
-  x = offset(v, a + 68, readNormalTextureInfoAt);
+  x = offset(v, a + 80, readNormalTextureInfoAt);
   if (x !== null) o.normalTexture = x;
-  x = offset(v, a + 72, readOcclusionTextureInfoAt);
+  x = offset(v, a + 84, readOcclusionTextureInfoAt);
   if (x !== null) o.occlusionTexture = x;
+  x = offset(v, a + 88, readLeafUndersideAt);
+  if (x !== null) o.underside = x;
+  x = offset(v, a + 92, readHairsAt);
+  if (x !== null) o.hairs = x;
+  return o;
+}
+
+function readHairsAt(v, a) {
+  const o = {};
+  o.lengthM = v.getFloat64(a, true);
+  o.cover01 = v.getFloat64(a + 8, true);
+  o.color = fixed(v, a + 16, 3, 8, (v, a) => v.getFloat64(a, true));
   return o;
 }
 
@@ -329,6 +415,11 @@ function readPbrMetallicRoughnessAt(v, a) {
   o.baseColorFactor = fixed(v, a, 4, 8, (v, a) => v.getFloat64(a, true));
   o.metallicFactor = v.getFloat64(a + 32, true);
   o.roughnessFactor = v.getFloat64(a + 40, true);
+  let x;
+  x = offset(v, a + 48, readTextureInfoAt);
+  if (x !== null) o.baseColorTexture = x;
+  x = offset(v, a + 52, readTextureInfoAt);
+  if (x !== null) o.metallicRoughnessTexture = x;
   return o;
 }
 
@@ -349,8 +440,47 @@ function readBarkExtrasAt(v, a) {
   if (x !== null) o.old = x;
   x = offset(v, a + 52, readYoungBarkAt);
   if (x !== null) o.young = x;
-  x = offset(v, a + 56, readBarkTextureAt);
+  x = offset(v, a + 56, readOuterBarkAt);
+  if (x !== null) o.outer = x;
+  x = offset(v, a + 60, readBarkTextureAt);
   if (x !== null) o.texture = x;
+  o.shape = readBarkShapeAt(v, a + 64);
+  x = offset(v, a + 168, readBarkEpiphyteAt);
+  if (x !== null) o.moss = x;
+  x = offset(v, a + 172, readBarkEpiphyteAt);
+  if (x !== null) o.lichen = x;
+  return o;
+}
+
+function readBarkEpiphyteAt(v, a) {
+  const o = {};
+  o.color = fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.cover01 = v.getFloat64(a + 24, true);
+  o.upward01 = v.getFloat64(a + 32, true);
+  o.shade01 = v.getFloat64(a + 40, true);
+  o.fullFromRadiusM = v.getFloat64(a + 48, true);
+  o.patchM = v.getFloat64(a + 56, true);
+  o.furrowToRidgeRatio = v.getFloat64(a + 64, true);
+  o.halfHeightM = v.getFloat64(a + 72, true);
+  o.patchiness01 = v.getFloat64(a + 80, true);
+  return o;
+}
+
+function readBarkShapeAt(v, a) {
+  const o = {};
+  o.twistDeg = v.getFloat64(a, true);
+  o.ridgeInterlace01 = v.getFloat64(a + 8, true);
+  o.ridgeBreak01 = v.getFloat64(a + 16, true);
+  o.furrowToRidgeRatio = v.getFloat64(a + 24, true);
+  o.ridgeFlat01 = v.getFloat64(a + 32, true);
+  o.plateAspectRatio = v.getFloat64(a + 40, true);
+  o.crackDepth01 = v.getFloat64(a + 48, true);
+  o.lenticelLengthRatio = v.getFloat64(a + 56, true);
+  o.lenticelSpacingRatio = v.getFloat64(a + 64, true);
+  o.peelCurl01 = v.getFloat64(a + 72, true);
+  o.peelShare01 = v.getFloat64(a + 80, true);
+  o.irregularity01 = v.getFloat64(a + 88, true);
+  o.crackSpacingRatio = v.getFloat64(a + 96, true);
   return o;
 }
 
@@ -359,6 +489,12 @@ function readBarkTextureAt(v, a) {
   o.normal = v.getUint32(a, true);
   o.detail = v.getUint32(a + 4, true);
   o.tileM = fixed(v, a + 8, 2, 8, (v, a) => v.getFloat64(a, true));
+  return o;
+}
+
+function readOuterBarkAt(v, a) {
+  const o = {};
+  o.color = fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true));
   return o;
 }
 
@@ -413,6 +549,9 @@ function readClearcoatAt(v, a) {
   const o = {};
   o.clearcoatFactor = v.getFloat64(a, true);
   o.clearcoatRoughnessFactor = v.getFloat64(a + 8, true);
+  let x;
+  x = offset(v, a + 16, readTextureInfoAt);
+  if (x !== null) o.clearcoatTexture = x;
   return o;
 }
 
@@ -440,26 +579,27 @@ function readBladeShapeAt(v, a) {
   o.sag = v.getFloat64(a + 24, true);
   o.apexShape = v.getFloat64(a + 32, true);
   o.baseShape = v.getFloat64(a + 40, true);
-  o.lobes = v.getFloat64(a + 48, true);
-  o.lobeDepth = v.getFloat64(a + 56, true);
-  o.serration = v.getFloat64(a + 64, true);
-  o.teeth = v.getFloat64(a + 72, true);
-  o.ruffleRad = v.getFloat64(a + 80, true);
-  o.bullate = v.getFloat64(a + 88, true);
-  o.bullaeAlong = v.getFloat64(a + 96, true);
-  o.bullaeAcross = v.getFloat64(a + 104, true);
-  o.bendDeg = v.getFloat64(a + 112, true);
-  o.variegation = v.getFloat64(a + 120, true);
-  o.variegationColor = fixed(v, a + 128, 3, 8, (v, a) => v.getFloat64(a, true));
-  o.coil = v.getFloat64(a + 152, true);
-  o.gravity = v.getFloat64(a + 160, true);
-  o.gravityDir = fixed(v, a + 168, 3, 8, (v, a) => v.getFloat64(a, true));
-  o.up = fixed(v, a + 192, 3, 8, (v, a) => v.getFloat64(a, true));
-  o.floor = v.getFloat64(a + 216, true);
-  o.thickness = v.getFloat64(a + 224, true);
-  o.abaxialColor = fixed(v, a + 232, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.falcate = v.getFloat64(a + 48, true);
+  o.lobes = v.getFloat64(a + 56, true);
+  o.lobeDepth = v.getFloat64(a + 64, true);
+  o.serration = v.getFloat64(a + 72, true);
+  o.teeth = v.getFloat64(a + 80, true);
+  o.ruffleRad = v.getFloat64(a + 88, true);
+  o.bullate = v.getFloat64(a + 96, true);
+  o.bullaeAlong = v.getFloat64(a + 104, true);
+  o.bullaeAcross = v.getFloat64(a + 112, true);
+  o.bendDeg = v.getFloat64(a + 120, true);
+  o.variegation = v.getFloat64(a + 128, true);
+  o.variegationColor = fixed(v, a + 136, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.coil = v.getFloat64(a + 160, true);
+  o.gravity = v.getFloat64(a + 168, true);
+  o.gravityDir = fixed(v, a + 176, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.up = fixed(v, a + 200, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.floor = v.getFloat64(a + 224, true);
+  o.thickness = v.getFloat64(a + 232, true);
+  o.abaxialColor = fixed(v, a + 240, 3, 8, (v, a) => v.getFloat64(a, true));
   let x;
-  x = offset(v, a + 256, (v, a) => fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true)));
+  x = offset(v, a + 264, (v, a) => fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true)));
   if (x !== null) o.petioleColor = x;
   return o;
 }
@@ -477,11 +617,12 @@ function readFrondShapeAt(v, a) {
   o.droopDeg = v.getFloat64(a + 64, true);
   o.circinateCoil = v.getFloat64(a + 72, true);
   o.rachisRadius = v.getFloat64(a + 80, true);
-  o.aspect = v.getFloat64(a + 88, true);
-  o.stipe = v.getFloat64(a + 96, true);
-  o.segments = v.getFloat64(a + 104, true);
-  o.stipeEnd = v.getFloat64(a + 112, true);
-  o.stipeColor = fixed(v, a + 120, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.rachillaRadius = v.getFloat64(a + 88, true);
+  o.aspect = v.getFloat64(a + 96, true);
+  o.stipe = v.getFloat64(a + 104, true);
+  o.segments = v.getFloat64(a + 112, true);
+  o.stipeEnd = v.getFloat64(a + 120, true);
+  o.stipeColor = fixed(v, a + 128, 3, 8, (v, a) => v.getFloat64(a, true));
   return o;
 }
 
@@ -491,12 +632,12 @@ function readFrondOrganSetAt(v, a) {
   o.material = 'leaves';
   o.years = v.getFloat64(a, true);
   o.blade = readBladeShapeAt(v, a + 8);
-  o.frond = readFrondShapeAt(v, a + 272);
-  o.blades = list(v, a + 416, 24, readFrondBladeAt);
-  o.organCount = v.getUint32(a + 424, true);
-  o.organs = typed(v, a + 428, Float32Array);
-  o.drawCount = v.getUint32(a + 436, true);
-  o.draws = typed(v, a + 440, Float32Array);
+  o.frond = readFrondShapeAt(v, a + 280);
+  o.blades = list(v, a + 432, 24, readFrondBladeAt);
+  o.organCount = v.getUint32(a + 440, true);
+  o.organs = typed(v, a + 444, Float32Array);
+  o.drawCount = v.getUint32(a + 452, true);
+  o.draws = typed(v, a + 456, Float32Array);
   return o;
 }
 
@@ -538,8 +679,8 @@ function readBladeOrganSetAt(v, a) {
   o.cols = v.getUint32(a + 4, true);
   o.years = v.getFloat64(a + 8, true);
   o.blade = readBladeShapeAt(v, a + 16);
-  o.organCount = v.getUint32(a + 280, true);
-  o.organs = typed(v, a + 284, Float32Array);
+  o.organCount = v.getUint32(a + 288, true);
+  o.organs = typed(v, a + 292, Float32Array);
   return o;
 }
 
@@ -551,24 +692,24 @@ function readPlantOutputAt(v, a) {
   o.years = v.getFloat64(a + 32, true);
   o.tubes = readTubeSetAt(v, a + 40);
   let x;
-  x = offset(v, a + 224, readWindRigAt);
+  x = offset(v, a + 328, readWindRigAt);
   if (x !== null) o.windRig = x;
-  o.instanceSets = list(v, a + 228, 208, readInstanceSetAt);
-  o.organSets = list(v, a + 236, 8, (v, a) => union(v, a, OrganSetReaders));
-  o.season = v.getFloat64(a + 248, true);
-  o.seasonKeys = fixed(v, a + 256, 4, 8, (v, a) => v.getFloat64(a, true));
-  o.seasonChanges = list(v, a + 288, 16, (v, a) => fixed(v, a, 2, 8, (v, a) => v.getFloat64(a, true)));
-  o.lightDir = fixed(v, a + 296, 3, 8, (v, a) => v.getFloat64(a, true));
-  o.collider = readColliderAt(v, a + 320);
-  x = (v.getUint32(a + 344, true) ? Array.from(typed(v, a + 344, Float64Array)) : null);
+  o.instanceSets = list(v, a + 332, 208, readInstanceSetAt);
+  o.organSets = list(v, a + 340, 8, (v, a) => union(v, a, OrganSetReaders));
+  o.season = v.getFloat64(a + 352, true);
+  o.seasonKeys = fixed(v, a + 360, 4, 8, (v, a) => v.getFloat64(a, true));
+  o.seasonChanges = list(v, a + 392, 16, (v, a) => fixed(v, a, 2, 8, (v, a) => v.getFloat64(a, true)));
+  o.lightDir = fixed(v, a + 400, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.collider = readColliderAt(v, a + 424);
+  x = (v.getUint32(a + 448, true) ? Array.from(typed(v, a + 448, Float64Array)) : null);
   if (x !== null) o.cropLoad = x;
-  x = offset(v, a + 352, (v, a) => v.getFloat64(a, true));
+  x = offset(v, a + 456, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.cropMassKg = x;
-  o.materials = readPlantMaterialsAt(v, a + 360);
-  o.site = readSiteVigorAt(v, a + 688);
-  o.bounds = readBoundsAt(v, a + 704);
-  o.stats = readPlantStatsAt(v, a + 752);
-  x = offset(v, a + 764, readMeshStreamAt);
+  o.materials = readPlantMaterialsAt(v, a + 464);
+  o.site = readSiteVigorAt(v, a + 872);
+  o.bounds = readBoundsAt(v, a + 888);
+  o.stats = readPlantStatsAt(v, a + 936);
+  x = offset(v, a + 948, readMeshStreamAt);
   if (x !== null) o.organMesh = x;
   return o;
 }

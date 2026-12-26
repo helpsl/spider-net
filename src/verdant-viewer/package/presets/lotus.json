@@ -15,7 +15,8 @@
   "fruit.densityKgPerM3: a spongy seed head",
   "Emergent (buoyancy 0): round peltate blades, shallow bowls held above the water",
   "orders[0].leaf.petioleLengthRatio: entire, bowl-shaped pads",
-  "flower.corollaCup: a cupped bloom facing up; some pads float"
+  "flower.corollaCup: a cupped bloom facing up; some pads float",
+  "flower.petalVeinCount: a sacred lotus's petals lined with some 15 .. 25 fine rose veins from a pale yellowish base (petalEyeReach01); thin, glowing at their edges against the light"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -87,6 +88,12 @@
   "growth.fruitFallTimeYears": 0.95,
   "fruit.sizeAtSet01": 0.3,
   "view.distanceM": 3.5,
-  "view.targetHeightM": 0.95
+  "view.targetHeightM": 0.95,
+  "flower.petalVeinCount": 20,
+  "flower.petalVeinReach01": 0.9,
+  "flower.petalVeinAlbedo": [0.72, 0.3, 0.46],
+  "flower.petalEyeReach01": 0.15,
+  "flower.petalEyeAlbedo": [0.85, 0.8, 0.5],
+  "flower.petalEdgeTranslucency01": 0.7
  }
 }

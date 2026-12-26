@@ -8,7 +8,8 @@
   "orders[0].leaf.abscission01: small leathery evergreen leaves, dark above and grey-felted beneath, in a dense round head",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
-  "wood.barkPattern: cracked into small square plates"
+  "wood.barkPattern: cracked into small square plates",
+  "wood.lumpDepthRatio: an old holm oak's short bole uneven and bulging under its limbs (estimates from photographs)"
  ],
  "params": {
   "fruit.groundYears": 0.4,
@@ -67,6 +68,11 @@
   "material.leafTransmittanceRatio": 0.15,
   "growth.leafOutTimeYears": 0.2,
   "wood.disusedPipesPerYear": 0.04,
+  "wood.lumpDepthRatio": 0.1,
+  "wood.lumpLengthRatio": 1.5,
+  "wood.limbLobeRatio": 0.3,
+  "wood.oldWoodOnsetRadiusM": 0.06,
+  "wood.oldWoodFullRadiusM": 0.4,
   "growth.yearsToMaturity": 100,
   "growth.foliageSeasons": 3,
   "orders[0].branchingHabit": "Sympodial",

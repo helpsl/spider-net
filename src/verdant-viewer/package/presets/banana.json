@@ -9,7 +9,8 @@
   "orders[0].leaf.midribRadiusRatio: a stout pale midrib, ~3.5 cm wide at the base",
   "a mat: a maiden follower from the corm halfway through, a sword sucker later",
   "hands: half rings of blunt fingers leaving the stalk angled up and out, curving up",
-  "orders[0].leaf.tearGap01: the torn strips drawn a little apart so the tears read; on the plant they part as the strips hang"
+  "orders[0].leaf.tearGap01: the torn strips drawn a little apart so the tears read; on the plant they part as the strips hang",
+  "fruit.lenticelSpacingM: a ripe banana's 'sugar spots': small brown flecks about a centimetre apart over the yellow peel"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -100,6 +101,9 @@
   "fruit.matureAlbedo": [0.8, 0.556, 0.017],
   "view.distanceM": 7.4,
   "view.targetHeightM": 2.35,
-  "orders[0].leaf.tearGap01": 0.1
+  "orders[0].leaf.tearGap01": 0.1,
+  "fruit.lenticelSpacingM": 0.009,
+  "fruit.lenticelRadiusRatio": 0.1,
+  "fruit.lenticelAlbedo": [0.09, 0.055, 0.015]
  }
 }

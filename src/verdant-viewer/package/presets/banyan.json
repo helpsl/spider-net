@@ -7,7 +7,8 @@
   "a 30-year banyan: 15 m, crown 23 m",
   "material.leafCuticleGloss01: glossy fig leaves",
   "Real leaf size (16 cm), ~10k leaves: five orders, short twig internodes, spurs",
-  "Near-horizontal limbs spreading far, prop roots dropping from far out along them"
+  "Near-horizontal limbs spreading far, prop roots dropping from far out along them",
+  "wood.fluteCount: an old fig's bole fluted and lumpy where aerial roots and stems have fused into it (estimates from photographs)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -33,6 +34,12 @@
   "material.leafRoughness01": 0.35,
   "material.leafTransmittanceRatio": 0.375,
   "wood.disusedPipesPerYear": 0.22,
+  "wood.fluteCount": 9,
+  "wood.fluteDepthRatio": 0.12,
+  "wood.lumpDepthRatio": 0.12,
+  "wood.limbLobeRatio": 0.3,
+  "wood.oldWoodOnsetRadiusM": 0.08,
+  "wood.oldWoodFullRadiusM": 0.5,
   "wood.barkAlbedo": [0.3, 0.29, 0.26],
   "wood.barkPattern": "Smooth",
   "seed": 67329,

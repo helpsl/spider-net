@@ -152,7 +152,8 @@ export function DeleteOrgans(list: readonly OrganGl[]) {
 
 /**
  * FrondOrganSets (VsFrond): each frond's inputs and draws a texture row; the layout
- * (each blade grid, then the stipe and rachis tubes) a texture of two texels an entry
+ * (each blade grid, then the stipe and rachis tubes, then a bipinnate frond's rachillae,
+ * one a pinna: type 4) a texture of two texels an entry
  * (type, pinna, side, pinnule; pinnule side, rows, columns, first vertex); the
  * triangles of them all
  */
@@ -193,6 +194,13 @@ export function UploadFronds(sets: readonly OrganSet[] | null | undefined): Fron
       quads(v, pts - 1, 6, false);
       v += pts * 6;
     }
+    // (the rachillae in the order of each pinna's first pinnule's blade)
+    if (F.bipinnate && F.rachillaRadius > 0) for (const bl of os.blades) {
+      if (bl.pinna < 0 || bl.sub !== 0 || bl.subSide >= 0) continue;
+      entries.push([4, bl.pinna, bl.side, 0, 0, 1, 6, v]);
+      quads(v, 1, 6, false);
+      v += 12;
+    }
     const lay = new Float32Array(entries.length * 8);
     entries.forEach((e, i) => lay.set(e, i * 8));
     const vao = gl.createVertexArray(), ebo = gl.createBuffer();
@@ -213,7 +221,7 @@ export function BladeUniforms(prog: WebGLProgram, B: BladeShape) {
   const gl = scene.gl;
   const u = (k: string) => Loc(prog, k);
   gl.uniform1f(u('uPeakPow'), B.peakPow); gl.uniform1f(u('uVFold'), B.vFoldRad); gl.uniform1f(u('uNBias'), B.normalBias);
-  gl.uniform1f(u('uSag'), B.sag); gl.uniform1f(u('uApex'), B.apexShape); gl.uniform1f(u('uBase'), B.baseShape);
+  gl.uniform1f(u('uSag'), B.sag); gl.uniform1f(u('uApex'), B.apexShape); gl.uniform1f(u('uBase'), B.baseShape); gl.uniform1f(u('uFalcate'), B.falcate);
   gl.uniform1f(u('uLobes'), B.lobes); gl.uniform1f(u('uLobeDepth'), B.lobeDepth); gl.uniform1f(u('uSerr'), B.serration);
   gl.uniform1f(u('uTeeth'), B.teeth); gl.uniform1f(u('uRuffleRad'), B.ruffleRad); gl.uniform1f(u('uBendDeg'), B.bendDeg); gl.uniform1f(u('uVarieg'), B.variegation);
   gl.uniform1f(u('uCoil'), B.coil); gl.uniform1f(u('uGrav'), B.gravity); gl.uniform1f(u('uFloor'), B.floor);
@@ -230,7 +238,7 @@ export function FrondUniforms(prog: WebGLProgram, F: FrondShape) {
   gl.uniform1i(u('uPairs'), F.pairs); gl.uniform1i(u('uBip'), F.bipinnate ? 1 : 0); gl.uniform1i(u('uSubPairs'), F.subPairs);
   gl.uniform1i(u('uSegs'), F.segments); gl.uniform1i(u('uStipeEnd'), F.stipeEnd);
   gl.uniform1f(u('uPinLen'), F.pinnaLength); gl.uniform1f(u('uPinExp'), F.pinnaExp); gl.uniform1f(u('uPinAng'), F.angleDeg); gl.uniform1f(u('uSweep'), F.apexSweepDeg);
-  gl.uniform1f(u('uDroop'), F.droopDeg); gl.uniform1f(u('uCirc'), F.circinateCoil); gl.uniform1f(u('uRachR'), F.rachisRadius);
+  gl.uniform1f(u('uDroop'), F.droopDeg); gl.uniform1f(u('uCirc'), F.circinateCoil); gl.uniform1f(u('uRachR'), F.rachisRadius); gl.uniform1f(u('uRachilR'), F.rachillaRadius);
   gl.uniform1f(u('uAspect'), F.aspect); gl.uniform1f(u('uStipe'), F.stipe); gl.uniform3fv(u('uStipeCol'), F.stipeColor);
 }
 

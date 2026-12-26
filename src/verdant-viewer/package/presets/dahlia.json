@@ -5,7 +5,8 @@
   "Dahlia 'Yellow Hammer': a dwarf bedding dahlia about 60 cm, from tubers, dark hollow stems branching in opposite pairs, bronze-black pinnate leaves, single flowers of eight broad flat bright yellow rays round a golden disc held just above the foliage",
   "orders[0].leaf.laminaAspect: leaflets broader than life, for a full leaf",
   "orders[0].leaf.springAlbedo: bronze-black all season, frost-killed not coloured",
-  "flower.capitulumRadiusM: a single head about 7 cm across"
+  "flower.capitulumRadiusM: a single head about 7 cm across",
+  "flower.petalEyeReach01: a single dahlia's rays deepen to orange at their base round the disc and carry a few faint deeper veins (an estimate from photographs)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -93,6 +94,12 @@
   "flower.discAlbedo": [0.584, 0.195, 0.01],
   "flower.rayAlbedo": [0.85, 0.581, 0.01],
   "view.distanceM": 1.8,
-  "view.targetHeightM": 0.35
+  "view.targetHeightM": 0.35,
+  "flower.petalVeinCount": 6,
+  "flower.petalVeinReach01": 0.8,
+  "flower.petalVeinAlbedo": [0.8, 0.45, 0.01],
+  "flower.petalEyeReach01": 0.18,
+  "flower.petalEyeAlbedo": [0.8, 0.3, 0.01],
+  "flower.petalEdgeTranslucency01": 0.4
  }
 }

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafHairLengthM: leaf hairs: glandular and simple hairs, most 0.1-1 mm long (trichome surveys of Solanum lycopersicum) (length an estimate from it)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "orders[0].leaf.pinnaPeak01: the leaflets larger toward the leaf's tip, the lowest pair small, the end leaflet largest",
   "ecology.warmestMonthMinC: its site: a warm-season annual of rich soil",
@@ -13,6 +14,7 @@
   "orders[0].leaf.complexity: leaflets broader than life, for a full leaf"
  ],
  "params": {
+  "material.leafHairLengthM": 0.0005,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
   "material.leafShadePigment01": 0.4,

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.barkRidgeInterlace01, barkRidgeBreak01, barkFurrowToRidgeRatio: white willow's deep, crossing (interlacing) ridges (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: riversides: wet to waterlogged",
@@ -44,6 +45,9 @@
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.04,
   "wood.barkRelief01": 0.7,
+  "wood.barkRidgeInterlace01": 0.6,
+  "wood.barkRidgeBreak01": 0.3,
+  "wood.barkFurrowToRidgeRatio": 0.8,
   "seed": 19408,
   "growth.yearsToMaturity": 12,
   "growth.foliageSeasons": 1,

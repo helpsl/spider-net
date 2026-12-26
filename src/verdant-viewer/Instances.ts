@@ -1,6 +1,6 @@
-import type { InstanceSet, Template, TemplateMesh, TubeSet } from '@helpsl/verdant';
+import type { InstanceSet, LeafCards, Template, TemplateMesh, TubeSet } from '@helpsl/verdant';
 import { scene } from './Scene';
-import { BladeLodPx, DrawsBinding, DrawVec4s, HullLodPx, InstTexW, InstUnit, NeedleLodSteps, OctahedronLodPx, PruneSteps } from './Shaders';
+import { BladeLodPx, CardUnit, DrawsBinding, DrawVec4s, HairShells, HullLodPx, InstTexBytes, InstTexW, InstUnit, InstUnit2, NeedleLodSteps, OctahedronLodPx, PruneSteps, UScale } from './Shaders';
 import { Loc, type TemplateRanges } from './Gl';
 import { CullFrustum, InFrustum, TubeTip, ViewMoved, type View } from './Tubes';
 
@@ -28,6 +28,9 @@ export type InstSet = InstanceSet & {
   lodSize?: number;
   perScale?: boolean;
   timelineKind?: 'organ' | 'fruit' | 'leaf' | null;
+  /** Its part's card levels (TemplatePart.cards: lods[fromLevel] on), and their mask's place in CardMaskTexture (UploadCardMasks). */
+  cards?: LeafCards | null;
+  cardPlace?: CardPlace;
 };
 
 /** The arrays a set's instances are packed from (InstanceTexels). */
@@ -51,6 +54,8 @@ export interface AtlasLevel {
   keys: number;
   vtime: number;
   tpl: TemplateRanges;
+  /** A card level's: its uv (its mask's, 0 .. 1) put in its mask's rectangle of CardMaskTexture's layer. */
+  uvRect?: readonly [number, number, number, number];
 }
 
 /** The set's ranges and settings, as the instance shader's uniforms take them (SetUniforms). */
@@ -94,6 +99,8 @@ export interface InstLod {
   kind?: number;
   /** A pruned share's size (the root of the share's inverse). */
   prune?: number;
+  /** A card level's mask layer (CardMaskTexture), drawn with PlantMaterials.leafCards; absent: a mesh in the part's material. */
+  card?: number;
 }
 
 /** A level's share of a view's sort: its instances, from `at0` in the sorted order. */
@@ -106,7 +113,7 @@ export interface InstShare {
 
 /**
  * A LOD set's instances sorted for one view (the camera's, or the sun's for its shadow
- * map): packed in level order, their first texel in the plant's texture, each level's
+ * map): packed in level order (on the page only while a sort runs), their first texel in the plant's texture, each level's
  * share, the view of the last sort, the sort under way, and its level pick on the GPU.
  */
 export interface InstSlot {
@@ -264,17 +271,23 @@ export function UploadTexels(words: Uint32Array, base: number) {
   if (!B || !words.length) return;
   const texels = words.length / 4, full = Math.floor(texels / InstTexW), rest = texels - full * InstTexW, H = B.layerRows;
   gl.activeTexture(gl.TEXTURE0 + InstUnit);
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, B.tex);
-  // (the whole rows a layer at a time: a set may run on from one layer into the next)
+  // (a row in its texture: the first's before B.split, the second's from there)
+  const place = (row: number) => {
+    const second = row >= B.split, r = second ? row - B.split : row;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, second ? B.tex2 : B.tex);
+    return { y: r % H, layer: Math.floor(r / H), left: (second ? Infinity : B.split - row) };
+  };
+  // (the whole rows a layer at a time: a set may run on from one layer, or texture, into the next)
   for (let row = base / InstTexW, done = 0; done < full;) {
-    const n = Math.min(full - done, H - (row % H));
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, row % H, Math.floor(row / H), InstTexW, n, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, words.subarray(done * InstTexW * 4, (done + n) * InstTexW * 4));
+    const at = place(row), n = Math.min(full - done, H - at.y, at.left);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, at.y, at.layer, InstTexW, n, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, words.subarray(done * InstTexW * 4, (done + n) * InstTexW * 4));
     row += n; done += n;
   }
   if (rest) {
-    const row = base / InstTexW + full;
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, row % H, Math.floor(row / H), rest, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, words.subarray(full * InstTexW * 4));
+    const at = place(base / InstTexW + full);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, at.y, at.layer, rest, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, words.subarray(full * InstTexW * 4));
   }
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, B.tex);
   gl.activeTexture(gl.TEXTURE0);
 }
 
@@ -328,15 +341,127 @@ function decodePlaces(set: InstanceSet) {
 const attachOf = (set: InstSet) => (set.attachPoint && set.tubes && set.tubes.tubeCount ? set.attachPoint : null);
 
 /** A level of the set's (null where it has none), its share of the instances empty until the first sort. */
-function lodOf(set: InstSet, t: TemplateMesh | null, prune?: number): InstLod | null {
+function lodOf(set: InstSet, t: TemplateMesh | null, level: number, prune?: number): InstLod | null {
   const lvl = AtlasLevelOf(t);
   if (!lvl) return null;
-  return { lvl, count: lvl.count, kind: set.timelineKind ? (set.timelineKind === 'fruit' ? 2 : 1) : undefined, prune };
+  const place = set.cards && level >= set.cards.fromLevel ? set.cardPlace : undefined;
+  if (place) lvl.uvRect = place.rect;
+  const card = place ? place.layer : undefined;
+  return { lvl, count: lvl.count, kind: set.timelineKind ? (set.timelineKind === 'fruit' ? 2 : 1) : undefined, prune, card };
+}
+
+// The leaf cards' masks (LeafCards.mask) on the GPU: packed in rows into the layers of an
+// array texture, each at its own size in a rectangle a whole number of CardAlign texels (so
+// its mip levels down to CardMips - 1 hold it alone, without its neighbours'). Each smaller
+// mip level's alpha is scaled so as much of it passes the alpha test as of the full level (a
+// mip level's mean alpha falls under the cutoff where leaves are sparse: a compound leaf or a
+// cluster's mask would fade away at a distance); its RGB (the leaves' normals) the mean of
+// the covered texels' normals above it
+const CardMips = 6, CardAlign = 1 << (CardMips - 1);
+/** A layer's widest (a card's u then keeps 1 / 4 of a texel's place, over UScale) and tallest (beyond a mask's own height). */
+const CardLayerW = 256, CardLayerMaxH = 4096;
+/** A mask's layer in CardMaskTexture and its rectangle there (u0, v0, du, dv over the layer). */
+export interface CardPlace { layer: number; rect: readonly [number, number, number, number] }
+let cardTexture: WebGLTexture | null = null;
+/** The masks' array texture (CardUnit), made by UploadCardMasks; null: none. */
+export const CardMaskTexture = () => cardTexture;
+/** Puts the masks in one array texture for an alpha test at `cutoff`, replacing the last one; each mask's place there. */
+export function UploadCardMasks(masks: LeafCards[], cutoff: number): Map<LeafCards, CardPlace> {
+  const gl = scene.gl;
+  if (cardTexture) gl.deleteTexture(cardTexture);
+  cardTexture = null;
+  const places = new Map<LeafCards, CardPlace>();
+  if (!masks.length) return places;
+  const up = (x: number) => Math.ceil(x / CardAlign) * CardAlign;
+  // (rows of rectangles, the tallest first; a row's height its first's)
+  const order = masks.map((_, k) => k).sort((a, b) => up(masks[b].mask.height) - up(masks[a].mask.height) || a - b);
+  const pack = (W: number, H: number) => {
+    const at: { layer: number; x: number; y: number }[] = [];
+    let layer = 0, x = 0, y = 0, rowH = 0;
+    for (const k of order) {
+      const rw = up(masks[k].mask.width), rh = up(masks[k].mask.height);
+      if (x + rw > W) { x = 0; y += rowH; rowH = 0; }
+      if (y + rh > H) { layer++; x = 0; y = 0; rowH = 0; }
+      at[k] = { layer, x, y };
+      x += rw; rowH = Math.max(rowH, rh);
+    }
+    return { at, layers: layer + 1, W, H, texels: (layer + 1) * W * H };
+  };
+  // the layer's size of those tried that holds the masks in the fewest texels
+  const widest = Math.max(...masks.map(c => up(c.mask.width))), tallest = Math.max(...masks.map(c => up(c.mask.height)));
+  const most = Math.max(tallest, Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, CardLayerMaxH));
+  let best: ReturnType<typeof pack> | null = null;
+  for (const W of [widest, Math.max(widest, CardLayerW)])
+    for (const H of [tallest, 2 * tallest, 4 * tallest, CardLayerMaxH / 2, CardLayerMaxH]) {
+      if (H < tallest || H > most) continue;
+      const p = pack(W, H);
+      if (!best || p.texels < best.texels || (p.texels === best.texels && p.layers < best.layers)) best = p;
+    }
+  const { at, layers, W, H } = best!;
+  const cut = cutoff * 255, t = gl.createTexture()!;
+  gl.activeTexture(gl.TEXTURE0 + CardUnit);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, CardMips, gl.RGBA8, W, H, layers);
+  const passing = (alpha: Float32Array, scale: number) => {
+    let n = 0;
+    for (let k = 0; k < alpha.length; k++) if (alpha[k] * scale >= cut) n++;
+    return n / alpha.length;
+  };
+  masks.forEach((c, k) => {
+    const mw = c.mask.width, mh = c.mask.height, px = c.mask.pixels, { x: rx, y: ry } = at[k];
+    let lw = up(mw), lh = up(mh);
+    places.set(c, { layer: at[k].layer, rect: [rx / W, ry / H, mw / W, mh / H] });
+    // (the full level: the mask in its rectangle's corner, the rest bare; the normals, -1 .. 1, by alpha)
+    let alpha = new Float32Array(lw * lh), normal = new Float32Array(lw * lh * 3);
+    for (let yy = 0; yy < mh; yy++)
+      for (let xx = 0; xx < mw; xx++) {
+        const o = (yy * mw + xx) * 4, d = yy * lw + xx, a = px[o + 3];
+        alpha[d] = a;
+        for (let ch = 0; ch < 3; ch++) normal[d * 3 + ch] = (px[o + ch] / 127.5 - 1) * a;
+      }
+    const covered = passing(alpha, 1);
+    for (let level = 0; level < CardMips; level++) {
+      if (level > 0) {
+        // (a 2 × 2 box of the level above, unscaled)
+        const nw = lw >> 1, nh = lh >> 1, next = new Float32Array(nw * nh), nextNormal = new Float32Array(nw * nh * 3);
+        for (let yy = 0; yy < nh; yy++)
+          for (let xx = 0; xx < nw; xx++)
+            for (const s of [2 * yy * lw + 2 * xx, 2 * yy * lw + 2 * xx + 1, (2 * yy + 1) * lw + 2 * xx, (2 * yy + 1) * lw + 2 * xx + 1]) {
+              next[yy * nw + xx] += alpha[s] / 4;
+              for (let ch = 0; ch < 3; ch++) nextNormal[(yy * nw + xx) * 3 + ch] += normal[s * 3 + ch] / 4;
+            }
+        alpha = next; normal = nextNormal; lw = nw; lh = nh;
+      }
+      // the scale whose share passing is the full level's (bisection: the share grows with it)
+      let lo = 0.25, hi = 16;
+      for (let s = 0; s < 20; s++) {
+        const mid = Math.sqrt(lo * hi);
+        if (passing(alpha, mid) < covered) lo = mid; else hi = mid;
+      }
+      const scale = level === 0 ? 1 : hi, texels = new Uint8Array(lw * lh * 4);
+      for (let s = 0; s < alpha.length; s++) {
+        const nx = normal[s * 3], ny = normal[s * 3 + 1], nz = normal[s * 3 + 2], len = Math.hypot(nx, ny, nz);
+        const n = len > 1e-6 ? [nx / len, ny / len, nz / len] : [0, 0, 1];
+        for (let ch = 0; ch < 3; ch++) texels[s * 4 + ch] = Math.round((n[ch] + 1) * 127.5);
+        texels[s * 4 + 3] = Math.min(255, Math.round(alpha[s] * scale));
+      }
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, rx >> level, ry >> level, at[k].layer, lw, lh, 1, gl.RGBA, gl.UNSIGNED_BYTE, texels);
+    }
+  });
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+  gl.activeTexture(gl.TEXTURE0);
+  cardTexture = t;
+  return places;
 }
 
 /** A set's levels (needles, leaves), each a share of its instances sorted for the view */
 export function UploadLods(set: InstSet): InstLodSet {
-  const lods: (InstLod | null)[] = set.lods.map(t => lodOf(set, t));
+  const lods: (InstLod | null)[] = set.lods.map((t, L) => lodOf(set, t, L));
   const n = set.count, { P, Sc } = decodePlaces(set);
   // each stream: the set's array, its share per instance, and the sorted copy
   const all: [InstStreamKey, StreamArray | null | undefined, number][] = [['rec', withAppearByte(set), 24], ['bend', set.bend, 4], ['load', set.loadOffset, 3], ['time', set.timeline, 4], ['life', lifeStream(set), 2], ['attach', attachOf(set), 1]];
@@ -396,10 +521,10 @@ export function UploadLods(set: InstSet): InstLodSet {
   let last = nReal - 1;
   while (last > 0 && !lods[last]) last--;
   if (prunes) for (let L = 0; L < nReal; L++) for (let q = 1; q <= PruneSteps; q++) {
-    lods.push(lods[L] ? lodOf(set, set.lods[L], Math.SQRT2 ** q) : null);   // (its size: a share of 2^-q keeps the area)
+    lods.push(lods[L] ? lodOf(set, set.lods[L], L, Math.SQRT2 ** q) : null);   // (its size: a share of 2^-q keeps the area)
   }
   return { lod: true, set, lods, nReal, prunes, last, P: P2, Sc: Sc2, src, stride, attachIn, u: SetUniforms(set), la, lg, lc, reach, give,
-    slots: [0, 1].map(() => ({ pk: new Uint32Array(src.length), base: 0, shares: lods.map(() => ({ instances: 0, at0: 0, parts: null })), view: null, job: null })) };
+    slots: [0, 1].map(() => ({ pk: new Uint32Array(0), base: 0, shares: lods.map(() => ({ instances: 0, at0: 0, parts: null })), view: null, job: null })) };
 }
 
 // Each instance drawn at its coarsest level that still reads at this distance
@@ -436,6 +561,14 @@ const lifeClass = (d: number) => {
 };
 /** A frame's time for sort jobs, over all sets (scene.jobUntil: this frame's deadline for them). */
 export const SortMs = 4;
+/**
+ * ... or this share of the last frame's time, where that is more (up to SortMaxMs): at a
+ * frame a second (a larch's 400,000 needle tufts) 4 ms a frame took some 100 frames to
+ * sort, and the tufts were drawn at the far view's widened needles, one triangle as wide
+ * as long, until then (a close-up after a zoom).
+ */
+export const SortShare = 0.25, SortMaxMs = 250;
+export const SortBudgetMs = (frameMs: number) => Math.min(SortMaxMs, Math.max(SortMs, SortShare * frameMs));
 
 /** Starts a sort of the set's instances for the view. */
 export function SortStart(nm: InstLodSet, sl: InstSlot, view: View, pxPerRad: number) {
@@ -506,6 +639,9 @@ export function SortStep(nm: InstLodSet, sl: InstSlot, budget: number) {
   }
   // (phase 1: where each level and class starts and fills to, and with years the sorted years)
   const at = J.at as number[], fill = J.fill as number[], app = J.app, gone = J.gone, la = nm.la, lg = nm.lg;
+  // (its packed instances made here, and let go once on the GPU: a plant's slots would
+  // otherwise hold twice its instances on the page for nothing between sorts)
+  if (sl.pk.length !== nm.src.length) sl.pk = new Uint32Array(nm.src.length);
   const W = nm.stride * 4, src = nm.src, pk = sl.pk;
   for (; J.j < n && done < budget; J.j++, done++) {
     const j = J.j, to = fill[lv[j]]++, f = j * W, t = to * W;
@@ -517,6 +653,7 @@ export function SortStep(nm: InstLodSet, sl: InstSlot, budget: number) {
   }
   if (J.j < n) return done;
   UploadTexels(sl.pk, sl.base);
+  sl.pk = new Uint32Array(0);
   nm.lods.forEach((lod, L) => {
     if (!lod) return;
     const m = sl.shares[L], a0 = at[L * NC], nL = at[L * NC + NC - 1] + cnt[L * NC + NC - 1] - a0;   // (the level's classes: one run)
@@ -799,8 +936,10 @@ export interface InstBatch {
   vao: WebGLVertexArrayObject;
   vbo: WebGLBuffer;
   ibo: WebGLBuffer;
-  /** The instances' texture (a texture array: InstTexW wide, layerRows rows a layer). */
+  /** The instances' textures (texture arrays: InstTexW wide, layerRows rows a layer): the rows before split, and the rest (InstTexBytes). */
   tex: WebGLTexture;
+  tex2: WebGLTexture;
+  split: number;
   layerRows: number;
   /** The draw table's buffer and the entries it can hold at a binding (its block's size). */
   ubo: WebGLBuffer;
@@ -864,7 +1003,11 @@ export function InstanceBatchEnd(meshes: (InstMesh | null)[]) {
         if (t.color3) v8[o + 23 + c] = t.color3[k * 3 + c];
       }
       if (t.timeline) for (let c = 0; c < 4; c++) v8[o + 16 + c] = t.timeline[k * 4 + c];
-      for (let c = 0; c < 2; c++) v16[o / 2 + 14 + c] = Math.round(Math.min(1, Math.max(0, t.uvMin[c] + t.uv[k * 2 + c] / 65535 * t.uvRange[c])) * 65535);
+      // (u over UScale: a corolla tube's runs round it to its lobe count; MeshStream.uv)
+      for (let c = 0; c < 2; c++) {
+        const uv = t.uvMin[c] + t.uv[k * 2 + c] / 65535 * t.uvRange[c], r = l.uvRect;
+        v16[o / 2 + 14 + c] = Math.round(Math.min(1, Math.max(0, (r ? r[c] + uv * r[c + 2] : uv) / (c ? 1 : UScale))) * 65535);
+      }
     }
     for (let q = 0; q < l.count; q++) ib[i0 + q] = t.index[q] + v0;
     l.offset = i0 * 4;
@@ -895,19 +1038,27 @@ export function InstanceBatchEnd(meshes: (InstMesh | null)[]) {
   let rows = 0;
   for (const im of meshes) for (const r of im ? (im.lod ? im.slots : [im]) : []) {
     r.base = rows * InstTexW;
-    rows += Math.ceil(r.pk.length / 4 / InstTexW);
+    rows += Math.ceil((im!.lod ? (im as InstLodSet).src.length : r.pk.length) / 4 / InstTexW);
   }
   const tex = gl.createTexture()!;
   gl.activeTexture(gl.TEXTURE0 + InstUnit);
   // (as many rows a layer as the device allows, the rest on further layers)
-  const layerRows = Math.max(1, Math.min(rows, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)), layers = Math.max(1, Math.ceil(rows / layerRows));
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA32UI, InstTexW, layerRows, layers);
+  // (past InstTexBytes, its rows halved between two; as many rows a layer as the device
+  // allows, the layers evened out so the last is not mostly empty)
+  rows = Math.max(1, rows);
+  const split = rows * InstTexW * 16 > InstTexBytes ? Math.ceil(rows / 2) : rows, most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+  const layers = Math.ceil(split / most), layerRows = Math.ceil(split / layers);
+  const tex2 = gl.createTexture()!;
+  ([[tex, split, InstUnit], [tex2, Math.max(1, rows - split), InstUnit2]] as const).forEach(([t, n, unit]) => {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA32UI, InstTexW, Math.min(n, layerRows), Math.ceil(n / layerRows));
+  });
   gl.activeTexture(gl.TEXTURE0);
   const B = scene.instBatchGpu;
-  scene.instBatch = { vao, vbo, ibo, tex, layerRows, ubo: gl.createBuffer()!, cap: B.cap, chunkBytes: B.chunkBytes, multi: B.multi };
+  scene.instBatch = { vao, vbo, ibo, tex, tex2, split, layerRows, ubo: gl.createBuffer()!, cap: B.cap, chunkBytes: B.chunkBytes, multi: B.multi };
   for (const im of meshes) if (im && !im.lod) UploadTexels(im.pk, im.base);
 }
 
@@ -919,6 +1070,7 @@ export function DeleteInstanceBatch() {
   gl.deleteBuffer(B.vbo);
   gl.deleteBuffer(B.ibo);
   gl.deleteTexture(B.tex);
+  gl.deleteTexture(B.tex2);
   gl.deleteBuffer(B.ubo);
   scene.instBatch = null;
 }
@@ -937,29 +1089,79 @@ export interface InstPass {
 
 const entryFloats = DrawVec4s * 4;
 
+/** The camera pass's hairs (Material.hairs): a material's, the view's pixels a radian, and the eye. */
+export interface HairPass {
+  of: (mat: string) => { lengthM: number; cover01: number; color: readonly number[] } | null | undefined;
+  pxPerRad: number;
+  eye: readonly number[];
+}
+
+/**
+ * Shells blended over the surface and the shells under them, by the share of the pixel their
+ * hairs cover (the destination's alpha kept), without writing depth; or back to opaque.
+ */
+export function HairBlend(on: boolean): void {
+  const gl = scene.gl;
+  if (on) {
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    gl.depthMask(false);
+  } else {
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+  }
+}
+
+/** How far an organ's surface may lie from its instance's place (m): the bound's margin for its hairs. */
+const HairReach = 0.15;
+
+/**
+ * The shells hairs lengthM long are drawn in, over a bound (lo, the size: m): one a pixel of
+ * their length where it is nearest the eye, two at least; none where they are under 0.75 of a
+ * pixel there (ShellGlsl draws none either).
+ */
+export function HairShellsOver(lengthM: number, H: HairPass, lo: readonly number[], size: readonly number[]): number {
+  let d2 = 0;
+  for (let k = 0; k < 3; k++) {
+    const e = H.eye[k], a = lo[k] - HairReach, b = lo[k] + size[k] + HairReach;
+    const out = e < a ? a - e : e > b ? e - b : 0;
+    d2 += out * out;
+  }
+  const px = lengthM / Math.max(0.01, Math.sqrt(d2)) * H.pxPerRad;
+  // (under six pixels the shader draws a veil, which shows no depth between more than two shells;
+  // over it strands, a shell every two pixels of them)
+  return px < 0.75 ? 0 : px < 6 ? 2 : Math.min(HairShells, Math.ceil(px / 2));
+}
+
 /**
  * A pass's instances: the draw table's entries, a material's together, each a level's run of
  * instances (a single set's: those there by the growth time; a LOD set's level: its runs
  * for the growth time, DrawRanges); each material drawn with `setMat` and then its entries in
  * multi-draws of up to the table's entries a binding (or one by one). Returns the triangles.
  */
-export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P: InstPass, slot: number, setMat: (name: string | undefined) => void): number {
+export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P: InstPass, slot: number, setMat: (name: string | undefined) => void, hairs?: HairPass): number {
   const gl = scene.gl, B = scene.instBatch;
   if (!B) return 0;
-  type E = { lvl: AtlasLevel; n: number };
-  const groups = new Map<string, { im: InstMesh; m: InstLod | InstSingle; first: number; n: number }[]>();
+  type E = { lvl: AtlasLevel; n: number; fine: boolean; u: InstUniforms };
+  const groups = new Map<string, { im: InstMesh; m: InstLod | InstSingle; first: number; n: number; fine: boolean }[]>();
+  const groupOf = (mat: string) => {
+    const list = groups.get(mat) || [];
+    groups.set(mat, list);
+    return list;
+  };
   for (const im of meshes) {
     if (!im) continue;
-    const list = groups.get(im.mat || '') || [];
-    groups.set(im.mat || '', list);
     if (im.lod) {
       const sl = im.slots[slot];
       im.lods.forEach((m, L) => {
         const sh = sl.shares[L];
         if (!m || !sh.instances) return;
-        for (const [r0, r1] of DrawRanges(sh, P.g)) list.push({ im, m, first: sl.base + (sh.at0 + r0) * im.stride, n: r1 - r0 });
+        // (a card level: the cards' material, alpha tested)
+        const list = groupOf(m.card !== undefined ? 'leafCards' : im.mat || '');
+        for (const [r0, r1] of DrawRanges(sh, P.g)) list.push({ im, m, first: sl.base + (sh.at0 + r0) * im.stride, n: r1 - r0, fine: L === 0 });
       });
     } else {
+      const list = groupOf(im.mat || '');
       let nI = im.instances;
       if (im.appear) {
         let lo = 0, hi = nI;
@@ -970,7 +1172,7 @@ export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P
         }
         nI = lo;
       }
-      if (nI) list.push({ im, m: im, first: im.base, n: nI });
+      if (nI) list.push({ im, m: im, first: im.base, n: nI, fine: true });
     }
   }
   // the table: each material from a binding's start
@@ -1002,7 +1204,9 @@ export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P
         table[f + 48] = P.cull && im.lod ? im.reach * Math.max(1, leafScale) : -1; table[f + 49] = im.lod ? im.give + (im.attachIn ? scene.windGive : 0) : 0;
         table[f + 50] = d.first; table[f + 51] = im.stride + 4 * im.attachIn;
         table[f + 52] = u.ripeNod; table[f + 53] = u.sizeAtSet; table[f + 54] = u.pigmentMax;
-        run.push({ lvl: l, n: d.n });
+        const card = (d.m as InstLod).card;
+        table[f + 55] = card !== undefined ? card : -1;
+        run.push({ lvl: l, n: d.n, fine: d.fine, u });
       });
       runs.push({ mat, chunk: c, list: run });
     }
@@ -1012,9 +1216,13 @@ export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P
   gl.bindBuffer(gl.UNIFORM_BUFFER, null);
   gl.activeTexture(gl.TEXTURE0 + InstUnit);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, B.tex);
+  gl.activeTexture(gl.TEXTURE0 + InstUnit2);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, B.tex2);
   gl.activeTexture(gl.TEXTURE0);
   gl.uniform1i(Loc(prog, 'uInst'), InstUnit);
+  gl.uniform1i(Loc(prog, 'uInst2'), InstUnit2);
   gl.uniform1i(Loc(prog, 'uInstRows'), B.layerRows);
+  gl.uniform1i(Loc(prog, 'uInstSplit'), B.split);
   gl.bindVertexArray(B.vao);
   const uBase = Loc(prog, 'uDrawBase');
   let tris = 0, mat: string | null = null;
@@ -1032,6 +1240,38 @@ export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P
       gl.uniform1i(uBase, k);
       gl.drawElementsInstanced(gl.TRIANGLES, e.lvl.count, gl.UNSIGNED_INT, e.lvl.offset, e.n);
     });
+  }
+  // hairs (Material.hairs) where they are close: the finest levels of the sets near enough
+  // again, a shell at a time
+  const uShell = hairs ? Loc(prog, 'uShell') : null, uHair = hairs ? Loc(prog, 'uHair') : null;
+  if (hairs && uShell && uHair) {
+    let drawn = false;
+    for (const r of runs) {
+      const h = hairs.of(r.mat);
+      if (!h) continue;
+      const shells = r.list.map(e => (e.fine ? HairShellsOver(h.lengthM, hairs, e.u.posMin, e.u.posRange) : 0));
+      if (!shells.some(n => n > 0)) continue;
+      setMat(r.mat || undefined);
+      mat = r.mat;
+      if (!drawn) HairBlend(true);
+      drawn = true;
+      gl.bindBufferRange(gl.UNIFORM_BUFFER, DrawsBinding, B.ubo, r.chunk * B.chunkBytes, B.chunkBytes);
+      gl.uniform4f(uHair, h.color[0], h.color[1], h.color[2], h.cover01);
+      // (each set in as many shells as its own nearest hairs' pixels, inner to outer)
+      r.list.forEach((e, k) => {
+        const n = shells[k];
+        if (!n) return;
+        gl.uniform1i(uBase, k);
+        for (let s = 1; s <= n; s++) {
+          gl.uniform4f(uShell, s / n, h.lengthM, hairs.pxPerRad, n);
+          gl.drawElementsInstanced(gl.TRIANGLES, e.lvl.count, gl.UNSIGNED_INT, e.lvl.offset, e.n);
+        }
+      });
+    }
+    if (drawn) {
+      gl.uniform4f(uShell, 0, 0, 0, 0);
+      HairBlend(false);
+    }
   }
   gl.bindVertexArray(null);
   return tris;

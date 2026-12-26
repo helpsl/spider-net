@@ -1,13 +1,22 @@
 {
  "notes": [
+  "flower.filamentAlbedo: white filaments",
+  "flower.antherAlbedo: yellow pollen",
+  "flower.stamenLengthRatio: see flower.stamenCount",
+  "flower.stamenCount: 20..40 stamens, the filaments joined in bundles, yellow anthers (Flora of China, Citrus)",
   "fruit.groundYears: about how long a fallen fruit lies under the tree (fallen lemons rot within weeks; an estimate)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: frost-free subtropics",
   "fruit.distalTaper01: an open, thorny evergreen; fruit drawn to a nipple",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "orders[0].shortShoots.share01: no spur rosettes; a few short flush twigs of three alternate leaves (6 cm) stand in for the dense twiggy growth, so the leaf count stays near life"
+  "orders[0].shortShoots.share01: no spur rosettes; a few short flush twigs of three alternate leaves (6 cm) stand in for the dense twiggy growth, so the leaf count stays near life",
+  "fruit.oilGlandSpacingM: lemon peel: oil glands about 1 .. 1.5 mm apart, finer pitted than an orange's"
  ],
  "params": {
+  "flower.filamentAlbedo": [0.7, 0.7, 0.65],
+  "flower.antherAlbedo": [0.7, 0.45, 0.03],
+  "flower.stamenLengthRatio": 0.6,
+  "flower.stamenCount": 30,
   "fruit.groundYears": 0.1,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
@@ -109,6 +118,7 @@
   "orders[0].armature.stipularSpineLengthM": 0.015,
   "orders[0].armature.stipularSpineAngleDeg": 70,
   "orders[0].armature.albedo": [0.102, 0.195, 0.042],
-  "fruit.distalTaper01": 0.5
+  "fruit.distalTaper01": 0.5,
+  "fruit.oilGlandSpacingM": 0.0012
  }
 }

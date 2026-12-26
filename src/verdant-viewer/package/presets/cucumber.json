@@ -4,7 +4,8 @@
   "ecology.warmestMonthMinC: its site: a warm-season annual, grown up strings or canes",
   "fruit.elongation: a climbing vine; angular rough leaves; long fruit hanging from the leaf bases",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
-  "orders[0].climbing.mode: does not twine: climbs by unbranched tendrils, one a node, 10-30 cm, gripping its cane or netting; growers tie it in only now and then"
+  "orders[0].climbing.mode: does not twine: climbs by unbranched tendrils, one a node, 10-30 cm, gripping its cane or netting; growers tie it in only now and then",
+  "fruit.stripeCount: cucumber: paler stripes running from the blossom end between darker green"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -99,6 +100,8 @@
   "fruit.distalTaper01": 0.05,
   "growth.leafAutumnTimeYears": 0.8,
   "orders[0].climbing.tendrilProb01": 0.9,
-  "orders[0].climbing.tendrilLengthRatio": 1.2
+  "orders[0].climbing.tendrilLengthRatio": 1.2,
+  "fruit.stripeCount": 10,
+  "fruit.stripeContrast01": 0.3
  }
 }

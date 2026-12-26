@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.barkRidgeInterlace01, barkFurrowTwistDeg: an old vine's shredding, braided strips, slightly twisted (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: warm dry summers, stony soil",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -17,7 +18,8 @@
   "one leaf a node (no spur rosettes), 12 cm internodes",
   "Bunches: a dense cone of berries about 20 cm long",
   "wood.barkPattern: shredding in strips",
-  "orders[2].climbing.thigmotropism: shoots tucked in between the catch wires (vertical shoot positioning), so the canopy stands as a hedge"
+  "orders[2].climbing.thigmotropism: shoots tucked in between the catch wires (vertical shoot positioning), so the canopy stands as a hedge",
+  "orders[0].climbing.alongWires01: the trunk and cordons trained and tied along the trellis wires, the shoots positioned between the catch wires above (Jackson, Wine Science; vertical shoot positioning)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -59,11 +61,14 @@
   "wood.barkPattern": "Fibrous",
   "wood.barkPatternScaleM": 0.01,
   "wood.barkRelief01": 0.7,
+  "wood.barkRidgeInterlace01": 0.5,
+  "wood.barkFurrowTwistDeg": 10,
   "orders[0].tipRadiusRatio": 0.02,
   "seed": 81409,
   "growth.yearsToMaturity": 6,
   "growth.foliageSeasons": 1,
   "orders[0].shortShoots.share01": 0,
+  "orders[0].climbing.alongWires01": 1,
   "orders[0].climbing.mode": "Tied",
   "orders[0].climbing.thigmotropism": 1.35,
   "environment.support.kind": "Trellis",

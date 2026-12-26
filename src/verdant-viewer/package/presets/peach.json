@@ -1,13 +1,24 @@
 {
  "notes": [
+  "material.reproductivePubescence01: the fruit downy (Flora of China, Prunus persica)",
+  "material.reproductiveHairLengthM: peach fuzz: short hairs about 0.2-0.5 mm (an estimate)",
+  "flower.antherAlbedo: purplish-red anthers",
+  "flower.stamenLengthRatio: see flower.stamenCount",
+  "flower.stamenCount: 20..30 stamens with purplish-red anthers, shorter than the petals (Flora of China, Amygdalus persica)",
   "fruit.groundYears: about how long a fallen fruit lies under the tree (fallen peaches rot within weeks; an estimate)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: warm-summer orchards, drained soil",
   "orders[0].leaf.laminaAspect: long folded leaves that hang; pink blossom on bare wood; downy fruit",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "wood.barkPattern: smooth with pale lenticels"
+  "wood.barkPattern: smooth with pale lenticels",
+  "fruit.blush01: a 'Redhaven' peach: a red blush over about 0.6 .. 0.8 of a sunny fruit, a smooth wash on its yellow-orange ground"
  ],
  "params": {
+  "material.reproductivePubescence01": 0.5,
+  "material.reproductiveHairLengthM": 0.0003,
+  "flower.antherAlbedo": [0.2, 0.02, 0.05],
+  "flower.stamenLengthRatio": 0.6,
+  "flower.stamenCount": 25,
   "fruit.groundYears": 0.1,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
@@ -112,6 +123,8 @@
   "orders[0].leaf.summerAlbedo": [0.09, 0.2, 0.04],
   "orders[0].leaf.autumnAlbedo": [0.65, 0.371, 0.022],
   "flower.petalAlbedo": [0.85, 0.309, 0.459],
-  "flower.centerAlbedo": [0.578, 0.051, 0.102]
+  "flower.centerAlbedo": [0.578, 0.051, 0.102],
+  "fruit.blush01": 0.65,
+  "fruit.blushAlbedo": [0.42, 0.05, 0.045]
  }
 }

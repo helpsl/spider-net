@@ -1,5 +1,7 @@
 {
  "notes": [
+  "wood.burlsPerM: black poplar's bole is typically covered in large burrs (bosses of epicormic shoots), as on the Lombardy poplar's parent (field guides; their number an estimate)",
+  "wood.barkRidgeBreak01, barkFurrowToRidgeRatio, barkIrregularity01, barkRidgeInterlace01: black poplar's long ridges, cross-cracked, joining here and there in X shapes, between deep furrows as wide (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 75006 axes it grows, so the crown is never cut short",
@@ -7,7 +9,8 @@
   "ecology.warmestMonthMinC: its site: riversides and floodplains",
   "Lombardy poplar (Populus nigra 'Italica'): fastigiate, every limb held steeply up against the trunk in a column five times taller than wide",
   "triangular leaves on long flattened petioles",
-  "wood.barkPattern: deeply furrowed with age"
+  "wood.barkPattern: deeply furrowed with age",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: poplars' crotch ridges dark and raised, clear on the young smooth bark (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs"
  ],
  "params": {
   "growth.leafLitterYears": 1.5,
@@ -49,10 +52,18 @@
   "maxAxes": 83000,
   "wood.woodAreaPerLeafArea": 0.0001,
   "wood.disusedPipesPerYear": 0.03,
+  "wood.burlsPerM": 0.5,
+  "wood.burlSizeRatio": 0.4,
   "wood.barkAlbedo": [0.156, 0.136, 0.112],
+  "wood.branchBarkRidge01": 0.6,
+  "wood.branchCollarWrinkles01": 0.4,
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.05,
   "wood.barkRelief01": 0.7,
+  "wood.barkRidgeBreak01": 0.6,
+  "wood.barkRidgeInterlace01": 0.25,
+  "wood.barkFurrowToRidgeRatio": 1,
+  "wood.barkIrregularity01": 0.7,
   "orders[0].lengthM": 24,
   "orders[0].radiusScaleM": 0.3,
   "orders[0].acrotony01": 0.3,

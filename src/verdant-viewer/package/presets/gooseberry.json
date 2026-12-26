@@ -4,7 +4,8 @@
   "ecology.warmestMonthMinC: its site: cool-temperate hedges and gardens",
   "orders[0].armature.stipularSpineLengthM: a low arching thorny bush; veined translucent berries hanging singly under the stems",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "fruit.stripeCount: gooseberry: pale veins running from stalk to tip under the translucent skin, some 12 .. 20 round it"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -95,6 +96,8 @@
   "material.reproductiveTransmittance": [0.348, 0.274, 0.192],
   "fruit.elongation": 1.15,
   "fruit.immatureAlbedo": [0.099, 0.2, 0.04],
-  "fruit.matureAlbedo": [0.392, 0.527, 0.102]
+  "fruit.matureAlbedo": [0.392, 0.527, 0.102],
+  "fruit.stripeCount": 16,
+  "fruit.stripeContrast01": 0.25
  }
 }

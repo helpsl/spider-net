@@ -6,7 +6,8 @@
   "orders[0].leaf.marginSerration01: glossy evergreen leaves with a few spined teeth, the margin waved",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
-  "orders[0].internodeLengthM: a dense unbroken pyramid, leafy to the ground"
+  "orders[0].internodeLengthM: a dense unbroken pyramid, leafy to the ground",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: holly's smooth grey bark shows the crotch ridges and collar folds (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -52,6 +53,8 @@
   "orders[0].radiusScaleM": 0.16,
   "orders[0].insertionAngleDeg": 60,
   "wood.barkAlbedo": [0.27, 0.254, 0.223],
+  "wood.branchBarkRidge01": 0.5,
+  "wood.branchCollarWrinkles01": 0.5,
   "orders[0].leaf.sizeM": 0.08,
   "orders[0].leaf.laminaAspect": 0.5,
   "orders[0].leaf.laminaPeakPos01": 0.5,

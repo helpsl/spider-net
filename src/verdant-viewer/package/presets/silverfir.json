@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.deadBranchYearsPerCm: dead lower branches persist long on the stem, as in spruce (forestry accounts; years per cm an estimate)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 245917 axes it grows, so the crown is never cut short",
@@ -11,6 +12,7 @@
   "wood.barkAlbedo: young shoots grey-brown with short dark hairs, the silvery grey bark (oldBark) on stems past 4 cm"
  ],
  "params": {
+  "wood.deadBranchYearsPerCm": 2.5,
   "growth.leafLitterYears": 3,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,

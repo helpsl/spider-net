@@ -1,14 +1,35 @@
 {
  "notes": [
+  "wood.budLengthM: winter buds 5-8 mm long (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budWidthRatio: buds ovoid, pointed, clustered at the tip (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAngleDeg: the buds' angle to the twig (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "wood.budAlbedo: bud scales glossy red-brown (linear albedo an estimate)",
+  "wood.leafScarRatio: leaf scars half-round (winter twig keys: Johnson and More, Collins Tree Guide 2006; Stace 2019)",
+  "flower.filamentAlbedo: white filaments",
+  "flower.antherAlbedo: yellow pollen",
+  "flower.stamenLengthRatio: see flower.stamenCount",
+  "flower.stamenCount: about 30 stamens nearly as long as the petals, yellow anthers (Flora of China, Cerasus)",
+  "wood.barkLenticelLengthRatio, barkLenticelSpacingRatio, barkIrregularity01: wild cherry's long horizontal lenticel bands, 1 to 5 cm long and 0.5 to 2 cm apart (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: temperate orchards and wood edges",
   "inflorescence.peduncleLengthM: fruit in twos and threes on long stalks; glossy banded bark",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "wood.barkPattern: glossy, banded with pale lenticels",
-  "growth.ripeTimeYears: sweet cherries ripen 60-75 days after bloom, in June and July"
+  "growth.ripeTimeYears: sweet cherries ripen 60-75 days after bloom, in June and July",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: a cherry's collars stand out as rings of folded bark round each limb's base, its crotch ridges raised (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs",
+  "fruit.lenticelSpacingM: sweet cherry: tiny paler lenticel dots, about 1 .. 2 mm apart, under the glossy skin"
  ],
  "params": {
+  "wood.budLengthM": 0.006,
+  "wood.budWidthRatio": 0.45,
+  "wood.budAngleDeg": 35,
+  "wood.budAlbedo": [0.25, 0.08, 0.04],
+  "wood.leafScarRatio": 0.45,
+  "flower.filamentAlbedo": [0.7, 0.7, 0.65],
+  "flower.antherAlbedo": [0.7, 0.45, 0.03],
+  "flower.stamenLengthRatio": 0.8,
+  "flower.stamenCount": 30,
   "growth.leafLitterYears": 1,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
@@ -61,9 +82,14 @@
   "orders[0].radiusScaleM": 0.17,
   "orders[0].insertionAngleDeg": 52,
   "wood.barkAlbedo": [0.144, 0.042, 0.03],
+  "wood.branchBarkRidge01": 0.6,
+  "wood.branchCollarWrinkles01": 0.7,
   "wood.barkPattern": "Lenticellate",
   "wood.barkPatternScaleM": 0.04,
   "wood.barkRelief01": 0.4,
+  "wood.barkLenticelLengthRatio": 0.9,
+  "wood.barkLenticelSpacingRatio": 0.3,
+  "wood.barkIrregularity01": 0.4,
   "wood.barkSecondaryAlbedo": [0.578, 0.352, 0.188],
   "orders[0].leaf.sizeM": 0.11,
   "orders[0].leaf.laminaAspect": 0.48,
@@ -111,6 +137,9 @@
   "orders[0].leaf.springAlbedo": [0.106, 0.2, 0.04],
   "orders[0].leaf.summerAlbedo": [0.083, 0.184, 0.037],
   "orders[0].leaf.autumnAlbedo": [0.65, 0.165, 0.022],
-  "flower.petalAlbedo": [0.85, 0.827, 0.797]
+  "flower.petalAlbedo": [0.85, 0.827, 0.797],
+  "fruit.lenticelSpacingM": 0.0015,
+  "fruit.lenticelRadiusRatio": 0.08,
+  "fruit.lenticelAlbedo": [0.5, 0.12, 0.1]
  }
 }

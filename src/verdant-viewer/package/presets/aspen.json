@@ -1,5 +1,7 @@
 {
  "notes": [
+  "wood.branchScarSizeRatio: aspen's pale smooth bark carries dark diamond-shaped branch scars, often called eyes, with dark chevrons over them (field guides; proportions estimated from photographs)",
+  "wood.barkLenticelLengthRatio, barkLenticelSpacingRatio: aspen's dark diamond-shaped lenticels 1 to 2 cm across, scattered several cm apart; wood.barkRidgeBreak01, barkFurrowToRidgeRatio: its old base furrowed into blocks (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "maxAxes: above the 12281 axes it grows, so the crown is never cut short",
@@ -8,7 +10,8 @@
   "orders[0].leaf.petioleLengthRatio: round leaves on long stalks",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
-  "wood.barkPattern: smooth and pale, marked with dark lenticels"
+  "wood.barkPattern: smooth and pale, marked with dark lenticels",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: an aspen's pale bark shows each crotch's ridge as a dark raised chevron (Shigo 1985, Can. J. Bot. 63:1391); collars little folded; the heights estimates from photographs"
  ],
  "params": {
   "growth.leafLitterYears": 1.5,
@@ -54,6 +57,11 @@
   "material.leafTransmittanceRatio": 0.675,
   "growth.leafOutTimeYears": 0.09,
   "wood.disusedPipesPerYear": 0.01,
+  "wood.branchScarSizeRatio": 1,
+  "wood.branchScarWidthRatio": 1.6,
+  "wood.branchScarChevronRatio": 1.2,
+  "wood.branchScarChevronDroopDeg": 40,
+  "wood.branchScarAlbedo": [0.03, 0.03, 0.025],
   "growth.juvenileFoliage01": 0.4,
   "growth.yearsToMaturity": 40,
   "growth.foliageSeasons": 1,
@@ -70,9 +78,15 @@
   "orders[0].radiusScaleM": 0.19,
   "orders[0].insertionAngleDeg": 55,
   "wood.barkAlbedo": [0.539, 0.565, 0.445],
+  "wood.branchBarkRidge01": 0.8,
+  "wood.branchCollarWrinkles01": 0.3,
   "wood.barkPattern": "Lenticellate",
   "wood.barkPatternScaleM": 0.05,
   "wood.barkRelief01": 0.2,
+  "wood.barkLenticelLengthRatio": 0.3,
+  "wood.barkLenticelSpacingRatio": 0.6,
+  "wood.barkRidgeBreak01": 0.7,
+  "wood.barkFurrowToRidgeRatio": 0.8,
   "wood.barkSecondaryAlbedo": [0.023, 0.023, 0.02],
   "orders[0].leaf.sizeM": 0.055,
   "orders[0].leaf.laminaAspect": 0.98,

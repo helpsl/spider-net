@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafHairLengthM: leaf hairs: rough bristly hairs about 1 mm long (Flora of China) (length an estimate from it)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "flower.openFloretAlbedo: a ring of open florets at the disc's edge, their yellow anthers and pollen paler than the dark achenes; its albedo chosen for looks (a pollen yellow, darkened for the florets between)",
   "flower.involucreBractCount: the head's back carries 30 .. 40 leafy phyllaries in about three overlapping series, ovate with a drawn-out tip",
@@ -12,9 +13,14 @@
   "material.leafPubescence01: rough hairy leaves",
   "Sunflower: one stout unbranched stem, big rough heart-shaped leaves, one large head (a capitulum: a dark disc ringed with yellow rays) nodding at the top",
   "orders[0].leaf.petioleLengthRatio: big leaves hang from their stalks",
-  "inflorescence.peduncleLengthM: a bare neck curving over to the nodding head"
+  "orders[0].juvenileNodeCount: the proximal leaves opposite, those above alternate (Flora of North America, Helianthus annuus): the lowest 2 .. 5 pairs",
+  "orders[0].leaf.foliageStart01: by full bloom the lowest two or three leaves have withered",
+  "inflorescence.peduncleLengthM: a bare neck curving over to the nodding head",
+  "flower.capitulumFruitCount: the disc's florets each set an achene, about 1500 over the head, standing in it, their tops showing as it ripens; fruit.radiusM: achenes 8 .. 15 mm long, 4 .. 8 mm wide, flattened, black or striped grey (oilseed kinds black; Flora of North America, Helianthus annuus); fruit.densityKgPerM3: about 0.06 g an achene",
+  "flower.petalVeinCount: a sunflower's ray (a ligule) runs with some 8 .. 10 parallel veins, a deeper yellow than the lamina between them"
  ],
  "params": {
+  "material.leafHairLengthM": 0.001,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
   "material.leafShadePigment01": 0.4,
@@ -45,6 +51,9 @@
   "orderCount": 1,
   "orders[0].stemChlorophyll01": 0.9,
   "orders[0].phyllotaxis": "Spiral",
+  "orders[0].juvenileNodeCount": 5,
+  "orders[0].leaf.foliageStart01": 0.1,
+  "orders[0].juvenilePhyllotaxis": "Decussate",
   "orders[0].tropism.gravitropism": -0.9,
   "orders[0].tropism.selfWeightSag": 0.05,
   "orders[0].tropism.phototropism": 0.25,
@@ -89,7 +98,21 @@
   "flower.involucreBractLengthRatio": 0.3,
   "flower.openFloretAlbedo": [0.45, 0.24, 0.02],
   "flower.openFloretShare01": 0.25,
+  "flower.capitulumFruitCount": 1500,
+  "flower.capitulumFruitSpreadDeg": 8,
+  "flower.capitulumFruitSink01": 0.7,
+  "fruit.radiusM": 0.0025,
+  "fruit.elongation": 2.4,
+  "fruit.flatness01": 0.4,
+  "fruit.gravitropism": 0,
+  "fruit.calyxPersists": false,
+  "fruit.densityKgPerM3": 650,
+  "fruit.matureAlbedo": [0.05, 0.05, 0.05],
   "view.distanceM": 3.6,
-  "view.targetHeightM": 1.3
+  "view.targetHeightM": 1.3,
+  "flower.petalVeinCount": 9,
+  "flower.petalVeinReach01": 0.9,
+  "flower.petalVeinAlbedo": [0.7, 0.33, 0.01],
+  "flower.petalEdgeTranslucency01": 0.4
  }
 }

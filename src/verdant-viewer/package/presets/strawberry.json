@@ -1,5 +1,8 @@
 {
  "notes": [
+  "flower.antherAlbedo: yellow pollen",
+  "flower.stamenLengthRatio: see flower.stamenCount",
+  "flower.stamenCount: 20..35 short stamens with yellow anthers round the receptacle (Flora of China, Fragaria)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "orders[0].leaf.petioleAlbedo: hairy stalks, green flushed red",
   "ecology.warmestMonthMaxC: its site: temperate, needs a winter",
@@ -9,6 +12,9 @@
   "inflorescence.scapeHeightRatio: fruit hangs among the leaves"
  ],
  "params": {
+  "flower.antherAlbedo": [0.7, 0.45, 0.03],
+  "flower.stamenLengthRatio": 0.35,
+  "flower.stamenCount": 25,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
   "material.leafShadePigment01": 0.4,

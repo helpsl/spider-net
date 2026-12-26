@@ -1,12 +1,19 @@
 {
  "notes": [
+  "flower.antherAlbedo: yellow pollen",
+  "flower.stamenLengthRatio: see flower.stamenCount",
+  "flower.stamenCount: very numerous stamens on the calyx tube's inner wall, yellow anthers (Flora of China, Punica)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: hot dry summers, cool winters",
   "habit.basalStemCount: a many-stemmed shrubby tree; scarlet flowers; leathery red fruit with a crown",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "growth.bloomTimeYears: flowers May to July, solitary or a few at the shoot tips"
+  "growth.bloomTimeYears: flowers May to July, solitary or a few at the shoot tips",
+  "fruit.blush01: pomegranate: a deeper crimson blush over the sunny side of the red rind, the shaded side paler"
  ],
  "params": {
+  "flower.antherAlbedo": [0.7, 0.45, 0.03],
+  "flower.stamenLengthRatio": 0.35,
+  "flower.stamenCount": 150,
   "material.leafPigmentSpread01": 1,
   "material.leafAlbedoSpread01": 0.1,
   "material.leafShadePigment01": 0.4,
@@ -107,6 +114,8 @@
   "orders[0].leaf.autumnAlbedo": [0.65, 0.499, 0.04],
   "flower.petalAlbedo": [0.807, 0.051, 0.01],
   "flower.centerAlbedo": [0.85, 0.514, 0.029],
-  "growth.phenologySpread01": 0.15
+  "growth.phenologySpread01": 0.15,
+  "fruit.blush01": 0.55,
+  "fruit.blushAlbedo": [0.3, 0.012, 0.016]
  }
 }

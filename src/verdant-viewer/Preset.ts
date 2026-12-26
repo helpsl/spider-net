@@ -78,7 +78,7 @@ export function ActivePresetName(): string {
 }
 
 /** The page's own keys among the shown values: no parameter of the plant. */
-const ViewKeys = new Set<string>(['camDist', 'camTargetY', 'debugMode', 'showCollider', 'showLightDirection', 'playbackGrowth']);
+const ViewKeys = new Set<string>(['camDist', 'camTargetY', 'debugMode', 'showCollider', 'showLightDirection', 'playbackGrowth', 'leafCards']);
 
 /** The shown values that differ from the defaults, the page's own left out. */
 export function PresetDiff(): Partial<ViewerState> {

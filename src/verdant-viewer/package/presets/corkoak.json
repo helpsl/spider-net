@@ -1,5 +1,6 @@
 {
  "notes": [
+  "wood.barkFurrowToRidgeRatio, barkRidgeFlat01, barkRidgeBreak01, barkIrregularity01, barkRidgeInterlace01: cork oak's thick flat-topped corky ridges, irregularly broken and branching, between furrows wider than they are (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
   "fruit.groundYears: about how long a fallen fruit lies under the tree (acorns are taken or sprout by spring; an estimate)",
   "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
@@ -107,6 +108,11 @@
   "wood.barkPattern": "Furrowed",
   "wood.barkPatternScaleM": 0.08,
   "wood.barkRelief01": 1,
+  "wood.barkFurrowToRidgeRatio": 1.5,
+  "wood.barkRidgeFlat01": 0.8,
+  "wood.barkRidgeBreak01": 0.6,
+  "wood.barkRidgeInterlace01": 0.2,
+  "wood.barkIrregularity01": 0.8,
   "orders[0].leaf.marginSerration01": 0.15,
   "orders[0].leaf.marginToothCount": 10,
   "orders[0].leaf.abaxialAlbedo": [0.362, 0.403, 0.315],

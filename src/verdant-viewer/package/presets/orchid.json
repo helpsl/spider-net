@@ -10,7 +10,8 @@
   "inflorescence.peduncleLengthM: an arching spike, flowers facing out",
   "flower.labellumRatio: a small cupped lip, darker than the petals",
   "fruit.radiusM: capsules 6 x 1.8 cm",
-  "flower.petalLengthM: flowers about 6 x 9 cm"
+  "flower.petalLengthM: flowers about 6 x 9 cm",
+  "flower.petalVeinCount: a Phalaenopsis's petals and sepals netted with some 9 .. 13 darker magenta veins; a yellow throat and dark spots on the lip's base (petalEyeReach01, petalSpotCount: the petals take them too); thick waxy tepals"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -81,6 +82,15 @@
   "fruit.elongation": 3.5,
   "view.distanceM": 1.5,
   "view.targetHeightM": 0.36,
-  "flower.petalLengthM": 0.055
+  "flower.petalLengthM": 0.055,
+  "flower.petalVeinCount": 11,
+  "flower.petalVeinReach01": 0.85,
+  "flower.petalVeinAlbedo": [0.45, 0.06, 0.42],
+  "flower.petalEyeReach01": 0.12,
+  "flower.petalEyeAlbedo": [0.85, 0.72, 0.3],
+  "flower.petalSpotCount": 16,
+  "flower.petalSpotReach01": 0.4,
+  "flower.petalSpotAlbedo": [0.3, 0.02, 0.14],
+  "flower.petalEdgeTranslucency01": 0.3
  }
 }

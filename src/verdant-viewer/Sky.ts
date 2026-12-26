@@ -1,7 +1,7 @@
 /**
  * The viewer's daylight in physical units: the sun through the atmosphere (spectral, per
  * linear sRGB primary, in lux), the clear sky's radiance (Preetham, Shirley & Smits 1999,
- * in cd/m²), the ground's, the irradiance all of it gives a surface of any facing (as
+ * in cd/m²), the ground's, the irradiance the sky gives a surface of any facing (as
  * spherical harmonics), and the exposure a camera metering that light would take.
  *
  * The picture is a linear sensor's: radiance × exposure, clipped at 1 and encoded sRGB,
@@ -29,7 +29,8 @@ export interface Daylight {
   zenith: [number, number, number];
   /** The ground's radiance per primary (cd/m²). */
   ground: [number, number, number];
-  /** Irradiance (lux) on a surface facing n: Σ sh[k] · Y_k(n), nine RGB coefficients. */
+  /** The sky's irradiance (lux) on a surface facing n: Σ sh[k] · Y_k(n), nine RGB coefficients
+   * (the ground's, a level plane's below, is π ground (1 - n_y) / 2: LightGlsl's groundIrradiance). */
   sh: number[];
   /** The illuminance on level ground (lux) and the exposure metered from it. */
   horizontal: number;
@@ -127,7 +128,7 @@ export function DaylightFor(toSun: readonly number[], turbidity: number, compens
   const sh = new Array(27).fill(0);
   const band = [Math.PI, 2 * Math.PI / 3, 2 * Math.PI / 3, 2 * Math.PI / 3, Math.PI / 4, Math.PI / 4, Math.PI / 4, Math.PI / 4, Math.PI / 4];
   dirs.forEach((d, s) => {
-    const L = d[1] > 0 ? sky[s] : ground, Y = ShBasis(d[0], d[1], d[2]);
+    const L = sky[s], Y = ShBasis(d[0], d[1], d[2]);
     for (let k = 0; k < 9; k++) for (let c = 0; c < 3; c++) sh[k * 3 + c] += L[c] * Y[k] * weights[s] * band[k];
   });
   const lum = (v: readonly number[]) => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
