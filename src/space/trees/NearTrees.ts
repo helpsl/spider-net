@@ -597,10 +597,23 @@ void main() {
   }
 }`;
 
-/** Whether a cluster's picture leaves this pixel out as it comes in 3D (v_fill of it): pixel by pixel, a hash of where. */
+/**
+ * Whether a cluster's picture leaves this point out as it comes in 3D
+ * (v_fill of it): a hash of where on the card, in cells of a few
+ * centimetres, so the holes go with the picture (of the screen, they'd
+ * stand still as it went by, as on a pane in front).
+ */
 const DissolveGLSL = `
 bool dissolved(float fill) {
-  return fill > 0.0 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) < fill;
+  if (fill <= 0.0)
+    return false;
+  // (An integer hash: a sine's loses its precision this far out on a phone's GPU.)
+  uvec2 cell = uvec2(ivec2(floor(v_grain * 40.0)) + 65536);
+  uint h = cell.x * 1664525u ^ cell.y * 1013904223u;
+  h ^= h >> 16;
+  h *= 0x7feb352du;
+  h ^= h >> 15;
+  return float(h >> 8) / 16777216.0 < fill;
 }
 `;
 
