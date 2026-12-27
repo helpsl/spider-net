@@ -17,6 +17,8 @@ import type { TubeGl } from './Tubes';
 export type ViewerState = FlatParams & {
   /** Time plays one plant back (off: a plant rebuilt at each age). */
   playbackGrowth: boolean;
+  /** The host option HostOptions.leafCards: leaves' and twig clusters' far levels as alpha-masked cards. */
+  leafCards: boolean;
   /** How a preset frames its plant (the camera starts there). */
   camDist: number;
   camTargetY: number;
@@ -25,7 +27,7 @@ export type ViewerState = FlatParams & {
   showCollider: boolean;
   showLightDirection: boolean;
 };
-export const state: ViewerState = { ...(DEFAULTS as ViewerState), playbackGrowth: true };
+export const state: ViewerState = { ...(DEFAULTS as ViewerState), playbackGrowth: true, leafCards: false };
 
 /** The orbit camera (panX, panZ: the orbit's centre moved off the plant's axis). */
 export const cam = { yaw: 0.65, pitch: 0.34, dist: 10.5, targetY: 3.1, panX: 0, panZ: 0 };

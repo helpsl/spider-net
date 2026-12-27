@@ -1,5 +1,6 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: a warm-season annual",
   "growth.shootDieDownTimeYears: herbaceous: the shoots die with the season",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
@@ -8,9 +9,16 @@
   "fruit.densityKgPerM3: pods with seeds",
   "Runner bean: an annual twining vine winding up a pole, leaves of three broad leaflets, red flowers on racemes, long green pods",
   "fine steps and a helix's curvature: 12 cm steps drew the winding as chords off the pole",
-  "orders[0].leaf.complexity: trifoliate; leaflets broader than life, for a full leaf"
+  "orders[0].leaf.complexity: trifoliate; leaflets broader than life, for a full leaf",
+  "orders[0].budBreakProb01: side shoots from the leaf axils make a leafy column"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 6,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 14,
   "ecology.warmestMonthMaxC": 32,
   "ecology.coldestMonthMinC": null,
@@ -64,7 +72,6 @@
   "orders[0].leaf.sizeM": 0.22,
   "orders[0].leaf.laminaAspect": 1.4,
   "orders[0].leaf.petioleLengthRatio": 0.35,
-  "orders[0].leaf.leafDensity": 1,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].leaf.droopDeg": 20,
   "orders[1].budBreakProb01": 0.15,
@@ -87,6 +94,7 @@
   "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
   "fruit.matureAlbedo": [0.144, 0.323, 0.042],
   "view.distanceM": 3.6,
-  "view.targetHeightM": 1.2
+  "view.targetHeightM": 1.2,
+  "orders[0].budBreakProb01": 0.5
  }
 }

@@ -1,11 +1,18 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: acid heath, moor and open pine or birch wood",
   "orders[0].stemChlorophyll01: green angled twigs; blue-black berries",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 7,
+  "material.leafVeinAngleDeg": 45,
   "ecology.warmestMonthMinC": 9,
   "ecology.warmestMonthMaxC": 23,
   "ecology.coldestMonthMinC": -35,
@@ -45,7 +52,6 @@
   "orders[0].tropism.selfWeightSag": 0.25,
   "orders[0].tropism.phototropism": 0.45,
   "orders[0].leaf.petioleLengthRatio": 0.06,
-  "orders[0].leaf.leafDensity": 1.55,
   "orders[0].leaf.abscission01": 0.2,
   "orders[0].lengthM": 0.17,
   "orders[0].radiusScaleM": 0.003,

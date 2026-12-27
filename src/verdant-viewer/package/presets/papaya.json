@@ -1,10 +1,17 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: frost-free tropics, quick to fruit and short-lived",
   "inflorescence.position: a soft unbranched trunk, a head of long-stalked hand-shaped leaves, the fruit crowded under it",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 6,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 23,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": 14,
@@ -41,7 +48,7 @@
   "orders[0].leaf.complexity": "Simple",
   "orders[0].leaf.laminaAspect": 0.35,
   "orders[0].leaf.lobing": "Palmate",
-  "orders[0].leaf.marginLobeCount": 3,
+  "orders[0].leaf.marginLobeCount": 4,
   "orders[0].leaf.marginLobeDepth01": 0.7,
   "orders[0].leaf.palmateHalfSpreadDeg": 110,
   "orders[0].leaf.lobeTaper01": 0.3,
@@ -50,7 +57,7 @@
   "orders[0].leaf.leafDensity": 2.6,
   "orders[0].leaf.abscission01": 0,
   "orders[0].leaf.petioleLengthRatio": 0.8,
-  "rosette.crownDroopDeg": 80,
+  "rosette.crownDroopDeg": 110,
   "rosette.deadLeaves01": 0.05,
   "wood.barkAlbedo": [0.254, 0.254, 0.168],
   "wood.rootFlareRatio": 1.2,

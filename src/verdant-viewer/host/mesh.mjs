@@ -9,7 +9,8 @@ globalThis.VerdantConstants = Object.freeze({
   "CROWN_PLACE_STRIDE": 20,
   "TIME_ALWAYS": -2,
   "TIME_NEVER": 3,
-  "YEARS_NEVER": 1000000000
+  "YEARS_NEVER": 1000000000,
+  "PART_BYTES": 262144
 });
 // ---- verdant-host/VerdantOutput.js
 // @ts-check
@@ -97,6 +98,8 @@ globalThis.VerdantConstants = Object.freeze({
       pos, scale: s, X, Y, Z, ao: u8(16), color: set.colorRange[0] + u8(17) * (set.colorRange[1] - set.colorRange[0]),
       sway: u8(18) * set.swayMax, flutter: u8(19), phase: set.phaseRange[0] + dv.getUint16(b + 20, true) / 65535 * (set.phaseRange[1] - set.phaseRange[0]),
       order: dv.getUint8(b + 22) / 20, normalUp: set.normalUp,
+      // the exponent of its colour x (colour / its greatest channel)^pigment
+      pigment: set.pigmentMax ? Math.max(-1, dv.getInt8(b + 23) / 127) * set.pigmentMax : 0,
       /** @type {number[] | null} */ timeline: null, bend: [0, 0, 0], loadOffset: [0, 0, 0], life: lifeYears(set, i),
       anchorTube: set.anchorTube && set.anchorTube[i] !== 0xffffffff ? set.anchorTube[i] : -1,
       attachPoint: set.attachPoint && set.attachPoint[i] !== 0xffffffff ? set.attachPoint[i] : -1
@@ -211,6 +214,9 @@ globalThis.VerdantConstants = Object.freeze({
     const tubes = set.tubes.slice(), points = set.points.slice(), tv = new DataView(tubes.buffer), pv = new DataView(points.buffer);
     const gp = new DataView(g.points.buffer, g.points.byteOffset), radiusMax = Math.max(set.radiusMax, g.radiusMax);
     const formedAt = (/** @type {number} */ j) => gp.getUint16(j * TUBE_GROWTH_POINT_BYTES, true) / 65535 * g.timeMax;
+    // (TubeGrowth.shedLobes: each record's offset by its point)
+    const shed = new Map(), sl = g.shedLobes, sv = new DataView(sl ? sl.buffer : new ArrayBuffer(0), sl ? sl.byteOffset : 0, sl ? sl.byteLength : 0);
+    for (let o = 0; o + 12 <= sv.byteLength; o += 12) shed.set(sv.getUint32(o, true), o);
     for (let i = 0; i < set.tubeCount; i++) {
       const tube = decodeTube(set, i), first = tube.first;
       let shown = 0;
@@ -226,6 +232,19 @@ globalThis.VerdantConstants = Object.freeze({
           let a = ao[0];
           for (let q = 0; q + 1 < TUBE_AO_TIMES.length; q++) if (x > TUBE_AO_TIMES[q]) a = ao[q] + (ao[q + 1] - ao[q]) * Math.min(1, (x - TUBE_AO_TIMES[q]) / (TUBE_AO_TIMES[q + 1] - TUBE_AO_TIMES[q]));
           points[c + 10] = Math.round(a * 255);
+        }
+        // (lobes under limbs: none before the point's limbs began, growing in to the age; and those
+        // of limbs shed, from when they began to when shed, gone once grown over)
+        const onset = gp.getUint8(j * TUBE_GROWTH_POINT_BYTES + 15) / 255 * g.age, lobesIn = Math.min(1, Math.max(0, (t - onset) / Math.max(1e-9, g.age - onset)));
+        const sh = shed.get(j);
+        let shedIn = 0;
+        if (sh !== undefined) {
+          const t0 = sv.getUint8(sh + 8) / 255 * g.age, t1 = sv.getUint8(sh + 9) / 255 * g.age, t2 = sv.getUint8(sh + 10) / 255 * g.age;
+          shedIn = Math.min(1, Math.max(0, t < t1 ? (t - t0) / Math.max(t1 - t0, 1e-6) : 1 - (t - t1) / Math.max(t2 - t1, 1e-6)));
+        }
+        for (let q = 0; q < 4; q++) {
+          const lobe = pv.getInt8(c + 12 + q) / 127 * lobesIn + (sh !== undefined ? Math.max(-1, sv.getInt8(sh + 4 + q) / 127) * shedIn : 0);
+          pv.setInt8(c + 12 + q, Math.round(Math.min(1, Math.max(-1, lobe)) * 127));
         }
         if (k === shown) {
           // (the growing tip: from the last point formed toward this one)
@@ -265,6 +284,12 @@ globalThis.VerdantConstants = Object.freeze({
 //
 //   const mesh = tubesToMesh(plant.tubes, { crop: 0 });
 //   // mesh.positions, normals, uvs, colors, ao, wind, order (per vertex), indices
+//   // mesh.jointUvs, joints: at a joint, the parent's bark uv there and (its share, the crotch side)
+//
+// Its joints are TubeSet's (PlantOutput.vdef, "A joint"): a branch's base swells into a collar
+// and fillet on its parent's bark, its normals bend toward the parent's, its colour and AO blend
+// into the parent's, with the crotch's ridge shaded in; a material that blends two bark maps
+// samples the parent's at jointUvs by the joints' share.
 //
 // It meshes the set as it is. A plant at an earlier growth time is the set of that time,
 // made from the set's growth stream: tubesToMesh(tubesAt(plant.tubes, t)), tubesAt from
@@ -292,7 +317,7 @@ globalThis.VerdantConstants = Object.freeze({
         return {
           first: tv.getUint32(b, true), count: tv.getUint16(b + 4, true),
           parent: par === 0xffffffff ? -1 : par, parentPoint: tv.getUint16(b + 10, true), order: set.tubes[b + 14],
-          capStart: caps & 3, capEnd: (caps >> 2) & 3, profiled: (caps & 32) !== 0
+          capStart: caps & 3, capEnd: (caps >> 2) & 3, root: (caps & 16) !== 0, profiled: (caps & 32) !== 0, corners: set.tubes[b + 12]
         };
       },
       pos(j, crop) {
@@ -306,6 +331,7 @@ globalThis.VerdantConstants = Object.freeze({
         return norm(n);
       },
       radius(j) { return pv.getUint16(j * 16 + 8, true) / 65535 * set.radiusMax; },
+      lobes(j) { const lobeMax = (set.crossSection && set.crossSection.lobeMax) || 0; return [12, 13, 14, 15].map((b) => s8(pv.getInt8(j * 16 + b)) * lobeMax); },
       misc(j) {
         const c = j * 16;
         return {
@@ -319,33 +345,95 @@ globalThis.VerdantConstants = Object.freeze({
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const lerp = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
-  function norm(a) { const l = Math.hypot(a[0], a[1], a[2]); return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 1, 0]; }
+  function norm(a) { const l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 1, 0]; }
   // a tint (0..1) along the set's colour stops, evenly spaced
   function tintColour(stops, x) {
     const s = Math.min(1, Math.max(0, x)) * (stops.length - 1), k = Math.min(Math.floor(s), stops.length - 2), u = s - k;
     return lerp(stops[k], stops[k + 1], u);
   }
 
+  const jv = { grow: 1, x: 1, share: 0, crotch: 0, blendN: 0, tx: 0, ty: 0, tz: 0, u: 0, v: 0 };   // (a joint's vertex: seat.vertex)
+
   function tubesToMesh(set, opts = {}) {
     const crop = opts.crop || 0, caps = opts.caps !== false;
+    // opts.barkTile: the bark maps' tile (BarkTexture.tileM): uv in tiles, a whole number round each tube
+    const tile = opts.barkTile;
     const sidesOf = opts.sides || ((r, order) => (order === 0 ? 12 : order === 1 ? 8 : 6));
     const R = reader(set);
-    const P = [], N = [], UV = [], C = [], AO = [], WD = [], OR = [], I = [];
+    const P = [], N = [], UV = [], C = [], AO = [], WD = [], OR = [], I = [], JUV = [], JT = [];
+    // each tube drawn so far, for the joints of those it bears (parents come first): its rings,
+    // cross-section, sides and uv tiling round it
+    const drawn = [], seats = new Map();   // (seats: a parent's points its children leave from, by tube)
+    for (let i = 0; i < set.tubeCount; i++) {
+      const tb = R.tube(i);
+      if (tb.parent >= 0 && tb.count) (seats.get(tb.parent) || seats.set(tb.parent, new Set()).get(tb.parent)).add(tb.parentPoint);
+    }
+    const swells = [set.junctionSwell || 0, set.rootJunctionSwell || 0];
 
     for (let i = 0; i < set.tubeCount; i++) {
       const tb = R.tube(i), first = tb.first, last = tb.first + tb.count - 1;
       if (!tb.count) continue;   // (none drawn: with a growth stream, a tube shed or not begun)
       const ring = [];   // { c, tan, n, r, j (its point) }
       const tangentAt = (j) => norm(sub(R.pos(Math.min(j + 1, last), crop), R.pos(j > first ? j - 1 : j, crop)));
-      for (let j = first; j <= last; j++) ring.push({ c: R.pos(j, crop), tan: tangentAt(j), j });
+      // (every ring of one shape: n, b, r, v, m, lobes set below; d, near for a seated tube)
+      const ringAt = (c, tan, j, collar) => ({ c, tan, j, collar, n: null, b: null, r: NaN, v: NaN, m: null, lobes: null, d: NaN, near: false });   // (NaN: its numbers held as doubles from the start)
+      for (let j = first; j <= last; j++) ring.push(ringAt(R.pos(j, crop), tangentAt(j), j, false));
       const order = tb.order, cs = set.crossSection || {};
+      const round = tile ? Math.max(1, Math.round(2 * Math.PI * R.radius(first) / tile[0])) : 1, alongTile = tile ? tile[1] : 1;
       let S = Math.max(3, sidesOf(R.radius(first), order));
-      if (tb.profiled) S = Math.max(S, cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? (cs.buttressCount || 0) * 6 : 0);
-      // a profiled tube's radii across (TubeSet.crossSection) at angle th, its slope round, and its shade
-      const section = (r, th, fade, along) => {
-        let rx = r, ry = r, slope = 0, shade = 1;
-        if (!tb.profiled) return { rx, ry, slope, shade };
-        if (cs.ribCount > 0) {
+      const oldWood = tb.profiled && cs.oldWoodRadius && cs.oldWoodRadius[1] > 0 ? cs.oldWoodRadius : null, fluteCount = cs.fluteCount >= 2 ? cs.fluteCount : 0;
+      if (tb.profiled) S = Math.max(S, cs.ribCount ? Math.min(48, Math.max(16, cs.ribCount * 4)) : 0, order === 0 ? (cs.buttressCount || 0) * 6 : 0, oldWood ? Math.max(16, Math.min(48, fluteCount * 4)) : 0, tb.corners >= 3 ? Math.max(12, Math.min(48, tb.corners * 4)) : 0);
+      // old wood's flutes, lumps and lobes (TubeSet.crossSection): the radius they add at th to a
+      // ring g, its slopes round and along, and a groove's floor's share of the sky (its AO)
+      const hash = Math.imul(i + 1, 0x9e3779b1) >>> 0, phase = [0, 8, 16, 24].map((b) => ((hash >>> b) & 255) * TAU / 256);
+      const oldWoodAt = (g, th, fade) => {
+        const out = { add: 0, slope: 0, along: 0, sky: 1 };
+        const x = Math.min(1, Math.max(0, (g.r - oldWood[0]) / (oldWood[1] - oldWood[0]))), m = x * x * (3 - 2 * x) * fade;
+        if (!(m > 0)) return out;
+        const v = g.v, sl = v / cs.lumpLength, ct = Math.cos(th), st = Math.sin(th);
+        let add = 0, dth = 0, dv = 0;
+        if (fluteCount) {
+          const tw = th - cs.fluteTwist * v, wa = tw + phase[0] + sl, X = fluteCount * tw + 0.6 * Math.sin(wa), cw = 0.6 * Math.cos(wa), sx = Math.sin(X), cx = Math.cos(X);
+          add = cs.fluteDepth * cx;
+          dth = -cs.fluteDepth * sx * (fluteCount + cw);
+          dv = -cs.fluteDepth * sx * (-cs.fluteTwist * (fluteCount + cw) + cw / cs.lumpLength);
+          // (a groove's floor sees the sky between its ridges, as a trench's floor does: its AO)
+          const wedge = Math.PI / fluteCount, deep = 2 * m * cs.fluteDepth;
+          out.sky = 1 + (wedge / Math.hypot(wedge, deep) - 1) * (0.5 - 0.5 * cx);
+        }
+        if (cs.lumpDepth > 0) {
+          const a2 = 2 * th + phase[1] + sl, a3 = 3 * th + phase[2] - 1.3 * sl;
+          add += cs.lumpDepth * (0.6 * Math.cos(a2) + 0.4 * Math.cos(a3));
+          dth -= cs.lumpDepth * (1.2 * Math.sin(a2) + 1.2 * Math.sin(a3));
+          dv -= cs.lumpDepth * (0.6 * Math.sin(a2) - 0.52 * Math.sin(a3)) / cs.lumpLength;
+        }
+        if (cs.lobeMax > 0) for (let k = 0; k < 4; k += 2) {
+          const lx = g.lobes[k], ly = g.lobes[k + 1], size = Math.hypot(lx, ly);
+          if (size < 1e-4) continue;
+          const q = 0.5 + 0.5 * (ct * lx + st * ly) / size;
+          add += size * q ** 4;
+          dth += 2 * q ** 3 * (ct * ly - st * lx);
+        }
+        out.add = g.r * m * add; out.slope = g.r * m * dth; out.along = g.r * m * dv;
+        return out;
+      };
+      // a profiled tube's radii across (TubeSet.crossSection) at angle th, its slope round, its shade and its sky
+      const section = (g, th, fade, along) => {
+        const r = g.r;
+        let rx = r, ry = r, slope = 0, slopeAlong = 0, shade = 1, sky = 1;
+        if (!tb.profiled) return { rx, ry, slope, slopeAlong, shade, sky };
+        if (tb.corners >= 3) {
+          // a polygonal stem: a rounded regular polygon, its corners on r, rounding off as it thickens
+          const rr = cs.cornerRoundRadius || [0, 0], x = rr[1] > 0 ? Math.min(1, Math.max(0, (r - rr[0]) / (rr[1] - rr[0]))) : 0;
+          const rounding = cs.cornerRounding + (1 - cs.cornerRounding) * x * x * (3 - 2 * x);
+          const N = tb.corners, q = rounding * r, c = r - q, wedge = Math.PI / N;
+          const psi = th - 2 * wedge * Math.floor(th / (2 * wedge) + 0.5), a = Math.abs(psi);
+          let R, normalAngle;
+          if (a >= Math.atan2(q * Math.sin(wedge), c + q * Math.cos(wedge))) { R = (c * Math.cos(wedge) + q) / Math.cos(a - wedge); normalAngle = wedge; }
+          else { R = c * Math.cos(a) + Math.sqrt(Math.max(0, q * q - (c * Math.sin(a)) ** 2)); normalAngle = Math.atan2(R * Math.sin(a), R * Math.cos(a) - c); }
+          rx = ry = r + (R - r) * fade;
+          slope = -R * Math.tan(normalAngle - a) * Math.sign(psi) * fade;
+        } else if (cs.ribCount > 0) {
           const depth = cs.ribDepth * fade;
           rx = ry = r * (1 + depth * Math.cos(th * cs.ribCount));
           slope = -r * depth * cs.ribCount * Math.sin(th * cs.ribCount);
@@ -360,7 +448,11 @@ globalThis.VerdantConstants = Object.freeze({
           rx += add; ry += add;
           slope += -r * cs.buttressReach * bf * 5 * bc ** 4 * cs.buttressCount * Math.sin(th * cs.buttressCount);
         }
-        return { rx, ry, slope, shade };
+        if (oldWood) {
+          const o = oldWoodAt(g, th, fade);
+          rx += o.add; ry += o.add; slope += o.slope; slopeAlong = o.along; sky = o.sky;
+        }
+        return { rx, ry, slope, slopeAlong, shade, sky };
       };
       // each ring's frame: the point's frame normal made square to the tangent
       let arc = 0;
@@ -370,24 +462,104 @@ globalThis.VerdantConstants = Object.freeze({
         let n = R.frameNormal(g.j);
         n = sub(n, g.tan.map((v) => v * dot(n, g.tan)));
         n = dot(n, n) > 1e-8 ? norm(n) : norm(cross(g.tan, Math.abs(g.tan[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
-        g.n = n; g.b = cross(g.tan, n); g.r = R.radius(g.j); g.v = arc; g.m = R.misc(g.j);
+        g.n = n; g.b = cross(g.tan, n); g.r = R.radius(g.j); g.v = arc; g.m = R.misc(g.j); g.lobes = R.lobes(g.j);
+      }
+      // (kept for its children: only the rings they leave from)
+      const kept = seats.get(i);
+      if (kept) drawn[i] = { ring: Object.fromEntries(ring.filter((g) => !g.collar && kept.has(g.j - first)).map((g) => [g.j - first, g])), count: tb.count, section, round, alongTile, first, last, profiled: tb.profiled };
+      // its seat on its parent (TubeSet.junctionSwell): the parent's ring there, its bark (its
+      // cross-section's radius) toward a direction, and how far a place is from its axis
+      let seat = null;
+      const pd = tb.parent >= 0 ? drawn[tb.parent] : null, pg = pd && pd.ring[tb.parentPoint];
+      if (pg && ring.length > 1 && Math.hypot(...sub(ring[0].c, pg.c)) < pg.r * 0.75 + 1e-4) {
+        const atTip = tb.parentPoint === pd.count - 1, out = norm(sub(ring[1].c, ring[0].c));
+        // (fromAxis: a place's offset from the parent's axis, and [3] its distance along it)
+        const fromAxis = (v) => {
+          const x = v[0] - pg.c[0], y = v[1] - pg.c[1], z = v[2] - pg.c[2], past = x * pg.tan[0] + y * pg.tan[1] + z * pg.tan[2], k = atTip ? Math.min(past, 0) : past;
+          return [x - pg.tan[0] * k, y - pg.tan[1] * k, z - pg.tan[2] * k, past];
+        };
+        const fromAxisLength = (v) => { const q = fromAxis(v); return Math.hypot(q[0], q[1], q[2]); };
+        // (a round parent's bark is its radius; a profiled one's, its cross-section toward dir,
+        // its old wood at dir's own place along it)
+        const fraction = (pg.j - pd.first) / Math.max(1, pd.last - pd.first);
+        const bark = pd.profiled ? (dir) => {
+          const th = Math.atan2(dot(dir, pg.b), dot(dir, pg.n)), sec = pd.section({ ...pg, v: pg.v + (dir[3] || 0) }, th < 0 ? th + TAU : th, 1, fraction);
+          return 1 / Math.hypot(Math.cos(th) / sec.rx, Math.sin(th) / sec.ry);
+        } : () => pg.r;
+        const up = sub(pg.tan, out.map((t) => t * dot(pg.tan, out)));
+        seat = { pg, pd, out, fromAxis, bark, rb: Math.max(ring[0].r, 1e-5), swell: swells[tb.root ? 1 : 0], up: dot(up, up) > 1e-6 ? norm(up) : null, col: tintColour(set.tintColors, pg.m.tint) };
+        seat.ringBark = bark(out);
+        // the collar's rings, as the viewer's (TubeCurveRings): from the base to 1.5 of its radii
+        // out of the bark, closing on it
+        const dA = fromAxisLength(ring[0].c), span = Math.max(1e-6, fromAxisLength(ring[1].c) - dA), extra = [];
+        for (const f of [1 / 4, 2 / 4, 3 / 4, 1]) {
+          const u = (seat.ringBark + 1.5 * seat.rb * f * f - dA) / span;
+          if (u > (extra.length ? extra[extra.length - 1].u : 0) + 1e-4 && u < 1 - 1e-4) extra.push({ u });
+        }
+        const g0 = ring[0], g1 = ring[1];
+        ring.splice(1, 0, ...extra.map(({ u }) => {
+          const g = ringAt(lerp(g0.c, g1.c, u), out, g0.j, true);
+          g.n = g0.n; g.b = g0.b; g.r = g0.r + (g1.r - g0.r) * u; g.v = g0.v + (g1.v - g0.v) * u; g.m = g0.m; g.lobes = g0.lobes;
+          return g;
+        }));
+        // (the rings whose rims may reach the collar's end)
+        for (const g of ring) { g.d = fromAxisLength(g.c); g.near = g.d < seat.ringBark + 1.5 * seat.rb + 1.5 * g.r; }
+        // a vertex of ring g at rim point (rx, ry, rz) out from its centre, radial direction
+        // (dx, dy, dz), `along` its tangent: the collar's swell of its rim, how far out of the
+        // bark (x), the parent's share, its normal's turn toward the parent, the crotch side and
+        // the parent's bark uv, into the scratch `jv`
+        const rb = seat.rb, ringBark = seat.ringBark, swell = seat.swell, sup = seat.up;
+        seat.vertex = (g, rx, ry, rz, dx, dy, dz, along, phi) => {
+          let grow = 1;
+          if (swell > 0) {
+            const q0 = fromAxis([g.c[0] + rx, g.c[1] + ry, g.c[2] + rz]), away = Math.sqrt(q0[0] * q0[0] + q0[1] * q0[1] + q0[2] * q0[2]);
+            const x = Math.min(1, Math.max(0, (away - bark(q0)) / (1.5 * rb)));
+            const facing = Math.min(1.5, Math.max(0, 1 - (dx * q0[0] + dy * q0[1] + dz * q0[2]) / Math.max(away, 1e-6)));
+            grow = 1 + swell * facing * (1 - x) * (1 - x);
+            if (g.d < ringBark) grow = Math.min(grow, Math.max(ringBark * (0.7 + 0.2 * g.d / ringBark), Math.min(g.r, 0.97 * ringBark)) / Math.max(g.r, 1e-6));
+          }
+          const p = [g.c[0] + rx * grow + g.tan[0] * along, g.c[1] + ry * grow + g.tan[1] * along, g.c[2] + rz * grow + g.tan[2] * along];
+          const q = fromAxis(p), away = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]), b = bark(q), inv = 1 / Math.max(away, 1e-6);
+          const x = Math.min(1, Math.max(0, (away - b) / (1.5 * rb))), e = Math.min(1, Math.max(0, (away - b) / (1.2 * rb)));
+          const sd = sup ? Math.min(1, Math.max(0, (dx * sup[0] + dy * sup[1] + dz * sup[2] - 0.1) / 0.8)) : 0;
+          const ex = p[0] - pg.c[0], ey = p[1] - pg.c[1], ez = p[2] - pg.c[2];
+          const th = Math.atan2(ex * pg.b[0] + ey * pg.b[1] + ez * pg.b[2], ex * pg.n[0] + ey * pg.n[1] + ez * pg.n[2]);
+          jv.grow = grow; jv.x = x; jv.share = 1 - x * x * (3 - 2 * x); jv.crotch = sd * sd * (3 - 2 * sd);
+          jv.blendN = phi ? 0 : 0.85 * (1 - e * e * (3 - 2 * e)); jv.tx = q[0] * inv; jv.ty = q[1] * inv; jv.tz = q[2] * inv;
+          jv.u = (th < 0 ? th + TAU : th) / TAU * pd.round; jv.v = (pg.v + q[3]) / pd.alongTile;
+        };
       }
       // a ring of S + 1 vertices (the seam doubled for uvs); dome rings lean along the tangent
       const emit = (g, phi = 0, along = 0) => {
         const base = P.length / 3, col = tintColour(set.tintColors, g.m.tint), fraction = (g.j - first) / Math.max(1, last - first);
         for (let s = 0; s <= S; s++) {
           const th = s / S * TAU, ct = Math.cos(th), st = Math.sin(th);
-          const { rx, ry, slope, shade } = section(g.r, th, Math.cos(phi), fraction);
+          const { rx, ry, slope, slopeAlong, shade, sky } = section(g, th, Math.cos(phi), fraction);
           const k = phi ? Math.max(1e-4, Math.cos(phi)) : 1;
           const rim = [0, 1, 2].map((a) => (g.n[a] * ct * rx + g.b[a] * st * ry) * k);
-          P.push(g.c[0] + rim[0] + g.tan[0] * along, g.c[1] + rim[1] + g.tan[1] * along, g.c[2] + rim[2] + g.tan[2] * along);
+          let jointX = 1, share = 0, crotch = 0, blendN = 0, pu = 0, pv = 0, grow = 1;
+          if (seat && g.near) {
+            // where it comes out of its parent: the collar and the fillet, its normal and bark turned to the parent's
+            seat.vertex(g, rim[0], rim[1], rim[2], g.n[0] * ct + g.b[0] * st, g.n[1] * ct + g.b[1] * st, g.n[2] * ct + g.b[2] * st, along, phi);
+            grow = jv.grow; jointX = jv.x; share = jv.share; crotch = jv.crotch; blendN = jv.blendN; pu = jv.u; pv = jv.v;
+          }
+          P.push(g.c[0] + rim[0] * grow + g.tan[0] * along, g.c[1] + rim[1] * grow + g.tan[1] * along, g.c[2] + rim[2] * grow + g.tan[2] * along);
           let rad;
-          if (Math.abs(slope) > 1e-7) rad = norm(cross([0, 1, 2].map((a) => g.n[a] * (-st * rx + ct * slope) + g.b[a] * (ct * rx + st * slope)), g.tan));
+          if (Math.abs(slope) > 1e-7) rad = norm(cross([0, 1, 2].map((a) => g.n[a] * (-st * rx + ct * slope) + g.b[a] * (ct * rx + st * slope)), [0, 1, 2].map((a) => g.tan[a] + (g.n[a] * ct + g.b[a] * st) * slopeAlong)));
           else rad = norm([0, 1, 2].map((a) => g.n[a] * ct / Math.max(1e-5, rx) + g.b[a] * st / Math.max(1e-5, ry)));
-          const nn = phi ? norm(rad.map((v, a) => v * Math.cos(phi) + g.tan[a] * Math.sin(phi))) : rad;
+          let nn = phi ? norm(rad.map((v, a) => v * Math.cos(phi) + g.tan[a] * Math.sin(phi))) : rad;
+          if (blendN > 0) nn = norm([nn[0] + (jv.tx - nn[0]) * blendN, nn[1] + (jv.ty - nn[1]) * blendN, nn[2] + (jv.tz - nn[2]) * blendN]);
           N.push(nn[0], nn[1], nn[2]);
-          UV.push(s / S, g.v + along);
-          C.push(col[0] * shade, col[1] * shade, col[2] * shade); AO.push(g.m.ao); WD.push(g.m.sway, g.m.flutter, g.m.phase); OR.push(order);
+          UV.push(s / S * round, (g.v + along) / alongTile);
+          if (share > 0) {
+            // toward the parent's colour and AO; the crotch's ridge and the collar's folds as shade
+            // (the folds' mean: too fine for its rings), as the viewer's far tubes
+            const pc = seat.col, ridge = (1 - 0.45 * (set.barkRidge || 0) * crotch * Math.sin(Math.PI * Math.min(1, jointX / 0.3))) * (1 - 0.15 * (set.collarWrinkles || 0) * (1 - jointX));
+            C.push((col[0] * shade + (pc[0] - col[0] * shade) * share) * ridge, (col[1] * shade + (pc[1] - col[1] * shade) * share) * ridge, (col[2] * shade + (pc[2] - col[2] * shade) * share) * ridge);
+            AO.push(g.m.ao * sky + (seat.pg.m.ao - g.m.ao * sky) * share);
+          } else { C.push(col[0] * shade, col[1] * shade, col[2] * shade); AO.push(g.m.ao * sky); }
+          WD.push(g.m.sway, g.m.flutter, g.m.phase); OR.push(order);
+          JUV.push(pu, pv); JT.push(share, crotch);
         }
         return base;
       };
@@ -399,14 +571,14 @@ globalThis.VerdantConstants = Object.freeze({
         for (let c = 1; c <= 3; c++) { const phi = c / 3 * Math.PI / 2, cur = emit(tip, phi, Math.sin(phi) * tip.r * 0.65); band(prev, cur); prev = cur; }
       } else if (caps && tb.capEnd === 1) {   // flat: a fan to the centre
         const centre = P.length / 3;
-        P.push(...tip.c); N.push(...tip.tan); UV.push(0.5, tip.v); C.push(...tintColour(set.tintColors, tip.m.tint)); AO.push(tip.m.ao); WD.push(tip.m.sway, tip.m.flutter, tip.m.phase); OR.push(order);
+        P.push(...tip.c); N.push(...tip.tan); UV.push(0.5 * round, tip.v / alongTile); C.push(...tintColour(set.tintColors, tip.m.tint)); AO.push(tip.m.ao); WD.push(tip.m.sway, tip.m.flutter, tip.m.phase); OR.push(order); JUV.push(0, 0); JT.push(0, 0);
         const rimBase = emit({ ...tip });
         for (let s = 0; s < S; s++) I.push(rimBase + s, rimBase + s + 1, centre);
         for (let s = 0; s <= S; s++) N.splice((rimBase + s) * 3, 3, ...tip.tan);
       }
       if (caps && tb.capStart === 1) {
         const g = ring[0], centre = P.length / 3, back = g.tan.map((v) => -v);
-        P.push(...g.c); N.push(...back); UV.push(0.5, 0); C.push(...tintColour(set.tintColors, g.m.tint)); AO.push(g.m.ao); WD.push(g.m.sway, g.m.flutter, g.m.phase); OR.push(order);
+        P.push(...g.c); N.push(...back); UV.push(0.5, 0); C.push(...tintColour(set.tintColors, g.m.tint)); AO.push(g.m.ao); WD.push(g.m.sway, g.m.flutter, g.m.phase); OR.push(order); JUV.push(0, 0); JT.push(0, 0);
         const rimBase = emit({ ...g });
         for (let s = 0; s < S; s++) I.push(rimBase + s + 1, rimBase + s, centre);
         for (let s = 0; s <= S; s++) N.splice((rimBase + s) * 3, 3, ...back);
@@ -414,7 +586,8 @@ globalThis.VerdantConstants = Object.freeze({
     }
     return {
       vertexCount: P.length / 3, positions: new Float32Array(P), normals: new Float32Array(N), uvs: new Float32Array(UV),
-      colors: new Float32Array(C), ao: new Float32Array(AO), wind: new Float32Array(WD), order: new Float32Array(OR), indices: new Uint32Array(I)
+      colors: new Float32Array(C), ao: new Float32Array(AO), wind: new Float32Array(WD), order: new Float32Array(OR), indices: new Uint32Array(I),
+      jointUvs: new Float32Array(JUV), joints: new Float32Array(JT)
     };
   }
 
@@ -435,10 +608,16 @@ globalThis.VerdantConstants = Object.freeze({
 //       under maxTris), and its organs from `plant.organMesh` (a build with the internal flag
 //       organsAsMesh) when there is one
 //   plantGlb(plant, templates, name)                 Uint8Array: glTF 2.0 binary. Materials as
-//       PlantOutput.materials; meshes wood (tubes), leaves (organs), reproductive and
+//       PlantOutput.materials (and a patterned fruit skin's and petals': FruitSkin.material,
+//       PetalPattern.material; with Material.underside the leaves single-sided and a
+//       leavesUnderside material for their back faces, a primitive of their own wound the other
+//       way, its normalTexture and baseColorTexture made from the underside's image); meshes wood (tubes), leaves (organs), reproductive and
 //       support, each template's finest level placed through EXT_mesh_gpu_instancing;
-//       POSITION, NORMAL, TEXCOORD_0, COLOR_0 (linear, keyed colours at the season) and
-//       _OCCLUSION (baked AO). Left out: wind, timelines and playback, the crop's bend,
+//       POSITION, NORMAL, TEXCOORD_0, COLOR_0 (linear, keyed colours at the season; on a
+//       patterned fruit skin or petals, the colour over the one its base colour texture is
+//       drawn on: the skin's ripe colour over FruitSkin.skinColor) and
+//       _OCCLUSION (baked AO); the materials' images (PlantMaterials.images: the leaves' veins, the bark's maps)
+//       as PNG textures. Left out: wind, timelines and playback, the crop's bend,
 //       per-instance tint and AO, and instances not alive at the age.
 'use strict';
 
@@ -473,7 +652,8 @@ globalThis.VerdantConstants = Object.freeze({
       for (let r = 0; r + 1 < rings.length; r++)
         for (let j = 0; j < CAPSULE_SIDES; j++) {
           const a = first + r * (CAPSULE_SIDES + 1) + j, b = a + CAPSULE_SIDES + 1;
-          idx.push(a, b, a + 1, a + 1, b, b + 1);
+          // wound counter-clockwise seen from outside (the rings turn counter-clockwise about the axis)
+          idx.push(a, a + 1, b, a + 1, b + 1, b);
         }
     }
     for (const box of (supports && supports.boxes) || []) {
@@ -494,6 +674,7 @@ globalThis.VerdantConstants = Object.freeze({
   /** keyed leaf colours blended at the season */
   function coloursAt(s, mat, season, sk) {
     const c1 = s.color || s.colors;
+    if (s.color2 && mat === 'fruitSkin') return s.color2;
     if (!(s.color2 && mat === 'leaves')) return c1;
     const c2 = s.color2, c3 = s.color3 || s.color2, early = season < sk[2], f = early ? ramp(sk[0], sk[1], season) : ramp(sk[2], sk[3], season);
     const c = new Float32Array(c1.length);
@@ -518,7 +699,7 @@ globalThis.VerdantConstants = Object.freeze({
     /** each vertex placed by place(p, n) if given */
     const add = (s, mat, place, aoMul = 1) => {
       if (!s || !s.vertexCount) return;
-      const M = out[mat], base = M.pos.length / 3, P = s.position || s.positions, N = s.normal || s.normals, C = coloursAt(s, mat, season, sk), A = s.ao, I = s.index || s.indices;
+      const M = out[mat === 'fruitSkin' || mat === 'petals' ? 'reproductive' : mat], base = M.pos.length / 3, P = s.position || s.positions, N = s.normal || s.normals, C = coloursAt(s, mat, season, sk), A = s.ao, I = s.index || s.indices;
       for (let i = 0; i < s.vertexCount; i++) {
         let p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], n = [N[i * 3], N[i * 3 + 1], N[i * 3 + 2]];
         if (place) [p, n] = place(p, n);
@@ -554,6 +735,45 @@ globalThis.VerdantConstants = Object.freeze({
     return r;
   }
 
+  // An RGBA8 image (PlantMaterials.images) as a PNG: its deflate stream in stored blocks
+  // (uncompressed), no colour space chunk (the values are linear, as glTF's normal textures)
+  let crcTable = null;
+  function pngOf(image) {
+    if (!crcTable) {
+      crcTable = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcTable[n] = c >>> 0; }
+    }
+    const crc = (bytes) => { let c = 0xffffffff; for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+    const { width, height, pixels } = image, rowBytes = width * 4 + 1;
+    const raw = new Uint8Array(rowBytes * height);
+    for (let y = 0; y < height; y++) raw.set(pixels.subarray(y * width * 4, (y + 1) * width * 4), y * rowBytes + 1);
+    const BLOCK = 65535, blocks = Math.max(1, Math.ceil(raw.length / BLOCK)), z = new Uint8Array(2 + raw.length + blocks * 5 + 4);
+    z[0] = 0x78; z[1] = 0x01;
+    let at = 2, a = 1, b = 0;
+    for (let i = 0; i < blocks; i++) {
+      const part = raw.subarray(i * BLOCK, Math.min(raw.length, (i + 1) * BLOCK)), n = part.length;
+      z[at++] = i === blocks - 1 ? 1 : 0; z[at++] = n & 255; z[at++] = n >>> 8; z[at++] = ~n & 255; z[at++] = (~n >>> 8) & 255;
+      z.set(part, at); at += n;
+    }
+    for (let i = 0; i < raw.length; i++) { a = (a + raw[i]) % 65521; b = (b + a) % 65521; }
+    new DataView(z.buffer).setUint32(at, ((b << 16) | a) >>> 0);
+    const chunk = (type, data) => {
+      const out = new Uint8Array(12 + data.length), dv = new DataView(out.buffer);
+      dv.setUint32(0, data.length);
+      for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+      out.set(data, 8);
+      dv.setUint32(8 + data.length, crc(out.subarray(4, 8 + data.length)));
+      return out;
+    };
+    const header = new Uint8Array(13), hv = new DataView(header.buffer);
+    hv.setUint32(0, width); hv.setUint32(4, height); header[8] = 8; header[9] = 6;
+    const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', z), chunk('IEND', new Uint8Array(0))];
+    const png = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let o = 0;
+    for (const p of parts) { png.set(p, o); o += p.length; }
+    return png;
+  }
+
   function plantGlb(plant, templates, name) {
     const season = plant.season, sk = plant.seasonKeys;
     const chunks = [], bufferViews = [], accessors = [];
@@ -579,12 +799,35 @@ globalThis.VerdantConstants = Object.freeze({
     };
     const matNames = ['wood', 'leaves', 'reproductive', 'support'];
     const materials = matNames.map((k) => plant.materials[k]);
+    // (with Material.underside: the leaves' back faces as a primitive of their own, wound the
+    // other way, in a material of the underside's: glTF has no back-face material)
+    const under = plant.materials.leaves.underside, imageCount = (plant.materials.images || []).length, leafSum = [0, 0, 0, 0];
+    if (under) {
+      const { underside, ...leaves } = plant.materials.leaves;
+      materials[matNames.indexOf('leaves')] = { ...leaves, doubleSided: false };
+      matNames.push('leavesUnderside');
+      materials.push({ ...leaves, name: 'leavesUnderside', doubleSided: false, normalTexture: { index: imageCount, scale: underside.texture.scale },
+        pbrMetallicRoughness: { ...leaves.pbrMetallicRoughness, baseColorTexture: { index: imageCount + 1 } } });
+    }
+    for (const k of ['fruitSkin', 'petals']) if (plant.materials[k]) { matNames.push(k); materials.push(plant.materials[k].material); }
     const extensionsUsed = new Set();
     for (const m of materials) for (const e of Object.keys(m.extensions || {})) extensionsUsed.add(e);
+    // a patterned surface's base colour texture is its albedo drawn on its own colour
+    // (FruitSkin.skinColor; PetalPattern.baseColor to tipColor along v): its COLOR_0 that over it
+    const ownColours = (s, material, c) => {
+      const skin = material === 'fruitSkin' && plant.materials.fruitSkin, petals = material === 'petals' && plant.materials.petals, UV = s.uv || s.uvs;
+      if (!c || !(skin || (petals && UV))) return c;
+      const out = new Float32Array(c.length);
+      for (let i = 0; i < c.length / 3; i++) for (let k = 0; k < 3; k++) {
+        const own = skin ? skin.skinColor[k] : petals.baseColor[k] + (petals.tipColor[k] - petals.baseColor[k]) * Math.min(1, Math.max(0, UV[i * 2 + 1]));
+        out[i * 3 + k] = own > 1e-4 ? Math.min(1, c[i * 3 + k] / own) : 1;
+      }
+      return out;
+    };
     const primitive = (s, material) => {
       const n = s && s.vertexCount;
       if (!n) return null;
-      const P = s.position || s.positions, N = s.normal || s.normals, UV = s.uv || s.uvs, idx = s.index || s.indices, col = coloursAt(s, material, season, sk);
+      const P = s.position || s.positions, N = s.normal || s.normals, UV = s.uv || s.uvs, idx = s.index || s.indices, col = ownColours(s, material, coloursAt(s, material, season, sk));
       // glTF requires unit normals: renormalise what quantising left
       const Nn = Float32Array.from(N);
       for (let i = 0; i < n; i++) {
@@ -595,16 +838,22 @@ globalThis.VerdantConstants = Object.freeze({
       if (UV) attributes.TEXCOORD_0 = accessor(Float32Array.from(UV), 2);
       if (col) attributes.COLOR_0 = accessor(Float32Array.from(col, (v) => Math.min(1, Math.max(0, v))), 3);
       if (s.ao) attributes._OCCLUSION = accessor(Float32Array.from(s.ao, (v) => Math.min(1, Math.max(0, v))), 1);
-      return { attributes, indices: accessor(Uint32Array.from(idx), 1, { target: 34963 }), material: matNames.indexOf(material) };
+      const front = { attributes, indices: accessor(Uint32Array.from(idx), 1, { target: 34963 }), material: matNames.indexOf(material) };
+      if (!(under && material === 'leaves')) return front;
+      if (col) for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) leafSum[k] += col[i * 3 + k]; leafSum[3]++; }
+      const back = Uint32Array.from(idx);
+      for (let i = 0; i + 2 < back.length; i += 3) { const v = back[i + 1]; back[i + 1] = back[i + 2]; back[i + 2] = v; }
+      return [front, { attributes: { ...attributes, NORMAL: accessor(Nn.map((v) => -v), 3) }, indices: accessor(back, 1, { target: 34963 }), material: matNames.indexOf('leavesUnderside') }];
     };
     const meshes = [], nodes = [];
     const addMesh = (meshName, prims, extra) => {
-      const p = prims.filter(Boolean);
+      const p = prims.flat().filter(Boolean);
       if (!p.length) return;
       meshes.push({ name: meshName, primitives: p });
       nodes.push({ name: meshName, mesh: meshes.length - 1, ...extra });
     };
-    addMesh('wood', [plant.tubes ? primitive(tubesToMesh(plant.tubes), 'wood') : null]);
+    const barkMaps = plant.materials.wood.extras && plant.materials.wood.extras.bark && plant.materials.wood.extras.bark.texture;
+    addMesh('wood', [plant.tubes ? primitive(tubesToMesh(plant.tubes, { barkTile: barkMaps ? barkMaps.tileM : undefined }), 'wood') : null]);
     addMesh('leaves', [primitive(plant.organMesh, 'leaves')]);
     addMesh('support', [primitive(supportMesh(plant.supports), 'support')]);
     liveInstances(plant, templates).forEach(({ t, d }, si) => {
@@ -631,12 +880,34 @@ globalThis.VerdantConstants = Object.freeze({
       const ex = n.extensions && n.extensions.EXT_mesh_gpu_instancing;
       if (ex) for (const a of Object.values(ex.attributes)) delete bufferViews[accessors[a].bufferView].target;
     }
+    // the materials' images (their textures index them)
+    const sources = (plant.materials.images || []).slice();
+    if (under) {
+      // the underside's image as glTF reads it on a back face: a normal map (its RG turned with
+      // the face, B out of it) and a base colour toward the sori's (over the leaves' mean colour)
+      const im = sources[under.texture.index], px = im.pixels, normal = new Uint8Array(px.length), tone = new Uint8Array(px.length);
+      const mean = [0, 1, 2].map((k) => (leafSum[3] ? leafSum[k] / leafSum[3] : 0.1)), toward = under.soriColor.map((c, k) => Math.min(1, c / Math.max(1e-3, mean[k])));
+      for (let i = 0; i < px.length; i += 4) {
+        const x = px[i] / 127.5 - 1, y = px[i + 1] / 127.5 - 1, cover = px[i + 2] / 255;
+        normal[i] = 255 - px[i]; normal[i + 1] = 255 - px[i + 1]; normal[i + 2] = Math.round(127.5 + 127.5 * Math.sqrt(Math.max(0, 1 - x * x - y * y))); normal[i + 3] = 255;
+        for (let k = 0; k < 3; k++) tone[i + k] = Math.round(255 * (1 + (toward[k] - 1) * cover));
+        tone[i + 3] = 255;
+      }
+      sources.push({ ...im, pixels: normal, repeat: false }, { ...im, pixels: tone, repeat: false });
+    }
+    const images = sources.map((im) => ({ bufferView: view(pngOf(im)), mimeType: 'image/png' }));
     const gltf = {
       asset: { version: '2.0', generator: 'Verdant' },
       extensionsUsed: [...extensionsUsed],
       scene: 0, scenes: [{ name: name || 'plant', nodes: nodes.map((_, i) => i) }],
       nodes, meshes, materials, accessors, bufferViews, buffers: [{ byteLength }]
     };
+    if (images.length) {
+      gltf.images = images;
+      // (sampler 0 clamped at the edges, 1 repeating: Image.repeat)
+      gltf.textures = images.map((_, i) => ({ source: i, sampler: sources[i].repeat ? 1 : 0 }));
+      gltf.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }, { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }];
+    }
     if (extensionsUsed.has('EXT_mesh_gpu_instancing')) gltf.extensionsRequired = ['EXT_mesh_gpu_instancing'];
     const json = new TextEncoder().encode(JSON.stringify(gltf)), jsonLength = json.length + ((4 - (json.length % 4)) % 4);
     const binLength = byteLength + ((4 - (byteLength % 4)) % 4), total = 12 + 8 + jsonLength + 8 + binLength;

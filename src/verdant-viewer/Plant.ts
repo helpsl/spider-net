@@ -1,9 +1,9 @@
-import { CancelledError, VerdantClient, load, type MeshStream, type PlantOutput, type PlantParams, type PlantResult, type Template, type TemplateId } from '@helpsl/verdant';
+import { CancelledError, VerdantClient, load, type MeshStream, type PlantOutput, type PlantParams, type PlantResult, type LeafCards, type Template, type TemplateId, type TemplatePart } from '@helpsl/verdant';
 import { supportMesh } from './host/mesh';
 import ModuleUrl from './package/verdant-core.wasm?url';
 import VerdantWorkerUrl from './VerdantWorker.ts?moduleworker';
 import { UploadMesh } from './Gl';
-import { DeletePick, InstanceBatchEnd, InstanceBatchStart, UploadInstanced, type InstMesh, type InstSet } from './Instances';
+import { DeletePick, InstanceBatchEnd, InstanceBatchStart, UploadCardMasks, UploadInstanced, type InstMesh, type InstSet } from './Instances';
 import { BuildLines } from './Lines';
 import { DeleteFronds, DeleteOrgans, DeleteRecorded, UploadFronds, UploadLinearOrgans, UploadOrgans, UploadRecorded } from './Organs';
 import { PresetParams } from './Preset';
@@ -21,6 +21,13 @@ import { RefreshApplies, SetStat, ShowError } from './Ui';
 const ABANDON_AFTER_MS = 300;
 /** Cluster pools kept for a restarted worker (the newest). */
 const POOLS_KEPT = 3;
+/**
+ * A worker that built a plant this large (its output's bytes) is let go as the plant
+ * arrives, unless another build waits: a module's memory grows to its build's peak and
+ * never shrinks, so it would hold that (beech: 3 GB) beside the page's copy of the plant
+ * and its upload (a tab of 6.3 GB, not 3.4). The next build starts a new one.
+ */
+const RELEASE_BYTES = 128 << 20;
 
 // Plants are built by the worker, one at a time: the newest request waits (replacing any
 // other waiting), and a build it waits behind for ABANDON_AFTER_MS is abandoned. Without a
@@ -78,10 +85,12 @@ export function RegenerateLive() { if (buildKey() !== lastRequested) Regenerate(
 /** A control let go: build only if its last value wasn't already asked for. */
 export function RegenerateIfPending() { if (buildKey() !== lastRequested) Regenerate(); }
 /** Builds the plant of the shown parameters and shows it (ApplyPlant) when it is built. */
+/** The parameters the core is sent: the preset's, with the page's host options. */
+const BuildParams = (): PlantParams => ({ ...PresetParams(), ...(state.leafCards ? { leafCards: true } : {}) });
 export function Regenerate() {
   lastRequested = buildKey();
   RefreshApplies();
-  const params = PresetParams();
+  const params = BuildParams();
   // growth playback: the plant at full age, played back to the Time (no rebuild as it moves)
   // (and no twig clusters: each twig plays back on its own, leaf by leaf; drawn, clusters
   // saved nothing here: the oak 5.4M triangles without, 5.6M with)
@@ -133,6 +142,7 @@ function startWaiting() {
   call.then((result) => {
     if (!ended()) return;
     buildMs = performance.now() - started;
+    if (!waiting && outputBytes(result.plant) > RELEASE_BYTES) dropClient();
     ApplyPlant(kept(result), playback);
     startWaiting();
   }, (err: Error) => {
@@ -151,6 +161,12 @@ function scheduleAbandon() {
     dropClient();
     startWaiting();
   }, Math.max(0, building.started + ABANDON_AFTER_MS - performance.now()));
+}
+/** A plant's output's bytes: its arrays are views of one block. */
+function outputBytes(plant: PlantOutput): number {
+  const views = [plant.tubes?.points, ...plant.instanceSets.map(s => s.instances)];
+  for (const v of views) if (v && ArrayBuffer.isView(v)) return v.buffer.byteLength;
+  return 0;
 }
 /** A result's templates kept (with those it reuses), its plant given. */
 function kept(result: PlantResult): PlantOutput {
@@ -201,17 +217,26 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
     // (a twig cluster: its foliage at the level its leaves or needles read at, lodSize
     // times the instance's scale, and its wood at the same level)
     InstanceBatchStart();
+    // (each carded part's mask in CardMaskTexture, its set's card levels' uv put in its place there)
+    const masks = new Set<LeafCards>();
+    for (const set of plant.instanceSets) {
+      const t = TemplateOf(set.template);
+      if (t) for (const part of t.parts) if (part.cards) masks.add(part.cards);
+    }
+    const places = UploadCardMasks([...masks], plant.materials.leafCards?.alphaCutoff ?? 0.5);
+    const carded = (part: TemplatePart) => (part.cards ? { cards: part.cards, cardPlace: places.get(part.cards) } : { cards: null });
     scene.instMeshes = plant.instanceSets.flatMap(set0 => {
       const t = TemplateOf(set0.template);
       const set = { ...set0, tkind: t ? t.kind : null, tubes: plant.tubes };
       if (!t) throw new Error('template ' + set.template + ' missing');
       if (t.kind === 'cluster') {
-        return t.parts.map(part => tagged(UploadInstanced({ ...set, lods: part.lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.lodSize, lodSize: t.lodSize, perScale: true }), part.material));
+        return t.parts.map(part => tagged(UploadInstanced({ ...set, lods: part.lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.lodSize, lodSize: t.lodSize, perScale: true, ...carded(part) }), part.material));
       }
       if (t.kind === 'flower' || t.kind === 'fruit') {
-        return [tagged(UploadInstanced({ ...set, lods: t.parts[0].lods, lodKind: t.lodKind, lodSize: t.lodSize, timelineKind: t.timeline }), t.parts[0].material)];
+        // (a patterned fruit skin's and petals: parts of their own, PartMaterial fruitSkin and petals)
+        return t.parts.map(part => tagged(UploadInstanced({ ...set, lods: part.lods, lodKind: t.lodKind, lodSize: t.lodSize, timelineKind: t.timeline }), part.material));
       }
-      const leaf: InstSet = { ...set, lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, lodSize: t.lodSize, perScale: t.lodSize != null, timelineKind: t.timeline ? 'leaf' : null };
+      const leaf: InstSet = { ...set, lods: t.parts[0].lods, lodKind: t.lodKind, lodRows: t.lodRows, needleWidth: t.needleWidth, lodSize: t.lodSize, perScale: t.lodSize != null, timelineKind: t.timeline ? 'leaf' : null, ...carded(t.parts[0]) };
       return [tagged(UploadInstanced(leaf), t.parts[0].material)];
     });
     InstanceBatchEnd(scene.instMeshes);
@@ -235,7 +260,7 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
 
 /** The surface sliders change only how the plant is drawn: no rebuild (false). */
 export function LiveMaterials() {
-  if (scene.pageCore) scene.curMaterials = scene.pageCore.materials(PresetParams());
+  if (scene.pageCore) scene.curMaterials = scene.pageCore.materials(BuildParams());
   return false;
 }
 

@@ -1,10 +1,18 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
+  "orders[0].leaf.stipeAlbedo: pale, blanched green stalks: [0.18, 0.3, 0.1] once mixed 0.6 with the leaf green",
   "ecology.warmestMonthMaxC: its site: a cool, wet-soil crop",
   "orders[0].leaf.petioleLengthRatio: a tight sheaf of long ribbed stalks, each ending in a cut leaf",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 4,
+  "material.leafVeinAngleDeg": 45,
   "ecology.warmestMonthMinC": 12,
   "ecology.warmestMonthMaxC": 24,
   "ecology.coldestMonthMinC": -3,
@@ -41,9 +49,11 @@
   "orders[0].leaf.pinnaPairCount": 2,
   "orders[0].leaf.terminalLeaflet": true,
   "orders[0].leaf.pinnaLengthRatio": 0.22,
-  "orders[0].leaf.petioleThicknessRatio": 0.035,
-  "orders[0].leaf.marginLobeCount": 3,
-  "orders[0].leaf.marginLobeDepth01": 0.4,
+  "orders[0].leaf.petioleThicknessRatio": 0.045,
+  "orders[0].leaf.stipeAlbedo": [0.25, 0.39, 0.145],
+  "orders[0].leaf.marginLobeCount": 2,
+  "orders[0].leaf.marginLobeDepth01": 0.7,
+  "orders[0].leaf.marginSerration01": 0.3,
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.04],
   "orders[0].leaf.summerAlbedo": [0.09, 0.2, 0.04],
   "rosette.innerLeafAngleDeg": 3,
