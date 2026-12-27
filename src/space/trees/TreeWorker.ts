@@ -736,7 +736,8 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   // tip in its tube's last segment's part), as the mesh's triangles: each
   // a run, thickest first (so the thinnest can be left off its end); with
   // the thickest radius in each.
-  const tubeOrders = Math.max(0, ...tubes.Segments.map((segment) => segment.order + 1));
+  // (Not by spreading them into Math.max: a tree has more segments than a call takes arguments.)
+  const tubeOrders = tubes.Segments.reduce((most, segment) => Math.max(most, segment.order + 1), 0);
   const tubeSlot = (order: number, chunk: number) => order * DetailedChunks + chunk;
   const tipChunk = new Map<number, number>();
   tubes.Segments.forEach((segment) => tipChunk.set(segment.ring + 1, woodChunkOf.get(segment)!));
