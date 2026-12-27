@@ -649,11 +649,10 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
       }
     const range = [0, 1, 2].map((a) => max[a] - min[a]);
     const codes = kept.map(({ at }) => [0, 1, 2].map((a) => range[a] > 0 ? Math.round((at[a] - min[a]) / range[a] * 65535) : 0));
-    const slots = kept.map((k, i) => {
-      const rank = DetailedRank(codes[i][0], codes[i][1], codes[i][2]);
-      return ThinBands.findIndex((top) => rank < top) * LeafChunks + chunkOf.get(k)!;
-    });
-    const order = kept.map((_, i) => i).sort((a, b) => slots[a] - slots[b] || a - b);
+    const ranks = codes.map((code) => DetailedRank(code[0], code[1], code[2]));
+    const slots = kept.map((k, i) => ThinBands.findIndex((top) => ranks[i] < top) * LeafChunks + chunkOf.get(k)!);
+    // (In each slot by rank, so those a part keeps are its first so many: see NearTrees' detailedRuns.)
+    const order = kept.map((_, i) => i).sort((a, b) => slots[a] - slots[b] || ranks[a] - ranks[b] || a - b);
     const ranges = new Uint32Array(ThinBands.length * LeafChunks + 1);
     for (const slot of slots)
       ranges[slot + 1]++;
