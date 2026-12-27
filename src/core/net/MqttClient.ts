@@ -37,7 +37,7 @@ function packet(type: number, body: ArrayLike<number>) {
 
 export default class MqttClient {
   /** A message arrived on a subscribed topic. */
-  OnMessage?: (topic: string, payload: Uint8Array) => void;
+  OnMessage?: (topic: string, payload: Uint8Array<ArrayBuffer>) => void;
   /** Connected (again): subscriptions have been sent. */
   OnConnect?: () => void;
 

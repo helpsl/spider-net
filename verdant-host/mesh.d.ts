@@ -6,4 +6,4 @@ export interface PlainMesh { pos: number[] | Float32Array, norm: number[] | Floa
 /** The supports as one mesh: each capsule a tube with round ends, each box six faces. */
 export function supportMesh(supports: Supports): PlainMesh;
 /** The plant as shown at its age, as a glTF binary (its materials PlantOutput.materials). */
-export function plantGlb(plant: PlantOutput, templates: Map<string, Template>, name: string): Uint8Array;
+export function plantGlb(plant: PlantOutput, templates: Map<string, Template>, name: string): Uint8Array<ArrayBuffer>;

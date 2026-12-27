@@ -22,7 +22,7 @@ export function ToBase64Url(bytes: Uint8Array) {
 }
 
 /** Decodes base64url, or returns null if it isn't. */
-export function FromBase64Url(text: string): Uint8Array | null {
+export function FromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
   if (!/^[A-Za-z0-9_-]*$/.test(text))
     return null;
   const base64 = text.replace(/-/g, '+').replace(/_/g, '/');

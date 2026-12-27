@@ -1,11 +1,10 @@
 {
-  // The map editor: a React app (React's JSX runtime, not the site's pages'),
-  // checked as its own project had it. The site's tsconfig.json leaves it out.
+  // The map editor (plain DOM, no JSX), checked as its own project had it.
+  // The site's tsconfig.json leaves it out.
   "compilerOptions": {
     "target": "es2023",
     "module": "esnext",
     "lib": ["ES2023", "DOM"],
-    "jsx": "react-jsx",
     "types": [],
     "skipLibCheck": true,
 

@@ -104,9 +104,9 @@ function treeAt(i: number, j: number, landAt: (u: number, v: number, spacing?: n
   const level = landAt(u, v, SlopeDetail).land;
   if (Math.hypot(landAt(u + SlopeSpan, v, SlopeDetail).land - level, landAt(u, v + SlopeSpan, SlopeDetail).land - level) / SlopeSpan > SteepRise)
     return null;
-  // The site here, which species stands in this cell and how thick it stands there (see Woods).
+  // The site here, which species stands in this cell and how thick it stands there (see Woods); none till that one's grown.
   const kind = KindAt(siteOn(up, land, u, v), land, up[0] * Radius, up[1] * Radius, up[2] * Radius, u, v, i, j, kinds);
-  if (!kind || cellHash(i, j, 6) > woods * kind.cover)
+  if (!kind || kind.slot < 0 || cellHash(i, j, 6) > woods * kind.cover)
     return null;
   const east = landAt(u + 6, v).land, north = landAt(u, v + 6).land;
   const r = Radius + land - FootBelowGround;

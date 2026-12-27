@@ -28,7 +28,7 @@ import { buildUvtt } from './uvtt'
 // A pointer event in map pixel coordinates.
 export interface PointerInput { x: number; y: number; button: number; shift: boolean; alt: boolean; clientX: number; clientY: number }
 
-// State the React UI renders from. Changing it through setUi() notifies subscribers.
+// State the UI renders from. Changing it through setUi() notifies subscribers.
 export interface UiState {
   tool: ToolType
   brush: { color: string; texture: TextureId | null; radius: number; opacity: number; falloff: number }
@@ -70,7 +70,7 @@ export function download(name: string, blob: Blob) {
   a.download = name; a.click(); URL.revokeObjectURL(a.href)
 }
 
-// The map editor, independent of React: owns the document, the layer rasters,
+// The map editor, independent of its UI: owns the document, the layer rasters,
 // undo history and all pointer/keyboard interaction. The UI subscribes to
 // getSnapshot() and forwards input events to the on* methods.
 export class Editor {

@@ -413,7 +413,7 @@ export default class ChatRoom {
     }
   }
 
-  private async receiveChunk(sender: NetworkGamer, fileId: string, index: number, bytes: Uint8Array) {
+  private async receiveChunk(sender: NetworkGamer, fileId: string, index: number, bytes: Uint8Array<ArrayBuffer>) {
     const state = this.files.get(fileId);
     if (!state?.chunks || state.chunks[index] || state.asked.get(index) !== sender.Id)
       return;

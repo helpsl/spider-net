@@ -1,0 +1,83 @@
+{
+ "ecology": {
+  "warmestMonthMinC": 10,
+  "warmestMonthMaxC": 38,
+  "coldestMonthMinC": -35,
+  "coldestMonthMaxC": 15,
+  "soilMoistureMin01": 0.8,
+  "soilMoistureMax01": 1,
+  "soilDepthNeededM": 0.2,
+  "soilFertilityNeeded01": 0.4,
+  "soilPHMin": 5,
+  "soilPHMax": 8.5
+ },
+ "seed": 26643,
+ "material": {
+  "leafRoughness01": 0.6,
+  "leafTransmittanceRatio": 0.675
+ },
+ "habit": {
+  "meristemLayout": "CaespitoseTussock",
+  "basalCrownRadiusM": 0.14
+ },
+ "orders": [
+  {
+   "tropism": {
+    "selfWeightSag": 0.2
+   },
+   "leaf": {
+    "complexity": "Simple",
+    "laminaAspect": 0.011,
+    "bladeArch": 0.16,
+    "bladeVFoldDeg": 8,
+    "leafDensity": 2.4,
+    "abscission01": 0.15,
+    "sizeM": 1.9,
+    "springAlbedo": [
+     0.109,
+     0.2,
+     0.06
+    ],
+    "summerAlbedo": [
+     0.09,
+     0.2,
+     0.06
+    ]
+   }
+  }
+ ],
+ "environment": {
+  "season01": 0.5
+ },
+ "inflorescence": {
+  "layout": "Spike",
+  "peduncleGravitropism": -1,
+  "scapeHeightRatio": 1.2,
+  "scapeCount": 6,
+  "scapeRadiusM": 0.006,
+  "spikeLengthM": 0.18,
+  "spikeRadiusM": 0.011,
+  "spikeFloretsPerM": 3000,
+  "spikeTaper01": 0.05,
+  "spikeFloret": "Scale",
+  "spikeletAlbedo": [
+   0.144,
+   0.195,
+   0.042
+  ],
+  "spikeletRipeAlbedo": [
+   0.102,
+   0.042,
+   0.02
+  ]
+ },
+ "growth": {
+  "bloomTimeYears": 0.27,
+  "floweringTimeYears": 0.05,
+  "ripeTimeYears": 0.4
+ },
+ "view": {
+  "distanceM": 5.35,
+  "targetHeightM": 1.5
+ }
+}

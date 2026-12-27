@@ -15,6 +15,7 @@ import { CoverGLSL, DrawCutOut, UniformsOf } from "../CutOut";
 import { CreateCardAtlas } from "../CardAtlas";
 import { MipCardAtlas } from "../CardMipsGpu";
 import { Settings } from "../Settings";
+import OpenMap, { OpenMapGLSL } from "../open/OpenMap";
 
 /**
  * The meadow further off, as cards: each a single quad (2 triangles) facing
@@ -175,6 +176,7 @@ out vec3 v_cardUp;
 out vec3 v_toCamera;
 ${ChartGLSL}
 ${HeightsGLSL}
+${OpenMapGLSL}
 ${LogDepthGLSL}
 
 float cellHash(ivec2 c, int salt) {
@@ -221,7 +223,7 @@ void main() {
   float leaves = ${Outer.toFixed(1)} - ${OuterBand.toFixed(1)} * order;
   float arrives = ${Inner.toFixed(1)} + ${InnerBand.toFixed(1)} * order;
   float size = smoothstep(leaves, leaves - ${OuterShrink.toFixed(1)}, distance) * step(arrives, distance);
-  if (land < 2.5 || land > u_grassTop || rise > 1.1 || size <= 0.0) {
+  if (land < 2.5 || land > u_grassTop || rise > 1.1 || size <= 0.0 || cellHash(c, 9) >= grassShareAt(w)) {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);   // outside the view: nothing drawn
     return;
   }
@@ -300,7 +302,7 @@ uniform vec3 u_sunColor;
 uniform vec3 u_ambient;
 ${DisplayGLSL}
 uniform vec3 u_moonColor;
-uniform vec3 u_climateTint;   // the region's (TerrainNoise.ClimateTint), as the land round about
+uniform vec3 u_climateTint;   // the region's in the season (TerrainNoise.ClimateTintNow), as the land round about
 out vec4 outColor;
 void main() {
   // Between the two pictures nearest the height it's seen from.
@@ -400,7 +402,7 @@ export default class GrassCards {
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     const names = ['u_viewProjection', 'u_playerCell', 'u_aroundFromCamera', 'u_time', 'u_wind', 'u_logDepthFar',
-      ...ChartUniformNames, ...TerrainHeights.UniformNames, 'u_atlas', 'u_normals', 'u_shades', 'u_dither', 'u_moonDirection', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonColor', 'u_climateTint', 'u_grassTop'];
+      ...ChartUniformNames, ...TerrainHeights.UniformNames, 'u_atlas', 'u_normals', 'u_shades', 'u_dither', 'u_moonDirection', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonColor', 'u_climateTint', 'u_grassTop', ...OpenMap.UniformNames];
     const make = (fragment: string) => {
       const program = CreateShaderProgram(gl, cardVertexShader, fragment);
       // (Null where a pass doesn't use one: setting it does nothing.)
@@ -617,7 +619,7 @@ export default class GrassCards {
    * @param viewProjection Camera-relative (the camera at `eye`).
    */
   Draw(viewProjection: ReadonlyMat4, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Heights?: TerrainHeights },
-    around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number, wind: number) {
+    around: ReadonlyVec3, dayNight: DayNight, logDepthFar: number, deltaTime: number, wind: number, seasonTint: ReadonlyVec3, openMap: OpenMap) {
     this.CardsDrawn = 0;
     if (!this.atlas || !this.normals || !this.shades || HeightAboveGround(around) > Outer)
       return;
@@ -650,8 +652,9 @@ export default class GrassCards {
       gl.uniform1f(u.u_scotopic, dayNight.Scotopic);
       gl.uniform3fv(u.u_moonColor, dayNight.LitMoon);
       gl.uniform3fv(u.u_moonDirection, dayNight.MoonDirection);
-      gl.uniform3fv(u.u_climateTint, ClimateTintAt(around));
+      gl.uniform3fv(u.u_climateTint, ClimateTintAt(around, seasonTint));
       gl.uniform1f(u.u_grassTop, GrassTopAt(around));
+      openMap.Bind(u, 6);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.atlas);
       gl.uniform1i(u.u_atlas, 0);

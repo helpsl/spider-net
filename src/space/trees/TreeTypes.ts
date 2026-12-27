@@ -289,6 +289,20 @@ export interface DetailedTree {
   Chunks: Float32Array;
   /** How far each of those parts' instances are from its centre at most (without their own reach): what its nearest point is judged by. */
   ChunkSpread: Float32Array;
+  /**
+   * The picture cluster (its place in TreeMesh.Clusters) each of those parts'
+   * leaves are in (NoCluster: none), ChunksACluster parts a cluster; and
+   * what else is in the clusters' pictures, each cluster's a run, MaxClusters + 1
+   * where each starts: the own meshes' triangles (ClusterIndices, again, in
+   * indices), and the finer branches' segments and tips (after the others
+   * in TubeSegments and TubeTips, thickest first in each). So the clusters
+   * nearest the camera can be drawn in 3D in place of their pictures.
+   */
+  ChunkClusters: Uint8Array;
+  ClusterIndices: Uint32Array;
+  ClusterIndexRanges: Uint32Array;
+  ClusterSegmentRanges: Uint32Array;
+  ClusterTipRanges: Uint32Array;
   /** What it has to stop the sun with (see ShadeCells): for the sun's shadow among its leaves (SunShade). */
   Shade: TreeShade;
   /** Verdant's seasonKeys (for the templates' colours). */
@@ -431,6 +445,12 @@ export const DetailedChunks = 16;
  * round the camera was all drawn at the finest).
  */
 export const LeafChunks = 256;
+/**
+ * Of LeafChunks, how many each picture cluster's leaves are split into (a
+ * power of two: the first MaxClusters blocks of them, one a cluster, then
+ * a block of those in none), and DetailedTree.ChunkClusters' value for none.
+ */
+export const ChunksACluster = 8, NoCluster = 255;
 
 /**
  * Instances further off are thinned out (NearTrees: each kept with the

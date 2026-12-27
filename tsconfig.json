@@ -27,6 +27,6 @@
     "verbatimModuleSyntax": true
   },
   "include": [ "src", "pages" ],
-  /* The map editor is a React app, with its own (src/map-editor/tsconfig.json). */
+  /* The map editor has its own (src/map-editor/tsconfig.json). */
   "exclude": [ "src/map-editor", "pages/map-editor/client.ts" ]
 }

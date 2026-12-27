@@ -1,6 +1,4 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import App from './App'
+import { mountApp } from './App'
 import { runRenderCheck } from './editor/renderCheck'
 
 // The map editor page's script (pages/map-editor/client.ts). Its stylesheets
@@ -9,8 +7,4 @@ import { runRenderCheck } from './editor/renderCheck'
 // Diagnostics from the DevTools console: r20RenderCheck()
 ;(window as unknown as { r20RenderCheck: typeof runRenderCheck }).r20RenderCheck = runRenderCheck
 
-createRoot(document.getElementById('map-editor')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>
-)
+mountApp(document.getElementById('map-editor')!)

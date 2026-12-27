@@ -42,7 +42,7 @@ export function GetBoxKey(): Promise<BoxKey> {
   })();
 }
 
-async function aesKey(privateKey: CryptoKey, publicKey: CryptoKey, ephemeral: Uint8Array, recipient: Uint8Array) {
+async function aesKey(privateKey: CryptoKey, publicKey: CryptoKey, ephemeral: Uint8Array<ArrayBuffer>, recipient: Uint8Array<ArrayBuffer>) {
   const shared = await crypto.subtle.deriveBits({ name: 'ECDH', public: publicKey }, privateKey, 256);
   const hkdf = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
   // Both public keys as salt: the key belongs to this pair of keys only.
@@ -53,7 +53,7 @@ async function aesKey(privateKey: CryptoKey, publicKey: CryptoKey, ephemeral: Ui
 }
 
 /** Seals `plain` to the holder of `recipientKey` (SPKI, base64url). */
-export async function Seal(recipientKey: string, plain: Uint8Array): Promise<Sealed> {
+export async function Seal(recipientKey: string, plain: Uint8Array<ArrayBuffer>): Promise<Sealed> {
   const recipient = FromBase64Url(recipientKey);
   if (!recipient)
     throw new Error('Seal: bad key');
@@ -74,7 +74,7 @@ export async function Open(sealed: Sealed): Promise<Uint8Array | null> {
   try {
     const mine = await GetBoxKey();
     const theirs = await crypto.subtle.importKey('spki', ephemeral, Ecdh, false, []);
-    const key = await aesKey(mine.privateKey, theirs, ephemeral, FromBase64Url(mine.PublicKey) as Uint8Array);
+    const key = await aesKey(mine.privateKey, theirs, ephemeral, FromBase64Url(mine.PublicKey)!);
     return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, c));
   } catch {
     return null;

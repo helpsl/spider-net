@@ -893,7 +893,7 @@ export default class SpaceGame extends Game {
     // Grass round whoever the player is; flattened below the ship while it flies.
     // Its colour follows the season, on the terrain's grassy ground too.
     this.grass.UpdateSeason(dayNight.Season);
-    vec3.copy(this.terrain.GrassSeason, this.grass.SeasonShift);
+    vec3.copy(this.terrain.GrassSeason, this.grass.SeasonTint);
     this.terrain.UpdateChart(eye);
     this.grass.Draw(this.viewProjection, eye, this.terrain.Chart, walker?.Position ?? ship.Position,
       ship.Position, ship.Landed ? 0 : 1, dayNight, logDepthFar, this.lastDrawDelta, this.localLights, this.herbs);
@@ -905,8 +905,11 @@ export default class SpaceGame extends Game {
     // from the chase camera: from there they're too small to hide it, and
     // it shows as a bare patch round the ship.)
     const soilReach = walker && this.grass.SoilReach;
+    // Beyond the trees, the ground's woods are their crowns.
+    const around = walker?.Position ?? ship.Position, treesReach = this.trees.DrawnReach(around);
     this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar,
-      walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null, this.localLights, this.trees.Stand);
+      walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null, this.localLights, this.trees.Stand,
+      treesReach && { Around: around, Drawn: treesReach, Stands: this.trees.Stands(around) }, this.trees.LocalWoods(dayNight.Season));
     // Other players out on foot.
     for (const remote of this.VisibleRemoteShips())
       if (remote.ship.OnFoot)

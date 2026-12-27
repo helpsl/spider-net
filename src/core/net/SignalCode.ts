@@ -29,7 +29,7 @@ export interface ReplyCode {
 
 export type SignalCode = InviteCode | ReplyCode;
 
-async function transformThroughStream(data: Uint8Array, stream: CompressionStream | DecompressionStream) {
+async function transformThroughStream(data: Uint8Array<ArrayBuffer>, stream: CompressionStream | DecompressionStream) {
   const writer = stream.writable.getWriter();
   // Bad input fails the read below; don't also leave these promises rejected.
   writer.write(data).catch(() => undefined);

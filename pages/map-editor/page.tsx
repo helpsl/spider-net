@@ -10,7 +10,7 @@ const modUrl = `${SITE_BASE_PATH}map-editor/LevelRuntime.js`;
 
 export function Page() {
   return <>
-    {/* The editor (src/map-editor, a React app) is mounted here by the page's script.
+    {/* The editor (src/map-editor) is mounted here by the page's script.
         The view-transition-name matches the project card's cover on the portfolio page (motion.scss). */}
     <article id="map-editor" className="map-editor" style={{ viewTransitionName: 'project-map-editor' }}>
       <noscript><p style={{ padding: '1em' }}>The map editor needs JavaScript.</p></noscript>

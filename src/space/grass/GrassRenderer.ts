@@ -18,6 +18,7 @@ import { BladeGLSL, BladeUniformNames, MeanBladeColours, OrganTexels, SetBladeSh
 import type { BladeOrganSet, MeshStream } from "../../verdant/package/Verdant";
 import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
 import { Settings } from "../Settings";
+import OpenMap, { OpenMapGLSL } from "../open/OpenMap";
 import { Plants } from "../../verdant/Plants";
 import { ColourAt, GrowSeason } from "../../verdant/Season";
 import { HerbCellGLSL, HerbSpacing, MaxHerbs } from "../herbs/Herbs";
@@ -249,6 +250,7 @@ ${LogDepthGLSL}
 ${SeasonColourGLSL}
 ${ChartGLSL}
 ${HeightsGLSL}
+${OpenMapGLSL}
 ${BladeGLSL}
 ${HerbCellGLSL}
 ${TussockGLSL}
@@ -282,7 +284,7 @@ void main() {
   // Grass where the terrain is green (see GrassDetailGLSL's grassy): above
   // the beach, below the snow, and not so steep it's rock (a rise of 1.1 m
   // a metre: 1 - normal's up part about 0.36).
-  if (land < ${(SeaLevel + 2.5).toFixed(1)} || land > u_grassTop || length(rise) > 1.1) {
+  if (land < ${(SeaLevel + 2.5).toFixed(1)} || land > u_grassTop || length(rise) > 1.1 || cellHash(id, 9) >= grassShareAt(w)) {
     leaveOut();
     return;
   }
@@ -398,7 +400,7 @@ ${DisplayGLSL}
 uniform vec3 u_moonDirection;
 uniform vec3 u_moonColor;
 uniform vec3 u_seasonTint;   // the grass's colour now over its colour as grown, on average (GrassRenderer.SeasonTint)
-uniform vec3 u_climateTint;  // the region's (TerrainNoise.ClimateTint), as the land round about
+uniform vec3 u_climateTint;  // the region's in the season (TerrainNoise.ClimateTintNow), as the land round about
 out vec4 outColor;
 ${LocalLightsGLSL}
 void main() {
@@ -499,15 +501,8 @@ export default class GrassRenderer {
    * change together (see UpdateSeason).
    */
   readonly SeasonTint = vec3.fromValues(1, 1, 1);
-  /**
-   * The same change as a shift: the tussocks' average colour now less
-   * their average as drawn, per unit of that one's brightness. For ground
-   * whose own colour isn't the tussocks' (the terrain's meadow, yellower
-   * to start with): added, times its brightness, it turns as far as the
-   * tussocks do, where the tint would turn it further (a red twice the
-   * tussocks' is twice a red already twice theirs).
-   */
-  readonly SeasonShift = vec3.create();
+  /** How much of the ground is grass round the player (OpenMap): the tussocks and cards grown, of all there'd be. */
+  private readonly openMap: OpenMap;
 
   /** Works out SeasonTint for `season` (DayNight.Season), every frame, before anything grassy is drawn. */
   UpdateSeason(season: number) {
@@ -516,19 +511,17 @@ export default class GrassRenderer {
       return;
     const now = [0, 1, 2].map((c) => ColourAt(mean, 0, c, season, this.seasonKeys));
     const grown = [0, 1, 2].map((c) => ColourAt(mean, 0, c, GrowSeason, this.seasonKeys));
-    const brightness = Math.max(1e-4, 0.3 * grown[0] + 0.55 * grown[1] + 0.15 * grown[2]);
-    for (let c = 0; c < 3; c++) {
+    for (let c = 0; c < 3; c++)
       this.SeasonTint[c] = now[c] / Math.max(1e-4, grown[c]);
-      this.SeasonShift[c] = (now[c] - grown[c]) / brightness;
-    }
   }
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.program = CreateShaderProgram(gl, vertexShader, fragmentShader);
     this.cards = new GrassCards(gl);
+    this.openMap = new OpenMap(gl);
     this.uniforms = UniformsOf(gl, this.program, ['u_viewProjection', 'u_aroundFromCamera', 'u_shipFromCamera', 'u_downdraft', 'u_time', 'u_wind', 'u_fade',
-      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint', 'u_grassTop', ...LocalLightsUniforms,
+      'u_logDepthFar', 'u_toSun', 'u_sunColor', 'u_ambient', 'u_scotopic', 'u_moonDirection', 'u_moonColor', 'u_seasonTint', 'u_season', 'u_seasonKeys', 'u_climateTint', 'u_grassTop', ...OpenMap.UniformNames, ...LocalLightsUniforms,
       'u_herbs', 'u_herbClear', 'u_playerCell', 'u_level', 'u_levelUntil', 'u_tussockBlades', 'u_variantBlades', 'u_variantRow', 'u_rows', 'u_cols', ...BladeUniformNames,
       ...ChartUniformNames, ...TerrainHeights.UniformNames, 'u_placed', 'u_placedReady', 'u_built', 'u_builtReady']);
     if (gl.getExtension('EXT_color_buffer_float')) {
@@ -716,6 +709,7 @@ export default class GrassRenderer {
     if (HeightAboveGround(around) > MaxHeight)
       return;
     this.startGrowing();
+    this.openMap.Update(eye, chart, around);
     if (this.ready) {
       this.cards.FollowSeason(season);
       this.build();
@@ -755,8 +749,9 @@ export default class GrassRenderer {
     gl.uniform1f(u.u_time, this.time);
     gl.uniform1f(u.u_wind, 0.6);
     gl.uniform3fv(u.u_seasonTint, this.SeasonTint);
-    gl.uniform3fv(u.u_climateTint, ClimateTintAt(around));
+    gl.uniform3fv(u.u_climateTint, ClimateTintAt(around, this.SeasonTint));
     gl.uniform1f(u.u_grassTop, GrassTopAt(around));
+    this.openMap.Bind(u, 5);
     gl.uniform1f(u.u_season, dayNight.Season);
     gl.uniform4fv(u.u_seasonKeys, this.seasonKeys);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);
@@ -818,7 +813,7 @@ export default class GrassRenderer {
     gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE);
     // Then the cards: behind the near tussocks, so drawn after them.
-    this.cards.Draw(viewProjection, eye, chart, around, dayNight, logDepthFar, deltaTime, 0.6);
+    this.cards.Draw(viewProjection, eye, chart, around, dayNight, logDepthFar, deltaTime, 0.6, this.SeasonTint, this.openMap);
   }
 }
 
