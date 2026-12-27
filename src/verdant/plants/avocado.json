@@ -1,4 +1,22 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 7,
+  "leafVeinAngleDeg": 45,
+  "reproductiveCuticleGloss01": 0.6,
+  "leafRoughness01": 0.3,
+  "leafTransmittanceRatio": 0.225,
+  "reproductiveRoughness01": 0.8,
+  "reproductiveTransmittance": [
+   0.131,
+   0.103,
+   0.072
+  ],
+  "leafCuticleGloss01": 0.6
+ },
  "ecology": {
   "warmestMonthMinC": 20,
   "warmestMonthMaxC": 33,
@@ -24,7 +42,6 @@
     "laminaAspect": 0.48,
     "laminaPeakPos01": 0.5,
     "petioleLengthRatio": 0.18,
-    "leafDensity": 1.3,
     "leavesPerCluster": 1,
     "clumpingIndex01": 0.7,
     "abscission01": 0,
@@ -46,10 +63,10 @@
    "shadeTolerance01": 0.6,
    "tropism": {
     "gravitropism": -0.15,
-    "selfWeightSag": 0.6,
+    "selfWeightSag": 0.3,
     "phototropism": 0.4
    },
-   "lengthM": 3.6,
+   "lengthM": 5.5,
    "radiusScaleM": 0.24,
    "insertionAngleDeg": 68,
    "shortShoots": {
@@ -107,7 +124,14 @@
    0.042,
    0.016
   ],
-  "peakPos01": 0.68
+  "peakPos01": 0.68,
+  "lenticelSpacingM": 0.0025,
+  "lenticelRadiusRatio": 0.12,
+  "lenticelAlbedo": [
+   0.12,
+   0.12,
+   0.05
+  ]
  },
  "inflorescence": {
   "flowersPerApex": 5,
@@ -117,18 +141,6 @@
   "maxCount": 3000,
   "peduncleLengthM": 0.1,
   "peduncleGravitropism": 0.9
- },
- "material": {
-  "reproductiveCuticleGloss01": 0.6,
-  "leafRoughness01": 0.3,
-  "leafTransmittanceRatio": 0.225,
-  "reproductiveRoughness01": 0.8,
-  "reproductiveTransmittance": [
-   0.131,
-   0.103,
-   0.072
-  ],
-  "leafCuticleGloss01": 0.6
  },
  "growth": {
   "leafOutTimeYears": 0.1,

@@ -1,10 +1,16 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafRoughness01": 0.45,
+  "leafTransmittanceRatio": 0.15
+ },
  "orders": [
   {
    "needles": {
-    "scaleShootWidthM": 0.003,
-    "sprayFlatness01": 0.5,
-    "perM": 1500,
+    "perFascicle": 3,
+    "perM": 750,
     "angleDeg": 62
    },
    "branchingHabit": "Monopodial",
@@ -18,7 +24,7 @@
     "phototropism": 0.1
    },
    "spaceCompetition": 0,
-   "branchingStart01": 0.06,
+   "branchingStart01": 0.02,
    "budBreakProb01": 0.95,
    "internodeLengthM": 0.07,
    "insertionAngleDeg": 24,
@@ -107,19 +113,21 @@
   "basalCrownRadiusM": 0.06,
   "basalSpreadAngleDeg": 7
  },
- "material": {
-  "leafRoughness01": 0.45,
-  "leafTransmittanceRatio": 0.15
- },
  "growth": {
   "yearsToMaturity": 40,
   "foliageSeasons": 4
  },
  "orderCount": 5,
- "maxAxes": 9000,
+ "maxAxes": 34000,
  "wood": {
   "woodAreaPerLeafArea": 0.0001,
   "disusedPipesPerYear": 0.03,
+  "fluteCount": 8,
+  "fluteDepthRatio": 0.15,
+  "fluteTwistDeg": 30,
+  "lumpDepthRatio": 0.1,
+  "oldWoodOnsetRadiusM": 0.015,
+  "oldWoodFullRadiusM": 0.06,
   "barkAlbedo": [
    0.144,
    0.089,
@@ -128,6 +136,8 @@
   "barkPattern": "Fibrous",
   "barkPatternScaleM": 0.015,
   "barkRelief01": 0.6,
+  "barkFurrowTwistDeg": 18,
+  "barkRidgeInterlace01": 0.5,
   "greenStemAlbedo": [
    0.068,
    0.144,

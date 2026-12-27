@@ -1,4 +1,18 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafRoughness01": 0.6,
+  "leafTransmittanceRatio": 0.75,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 18,
+  "leafVeinAngleDeg": 60,
+  "leafVeinRelief01": 0.3,
+  "leafSori": "Dots",
+  "leafSoriSizeRatio": 0.006,
+  "leafSoriFrom01": 0.3
+ },
  "ecology": {
   "warmestMonthMaxC": 28,
   "coldestMonthMaxC": 15,
@@ -8,10 +22,6 @@
   "soilFertilityNeeded01": 0.3,
   "soilPHMin": 4.5,
   "soilPHMax": 7
- },
- "material": {
-  "leafRoughness01": 0.6,
-  "leafTransmittanceRatio": 0.75
  },
  "seed": 22911,
  "habit": {
@@ -34,8 +44,11 @@
     "petioleLengthRatio": 0.26,
     "pinnaPairCount": 26,
     "pinnaLengthRatio": 0.17,
+    "pinnaPeak01": 0.45,
     "laminaAspect": 0.17,
-    "marginSerration01": 0.45,
+    "marginSerration01": 0.15,
+    "marginLobeCount": 12,
+    "marginLobeDepth01": 0.75,
     "pinnaAngleDeg": 78,
     "pinnaApexSweepDeg": 30,
     "pinnaDroopDeg": 8,

@@ -1,10 +1,20 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: Mediterranean, dry summers, roots in rock",
   "orders[0].leaf.marginLobeCount: wide and low on smooth grey limbs; big hand-lobed leaves; figs sit at the leaf bases",
-  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
+  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
+  "orders[0].leaf.laminaApexRoundness01: broad lobes with blunt, rounded tips, cut about half way in",
+  "wood.branchBarkRidge01, branchCollarWrinkles01: a fig's smooth grey bark folds deeply round each collar, wrinkled like skin, the crotch ridges raised (Shigo 1985, Can. J. Bot. 63:1391); the heights estimates from photographs",
+  "fruit.lenticelSpacingM: common fig ('Brown Turkey'): the purple-brown skin flecked with pale lenticels"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 6,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 21,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": -9,
@@ -49,16 +59,17 @@
   "orders[0].radiusScaleM": 0.16,
   "orders[0].insertionAngleDeg": 68,
   "wood.barkAlbedo": [0.402, 0.381, 0.342],
+  "wood.branchBarkRidge01": 0.5,
+  "wood.branchCollarWrinkles01": 0.9,
   "orders[0].leaf.sizeM": 0.2,
   "orders[0].leaf.laminaAspect": 1,
   "orders[0].leaf.lobing": "Palmate",
   "orders[0].leaf.marginLobeCount": 2,
-  "orders[0].leaf.marginLobeDepth01": 0.6,
+  "orders[0].leaf.marginLobeDepth01": 0.5,
   "orders[0].leaf.palmateHalfSpreadDeg": 85,
   "orders[0].leaf.lobeTaper01": 0.4,
   "orders[0].leaf.laminaPeakPos01": 0.45,
   "orders[0].leaf.petioleLengthRatio": 0.4,
-  "orders[0].leaf.leafDensity": 1.8,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].shortShoots.share01": 0.6,
   "orders[0].shortShoots.leafCount": 6,
@@ -98,6 +109,10 @@
   "orders[0].leaf.summerAlbedo": [0.072, 0.159, 0.032],
   "orders[0].leaf.autumnAlbedo": [0.578, 0.434, 0.042],
   "flower.petalAlbedo": [0.254, 0.392, 0.068],
-  "fruit.peakPos01": 0.68
+  "fruit.peakPos01": 0.68,
+  "orders[0].leaf.laminaApexRoundness01": 0.6,
+  "fruit.lenticelSpacingM": 0.003,
+  "fruit.lenticelRadiusRatio": 0.1,
+  "fruit.lenticelAlbedo": [0.3, 0.22, 0.25]
  }
 }

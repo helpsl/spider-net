@@ -1,6 +1,29 @@
 {
+ "growth": {
+  "leafLitterYears": 1.5,
+  "leafOutTimeYears": 0.09,
+  "juvenileFoliage01": 0.4,
+  "yearsToMaturity": 40,
+  "foliageSeasons": 1
+ },
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 5,
+  "leafVeinAngleDeg": 45,
+  "woodRoughness01": 0.6,
+  "leafTransmittanceRatio": 0.675
+ },
  "wood": {
   "oldBarkFromRadiusM": 0.14,
+  "youngBarkToRadiusM": 0.012,
+  "youngBarkAlbedo": [
+   0.09,
+   0.065,
+   0.045
+  ],
   "oldBarkPattern": "Furrowed",
   "oldBarkAlbedo": [
    0.068,
@@ -10,14 +33,29 @@
   "woodAreaPerLeafArea": 0.00009,
   "pipeModelExponent": 2.4,
   "disusedPipesPerYear": 0.01,
+  "branchScarSizeRatio": 1,
+  "branchScarWidthRatio": 1.6,
+  "branchScarChevronRatio": 1.2,
+  "branchScarChevronDroopDeg": 40,
+  "branchScarAlbedo": [
+   0.03,
+   0.03,
+   0.025
+  ],
   "barkAlbedo": [
    0.539,
    0.565,
    0.445
   ],
+  "branchBarkRidge01": 0.8,
+  "branchCollarWrinkles01": 0.3,
   "barkPattern": "Lenticellate",
   "barkPatternScaleM": 0.05,
   "barkRelief01": 0.2,
+  "barkLenticelLengthRatio": 0.3,
+  "barkLenticelSpacingRatio": 0.6,
+  "barkRidgeBreak01": 0.7,
+  "barkFurrowToRidgeRatio": 0.8,
   "barkSecondaryAlbedo": [
    0.023,
    0.023,
@@ -71,7 +109,6 @@
     "marginSerration01": 0.15,
     "marginToothCount": 10,
     "petioleLengthRatio": 0.65,
-    "leafDensity": 1.3,
     "leavesPerCluster": 1,
     "springAlbedo": [
      0.117,
@@ -96,7 +133,7 @@
    "shadeTolerance01": 0.4,
    "tropism": {
     "gravitropism": -0.3,
-    "selfWeightSag": 0.4,
+    "selfWeightSag": 0.15,
     "phototropism": 0.35
    },
    "lengthM": 16,
@@ -117,7 +154,7 @@
    "insertionAngleDeg": 40,
    "tropism": {
     "gravitropism": -0.5,
-    "selfWeightSag": 0.25
+    "selfWeightSag": 0.1
    }
   },
   {
@@ -133,18 +170,8 @@
    "internodeLengthM": 0.025
   }
  ],
- "material": {
-  "woodRoughness01": 0.6,
-  "leafTransmittanceRatio": 0.675
- },
- "growth": {
-  "leafOutTimeYears": 0.09,
-  "juvenileFoliage01": 0.4,
-  "yearsToMaturity": 40,
-  "foliageSeasons": 1
- },
  "orderCount": 5,
- "maxAxes": 8000,
+ "maxAxes": 14000,
  "inflorescence": {
   "layout": "None"
  },

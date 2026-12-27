@@ -1,23 +1,6 @@
 {
- "inflorescence": {
-  "layout": "Solitary",
-  "maxCount": 1200,
-  "peduncleLengthM": 0.01
- },
- "flower": {
-  "petalLengthM": 0.003,
-  "petalAlbedo": [
-   0.254,
-   0.323,
-   0.051
-  ],
-  "calyxAlbedo": [
-   0.2,
-   0.162,
-   0.1
-  ]
- },
  "fruit": {
+  "groundYears": 0.4,
   "variantCount": 2,
   "asymmetry01": 0.15,
   "radiusM": 0.007,
@@ -37,11 +20,41 @@
   ]
  },
  "growth": {
+  "leafLitterYears": 3,
   "bloomTimeYears": 0.18,
   "ripeTimeYears": 0.65,
   "leafOutTimeYears": 0.2,
   "yearsToMaturity": 100,
   "foliageSeasons": 3
+ },
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 8,
+  "leafVeinAngleDeg": 50,
+  "woodRoughness01": 0.9,
+  "leafRoughness01": 0.35,
+  "leafTransmittanceRatio": 0.15
+ },
+ "inflorescence": {
+  "layout": "Solitary",
+  "maxCount": 1200,
+  "peduncleLengthM": 0.01
+ },
+ "flower": {
+  "petalLengthM": 0.003,
+  "petalAlbedo": [
+   0.254,
+   0.323,
+   0.051
+  ],
+  "calyxAlbedo": [
+   0.2,
+   0.162,
+   0.1
+  ]
  },
  "staminate": {
   "layout": "Catkin",
@@ -84,7 +97,6 @@
    "leaf": {
     "outlineJitter01": 0.5,
     "sizeM": 0.055,
-    "leafDensity": 1.6,
     "leavesPerCluster": 1,
     "clumpingIndex01": 0.6,
     "laminaPeakPos01": 0.5,
@@ -124,14 +136,14 @@
    }
   },
   {
-   "budBreakProb01": 0.35,
+   "budBreakProb01": 0.65,
    "lengthRatio": 0.7,
    "nodeDeflectionDeg": 14
   },
   {
    "internodeLengthM": 0.1,
    "nodeDeflectionDeg": 12,
-   "budBreakProb01": 0.3
+   "budBreakProb01": 0.6
   },
   {
    "internodeLengthM": 0.06,
@@ -150,6 +162,11 @@
  "wood": {
   "woodAreaPerLeafArea": 0.00012,
   "disusedPipesPerYear": 0.04,
+  "lumpDepthRatio": 0.1,
+  "lumpLengthRatio": 1.5,
+  "limbLobeRatio": 0.3,
+  "oldWoodOnsetRadiusM": 0.06,
+  "oldWoodFullRadiusM": 0.4,
   "barkAlbedo": [
    0.068,
    0.058,
@@ -159,13 +176,8 @@
   "barkPatternScaleM": 0.02,
   "barkRelief01": 0.5
  },
- "material": {
-  "woodRoughness01": 0.9,
-  "leafRoughness01": 0.35,
-  "leafTransmittanceRatio": 0.15
- },
  "orderCount": 6,
- "maxAxes": 12000,
+ "maxAxes": 31000,
  "view": {
   "distanceM": 22.74,
   "targetHeightM": 6.92

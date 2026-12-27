@@ -1,4 +1,17 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "woodRoughness01": 0.5,
+  "leafRoughness01": 0.6,
+  "leafTransmittanceRatio": 0.075,
+  "reproductiveTransmittance": [
+   0.348,
+   0.274,
+   0.192
+  ]
+ },
  "ecology": {
   "warmestMonthMinC": 18,
   "warmestMonthMaxC": 45,
@@ -20,11 +33,16 @@
   "stemWaterStorage01": 0.9,
   "pipeModelExponent": 3,
   "pipeModel": "Tips",
-  "ribCount": 10,
+  "ribCount": 12,
   "ribDepthRatio": 0.22,
   "jointConstriction01": 0,
   "branchCollar01": 0.35,
-  "junctionWeld": 2
+  "junctionWeld": 2,
+  "greenStemAlbedo": [
+   0.12,
+   0.16,
+   0.09
+  ]
  },
  "flower": {
   "variantCount": 3,
@@ -63,16 +81,6 @@
    0.026
   ]
  },
- "material": {
-  "woodRoughness01": 0.5,
-  "leafRoughness01": 0.6,
-  "leafTransmittanceRatio": 0.075,
-  "reproductiveTransmittance": [
-   0.348,
-   0.274,
-   0.192
-  ]
- },
  "seed": 99,
  "orders": [
   {
@@ -89,10 +97,9 @@
    },
    "leaf": {
     "complexity": "SpineCluster",
-    "leafDensity": 1.1,
     "abscission01": 0,
     "sizeM": 0.035,
-    "leavesPerCluster": 10
+    "leavesPerCluster": 12
    },
    "lengthM": 3.6,
    "radiusScaleM": 0.16,
@@ -124,10 +131,10 @@
     ]
    },
    "phyllotaxis": "Spiral",
-   "divergenceAngleDeg": 36,
+   "divergenceAngleDeg": 30,
    "internodeLengthM": 0.05,
    "budBreakProb01": 0.07,
-   "branchingStart01": 0.3,
+   "branchingStart01": 0.6,
    "tipRadiusRatio": 0.9
   },
   {

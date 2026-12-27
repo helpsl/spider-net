@@ -1,11 +1,18 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: subalpine avalanche tracks and wet slopes",
   "habit.basalSpreadAngleDeg: springy stems that lean out downhill and survive the snow",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 8,
+  "material.leafVeinAngleDeg": 45,
   "staminate.layout": "Catkin",
   "staminate.position": "Terminal",
   "staminate.countPerShoot": 3,
@@ -51,11 +58,10 @@
   "habit.basalSpreadAngleDeg": 52,
   "orders[0].acrotony01": 0.12,
   "orders[0].shadeTolerance01": 0.55,
-  "orders[0].tropism.gravitropism": -0.3,
-  "orders[0].tropism.selfWeightSag": 0.55,
+  "orders[0].tropism.gravitropism": -0.15,
+  "orders[0].tropism.selfWeightSag": 0.8,
   "orders[0].tropism.phototropism": 0.45,
   "orders[0].leaf.petioleLengthRatio": 0.14,
-  "orders[0].leaf.leafDensity": 1.55,
   "orders[0].leaf.abscission01": 0.2,
   "orders[0].lengthM": 1.9,
   "orders[0].radiusScaleM": 0.04,

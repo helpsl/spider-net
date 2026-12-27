@@ -1,4 +1,68 @@
 {
+ "wood": {
+  "budLengthM": 0.005,
+  "budWidthRatio": 0.7,
+  "budAngleDeg": 45,
+  "budAlbedo": [
+   0.15,
+   0.12,
+   0.06
+  ],
+  "leafScarRatio": 0.4,
+  "disusedPipesPerYear": 0.04,
+  "woodAreaPerLeafArea": 0.0001,
+  "barkAlbedo": [
+   0.195,
+   0.144,
+   0.098
+  ],
+  "barkPattern": "Lenticellate",
+  "barkPatternScaleM": 0.02,
+  "barkRelief01": 0.3,
+  "barkLenticelLengthRatio": 0.2,
+  "barkSecondaryAlbedo": [
+   0.479,
+   0.352,
+   0.216
+  ]
+ },
+ "fruit": {
+  "groundYears": 0.3,
+  "elongation": 1.15,
+  "gravitropism": 0.5,
+  "cupuleCover01": 0.7,
+  "immatureAlbedo": [
+   0.171,
+   0.2,
+   0.063
+  ],
+  "matureAlbedo": [
+   0.323,
+   0.144,
+   0.034
+  ],
+  "variantCount": 2,
+  "asymmetry01": 0.15,
+  "setFraction01": 0.6,
+  "densityKgPerM3": 1000,
+  "radiusM": 0.008
+ },
+ "growth": {
+  "leafLitterYears": 1.5,
+  "yearsToMaturity": 12,
+  "foliageSeasons": 1,
+  "bloomTimeYears": 0.2,
+  "ripeTimeYears": 0.5
+ },
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 7,
+  "leafVeinAngleDeg": 45,
+  "leafVeinRelief01": 0.7
+ },
  "flower": {
   "petalAlbedo": [
    0.254,
@@ -18,26 +82,6 @@
   "peduncleLengthM": 0.008,
   "maxCount": 600,
   "layout": "Solitary"
- },
- "fruit": {
-  "elongation": 1.15,
-  "gravitropism": 0.5,
-  "cupuleCover01": 0.7,
-  "immatureAlbedo": [
-   0.171,
-   0.2,
-   0.063
-  ],
-  "matureAlbedo": [
-   0.323,
-   0.144,
-   0.034
-  ],
-  "variantCount": 2,
-  "asymmetry01": 0.15,
-  "setFraction01": 0.6,
-  "densityKgPerM3": 1000,
-  "radiusM": 0.008
  },
  "staminate": {
   "layout": "Catkin",
@@ -74,7 +118,7 @@
  },
  "habit": {
   "clusterMaxSizeRatio": 0.15,
-  "basalStemCount": 10,
+  "basalStemCount": 20,
   "basalCrownRadiusM": 0.35,
   "basalSpreadAngleDeg": 22
  },
@@ -83,7 +127,6 @@
    "leaf": {
     "outlineJitter01": 0.3,
     "petioleLengthRatio": 0.14,
-    "leafDensity": 1.55,
     "abscission01": 0.2,
     "sizeM": 0.09,
     "leavesPerCluster": 1,
@@ -139,29 +182,6 @@
    "lengthRatio": 0.45
   }
  ],
- "wood": {
-  "disusedPipesPerYear": 0.04,
-  "woodAreaPerLeafArea": 0.0001,
-  "barkAlbedo": [
-   0.195,
-   0.144,
-   0.098
-  ],
-  "barkPattern": "Lenticellate",
-  "barkPatternScaleM": 0.02,
-  "barkRelief01": 0.3,
-  "barkSecondaryAlbedo": [
-   0.479,
-   0.352,
-   0.216
-  ]
- },
- "growth": {
-  "yearsToMaturity": 12,
-  "foliageSeasons": 1,
-  "bloomTimeYears": 0.2,
-  "ripeTimeYears": 0.5
- },
  "orderCount": 4,
  "maxAxes": 5000,
  "environment": {

@@ -1,4 +1,22 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Parallel",
+  "leafVeinPairs": 5,
+  "leafVeinRelief01": 0.3,
+  "leafCuticleGloss01": 0.3,
+  "woodRoughness01": 0.8,
+  "leafRoughness01": 0.4,
+  "leafTransmittanceRatio": 0.45,
+  "reproductiveRoughness01": 0.6,
+  "reproductiveTransmittance": [
+   0,
+   0,
+   0
+  ]
+ },
  "ecology": {
   "warmestMonthMinC": 28,
   "warmestMonthMaxC": 45,
@@ -41,18 +59,6 @@
    0.01
   ]
  },
- "material": {
-  "leafCuticleGloss01": 0.3,
-  "woodRoughness01": 0.8,
-  "leafRoughness01": 0.4,
-  "leafTransmittanceRatio": 0.45,
-  "reproductiveRoughness01": 0.6,
-  "reproductiveTransmittance": [
-   0,
-   0,
-   0
-  ]
- },
  "habit": {
   "meristemLayout": "ApicalRosette"
  },
@@ -71,7 +77,7 @@
     "pinnaPairCount": 60,
     "bladeArch": 0.8,
     "bladeVFoldDeg": 28,
-    "leafDensity": 2.6,
+    "leafDensity": 7,
     "abscission01": 0,
     "petioleLengthRatio": 0.16,
     "pinnaLengthRatio": 0.12,
@@ -110,7 +116,10 @@
  },
  "rosette": {
   "crownDroopDeg": 100,
-  "deadLeaves01": 0.25
+  "deadLeaves01": 0.25,
+  "suckerCount": 2,
+  "suckerEmergence01": 0.8,
+  "suckerInterval01": 0.05
  },
  "view": {
   "distanceM": 26.8,

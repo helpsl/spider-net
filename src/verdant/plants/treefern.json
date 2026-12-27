@@ -1,4 +1,19 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafCuticleGloss01": 0.1,
+  "woodRoughness01": 0.8,
+  "leafRoughness01": 0.4,
+  "leafTransmittanceRatio": 0.45,
+  "reproductiveRoughness01": 0.6,
+  "reproductiveTransmittance": [
+   0,
+   0,
+   0
+  ]
+ },
  "ecology": {
   "warmestMonthMinC": 14,
   "warmestMonthMaxC": 28,
@@ -16,18 +31,6 @@
   "vigorInWaterCulture01": 0.5,
   "vigorInMist01": 0.5
  },
- "material": {
-  "leafCuticleGloss01": 0.1,
-  "woodRoughness01": 0.8,
-  "leafRoughness01": 0.4,
-  "leafTransmittanceRatio": 0.45,
-  "reproductiveRoughness01": 0.6,
-  "reproductiveTransmittance": [
-   0,
-   0,
-   0
-  ]
- },
  "habit": {
   "meristemLayout": "ApicalRosette"
  },
@@ -42,14 +45,18 @@
    },
    "leaf": {
     "complexity": "Pinnate",
-    "laminaAspect": 0.17,
+    "compoundOrder": 2,
+    "rachillaRadiusRatio": 0.0008,
+    "laminaAspect": 0.35,
     "pinnaPairCount": 28,
+    "subPinnaPairCount": 12,
     "bladeArch": 0.6,
     "bladeVFoldDeg": 18,
     "leafDensity": 1.4,
     "abscission01": 0,
     "petioleLengthRatio": 0.2,
     "pinnaLengthRatio": 0.2,
+    "pinnaPeak01": 0.42,
     "pinnaAngleDeg": 78,
     "pinnaApexSweepDeg": 30,
     "pinnaDroopDeg": 12,
@@ -69,16 +76,16 @@
     ]
    },
    "lengthM": 3.2,
-   "radiusScaleM": 0.12
+   "radiusScaleM": 0.2
   }
  ],
  "orderCount": 1,
  "wood": {
   "pipeModel": "Tips",
   "barkAlbedo": [
-   0.042,
-   0.027,
-   0.02
+   0.07,
+   0.045,
+   0.03
   ],
   "barkPattern": "Fibrous",
   "barkPatternScaleM": 0.02,
@@ -87,7 +94,7 @@
  },
  "rosette": {
   "crownDroopDeg": 88,
-  "deadLeaves01": 0.15,
+  "deadLeaves01": 0.3,
   "emergingLeaves01": 0.14
  },
  "view": {

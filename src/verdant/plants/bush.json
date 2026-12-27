@@ -1,4 +1,12 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 7,
+  "leafVeinAngleDeg": 45
+ },
  "ecology": {
   "soilDepthNeededM": 0.3
  },
@@ -17,7 +25,6 @@
    "leaf": {
     "outlineJitter01": 0.3,
     "petioleLengthRatio": 0.14,
-    "leafDensity": 1.55,
     "abscission01": 0.2,
     "sizeM": 0.07,
     "leavesPerCluster": 1

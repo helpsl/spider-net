@@ -1,23 +1,6 @@
 {
- "inflorescence": {
-  "layout": "Solitary",
-  "maxCount": 1200,
-  "peduncleLengthM": 0.01
- },
- "flower": {
-  "petalLengthM": 0.003,
-  "petalAlbedo": [
-   0.254,
-   0.323,
-   0.051
-  ],
-  "calyxAlbedo": [
-   0.2,
-   0.162,
-   0.1
-  ]
- },
  "fruit": {
+  "groundYears": 0.4,
   "variantCount": 2,
   "asymmetry01": 0.15,
   "radiusM": 0.008,
@@ -38,11 +21,41 @@
   ]
  },
  "growth": {
+  "leafLitterYears": 3,
   "bloomTimeYears": 0.18,
   "ripeTimeYears": 0.65,
   "leafOutTimeYears": 0.16,
   "yearsToMaturity": 100,
   "foliageSeasons": 3
+ },
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 6,
+  "leafVeinAngleDeg": 45,
+  "woodRoughness01": 1,
+  "leafRoughness01": 0.5,
+  "leafTransmittanceRatio": 0.15
+ },
+ "inflorescence": {
+  "layout": "Solitary",
+  "maxCount": 1200,
+  "peduncleLengthM": 0.01
+ },
+ "flower": {
+  "petalLengthM": 0.003,
+  "petalAlbedo": [
+   0.254,
+   0.323,
+   0.051
+  ],
+  "calyxAlbedo": [
+   0.2,
+   0.162,
+   0.1
+  ]
  },
  "staminate": {
   "layout": "Catkin",
@@ -85,7 +98,6 @@
    "leaf": {
     "outlineJitter01": 0.5,
     "sizeM": 0.05,
-    "leafDensity": 1.05,
     "leavesPerCluster": 1,
     "clumpingIndex01": 0.6,
     "laminaPeakPos01": 0.5,
@@ -152,21 +164,21 @@
   "woodAreaPerLeafArea": 0.00016,
   "disusedPipesPerYear": 0.04,
   "barkAlbedo": [
-   0.254,
-   0.175,
-   0.117
+   0.25,
+   0.22,
+   0.18
   ],
   "barkPattern": "Furrowed",
-  "barkPatternScaleM": 0.06,
-  "barkRelief01": 1
- },
- "material": {
-  "woodRoughness01": 1,
-  "leafRoughness01": 0.5,
-  "leafTransmittanceRatio": 0.15
+  "barkPatternScaleM": 0.08,
+  "barkRelief01": 1,
+  "barkFurrowToRidgeRatio": 1.5,
+  "barkRidgeFlat01": 0.8,
+  "barkRidgeBreak01": 0.6,
+  "barkRidgeInterlace01": 0.2,
+  "barkIrregularity01": 0.8
  },
  "orderCount": 6,
- "maxAxes": 12000,
+ "maxAxes": 17000,
  "view": {
   "distanceM": 21.08,
   "targetHeightM": 5.74

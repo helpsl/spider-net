@@ -1,4 +1,21 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 10,
+  "leafVeinAngleDeg": 50,
+  "reproductiveCuticleGloss01": 0.6,
+  "leafRoughness01": 0.6,
+  "leafTransmittanceRatio": 0.525,
+  "reproductiveRoughness01": 0.35,
+  "reproductiveTransmittance": [
+   0.131,
+   0.103,
+   0.072
+  ]
+ },
  "ecology": {
   "warmestMonthMinC": 24,
   "warmestMonthMaxC": 34,
@@ -24,7 +41,6 @@
     "laminaAspect": 0.34,
     "laminaPeakPos01": 0.5,
     "petioleLengthRatio": 0.08,
-    "leafDensity": 1,
     "leavesPerCluster": 1,
     "clumpingIndex01": 0.7,
     "abscission01": 0,
@@ -112,22 +128,12 @@
   "ribDepth01": 0.12,
   "distalTaper01": 0.5
  },
- "material": {
-  "reproductiveCuticleGloss01": 0.6,
-  "leafRoughness01": 0.6,
-  "leafTransmittanceRatio": 0.525,
-  "reproductiveRoughness01": 0.35,
-  "reproductiveTransmittance": [
-   0.131,
-   0.103,
-   0.072
-  ]
- },
  "growth": {
   "leafOutTimeYears": 0.1,
   "yearsToMaturity": 20,
   "foliageSeasons": 2,
   "bloomTimeYears": 0.13,
+  "phenologySpread01": 0.5,
   "floweringTimeYears": 0.05,
   "ripeTimeYears": 0.55
  },
@@ -144,7 +150,8 @@
  "inflorescence": {
   "layout": "Solitary",
   "position": "Cauliflorous",
-  "maxCount": 40,
+  "cauliflorousMaxOrder": 2,
+  "maxCount": 80,
   "peduncleLengthM": 0.02,
   "peduncleGravitropism": 0.9
  },

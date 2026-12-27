@@ -1,4 +1,15 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Parallel",
+  "leafVeinPairs": 4,
+  "leafVeinRelief01": 0.3,
+  "leafRoughness01": 0.6,
+  "leafTransmittanceRatio": 0.675,
+  "reproductiveRoughness01": 1
+ },
  "ecology": {
   "warmestMonthMinC": 4,
   "warmestMonthMaxC": 20,
@@ -12,6 +23,10 @@
   "soilPHMax": 5.5
  },
  "seed": 11941,
+ "wood": {
+  "stemCornerCount": 3,
+  "stemCornerRounding01": 0.5
+ },
  "fruit": {
   "setFraction01": 1,
   "densityKgPerM3": 600,
@@ -31,11 +46,6 @@
  },
  "flower": {
   "petalLengthM": 0.003
- },
- "material": {
-  "leafRoughness01": 0.6,
-  "leafTransmittanceRatio": 0.675,
-  "reproductiveRoughness01": 1
  },
  "habit": {
   "meristemLayout": "CaespitoseTussock",
@@ -77,6 +87,8 @@
  },
  "inflorescence": {
   "layout": "Solitary",
+  "culmLeafCount": 2,
+  "culmLeafLengthRatio": 0.3,
   "peduncleGravitropism": -0.8,
   "scapeHeightRatio": 1.35,
   "scapeCount": 7,

@@ -1,9 +1,17 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4
+ },
  "orders": [
   {
    "needles": {
-    "scaleShootWidthM": 0.0025,
+    "scaleShootWidthM": 0.003,
     "sprayFlatness01": 0,
+    "scaleBranchletsPerM": 150,
+    "scaleBranchletLengthM": 0.02,
+    "scaleBranchletAngleDeg": 40,
     "perM": 3000,
     "angleDeg": 35
    },
@@ -41,7 +49,7 @@
   },
   {
    "internodeLengthM": 0.1,
-   "budBreakProb01": 0.5,
+   "budBreakProb01": 0.9,
    "leaf": {
     "bearsLeaves": "Yes",
     "foliageStart01": 0
@@ -53,7 +61,7 @@
     "bearsLeaves": "Yes",
     "foliageStart01": 0
    },
-   "budBreakProb01": 0.6,
+   "budBreakProb01": 0.9,
    "stemChlorophyll01": 0.9
   },
   {
@@ -127,10 +135,11 @@
   ]
  },
  "inflorescence": {
-  "maxCount": 900,
+  "maxCount": 4000,
   "layout": "Raceme",
   "peduncleLengthM": 0.06,
-  "peduncleGravitropism": -0.2
+  "peduncleGravitropism": -0.2,
+  "tierCount": 16
  },
  "wood": {
   "disusedPipesPerYear": 0.04,
@@ -152,11 +161,12 @@
  "growth": {
   "yearsToMaturity": 8,
   "foliageSeasons": 1,
-  "bloomTimeYears": 0.25,
-  "ripeTimeYears": 0.9
+  "bloomTimeYears": 0.33,
+  "ripeTimeYears": 0.9,
+  "phenologySpread01": 0.15
  },
  "orderCount": 4,
- "maxAxes": 5000,
+ "maxAxes": 15000,
  "environment": {
   "season01": 0.35
  },

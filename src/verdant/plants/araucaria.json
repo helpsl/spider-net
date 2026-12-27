@@ -1,4 +1,12 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafRoughness01": 0.4,
+  "leafTransmittanceRatio": 0.075,
+  "leafTwoSided": false
+ },
  "ecology": {
   "warmestMonthMinC": 12,
   "warmestMonthMaxC": 26,
@@ -12,11 +20,6 @@
  "roots": {
   "vigorInWaterCulture01": 0.5,
   "vigorInMist01": 0.5
- },
- "material": {
-  "leafRoughness01": 0.4,
-  "leafTransmittanceRatio": 0.075,
-  "leafTwoSided": false
  },
  "seed": 44771,
  "growth": {
@@ -77,7 +80,7 @@
    "internodeLengthM": 0.3,
    "insertionAngleDeg": 60,
    "lengthRatio": 0.35,
-   "budBreakProb01": 0.8,
+   "budBreakProb01": 0.5,
    "leaf": {
     "bearsLeaves": "Yes"
    }
@@ -85,7 +88,7 @@
   {
    "tropism": {
     "gravitropism": -0.2,
-    "selfWeightSag": 0.5
+    "selfWeightSag": 0.2
    },
    "leaf": {
     "bearsLeaves": "Yes"

@@ -20,7 +20,7 @@
 #include "VerdantOutput.h"
 
 /* Bumped whenever a message or the output layout changes incompatibly. (API_VERSION in TypeScript and JavaScript.) */
-#define VERDANT_API_VERSION 36
+#define VERDANT_API_VERSION 39
 
 #ifdef __cplusplus
 extern "C" {
@@ -34,6 +34,9 @@ void VerdantFree(void* memory);
 const char* VerdantError(uint32_t* length);
 /* Frees the last call's output. */
 void VerdantOutputFree(void);
+/* The last call's output block in parts: part index's *bytes, null past the last. Each but the last
+ * holds VERDANT_PART_BYTES; a block in more than one is read once joined. */
+const uint8_t* VerdantOutputPart(uint32_t index, uint32_t* bytes);
 
 /* A pass of the build as it starts: its name, and the fraction of the build done. */
 typedef void (*VerdantProgressCallback)(void* user, const char* pass, uint32_t passLength, double fraction);

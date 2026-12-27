@@ -1,10 +1,18 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: a hot-summer annual of sandy soil",
   "orders[0].leaf.marginLobeDepth01: trailing stems; deeply cut grey-green leaves; great smooth fruit lying on the ground",
-  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
+  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
+  "fruit.stripeCount: a 'Crimson Sweet' watermelon: some 14 .. 20 dark green ragged bands from stalk to tip over a pale green ground (fruit.matureAlbedo), the bands about a third of its brightness (stripeContrast01)"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 4,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 24,
   "ecology.warmestMonthMaxC": 38,
   "ecology.coldestMonthMinC": 5,
@@ -52,7 +60,7 @@
   "orders[0].climbing.tendrilCoilTurns": 6,
   "orders[0].leaf.complexity": "Simple",
   "orders[0].leaf.marginLobeCount": 3,
-  "orders[0].leaf.marginLobeDepth01": 0.6,
+  "orders[0].leaf.marginLobeDepth01": 0.8,
   "orders[0].leaf.laminaAspect": 0.85,
   "orders[0].leaf.laminaPeakPos01": 0.4,
   "orders[0].leaf.leavesPerCluster": 1,
@@ -61,7 +69,6 @@
   "orders[0].leaf.petioleLengthRatio": 0.5,
   "orders[0].leaf.normalUpBias01": 0.85,
   "orders[0].leaf.bladeArch": 0.15,
-  "orders[0].leaf.leafDensity": 1.6,
   "orders[0].leaf.abscission01": 0.1,
   "environment.season01": 0.62,
   "orders[0].leaf.droopDeg": 35,
@@ -83,11 +90,13 @@
   "fruit.distalTaper01": 0,
   "fruit.gravitropism": 0.85,
   "fruit.immatureAlbedo": [0.09, 0.2, 0.063],
-  "fruit.matureAlbedo": [0.05, 0.195, 0.042],
+  "fruit.matureAlbedo": [0.1, 0.24, 0.065],
   "view.distanceM": 5.2,
   "view.targetHeightM": 0.65,
-  "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.063],
-  "orders[0].leaf.summerAlbedo": [0.09, 0.2, 0.055],
-  "flower.petalAlbedo": [0.85, 0.657, 0.041]
+  "orders[0].leaf.springAlbedo": [0.08, 0.15, 0.06],
+  "orders[0].leaf.summerAlbedo": [0.07, 0.13, 0.055],
+  "flower.petalAlbedo": [0.85, 0.657, 0.041],
+  "fruit.stripeCount": 16,
+  "fruit.stripeContrast01": 0.65
  }
 }

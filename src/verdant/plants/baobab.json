@@ -1,4 +1,13 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 10,
+  "leafVeinAngleDeg": 55,
+  "woodRoughness01": 0.6
+ },
  "ecology": {
   "warmestMonthMinC": 24,
   "warmestMonthMaxC": 42,
@@ -20,11 +29,23 @@
   "woodAreaPerLeafArea": 0.0013,
   "pipeModelExponent": 2,
   "disusedPipesPerYear": 0.12,
+  "fluteCount": 10,
+  "fluteDepthRatio": 0.08,
+  "lumpDepthRatio": 0.12,
+  "lumpLengthRatio": 1,
+  "limbLobeRatio": 0.3,
+  "oldWoodOnsetRadiusM": 0.15,
+  "oldWoodFullRadiusM": 0.8,
   "junctionRadiusSmoothing": 0.8,
   "junctionWeld": 0.25,
   "caudexSwelling": 0.9,
-  "caudexPeakHeight01": 0.3,
+  "caudexPeakHeight01": 0.4,
   "rootFlareRatio": 1.25,
+  "barkAlbedo": [
+   0.25,
+   0.22,
+   0.2
+  ],
   "buttressFlangeCount": 6,
   "buttressReachRatio": 0.18
  },
@@ -62,6 +83,7 @@
    },
    "lengthM": 8,
    "radiusScaleM": 0.68,
+   "minRadiusRatio": 0.05,
    "insertionAngleDeg": 58,
    "bifurcationProb01": 0.38,
    "forkShootCount": 3,
@@ -80,7 +102,7 @@
    "nodeDeflectionDeg": 16,
    "tropism": {
     "gravitropism": -0.12,
-    "selfWeightSag": 0.12,
+    "selfWeightSag": 0.03,
     "phototropism": 0.25,
     "autotropism01": 0.15
    },
@@ -108,9 +130,6 @@
    "internodeLengthM": 0.04
   }
  ],
- "material": {
-  "woodRoughness01": 0.6
- },
  "seed": 48201,
  "growth": {
   "yearsToMaturity": 60,
