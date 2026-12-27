@@ -1190,7 +1190,7 @@ export interface VerdantWood {
   barkRelief01: number;
   /** Albedo: the bark pattern's second albedo: furrows and fissures, the fresh bark under
    * shed patches, lenticels, scars.
-   * Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.027, 0.02, 0.02]. */
+   * Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.069, 0.051, 0.051]. */
   barkSecondaryAlbedo: VerdantAlbedo;
   /** Albedo: the outer bark where the pattern shows: the ridges' and plates' tops, the old bark
    * not yet shed between a plane's patches or hanging in a eucalypt's ribbons. On stems wide
@@ -1199,10 +1199,11 @@ export interface VerdantWood {
    * barkAlbedo.
    * Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default null. */
   barkOuterAlbedo: VerdantAlbedo | null;
-  /** The bark pattern's shape (the bark and old bark alike; each pattern reads the controls it
-   * has). Furrow Twist: the lean of the furrows, plates and fibres from the stem's axis, toward
-   * the bark maps' +u (round the stem) as they rise; rounded so the bark's tile repeats, to
-   * steps of about 6° on coarse patterns. Furrowed, Plated, Scaly, Fibrous.
+  /** The bark pattern's shape (the old bark's too, where its own oldBark* is null; each pattern
+   * reads the controls it has). Furrow Twist: the lean of the furrows, plates and fibres from
+   * the stem's axis, toward the bark maps' +u (round the stem) as they rise; rounded so the
+   * bark's tile repeats, to steps of about 6° on coarse patterns. Furrowed, Plated, Scaly,
+   * Fibrous.
    * Measured: most trees 0; sweet chestnut's spiral furrows 20 .. 45 on old trunks, an old
    * olive's or pomegranate's twisted trunk 15 .. 40, junipers' and cypresses' fibres 10 .. 30. Range -45 .. 45. Default 0. */
   barkFurrowTwistDeg: number;
@@ -1258,6 +1259,11 @@ export interface VerdantWood {
    * Furrowed ridge's blocks also stand at uneven heights. Every pattern but RingScarred and
    * LeafBases. Range 0 .. 1. Default 0.5. */
   barkIrregularity01: number;
+  /** Bark Seed: where the pattern's ridges, plates and lenticels fall. 0: the pattern's own
+   * layout, the same on every plant with the same bark; any other whole number gives each
+   * plant its own (set it from the plant's seed for a stand of trees). Passed as
+   * BarkExtras.seed. Range 0 .. 4294967295. Default 0. */
+  barkSeed: number;
   /** Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0:
    * one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper
    * trunk). Range 0 .. 1. Default 0. */
@@ -1267,6 +1273,34 @@ export interface VerdantWood {
   /** Albedo: old bark.
    * Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.042, 0.032, 0.024]. */
   oldBarkAlbedo: VerdantAlbedo;
+  /** The old bark's own shape (OldBark.shape), each as the bark's control of the same name
+   * reads it; null = the bark's (barkFurrowTwistDeg .. barkIrregularity01): a birch's fissured
+   * base, a pine's deep plates under the thin flakes of its upper trunk. Range -45 .. 45. Default null. */
+  oldBarkFurrowTwistDeg: number | null;
+  /** Range 0 .. 1. Default null. */
+  oldBarkRidgeInterlace01: number | null;
+  /** Range 0 .. 1. Default null. */
+  oldBarkRidgeBreak01: number | null;
+  /** Range 0 .. 8. Default null. */
+  oldBarkCrackSpacingRatio: number | null;
+  /** Range 0.05 .. 3. Default null. */
+  oldBarkFurrowToRidgeRatio: number | null;
+  /** Range 0 .. 1. Default null. */
+  oldBarkRidgeFlat01: number | null;
+  /** Range 0 .. 6. Default null. */
+  oldBarkPlateAspectRatio: number | null;
+  /** Range 0 .. 1. Default null. */
+  oldBarkCrackDepth01: number | null;
+  /** Range 0.1 .. 4. Default null. */
+  oldBarkLenticelLengthRatio: number | null;
+  /** Range 0 .. 4. Default null. */
+  oldBarkLenticelSpacingRatio: number | null;
+  /** Range 0 .. 1. Default null. */
+  oldBarkPeelCurl01: number | null;
+  /** Range 0 .. 1. Default null. */
+  oldBarkPeelShare01: number | null;
+  /** Range 0 .. 1. Default null. */
+  oldBarkIrregularity01: number | null;
   /** Young Bark: the stem radius below which the bark is the young shoots' own colour (0: none;
    * a birch's or an aspen's red-brown twigs under its white limbs, a dogwood's red shoots). Range 0 .. 0.2. Default 0. */
   youngBarkToRadiusM: number;
@@ -2265,6 +2299,15 @@ export interface VerdantHostOptions {
    * level (TemplatePart.cards; PlantMaterials.leafCards, alphaMode MASK), for a viewer that
    * alpha-tests them. false: those levels are meshes of the simplified outline. Default false. */
   leafCards: boolean;
+  /** true: Verdant bakes its own images of the textured surfaces (PlantMaterials.images: the
+   * bark's and old bark's maps, the leaves' veins and underside, the fruit skin's and the
+   * petals'), and the materials index them. false: none of those images, nor the indices
+   * into them (BarkExtras.texture, OldBark.texture, Material.normalTexture and
+   * occlusionTexture, LeafUnderside.texture, FruitSkin.pattern and normal, PetalPattern.texture,
+   * the patterned surfaces' glTF textures); each surface's description (BarkExtras,
+   * LeafVenation, LeafUnderside, FruitSkin, PetalPattern) is the same either way and complete
+   * for a host to make its own images from. The leaf cards' masks follow leafCards. Default true. */
+  bakeSurfaceImages: boolean;
 }
 
 /** An example parameter set: a patch, and how the page frames it. */

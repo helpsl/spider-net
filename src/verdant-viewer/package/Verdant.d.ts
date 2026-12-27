@@ -372,7 +372,24 @@ export type Preset = VerdantPreset;
  * repeated forking into thread-like segments (capillary leaves), a recorded organ.
  * leaf.floatingFormShare01, floatingFormSizeRatio and floatingFormLaminaAspect: a rosette's
  * floating leaves in water, plain blades flat on the surface on petioles run up to it, between
- * its submerged and aerial leaves; recorded organ sets. */
+ * its submerged and aerial leaves; recorded organ sets.
+ * wood.barkSecondaryAlbedo's default is [0.069, 0.051, 0.051] (was [0.027, 0.02, 0.02], below the
+ * range measured for bark): the furrows of a patterned bark that sets no colour of its own lighter.
+ * Every textured surface described in botanical terms, so a host may make its own images in
+ * place of Verdant's (HostOptions.bakeSurfaceImages, true by default: false leaves out
+ * PlantMaterials.images and every index into them, the descriptions the same). BarkExtras.color,
+ * deadColor, furrowDepthM, patternFromRadiusRatio, patternFullRadiusRatio and seed;
+ * BarkShape.measures (BarkMeasures: each pattern's own sizes, depths and spreads); OldBark.shape
+ * and its band (bandFromRatio, bandToRatio, bandRaggedRatio, bandRaggedSizeRatio); YoungBark's
+ * band; BarkEpiphyte.detailM. BarkShape's controls clamped as the maps read them. Material.venation
+ * (LeafVenation: the veins' parameters, measures and meanLightPassed01) on the leaves;
+ * Material.underside on every leaves material (abaxialColor, roughness01, sori, soriSizeRatio,
+ * soriFrom01, soriTo01, soriRiseRatio, soriShade01; its texture optional). FruitSkin's outline
+ * (skinLengthM, arcM, girthM), its pattern's parameters and measures, corkRoughness01 and seed.
+ * PetalPattern's veins, eye, spots and margin, widthRatio and seed; its texture optional.
+ * wood.barkSeed: each plant its own bark (0, the default: the pattern's own layout).
+ * wood.oldBarkFurrowTwistDeg .. oldBarkIrregularity01: the old bark's own shape (null, the
+ * default: the bark's). */
 export declare const API_VERSION: 39;
 export type ApiVersion = typeof API_VERSION;
 

@@ -32,13 +32,29 @@ export interface PlantMaterials {
   leaves: Material;
   reproductive: Material;
   support: Material;
-  /** The images the materials' textures index (TextureInfo.index): the leaves' vein texture
-   * when material.leafVenation is not None, the bark's maps, the fruit skin's and the petals';
-   * else empty. */
+  /** The images the materials' textures index (TextureInfo.index), with
+   * HostOptions.bakeSurfaceImages (the default): the leaves' vein texture when
+   * material.leafVenation is not None and their underside's with material.leafSori, the bark's
+   * maps and the old bark's, the fruit skin's and the petals'; else empty. Each is Verdant's
+   * own bake of a surface its description gives (BarkExtras, LeafVenation, LeafUnderside,
+   * FruitSkin, PetalPattern): a host may make its own from the description in its place, and
+   * without bakeSurfaceImages there are none (the leaf cards' masks are TemplatePart.cards').
+   *
+   * The descriptions are in botanical terms: lengths in metres (M) or as ratios of a size the
+   * field names (Ratio: a bark's pattern size, a lamina's length, a gland's spacing), shares
+   * 0..1 (01), colours linear albedo per sRGB primary (as the parameters' Albedo). Fields that
+   * name a parameter are its value as the bake reads it (rounded and clamped); the others are
+   * the bake's own measures of the tissue, fixed, which a host's generator should take as
+   * they are. What is the baker's alone and not described: its images' resolutions, their
+   * tiling (the bark's 4 × 8 pattern-size tile, its frequencies, twist and pitches rounded to
+   * whole cells of it), the kinds of noise (value noise, cellular and lens fields), their
+   * octaves, warps and jitter (how irregularity01 bends them), the maps' encodings (the bark's
+   * tone over 2 and occlusion, sRGB base colours, glTF's normalised factors) and the fruit's
+   * blush baked to one side. */
   images: Image[];
   /** A fruit's skin, when fruit.blush01, stripeCount, lenticelSpacingM, oilGlandSpacingM,
    * russet01 or nettingSpacingM is set: the parts of flower and fruit templates in the
-   * fruitSkin material (PartMaterial), and their pattern. */
+   * fruitSkin material (PartMaterial), and their pattern's description. */
   fruitSkin?: FruitSkin;
   /** Petals, when flower.petalVeinCount, petalEyeReach01, petalSpotCount or
    * petalEdgeTranslucency01 is set: the parts of flower templates in the petals material (a
@@ -98,12 +114,65 @@ export interface FruitSkin {
   lenticelColor: [number, number, number];
   nettingColor: [number, number, number];
   /** The pattern (PlantMaterials.images, repeating; FruitSkin's shares), when stripes, russet,
-   * lenticels, oil glands or netting are set: rows from the stalk end. */
+   * lenticels, oil glands or netting are set and the images are baked: rows from the stalk end. */
   pattern?: number;
   /** Its relief (oil glands' pits, the netting's ridges) as glTF's normal map (RGB 0.5 + 0.5 ×
    * the normal: R round the fruit, toward +u; G along -v; B out of the skin; A 1), when oil
-   * glands or netting are set. */
+   * glands or netting are set and the images are baked. */
   normal?: number;
+  /** The skin's length from the stalk end to the tip over its surface (m), and at 33 even steps
+   * of v (0, 1/32 .. 1) the length to there (m) and the girth there (m): the fruit's outline as
+   * its pericarp is built, without ribs, lean or bends. v is even along the fruit's axis, not
+   * its surface; the pattern's spacings below are metres on the skin, so a generator lays
+   * them out by arcM and girthM. */
+  skinLengthM: number;
+  arcM: number[];
+  girthM: number[];
+  /** fruit.stripeCount (0 .. 60, rounded): broad bands round the fruit, each covering
+   * stripeShare01 of its girth's share; from fineStripesFromCount to fineStripesFullCount bands
+   * they turn into fine streaks (an apple's) of their own widths, 0.2 .. 0.8, broken along
+   * their length. A band wanders by stripeWander01 of its spacing over patches about 0.4 of
+   * the fruit's radius across. */
+  stripeCount: number;
+  stripeShare01: number;
+  fineStripesFromCount: number;
+  fineStripesFullCount: number;
+  stripeWander01: number;
+  /** fruit.russet01: the share of the skin's area russeted, in patches about 0.3 of the
+   * fruit's radius across, gathered at the stalk end: a patch's chance raised by
+   * russetStalkBias01 at the stalk end, falling to none by russetStalkEnd01 of v. */
+  russet01: number;
+  russetStalkEnd01: number;
+  russetStalkBias01: number;
+  /** fruit.lenticelSpacingM (0: none; at most 0.02) and lenticelRadiusRatio (× the spacing, 0.03
+   * .. 0.45): lenticels about that far apart all over the skin, each's radius within ±
+   * lenticelSizeSpread01 of it, raised lenticelRiseRatio × the spacing. */
+  lenticelSpacingM: number;
+  lenticelRadiusRatio: number;
+  lenticelSizeSpread01: number;
+  lenticelRiseRatio: number;
+  /** fruit.oilGlandSpacingM (0: none; at most 0.005): a citrus's oil glands, pits of
+   * glandPitRadiusRatio and glandPitDepthRatio × the spacing, each pit's depth within ±
+   * glandDepthSpread01 of it. */
+  oilGlandSpacingM: number;
+  glandPitRadiusRatio: number;
+  glandPitDepthRatio: number;
+  glandDepthSpread01: number;
+  /** fruit.nettingSpacingM (0: none; at most 0.03): a melon's net of corky ridges round cells
+   * about that across, a ridge's half-width and height nettingRidgeHalfWidthRatio and
+   * nettingRidgeHeightRatio × the spacing; nettingCrossShare01 of the cells crossed by fainter
+   * ridges (nettingCrossStrength01 as strong) of a net nettingCrossSizeRatio × the spacing. */
+  nettingSpacingM: number;
+  nettingRidgeHalfWidthRatio: number;
+  nettingRidgeHeightRatio: number;
+  nettingCrossShare01: number;
+  nettingCrossSizeRatio: number;
+  nettingCrossStrength01: number;
+  /** Russet's and netting's roughness: matte cork, without the cuticle's clear coat. */
+  corkRoughness01: number;
+  /** Where the pattern's stripes, patches and cells fall (the bake's; a host's own generator
+   * may take it so two hosts agree). */
+  seed: number;
 }
 
 /** Petals: their glTF material, and their pattern over a petal's uv (u across it, 0 .. 1, the
@@ -134,8 +203,42 @@ export interface PetalPattern {
   lobeCount: number;
   /** The pattern (PlantMaterials.images, repeating, so a tube's u reads a lobe a unit): R the
    * veins' share, G the spots', B the eye's, A the margin's (0 a petal's middle, 1 its edge
-   * and tip). */
-  texture: number;
+   * and tip). Absent when the images are not baked. */
+  texture?: number;
+  /** In shares of a petal's width (u) and length (v). flower.petalVeinCount (0 .. 30,
+   * rounded): veins running from the base, evenly across, to veinReach01 (0.05 .. 1) of the
+   * length, fading from veinFadeFrom01 of that reach; each veinHalfWidth01 of their spacing
+   * either side of its line (its edge soft from 0.6 to 1.45 of that), wavering by
+   * veinWaver01 of the spacing. */
+  veinCount: number;
+  veinReach01: number;
+  veinFadeFrom01: number;
+  veinHalfWidth01: number;
+  veinWaver01: number;
+  /** flower.petalEyeReach01 (0 .. 0.9): the eye at the petal's base, reaching that far along its
+   * middle, eyeRounding01 shorter at its margins, its edge soft over eyeSoftness01 of the reach. */
+  eyeReach01: number;
+  eyeRounding01: number;
+  eyeSoftness01: number;
+  /** flower.petalSpotCount (0 .. 80, rounded) and petalSpotReach01 (0.05 .. 1): spots scattered
+   * from spotFrom01 to spotReach01 along and spotAcrossFrom01 .. spotAcrossTo01 across, each
+   * about spotRadiusRatio × sqrt(the area over the count) in radius, smaller outward (the bake
+   * draws them round on a petal 0.8 as wide as long, not at widthRatio). */
+  spotCount: number;
+  spotReach01: number;
+  spotFrom01: number;
+  spotAcrossFrom01: number;
+  spotAcrossTo01: number;
+  spotRadiusRatio: number;
+  /** The thin margin edgeTranslucency01 lets more light through: from marginFrom01 of the way
+   * from the middle to an edge, and from marginTipFrom01 of the length to the tip. */
+  marginFrom01: number;
+  marginTipFrom01: number;
+  /** An ordinary petal's width over its length (the outer whorl's, not a lip's or a ray
+   * floret's), as the flower is built. */
+  widthRatio: number;
+  /** Where the spots fall (the bake's). */
+  seed: number;
 }
 
 /** A texture's image: width × height texels of 4 bytes (R, G, B, A), row by row from v = 0
@@ -162,17 +265,112 @@ export interface OcclusionTextureInfo {
   strength: number;
 }
 
-/** A leaf's underside where it differs from the upper face (material.leafSori): its own
- * image in place of normalTexture's on back faces: RG the normal as normalTexture's (B out of
- * the face is sqrt(1 - R'² - G'²), R' and G' as -1 .. 1), B the sori's cover (0 .. 1), its
- * albedo mixed toward soriColor by it; A as normalTexture's. A sorus stands out of the
- * underside; the upper face's image has none. glTF has no back-face material: a glTF file
- * gives the back faces a primitive of their own, wound the other way, in a single-sided
- * material whose normalTexture (RG negated, B out of the face) and baseColorTexture (toward
- * soriColor by B) are made from this image. */
+/** A leaf's underside (the abaxial face), on the leaves' material: its colour and roughness,
+ * and with material.leafSori a fern's sori. With sori and baked images, its own image in place
+ * of normalTexture's on back faces: RG the normal as normalTexture's (B out of the face is
+ * sqrt(1 - R'² - G'²), R' and G' as -1 .. 1), B the sori's cover (0 .. 1), its albedo mixed
+ * toward soriColor by it; A as normalTexture's. A sorus stands out of the underside; the upper
+ * face's image has none. glTF has no back-face material: a glTF file gives the back faces a
+ * primitive of their own, wound the other way, in a single-sided material whose normalTexture
+ * (RG negated, B out of the face) and baseColorTexture (toward soriColor by B) are made from
+ * this image. */
 export interface LeafUnderside {
-  texture: NormalTextureInfo;
+  texture?: NormalTextureInfo;
+  /** material.leafSoriAlbedo. */
   soriColor: [number, number, number];
+  /** orders[0].leaf.abaxialAlbedo: the underside's albedo, in place of the upper face's. */
+  abaxialColor: [number, number, number];
+  /** The underside's roughness: halfway from the upper face's (roughnessFactor) to 1, as the
+   * reference viewer draws it (no thick upper cuticle beneath). */
+  roughness01: number;
+  /** material.leafSori (on Pinnate venation only; else None): a dot on each secondary vein
+   * soriFrom01 of the way from the midrib to the margin, or a line along it from soriFrom01 to
+   * soriTo01; soriSizeRatio (× the lamina's length) a dot's radius or a line's half-width.
+   * A sorus is a low dome, its height soriRiseRatio × its radius, holding back soriShade01 of
+   * the light through the leaf. */
+  sori: Sori;
+  soriSizeRatio: number;
+  soriFrom01: number;
+  soriTo01: number;
+  soriRiseRatio: number;
+  soriShade01: number;
+}
+
+/** material.leafSori's values. */
+export type Sori = 'None' | 'Dots' | 'Lines';
+
+/** material.leafVenation's values. */
+export type Venation = 'None' | 'Pinnate' | 'Parallel' | 'Dichotomous';
+
+/** The leaves' veins (material.leafVenation not None), on a blade's uv (u across, 0.5 the
+ * midrib, 0 and 1 the margins; v along its lamina, 0 its base, 1 its tip). Lengths are ratios
+ * of the lamina's length (Ratio); the blade's half-width at v is laminaAspectRatio / 2 ×
+ * max(0.08, sin(π v^p)), p = ln 0.5 / ln laminaPeakPos01. A vein is a groove in the upper face
+ * (a ridge beneath), (1 - d²)² across (d its distance over its half-width), its depth
+ * grooveDepthRatio × relief01 × its half-width, and holds back shade01 × its order's share
+ * (midribShade01, secondaryShade01, netShade01) of the light through the lamina. The baked
+ * image (Material.normalTexture) is drawn from this; a host may draw its own. */
+export interface LeafVenation {
+  kind: Venation;
+  /** orders[0].leaf.laminaAspect (0.01 .. 1.6) and laminaPeakPos01 (0.15 .. 0.85): the blade
+   * the veins are laid out for. */
+  laminaAspectRatio: number;
+  laminaPeakPos01: number;
+  /** material.leafVeinPairs (1 .. 100, rounded): Pinnate, the secondaries a side; Parallel, the
+   * veins a side beside the midrib; Dichotomous, the veins a side by the tip (rounded up to a
+   * power of two: two veins from the base, each forking in two at even steps from forkFrom01
+   * over forkSpan01 of the length, turning out over the first half of each step). */
+  veinCount: number;
+  /** material.leafVeinAngleDeg (10 .. 89): a secondary's angle off the midrib where it leaves
+   * it. Its course: along = start + x cot(angle) (1 + secondaryArch (x / w)²), x its distance
+   * from the midrib and w the blade's greatest half-width, curving toward the tip by the
+   * margin. */
+  secondaryAngleDeg: number;
+  /** material.leafVeinRelief01, leafVeinShade01, leafVeinNet01 (the net of veinlets' strength). */
+  relief01: number;
+  shade01: number;
+  net01: number;
+  grooveDepthRatio: number;
+  /** Half-widths: the midrib's at the base, tapering to midribTipRatio of it at the tip
+   * (parallelMidribRatio of it on Parallel venation; no midrib on Dichotomous); a secondary's
+   * leaving the midrib, secondaryMarginRatio of it at the margin; a parallel or dichotomous
+   * vein's; a veinlet's of the net. */
+  midribHalfWidthRatio: number;
+  midribTipRatio: number;
+  parallelMidribRatio: number;
+  secondaryHalfWidthRatio: number;
+  secondaryMarginRatio: number;
+  parallelHalfWidthRatio: number;
+  netHalfWidthRatio: number;
+  midribShade01: number;
+  secondaryShade01: number;
+  netShade01: number;
+  /** The secondaries leave the midrib evenly over secondarySpan01 of the length from
+   * secondaryFrom01, the right side's secondaryStagger01 of a spacing on from the left's (0
+   * opposite, 0.5 alternate), each a further ± secondaryJitter01 / 2 of it; each fades out
+   * from secondaryFadeFrom01 to secondaryFadeTo01 of the way to the margin, looping into the
+   * next (brochidodromous). */
+  secondaryFrom01: number;
+  secondarySpan01: number;
+  secondaryStagger01: number;
+  secondaryJitter01: number;
+  secondaryArch: number;
+  secondaryFadeFrom01: number;
+  secondaryFadeTo01: number;
+  forkFrom01: number;
+  forkSpan01: number;
+  /** The net: Pinnate, areoles (cells of veinlets) about areoleSizeRatio across, a third of the
+   * secondaries' spacing; Parallel, cross-veinlets between neighbouring veins at about
+   * areoleSizeRatio steps along, crossVeinletShare01 of them there. */
+  areoleSizeRatio: number;
+  crossVeinletShare01: number;
+  /** The light a blade's lamina passes on the whole, of what it would without veins (and sori):
+   * the mean over its area of 1 - the share held back, from the veins as described (not from
+   * the image). A host that draws its own vein texture for DiffuseTransmission divides the
+   * transmission's factor by it, as the baked image's factor is divided by its own A's mean. */
+  meanLightPassed01: number;
+  /** Where the net's cells and the secondaries' offsets fall (the bake's). */
+  seed: number;
 }
 
 /** glTF's normalTexture: a texture of tangent-space normals, scale times their lean. */
@@ -880,8 +1078,11 @@ export interface Material {
   /** The wood's, with bark maps: their occlusion (BarkExtras.texture.detail's R), in the tile's
    * uv, strength relief01. */
   occlusionTexture?: OcclusionTextureInfo;
-  /** The leaves', with material.leafSori: their underside's image and the sori's colour. */
+  /** The leaves': their underside (the abaxial face), its colour and roughness, and their sori. */
   underside?: LeafUnderside;
+  /** The leaves', with material.leafVenation not None: their veins' description (the image
+   * normalTexture indexes is drawn from it). */
+  venation?: LeafVenation;
   /** Leaves and reproductive parts with hairs long enough to draw (material.leafHairLengthM,
    * reproductiveHairLengthM): for a viewer to draw where they are close, as strands standing
    * from the surface (the sheen in `extensions` is how they look from further). */
@@ -942,16 +1143,30 @@ export interface BarkExtras {
    * of the point's bark colour, by the pattern's share: full on stems wider than 0.8 scaleM,
    * none under 0.2 scaleM), not on the old bark. */
   outer?: OuterBark;
-  /** The pattern's maps, when it is not Smooth. */
+  /** The pattern's maps, when it is not Smooth and the images are baked. */
   texture?: BarkTexture;
-  /** The pattern's shape, the old bark's too (its maps are made from it): for an engine's own
-   * bark shader, as the maps are drawn. */
+  /** The pattern's shape: for an engine's own bark shader, or a generator's own maps, as the
+   * baked maps are drawn (the old bark has its own, OldBark.shape). */
   shape: BarkShape;
   /** With wood.mossCover01: moss over the bark, the old and young bark and the dead (a point's
    * tint, as the pattern), over the lichen. */
   moss?: BarkEpiphyte;
   /** With wood.lichenCover01: lichen over the bark, under the moss. */
   lichen?: BarkEpiphyte;
+  /** wood.barkAlbedo and deadBarkAlbedo: the bark's own colour (a point's tint where it is
+   * bark, TubeSet.tintColors[1]) and dead bark's (tintColors[0]), on which the pattern lies. */
+  color: [number, number, number];
+  deadColor: [number, number, number];
+  /** The deepest furrow's depth (m): 0.35 × scaleM × relief01. The maps' heights (BarkTexture
+   * detail A) and the depths below are shares of it. */
+  furrowDepthM: number;
+  /** Stems thinner than patternFromRadiusRatio × scaleM (their radius) are smooth, the pattern
+   * full on those wider than patternFullRadiusRatio × scaleM, as the reference viewer draws it. */
+  patternFromRadiusRatio: number;
+  patternFullRadiusRatio: number;
+  /** wood.barkSeed: where the pattern's ridges, plates and lenticels fall (0: the pattern's
+   * own layout, the same on every plant; another value, the plant's own). */
+  seed: number;
 }
 
 /** Moss or lichen over the bark, drawn over its colour, pattern and relief. At a point of
@@ -980,10 +1195,23 @@ export interface BarkEpiphyte {
   /** wood.mossPatchiness01 or lichenPatchiness01: 1 in patches (patchM) covering its density's
    * share of the bark, 0 one layer whose density is how much of it shows, between a mix. */
   patchiness01: number;
+  /** Its own grain close up (m), as the reference viewer draws it: moss's shoots, a lichen
+   * crust's areoles. */
+  detailM: number;
 }
 
-/** wood.barkFurrowTwistDeg .. barkIrregularity01, each as the parameter is (clamped to its
- * range); a pattern reads those its parameter's doc names. */
+/** wood.barkFurrowTwistDeg .. barkIrregularity01 (the old bark's: its wood.oldBark* where set),
+ * each as the bake reads it: clamped to its range, and a "0: the pattern's own" control below
+ * its least value (crackSpacingRatio 0.2, plateAspectRatio 0.2, lenticelSpacingRatio 0.05,
+ * peelShare01 0.02) raised to it. A pattern reads those its parameter's doc names and ignores
+ * the others (its maps are drawn with them at their defaults): Furrowed twist, interlace,
+ * ridgeBreak, crackSpacing, furrowToRidge, ridgeFlat, irregularity; Plated twist,
+ * furrowToRidge, ridgeFlat, plateAspect, crackDepth, irregularity; Scaly twist, furrowToRidge,
+ * plateAspect, crackDepth, irregularity; Fibrous twist, interlace, furrowToRidge,
+ * irregularity; PeelingPapery lenticelLength, lenticelSpacing, peelCurl, peelShare,
+ * irregularity; Lenticellate lenticelLength, lenticelSpacing, irregularity;
+ * ExfoliatingPatches plateAspect, peelCurl, peelShare, irregularity; RingScarred and
+ * LeafBases none. */
 export interface BarkShape {
   /** wood.barkFurrowTwistDeg: the furrows' lean toward +u as they rise (the maps round it to
    * a whole number of cells over the tile). */
@@ -1012,6 +1240,63 @@ export interface BarkShape {
   irregularity01: number;
   /** wood.barkCrackSpacingRatio (× scaleM; 0: the pattern's own). */
   crackSpacingRatio: number;
+  /** The pattern's measures as drawn with this shape. */
+  measures: BarkMeasures;
+}
+
+/** A bark pattern's own measures, as its maps are drawn with its shape (BarkShape): sizes are
+ * ratios of the pattern size (BarkExtras.scaleM), round the stem (width) and along it
+ * (length); depths and heights are shares of the furrow's depth (BarkExtras.furrowDepthM);
+ * tones are the spread of the bark colour's brightness, ± half of it. Nominal: the maps round
+ * each to a whole number of cells over their tile. 0 where the pattern has no such thing. */
+export interface BarkMeasures {
+  /** The pattern's unit: Furrowed a ridge with its furrow (its width the ridges' spacing, its
+   * length its run between partings); Plated a plate; Scaly a flake; Fibrous a strip;
+   * PeelingPapery a sheet; ExfoliatingPatches a shed patch; Lenticellate a lenticel's length
+   * and the rows' spacing; RingScarred the rings' spacing (length); LeafBases a leaf base. */
+  unitWidthRatio: number;
+  unitLengthRatio: number;
+  /** Furrowed: the blocks a ridge is cracked into, their width and length (at
+   * crackSpacingRatio, or the pattern's own net); the cross-cracks' depth and half-width. */
+  blockWidthRatio: number;
+  blockLengthRatio: number;
+  crossCrackDepth01: number;
+  crossCrackHalfWidthRatio: number;
+  /** Furrowed: fine fissures along the ridges' tops, their spacing round the stem, their
+   * length and their depth. */
+  fissureSpacingRatio: number;
+  fissureLengthRatio: number;
+  fissureDepth01: number;
+  /** Furrowed with ridgeInterlace01: the lens-shaped furrows the ridges part round, their
+   * greatest width and their length. */
+  lensWidthRatio: number;
+  lensLengthRatio: number;
+  /** Plated: the layers a plate flakes in. */
+  layerCount: number;
+  /** Scaly: how far a flake's lower edge stands above its upper. */
+  flakeLift01: number;
+  /** Fibrous: a strand's width within a strip. */
+  strandWidthRatio: number;
+  /** The spread of the units' heights (their tops) and of their tones. */
+  heightSpread01: number;
+  toneSpread01: number;
+  /** Lenticellate, PeelingPapery: the share of a row's places with a lenticel; and a second,
+   * smaller generation between them, their size over the first's and their share. */
+  lenticelShare01: number;
+  smallLenticelRatio: number;
+  smallLenticelShare01: number;
+  /** PeelingPapery, ExfoliatingPatches: the share of the bark peeling or shed (peelShare01, or
+   * the pattern's own), and how far a curled edge rolls back, of a sheet's length. */
+  shedShare01: number;
+  curlReach01: number;
+  /** RingScarred: a ring scar's width along the stem. */
+  ringScarWidthRatio: number;
+  /** LeafBases: the two crossing spirals' (parastichies') lean, round the stem per pattern size
+   * along it. */
+  parastichyLeanRatio: number;
+  /** Every pattern: slow patches of weathering over the bark, their width and length. */
+  weatheringWidthRatio: number;
+  weatheringLengthRatio: number;
 }
 
 /** A bark pattern's maps (PlantMaterials.images, repeating), made for the plant from its
@@ -1050,6 +1335,10 @@ export interface YoungBark {
   toRadiusM: number;
   /** wood.youngBarkAlbedo. */
   color: [number, number, number];
+  /** The band the young bark gives way over: from bandFromRatio × toRadiusM (all young) to
+   * bandToRatio × toRadiusM (none), as the reference viewer draws it. */
+  bandFromRatio: number;
+  bandToRatio: number;
 }
 
 export interface OldBark {
@@ -1058,8 +1347,19 @@ export interface OldBark {
   fromRadiusM: number;
   /** wood.oldBarkAlbedo. */
   color: [number, number, number];
-  /** Its pattern's maps, when it is not Smooth (the same tile as BarkExtras.texture's). */
+  /** Its pattern's maps, when it is not Smooth and the images are baked (the same tile as
+   * BarkExtras.texture's). */
   texture?: BarkTexture;
+  /** Its own shape (wood.oldBark*, each the bark's where null), its maps drawn from it. */
+  shape: BarkShape;
+  /** The band the bark turns old over: from bandFromRatio × fromRadiusM (none) to bandToRatio ×
+   * fromRadiusM (all old), each place's ratio moved by up to ± bandRaggedRatio / 2 by a noise
+   * with features bandRaggedSizeRatio × scaleM across, so the band is ragged, as the reference
+   * viewer draws it. */
+  bandFromRatio: number;
+  bandToRatio: number;
+  bandRaggedRatio: number;
+  bandRaggedSizeRatio: number;
 }
 
 export interface MaterialExtensions {

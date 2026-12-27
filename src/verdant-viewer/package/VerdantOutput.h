@@ -53,6 +53,21 @@ static inline const void* VerdantBlockData(const void* block, uint32_t offset) {
 extern "C" {
 #endif
 
+/* material.leafSori's values. */
+typedef enum VerdantSori {
+  VerdantSoriNone = 0,
+  VerdantSoriDots = 1,
+  VerdantSoriLines = 2
+} VerdantSori;
+
+/* material.leafVenation's values. */
+typedef enum VerdantVenation {
+  VerdantVenationNone = 0,
+  VerdantVenationPinnate = 1,
+  VerdantVenationParallel = 2,
+  VerdantVenationDichotomous = 3
+} VerdantVenation;
+
 /* 'flower' is also every other reproductive or storage organ that is not a fruit to
  * pick: a spathe, a capitulum's disc, a terminal bud, a tuber. */
 typedef enum VerdantTemplateKind {
@@ -180,6 +195,7 @@ typedef struct VerdantImage VerdantImage;
 typedef struct VerdantTextureInfo VerdantTextureInfo;
 typedef struct VerdantOcclusionTextureInfo VerdantOcclusionTextureInfo;
 typedef struct VerdantLeafUnderside VerdantLeafUnderside;
+typedef struct VerdantLeafVenation VerdantLeafVenation;
 typedef struct VerdantNormalTextureInfo VerdantNormalTextureInfo;
 typedef struct VerdantBounds VerdantBounds;
 typedef struct VerdantMeshStream VerdantMeshStream;
@@ -200,6 +216,7 @@ typedef struct VerdantMaterialExtras VerdantMaterialExtras;
 typedef struct VerdantBarkExtras VerdantBarkExtras;
 typedef struct VerdantBarkEpiphyte VerdantBarkEpiphyte;
 typedef struct VerdantBarkShape VerdantBarkShape;
+typedef struct VerdantBarkMeasures VerdantBarkMeasures;
 typedef struct VerdantBarkTexture VerdantBarkTexture;
 typedef struct VerdantOuterBark VerdantOuterBark;
 typedef struct VerdantYoungBark VerdantYoungBark;
@@ -535,14 +552,18 @@ struct VerdantMaterial {
   /* The wood's, with bark maps: their occlusion (BarkExtras.texture.detail's R), in the tile's
    * uv, strength relief01. */
   uint32_t occlusionTexture; /* offset of VerdantOcclusionTextureInfo; 0: absent */
-  /* The leaves', with material.leafSori: their underside's image and the sori's colour. */
+  /* The leaves': their underside (the abaxial face), its colour and roughness, and their sori. */
   uint32_t underside; /* offset of VerdantLeafUnderside; 0: absent */
+  /* The leaves', with material.leafVenation not None: their veins' description (the image
+   * normalTexture indexes is drawn from it). */
+  uint32_t venation; /* offset of VerdantLeafVenation; 0: absent */
   /* Leaves and reproductive parts with hairs long enough to draw (material.leafHairLengthM,
    * reproductiveHairLengthM): for a viewer to draw where they are close, as strands standing
    * from the surface (the sheen in `extensions` is how they look from further). */
   uint32_t hairs; /* offset of VerdantHairs; 0: absent */
+  uint8_t padding2[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantMaterial) == 96);
+VERDANT_LAYOUT(sizeof(VerdantMaterial) == 104);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, name) == 0);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, pbrMetallicRoughness) == 8);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, doubleSided) == 64);
@@ -553,7 +574,8 @@ VERDANT_LAYOUT(offsetof(VerdantMaterial, extensions) == 76);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, normalTexture) == 80);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, occlusionTexture) == 84);
 VERDANT_LAYOUT(offsetof(VerdantMaterial, underside) == 88);
-VERDANT_LAYOUT(offsetof(VerdantMaterial, hairs) == 92);
+VERDANT_LAYOUT(offsetof(VerdantMaterial, venation) == 92);
+VERDANT_LAYOUT(offsetof(VerdantMaterial, hairs) == 96);
 
 /* The output of VerdantMaterials: each material's surface, by the names template parts and
  * organ sets use. */
@@ -562,13 +584,29 @@ struct VerdantPlantMaterials {
   VerdantMaterial leaves;
   VerdantMaterial reproductive;
   VerdantMaterial support;
-  /* The images the materials' textures index (TextureInfo.index): the leaves' vein texture
-   * when material.leafVenation is not None, the bark's maps, the fruit skin's and the petals';
-   * else empty. */
+  /* The images the materials' textures index (TextureInfo.index), with
+   * HostOptions.bakeSurfaceImages (the default): the leaves' vein texture when
+   * material.leafVenation is not None and their underside's with material.leafSori, the bark's
+   * maps and the old bark's, the fruit skin's and the petals'; else empty. Each is Verdant's
+   * own bake of a surface its description gives (BarkExtras, LeafVenation, LeafUnderside,
+   * FruitSkin, PetalPattern): a host may make its own from the description in its place, and
+   * without bakeSurfaceImages there are none (the leaf cards' masks are TemplatePart.cards').
+   *
+   * The descriptions are in botanical terms: lengths in metres (M) or as ratios of a size the
+   * field names (Ratio: a bark's pattern size, a lamina's length, a gland's spacing), shares
+   * 0..1 (01), colours linear albedo per sRGB primary (as the parameters' Albedo). Fields that
+   * name a parameter are its value as the bake reads it (rounded and clamped); the others are
+   * the bake's own measures of the tissue, fixed, which a host's generator should take as
+   * they are. What is the baker's alone and not described: its images' resolutions, their
+   * tiling (the bark's 4 × 8 pattern-size tile, its frequencies, twist and pitches rounded to
+   * whole cells of it), the kinds of noise (value noise, cellular and lens fields), their
+   * octaves, warps and jitter (how irregularity01 bends them), the maps' encodings (the bark's
+   * tone over 2 and occlusion, sRGB base colours, glTF's normalised factors) and the fruit's
+   * blush baked to one side. */
   VerdantList images; /* of VerdantImage */
   /* A fruit's skin, when fruit.blush01, stripeCount, lenticelSpacingM, oilGlandSpacingM,
    * russet01 or nettingSpacingM is set: the parts of flower and fruit templates in the
-   * fruitSkin material (PartMaterial), and their pattern. */
+   * fruitSkin material (PartMaterial), and their pattern's description. */
   uint32_t fruitSkin; /* offset of VerdantFruitSkin; 0: absent */
   /* Petals, when flower.petalVeinCount, petalEyeReach01, petalSpotCount or
    * petalEdgeTranslucency01 is set: the parts of flower templates in the petals material (a
@@ -584,15 +622,15 @@ struct VerdantPlantMaterials {
   uint32_t leafCards; /* offset of VerdantMaterial; 0: absent */
   uint8_t padding0[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantMaterials) == 408);
+VERDANT_LAYOUT(sizeof(VerdantPlantMaterials) == 440);
 VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, wood) == 0);
-VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, leaves) == 96);
-VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, reproductive) == 192);
-VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, support) == 288);
-VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, images) == 384);
-VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, fruitSkin) == 392);
-VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, petals) == 396);
-VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, leafCards) == 400);
+VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, leaves) == 104);
+VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, reproductive) == 208);
+VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, support) == 312);
+VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, images) == 416);
+VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, fruitSkin) == 424);
+VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, petals) == 428);
+VERDANT_LAYOUT(offsetof(VerdantPlantMaterials, leafCards) == 432);
 
 struct VerdantSiteVigor {
   /* 0 (cannot live there) .. 1 (thrives): the least of its vigor in the medium and under each site factor. */
@@ -708,7 +746,7 @@ struct VerdantPlantOutput {
   /* With the option organsAsMesh (an exporter's): the organ sets built into one mesh. */
   uint32_t organMesh; /* offset of VerdantMeshStream; 0: absent */
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantOutput) == 952);
+VERDANT_LAYOUT(sizeof(VerdantPlantOutput) == 984);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, key) == 0);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, supports) == 8);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, age) == 24);
@@ -725,10 +763,10 @@ VERDANT_LAYOUT(offsetof(VerdantPlantOutput, collider) == 424);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, cropLoad) == 448);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, cropMassKg) == 456);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, materials) == 464);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, site) == 872);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, bounds) == 888);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, stats) == 936);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organMesh) == 948);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, site) == 904);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, bounds) == 920);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, stats) == 968);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organMesh) == 980);
 
 /* The output of VerdantGenerate: the plant and the templates its instance sets place. */
 struct VerdantPlantResult {
@@ -737,9 +775,9 @@ struct VerdantPlantResult {
    * already holds. */
   VerdantList templates; /* of VerdantTemplate */
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantResult) == 960);
+VERDANT_LAYOUT(sizeof(VerdantPlantResult) == 992);
 VERDANT_LAYOUT(offsetof(VerdantPlantResult, plant) == 0);
-VERDANT_LAYOUT(offsetof(VerdantPlantResult, templates) == 952);
+VERDANT_LAYOUT(offsetof(VerdantPlantResult, templates) == 984);
 
 /* The output of VerdantFormCrown: a recorded crown's fronds as the frond shader draws
  * them, one set per layout and number of draws. */
@@ -793,26 +831,107 @@ struct VerdantFruitSkin {
   double lenticelColor[3];
   double nettingColor[3];
   /* The pattern (PlantMaterials.images, repeating; FruitSkin's shares), when stripes, russet,
-   * lenticels, oil glands or netting are set: rows from the stalk end. */
+   * lenticels, oil glands or netting are set and the images are baked: rows from the stalk end. */
   uint32_t pattern; /* offset of uint32_t; 0: absent */
   /* Its relief (oil glands' pits, the netting's ridges) as glTF's normal map (RGB 0.5 + 0.5 ×
    * the normal: R round the fruit, toward +u; G along -v; B out of the skin; A 1), when oil
-   * glands or netting are set. */
+   * glands or netting are set and the images are baked. */
   uint32_t normal; /* offset of uint32_t; 0: absent */
+  /* The skin's length from the stalk end to the tip over its surface (m), and at 33 even steps
+   * of v (0, 1/32 .. 1) the length to there (m) and the girth there (m): the fruit's outline as
+   * its pericarp is built, without ribs, lean or bends. v is even along the fruit's axis, not
+   * its surface; the pattern's spacings below are metres on the skin, so a generator lays
+   * them out by arcM and girthM. */
+  double skinLengthM;
+  VerdantList arcM; /* of double */
+  VerdantList girthM; /* of double */
+  /* fruit.stripeCount (0 .. 60, rounded): broad bands round the fruit, each covering
+   * stripeShare01 of its girth's share; from fineStripesFromCount to fineStripesFullCount bands
+   * they turn into fine streaks (an apple's) of their own widths, 0.2 .. 0.8, broken along
+   * their length. A band wanders by stripeWander01 of its spacing over patches about 0.4 of
+   * the fruit's radius across. */
+  double stripeCount;
+  double stripeShare01;
+  double fineStripesFromCount;
+  double fineStripesFullCount;
+  double stripeWander01;
+  /* fruit.russet01: the share of the skin's area russeted, in patches about 0.3 of the
+   * fruit's radius across, gathered at the stalk end: a patch's chance raised by
+   * russetStalkBias01 at the stalk end, falling to none by russetStalkEnd01 of v. */
+  double russet01;
+  double russetStalkEnd01;
+  double russetStalkBias01;
+  /* fruit.lenticelSpacingM (0: none; at most 0.02) and lenticelRadiusRatio (× the spacing, 0.03
+   * .. 0.45): lenticels about that far apart all over the skin, each's radius within ±
+   * lenticelSizeSpread01 of it, raised lenticelRiseRatio × the spacing. */
+  double lenticelSpacingM;
+  double lenticelRadiusRatio;
+  double lenticelSizeSpread01;
+  double lenticelRiseRatio;
+  /* fruit.oilGlandSpacingM (0: none; at most 0.005): a citrus's oil glands, pits of
+   * glandPitRadiusRatio and glandPitDepthRatio × the spacing, each pit's depth within ±
+   * glandDepthSpread01 of it. */
+  double oilGlandSpacingM;
+  double glandPitRadiusRatio;
+  double glandPitDepthRatio;
+  double glandDepthSpread01;
+  /* fruit.nettingSpacingM (0: none; at most 0.03): a melon's net of corky ridges round cells
+   * about that across, a ridge's half-width and height nettingRidgeHalfWidthRatio and
+   * nettingRidgeHeightRatio × the spacing; nettingCrossShare01 of the cells crossed by fainter
+   * ridges (nettingCrossStrength01 as strong) of a net nettingCrossSizeRatio × the spacing. */
+  double nettingSpacingM;
+  double nettingRidgeHalfWidthRatio;
+  double nettingRidgeHeightRatio;
+  double nettingCrossShare01;
+  double nettingCrossSizeRatio;
+  double nettingCrossStrength01;
+  /* Russet's and netting's roughness: matte cork, without the cuticle's clear coat. */
+  double corkRoughness01;
+  /* Where the pattern's stripes, patches and cells fall (the bake's; a host's own generator
+   * may take it so two hosts agree). */
+  uint32_t seed;
+  uint8_t padding0[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantFruitSkin) == 272);
+VERDANT_LAYOUT(sizeof(VerdantFruitSkin) == 496);
 VERDANT_LAYOUT(offsetof(VerdantFruitSkin, material) == 0);
-VERDANT_LAYOUT(offsetof(VerdantFruitSkin, skinColor) == 96);
-VERDANT_LAYOUT(offsetof(VerdantFruitSkin, blush01) == 120);
-VERDANT_LAYOUT(offsetof(VerdantFruitSkin, blushColor) == 128);
-VERDANT_LAYOUT(offsetof(VerdantFruitSkin, blushStreaks01) == 152);
-VERDANT_LAYOUT(offsetof(VerdantFruitSkin, blushToward) == 160);
-VERDANT_LAYOUT(offsetof(VerdantFruitSkin, stripeContrast01) == 184);
-VERDANT_LAYOUT(offsetof(VerdantFruitSkin, russetColor) == 192);
-VERDANT_LAYOUT(offsetof(VerdantFruitSkin, lenticelColor) == 216);
-VERDANT_LAYOUT(offsetof(VerdantFruitSkin, nettingColor) == 240);
-VERDANT_LAYOUT(offsetof(VerdantFruitSkin, pattern) == 264);
-VERDANT_LAYOUT(offsetof(VerdantFruitSkin, normal) == 268);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, skinColor) == 104);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, blush01) == 128);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, blushColor) == 136);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, blushStreaks01) == 160);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, blushToward) == 168);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, stripeContrast01) == 192);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, russetColor) == 200);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, lenticelColor) == 224);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, nettingColor) == 248);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, pattern) == 272);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, normal) == 276);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, skinLengthM) == 280);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, arcM) == 288);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, girthM) == 296);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, stripeCount) == 304);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, stripeShare01) == 312);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, fineStripesFromCount) == 320);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, fineStripesFullCount) == 328);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, stripeWander01) == 336);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, russet01) == 344);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, russetStalkEnd01) == 352);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, russetStalkBias01) == 360);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, lenticelSpacingM) == 368);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, lenticelRadiusRatio) == 376);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, lenticelSizeSpread01) == 384);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, lenticelRiseRatio) == 392);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, oilGlandSpacingM) == 400);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, glandPitRadiusRatio) == 408);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, glandPitDepthRatio) == 416);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, glandDepthSpread01) == 424);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, nettingSpacingM) == 432);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, nettingRidgeHalfWidthRatio) == 440);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, nettingRidgeHeightRatio) == 448);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, nettingCrossShare01) == 456);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, nettingCrossSizeRatio) == 464);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, nettingCrossStrength01) == 472);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, corkRoughness01) == 480);
+VERDANT_LAYOUT(offsetof(VerdantFruitSkin, seed) == 488);
 
 /* Petals: their glTF material, and their pattern over a petal's uv (u across it, 0 .. 1, the
  * middle 0.5; v from its base, 0, to its tip, 1; a corolla tube's u runs round it from 0 to
@@ -842,20 +961,73 @@ struct VerdantPetalPattern {
   double lobeCount;
   /* The pattern (PlantMaterials.images, repeating, so a tube's u reads a lobe a unit): R the
    * veins' share, G the spots', B the eye's, A the margin's (0 a petal's middle, 1 its edge
-   * and tip). */
-  uint32_t texture;
+   * and tip). Absent when the images are not baked. */
+  uint32_t texture; /* offset of uint32_t; 0: absent */
   uint8_t padding0[4];
+  /* In shares of a petal's width (u) and length (v). flower.petalVeinCount (0 .. 30,
+   * rounded): veins running from the base, evenly across, to veinReach01 (0.05 .. 1) of the
+   * length, fading from veinFadeFrom01 of that reach; each veinHalfWidth01 of their spacing
+   * either side of its line (its edge soft from 0.6 to 1.45 of that), wavering by
+   * veinWaver01 of the spacing. */
+  double veinCount;
+  double veinReach01;
+  double veinFadeFrom01;
+  double veinHalfWidth01;
+  double veinWaver01;
+  /* flower.petalEyeReach01 (0 .. 0.9): the eye at the petal's base, reaching that far along its
+   * middle, eyeRounding01 shorter at its margins, its edge soft over eyeSoftness01 of the reach. */
+  double eyeReach01;
+  double eyeRounding01;
+  double eyeSoftness01;
+  /* flower.petalSpotCount (0 .. 80, rounded) and petalSpotReach01 (0.05 .. 1): spots scattered
+   * from spotFrom01 to spotReach01 along and spotAcrossFrom01 .. spotAcrossTo01 across, each
+   * about spotRadiusRatio × sqrt(the area over the count) in radius, smaller outward (the bake
+   * draws them round on a petal 0.8 as wide as long, not at widthRatio). */
+  double spotCount;
+  double spotReach01;
+  double spotFrom01;
+  double spotAcrossFrom01;
+  double spotAcrossTo01;
+  double spotRadiusRatio;
+  /* The thin margin edgeTranslucency01 lets more light through: from marginFrom01 of the way
+   * from the middle to an edge, and from marginTipFrom01 of the length to the tip. */
+  double marginFrom01;
+  double marginTipFrom01;
+  /* An ordinary petal's width over its length (the outer whorl's, not a lip's or a ray
+   * floret's), as the flower is built. */
+  double widthRatio;
+  /* Where the spots fall (the bake's). */
+  uint32_t seed;
+  uint8_t padding1[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantPetalPattern) == 240);
+VERDANT_LAYOUT(sizeof(VerdantPetalPattern) == 392);
 VERDANT_LAYOUT(offsetof(VerdantPetalPattern, material) == 0);
-VERDANT_LAYOUT(offsetof(VerdantPetalPattern, baseColor) == 96);
-VERDANT_LAYOUT(offsetof(VerdantPetalPattern, tipColor) == 120);
-VERDANT_LAYOUT(offsetof(VerdantPetalPattern, veinColor) == 144);
-VERDANT_LAYOUT(offsetof(VerdantPetalPattern, eyeColor) == 168);
-VERDANT_LAYOUT(offsetof(VerdantPetalPattern, spotColor) == 192);
-VERDANT_LAYOUT(offsetof(VerdantPetalPattern, edgeTranslucency01) == 216);
-VERDANT_LAYOUT(offsetof(VerdantPetalPattern, lobeCount) == 224);
-VERDANT_LAYOUT(offsetof(VerdantPetalPattern, texture) == 232);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, baseColor) == 104);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, tipColor) == 128);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, veinColor) == 152);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, eyeColor) == 176);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, spotColor) == 200);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, edgeTranslucency01) == 224);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, lobeCount) == 232);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, texture) == 240);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, veinCount) == 248);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, veinReach01) == 256);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, veinFadeFrom01) == 264);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, veinHalfWidth01) == 272);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, veinWaver01) == 280);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, eyeReach01) == 288);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, eyeRounding01) == 296);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, eyeSoftness01) == 304);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, spotCount) == 312);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, spotReach01) == 320);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, spotFrom01) == 328);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, spotAcrossFrom01) == 336);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, spotAcrossTo01) == 344);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, spotRadiusRatio) == 352);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, marginFrom01) == 360);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, marginTipFrom01) == 368);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, widthRatio) == 376);
+VERDANT_LAYOUT(offsetof(VerdantPetalPattern, seed) == 384);
 
 /* A texture's image: width × height texels of 4 bytes (R, G, B, A), row by row from v = 0
  * (the image's first row: glTF's top) and in each row from u = 0; the values linear (not
@@ -893,6 +1065,156 @@ VERDANT_LAYOUT(sizeof(VerdantOcclusionTextureInfo) == 16);
 VERDANT_LAYOUT(offsetof(VerdantOcclusionTextureInfo, index) == 0);
 VERDANT_LAYOUT(offsetof(VerdantOcclusionTextureInfo, strength) == 8);
 
+/* A leaf's underside (the abaxial face), on the leaves' material: its colour and roughness,
+ * and with material.leafSori a fern's sori. With sori and baked images, its own image in place
+ * of normalTexture's on back faces: RG the normal as normalTexture's (B out of the face is
+ * sqrt(1 - R'² - G'²), R' and G' as -1 .. 1), B the sori's cover (0 .. 1), its albedo mixed
+ * toward soriColor by it; A as normalTexture's. A sorus stands out of the underside; the upper
+ * face's image has none. glTF has no back-face material: a glTF file gives the back faces a
+ * primitive of their own, wound the other way, in a single-sided material whose normalTexture
+ * (RG negated, B out of the face) and baseColorTexture (toward soriColor by B) are made from
+ * this image. */
+struct VerdantLeafUnderside {
+  uint32_t texture; /* offset of VerdantNormalTextureInfo; 0: absent */
+  uint8_t padding0[4];
+  /* material.leafSoriAlbedo. */
+  double soriColor[3];
+  /* orders[0].leaf.abaxialAlbedo: the underside's albedo, in place of the upper face's. */
+  double abaxialColor[3];
+  /* The underside's roughness: halfway from the upper face's (roughnessFactor) to 1, as the
+   * reference viewer draws it (no thick upper cuticle beneath). */
+  double roughness01;
+  /* material.leafSori (on Pinnate venation only; else None): a dot on each secondary vein
+   * soriFrom01 of the way from the midrib to the margin, or a line along it from soriFrom01 to
+   * soriTo01; soriSizeRatio (× the lamina's length) a dot's radius or a line's half-width.
+   * A sorus is a low dome, its height soriRiseRatio × its radius, holding back soriShade01 of
+   * the light through the leaf. */
+  uint8_t sori; /* a VerdantSori */
+  uint8_t padding1[7];
+  double soriSizeRatio;
+  double soriFrom01;
+  double soriTo01;
+  double soriRiseRatio;
+  double soriShade01;
+};
+VERDANT_LAYOUT(sizeof(VerdantLeafUnderside) == 112);
+VERDANT_LAYOUT(offsetof(VerdantLeafUnderside, texture) == 0);
+VERDANT_LAYOUT(offsetof(VerdantLeafUnderside, soriColor) == 8);
+VERDANT_LAYOUT(offsetof(VerdantLeafUnderside, abaxialColor) == 32);
+VERDANT_LAYOUT(offsetof(VerdantLeafUnderside, roughness01) == 56);
+VERDANT_LAYOUT(offsetof(VerdantLeafUnderside, sori) == 64);
+VERDANT_LAYOUT(offsetof(VerdantLeafUnderside, soriSizeRatio) == 72);
+VERDANT_LAYOUT(offsetof(VerdantLeafUnderside, soriFrom01) == 80);
+VERDANT_LAYOUT(offsetof(VerdantLeafUnderside, soriTo01) == 88);
+VERDANT_LAYOUT(offsetof(VerdantLeafUnderside, soriRiseRatio) == 96);
+VERDANT_LAYOUT(offsetof(VerdantLeafUnderside, soriShade01) == 104);
+
+/* The leaves' veins (material.leafVenation not None), on a blade's uv (u across, 0.5 the
+ * midrib, 0 and 1 the margins; v along its lamina, 0 its base, 1 its tip). Lengths are ratios
+ * of the lamina's length (Ratio); the blade's half-width at v is laminaAspectRatio / 2 ×
+ * max(0.08, sin(π v^p)), p = ln 0.5 / ln laminaPeakPos01. A vein is a groove in the upper face
+ * (a ridge beneath), (1 - d²)² across (d its distance over its half-width), its depth
+ * grooveDepthRatio × relief01 × its half-width, and holds back shade01 × its order's share
+ * (midribShade01, secondaryShade01, netShade01) of the light through the lamina. The baked
+ * image (Material.normalTexture) is drawn from this; a host may draw its own. */
+struct VerdantLeafVenation {
+  uint8_t kind; /* a VerdantVenation */
+  uint8_t padding0[7];
+  /* orders[0].leaf.laminaAspect (0.01 .. 1.6) and laminaPeakPos01 (0.15 .. 0.85): the blade
+   * the veins are laid out for. */
+  double laminaAspectRatio;
+  double laminaPeakPos01;
+  /* material.leafVeinPairs (1 .. 100, rounded): Pinnate, the secondaries a side; Parallel, the
+   * veins a side beside the midrib; Dichotomous, the veins a side by the tip (rounded up to a
+   * power of two: two veins from the base, each forking in two at even steps from forkFrom01
+   * over forkSpan01 of the length, turning out over the first half of each step). */
+  double veinCount;
+  /* material.leafVeinAngleDeg (10 .. 89): a secondary's angle off the midrib where it leaves
+   * it. Its course: along = start + x cot(angle) (1 + secondaryArch (x / w)²), x its distance
+   * from the midrib and w the blade's greatest half-width, curving toward the tip by the
+   * margin. */
+  double secondaryAngleDeg;
+  /* material.leafVeinRelief01, leafVeinShade01, leafVeinNet01 (the net of veinlets' strength). */
+  double relief01;
+  double shade01;
+  double net01;
+  double grooveDepthRatio;
+  /* Half-widths: the midrib's at the base, tapering to midribTipRatio of it at the tip
+   * (parallelMidribRatio of it on Parallel venation; no midrib on Dichotomous); a secondary's
+   * leaving the midrib, secondaryMarginRatio of it at the margin; a parallel or dichotomous
+   * vein's; a veinlet's of the net. */
+  double midribHalfWidthRatio;
+  double midribTipRatio;
+  double parallelMidribRatio;
+  double secondaryHalfWidthRatio;
+  double secondaryMarginRatio;
+  double parallelHalfWidthRatio;
+  double netHalfWidthRatio;
+  double midribShade01;
+  double secondaryShade01;
+  double netShade01;
+  /* The secondaries leave the midrib evenly over secondarySpan01 of the length from
+   * secondaryFrom01, the right side's secondaryStagger01 of a spacing on from the left's (0
+   * opposite, 0.5 alternate), each a further ± secondaryJitter01 / 2 of it; each fades out
+   * from secondaryFadeFrom01 to secondaryFadeTo01 of the way to the margin, looping into the
+   * next (brochidodromous). */
+  double secondaryFrom01;
+  double secondarySpan01;
+  double secondaryStagger01;
+  double secondaryJitter01;
+  double secondaryArch;
+  double secondaryFadeFrom01;
+  double secondaryFadeTo01;
+  double forkFrom01;
+  double forkSpan01;
+  /* The net: Pinnate, areoles (cells of veinlets) about areoleSizeRatio across, a third of the
+   * secondaries' spacing; Parallel, cross-veinlets between neighbouring veins at about
+   * areoleSizeRatio steps along, crossVeinletShare01 of them there. */
+  double areoleSizeRatio;
+  double crossVeinletShare01;
+  /* The light a blade's lamina passes on the whole, of what it would without veins (and sori):
+   * the mean over its area of 1 - the share held back, from the veins as described (not from
+   * the image). A host that draws its own vein texture for DiffuseTransmission divides the
+   * transmission's factor by it, as the baked image's factor is divided by its own A's mean. */
+  double meanLightPassed01;
+  /* Where the net's cells and the secondaries' offsets fall (the bake's). */
+  uint32_t seed;
+  uint8_t padding1[4];
+};
+VERDANT_LAYOUT(sizeof(VerdantLeafVenation) == 256);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, kind) == 0);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, laminaAspectRatio) == 8);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, laminaPeakPos01) == 16);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, veinCount) == 24);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, secondaryAngleDeg) == 32);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, relief01) == 40);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, shade01) == 48);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, net01) == 56);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, grooveDepthRatio) == 64);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, midribHalfWidthRatio) == 72);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, midribTipRatio) == 80);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, parallelMidribRatio) == 88);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, secondaryHalfWidthRatio) == 96);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, secondaryMarginRatio) == 104);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, parallelHalfWidthRatio) == 112);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, netHalfWidthRatio) == 120);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, midribShade01) == 128);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, secondaryShade01) == 136);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, netShade01) == 144);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, secondaryFrom01) == 152);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, secondarySpan01) == 160);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, secondaryStagger01) == 168);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, secondaryJitter01) == 176);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, secondaryArch) == 184);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, secondaryFadeFrom01) == 192);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, secondaryFadeTo01) == 200);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, forkFrom01) == 208);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, forkSpan01) == 216);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, areoleSizeRatio) == 224);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, crossVeinletShare01) == 232);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, meanLightPassed01) == 240);
+VERDANT_LAYOUT(offsetof(VerdantLeafVenation, seed) == 248);
+
 /* glTF's normalTexture: a texture of tangent-space normals, scale times their lean. */
 struct VerdantNormalTextureInfo {
   uint32_t index;
@@ -902,22 +1224,6 @@ struct VerdantNormalTextureInfo {
 VERDANT_LAYOUT(sizeof(VerdantNormalTextureInfo) == 16);
 VERDANT_LAYOUT(offsetof(VerdantNormalTextureInfo, index) == 0);
 VERDANT_LAYOUT(offsetof(VerdantNormalTextureInfo, scale) == 8);
-
-/* A leaf's underside where it differs from the upper face (material.leafSori): its own
- * image in place of normalTexture's on back faces: RG the normal as normalTexture's (B out of
- * the face is sqrt(1 - R'² - G'²), R' and G' as -1 .. 1), B the sori's cover (0 .. 1), its
- * albedo mixed toward soriColor by it; A as normalTexture's. A sorus stands out of the
- * underside; the upper face's image has none. glTF has no back-face material: a glTF file
- * gives the back faces a primitive of their own, wound the other way, in a single-sided
- * material whose normalTexture (RG negated, B out of the face) and baseColorTexture (toward
- * soriColor by B) are made from this image. */
-struct VerdantLeafUnderside {
-  VerdantNormalTextureInfo texture;
-  double soriColor[3];
-};
-VERDANT_LAYOUT(sizeof(VerdantLeafUnderside) == 40);
-VERDANT_LAYOUT(offsetof(VerdantLeafUnderside, texture) == 0);
-VERDANT_LAYOUT(offsetof(VerdantLeafUnderside, soriColor) == 16);
 
 /* One mesh with one material (a recorded organ set evaluated; a template's level decoded).
  * Attributes are per vertex, tightly packed; `index` holds triangles (three per
@@ -1483,8 +1789,99 @@ VERDANT_LAYOUT(offsetof(VerdantHairs, lengthM) == 0);
 VERDANT_LAYOUT(offsetof(VerdantHairs, cover01) == 8);
 VERDANT_LAYOUT(offsetof(VerdantHairs, color) == 16);
 
-/* wood.barkFurrowTwistDeg .. barkIrregularity01, each as the parameter is (clamped to its
- * range); a pattern reads those its parameter's doc names. */
+/* A bark pattern's own measures, as its maps are drawn with its shape (BarkShape): sizes are
+ * ratios of the pattern size (BarkExtras.scaleM), round the stem (width) and along it
+ * (length); depths and heights are shares of the furrow's depth (BarkExtras.furrowDepthM);
+ * tones are the spread of the bark colour's brightness, ± half of it. Nominal: the maps round
+ * each to a whole number of cells over their tile. 0 where the pattern has no such thing. */
+struct VerdantBarkMeasures {
+  /* The pattern's unit: Furrowed a ridge with its furrow (its width the ridges' spacing, its
+   * length its run between partings); Plated a plate; Scaly a flake; Fibrous a strip;
+   * PeelingPapery a sheet; ExfoliatingPatches a shed patch; Lenticellate a lenticel's length
+   * and the rows' spacing; RingScarred the rings' spacing (length); LeafBases a leaf base. */
+  double unitWidthRatio;
+  double unitLengthRatio;
+  /* Furrowed: the blocks a ridge is cracked into, their width and length (at
+   * crackSpacingRatio, or the pattern's own net); the cross-cracks' depth and half-width. */
+  double blockWidthRatio;
+  double blockLengthRatio;
+  double crossCrackDepth01;
+  double crossCrackHalfWidthRatio;
+  /* Furrowed: fine fissures along the ridges' tops, their spacing round the stem, their
+   * length and their depth. */
+  double fissureSpacingRatio;
+  double fissureLengthRatio;
+  double fissureDepth01;
+  /* Furrowed with ridgeInterlace01: the lens-shaped furrows the ridges part round, their
+   * greatest width and their length. */
+  double lensWidthRatio;
+  double lensLengthRatio;
+  /* Plated: the layers a plate flakes in. */
+  double layerCount;
+  /* Scaly: how far a flake's lower edge stands above its upper. */
+  double flakeLift01;
+  /* Fibrous: a strand's width within a strip. */
+  double strandWidthRatio;
+  /* The spread of the units' heights (their tops) and of their tones. */
+  double heightSpread01;
+  double toneSpread01;
+  /* Lenticellate, PeelingPapery: the share of a row's places with a lenticel; and a second,
+   * smaller generation between them, their size over the first's and their share. */
+  double lenticelShare01;
+  double smallLenticelRatio;
+  double smallLenticelShare01;
+  /* PeelingPapery, ExfoliatingPatches: the share of the bark peeling or shed (peelShare01, or
+   * the pattern's own), and how far a curled edge rolls back, of a sheet's length. */
+  double shedShare01;
+  double curlReach01;
+  /* RingScarred: a ring scar's width along the stem. */
+  double ringScarWidthRatio;
+  /* LeafBases: the two crossing spirals' (parastichies') lean, round the stem per pattern size
+   * along it. */
+  double parastichyLeanRatio;
+  /* Every pattern: slow patches of weathering over the bark, their width and length. */
+  double weatheringWidthRatio;
+  double weatheringLengthRatio;
+};
+VERDANT_LAYOUT(sizeof(VerdantBarkMeasures) == 200);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, unitWidthRatio) == 0);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, unitLengthRatio) == 8);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, blockWidthRatio) == 16);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, blockLengthRatio) == 24);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, crossCrackDepth01) == 32);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, crossCrackHalfWidthRatio) == 40);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, fissureSpacingRatio) == 48);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, fissureLengthRatio) == 56);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, fissureDepth01) == 64);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, lensWidthRatio) == 72);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, lensLengthRatio) == 80);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, layerCount) == 88);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, flakeLift01) == 96);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, strandWidthRatio) == 104);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, heightSpread01) == 112);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, toneSpread01) == 120);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, lenticelShare01) == 128);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, smallLenticelRatio) == 136);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, smallLenticelShare01) == 144);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, shedShare01) == 152);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, curlReach01) == 160);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, ringScarWidthRatio) == 168);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, parastichyLeanRatio) == 176);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, weatheringWidthRatio) == 184);
+VERDANT_LAYOUT(offsetof(VerdantBarkMeasures, weatheringLengthRatio) == 192);
+
+/* wood.barkFurrowTwistDeg .. barkIrregularity01 (the old bark's: its wood.oldBark* where set),
+ * each as the bake reads it: clamped to its range, and a "0: the pattern's own" control below
+ * its least value (crackSpacingRatio 0.2, plateAspectRatio 0.2, lenticelSpacingRatio 0.05,
+ * peelShare01 0.02) raised to it. A pattern reads those its parameter's doc names and ignores
+ * the others (its maps are drawn with them at their defaults): Furrowed twist, interlace,
+ * ridgeBreak, crackSpacing, furrowToRidge, ridgeFlat, irregularity; Plated twist,
+ * furrowToRidge, ridgeFlat, plateAspect, crackDepth, irregularity; Scaly twist, furrowToRidge,
+ * plateAspect, crackDepth, irregularity; Fibrous twist, interlace, furrowToRidge,
+ * irregularity; PeelingPapery lenticelLength, lenticelSpacing, peelCurl, peelShare,
+ * irregularity; Lenticellate lenticelLength, lenticelSpacing, irregularity;
+ * ExfoliatingPatches plateAspect, peelCurl, peelShare, irregularity; RingScarred and
+ * LeafBases none. */
 struct VerdantBarkShape {
   /* wood.barkFurrowTwistDeg: the furrows' lean toward +u as they rise (the maps round it to
    * a whole number of cells over the tile). */
@@ -1513,8 +1910,10 @@ struct VerdantBarkShape {
   double irregularity01;
   /* wood.barkCrackSpacingRatio (× scaleM; 0: the pattern's own). */
   double crackSpacingRatio;
+  /* The pattern's measures as drawn with this shape. */
+  VerdantBarkMeasures measures;
 };
-VERDANT_LAYOUT(sizeof(VerdantBarkShape) == 104);
+VERDANT_LAYOUT(sizeof(VerdantBarkShape) == 304);
 VERDANT_LAYOUT(offsetof(VerdantBarkShape, twistDeg) == 0);
 VERDANT_LAYOUT(offsetof(VerdantBarkShape, ridgeInterlace01) == 8);
 VERDANT_LAYOUT(offsetof(VerdantBarkShape, ridgeBreak01) == 16);
@@ -1528,6 +1927,7 @@ VERDANT_LAYOUT(offsetof(VerdantBarkShape, peelCurl01) == 72);
 VERDANT_LAYOUT(offsetof(VerdantBarkShape, peelShare01) == 80);
 VERDANT_LAYOUT(offsetof(VerdantBarkShape, irregularity01) == 88);
 VERDANT_LAYOUT(offsetof(VerdantBarkShape, crackSpacingRatio) == 96);
+VERDANT_LAYOUT(offsetof(VerdantBarkShape, measures) == 104);
 
 struct VerdantBarkExtras {
   /* wood.barkPattern. */
@@ -1550,18 +1950,33 @@ struct VerdantBarkExtras {
    * of the point's bark colour, by the pattern's share: full on stems wider than 0.8 scaleM,
    * none under 0.2 scaleM), not on the old bark. */
   uint32_t outer; /* offset of VerdantOuterBark; 0: absent */
-  /* The pattern's maps, when it is not Smooth. */
+  /* The pattern's maps, when it is not Smooth and the images are baked. */
   uint32_t texture; /* offset of VerdantBarkTexture; 0: absent */
-  /* The pattern's shape, the old bark's too (its maps are made from it): for an engine's own
-   * bark shader, as the maps are drawn. */
+  /* The pattern's shape: for an engine's own bark shader, or a generator's own maps, as the
+   * baked maps are drawn (the old bark has its own, OldBark.shape). */
   VerdantBarkShape shape;
   /* With wood.mossCover01: moss over the bark, the old and young bark and the dead (a point's
    * tint, as the pattern), over the lichen. */
   uint32_t moss; /* offset of VerdantBarkEpiphyte; 0: absent */
   /* With wood.lichenCover01: lichen over the bark, under the moss. */
   uint32_t lichen; /* offset of VerdantBarkEpiphyte; 0: absent */
+  /* wood.barkAlbedo and deadBarkAlbedo: the bark's own colour (a point's tint where it is
+   * bark, TubeSet.tintColors[1]) and dead bark's (tintColors[0]), on which the pattern lies. */
+  double color[3];
+  double deadColor[3];
+  /* The deepest furrow's depth (m): 0.35 × scaleM × relief01. The maps' heights (BarkTexture
+   * detail A) and the depths below are shares of it. */
+  double furrowDepthM;
+  /* Stems thinner than patternFromRadiusRatio × scaleM (their radius) are smooth, the pattern
+   * full on those wider than patternFullRadiusRatio × scaleM, as the reference viewer draws it. */
+  double patternFromRadiusRatio;
+  double patternFullRadiusRatio;
+  /* wood.barkSeed: where the pattern's ridges, plates and lenticels fall (0: the pattern's
+   * own layout, the same on every plant; another value, the plant's own). */
+  uint32_t seed;
+  uint8_t padding1[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantBarkExtras) == 176);
+VERDANT_LAYOUT(sizeof(VerdantBarkExtras) == 456);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, pattern) == 0);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, scaleM) == 8);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, relief01) == 16);
@@ -1571,13 +1986,19 @@ VERDANT_LAYOUT(offsetof(VerdantBarkExtras, young) == 52);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, outer) == 56);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, texture) == 60);
 VERDANT_LAYOUT(offsetof(VerdantBarkExtras, shape) == 64);
-VERDANT_LAYOUT(offsetof(VerdantBarkExtras, moss) == 168);
-VERDANT_LAYOUT(offsetof(VerdantBarkExtras, lichen) == 172);
+VERDANT_LAYOUT(offsetof(VerdantBarkExtras, moss) == 368);
+VERDANT_LAYOUT(offsetof(VerdantBarkExtras, lichen) == 372);
+VERDANT_LAYOUT(offsetof(VerdantBarkExtras, color) == 376);
+VERDANT_LAYOUT(offsetof(VerdantBarkExtras, deadColor) == 400);
+VERDANT_LAYOUT(offsetof(VerdantBarkExtras, furrowDepthM) == 424);
+VERDANT_LAYOUT(offsetof(VerdantBarkExtras, patternFromRadiusRatio) == 432);
+VERDANT_LAYOUT(offsetof(VerdantBarkExtras, patternFullRadiusRatio) == 440);
+VERDANT_LAYOUT(offsetof(VerdantBarkExtras, seed) == 448);
 
 struct VerdantMaterialExtras {
   VerdantBarkExtras bark;
 };
-VERDANT_LAYOUT(sizeof(VerdantMaterialExtras) == 176);
+VERDANT_LAYOUT(sizeof(VerdantMaterialExtras) == 456);
 VERDANT_LAYOUT(offsetof(VerdantMaterialExtras, bark) == 0);
 
 /* Moss or lichen over the bark, drawn over its colour, pattern and relief. At a point of
@@ -1606,8 +2027,11 @@ struct VerdantBarkEpiphyte {
   /* wood.mossPatchiness01 or lichenPatchiness01: 1 in patches (patchM) covering its density's
    * share of the bark, 0 one layer whose density is how much of it shows, between a mix. */
   double patchiness01;
+  /* Its own grain close up (m), as the reference viewer draws it: moss's shoots, a lichen
+   * crust's areoles. */
+  double detailM;
 };
-VERDANT_LAYOUT(sizeof(VerdantBarkEpiphyte) == 88);
+VERDANT_LAYOUT(sizeof(VerdantBarkEpiphyte) == 96);
 VERDANT_LAYOUT(offsetof(VerdantBarkEpiphyte, color) == 0);
 VERDANT_LAYOUT(offsetof(VerdantBarkEpiphyte, cover01) == 24);
 VERDANT_LAYOUT(offsetof(VerdantBarkEpiphyte, upward01) == 32);
@@ -1617,6 +2041,7 @@ VERDANT_LAYOUT(offsetof(VerdantBarkEpiphyte, patchM) == 56);
 VERDANT_LAYOUT(offsetof(VerdantBarkEpiphyte, furrowToRidgeRatio) == 64);
 VERDANT_LAYOUT(offsetof(VerdantBarkEpiphyte, halfHeightM) == 72);
 VERDANT_LAYOUT(offsetof(VerdantBarkEpiphyte, patchiness01) == 80);
+VERDANT_LAYOUT(offsetof(VerdantBarkEpiphyte, detailM) == 88);
 
 /* A bark pattern's maps (PlantMaterials.images, repeating), made for the plant from its
  * pattern and BarkShape: one tile tileM[0] round a stem (4 pattern sizes) and tileM[1] along
@@ -1660,10 +2085,16 @@ struct VerdantYoungBark {
   double toRadiusM;
   /* wood.youngBarkAlbedo. */
   double color[3];
+  /* The band the young bark gives way over: from bandFromRatio × toRadiusM (all young) to
+   * bandToRatio × toRadiusM (none), as the reference viewer draws it. */
+  double bandFromRatio;
+  double bandToRatio;
 };
-VERDANT_LAYOUT(sizeof(VerdantYoungBark) == 32);
+VERDANT_LAYOUT(sizeof(VerdantYoungBark) == 48);
 VERDANT_LAYOUT(offsetof(VerdantYoungBark, toRadiusM) == 0);
 VERDANT_LAYOUT(offsetof(VerdantYoungBark, color) == 8);
+VERDANT_LAYOUT(offsetof(VerdantYoungBark, bandFromRatio) == 32);
+VERDANT_LAYOUT(offsetof(VerdantYoungBark, bandToRatio) == 40);
 
 struct VerdantOldBark {
   /* wood.oldBarkPattern. */
@@ -1672,15 +2103,31 @@ struct VerdantOldBark {
   double fromRadiusM;
   /* wood.oldBarkAlbedo. */
   double color[3];
-  /* Its pattern's maps, when it is not Smooth (the same tile as BarkExtras.texture's). */
+  /* Its pattern's maps, when it is not Smooth and the images are baked (the same tile as
+   * BarkExtras.texture's). */
   uint32_t texture; /* offset of VerdantBarkTexture; 0: absent */
   uint8_t padding1[4];
+  /* Its own shape (wood.oldBark*, each the bark's where null), its maps drawn from it. */
+  VerdantBarkShape shape;
+  /* The band the bark turns old over: from bandFromRatio × fromRadiusM (none) to bandToRatio ×
+   * fromRadiusM (all old), each place's ratio moved by up to ± bandRaggedRatio / 2 by a noise
+   * with features bandRaggedSizeRatio × scaleM across, so the band is ragged, as the reference
+   * viewer draws it. */
+  double bandFromRatio;
+  double bandToRatio;
+  double bandRaggedRatio;
+  double bandRaggedSizeRatio;
 };
-VERDANT_LAYOUT(sizeof(VerdantOldBark) == 48);
+VERDANT_LAYOUT(sizeof(VerdantOldBark) == 384);
 VERDANT_LAYOUT(offsetof(VerdantOldBark, pattern) == 0);
 VERDANT_LAYOUT(offsetof(VerdantOldBark, fromRadiusM) == 8);
 VERDANT_LAYOUT(offsetof(VerdantOldBark, color) == 16);
 VERDANT_LAYOUT(offsetof(VerdantOldBark, texture) == 40);
+VERDANT_LAYOUT(offsetof(VerdantOldBark, shape) == 48);
+VERDANT_LAYOUT(offsetof(VerdantOldBark, bandFromRatio) == 352);
+VERDANT_LAYOUT(offsetof(VerdantOldBark, bandToRatio) == 360);
+VERDANT_LAYOUT(offsetof(VerdantOldBark, bandRaggedRatio) == 368);
+VERDANT_LAYOUT(offsetof(VerdantOldBark, bandRaggedSizeRatio) == 376);
 
 struct VerdantMaterialExtensions {
   /* Light through a thin part (leaves, petals): a Khronos release candidate; an engine
@@ -2113,6 +2560,10 @@ static inline const VerdantOcclusionTextureInfo* VerdantMaterialGetOcclusionText
 static inline const VerdantLeafUnderside* VerdantMaterialGetUnderside(const void* block, const VerdantMaterial* record) {
   return (const VerdantLeafUnderside*)VerdantBlockData(block, record->underside);
 }
+/* Material.venation, or null */
+static inline const VerdantLeafVenation* VerdantMaterialGetVenation(const void* block, const VerdantMaterial* record) {
+  return (const VerdantLeafVenation*)VerdantBlockData(block, record->venation);
+}
 /* Material.hairs, or null */
 static inline const VerdantHairs* VerdantMaterialGetHairs(const void* block, const VerdantMaterial* record) {
   return (const VerdantHairs*)VerdantBlockData(block, record->hairs);
@@ -2204,10 +2655,28 @@ static inline const uint32_t* VerdantFruitSkinGetPattern(const void* block, cons
 static inline const uint32_t* VerdantFruitSkinGetNormal(const void* block, const VerdantFruitSkin* record) {
   return (const uint32_t*)VerdantBlockData(block, record->normal);
 }
+/* FruitSkin.arcM: *count elements (null where absent) */
+static inline const double* VerdantFruitSkinGetArcM(const void* block, const VerdantFruitSkin* record, uint32_t* count) {
+  *count = record->arcM.count;
+  return (const double*)VerdantBlockData(block, record->arcM.offset);
+}
+/* FruitSkin.girthM: *count elements (null where absent) */
+static inline const double* VerdantFruitSkinGetGirthM(const void* block, const VerdantFruitSkin* record, uint32_t* count) {
+  *count = record->girthM.count;
+  return (const double*)VerdantBlockData(block, record->girthM.offset);
+}
+/* PetalPattern.texture, or null */
+static inline const uint32_t* VerdantPetalPatternGetTexture(const void* block, const VerdantPetalPattern* record) {
+  return (const uint32_t*)VerdantBlockData(block, record->texture);
+}
 /* Image.pixels: *count elements (null where absent) */
 static inline const uint8_t* VerdantImageGetPixels(const void* block, const VerdantImage* record, uint32_t* count) {
   *count = record->pixels.count;
   return (const uint8_t*)VerdantBlockData(block, record->pixels.offset);
+}
+/* LeafUnderside.texture, or null */
+static inline const VerdantNormalTextureInfo* VerdantLeafUndersideGetTexture(const void* block, const VerdantLeafUnderside* record) {
+  return (const VerdantNormalTextureInfo*)VerdantBlockData(block, record->texture);
 }
 /* MeshStream.position: *count elements (null where absent) */
 static inline const float* VerdantMeshStreamGetPosition(const void* block, const VerdantMeshStream* record, uint32_t* count) {

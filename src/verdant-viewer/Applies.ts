@@ -115,8 +115,9 @@ rule('inflHeightBias inflHeightMin floralSymmetry corollaTubeWidth labellumScale
   Flowers, 'No flowers (Inflorescence Type is None)');
 rule('rayCount rayWhorls rayWidthRatio rayInnerCupDeg capitulumRadius discPitch involucreBracts involucreBractLength rayLengthRatio', Both(Flowers, IsSet('inflorescenceType', 'capitulum')), 'Only for a capitulum (flower head)');
 rule('spikeLength spikeRadius spikeFloretsPerM spikeTaper spikeFloret spikeRows', Both(Flowers, IsSet('inflorescenceType', 'spike')), 'Only for a spike');
-rule('barkPatternScale barkRelief barkSecondaryAlbedo barkOuterAlbedo barkTwist barkInterlace barkRidgeBreak barkCrackSpacing barkFurrowWidth barkRidgeFlat barkPlateAspect barkCrackDepth barkLenticelLength barkLenticelSpacing barkPeelCurl barkPeelShare barkIrregularity', (s) => s.barkPattern !== 'smooth' || (s.oldBarkFromRadius > 0 && s.oldBarkPattern !== 'smooth'), 'Only with a bark pattern');
+rule('barkPatternScale barkRelief barkSecondaryAlbedo barkOuterAlbedo barkTwist barkInterlace barkRidgeBreak barkCrackSpacing barkFurrowWidth barkRidgeFlat barkPlateAspect barkCrackDepth barkLenticelLength barkLenticelSpacing barkPeelCurl barkPeelShare barkIrregularity barkSeed', (s) => s.barkPattern !== 'smooth' || (s.oldBarkFromRadius > 0 && s.oldBarkPattern !== 'smooth'), 'Only with a bark pattern');
 rule('oldBarkPattern oldBarkAlbedo', (s) => s.oldBarkFromRadius > 0, 'No old bark (its radius is 0)');
+rule('oldBarkTwist oldBarkInterlace oldBarkRidgeBreak oldBarkCrackSpacing oldBarkFurrowWidth oldBarkRidgeFlat oldBarkPlateAspect oldBarkCrackDepth oldBarkLenticelLength oldBarkLenticelSpacing oldBarkPeelCurl oldBarkPeelShare oldBarkIrregularity', (s) => s.oldBarkFromRadius > 0 && s.oldBarkPattern !== 'smooth', 'Only with a patterned old bark');
 rule('bullaeAlong bullaeAcross', (s) => s.bladeBullate > 0, 'No blisters (Blistered Lamina is 0)');
 rule('youngBarkAlbedo', (s) => s.youngBarkToRadius > 0, 'No young bark (its radius is 0)');
 rule('fruitWingLength fruitWingWidth fruitWingSpreadDeg', Both(Flowers, Pos('fruitWingCount')), 'No wings');

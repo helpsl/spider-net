@@ -5449,7 +5449,7 @@
           "description": "Albedo: the bark pattern's second albedo: furrows and fissures, the fresh bark under shed patches, lenticels, scars. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.02, "maximum": 0.75 },
-          "default": [0.027, 0.02, 0.02]
+          "default": [0.069, 0.051, 0.051]
         },
         "barkOuterAlbedo": {
           "description": "Albedo: the outer bark where the pattern shows: the ridges' and plates' tops, the old bark not yet shed between a plane's patches or hanging in a eucalypt's ribbons. On stems wide enough for the pattern (from a fifth of barkPatternScaleM to four fifths), thinner ones keeping barkAlbedo: a eucalypt's pale limbs under the grey-brown strips on its trunk. null = barkAlbedo. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
@@ -5458,7 +5458,7 @@
           "default": null
         },
         "barkFurrowTwistDeg": {
-          "description": "The bark pattern's shape (the bark and old bark alike; each pattern reads the controls it has). Furrow Twist: the lean of the furrows, plates and fibres from the stem's axis, toward the bark maps' +u (round the stem) as they rise; rounded so the bark's tile repeats, to steps of about 6° on coarse patterns. Furrowed, Plated, Scaly, Fibrous. Measured: most trees 0; sweet chestnut's spiral furrows 20 .. 45 on old trunks, an old olive's or pomegranate's twisted trunk 15 .. 40, junipers' and cypresses' fibres 10 .. 30.",
+          "description": "The bark pattern's shape (the old bark's too, where its own oldBark* is null; each pattern reads the controls it has). Furrow Twist: the lean of the furrows, plates and fibres from the stem's axis, toward the bark maps' +u (round the stem) as they rise; rounded so the bark's tile repeats, to steps of about 6° on coarse patterns. Furrowed, Plated, Scaly, Fibrous. Measured: most trees 0; sweet chestnut's spiral furrows 20 .. 45 on old trunks, an old olive's or pomegranate's twisted trunk 15 .. 40, junipers' and cypresses' fibres 10 .. 30.",
           "type": "number",
           "minimum": -45,
           "maximum": 45,
@@ -5548,6 +5548,13 @@
           "maximum": 1,
           "default": 0.5
         },
+        "barkSeed": {
+          "description": "Bark Seed: where the pattern's ridges, plates and lenticels fall. 0: the pattern's own layout, the same on every plant with the same bark; any other whole number gives each plant its own (set it from the plant's seed for a stand of trees). Passed as BarkExtras.seed.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "default": 0
+        },
         "oldBarkFromRadiusM": {
           "description": "Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0: one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper trunk).",
           "type": "number",
@@ -5565,6 +5572,85 @@
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.02, "maximum": 0.75 },
           "default": [0.042, 0.032, 0.024]
+        },
+        "oldBarkFurrowTwistDeg": {
+          "description": "The old bark's own shape (OldBark.shape), each as the bark's control of the same name reads it; null = the bark's (barkFurrowTwistDeg .. barkIrregularity01): a birch's fissured base, a pine's deep plates under the thin flakes of its upper trunk.",
+          "type": ["number", "null"],
+          "minimum": -45,
+          "maximum": 45,
+          "default": null
+        },
+        "oldBarkRidgeInterlace01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "oldBarkRidgeBreak01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "oldBarkCrackSpacingRatio": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 8,
+          "default": null
+        },
+        "oldBarkFurrowToRidgeRatio": {
+          "type": ["number", "null"],
+          "minimum": 0.05,
+          "maximum": 3,
+          "default": null
+        },
+        "oldBarkRidgeFlat01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "oldBarkPlateAspectRatio": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 6,
+          "default": null
+        },
+        "oldBarkCrackDepth01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "oldBarkLenticelLengthRatio": {
+          "type": ["number", "null"],
+          "minimum": 0.1,
+          "maximum": 4,
+          "default": null
+        },
+        "oldBarkLenticelSpacingRatio": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 4,
+          "default": null
+        },
+        "oldBarkPeelCurl01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "oldBarkPeelShare01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "oldBarkIrregularity01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
         },
         "youngBarkToRadiusM": {
           "description": "Young Bark: the stem radius below which the bark is the young shoots' own colour (0: none; a birch's or an aspen's red-brown twigs under its white limbs, a dogwood's red shoots).",
@@ -5682,7 +5768,7 @@
           "default": [0.083, 0.183, 0.037]
         }
       },
-      "required": ["pipeModel", "pipeModelExponent", "woodAreaPerLeafArea", "disusedPipesPerYear", "disusedPipesAgeExponent", "rootFlareRatio", "caudexSwelling", "stemWaterStorage01", "caudexPeakHeight01", "buttressFlangeCount", "buttressReachRatio", "stemCornerCount", "stemCornerRounding01", "stemCornerRoundRadiusM", "fluteCount", "fluteDepthRatio", "fluteTwistDeg", "lumpDepthRatio", "lumpLengthRatio", "limbLobeRatio", "limbLobeLengthRatio", "oldWoodOnsetRadiusM", "oldWoodFullRadiusM", "ribCount", "ribDepthRatio", "internodeConstriction01", "nodalRingBulgeRatio", "branchBarkRidge01", "branchCollarWrinkles01", "junctionWeld", "branchCollar01", "knotSizeRatio", "deadBranchYearsPerCm", "budLengthM", "budWidthRatio", "budAngleDeg", "budAlbedo", "leafScarRatio", "leafScarAlbedo", "burlsPerM", "burlSizeRatio", "branchScarSizeRatio", "branchScarWidthRatio", "branchScarChevronRatio", "branchScarChevronDroopDeg", "branchScarAlbedo", "jointConstriction01", "junctionRadiusSmoothing", "barkAlbedo", "deadBarkAlbedo", "barkPattern", "barkPatternScaleM", "barkRelief01", "barkSecondaryAlbedo", "barkOuterAlbedo", "barkFurrowTwistDeg", "barkRidgeInterlace01", "barkRidgeBreak01", "barkCrackSpacingRatio", "barkFurrowToRidgeRatio", "barkRidgeFlat01", "barkPlateAspectRatio", "barkCrackDepth01", "barkLenticelLengthRatio", "barkLenticelSpacingRatio", "barkPeelCurl01", "barkPeelShare01", "barkIrregularity01", "oldBarkFromRadiusM", "oldBarkPattern", "oldBarkAlbedo", "youngBarkToRadiusM", "youngBarkAlbedo", "mossCover01", "mossAlbedo", "mossUpward01", "mossShade01", "mossFurrowToRidgeRatio", "mossHalfHeightM", "mossPatchiness01", "lichenCover01", "lichenAlbedo", "lichenUpward01", "lichenShade01", "lichenFurrowToRidgeRatio", "lichenHalfHeightM", "lichenPatchiness01", "greenStemAlbedo"],
+      "required": ["pipeModel", "pipeModelExponent", "woodAreaPerLeafArea", "disusedPipesPerYear", "disusedPipesAgeExponent", "rootFlareRatio", "caudexSwelling", "stemWaterStorage01", "caudexPeakHeight01", "buttressFlangeCount", "buttressReachRatio", "stemCornerCount", "stemCornerRounding01", "stemCornerRoundRadiusM", "fluteCount", "fluteDepthRatio", "fluteTwistDeg", "lumpDepthRatio", "lumpLengthRatio", "limbLobeRatio", "limbLobeLengthRatio", "oldWoodOnsetRadiusM", "oldWoodFullRadiusM", "ribCount", "ribDepthRatio", "internodeConstriction01", "nodalRingBulgeRatio", "branchBarkRidge01", "branchCollarWrinkles01", "junctionWeld", "branchCollar01", "knotSizeRatio", "deadBranchYearsPerCm", "budLengthM", "budWidthRatio", "budAngleDeg", "budAlbedo", "leafScarRatio", "leafScarAlbedo", "burlsPerM", "burlSizeRatio", "branchScarSizeRatio", "branchScarWidthRatio", "branchScarChevronRatio", "branchScarChevronDroopDeg", "branchScarAlbedo", "jointConstriction01", "junctionRadiusSmoothing", "barkAlbedo", "deadBarkAlbedo", "barkPattern", "barkPatternScaleM", "barkRelief01", "barkSecondaryAlbedo", "barkOuterAlbedo", "barkFurrowTwistDeg", "barkRidgeInterlace01", "barkRidgeBreak01", "barkCrackSpacingRatio", "barkFurrowToRidgeRatio", "barkRidgeFlat01", "barkPlateAspectRatio", "barkCrackDepth01", "barkLenticelLengthRatio", "barkLenticelSpacingRatio", "barkPeelCurl01", "barkPeelShare01", "barkIrregularity01", "barkSeed", "oldBarkFromRadiusM", "oldBarkPattern", "oldBarkAlbedo", "oldBarkFurrowTwistDeg", "oldBarkRidgeInterlace01", "oldBarkRidgeBreak01", "oldBarkCrackSpacingRatio", "oldBarkFurrowToRidgeRatio", "oldBarkRidgeFlat01", "oldBarkPlateAspectRatio", "oldBarkCrackDepth01", "oldBarkLenticelLengthRatio", "oldBarkLenticelSpacingRatio", "oldBarkPeelCurl01", "oldBarkPeelShare01", "oldBarkIrregularity01", "youngBarkToRadiusM", "youngBarkAlbedo", "mossCover01", "mossAlbedo", "mossUpward01", "mossShade01", "mossFurrowToRidgeRatio", "mossHalfHeightM", "mossPatchiness01", "lichenCover01", "lichenAlbedo", "lichenUpward01", "lichenShade01", "lichenFurrowToRidgeRatio", "lichenHalfHeightM", "lichenPatchiness01", "greenStemAlbedo"],
       "additionalProperties": false
     },
     "WoodPatch": {
@@ -6053,7 +6139,7 @@
           "description": "Albedo: the bark pattern's second albedo: furrows and fissures, the fresh bark under shed patches, lenticels, scars. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.02, "maximum": 0.75 },
-          "default": [0.027, 0.02, 0.02]
+          "default": [0.069, 0.051, 0.051]
         },
         "barkOuterAlbedo": {
           "description": "Albedo: the outer bark where the pattern shows: the ridges' and plates' tops, the old bark not yet shed between a plane's patches or hanging in a eucalypt's ribbons. On stems wide enough for the pattern (from a fifth of barkPatternScaleM to four fifths), thinner ones keeping barkAlbedo: a eucalypt's pale limbs under the grey-brown strips on its trunk. null = barkAlbedo. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
@@ -6062,7 +6148,7 @@
           "default": null
         },
         "barkFurrowTwistDeg": {
-          "description": "The bark pattern's shape (the bark and old bark alike; each pattern reads the controls it has). Furrow Twist: the lean of the furrows, plates and fibres from the stem's axis, toward the bark maps' +u (round the stem) as they rise; rounded so the bark's tile repeats, to steps of about 6° on coarse patterns. Furrowed, Plated, Scaly, Fibrous. Measured: most trees 0; sweet chestnut's spiral furrows 20 .. 45 on old trunks, an old olive's or pomegranate's twisted trunk 15 .. 40, junipers' and cypresses' fibres 10 .. 30.",
+          "description": "The bark pattern's shape (the old bark's too, where its own oldBark* is null; each pattern reads the controls it has). Furrow Twist: the lean of the furrows, plates and fibres from the stem's axis, toward the bark maps' +u (round the stem) as they rise; rounded so the bark's tile repeats, to steps of about 6° on coarse patterns. Furrowed, Plated, Scaly, Fibrous. Measured: most trees 0; sweet chestnut's spiral furrows 20 .. 45 on old trunks, an old olive's or pomegranate's twisted trunk 15 .. 40, junipers' and cypresses' fibres 10 .. 30.",
           "type": "number",
           "minimum": -45,
           "maximum": 45,
@@ -6152,6 +6238,13 @@
           "maximum": 1,
           "default": 0.5
         },
+        "barkSeed": {
+          "description": "Bark Seed: where the pattern's ridges, plates and lenticels fall. 0: the pattern's own layout, the same on every plant with the same bark; any other whole number gives each plant its own (set it from the plant's seed for a stand of trees). Passed as BarkExtras.seed.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "default": 0
+        },
         "oldBarkFromRadiusM": {
           "description": "Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0: one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper trunk).",
           "type": "number",
@@ -6169,6 +6262,85 @@
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.02, "maximum": 0.75 },
           "default": [0.042, 0.032, 0.024]
+        },
+        "oldBarkFurrowTwistDeg": {
+          "description": "The old bark's own shape (OldBark.shape), each as the bark's control of the same name reads it; null = the bark's (barkFurrowTwistDeg .. barkIrregularity01): a birch's fissured base, a pine's deep plates under the thin flakes of its upper trunk.",
+          "type": ["number", "null"],
+          "minimum": -45,
+          "maximum": 45,
+          "default": null
+        },
+        "oldBarkRidgeInterlace01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "oldBarkRidgeBreak01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "oldBarkCrackSpacingRatio": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 8,
+          "default": null
+        },
+        "oldBarkFurrowToRidgeRatio": {
+          "type": ["number", "null"],
+          "minimum": 0.05,
+          "maximum": 3,
+          "default": null
+        },
+        "oldBarkRidgeFlat01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "oldBarkPlateAspectRatio": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 6,
+          "default": null
+        },
+        "oldBarkCrackDepth01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "oldBarkLenticelLengthRatio": {
+          "type": ["number", "null"],
+          "minimum": 0.1,
+          "maximum": 4,
+          "default": null
+        },
+        "oldBarkLenticelSpacingRatio": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 4,
+          "default": null
+        },
+        "oldBarkPeelCurl01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "oldBarkPeelShare01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "oldBarkIrregularity01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
         },
         "youngBarkToRadiusM": {
           "description": "Young Bark: the stem radius below which the bark is the young shoots' own colour (0: none; a birch's or an aspen's red-brown twigs under its white limbs, a dogwood's red shoots).",
@@ -10089,6 +10261,11 @@
           "type": "boolean",
           "default": false
         },
+        "bakeSurfaceImages": {
+          "description": "true: Verdant bakes its own images of the textured surfaces (PlantMaterials.images: the bark's and old bark's maps, the leaves' veins and underside, the fruit skin's and the petals'), and the materials index them. false: none of those images, nor the indices into them (BarkExtras.texture, OldBark.texture, Material.normalTexture and occlusionTexture, LeafUnderside.texture, FruitSkin.pattern and normal, PetalPattern.texture, the patterned surfaces' glTF textures); each surface's description (BarkExtras, LeafVenation, LeafUnderside, FruitSkin, PetalPattern) is the same either way and complete for a host to make its own images from. The leaf cards' masks follow leafCards.",
+          "type": "boolean",
+          "default": true
+        },
         "environment.gravityMps2": {
           "description": "Gravity (m/s²). 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG). Below 1 g the main axis follows the light harder (up to 0.3 g), laterals stand out toward a right angle, nutation weakens, and roots run shallow, wander and turn from the light: docs/gravity.md.",
           "type": "number",
@@ -10818,7 +10995,7 @@
           "description": "Albedo: the bark pattern's second albedo: furrows and fissures, the fresh bark under shed patches, lenticels, scars. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.02, "maximum": 0.75 },
-          "default": [0.027, 0.02, 0.02]
+          "default": [0.069, 0.051, 0.051]
         },
         "wood.barkOuterAlbedo": {
           "description": "Albedo: the outer bark where the pattern shows: the ridges' and plates' tops, the old bark not yet shed between a plane's patches or hanging in a eucalypt's ribbons. On stems wide enough for the pattern (from a fifth of barkPatternScaleM to four fifths), thinner ones keeping barkAlbedo: a eucalypt's pale limbs under the grey-brown strips on its trunk. null = barkAlbedo. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7.",
@@ -10827,7 +11004,7 @@
           "default": null
         },
         "wood.barkFurrowTwistDeg": {
-          "description": "The bark pattern's shape (the bark and old bark alike; each pattern reads the controls it has). Furrow Twist: the lean of the furrows, plates and fibres from the stem's axis, toward the bark maps' +u (round the stem) as they rise; rounded so the bark's tile repeats, to steps of about 6° on coarse patterns. Furrowed, Plated, Scaly, Fibrous. Measured: most trees 0; sweet chestnut's spiral furrows 20 .. 45 on old trunks, an old olive's or pomegranate's twisted trunk 15 .. 40, junipers' and cypresses' fibres 10 .. 30.",
+          "description": "The bark pattern's shape (the old bark's too, where its own oldBark* is null; each pattern reads the controls it has). Furrow Twist: the lean of the furrows, plates and fibres from the stem's axis, toward the bark maps' +u (round the stem) as they rise; rounded so the bark's tile repeats, to steps of about 6° on coarse patterns. Furrowed, Plated, Scaly, Fibrous. Measured: most trees 0; sweet chestnut's spiral furrows 20 .. 45 on old trunks, an old olive's or pomegranate's twisted trunk 15 .. 40, junipers' and cypresses' fibres 10 .. 30.",
           "type": "number",
           "minimum": -45,
           "maximum": 45,
@@ -10917,6 +11094,13 @@
           "maximum": 1,
           "default": 0.5
         },
+        "wood.barkSeed": {
+          "description": "Bark Seed: where the pattern's ridges, plates and lenticels fall. 0: the pattern's own layout, the same on every plant with the same bark; any other whole number gives each plant its own (set it from the plant's seed for a stand of trees). Passed as BarkExtras.seed.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "default": 0
+        },
         "wood.oldBarkFromRadiusM": {
           "description": "Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0: one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper trunk).",
           "type": "number",
@@ -10934,6 +11118,85 @@
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.02, "maximum": 0.75 },
           "default": [0.042, 0.032, 0.024]
+        },
+        "wood.oldBarkFurrowTwistDeg": {
+          "description": "The old bark's own shape (OldBark.shape), each as the bark's control of the same name reads it; null = the bark's (barkFurrowTwistDeg .. barkIrregularity01): a birch's fissured base, a pine's deep plates under the thin flakes of its upper trunk.",
+          "type": ["number", "null"],
+          "minimum": -45,
+          "maximum": 45,
+          "default": null
+        },
+        "wood.oldBarkRidgeInterlace01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "wood.oldBarkRidgeBreak01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "wood.oldBarkCrackSpacingRatio": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 8,
+          "default": null
+        },
+        "wood.oldBarkFurrowToRidgeRatio": {
+          "type": ["number", "null"],
+          "minimum": 0.05,
+          "maximum": 3,
+          "default": null
+        },
+        "wood.oldBarkRidgeFlat01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "wood.oldBarkPlateAspectRatio": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 6,
+          "default": null
+        },
+        "wood.oldBarkCrackDepth01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "wood.oldBarkLenticelLengthRatio": {
+          "type": ["number", "null"],
+          "minimum": 0.1,
+          "maximum": 4,
+          "default": null
+        },
+        "wood.oldBarkLenticelSpacingRatio": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 4,
+          "default": null
+        },
+        "wood.oldBarkPeelCurl01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "wood.oldBarkPeelShare01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "wood.oldBarkIrregularity01": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
         },
         "wood.youngBarkToRadiusM": {
           "description": "Young Bark: the stem radius below which the bark is the young shoots' own colour (0: none; a birch's or an aspen's red-brown twigs under its white limbs, a dogwood's red shoots).",

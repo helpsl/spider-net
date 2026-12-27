@@ -1214,7 +1214,7 @@ export interface FlatParams {
   barkPatternScale: number;
   /** Bark Relief. Range 0 .. 1. Default 0.5. */
   barkRelief: number;
-  /** Albedo: the bark pattern's second albedo: furrows and fissures, the fresh bark under shed patches, lenticels, scars. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.027, 0.02, 0.02], "#2e2727". */
+  /** Albedo: the bark pattern's second albedo: furrows and fissures, the fresh bark under shed patches, lenticels, scars. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.069, 0.051, 0.051], "#4a4040". */
   barkSecondaryAlbedo: HexColor;
   /** Albedo: the outer bark where the pattern shows (ridge and plate tops, old bark left between shed patches, a eucalypt's hanging strips), on stems wide enough for the pattern, thinner ones keeping barkAlbedo; null = barkAlbedo. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default null. */
   barkOuterAlbedo: HexColor | null;
@@ -1244,12 +1244,40 @@ export interface FlatParams {
   barkPeelShare: number;
   /** Bark Irregularity: how much the pattern's scale wanders. Range 0 .. 1. Default 0.5. */
   barkIrregularity: number;
+  /** Bark Seed: where the pattern's ridges, plates and lenticels fall; 0 the pattern's own layout, the same on every plant with the same bark, any other whole number each plant its own. Range 0 .. 4294967295. Default 0. */
+  barkSeed: number;
   /** Old Bark: the stem radius past which the bark is the old bark, its own pattern and colour (0: one bark all over; a birch's black fissured base, a pine's grey plates under its orange upper trunk). Range 0 .. 1. Default 0. */
   oldBarkFromRadius: number;
   /** Old Bark Pattern. Default "furrowed". */
   oldBarkPattern: BarkPattern;
   /** Albedo: old bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.042, 0.032, 0.024], "#3a322b". */
   oldBarkAlbedo: HexColor;
+  /** Old Bark Furrow Twist (degrees): as the bark's, for the old bark; null = the bark's. Range -45 .. 45. Default null. */
+  oldBarkTwist: number | null;
+  /** Old Bark Ridge Interlace: as the bark's, for the old bark; null = the bark's. Range 0 .. 1. Default null. */
+  oldBarkInterlace: number | null;
+  /** Old Bark Ridge Breaks: as the bark's, for the old bark; null = the bark's. Range 0 .. 1. Default null. */
+  oldBarkRidgeBreak: number | null;
+  /** Old Bark Crack Spacing: as the bark's, for the old bark; null = the bark's. Range 0 .. 8. Default null. */
+  oldBarkCrackSpacing: number | null;
+  /** Old Bark Furrow Width: as the bark's, for the old bark; null = the bark's. Range 0.05 .. 3. Default null. */
+  oldBarkFurrowWidth: number | null;
+  /** Old Bark Ridge Flatness: as the bark's, for the old bark; null = the bark's. Range 0 .. 1. Default null. */
+  oldBarkRidgeFlat: number | null;
+  /** Old Bark Plate Aspect: as the bark's, for the old bark; null = the bark's. Range 0 .. 6. Default null. */
+  oldBarkPlateAspect: number | null;
+  /** Old Bark Crack Depth: as the bark's, for the old bark; null = the bark's. Range 0 .. 1. Default null. */
+  oldBarkCrackDepth: number | null;
+  /** Old Bark Lenticel Length: as the bark's, for the old bark; null = the bark's. Range 0.1 .. 4. Default null. */
+  oldBarkLenticelLength: number | null;
+  /** Old Bark Lenticel Spacing: as the bark's, for the old bark; null = the bark's. Range 0 .. 4. Default null. */
+  oldBarkLenticelSpacing: number | null;
+  /** Old Bark Peel Curl: as the bark's, for the old bark; null = the bark's. Range 0 .. 1. Default null. */
+  oldBarkPeelCurl: number | null;
+  /** Old Bark Peel Share: as the bark's, for the old bark; null = the bark's. Range 0 .. 1. Default null. */
+  oldBarkPeelShare: number | null;
+  /** Old Bark Irregularity: as the bark's, for the old bark; null = the bark's. Range 0 .. 1. Default null. */
+  oldBarkIrregularity: number | null;
   /** Young Bark: the stem radius below which the bark is the young shoots' own colour (0: none; a birch's or an aspen's red-brown twigs under its white limbs, a dogwood's red shoots). Range 0 .. 0.2. Default 0. */
   youngBarkToRadius: number;
   /** Albedo: young bark. Measured, bark: about 0.05 .. 0.3 for most species, white birch bark up to about 0.7. Range 0.02 .. 0.75 each channel. Default [0.09, 0.04, 0.025], "#55382c". */

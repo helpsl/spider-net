@@ -623,7 +623,7 @@ export function StartViewer(canvas: HTMLCanvasElement): void {
               gl.bindTexture(gl.TEXTURE_2D, vein);
             }
             // the leaves' underside (its sori): its own image on back faces
-            const under = vein && q && q.underside ? VeinTexture(q.underside.texture.index) : null;
+            const under = vein && q && q.underside && q.underside.texture ? VeinTexture(q.underside.texture.index) : null;
             if (uUnderOnLoc) gl.uniform4f(uUnderOnLoc, ...(q && q.underside ? q.underside.soriColor : [0, 0, 0]) as [number, number, number], under ? 1 : 0);
             if (under) {
               gl.activeTexture(gl.TEXTURE0 + UndersideUnit);
