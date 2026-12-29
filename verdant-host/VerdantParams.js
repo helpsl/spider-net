@@ -17,7 +17,7 @@
 // The generator's defaults (Verdant's cpp/src/ParamList.inc), in the flat form: tools/ParamsCheck.js
 // checks that the module gives the same plant for these as for no parameters at all.
 const DEFAULTS = {
-  seed: 40921, gravity: 9.81, gravSenseHalfG: 0.1, gravimorphism: 0, gravimorphFloorG: 0.25, lightAz: 45, lightEl: 62, wind: 0.25,
+  seed: 40921, gravity: 9.81, gravSenseHalfG: 0.1, gravimorphism: 0, gravimorphFloorG: 0.25, lights: [{ kind: 'Distant', path: 'Fixed', strength: 1, azimuthDeg: 45, elevationDeg: 62, positionM: null, keyframes: [] }], latitude: 45, wind: 0.25,
   juvenileFoliageFraction: 0.15, supportMode: 'none', supportHeight: 2.0, supportOffset: 0.12, supportSpan: 2.0, supportWireSpacing: 0.3, supportWireStart: 0.6,
   // Renderer surface values per mesh part: roughness 0 mirror .. 1 matte; albedo and transmittance as below
   woodRoughness: 0.85, leafRoughness: 0.55, leafTransmittanceRatio: 0.6, leafTwoSided: true, leafTransmittance: null,
@@ -25,8 +25,9 @@ const DEFAULTS = {
   leafPubescence: 0, leafHairLength: 0, leafGlaucousness: 0, leafCuticleGloss: 0, reproBloom: 0, reproPubescence: 0, reproHairLength: 0, reproHairAlbedo: null, reproCuticleGloss: 0,
   leafVenation: 'none', leafVeinPairs: 8, leafVeinAngle: 45, leafVeinRelief: 0.5, leafVeinShade: 0.5, leafVeinNet: 0.5, leafSori: 'none', leafSoriSize: 0.03, leafSoriFrom: 0.3, leafSoriTo: 0.7, leafSoriAlbedo: '#593f27',
   leafPigmentSpread: 0, leafAlbedoSpread: 0, leafShadePigment: 0, leafLitterYears: 0,
-  supportRadius: 0.025, supportAlbedo: '#8a7356', ontogenyAge: 1.0, yearsToMaturity: 1, foliageSeasons: 3,
+  supportRadius: 0.025, supportAlbedo: '#8a7356', supportReach: null, supportCapsules: [], supportBoxes: [], ontogenyAge: 1.0, yearsToMaturity: 1, foliageSeasons: 3, twigExtensionYears: 1,
   waterLevel: 0.0, buoyancy: 0.0, fluidCurrent: 0.0, substrateTilt: 0, groundSlope: 0, groundAspect: 0, rootMedium: 'soil',
+  mediumShape: 'none', mediumSubstrate: 'loam', mediumRadius: null, mediumDepth: null, mediumAlbedo: null, mediumMoisture: null,
   meristemLayout: 'branching_axes', habit: 'sympodial', phyllo: 'spiral',
   divAngle: 137.5, apical: 0.35, orders: 3, stemCount: 1, crownRadius: 0.16, stemRowLength: 0,
   basalSpread: 2, clonalSpread: 0, clonalEdgeEmergence: 0.6, acrotony: 0.82, pipeExp: 2.25, shadeTol: 0.30, spaceComp: 0.75,
@@ -37,16 +38,18 @@ const DEFAULTS = {
   vigorInSoil: 1, vigorInWaterCulture: 0.8, vigorInMist: 0.8, vigorBareRooted: 0,
   // the site (null: not given, the factor does not act) and the plant's tolerance of it: a temperate plant's
   warmestMonthC: null, coldestMonthC: null, soilMoisture: null, soilDepth: null, soilFertility: null, soilPH: null,
+  // a plant grown to its age, then dead this long, drying (0 alive; dryness null: from the time)
+  deadYears: 0, dryness: null,
   warmestMonthMin: 10, warmestMonthMax: 30, coldestMonthMin: -20, coldestMonthMax: null, soilMoistureMin: 0.25, soilMoistureMax: 0.8,
   soilDepthNeeded: 0.5, soilFertilityNeeded: 0.4, soilPHMin: 5, soilPHMax: 7.5,
   windFlagging: 0.0, dieback: 0.0,
-  gravTrop: -0.30, sag: 0.25, photo: 0.45, auto: 0.30, torsion: 4,
+  gravTrop: -0.30, sag: 0.25, photo: 0.45, setOutTowardLight: 0, auto: 0.30, torsion: 4,
   climbingMode: 'none', thigmoWeight: 0.0, climbContactGap: 0.06, circumnutationRadius: 0, selfSupportLength: 0, prostrate: 0.0,
   leafComplexity: 'simple', compoundOrder: 1, laminaAspect: 0.62, laminaPeak: 0.45,
   petioleRatio: 0.08, petioleThickness: 0, petioleInsertion: 0.0, laminaThickness: 0.0, laminaClosure: 0.0,
   marginSerration: 0.0, variegation: 0.0, abaxialAlbedo: '#486a46',
   pinnaePairs: 8, bladeArch: 0.22, bladeVFold: 14, laminaCamber: 0.0, marginRuffle: 0.0,
-  rosetteHeading: 0.0, leafDensity: 1.0, abscission: 1.0, deadLeavesKept: 0, season: 0.32, normalBias: 0.55,
+  rosetteHeading: 0.0, rosetteLightTurn: 0, leafDensity: 1.0, abscission: 1.0, deadLeavesKept: 0, season: 0.32, normalBias: 0.55,
   trunkHeight: 5.5, trunkRadius: 0.36, flare: 1.4, insertionAngle: 46, forkProb: 0.1596, leafSize: 0.45,
   inflorescenceType: 'none', cymeForm: 'dichasial', cymeFlowers: 7, inflPos: 'terminal', cauliflorousMaxOrder: 0, cauliflorousCluster: 1, cauliflorousNodeShare: null, axillaryLeafNodes: false, terminalOrgan: 'none',
   // Times as fractions of the year; fruitFallTime null = a quarter year after ripe.
@@ -60,7 +63,7 @@ const DEFAULTS = {
   leafVariants: 4, leafOutlineJitter: 0, flowerVariants: 1, petalJitter: 0, fruitVariants: 1, fruitAsymmetry: 0,
   fruitTaper: 0.10, fruitPolarIndent: 0.0, fruitRibCount: 0, fruitRibDepth: 0.0,
   fruitFlatness: 0.0, fruitLoment: 0.0, fruitGrav: 0.50, fruitCurve: 0.0,
-  fruitWingCount: 0, fruitWingLength: 1.5, fruitWingWidth: 0.3, fruitWingSpreadDeg: 0, fruitShortWings: 0, fruitShortWingRatio: 0.25, fruitCupuleCover: 0, fruitCupuleSpines: 0, fruitCalyxPersists: true, fruitTruncation: 0, fruitRipeNodDeg: 0, fruitSizeAtSet: 0, fruitGroundYears: 0, fruitFaceSeeds: 0, fruitFaceSeedRadius: 0.005, fruitFaceSeedSink: 0.6, fruitBeakLength: 0, fruitPappusLength: 0, fruitPappusSpreadDeg: 75, fruitPappusAlbedo: '#e7e7e5', fruitValves: 0, fruitValveOpenDeg: 60, fruitSeedCount: 0, fruitSeedRadius: 0.004, fruitSeedAlbedo: '#7c5938',
+  fruitWingCount: 0, fruitWingLength: 1.5, fruitWingWidth: 0.3, fruitWingSpreadDeg: 0, fruitShortWings: 0, fruitShortWingRatio: 0.25, fruitCupuleCover: 0, fruitCupuleSpines: 0, fruitCalyxPersists: true, fruitTruncation: 0, fruitRipeNodDeg: 0, fruitSizeAtSet: 0, fruitGroundYears: 0, fruitWaterContent: 0.85, fruitFaceSeeds: 0, fruitFaceSeedRadius: 0.005, fruitFaceSeedSink: 0.6, fruitBeakLength: 0, fruitPappusLength: 0, fruitPappusSpreadDeg: 75, fruitPappusAlbedo: '#e7e7e5', fruitValves: 0, fruitValveOpenDeg: 60, fruitSeedCount: 0, fruitSeedRadius: 0.004, fruitSeedAlbedo: '#7c5938',
   fruitBlush: 0, fruitBlushAlbedo: '#95272c', fruitBlushStreaks: 0, fruitStripeCount: 0, fruitStripeContrast: 0, fruitLenticelSpacing: 0, fruitLenticelRadius: 0.12, fruitLenticelAlbedo: '#bcad86', fruitOilGlandSpacing: 0, fruitRusset: 0, fruitRussetAlbedo: '#86653f', fruitNettingSpacing: 0, fruitNettingAlbedo: '#ada489', petalVeins: 0, petalVeinReach: 0.6, petalVeinAlbedo: '#953f7c', petalEyeReach: 0, petalEyeAlbedo: '#edcb30', petalSpots: 0, petalSpotReach: 0.5, petalSpotAlbedo: '#612738', petalEdgeTranslucency: 0,
   fruitImmatureAlbedo: '#557c38', fruitMatureAlbedo: '#dc2626', bractAlbedo: '#5c192e',
   subterranean: 'none', taprootExposed: 0, tuberCount: 8, tuberStolonLength: 0.12, tuberDepth: 0.08, tuberLength: 0.08, tuberElongation: 1.3, tuberInitiation: 0.4, tuberAlbedo: '#c8a868',
@@ -79,7 +82,7 @@ const DEFAULTS = {
   pinnaLengthFrac: null, pinnaPeak: null, pinnaTerminal: false, pinnaAngleDeg: 59.8, pinnaApexSweepDeg: 0, pinnaDroopDeg: 0, interjectedLeafletRatio: 0, circinateCoil: 0, rachisRadiusFrac: 0.008, rachillaRadiusFrac: 0,
   rosetteYoungFraction: 0, rosetteDeadFraction: 0, crownDroopDeg: null, senescentAlbedo: '#8a6b3d', stipeAlbedo: '#6b5a3a',
   branchComplement: 1, complementSpreadDeg: 60, distichousPlane: 'random', lateralLengthTaper: 0.6,
-  marginRuffleCycles: null, bladeBullate: 0, bullaeAlong: 8, bullaeAcross: 2, marginTeeth: null, laminaApexShape: 0, laminaBaseShape: 0, laminaFalcate: 0, laminaApexNotch01: 0, laminaBaseOblique01: 0, laminaKeel01: 0, laminaTears: 0, cladodeWidth: 1.45, cladodeThickness: 0.42, cladodeProfile: 0, laminaHoles: 0, laminaHoleSize: 0.5, laminaHolePosition: 0.5, laminaTearDepth: 0.85, laminaTearDroop: 0.3, laminaTearGap: 0, laminaBendDeg: 0, inflHeightBias: null, skyLightFraction: 0, marginLobes: 0, marginLobeDepth: 0.5, marginLobeSweepDeg: 0, basalLobeLengthRatio: 0, basalLobeAngleDeg: 25, basalLobeWidthRatio: 1, laminaRollDeg: 0, capillaryForks: 0, capillaryForkAngleDeg: 45, padSinusDeg: null, padVeins: 0, corollaCup: 0, petalApexShape: 0, petalTeeth: 0, petalToothDepth: 0.15, hoodBractRatio: 0, floatingLeafFraction: 0, rosetteInnerDeg: null, rosetteOuterDeg: null, unitArcDeg: 360, unitSplay: 0.86, unitAlong: 0.48, tendrilProb: 0, tendrilLength: 0.6, tendrilCoils: 4, climbAlongWires: 0, nodeSheathLength: 0, nodeSheathExtent: 1, leafSheathLength: 0, crownLeafStagger: 0, sheathAlbedo: '#b8a46a', midribRadius: 0, midribAlbedo: null, petioleAlbedo: null, furledLeaves: 0, deadLeafCollapse: 0, suckerCount: 0, suckerEmergence: 0.4, suckerInterval: 0.2, suckerSpacing: 2.2, suckerLeanDeg: 12, stolonCount: 0, stolonLength: 0.5, stolonEmergence: 0.3, stolonInterval: 0.1, stolonRadius: 0.002, stolonAlbedo: '#9a5a44', pitcherHood: 0, pitcherWing: 0, pitcherLip: 0, aerialRootSpread: null, labellumScale: null, labellumAlbedo: null, corollaTubeWidth: 1, fruitBluntness: null, petalCurl: 0, stamenCount: 0, stamenLength: 0.25, petalTipAlbedo: null, pitcherMouthSlope: 0, leafSizeApical: 1, juvenileSizeRatio: 1, juvenileLaminaAspect: null, juvenilePetioleRatio: null, juvenileLaminaBaseShape: null, juvenileAlbedo: null, submergedLeafShare01: 0, submergedSizeRatio: 1, submergedLaminaAspect: 0.03, submergedSegmentPairs: 0, submergedBuoyancy: 0.5, submergedAlbedo: null, submergedForkCount: 0, floatingFormShare01: 0, floatingFormSizeRatio: 1, floatingFormLaminaAspect: null, inflHeightMin: 0,
+  marginRuffleCycles: null, bladeBullate: 0, bullaeAlong: 8, bullaeAcross: 2, marginTeeth: null, laminaApexShape: 0, laminaBaseShape: 0, laminaFalcate: 0, laminaApexNotch01: 0, laminaBaseOblique01: 0, laminaKeel01: 0, laminaTears: 0, cladodeWidth: 1.45, cladodeThickness: 0.42, cladodeProfile: 0, laminaHoles: 0, laminaHoleSize: 0.5, laminaHolePosition: 0.5, laminaTearDepth: 0.85, laminaTearDroop: 0.3, laminaTearGap: 0, laminaBendDeg: 0, inflHeightBias: null, skyLightFraction: 0, marginLobes: 0, marginLobeDepth: 0.5, marginLobeSweepDeg: 0, basalLobeLengthRatio: 0, basalLobeAngleDeg: 25, basalLobeWidthRatio: 1, laminaRollDeg: 0, capillaryForks: 0, capillaryForkAngleDeg: 45, padSinusDeg: null, padVeins: 0, corollaCup: 0, petalApexShape: 0, petalTeeth: 0, petalToothDepth: 0.15, hoodBractRatio: 0, floatingLeafFraction: 0, rosetteInnerDeg: null, rosetteOuterDeg: null, rosetteStartDeg: null, rosetteIndividuality: 0, unitArcDeg: 360, unitSplay: 0.86, unitAlong: 0.48, tendrilProb: 0, tendrilLength: 0.6, tendrilCoils: 4, climbAlongWires: 0, nodeSheathLength: 0, nodeSheathExtent: 1, leafSheathLength: 0, crownLeafStagger: 0, sheathAlbedo: '#b8a46a', midribRadius: 0, midribAlbedo: null, petioleAlbedo: null, furledLeaves: 0, deadLeafCollapse: 0, suckerCount: 0, suckerEmergence: 0.4, suckerInterval: 0.2, suckerSpacing: 2.2, suckerLeanDeg: 12, stolonCount: 0, stolonLength: 0.5, stolonEmergence: 0.3, stolonInterval: 0.1, stolonRadius: 0.002, stolonAlbedo: '#9a5a44', pitcherHood: 0, pitcherWing: 0, pitcherLip: 0, aerialRootSpread: null, labellumScale: null, labellumAlbedo: null, corollaTubeWidth: 1, fruitBluntness: null, petalCurl: 0, stamenCount: 0, stamenLength: 0.25, petalTipAlbedo: null, pitcherMouthSlope: 0, leafSizeApical: 1, juvenileSizeRatio: 1, juvenileLaminaAspect: null, juvenilePetioleRatio: null, juvenileLaminaBaseShape: null, juvenileAlbedo: null, submergedLeafShare01: 0, submergedSizeRatio: 1, submergedLaminaAspect: 0.03, submergedSegmentPairs: 0, submergedBuoyancy: 0.5, submergedAlbedo: null, submergedForkCount: 0, floatingFormShare01: 0, floatingFormSizeRatio: 1, floatingFormLaminaAspect: null, inflHeightMin: 0,
   lightExtinction: 0.5, headLeaves: 0, headElongation: 1, headWrapDeg: 160, headPeel: 0.3, headBlanch: 0.6, pipeModel: 'leaf_area', woodAreaPerLeafArea: 0.0002, disusedPipesPerYear: 0.13, disusedPipesAgeExponent: 1,
   needlesPerM: 600, needleAngleDeg: 55, fascicleSize: 1, needleSegmentLength: 0.05, scaleShootWidth: 0, sprayFlatness: 0, needlesOnShortShoots: false, scaleBranchletDensity: 0, scaleBranchletLength: 0.01, scaleBranchletAngle: 45,
   // Nilson's clumping index Omega (0-1): 1 = leaves spread at random; conifer shoots ~0.4-0.6.
@@ -126,7 +129,8 @@ function orderSettings(cfg, k) {
 
 
 // [flat key, struct path ('orders.' = per order), kind, 'plant' when read plant-wide]
-// kinds: n number (or null: auto), b boolean, c colour, e:<enum> enum (ENUMS), t tri-state
+// kinds: n number (or null: auto), b boolean, c colour, e:<enum> enum (ENUMS), t tri-state,
+// l a list as the structs hold it (environment.lights, environment.support.capsules and boxes)
 const PARAM_TABLE = [
   ['seed', 'seed', 'n'],
   ['ontogenyAge', 'age01', 'n'],
@@ -136,8 +140,8 @@ const PARAM_TABLE = [
   ['gravSenseHalfG', 'environment.gravitySenseHalfG', 'n'],
   ['gravimorphism', 'environment.gravimorphism', 'n'],
   ['gravimorphFloorG', 'environment.gravimorphismFloorG', 'n'],
-  ['lightAz', 'environment.lightAzimuthDeg', 'n'],
-  ['lightEl', 'environment.lightElevationDeg', 'n'],
+  ['lights', 'environment.lights', 'l'],
+  ['latitude', 'environment.latitudeDeg', 'n'],
   ['season', 'environment.season01', 'n'],
   ['skyLightFraction', 'environment.skyLight01', 'n'],
   ['lightExtinction', 'environment.lightExtinctionK', 'n'],
@@ -155,6 +159,8 @@ const PARAM_TABLE = [
   ['soilDepth', 'environment.soilDepthM', 'n'],
   ['soilFertility', 'environment.soilFertility01', 'n'],
   ['soilPH', 'environment.soilPH', 'n'],
+  ['deadYears', 'environment.deadForYears', 'n'],
+  ['dryness', 'environment.dryness01', 'n'],
   ['supportMode', 'environment.support.kind', 'e:VerdantSupportKind'],
   ['supportHeight', 'environment.support.heightM', 'n'],
   ['supportOffset', 'environment.support.offsetM', 'n'],
@@ -162,9 +168,19 @@ const PARAM_TABLE = [
   ['supportWireSpacing', 'environment.support.wireSpacingM', 'n'],
   ['supportWireStart', 'environment.support.lowestWireM', 'n'],
   ['supportRadius', 'environment.support.postRadiusM', 'n'],
+  ['supportReach', 'environment.support.reachM', 'n'],
+  ['supportCapsules', 'environment.support.capsules', 'l'],
+  ['supportBoxes', 'environment.support.boxes', 'l'],
   ['supportAlbedo', 'environment.support.albedo', 'c'],
+  ['mediumShape', 'environment.medium.shape', 'e:VerdantMediumShape'],
+  ['mediumSubstrate', 'environment.medium.substrate', 'e:VerdantSubstrate'],
+  ['mediumRadius', 'environment.medium.radiusM', 'n'],
+  ['mediumDepth', 'environment.medium.depthM', 'n'],
+  ['mediumAlbedo', 'environment.medium.albedo', 'c'],
+  ['mediumMoisture', 'environment.medium.moisture01', 'n'],
   ['yearsToMaturity', 'growth.yearsToMaturity', 'n'],
   ['foliageSeasons', 'growth.foliageSeasons', 'n'],
+  ['twigExtensionYears', 'growth.twigExtensionYears', 'n'],
   ['leafLitterYears', 'growth.leafLitterYears', 'n'],
   ['juvenileFoliageFraction', 'growth.juvenileFoliage01', 'n'],
   ['phenologySpread', 'growth.phenologySpread01', 'n'],
@@ -332,10 +348,13 @@ const PARAM_TABLE = [
   ['tuberInitiation', 'tubers.initiation01', 'n'],
   ['tuberAlbedo', 'tubers.skinAlbedo', 'c'],
   ['rosetteHeading', 'rosette.heading01', 'n'],
+  ['rosetteLightTurn', 'rosette.lightTurn01', 'n'],
   ['rosetteYoungFraction', 'rosette.emergingLeaves01', 'n'],
   ['rosetteDeadFraction', 'rosette.deadLeaves01', 'n'],
   ['rosetteInnerDeg', 'rosette.innerLeafAngleDeg', 'n'],
   ['rosetteOuterDeg', 'rosette.outerLeafAngleDeg', 'n'],
+  ['rosetteStartDeg', 'rosette.startAngleDeg', 'n'],
+  ['rosetteIndividuality', 'rosette.individuality01', 'n'],
   ['crownDroopDeg', 'rosette.crownDroopDeg', 'n'],
   ['furledLeaves', 'rosette.furledLeaves', 'n'],
   ['deadLeafCollapse', 'rosette.deadLeafCollapse01', 'n'],
@@ -522,6 +541,7 @@ const PARAM_TABLE = [
   ['fruitRipeNodDeg', 'fruit.ripeNodDeg', 'n'],
   ['fruitSizeAtSet', 'fruit.sizeAtSet01', 'n'],
   ['fruitGroundYears', 'fruit.groundYears', 'n'],
+  ['fruitWaterContent', 'fruit.waterContent01', 'n'],
   ['fruitFaceSeeds', 'fruit.faceSeedCount', 'n'],
   ['fruitFaceSeedRadius', 'fruit.faceSeedRadiusM', 'n'],
   ['fruitFaceSeedSink', 'fruit.faceSeedSink01', 'n'],
@@ -613,6 +633,7 @@ const PARAM_TABLE = [
   ['gravTrop', 'orders.tropism.gravitropism', 'n'],
   ['gravTropOnset', 'orders.tropism.gravitropismOnset', 'n'],
   ['photo', 'orders.tropism.phototropism', 'n'],
+  ['setOutTowardLight', 'orders.tropism.setOutTowardLight01', 'n'],
   ['auto', 'orders.tropism.autotropism01', 'n'],
   ['sag', 'orders.tropism.selfWeightSag', 'n'],
   ['flexCompliance', 'orders.tropism.flexuralCompliance', 'n'],
@@ -798,7 +819,9 @@ const ENUMS = {
   VerdantBarkPattern: ['Smooth', 'Furrowed', 'Plated', 'Scaly', 'PeelingPapery', 'ExfoliatingPatches', 'Fibrous', 'Lenticellate', 'RingScarred', 'LeafBases'],
   VerdantRootMedium: ['Soil', 'WaterCulture', 'Mist', 'None'],
   VerdantSubterraneanOrgan: ['None', 'Taproot', 'StolonTubers'],
-  VerdantSupportKind: ['None', 'Stake', 'Trellis', 'Mesh', 'Pergola', 'Pillar', 'Wall', 'Pod'],
+  VerdantSupportKind: ['None', 'Stake', 'Trellis', 'Mesh', 'Pergola', 'Pillar', 'Wall', 'Pod', 'Given'],
+  VerdantMediumShape: ['None', 'Surface', 'Block'],
+  VerdantSubstrate: ['Loam', 'Clay', 'Sand', 'Peat', 'Coir', 'Rockwool', 'PineBark', 'Perlite'],
   VerdantTerminalOrgan: ['None', 'BractBud', 'VegetativeCrown'],
 };
 
@@ -817,6 +840,7 @@ const rowByPath = new Map([...paramRows.values()].map((r) => [(r.order ? 'orders
 const COLOUR_RANGES = {
   leafSoriAlbedo: [0.01, 0.4],
   supportAlbedo: [0.02, 0.85],
+  mediumAlbedo: [0.02, 0.85],
   barkAlbedo: [0.02, 0.75],
   deadBarkAlbedo: [0.02, 0.6],
   barkSecondaryAlbedo: [0.02, 0.75],
@@ -938,6 +962,7 @@ function toFlatValue(row, v, where) {
       if (v !== 'Auto' && v !== 'No' && v !== 'Yes') throw new Error(where + ": expected 'Auto', 'No' or 'Yes': " + JSON.stringify(v));
       return v === 'Auto' ? null : v === 'Yes';
     case 'b': if (typeof v !== 'boolean') throw new Error(where + ': not true/false: ' + JSON.stringify(v)); return v;
+    case 'l': if (!Array.isArray(v)) throw new Error(where + ': not an array: ' + JSON.stringify(v)); return v;
     default: if (v !== null && typeof v !== 'number') throw new Error(where + ': not a number: ' + JSON.stringify(v)); return v;
   }
 }
@@ -997,7 +1022,9 @@ function flatToParams(flat) {
 // Removed and renamed fields, still refused, with what replaced them so an old saved plant's error says what to set.
 const REMOVED_PATHS = {
   'growth.phenologyStage01': 'removed in API 5 (the plant is drawn at environment.season01, with its own dates: growth.bloomTimeYears, floweringTimeYears, ripeTimeYears, fruitFallTimeYears)',
-  'flower.corollaCup01': 'renamed flower.corollaCup in API 24 (its range is 0 .. 1.5)'
+  'flower.corollaCup01': 'renamed flower.corollaCup in API 24 (its range is 0 .. 1.5)',
+  'environment.lightAzimuthDeg': 'moved in API 40 to environment.lights[0].azimuthDeg (a Distant Fixed light)',
+  'environment.lightElevationDeg': 'moved in API 40 to environment.lights[0].elevationDeg (a Distant Fixed light)'
 };
 // A sparse struct gives a sparse flat form. Throws on an unknown field, a wrongly typed value,
 // or a plant-wide field set on an order above 0.

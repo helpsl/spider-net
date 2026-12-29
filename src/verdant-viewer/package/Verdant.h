@@ -20,7 +20,7 @@
 #include "VerdantOutput.h"
 
 /* Bumped whenever a message or the output layout changes incompatibly. (API_VERSION in TypeScript and JavaScript.) */
-#define VERDANT_API_VERSION 39
+#define VERDANT_API_VERSION 40
 
 #ifdef __cplusplus
 extern "C" {
@@ -56,6 +56,11 @@ void VerdantSetEvents(VerdantProgressCallback onProgress, VerdantClusterPoolCall
  * Returns a block whose root is a VerdantPlantResult, valid until the next call; null on an error (VerdantError says why).
  * Events: Progress, ClusterPool. */
 const VerdantBlock* VerdantGenerate(const char* params, uint32_t paramsLength, int playback, const uint64_t* knownTemplates, uint32_t knownTemplatesCount);
+/* PlantOutput.key of the plant Generate would grow from these parameters (with their host
+ * options) and playback, without growing it, and the build's versions: a host may look in its
+ * cache before it asks for the plant.
+ * Returns a block whose root is a VerdantPlantCacheKey, valid until the next call; null on an error (VerdantError says why). */
+const VerdantBlock* VerdantPlantKey(const char* params, uint32_t paramsLength, int playback);
 /* The plant's materials, without growing it.
  * Returns a block whose root is a VerdantPlantMaterials, valid until the next call; null on an error (VerdantError says why). */
 const VerdantBlock* VerdantMaterials(const char* params, uint32_t paramsLength);

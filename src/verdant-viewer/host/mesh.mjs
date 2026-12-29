@@ -601,7 +601,8 @@ globalThis.VerdantConstants = Object.freeze({
 // of the API (an engine draws PlantOutput's tubes, instances and organ sets itself, or ports
 // this). Needs VerdantOutput (in Node, tools/VerdantNode.js sets it) and tubes-to-mesh.js.
 //
-//   supportMesh(plant.supports)                      MeshStream of the supports' shapes
+//   supportMesh(plant.supports, plant.medium)        MeshStream of the supports' shapes, and of the
+//       growing medium when there is one (its top a disc; a Block's side and bottom too)
 //   plantMesh(plant, templates, { lod, maxTris })    { wood, leaves, repro, support: { pos,
 //       norm, col, ao, idx }, tris, lod }: the plant at its age and season, its tubes meshed,
 //       every instance alive then placed from its template's level `lod` (or coarser to stay
@@ -625,10 +626,10 @@ globalThis.VerdantConstants = Object.freeze({
   const output = () => root.VerdantOutput;
   const tubesToMesh = (...a) => (root.tubesToMesh || require('./tubes-to-mesh.js').tubesToMesh)(...a);
   const ramp = (a, b, x) => (b > a ? Math.min(1, Math.max(0, (x - a) / (b - a))) : x >= a ? 1 : 0);
-  const CAPSULE_SIDES = 12;
+  const CAPSULE_SIDES = 12, MEDIUM_SIDES = 48;
 
-  /** The supports: each capsule a tube with round ends, each box six faces. */
-  function supportMesh(supports) {
+  /** The supports: each capsule a tube with round ends, each box six faces; and the medium. */
+  function supportMesh(supports, medium) {
     const pos = [], norm = [], uv = [], col = [], idx = [];
     const vertex = (p, n, u, v, c) => { pos.push(...p); norm.push(...n); uv.push(u, v); col.push(...c); return pos.length / 3 - 1; };
     const add = (a, b, s) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
@@ -667,6 +668,29 @@ globalThis.VerdantConstants = Object.freeze({
           if (s > 0) idx.push(first, first + 1, first + 2, first + 2, first + 1, first + 3);
           else idx.push(first, first + 2, first + 1, first + 1, first + 2, first + 3);
         }
+    }
+    if (medium) {
+      // the top a fan about its centre, square to its normal; a Block's wall and bottom below it
+      const n = unit(medium.normal), side = unit(cross(n, Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), across = cross(n, side);
+      const R = medium.radiusM, D = medium.depthM, c = medium.color, bottom = add(medium.center, n, -D);
+      const rim = (j) => { const t = (j / MEDIUM_SIDES) * Math.PI * 2; return add(add([0, 0, 0], side, Math.cos(t)), across, Math.sin(t)); };
+      const disc = (centre, up) => {
+        const first = vertex(centre, up, 0.5, 0.5, c);
+        for (let j = 0; j <= MEDIUM_SIDES; j++) { const o = rim(j); vertex(add(centre, o, R), up, 0.5 + o[0] / 2, 0.5 + o[2] / 2, c); }
+        // wound counter-clockwise seen from the side up faces (side × across = n)
+        for (let j = 0; j < MEDIUM_SIDES; j++) up === n ? idx.push(first, first + 1 + j, first + 2 + j) : idx.push(first, first + 2 + j, first + 1 + j);
+      };
+      disc(medium.center, n);
+      if (D > 0) {
+        disc(bottom, n.map((x) => -x));
+        const first = pos.length / 3;
+        for (let j = 0; j <= MEDIUM_SIDES; j++) {
+          const o = rim(j);
+          vertex(add(medium.center, o, R), o, j / MEDIUM_SIDES, 0, c);
+          vertex(add(bottom, o, R), o, j / MEDIUM_SIDES, 1, c);
+        }
+        for (let j = 0; j < MEDIUM_SIDES; j++) { const a = first + j * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+      }
     }
     return { vertexCount: pos.length / 3, position: new Float32Array(pos), normal: new Float32Array(norm), uv: new Float32Array(uv), color: new Float32Array(col), index: new Uint32Array(idx) };
   }
@@ -711,7 +735,7 @@ globalThis.VerdantConstants = Object.freeze({
     };
     if (plant.tubes) add(tubesToMesh(plant.tubes, { time: age }), 'wood');
     add(plant.organMesh, 'leaves');
-    add(supportMesh(plant.supports), 'support');
+    add(supportMesh(plant.supports, plant.medium), 'support');
     const live = liveInstances(plant, templates), O = output();
     // a part at level k: the one before where it is null (no coarser than that one)
     const levelOf = (p, k) => { let L = Math.min(k, p.lods.length - 1); while (L > 0 && !p.lods[L]) L--; return p.lods[L] && O.decodeTemplateMesh(p.lods[L]); };
@@ -855,7 +879,7 @@ globalThis.VerdantConstants = Object.freeze({
     const barkMaps = plant.materials.wood.extras && plant.materials.wood.extras.bark && plant.materials.wood.extras.bark.texture;
     addMesh('wood', [plant.tubes ? primitive(tubesToMesh(plant.tubes, { barkTile: barkMaps ? barkMaps.tileM : undefined }), 'wood') : null]);
     addMesh('leaves', [primitive(plant.organMesh, 'leaves')]);
-    addMesh('support', [primitive(supportMesh(plant.supports), 'support')]);
+    addMesh('support', [primitive(supportMesh(plant.supports, plant.medium), 'support')]);
     liveInstances(plant, templates).forEach(({ t, d }, si) => {
       if (!t || !d.length) return;
       const T = [], R = [], Sc = [];

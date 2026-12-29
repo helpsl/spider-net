@@ -194,7 +194,7 @@ export function ApplyPlant(plant: PlantOutput, playback = false) {
       scene.supportGL.vbos.forEach(b => gl.deleteBuffer(b));
     }
     // (the streams' form at runtime, though mesh.d.ts says PlainMesh)
-    scene.supportGL = UploadMesh(supportMesh(plant.supports) as unknown as MeshStream);
+    scene.supportGL = UploadMesh(supportMesh(plant.supports, plant.medium) as unknown as MeshStream);
     if (scene.supportGL) scene.supportGL.mat = 'support';
     DeleteTubes(scene.tubeGL);
     scene.tubeGL = UploadTubes(plant.tubes, plant.windRig);
