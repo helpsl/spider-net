@@ -18,7 +18,7 @@ import { RibbonPixels, RootsAsGrownGLSL, TipBands, TubeGrid, TubeSides, TubeTexe
 import { TreeSpacing } from "./Woods";
 import { FootBelowGround, PlaceBlock, type CensusReply, type CensusRequest, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
 import TreePlaceWorkerUrl from "./TreePlaceWorker.ts?worker";
-import { ClusterFloats, MaxClusters, DetailedChunks, LeafChunks, DetailedInstanceBytes, DetailedRank, DetailedRankGLSL, ThinBands, DetailedTemplateBytes, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, TwigSides, Slots, StandReach, StandCells, StandSizeMost, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
+import { ClusterFloats, SubPixel, MaxClusters, DetailedChunks, LeafChunks, DetailedInstanceBytes, DetailedRank, DetailedRankGLSL, ThinBands, DetailedTemplateBytes, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, TwigSides, Slots, StandReach, StandCells, StandSizeMost, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
  * Trees close up (within Settings.TreeDistance3D), in 3D, as engines draw them between
@@ -1650,8 +1650,10 @@ export default class NearTrees {
       for (let cluster = first; cluster < first + n; cluster++) {
         const k = cluster * ClusterFloats;
         const [cx, cy, cz, reach, , , start, count, carrier] = tree.Clusters.subarray(k, k + ClusterFloats);
+        // (Not wood too fine to show in its pictures: Verdant's buds and leaf scars. See SubPixel.)
+        const subPixel = SubPixel(reach, cellDrawn), sets = onGPU.sets.filter((set) => set.leaf || set.reach >= subPixel);
         const triangles = count / 3 + TubeTriangles(onGPU.tubes, cluster + 1)
-          + onGPU.sets.reduce((sum, set) => sum + set.runs[cluster * 2 + 1] * set.indexCount / 3, 0);
+          + sets.reduce((sum, set) => sum + set.runs[cluster * 2 + 1] * set.indexCount / 3, 0);
         const left = (cluster - first) * blockDrawn;
         mat4.ortho(projection, -reach, reach, -reach, reach, 0.05, reach * 8);
         gl.uniform1f(reachLocation, reach);
@@ -1675,7 +1677,7 @@ export default class NearTrees {
             gl.clear(gl.DEPTH_BUFFER_BIT);
             gl.uniform1f(normalUp, 0);
             DrawTreeOwn(gl, onGPU, start, count);
-            for (const set of onGPU.sets) {
+            for (const set of sets) {
               // (Its normals as the part's are turned; leaves each their own green.)
               gl.uniform1f(normalUp, set.normalUp);
               gl.uniform1f(ownGreen, set.leaf ? 1 : 0);

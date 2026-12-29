@@ -795,6 +795,9 @@ export default class HerbRenderer {
         rows.push(...new Array<number>(CopyTexels * 4).fill(0));
       }
       for (const set of plant.instanceSets) {
+        // (Not Verdant's litter, the fallen leaves and fruit on the ground: see the trees' TreeWorker.)
+        if (set.litter)
+          continue;
         const template = plant.templates.get(set.template)!;
         const { instances, timeline } = DecodeInstances(set);
         const copyRow = rows.length / (CopyTexels * 4);

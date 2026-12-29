@@ -178,7 +178,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     }
   };
   /** Each instanced template part's copies: placed, sized for the season (only those there), and where each grows (for the clusters). */
-  const instanced: { key: string, leaf: boolean, normalUp: number, triangles: number, instances: Float32Array, there: Uint8Array, at: Float32Array }[] = [];
+  const instanced: { key: string, leaf: boolean, normalUp: number, triangles: number, instances: Float32Array, there: Uint8Array, at: Float32Array, reach: number }[] = [];
   const addInstanced = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number, key: string, leaf: boolean) => {
     const { instances: I, timeline, loadOffset } = DecodeInstances(set), tp = mesh.position;
     const load = crop && loadOffset;
@@ -197,6 +197,10 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       templates.set(key, { Id: key, Vertices: templateVertices, Indices: Uint32Array.from(kept) });
     }
     const instances = new Float32Array(set.count * TreeInstanceFloats), there = new Uint8Array(set.count), at = new Float32Array(set.count * 3);
+    // (How far the widest copy reaches: the template's farthest vertex, times the copy's longest axis.)
+    let templateReach = 0, reach = 0;
+    for (let v = 0; v < tp.length; v += 3)
+      templateReach = Math.max(templateReach, Math.hypot(tp[v], tp[v + 1], tp[v + 2]));
     for (let j = 0; j < set.count; j++) {
       let size = 1;
       if (timeline && template.timeline)
@@ -214,6 +218,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       foliage.push(I[o], I[o + 1], I[o + 2]);
       there[j] = size > 0 ? 1 : 0;
       const s = scale * (size > 0 ? size : 1);
+      reach = Math.max(reach, templateReach * s * Math.max(Math.hypot(I[o + 3], I[o + 4], I[o + 5]), Math.hypot(I[o + 6], I[o + 7], I[o + 8]), Math.hypot(I[o + 9], I[o + 10], I[o + 11])));
       instances.set([
         I[o] + (load ? load[j * 3] * crop : 0), I[o + 1] + (load ? load[j * 3 + 1] * crop : 0), I[o + 2] + (load ? load[j * 3 + 2] * crop : 0), I[o + 16],
         I[o + 3] * s, I[o + 4] * s, I[o + 5] * s, I[o + 18],
@@ -222,7 +227,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
         th, tint, 0, 0,
       ], out);
     }
-    instanced.push({ key, leaf, normalUp: set.normalUp ?? 0, triangles: mesh.index.length / 3, instances, there, at });
+    instanced.push({ key, leaf, normalUp: set.normalUp ?? 0, triangles: mesh.index.length / 3, instances, there, at, reach });
   };
   // The recorded organ sets' meshes (meshed leaves, stalks) as foliage.
   for (const { mesh } of plant.recordedMeshes)
@@ -247,10 +252,10 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   const twigs = twigIndices.map((k) => tubes.Segments[k]);
   plant.instanceSets.forEach((set) => {
     const template = plant.templates.get(set.template);
-    if (!template)
+    // (Fallen leaves and fruit lying under the tree are no part of its crown: see Litter.)
+    if (!template || set.litter)
       return;
-    // Leaves and needles scaled up; clusters (rigid, already full) not.
-    const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
+    const scale = FoliageScale(template, leafScale);
     template.parts.forEach((part, p) => {
       // The coarsest level there is (a level is null where it wouldn't be coarser).
       const mesh = [...part.lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0);
@@ -347,7 +352,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   // (Where they are and which are drawn, for the tree drawn whole: see Detailed's ChunkClusters.)
   pictureClusters.set(plant, { centres: centres.map((centre) => [...centre]), drawn: Int32Array.from(centres, (_, c) => kept.indexOf(c)) });
   // Each part's copies there now, sorted by cluster (each cluster a run).
-  const sets: TreeSet[] = instanced.map(({ key, leaf, normalUp, instances, there }, i) => {
+  const sets: TreeSet[] = instanced.map(({ key, leaf, normalUp, instances, there, reach }, i) => {
     const runs = new Uint32Array(kept.length * 2);
     const sorted: number[] = [];
     kept.forEach((c, k) => {
@@ -360,7 +365,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     });
     const out = new Float32Array(sorted.length * TreeInstanceFloats);
     sorted.forEach((j, n) => out.set(instances.subarray(j * TreeInstanceFloats, (j + 1) * TreeInstanceFloats), n * TreeInstanceFloats));
-    return { Template: key, Leaf: leaf, NormalUp: normalUp, Instances: out, Runs: runs };
+    return { Template: key, Leaf: leaf, NormalUp: normalUp, Instances: out, Runs: runs, Reach: reach };
   }).filter((set) => set.Instances.length > 0);
   // The tubes' segments and tips in runs: the trunk and limbs, then each cluster's.
   const keptAt = new Map(kept.map((c, k) => [c, k + 1]));
@@ -573,11 +578,11 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   const found: { set: InstanceSet, template: Template, kept: { j: number, size: number, ripeness: number, at: number[], reach: number, area: number, cluster: number }[], scale: number }[] = [];
   for (const set of plant.instanceSets) {
     const template = plant.templates.get(set.template);
-    if (!template)
+    if (!template || set.litter)
       continue;
     if (!templates.has(set.template))
       templates.set(set.template, DetailedTemplateOf(template, season, plant));
-    const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
+    const scale = FoliageScale(template, leafScale);
     const reach = TemplateReach(template), area = TemplateArea(template);
     const { instances: I, timeline, loadOffset } = DecodeInstances(set), load = crop && loadOffset;
     const kept: typeof found[number]['kept'] = [];
@@ -837,6 +842,22 @@ function Partition(items: { at: number[] }[], from: number, to: number, first: n
   const middle = (from + to) >> 1;
   Partition(items, from, middle, first, count / 2, into);
   Partition(items, middle, to, first + count / 2, count / 2, into);
+}
+
+/**
+ * Verdant's litter (InstanceSet.litter: growth.leafLitterYears, fruit.groundYears): the
+ * fallen leaves and fruit lying on the ground under a plant, as sets of their own. Not
+ * drawn: they're left out of the trees (their crowns' clusters and pictures, the cards,
+ * the trees drawn whole) and the herbs, which are a plant above the ground.
+ */
+
+/**
+ * How much a template's copies are scaled (TreeSpecies.leafScale, fewer and bigger
+ * leaves on Low): leaves and needles, foliage only. Not twig clusters (rigid, already
+ * full), and not Verdant's buds and leaf scars, which are needles-kind templates of wood.
+ */
+function FoliageScale(template: Template, leafScale: number) {
+  return (template.kind === 'leaf' || template.kind === 'needles') && template.parts.every((part) => part.material === 'leaves') ? leafScale : 1;
 }
 
 /**

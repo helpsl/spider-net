@@ -14,7 +14,7 @@ import TreeWorkerUrl from "./TreeWorker.ts?worker";
 import Verdant, { PlantBuffers, WithSettings } from "../../verdant/VerdantGenerator";
 import { Plants } from "../../verdant/Plants";
 import { GrowSeason } from "../../verdant/Season";
-import { Slots, TreeInstanceGLSL, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeTemplate } from "./TreeTypes";
+import { Slots, SubPixel, TreeInstanceGLSL, type DetailedReply, type TreeMesh, type TreeReply, type TreeRequest, type TreeTemplate } from "./TreeTypes";
 import { ReleaseTree, ReleaseTreeTemplates, TreePieces, TubeInputGLSL, TubeUniformsOf, UploadTree, UploadTreeTemplates } from "./TreeDraw";
 import { RootsAsGrownGLSL, TubeVertexGLSL } from "./Tubes";
 import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SeasonSteps, SiteGLSL, SlopeDetail, SlopeSpan, SteepRise, TreeSpacing, WoodsOf, InRange } from "./Woods";
@@ -1103,7 +1103,7 @@ export default class TreeCards {
       // several views a frame.
       const batches: (() => void)[][] = [];
       let inBatch = Infinity, triangles = 0;
-      for (const piece of TreePieces(gl, onGPU, tree.Indices.length, budget, instancedLocation, tubeUniforms)) {
+      for (const piece of TreePieces(gl, onGPU, tree.Indices.length, budget, instancedLocation, tubeUniforms, SubPixel(half, cellPixels))) {
         if (inBatch + piece.triangles > budget) {
           batches.push([]);
           inBatch = 0;
