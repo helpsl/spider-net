@@ -128,15 +128,17 @@ export interface TreeSet {
   Instances: Float32Array;
   /** Per cluster (in Clusters' order): its copies' first, count. */
   Runs: Uint32Array;
-  /** How far its widest copy reaches from where it grows (m): a wood set whose copies are all
-   * under half a pixel in a picture isn't drawn into it (SubPixel; Verdant's buds and leaf scars). */
+  /** Wood's: how far its widest copy reaches from where it grows (m); a set whose copies are all
+   * under half a pixel in a picture isn't drawn into it (SubPixel; Verdant's buds and leaf scars).
+   * Infinity for leaves, flowers and fruit, never left out for being small. */
   Reach: number;
 }
 
 /**
  * The reach (TreeSet.Reach) under which a set of wood is left out of a picture framed `half`
  * metres either side of its middle, `pixels` across: its copies under half a pixel wide.
- * (Not leaves: they're each under a pixel at a distance, and the crown's cover is theirs.)
+ * (Not leaves, flowers or fruit, whose Reach is Infinity: each is under a pixel at a
+ * distance, and the crown's cover and colour are theirs.)
  */
 export function SubPixel(half: number, pixels: number) {
   return 0.25 * 2 * half / pixels;

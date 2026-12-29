@@ -179,7 +179,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   };
   /** Each instanced template part's copies: placed, sized for the season (only those there), and where each grows (for the clusters). */
   const instanced: { key: string, leaf: boolean, normalUp: number, triangles: number, instances: Float32Array, there: Uint8Array, at: Float32Array, reach: number }[] = [];
-  const addInstanced = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number, key: string, leaf: boolean) => {
+  const addInstanced = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number, key: string, leaf: boolean, wood: boolean) => {
     const { instances: I, timeline, loadOffset } = DecodeInstances(set), tp = mesh.position;
     const load = crop && loadOffset;
     if (!templates.has(key)) {
@@ -227,7 +227,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
         th, tint, 0, 0,
       ], out);
     }
-    instanced.push({ key, leaf, normalUp: set.normalUp ?? 0, triangles: mesh.index.length / 3, instances, there, at, reach });
+    // (Only wood's, for SubPixel: leaves, flowers and fruit are never left out of a picture for being small.)
+    instanced.push({ key, leaf, normalUp: set.normalUp ?? 0, triangles: mesh.index.length / 3, instances, there, at, reach: wood ? reach : Infinity });
   };
   // The recorded organ sets' meshes (meshed leaves, stalks) as foliage.
   for (const { mesh } of plant.recordedMeshes)
@@ -268,7 +269,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
         // (Keyed by the plant's season keys too: Verdant's templates are shared
         // by every plant that uses one, but the colours here are baked with the
         // plant's keys, so two plants that turn at different times can't share.)
-        addInstanced(set, template, mesh, scale, `${set.template}/${p}/${seasonKeys.join(',')}`, part.material === 'leaves');
+        addInstanced(set, template, mesh, scale, `${set.template}/${p}/${seasonKeys.join(',')}`, part.material === 'leaves', part.material === 'wood');
     });
   });
 
@@ -854,11 +855,12 @@ function Partition(items: { at: number[] }[], from: number, to: number, first: n
 
 /**
  * How much a template's copies are scaled (TreeSpecies.leafScale, fewer and bigger
- * leaves on Low): leaves and needles, foliage only. Not twig clusters (rigid, already
- * full), and not Verdant's buds and leaf scars, which are needles-kind templates of wood.
+ * leaves on Low): leaves and needles (a needle shoot with its stem too). Not twig
+ * clusters (rigid, already full), and not Verdant's buds and leaf scars, needles-kind
+ * templates all of wood.
  */
 function FoliageScale(template: Template, leafScale: number) {
-  return (template.kind === 'leaf' || template.kind === 'needles') && template.parts.every((part) => part.material === 'leaves') ? leafScale : 1;
+  return (template.kind === 'leaf' || template.kind === 'needles') && template.parts.some((part) => part.material === 'leaves') ? leafScale : 1;
 }
 
 /**

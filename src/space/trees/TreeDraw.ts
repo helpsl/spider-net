@@ -124,7 +124,7 @@ export function TreePieces(gl: WebGL2RenderingContext, tree: TreeOnGPU, indexCou
   }
   for (const set of tree.sets) {
     // (Wood too fine to show in the picture: see SubPixel.)
-    if (!set.leaf && set.reach < subPixel)
+    if (set.reach < subPixel)
       continue;
     const triangles = set.indexCount / 3;
     const perRun = Math.max(1, Math.floor(budget / Math.max(1, triangles)));

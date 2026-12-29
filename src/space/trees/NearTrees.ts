@@ -1651,7 +1651,7 @@ export default class NearTrees {
         const k = cluster * ClusterFloats;
         const [cx, cy, cz, reach, , , start, count, carrier] = tree.Clusters.subarray(k, k + ClusterFloats);
         // (Not wood too fine to show in its pictures: Verdant's buds and leaf scars. See SubPixel.)
-        const subPixel = SubPixel(reach, cellDrawn), sets = onGPU.sets.filter((set) => set.leaf || set.reach >= subPixel);
+        const subPixel = SubPixel(reach, cellDrawn), sets = onGPU.sets.filter((set) => set.reach >= subPixel);
         const triangles = count / 3 + TubeTriangles(onGPU.tubes, cluster + 1)
           + sets.reduce((sum, set) => sum + set.runs[cluster * 2 + 1] * set.indexCount / 3, 0);
         const left = (cluster - first) * blockDrawn;
