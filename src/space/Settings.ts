@@ -69,6 +69,13 @@ export interface GameSettings {
    */
   CompressLeafPictures: boolean;
   /**
+   * Verdant's litter (InstanceSet.litter): the fallen leaves and fruit lying
+   * on the ground under a plant. On: drawn under the trees drawn whole and
+   * among the herbs. Off: left out. Never in the trees' pictures (they're no
+   * part of the crown). Taken as the game loads.
+   */
+  LeafLitter: boolean;
+  /**
    * The nearest trees are drawn whole (NearTrees: every leaf and twig as
    * Verdant grows them, each part of it at the detail its distance needs)
    * with the camera or the player within this many metres of their
@@ -111,7 +118,7 @@ export const SolidNearDistance = 250;
  */
 const StorageKey = 'space-game-settings-2';
 const OldStorageKey = 'space-game-settings';
-const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeWind: true, TreeBudget: true, TreeDetail: 'Normal', TreeDistance3D: 40, LeafPictureSize: 64, CompressLeafPictures: true,
+const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeWind: true, TreeBudget: true, TreeDetail: 'Normal', TreeDistance3D: 40, LeafPictureSize: 64, CompressLeafPictures: true, LeafLitter: false,
   WholeTreesWithin: 1.5, LeavesWithin: 10, GrassDistance: 12 };
 
 function load(): GameSettings {
@@ -131,6 +138,9 @@ export const Settings: GameSettings = load();
 
 /** Settings.TreePictures as the game loaded. */
 export const TreePictures = Settings.TreePictures;
+
+/** Settings.LeafLitter as the game loaded. */
+export const LeafLitter = Settings.LeafLitter;
 
 /** Changes a setting, and keeps it. */
 export function ChangeSetting<K extends keyof GameSettings>(key: K, value: GameSettings[K]) {

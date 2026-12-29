@@ -37,7 +37,7 @@ self.onmessage = (event: MessageEvent<TreeRequest>) => {
   }
   if ('detailedSeason' in message) {
     const templates = new Map<string, DetailedTemplate>();
-    const detailed = (s: number) => Detailed(plants[s], message.detailedSeason, species[s].tint, species[s].leafScale, species[s].trunkOrders, templates);
+    const detailed = (s: number) => Detailed(plants[s], message.detailedSeason, species[s].tint, species[s].leafScale, species[s].trunkOrders, templates, message.litter);
     const only = message.only;
     const trees = only !== undefined ? [detailed(only)] : plants.map((_, s) => detailed(s));
     const reply: DetailedReply = { detailedSeason: message.detailedSeason, only, trees, templates: [...templates.values()] };
@@ -532,7 +532,7 @@ function MeshTubePoints(plant: Plant): Uint32Array[] {
   return found;
 }
 
-function Detailed(plant: Plant, season: number, tint: number, leafScale: number, trunkOrders: number, templates: Map<string, DetailedTemplate>): DetailedTree {
+function Detailed(plant: Plant, season: number, tint: number, leafScale: number, trunkOrders: number, templates: Map<string, DetailedTemplate>, litter: boolean): DetailedTree {
   const { seasonKeys } = plant;
   const crop = CropWeightAt(plant.cropLoad, season);
   const clusterOf = PictureClustersOf(plant, season, leafScale, tint, trunkOrders);
@@ -578,7 +578,8 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   const found: { set: InstanceSet, template: Template, kept: { j: number, size: number, ripeness: number, at: number[], reach: number, area: number, cluster: number }[], scale: number }[] = [];
   for (const set of plant.instanceSets) {
     const template = plant.templates.get(set.template);
-    if (!template || set.litter)
+    // (The litter under it only with Settings.LeafLitter: see Litter.)
+    if (!template || (set.litter && !litter))
       continue;
     if (!templates.has(set.template))
       templates.set(set.template, DetailedTemplateOf(template, season, plant));
@@ -846,9 +847,9 @@ function Partition(items: { at: number[] }[], from: number, to: number, first: n
 
 /**
  * Verdant's litter (InstanceSet.litter: growth.leafLitterYears, fruit.groundYears): the
- * fallen leaves and fruit lying on the ground under a plant, as sets of their own. Not
- * drawn: they're left out of the trees (their crowns' clusters and pictures, the cards,
- * the trees drawn whole) and the herbs, which are a plant above the ground.
+ * fallen leaves and fruit lying on the ground under a plant, as sets of their own. No part
+ * of a crown: left out of its clusters and pictures and the cards (Merge). Drawn under the
+ * trees drawn whole (Detailed) and among the herbs only with Settings.LeafLitter.
  */
 
 /**

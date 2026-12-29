@@ -21,7 +21,7 @@ import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SeasonSteps, Si
 import { Flora } from "./Flora";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
-import { NearFade, Settings, TreeDetailFactor, TreePictures } from "../Settings";
+import { LeafLitter, NearFade, Settings, TreeDetailFactor, TreePictures } from "../Settings";
 import type { ParamsPatch } from "../../verdant/package/Verdant";
 
 /**
@@ -773,7 +773,7 @@ export default class TreeCards {
       return this.worker;
     const worker = this.worker = new Worker(TreeWorkerUrl);
     // The near trees ask for the trees whole (Settings.TreeDistance3D) through here.
-    this.near.RequestDetailed = (season, only) => worker.postMessage({ detailedSeason: season, only } satisfies TreeRequest);
+    this.near.RequestDetailed = (season, only) => worker.postMessage({ detailedSeason: season, only, litter: LeafLitter } satisfies TreeRequest);
     worker.onmessage = (event: MessageEvent<TreeReply | DetailedReply>) => {
       if ('detailedSeason' in event.data) {
         this.near.SetDetailed(event.data);
