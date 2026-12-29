@@ -41,7 +41,7 @@ function Control({ it, at }: { it: ControlItem, at: string }) {
     return <label className="ctrl" data-item={at}>
       <span className="ctrl-head"><span>{it.lbl}</span></span>
       <select name={it.k}>
-        {it.opts.map(([value, text]) => <option value={String(value)} selected={String(values[it.k]) === String(value)}>{text}</option>)}
+        {it.opts.map(([value, text]) => <option value={String(value)} selected={(it.get ? it.get() : String(values[it.k])) === String(value)}>{text}</option>)}
       </select>
     </label>;
   }

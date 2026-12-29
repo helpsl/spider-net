@@ -8,7 +8,21 @@
  * within the field's measured Range; a value outside it is clamped into it. */
 export type HexColor = `#${string}`;
 
-export type SupportMode = 'none' | 'stake' | 'trellis' | 'mesh' | 'pergola' | 'pillar' | 'wall' | 'pod';
+/** A light (environment.lights), as the structs hold it: what it is, where over time (Fixed:
+ * azimuthDeg and elevationDeg for Distant, positionM for Point; Sun: the sun's path at the
+ * site's latitude; Keyframes: a loop through its keyframes), and its light (Distant: a share of
+ * full sun's; Point: at 1 m, falling off with the square of the distance). */
+export interface Light {
+  kind?: 'None' | 'Distant' | 'Point';
+  path?: 'Fixed' | 'Sun' | 'Keyframes';
+  strength?: number;
+  azimuthDeg?: number;
+  elevationDeg?: number;
+  positionM?: [number, number, number] | null;
+  keyframes?: ({ at01?: number | null; azimuthDeg?: number; elevationDeg?: number; positionM?: [number, number, number] | null } | null)[];
+}
+
+export type SupportMode = 'none' | 'stake' | 'trellis' | 'mesh' | 'pergola' | 'pillar' | 'wall' | 'pod' | 'given';
 export type MeristemLayout = 'branching_axes' | 'basal_rosette' | 'apical_rosette' | 'caespitose_tussock';
 export type Habit = 'monopodial' | 'sympodial' | 'dichotomous';
 export type Phyllo = 'spiral' | 'distichous' | 'decussate' | 'whorled';
@@ -30,6 +44,8 @@ export type FloralSymmetry = 'actinomorphic' | 'zygomorphic';
 export type FruitAggregation = 'simple' | 'packed_drupelets';
 export type Subterranean = 'none' | 'taproot' | 'stolon_tubers';
 export type RootMedium = 'soil' | 'water_culture' | 'mist' | 'none';
+export type MediumShape = 'none' | 'surface' | 'block';
+export type Substrate = 'loam' | 'clay' | 'sand' | 'peat' | 'coir' | 'rockwool' | 'pine_bark' | 'perlite';
 export type DistichousPlane = 'random' | 'horizontal';
 export type PipeModel = 'tips' | 'leaf_area';
 
@@ -44,10 +60,12 @@ export interface FlatParams {
   gravimorphism: number;
   /** Gravimorphism: Built as in 0 g Below. Range 0.01 .. 1. Default 0.25. */
   gravimorphFloorG: number;
-  /** Light Azimuth. Range 0 .. 360. Default 45. */
-  lightAz: number;
-  /** Light Elevation. Range -20 .. 90. Default 62. */
-  lightEl: number;
+  /** Lights: up to 4, as the structs hold them (environment.lights); the shoots turn to their
+   * mean over their paths and the leaves are lit and shaded by them. Default one Distant Fixed
+   * light from azimuth 45, elevation 62. */
+  lights: Light[];
+  /** Latitude (deg, north positive): where a light on the Sun path stands. Range -90 .. 90. Default 45. */
+  latitude: number;
   /** Wind Strength. Range 0 .. 1. Default 0.25. */
   wind: number;
   /** How long, as a fraction of yearsToMaturity at most, a young plant's coarse axes carry stand-in leaves (0..1). Default 0.15. */
@@ -68,12 +86,20 @@ export interface FlatParams {
   supportRadius: number;
   /** Albedo of the support (post, wires, wall). Weathered wood about 0.1 .. 0.3, galvanised wire and painted posts up to 0.85. Range 0.02 .. 0.85 each channel. Default [0.254, 0.171, 0.093], "#8a7356". */
   supportAlbedo: HexColor;
+  /** Reach Past a Support (m): how far an axis that has come within this of a support may grow from it; there it turns back to it, or hangs where gravity pulls, and goes no further. Held from its first point within reach. null: 0.3 for Given, no limit for the built-in kinds. Range 0.02 .. 5. Default null. */
+  supportReach: number | null;
+  /** With supportMode 'given': the caller's posts, pipes, rails and wires, each the points within radius (m) of the segment start..end (m, plant frame); climbed and kept out of, not drawn. No control: given whole. Default []. */
+  supportCapsules: { start: [number, number, number]; end: [number, number, number]; radius: number }[];
+  /** With supportMode 'given': the caller's walls, fences, shelves and planks, each center ± its three perpendicular half axes (m, plant frame); held and kept out of, not drawn. No control: given whole. Default []. */
+  supportBoxes: { center: [number, number, number]; halfAxes: [[number, number, number], [number, number, number], [number, number, number]] }[];
   /** Ontogenetic Age. Range 0.08 .. 1. Default 1. */
   ontogenyAge: number;
   /** Years To Maturity. Range 1 .. 200. Default 1. */
   yearsToMaturity: number;
   /** Leaf Longevity (Years on the Shoot). Range 0.5 .. 40. Default 3. */
   foliageSeasons: number;
+  /** Twig Extension (Years): how many years a fine lateral twig goes on lengthening from its terminal bud, so lit twigs keep making leafy shoot after the crown's growth front slows (shaded ones still die at the shade checks); 1 grown in its first year. Range 1 .. 20. Default 1. */
+  twigExtensionYears: number;
   /** Leaf Litter (Years on the Ground): how long a fallen leaf lies under the plant before it has rotted; 0 none. Range 0 .. 10. Default 0. */
   leafLitterYears: number;
   /** Water Surface Y (m). Range 0 .. 8. Default 0. */
@@ -90,6 +116,18 @@ export interface FlatParams {
   groundAspect: number;
   /** Root Medium: what the roots grow in. Default "soil". */
   rootMedium: RootMedium;
+  /** Medium Surface: the growing medium drawn under the plant for its roots to end in (PlantOutput.medium); "surface" its top at the soil line, a disc; "block" a cylinder down from it (a plug, a root ball, a pot's fill). Changes nothing of the plant. Default "none". */
+  mediumShape: MediumShape;
+  /** Medium Substrate: its measured colour, wetting, grain and roughness. Default "loam". */
+  mediumSubstrate: Substrate;
+  /** Medium Radius (m; null = in soil the roots' spread, out of soil a plug's round the stems' bases). Range 0.005 .. 40. Default null. */
+  mediumRadius: number | null;
+  /** Medium Depth (m), a block's (null = in soil the roots' depth, out of soil 1.5 × the radius). Range 0.005 .. 10. Default null. */
+  mediumDepth: number | null;
+  /** Medium Albedo, dry (null = the substrate's measured). Dark peat and bark about 0.03 .. 0.12, mineral soils 0.08 .. 0.5, stone wool and perlite up to 0.85. Range 0.02 .. 0.85 each channel. Default null. */
+  mediumAlbedo: HexColor | null;
+  /** Medium Moisture, 0 dry .. 1 saturated: the surface darkens as it wets (null = the site's soil moisture in soil, else by the root medium). Range 0 .. 1. Default null. */
+  mediumMoisture: number | null;
   /** Site: Warmest Month's Mean Temperature (°C; null = not given). Default null. */
   warmestMonthC: number | null;
   /** Site: Coldest Month's Mean Temperature (°C; null = not given). Default null. */
@@ -102,6 +140,10 @@ export interface FlatParams {
   soilFertility: number | null;
   /** Site: Soil pH (null = not given). Range 3 .. 9. Default null. */
   soilPH: number | null;
+  /** Dead For (years): grown, as if alive, to its age and season, then dead this long and drying where it stands: leaves brown, shrink across, fold, curl and in time break off (litter with leafLitterYears; left out at 0 g); green stems take the dead bark's albedo and thin; petals fall; fruit falls or shrinks to its dry mass. 0 = alive. Range 0 .. 100. Default 0. */
+  deadYears: number;
+  /** Dryness of a dead plant's tissue, 0 fresh .. 1 air-dry (null = from the time dead: leaves in about a week, green stems in about three weeks, fleshy fruit in about two months). Range 0 .. 1. Default null. */
+  dryness: number | null;
   /** Growth Form. Default "branching_axes". */
   meristemLayout: MeristemLayout;
   /** Branching Pattern. Default "sympodial". */
@@ -235,6 +277,8 @@ export interface FlatParams {
   sag: number;
   /** Phototropism. Range -0.5 .. 1.5. Default 0.45. */
   photo: number;
+  /** Setting Out Toward the Light: below 0.3 g, how far a main stem's first direction turns from the vertical toward the light (1 along it at 0 g, none from 0.3 g up; 0 upright). Order 0's only. Range 0 .. 1. Default 0. */
+  setOutTowardLight: number;
   /** Autotropism. Range 0 .. 1. Default 0.3. */
   auto: number;
   /** Axis Torsion (Twist, °/m). Range -40 .. 40. Default 4. */
@@ -287,6 +331,8 @@ export interface FlatParams {
   marginRuffle: number;
   /** Rosette Heading (Bulb). Range 0 .. 1. Default 0. */
   rosetteHeading: number;
+  /** Rosette Turn To The Light: how far a basal rosette turns its axis, and its leaves, toward the light (1: along it). Range 0 .. 1. Default 0. */
+  rosetteLightTurn: number;
   /**
    * Leaf Density: sets the leaves per bud when leavesPerCluster is null (auto: 2 × this per
    * bud, 3 × on a ribbed stem), and the number of leaves in a basal rosette or tussock (26 ×,
@@ -550,6 +596,8 @@ export interface FlatParams {
   fruitSizeAtSet: number;
   /** Fallen Fruit (Years on the Ground): how long a fallen fruit lies under the plant before it has rotted, been eaten or sprouted; 0 none. Range 0 .. 10. Default 0. */
   fruitGroundYears: number;
+  /** Fruit Water Content: water as a share of a ripe fruit's fresh mass; a dead plant's fruit dries to the rest, shrinking with it (tomato 0.945, apple 0.86, a pod or nut 0.05 .. 0.15). Range 0 .. 0.98. Default 0.85. */
+  fruitWaterContent: number;
   /** Seeds set in the flat face a distal truncation leaves, on the golden angle (a lotus's receptacle holds about 10 .. 30); 0 = none. Range 0 .. 60. Default 0. */
   fruitFaceSeeds: number;
   /** A face seed's radius across (m) on a full-size fruit; it is a little longer along the axis. Range 0.001 .. 0.05. Default 0.005. */
@@ -977,6 +1025,10 @@ export interface FlatParams {
   rosetteInnerDeg: number | null;
   /** Pitch (degrees from vertical) of a rosette's outer leaves. null: derived (auto). Default null. */
   rosetteOuterDeg: number | null;
+  /** Rosette Start Angle: the azimuth (degrees about the plant's axis, from its x axis toward its z axis; an apical rosette's from its stem tip's normal) of a rosette's first leaf, the rest following on the divergence angle; basal and apical rosettes and tussocks. null: from the seed while rosetteIndividuality is above 0, else 0. Range 0 .. 360. Default null. */
+  rosetteStartDeg: number | null;
+  /** Rosette Individuality: how far the seed moves a rosette's leaf count (up to ±30 % at 1), leaf size (±20 %) and pitch (±0.12 of it) plant to plant, and each leaf's pitch (±7°) and size (±10 %); above 0 the first leaf's azimuth comes from the seed too. 0: every seed's rosette the same. Suggested about 0.5 for a uniform cultivar, 0.8 .. 1 for a wild rosette. Range 0 .. 1. Default 0. */
+  rosetteIndividuality: number;
   /** Arc (degrees, 30..360) a tier's units spread over round the axis. Default 360. */
   unitArcDeg: number;
   /** How far a tier's units point outward (with unitAlong). Default 0.86. */

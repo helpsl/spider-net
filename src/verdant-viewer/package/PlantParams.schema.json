@@ -87,8 +87,25 @@
       "description": "What the roots grow in: soil; aerated nutrient solution (hydroponics); misted air (aeroponics); or nothing, with no water supply.",
       "enum": ["Soil", "WaterCulture", "Mist", "None"]
     },
+    "LightKind": {
+      "description": "What a light is (environment.lights): none; a distant light, its rays parallel (the sun, a bright sky to one side); or a point near the plant (a grow light, a bulb, a window's patch of sky), its light falling off with the square of the distance.",
+      "enum": ["None", "Distant", "Point"]
+    },
+    "LightPath": {
+      "description": "Where a light is over time: fixed; the sun's path over the site's day through the growing season (environment.latitudeDeg); or a loop through keyframes (a lamp on a gantry, a light circling the plant, an orbit).",
+      "enum": ["Fixed", "Sun", "Keyframes"]
+    },
     "SupportKind": {
-      "enum": ["None", "Stake", "Trellis", "Mesh", "Pergola", "Pillar", "Wall", "Pod"]
+      "description": "What the plant grows on: none; one of the built-in props, drawn with it (meshes.support); or Given, the caller's own shapes (support.capsules and support.boxes), not drawn.",
+      "enum": ["None", "Stake", "Trellis", "Mesh", "Pergola", "Pillar", "Wall", "Pod", "Given"]
+    },
+    "MediumShape": {
+      "description": "The growing medium's own surface in the output (PlantOutput.medium): none; its surface at the soil line, a disc; or a block of it under that line, a cylinder (a plug, a root ball, a pot's fill).",
+      "enum": ["None", "Surface", "Block"]
+    },
+    "Substrate": {
+      "description": "What the medium is made of: mineral soils by texture; peat-based potting compost; coconut coir; stone wool (a hydroponic plug or slab); composted pine bark (an orchid's or a mulch); perlite.",
+      "enum": ["Loam", "Clay", "Sand", "Peat", "Coir", "Rockwool", "PineBark", "Perlite"]
     },
     "TerminalOrgan": {
       "enum": ["None", "BractBud", "VegetativeCrown"]
@@ -1279,6 +1296,13 @@
           "maximum": 1.5,
           "default": 0.45
         },
+        "setOutTowardLight01": {
+          "description": "Setting Out Toward the Light: below 0.3 g, how far a main stem's first direction (and a sucker's) turns from the vertical toward the light, as a seedling's does when no gravity holds it upright: 1 along the light at 0 g, fading to none at 0.3 g. 0 = upright as on Earth. Order 0's only.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
         "autotropism01": {
           "description": "Autotropism.",
           "type": "number",
@@ -1311,7 +1335,7 @@
           "default": 8
         }
       },
-      "required": ["gravitropism", "gravitropismOnset", "phototropism", "autotropism01", "selfWeightSag", "flexuralCompliance", "bendLimit", "stemModulusGpa"],
+      "required": ["gravitropism", "gravitropismOnset", "phototropism", "setOutTowardLight01", "autotropism01", "selfWeightSag", "flexuralCompliance", "bendLimit", "stemModulusGpa"],
       "additionalProperties": false
     },
     "TropismPatch": {
@@ -1338,6 +1362,13 @@
           "minimum": -0.5,
           "maximum": 1.5,
           "default": 0.45
+        },
+        "setOutTowardLight01": {
+          "description": "Setting Out Toward the Light: below 0.3 g, how far a main stem's first direction (and a sucker's) turns from the vertical toward the light, as a seedling's does when no gravity holds it upright: 1 along the light at 0 g, fading to none at 0.3 g. 0 = upright as on Earth. Order 0's only.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
         },
         "autotropism01": {
           "description": "Autotropism.",
@@ -4296,7 +4327,7 @@
       "type": "object",
       "properties": {
         "gravityMps2": {
-          "description": "Gravity (m/s²). 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG). Below 1 g the main axis follows the light harder (up to 0.3 g), laterals stand out toward a right angle, nutation weakens, and roots run shallow, wander and turn from the light: docs/gravity.md.",
+          "description": "Gravity (m/s²). 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG). Below 1 g the main axis follows the light harder (up to 0.3 g, and below it can set out from the seed toward the light: tropism.setOutTowardLight01), laterals stand out toward a right angle, nutation weakens, and roots run shallow, wander and turn from the light: docs/gravity.md.",
           "type": "number",
           "minimum": 0,
           "maximum": 15,
@@ -4323,19 +4354,19 @@
           "maximum": 1,
           "default": 0.25
         },
-        "lightAzimuthDeg": {
-          "description": "Light Azimuth. Plant frame, from +X toward +Z.",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 360,
-          "default": 45
+        "lights": {
+          "description": "Lights: up to 4, each a parameter (Light): what it is, how strong, and where over time. The light at a point is the sum of theirs, each averaged over its path: the shoots turn to the mean of its directions, weighted by its light there (phototropism), the leaves are lit and shaded by it, shaded shoots are shed by it, and at low gravity a seedling can set out toward it. Directions are in the plant's frame: an azimuth from +X (north) toward +Z (east), a compass bearing, and an elevation above the horizontal. The default is one distant light, fixed, from azimuth 45 and elevation 62: the sun over an open site.",
+          "type": "array",
+          "items": { "anyOf": [{ "$ref": "#/$defs/Light" }, { "type": "null" }] },
+          "maxItems": 4,
+          "default": [{"kind":"Distant","path":"Fixed","strength":1,"azimuthDeg":45,"elevationDeg":62,"positionM":null,"keyframes":[]}]
         },
-        "lightElevationDeg": {
-          "description": "Light Elevation. Above the horizontal.",
+        "latitudeDeg": {
+          "description": "Latitude (deg) of the site, north positive: where a light on the Sun path stands.",
           "type": "number",
-          "minimum": -20,
+          "minimum": -90,
           "maximum": 90,
-          "default": 62
+          "default": 45
         },
         "season01": {
           "description": "Season. The time of year shown: 0 start of spring .. 1 end of winter (leaves' colour and fall, flowers and fruit by the growth dates); only what's drawn, not what's built.",
@@ -4394,14 +4425,14 @@
           "default": 0
         },
         "groundSlopeDeg": {
-          "description": "Ground Slope (deg). The soil's incline under the plant: lateral roots run along it and aerial roots anchor on it. The stems stay upright. 0 = level.",
+          "description": "Ground Slope (deg). The soil's incline under the plant: lateral roots run along it and aerial roots anchor on it, and it hides the low sun on its uphill side (a light on the Sun path). The stems stay upright. 0 = level.",
           "type": "number",
           "minimum": 0,
           "maximum": 60,
           "default": 0
         },
         "groundAspectDeg": {
-          "description": "Ground Aspect (deg). The downhill bearing of the slope, about the up axis from +x towards +z (as lightAzimuthDeg).",
+          "description": "Ground Aspect (deg). The downhill bearing of the slope, about the up axis from +x towards +z (as a light's azimuthDeg). A slope hides the sun on the Sun path while it is below the slope's horizon.",
           "type": "number",
           "minimum": 0,
           "maximum": 360,
@@ -4448,11 +4479,28 @@
           "maximum": 9,
           "default": null
         },
+        "deadForYears": {
+          "description": "Dead For (years): a plant grown, as if alive, to its age and season, then dead this long, drying where it stands (an abandoned garden, a drought, autumn's crop remains, a neglected house plant); 0 alive. The season is when it died: what was on it then stays, as the season shows it. Its leaves turn rosette.deadLeafAlbedo, shrink across (by a fifth: Blonder et al. 2012 measured dried leaves 22% smaller in area, at most 82%), fold along their midribs, curl and crinkle, and a compound leaf's leaflets fold down, whatever the gravity (drying drives it; only their droop is weight). With time a share breaks off (DRIED_LEAVES_HELD: about a third stay, our judgement), lying as litter for growth.leafLitterYears where the plant drops litter, and left out at 0 g, where nothing lands. Green stems take wood.deadBarkAlbedo and thin by a third (herbaceous stems are mostly water); wood keeps its bark. Fruit shrinks to its dry mass (fruit.waterContent01) and darkens, and most falls in the first year (left out); petals wither and fall. Not a dead seedling: environment.rootMedium None and the site's limits still make those (PlantOutput.site.dead), which this does not change.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0
+        },
+        "dryness01": {
+          "description": "Dryness, 0 fresh .. 1 air-dry, of every tissue of a dead plant (deadForYears above 0). null: from the time dead and the tissue: leaves in about a week (field-cured hay is dry in 3 .. 5 days), green stems in about three weeks, fleshy fruit in about two months (each 1 - exp(-years / its time)).",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
         "support": {
           "$ref": "#/$defs/Support"
+        },
+        "medium": {
+          "$ref": "#/$defs/Medium"
         }
       },
-      "required": ["gravityMps2", "gravitySenseHalfG", "gravimorphism", "gravimorphismFloorG", "lightAzimuthDeg", "lightElevationDeg", "season01", "skyLight01", "lightExtinctionK", "windStrength01", "windSpeedAtFullMps", "waterSurfaceHeightM", "fluidCurrent01", "substrateTiltDeg", "groundSlopeDeg", "groundAspectDeg", "rootMedium", "warmestMonthMeanC", "coldestMonthMeanC", "soilMoisture01", "soilDepthM", "soilFertility01", "soilPH", "support"],
+      "required": ["gravityMps2", "gravitySenseHalfG", "gravimorphism", "gravimorphismFloorG", "lights", "latitudeDeg", "season01", "skyLight01", "lightExtinctionK", "windStrength01", "windSpeedAtFullMps", "waterSurfaceHeightM", "fluidCurrent01", "substrateTiltDeg", "groundSlopeDeg", "groundAspectDeg", "rootMedium", "warmestMonthMeanC", "coldestMonthMeanC", "soilMoisture01", "soilDepthM", "soilFertility01", "soilPH", "deadForYears", "dryness01", "support", "medium"],
       "additionalProperties": false
     },
     "EnvironmentPatch": {
@@ -4460,7 +4508,7 @@
       "type": "object",
       "properties": {
         "gravityMps2": {
-          "description": "Gravity (m/s²). 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG). Below 1 g the main axis follows the light harder (up to 0.3 g), laterals stand out toward a right angle, nutation weakens, and roots run shallow, wander and turn from the light: docs/gravity.md.",
+          "description": "Gravity (m/s²). 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG). Below 1 g the main axis follows the light harder (up to 0.3 g, and below it can set out from the seed toward the light: tropism.setOutTowardLight01), laterals stand out toward a right angle, nutation weakens, and roots run shallow, wander and turn from the light: docs/gravity.md.",
           "type": "number",
           "minimum": 0,
           "maximum": 15,
@@ -4487,19 +4535,19 @@
           "maximum": 1,
           "default": 0.25
         },
-        "lightAzimuthDeg": {
-          "description": "Light Azimuth. Plant frame, from +X toward +Z.",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 360,
-          "default": 45
+        "lights": {
+          "description": "Lights: up to 4, each a parameter (Light): what it is, how strong, and where over time. The light at a point is the sum of theirs, each averaged over its path: the shoots turn to the mean of its directions, weighted by its light there (phototropism), the leaves are lit and shaded by it, shaded shoots are shed by it, and at low gravity a seedling can set out toward it. Directions are in the plant's frame: an azimuth from +X (north) toward +Z (east), a compass bearing, and an elevation above the horizontal. The default is one distant light, fixed, from azimuth 45 and elevation 62: the sun over an open site.",
+          "type": "array",
+          "items": { "anyOf": [{ "$ref": "#/$defs/LightPatch" }, { "type": "null" }] },
+          "maxItems": 4,
+          "default": [{"kind":"Distant","path":"Fixed","strength":1,"azimuthDeg":45,"elevationDeg":62,"positionM":null,"keyframes":[]}]
         },
-        "lightElevationDeg": {
-          "description": "Light Elevation. Above the horizontal.",
+        "latitudeDeg": {
+          "description": "Latitude (deg) of the site, north positive: where a light on the Sun path stands.",
           "type": "number",
-          "minimum": -20,
+          "minimum": -90,
           "maximum": 90,
-          "default": 62
+          "default": 45
         },
         "season01": {
           "description": "Season. The time of year shown: 0 start of spring .. 1 end of winter (leaves' colour and fall, flowers and fruit by the growth dates); only what's drawn, not what's built.",
@@ -4558,14 +4606,14 @@
           "default": 0
         },
         "groundSlopeDeg": {
-          "description": "Ground Slope (deg). The soil's incline under the plant: lateral roots run along it and aerial roots anchor on it. The stems stay upright. 0 = level.",
+          "description": "Ground Slope (deg). The soil's incline under the plant: lateral roots run along it and aerial roots anchor on it, and it hides the low sun on its uphill side (a light on the Sun path). The stems stay upright. 0 = level.",
           "type": "number",
           "minimum": 0,
           "maximum": 60,
           "default": 0
         },
         "groundAspectDeg": {
-          "description": "Ground Aspect (deg). The downhill bearing of the slope, about the up axis from +x towards +z (as lightAzimuthDeg).",
+          "description": "Ground Aspect (deg). The downhill bearing of the slope, about the up axis from +x towards +z (as a light's azimuthDeg). A slope hides the sun on the Sun path while it is below the slope's horizon.",
           "type": "number",
           "minimum": 0,
           "maximum": 360,
@@ -4612,18 +4660,304 @@
           "maximum": 9,
           "default": null
         },
+        "deadForYears": {
+          "description": "Dead For (years): a plant grown, as if alive, to its age and season, then dead this long, drying where it stands (an abandoned garden, a drought, autumn's crop remains, a neglected house plant); 0 alive. The season is when it died: what was on it then stays, as the season shows it. Its leaves turn rosette.deadLeafAlbedo, shrink across (by a fifth: Blonder et al. 2012 measured dried leaves 22% smaller in area, at most 82%), fold along their midribs, curl and crinkle, and a compound leaf's leaflets fold down, whatever the gravity (drying drives it; only their droop is weight). With time a share breaks off (DRIED_LEAVES_HELD: about a third stay, our judgement), lying as litter for growth.leafLitterYears where the plant drops litter, and left out at 0 g, where nothing lands. Green stems take wood.deadBarkAlbedo and thin by a third (herbaceous stems are mostly water); wood keeps its bark. Fruit shrinks to its dry mass (fruit.waterContent01) and darkens, and most falls in the first year (left out); petals wither and fall. Not a dead seedling: environment.rootMedium None and the site's limits still make those (PlantOutput.site.dead), which this does not change.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0
+        },
+        "dryness01": {
+          "description": "Dryness, 0 fresh .. 1 air-dry, of every tissue of a dead plant (deadForYears above 0). null: from the time dead and the tissue: leaves in about a week (field-cured hay is dry in 3 .. 5 days), green stems in about three weeks, fleshy fruit in about two months (each 1 - exp(-years / its time)).",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
         "support": {
           "$ref": "#/$defs/SupportPatch"
+        },
+        "medium": {
+          "$ref": "#/$defs/MediumPatch"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Medium": {
+      "description": "The growing medium drawn under the plant (PlantOutput.medium): a scene prop, as a support is, for the roots to end in. It changes nothing of the plant.",
+      "type": "object",
+      "properties": {
+        "shape": {
+          "description": "Medium Surface. None (the default): not output. Surface: the medium's top at the soil line, a disc. Block: a cylinder of it down from the soil line (a plug, a root ball, a pot's fill).",
+          "$ref": "#/$defs/MediumShape",
+          "default": "None"
+        },
+        "substrate": {
+          "description": "Medium Substrate. Its measured colour, wetting, grain and roughness (GrowingMedium).",
+          "$ref": "#/$defs/Substrate",
+          "default": "Loam"
+        },
+        "radiusM": {
+          "description": "Medium Radius (m). null: in soil the roots' spread (their farthest point from the plant's axis, and their radius, with a tenth more); out of soil a plug's, three collar radii round the stems' bases, at least 12 mm.",
+          "type": ["number", "null"],
+          "minimum": 0.005,
+          "maximum": 40,
+          "default": null
+        },
+        "depthM": {
+          "description": "Medium Depth (m): a Block's. null: in soil the roots' depth (their deepest point below the soil line, and their radius, with a tenth more); out of soil 1.5 × the radius.",
+          "type": ["number", "null"],
+          "minimum": 0.005,
+          "maximum": 10,
+          "default": null
+        },
+        "albedo": {
+          "description": "Medium Albedo, dry. null: the substrate's measured dry albedo. Measured, dry: dark peat and bark about 0.03 .. 0.12, mineral soils 0.08 .. 0.5, stone wool and perlite up to 0.85.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.02, "maximum": 0.85 },
+          "default": null
+        },
+        "moisture01": {
+          "description": "Medium Moisture, 0 dry .. 1 saturated: the surface darkens as it wets. null: environment.soilMoisture01 in soil (0.5 when that is null), 1 in water culture, 0.8 in mist, 0 bare-rooted.",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        }
+      },
+      "required": ["shape", "substrate", "radiusM", "depthM", "albedo", "moisture01"],
+      "additionalProperties": false
+    },
+    "MediumPatch": {
+      "description": "The growing medium drawn under the plant (PlantOutput.medium): a scene prop, as a support is, for the roots to end in. It changes nothing of the plant. (a patch: any of the values)",
+      "type": "object",
+      "properties": {
+        "shape": {
+          "description": "Medium Surface. None (the default): not output. Surface: the medium's top at the soil line, a disc. Block: a cylinder of it down from the soil line (a plug, a root ball, a pot's fill).",
+          "$ref": "#/$defs/MediumShape",
+          "default": "None"
+        },
+        "substrate": {
+          "description": "Medium Substrate. Its measured colour, wetting, grain and roughness (GrowingMedium).",
+          "$ref": "#/$defs/Substrate",
+          "default": "Loam"
+        },
+        "radiusM": {
+          "description": "Medium Radius (m). null: in soil the roots' spread (their farthest point from the plant's axis, and their radius, with a tenth more); out of soil a plug's, three collar radii round the stems' bases, at least 12 mm.",
+          "type": ["number", "null"],
+          "minimum": 0.005,
+          "maximum": 40,
+          "default": null
+        },
+        "depthM": {
+          "description": "Medium Depth (m): a Block's. null: in soil the roots' depth (their deepest point below the soil line, and their radius, with a tenth more); out of soil 1.5 × the radius.",
+          "type": ["number", "null"],
+          "minimum": 0.005,
+          "maximum": 10,
+          "default": null
+        },
+        "albedo": {
+          "description": "Medium Albedo, dry. null: the substrate's measured dry albedo. Measured, dry: dark peat and bark about 0.03 .. 0.12, mineral soils 0.08 .. 0.5, stone wool and perlite up to 0.85.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.02, "maximum": 0.85 },
+          "default": null
+        },
+        "moisture01": {
+          "description": "Medium Moisture, 0 dry .. 1 saturated: the surface darkens as it wets. null: environment.soilMoisture01 in soil (0.5 when that is null), 1 in water culture, 0.8 in mist, 0 bare-rooted.",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "Light": {
+      "description": "A light (environment.lights).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "What it is. None: no light (the struct's default: an element past the default list, or past a list given whole, is none; one given within the default list starts as its light).",
+          "$ref": "#/$defs/LightKind",
+          "default": "None"
+        },
+        "path": {
+          "description": "Where it is over time. Fixed: azimuthDeg and elevationDeg (Distant) or positionM (Point). Sun: the sun's path (a distant light whatever kind is not None): at environment.latitudeDeg, at the hours it is up on days through the growing season (spring to autumn equinox, season01 0 .. 0.5; on the site's hemisphere), dimmed by the air it crosses (air mass, Kasten and Young 1989; Meinel's 0.7^(AM^0.678)) as a share of the overhead sun's and hidden below a sloping ground's horizon (environment.groundSlopeDeg), its light the mean over those hours. Keyframes: a loop through keyframes in the order of their at01, from the last back to the first, moving evenly between them (each a direction for Distant, a position for Point), its light the mean over the loop.",
+          "$ref": "#/$defs/LightPath",
+          "default": "Fixed"
+        },
+        "strength": {
+          "description": "Its light: Distant, as a share of what the plant needs to grow as in full sun (1, the overhead sun's on the Sun path); Point, that at 1 m (inverse square: 4 lights a leaf 2 m from it as the sun would; a point nearer than 5 cm is lit as at 5 cm). A point's light past what the plant needs is all it needs.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 1
+        },
+        "azimuthDeg": {
+          "description": "Azimuth (deg) a Distant light comes from on the Fixed path.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360,
+          "default": 45
+        },
+        "elevationDeg": {
+          "description": "Elevation (deg) a Distant light comes from on the Fixed path, above the horizontal.",
+          "type": "number",
+          "minimum": -20,
+          "maximum": 90,
+          "default": 62
+        },
+        "positionM": {
+          "description": "Where a Point light is on the Fixed path, [x, y, z] (m, the plant's frame: the base at the origin, +Y up). null: nowhere, no light.",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3,
+          "type": ["array", "null"],
+          "default": null
+        },
+        "keyframes": {
+          "description": "The Keyframes path's keyframes.",
+          "type": "array",
+          "items": { "anyOf": [{ "$ref": "#/$defs/LightKeyframe" }, { "type": "null" }] },
+          "maxItems": 4,
+          "default": []
+        }
+      },
+      "required": ["kind", "path", "strength", "azimuthDeg", "elevationDeg", "positionM", "keyframes"],
+      "additionalProperties": false
+    },
+    "LightPatch": {
+      "description": "A light (environment.lights). (a patch: any of the values)",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "What it is. None: no light (the struct's default: an element past the default list, or past a list given whole, is none; one given within the default list starts as its light).",
+          "$ref": "#/$defs/LightKind",
+          "default": "None"
+        },
+        "path": {
+          "description": "Where it is over time. Fixed: azimuthDeg and elevationDeg (Distant) or positionM (Point). Sun: the sun's path (a distant light whatever kind is not None): at environment.latitudeDeg, at the hours it is up on days through the growing season (spring to autumn equinox, season01 0 .. 0.5; on the site's hemisphere), dimmed by the air it crosses (air mass, Kasten and Young 1989; Meinel's 0.7^(AM^0.678)) as a share of the overhead sun's and hidden below a sloping ground's horizon (environment.groundSlopeDeg), its light the mean over those hours. Keyframes: a loop through keyframes in the order of their at01, from the last back to the first, moving evenly between them (each a direction for Distant, a position for Point), its light the mean over the loop.",
+          "$ref": "#/$defs/LightPath",
+          "default": "Fixed"
+        },
+        "strength": {
+          "description": "Its light: Distant, as a share of what the plant needs to grow as in full sun (1, the overhead sun's on the Sun path); Point, that at 1 m (inverse square: 4 lights a leaf 2 m from it as the sun would; a point nearer than 5 cm is lit as at 5 cm). A point's light past what the plant needs is all it needs.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 1
+        },
+        "azimuthDeg": {
+          "description": "Azimuth (deg) a Distant light comes from on the Fixed path.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360,
+          "default": 45
+        },
+        "elevationDeg": {
+          "description": "Elevation (deg) a Distant light comes from on the Fixed path, above the horizontal.",
+          "type": "number",
+          "minimum": -20,
+          "maximum": 90,
+          "default": 62
+        },
+        "positionM": {
+          "description": "Where a Point light is on the Fixed path, [x, y, z] (m, the plant's frame: the base at the origin, +Y up). null: nowhere, no light.",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3,
+          "type": ["array", "null"],
+          "default": null
+        },
+        "keyframes": {
+          "description": "The Keyframes path's keyframes.",
+          "type": "array",
+          "items": { "anyOf": [{ "$ref": "#/$defs/LightKeyframePatch" }, { "type": "null" }] },
+          "maxItems": 4,
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "LightKeyframe": {
+      "description": "A keyframe of a light's Keyframes path.",
+      "type": "object",
+      "properties": {
+        "at01": {
+          "description": "When, as a share of the loop. null (the default): no keyframe.",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "azimuthDeg": {
+          "description": "Azimuth (deg) a Distant light comes from here.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360,
+          "default": 45
+        },
+        "elevationDeg": {
+          "description": "Elevation (deg) a Distant light comes from here.",
+          "type": "number",
+          "minimum": -20,
+          "maximum": 90,
+          "default": 62
+        },
+        "positionM": {
+          "description": "Where a Point light is here, [x, y, z] (m). null: not a keyframe of a Point light.",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3,
+          "type": ["array", "null"],
+          "default": null
+        }
+      },
+      "required": ["at01", "azimuthDeg", "elevationDeg", "positionM"],
+      "additionalProperties": false
+    },
+    "LightKeyframePatch": {
+      "description": "A keyframe of a light's Keyframes path. (a patch: any of the values)",
+      "type": "object",
+      "properties": {
+        "at01": {
+          "description": "When, as a share of the loop. null (the default): no keyframe.",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "azimuthDeg": {
+          "description": "Azimuth (deg) a Distant light comes from here.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360,
+          "default": 45
+        },
+        "elevationDeg": {
+          "description": "Elevation (deg) a Distant light comes from here.",
+          "type": "number",
+          "minimum": -20,
+          "maximum": 90,
+          "default": 62
+        },
+        "positionM": {
+          "description": "Where a Point light is here, [x, y, z] (m). null: not a keyframe of a Point light.",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3,
+          "type": ["array", "null"],
+          "default": null
         }
       },
       "additionalProperties": false
     },
     "Support": {
-      "description": "A support the plant grows on (a scene prop, meshes.support).",
+      "description": "A support the plant grows on (a scene prop, meshes.support), or the caller's own shapes.",
       "type": "object",
       "properties": {
         "kind": {
-          "description": "Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod.",
+          "description": "Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod, Given (the caller's capsules and boxes).",
           "$ref": "#/$defs/SupportKind",
           "default": "None"
         },
@@ -4674,17 +5008,36 @@
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.02, "maximum": 0.85 },
           "default": [0.254, 0.171, 0.093]
+        },
+        "capsules": {
+          "description": "With kind Given: posts, pipes, rails, wires and beams, each the points within its radius of a segment (PlantOutput's SupportCapsule without its colour). Climbers climb them and every axis keeps out of them, turned aside or stopped at their surface. Not drawn: the caller has them.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/GivenCapsule" },
+          "default": []
+        },
+        "boxes": {
+          "description": "With kind Given: walls, fences, shelves and planks, each a box (PlantOutput's SupportBox without its colour), held and kept out of as the capsules are. Not drawn.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/GivenBox" },
+          "default": []
+        },
+        "reachM": {
+          "description": "Reach Past a Support (m): how far an axis that has come within this of a support may grow from it; there it turns back to it, or hangs where gravity pulls, and goes no further. Held from its first point within reach (a stem rooted further off grows to the support freely). null: 0.3 for Given, no limit for the built-in kinds.",
+          "type": ["number", "null"],
+          "minimum": 0.02,
+          "maximum": 5,
+          "default": null
         }
       },
-      "required": ["kind", "heightM", "offsetM", "spanM", "wireSpacingM", "lowestWireM", "postRadiusM", "albedo"],
+      "required": ["kind", "heightM", "offsetM", "spanM", "wireSpacingM", "lowestWireM", "postRadiusM", "albedo", "capsules", "boxes", "reachM"],
       "additionalProperties": false
     },
     "SupportPatch": {
-      "description": "A support the plant grows on (a scene prop, meshes.support). (a patch: any of the values)",
+      "description": "A support the plant grows on (a scene prop, meshes.support), or the caller's own shapes. (a patch: any of the values)",
       "type": "object",
       "properties": {
         "kind": {
-          "description": "Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod.",
+          "description": "Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod, Given (the caller's capsules and boxes).",
           "$ref": "#/$defs/SupportKind",
           "default": "None"
         },
@@ -4735,8 +5088,77 @@
           "$ref": "#/$defs/Albedo",
           "items": { "minimum": 0.02, "maximum": 0.85 },
           "default": [0.254, 0.171, 0.093]
+        },
+        "capsules": {
+          "description": "With kind Given: posts, pipes, rails, wires and beams, each the points within its radius of a segment (PlantOutput's SupportCapsule without its colour). Climbers climb them and every axis keeps out of them, turned aside or stopped at their surface. Not drawn: the caller has them.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/GivenCapsule" },
+          "default": []
+        },
+        "boxes": {
+          "description": "With kind Given: walls, fences, shelves and planks, each a box (PlantOutput's SupportBox without its colour), held and kept out of as the capsules are. Not drawn.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/GivenBox" },
+          "default": []
+        },
+        "reachM": {
+          "description": "Reach Past a Support (m): how far an axis that has come within this of a support may grow from it; there it turns back to it, or hangs where gravity pulls, and goes no further. Held from its first point within reach (a stem rooted further off grows to the support freely). null: 0.3 for Given, no limit for the built-in kinds.",
+          "type": ["number", "null"],
+          "minimum": 0.02,
+          "maximum": 5,
+          "default": null
         }
       },
+      "additionalProperties": false
+    },
+    "GivenCapsule": {
+      "description": "A capsule of support.capsules, in the plant's frame (m, +Y up, the plant's base at the origin).",
+      "type": "object",
+      "properties": {
+        "start": {
+          "description": "The segment's start (m).",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3,
+          "type": "array"
+        },
+        "end": {
+          "description": "The segment's end (m); the start again for a ball.",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3,
+          "type": "array"
+        },
+        "radius": {
+          "description": "Its radius (m): a 40 mm pipe's 0.02.",
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 5
+        }
+      },
+      "required": ["start", "end", "radius"],
+      "additionalProperties": false
+    },
+    "GivenBox": {
+      "description": "A box of support.boxes, in the plant's frame (m): the points center ± a share of each half axis.",
+      "type": "object",
+      "properties": {
+        "center": {
+          "description": "Its centre (m).",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3,
+          "type": "array"
+        },
+        "halfAxes": {
+          "description": "Its three half axes (m), each a direction and half the box's length along it, at right angles to each other.",
+          "items": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+          "minItems": 3,
+          "maxItems": 3,
+          "type": "array"
+        }
+      },
+      "required": ["center", "halfAxes"],
       "additionalProperties": false
     },
     "Growth": {
@@ -4757,8 +5179,15 @@
           "maximum": 40,
           "default": 3
         },
+        "twigExtensionYears": {
+          "description": "Twig Extension (Years): how many years a fine lateral twig (an axis with no laterals of its own, off its parent below the parent's tip) goes on lengthening from its terminal bud, its length laid down over them, a year's increment at a time: so long after the crown's growth front has slowed, its tip still makes new leafy shoot and its last foliageSeasons of growth keep their leaves. A twig in too deep a shade for its order's shadeTolerance01 still loses its leaves and dies at the shade checks, so only lit twigs live on. 1 = grown in its first year (as the plant's other twigs). A conifer's lateral branchlet extends from its terminal bud each year it is lit, a spray holding several years' increments (Kozlowski and Pallardy, Physiology of Woody Plants); a short shoot or spur likewise for years.",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 1
+        },
         "leafLitterYears": {
-          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
+          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter; none at 0 g); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
           "type": "number",
           "minimum": 0,
           "maximum": 10,
@@ -4819,7 +5248,7 @@
           "default": null
         }
       },
-      "required": ["yearsToMaturity", "foliageSeasons", "leafLitterYears", "juvenileFoliage01", "phenologySpread01", "bloomTimeYears", "floweringTimeYears", "ripeTimeYears", "fruitFallTimeYears", "leafOutTimeYears", "leafAutumnTimeYears", "leafFallTimeYears", "shootDieDownTimeYears"],
+      "required": ["yearsToMaturity", "foliageSeasons", "twigExtensionYears", "leafLitterYears", "juvenileFoliage01", "phenologySpread01", "bloomTimeYears", "floweringTimeYears", "ripeTimeYears", "fruitFallTimeYears", "leafOutTimeYears", "leafAutumnTimeYears", "leafFallTimeYears", "shootDieDownTimeYears"],
       "additionalProperties": false
     },
     "GrowthPatch": {
@@ -4840,8 +5269,15 @@
           "maximum": 40,
           "default": 3
         },
+        "twigExtensionYears": {
+          "description": "Twig Extension (Years): how many years a fine lateral twig (an axis with no laterals of its own, off its parent below the parent's tip) goes on lengthening from its terminal bud, its length laid down over them, a year's increment at a time: so long after the crown's growth front has slowed, its tip still makes new leafy shoot and its last foliageSeasons of growth keep their leaves. A twig in too deep a shade for its order's shadeTolerance01 still loses its leaves and dies at the shade checks, so only lit twigs live on. 1 = grown in its first year (as the plant's other twigs). A conifer's lateral branchlet extends from its terminal bud each year it is lit, a spray holding several years' increments (Kozlowski and Pallardy, Physiology of Woody Plants); a short shoot or spur likewise for years.",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 1
+        },
         "leafLitterYears": {
-          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
+          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter; none at 0 g); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
           "type": "number",
           "minimum": 0,
           "maximum": 10,
@@ -7067,6 +7503,20 @@
           "type": ["number", "null"],
           "default": null
         },
+        "startAngleDeg": {
+          "description": "Rosette Start Angle: the azimuth (degrees about the plant's axis, from its x axis toward its z axis; an apical rosette's from its stem tip's normal) of a rosette's first leaf, the rest following it on the divergence angle; for basal and apical rosettes and tussocks. null = from the seed while individuality01 is above 0, else 0 (every seed's first leaf the same way).",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 360,
+          "default": null
+        },
+        "individuality01": {
+          "description": "Rosette Individuality: how far the seed moves a rosette's (basal or apical, or a tussock's) leaf count (up to ±30 % at 1, its stolons' daughters in proportion), leaf size (±20 %) and pitch (±0.12 of it), plant to plant, and each leaf's pitch (±7 degrees) and size (±10 %) round them; above 0 the first leaf's azimuth comes from the seed too (startAngleDeg null). 0 = every seed's rosette the same but for small jitter. Suggested: about 0.5 for a uniform cultivar (a lettuce's or a spinach's leaf count varies about ±10 % plant to plant in one bed, coefficient of variation 5 .. 12 %), 0.8 .. 1 for a wild rosette (a dandelion's, a plantain's).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
         "crownDroopDeg": {
           "description": "Droop (degrees) of an apical rosette's outer leaves (20..170). null = auto.",
           "type": ["number", "null"],
@@ -7202,6 +7652,13 @@
           "maximum": 1,
           "default": 0.6
         },
+        "lightTurn01": {
+          "description": "Turn To The Light: how far a basal rosette (and a tussock, and a stolon's daughter rosette) turns its axis, and its leaves with it, toward the light, 0 (upright, the default) .. 1 (its axis along the light's direction at its centre): a rosette on a windowsill or under a lamp to one side, or one grown in orbit.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
         "leafSheathRatio": {
           "description": "Leaf Sheath (pseudostem), × leaf size.",
           "type": "number",
@@ -7223,7 +7680,7 @@
           "default": [0.254, 0.147, 0.047]
         }
       },
-      "required": ["heading01", "emergingLeaves01", "deadLeaves01", "innerLeafAngleDeg", "outerLeafAngleDeg", "crownDroopDeg", "furledLeaves", "deadLeafCollapse01", "suckerCount", "suckerEmergence01", "suckerInterval01", "suckerSpacingRatio", "suckerLeanDeg", "stolonCount", "stolonLengthM", "stolonEmergence01", "stolonInterval01", "stolonRadiusM", "stolonAlbedo", "floatingLeaves01", "headLeaves01", "headElongation", "headWrapDeg", "headPeel", "headBlanch01", "leafSheathRatio", "crownLeafStagger01", "deadLeafAlbedo"],
+      "required": ["heading01", "emergingLeaves01", "deadLeaves01", "innerLeafAngleDeg", "outerLeafAngleDeg", "startAngleDeg", "individuality01", "crownDroopDeg", "furledLeaves", "deadLeafCollapse01", "suckerCount", "suckerEmergence01", "suckerInterval01", "suckerSpacingRatio", "suckerLeanDeg", "stolonCount", "stolonLengthM", "stolonEmergence01", "stolonInterval01", "stolonRadiusM", "stolonAlbedo", "floatingLeaves01", "headLeaves01", "headElongation", "headWrapDeg", "headPeel", "headBlanch01", "lightTurn01", "leafSheathRatio", "crownLeafStagger01", "deadLeafAlbedo"],
       "additionalProperties": false
     },
     "RosettePatch": {
@@ -7261,6 +7718,20 @@
           "type": ["number", "null"],
           "default": null
         },
+        "startAngleDeg": {
+          "description": "Rosette Start Angle: the azimuth (degrees about the plant's axis, from its x axis toward its z axis; an apical rosette's from its stem tip's normal) of a rosette's first leaf, the rest following it on the divergence angle; for basal and apical rosettes and tussocks. null = from the seed while individuality01 is above 0, else 0 (every seed's first leaf the same way).",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 360,
+          "default": null
+        },
+        "individuality01": {
+          "description": "Rosette Individuality: how far the seed moves a rosette's (basal or apical, or a tussock's) leaf count (up to ±30 % at 1, its stolons' daughters in proportion), leaf size (±20 %) and pitch (±0.12 of it), plant to plant, and each leaf's pitch (±7 degrees) and size (±10 %) round them; above 0 the first leaf's azimuth comes from the seed too (startAngleDeg null). 0 = every seed's rosette the same but for small jitter. Suggested: about 0.5 for a uniform cultivar (a lettuce's or a spinach's leaf count varies about ±10 % plant to plant in one bed, coefficient of variation 5 .. 12 %), 0.8 .. 1 for a wild rosette (a dandelion's, a plantain's).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
         "crownDroopDeg": {
           "description": "Droop (degrees) of an apical rosette's outer leaves (20..170). null = auto.",
           "type": ["number", "null"],
@@ -7395,6 +7866,13 @@
           "minimum": 0,
           "maximum": 1,
           "default": 0.6
+        },
+        "lightTurn01": {
+          "description": "Turn To The Light: how far a basal rosette (and a tussock, and a stolon's daughter rosette) turns its axis, and its leaves with it, toward the light, 0 (upright, the default) .. 1 (its axis along the light's direction at its centre): a rosette on a windowsill or under a lamp to one side, or one grown in orbit.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
         },
         "leafSheathRatio": {
           "description": "Leaf Sheath (pseudostem), × leaf size.",
@@ -9130,6 +9608,13 @@
           "maximum": 10,
           "default": 0
         },
+        "waterContent01": {
+          "description": "Fruit Water Content: water as a share of a ripe fruit's fresh mass. A dead plant's fruit (environment.deadForYears) dries to the rest, shrinking with it (its size as the cube root of the mass it keeps, a third of its length at least). USDA FoodData Central: tomato 0.945, grape 0.81, apple 0.86, orange 0.87; a ripe pod, capsule or nut 0.05 .. 0.15.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.98,
+          "default": 0.85
+        },
         "beakLengthM": {
           "description": "Beak: a slender stalk from the fruit's tip to its pappus (m, on a full-size fruit; 0 none). Measured: a dandelion's achene 3 .. 4 mm with a beak 8 .. 12 mm, a salsify's 10 .. 30 mm (Stace).",
           "type": "number",
@@ -9312,7 +9797,7 @@
           "default": [0.42, 0.37, 0.25]
         }
       },
-      "required": ["aggregation", "subunitCount", "radiusM", "elongation", "densityKgPerM3", "setFraction01", "variantCount", "asymmetry01", "peakPos01", "distalTaper01", "endBluntness01", "polarIndent01", "ribCount", "ribDepth01", "flatness01", "locularBulge01", "gravitropism", "curvature01", "wingCount", "wingLengthRatio", "wingWidthRatio", "wingSpreadDeg", "shortWingCount", "shortWingRatio01", "cupuleCover01", "cupuleSpines01", "calyxPersists", "distalTruncation01", "ripeNodDeg", "sizeAtSet01", "groundYears", "beakLengthM", "pappusLengthM", "pappusSpreadDeg", "pappusAlbedo", "valveCount", "valveOpenDeg", "seedCount", "seedRadiusM", "seedAlbedo", "faceSeedCount", "faceSeedRadiusM", "faceSeedSink01", "immatureAlbedo", "matureAlbedo", "blush01", "blushAlbedo", "blushStreaks01", "stripeCount", "stripeContrast01", "lenticelSpacingM", "lenticelRadiusRatio", "lenticelAlbedo", "oilGlandSpacingM", "russet01", "russetAlbedo", "nettingSpacingM", "nettingAlbedo"],
+      "required": ["aggregation", "subunitCount", "radiusM", "elongation", "densityKgPerM3", "setFraction01", "variantCount", "asymmetry01", "peakPos01", "distalTaper01", "endBluntness01", "polarIndent01", "ribCount", "ribDepth01", "flatness01", "locularBulge01", "gravitropism", "curvature01", "wingCount", "wingLengthRatio", "wingWidthRatio", "wingSpreadDeg", "shortWingCount", "shortWingRatio01", "cupuleCover01", "cupuleSpines01", "calyxPersists", "distalTruncation01", "ripeNodDeg", "sizeAtSet01", "groundYears", "waterContent01", "beakLengthM", "pappusLengthM", "pappusSpreadDeg", "pappusAlbedo", "valveCount", "valveOpenDeg", "seedCount", "seedRadiusM", "seedAlbedo", "faceSeedCount", "faceSeedRadiusM", "faceSeedSink01", "immatureAlbedo", "matureAlbedo", "blush01", "blushAlbedo", "blushStreaks01", "stripeCount", "stripeContrast01", "lenticelSpacingM", "lenticelRadiusRatio", "lenticelAlbedo", "oilGlandSpacingM", "russet01", "russetAlbedo", "nettingSpacingM", "nettingAlbedo"],
       "additionalProperties": false
     },
     "FruitPatch": {
@@ -9529,6 +10014,13 @@
           "minimum": 0,
           "maximum": 10,
           "default": 0
+        },
+        "waterContent01": {
+          "description": "Fruit Water Content: water as a share of a ripe fruit's fresh mass. A dead plant's fruit (environment.deadForYears) dries to the rest, shrinking with it (its size as the cube root of the mass it keeps, a third of its length at least). USDA FoodData Central: tomato 0.945, grape 0.81, apple 0.86, orange 0.87; a ripe pod, capsule or nut 0.05 .. 0.15.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.98,
+          "default": 0.85
         },
         "beakLengthM": {
           "description": "Beak: a slender stalk from the fruit's tip to its pappus (m, on a full-size fruit; 0 none). Measured: a dandelion's achene 3 .. 4 mm with a beak 8 .. 12 mm, a salsify's 10 .. 30 mm (Stace).",
@@ -10266,8 +10758,15 @@
           "type": "boolean",
           "default": true
         },
+        "litterMapTexelM": {
+          "description": "The litter map's texel (m): > 0 adds PlantOutput.litterMap, the litter (the fallen leaves and fruit of InstanceSet.litter) as a map on the floor round the plant's foot, for a host that draws the ground far off as a texture and the instances up close. Larger where the map would pass 512 texels a side. 0 (the default): no map, the output otherwise the same.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 0
+        },
         "environment.gravityMps2": {
-          "description": "Gravity (m/s²). 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG). Below 1 g the main axis follows the light harder (up to 0.3 g), laterals stand out toward a right angle, nutation weakens, and roots run shallow, wander and turn from the light: docs/gravity.md.",
+          "description": "Gravity (m/s²). 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG). Below 1 g the main axis follows the light harder (up to 0.3 g, and below it can set out from the seed toward the light: tropism.setOutTowardLight01), laterals stand out toward a right angle, nutation weakens, and roots run shallow, wander and turn from the light: docs/gravity.md.",
           "type": "number",
           "minimum": 0,
           "maximum": 15,
@@ -10294,19 +10793,19 @@
           "maximum": 1,
           "default": 0.25
         },
-        "environment.lightAzimuthDeg": {
-          "description": "Light Azimuth. Plant frame, from +X toward +Z.",
-          "type": "number",
-          "minimum": 0,
-          "maximum": 360,
-          "default": 45
+        "environment.lights": {
+          "description": "Lights: up to 4, each a parameter (Light): what it is, how strong, and where over time. The light at a point is the sum of theirs, each averaged over its path: the shoots turn to the mean of its directions, weighted by its light there (phototropism), the leaves are lit and shaded by it, shaded shoots are shed by it, and at low gravity a seedling can set out toward it. Directions are in the plant's frame: an azimuth from +X (north) toward +Z (east), a compass bearing, and an elevation above the horizontal. The default is one distant light, fixed, from azimuth 45 and elevation 62: the sun over an open site.",
+          "type": "array",
+          "items": { "anyOf": [{ "$ref": "#/$defs/LightPatch" }, { "type": "null" }] },
+          "maxItems": 4,
+          "default": [{"kind":"Distant","path":"Fixed","strength":1,"azimuthDeg":45,"elevationDeg":62,"positionM":null,"keyframes":[]}]
         },
-        "environment.lightElevationDeg": {
-          "description": "Light Elevation. Above the horizontal.",
+        "environment.latitudeDeg": {
+          "description": "Latitude (deg) of the site, north positive: where a light on the Sun path stands.",
           "type": "number",
-          "minimum": -20,
+          "minimum": -90,
           "maximum": 90,
-          "default": 62
+          "default": 45
         },
         "environment.season01": {
           "description": "Season. The time of year shown: 0 start of spring .. 1 end of winter (leaves' colour and fall, flowers and fruit by the growth dates); only what's drawn, not what's built.",
@@ -10365,14 +10864,14 @@
           "default": 0
         },
         "environment.groundSlopeDeg": {
-          "description": "Ground Slope (deg). The soil's incline under the plant: lateral roots run along it and aerial roots anchor on it. The stems stay upright. 0 = level.",
+          "description": "Ground Slope (deg). The soil's incline under the plant: lateral roots run along it and aerial roots anchor on it, and it hides the low sun on its uphill side (a light on the Sun path). The stems stay upright. 0 = level.",
           "type": "number",
           "minimum": 0,
           "maximum": 60,
           "default": 0
         },
         "environment.groundAspectDeg": {
-          "description": "Ground Aspect (deg). The downhill bearing of the slope, about the up axis from +x towards +z (as lightAzimuthDeg).",
+          "description": "Ground Aspect (deg). The downhill bearing of the slope, about the up axis from +x towards +z (as a light's azimuthDeg). A slope hides the sun on the Sun path while it is below the slope's horizon.",
           "type": "number",
           "minimum": 0,
           "maximum": 360,
@@ -10419,11 +10918,25 @@
           "maximum": 9,
           "default": null
         },
+        "environment.deadForYears": {
+          "description": "Dead For (years): a plant grown, as if alive, to its age and season, then dead this long, drying where it stands (an abandoned garden, a drought, autumn's crop remains, a neglected house plant); 0 alive. The season is when it died: what was on it then stays, as the season shows it. Its leaves turn rosette.deadLeafAlbedo, shrink across (by a fifth: Blonder et al. 2012 measured dried leaves 22% smaller in area, at most 82%), fold along their midribs, curl and crinkle, and a compound leaf's leaflets fold down, whatever the gravity (drying drives it; only their droop is weight). With time a share breaks off (DRIED_LEAVES_HELD: about a third stay, our judgement), lying as litter for growth.leafLitterYears where the plant drops litter, and left out at 0 g, where nothing lands. Green stems take wood.deadBarkAlbedo and thin by a third (herbaceous stems are mostly water); wood keeps its bark. Fruit shrinks to its dry mass (fruit.waterContent01) and darkens, and most falls in the first year (left out); petals wither and fall. Not a dead seedling: environment.rootMedium None and the site's limits still make those (PlantOutput.site.dead), which this does not change.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0
+        },
+        "environment.dryness01": {
+          "description": "Dryness, 0 fresh .. 1 air-dry, of every tissue of a dead plant (deadForYears above 0). null: from the time dead and the tissue: leaves in about a week (field-cured hay is dry in 3 .. 5 days), green stems in about three weeks, fleshy fruit in about two months (each 1 - exp(-years / its time)).",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
         "environment.support": {
           "$ref": "#/$defs/SupportPatch"
         },
         "environment.support.kind": {
-          "description": "Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod.",
+          "description": "Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod, Given (the caller's capsules and boxes).",
           "$ref": "#/$defs/SupportKind",
           "default": "None"
         },
@@ -10475,6 +10988,65 @@
           "items": { "minimum": 0.02, "maximum": 0.85 },
           "default": [0.254, 0.171, 0.093]
         },
+        "environment.support.capsules": {
+          "description": "With kind Given: posts, pipes, rails, wires and beams, each the points within its radius of a segment (PlantOutput's SupportCapsule without its colour). Climbers climb them and every axis keeps out of them, turned aside or stopped at their surface. Not drawn: the caller has them.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/GivenCapsule" },
+          "default": []
+        },
+        "environment.support.boxes": {
+          "description": "With kind Given: walls, fences, shelves and planks, each a box (PlantOutput's SupportBox without its colour), held and kept out of as the capsules are. Not drawn.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/GivenBox" },
+          "default": []
+        },
+        "environment.support.reachM": {
+          "description": "Reach Past a Support (m): how far an axis that has come within this of a support may grow from it; there it turns back to it, or hangs where gravity pulls, and goes no further. Held from its first point within reach (a stem rooted further off grows to the support freely). null: 0.3 for Given, no limit for the built-in kinds.",
+          "type": ["number", "null"],
+          "minimum": 0.02,
+          "maximum": 5,
+          "default": null
+        },
+        "environment.medium": {
+          "$ref": "#/$defs/MediumPatch"
+        },
+        "environment.medium.shape": {
+          "description": "Medium Surface. None (the default): not output. Surface: the medium's top at the soil line, a disc. Block: a cylinder of it down from the soil line (a plug, a root ball, a pot's fill).",
+          "$ref": "#/$defs/MediumShape",
+          "default": "None"
+        },
+        "environment.medium.substrate": {
+          "description": "Medium Substrate. Its measured colour, wetting, grain and roughness (GrowingMedium).",
+          "$ref": "#/$defs/Substrate",
+          "default": "Loam"
+        },
+        "environment.medium.radiusM": {
+          "description": "Medium Radius (m). null: in soil the roots' spread (their farthest point from the plant's axis, and their radius, with a tenth more); out of soil a plug's, three collar radii round the stems' bases, at least 12 mm.",
+          "type": ["number", "null"],
+          "minimum": 0.005,
+          "maximum": 40,
+          "default": null
+        },
+        "environment.medium.depthM": {
+          "description": "Medium Depth (m): a Block's. null: in soil the roots' depth (their deepest point below the soil line, and their radius, with a tenth more); out of soil 1.5 × the radius.",
+          "type": ["number", "null"],
+          "minimum": 0.005,
+          "maximum": 10,
+          "default": null
+        },
+        "environment.medium.albedo": {
+          "description": "Medium Albedo, dry. null: the substrate's measured dry albedo. Measured, dry: dark peat and bark about 0.03 .. 0.12, mineral soils 0.08 .. 0.5, stone wool and perlite up to 0.85.",
+          "anyOf": [{ "$ref": "#/$defs/Albedo" }, { "type": "null" }],
+          "items": { "minimum": 0.02, "maximum": 0.85 },
+          "default": null
+        },
+        "environment.medium.moisture01": {
+          "description": "Medium Moisture, 0 dry .. 1 saturated: the surface darkens as it wets. null: environment.soilMoisture01 in soil (0.5 when that is null), 1 in water culture, 0.8 in mist, 0 bare-rooted.",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
         "growth.yearsToMaturity": {
           "description": "Years To Maturity.",
           "type": "number",
@@ -10489,8 +11061,15 @@
           "maximum": 40,
           "default": 3
         },
+        "growth.twigExtensionYears": {
+          "description": "Twig Extension (Years): how many years a fine lateral twig (an axis with no laterals of its own, off its parent below the parent's tip) goes on lengthening from its terminal bud, its length laid down over them, a year's increment at a time: so long after the crown's growth front has slowed, its tip still makes new leafy shoot and its last foliageSeasons of growth keep their leaves. A twig in too deep a shade for its order's shadeTolerance01 still loses its leaves and dies at the shade checks, so only lit twigs live on. 1 = grown in its first year (as the plant's other twigs). A conifer's lateral branchlet extends from its terminal bud each year it is lit, a spray holding several years' increments (Kozlowski and Pallardy, Physiology of Woody Plants); a short shoot or spur likewise for years.",
+          "type": "number",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 1
+        },
         "growth.leafLitterYears": {
-          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
+          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter; none at 0 g); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
           "type": "number",
           "minimum": 0,
           "maximum": 10,
@@ -11601,6 +12180,20 @@
           "type": ["number", "null"],
           "default": null
         },
+        "rosette.startAngleDeg": {
+          "description": "Rosette Start Angle: the azimuth (degrees about the plant's axis, from its x axis toward its z axis; an apical rosette's from its stem tip's normal) of a rosette's first leaf, the rest following it on the divergence angle; for basal and apical rosettes and tussocks. null = from the seed while individuality01 is above 0, else 0 (every seed's first leaf the same way).",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 360,
+          "default": null
+        },
+        "rosette.individuality01": {
+          "description": "Rosette Individuality: how far the seed moves a rosette's (basal or apical, or a tussock's) leaf count (up to ±30 % at 1, its stolons' daughters in proportion), leaf size (±20 %) and pitch (±0.12 of it), plant to plant, and each leaf's pitch (±7 degrees) and size (±10 %) round them; above 0 the first leaf's azimuth comes from the seed too (startAngleDeg null). 0 = every seed's rosette the same but for small jitter. Suggested: about 0.5 for a uniform cultivar (a lettuce's or a spinach's leaf count varies about ±10 % plant to plant in one bed, coefficient of variation 5 .. 12 %), 0.8 .. 1 for a wild rosette (a dandelion's, a plantain's).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
         "rosette.crownDroopDeg": {
           "description": "Droop (degrees) of an apical rosette's outer leaves (20..170). null = auto.",
           "type": ["number", "null"],
@@ -11735,6 +12328,13 @@
           "minimum": 0,
           "maximum": 1,
           "default": 0.6
+        },
+        "rosette.lightTurn01": {
+          "description": "Turn To The Light: how far a basal rosette (and a tussock, and a stolon's daughter rosette) turns its axis, and its leaves with it, toward the light, 0 (upright, the default) .. 1 (its axis along the light's direction at its centre): a rosette on a windowsill or under a lamp to one side, or one grown in orbit.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
         },
         "rosette.leafSheathRatio": {
           "description": "Leaf Sheath (pseudostem), × leaf size.",
@@ -12700,6 +13300,13 @@
           "maximum": 10,
           "default": 0
         },
+        "fruit.waterContent01": {
+          "description": "Fruit Water Content: water as a share of a ripe fruit's fresh mass. A dead plant's fruit (environment.deadForYears) dries to the rest, shrinking with it (its size as the cube root of the mass it keeps, a third of its length at least). USDA FoodData Central: tomato 0.945, grape 0.81, apple 0.86, orange 0.87; a ripe pod, capsule or nut 0.05 .. 0.15.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.98,
+          "default": 0.85
+        },
         "fruit.beakLengthM": {
           "description": "Beak: a slender stalk from the fruit's tip to its pappus (m, on a full-size fruit; 0 none). Measured: a dandelion's achene 3 .. 4 mm with a beak 8 .. 12 mm, a salsify's 10 .. 30 mm (Stace).",
           "type": "number",
@@ -13083,6 +13690,85 @@
         }
       },
       "patternProperties": {
+        "^environment\\.lights\\[[0-3]\\]$": { "anyOf": [{ "$ref": "#/$defs/LightPatch" }, { "type": "null" }] },
+        "^environment\\.lights\\[[0-3]\\]\\.kind$": {
+          "description": "What it is. None: no light (the struct's default: an element past the default list, or past a list given whole, is none; one given within the default list starts as its light).",
+          "$ref": "#/$defs/LightKind",
+          "default": "None"
+        },
+        "^environment\\.lights\\[[0-3]\\]\\.path$": {
+          "description": "Where it is over time. Fixed: azimuthDeg and elevationDeg (Distant) or positionM (Point). Sun: the sun's path (a distant light whatever kind is not None): at environment.latitudeDeg, at the hours it is up on days through the growing season (spring to autumn equinox, season01 0 .. 0.5; on the site's hemisphere), dimmed by the air it crosses (air mass, Kasten and Young 1989; Meinel's 0.7^(AM^0.678)) as a share of the overhead sun's and hidden below a sloping ground's horizon (environment.groundSlopeDeg), its light the mean over those hours. Keyframes: a loop through keyframes in the order of their at01, from the last back to the first, moving evenly between them (each a direction for Distant, a position for Point), its light the mean over the loop.",
+          "$ref": "#/$defs/LightPath",
+          "default": "Fixed"
+        },
+        "^environment\\.lights\\[[0-3]\\]\\.strength$": {
+          "description": "Its light: Distant, as a share of what the plant needs to grow as in full sun (1, the overhead sun's on the Sun path); Point, that at 1 m (inverse square: 4 lights a leaf 2 m from it as the sun would; a point nearer than 5 cm is lit as at 5 cm). A point's light past what the plant needs is all it needs.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 1
+        },
+        "^environment\\.lights\\[[0-3]\\]\\.azimuthDeg$": {
+          "description": "Azimuth (deg) a Distant light comes from on the Fixed path.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360,
+          "default": 45
+        },
+        "^environment\\.lights\\[[0-3]\\]\\.elevationDeg$": {
+          "description": "Elevation (deg) a Distant light comes from on the Fixed path, above the horizontal.",
+          "type": "number",
+          "minimum": -20,
+          "maximum": 90,
+          "default": 62
+        },
+        "^environment\\.lights\\[[0-3]\\]\\.positionM$": {
+          "description": "Where a Point light is on the Fixed path, [x, y, z] (m, the plant's frame: the base at the origin, +Y up). null: nowhere, no light.",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3,
+          "type": ["array", "null"],
+          "default": null
+        },
+        "^environment\\.lights\\[[0-3]\\]\\.positionM\\[[0-2]\\]$": { "type": "number" },
+        "^environment\\.lights\\[[0-3]\\]\\.keyframes$": {
+          "description": "The Keyframes path's keyframes.",
+          "type": "array",
+          "items": { "anyOf": [{ "$ref": "#/$defs/LightKeyframePatch" }, { "type": "null" }] },
+          "maxItems": 4,
+          "default": []
+        },
+        "^environment\\.lights\\[[0-3]\\]\\.keyframes\\[[0-3]\\]$": { "anyOf": [{ "$ref": "#/$defs/LightKeyframePatch" }, { "type": "null" }] },
+        "^environment\\.lights\\[[0-3]\\]\\.keyframes\\[[0-3]\\]\\.at01$": {
+          "description": "When, as a share of the loop. null (the default): no keyframe.",
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "default": null
+        },
+        "^environment\\.lights\\[[0-3]\\]\\.keyframes\\[[0-3]\\]\\.azimuthDeg$": {
+          "description": "Azimuth (deg) a Distant light comes from here.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360,
+          "default": 45
+        },
+        "^environment\\.lights\\[[0-3]\\]\\.keyframes\\[[0-3]\\]\\.elevationDeg$": {
+          "description": "Elevation (deg) a Distant light comes from here.",
+          "type": "number",
+          "minimum": -20,
+          "maximum": 90,
+          "default": 62
+        },
+        "^environment\\.lights\\[[0-3]\\]\\.keyframes\\[[0-3]\\]\\.positionM$": {
+          "description": "Where a Point light is here, [x, y, z] (m). null: not a keyframe of a Point light.",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3,
+          "type": ["array", "null"],
+          "default": null
+        },
+        "^environment\\.lights\\[[0-3]\\]\\.keyframes\\[[0-3]\\]\\.positionM\\[[0-2]\\]$": { "type": "number" },
         "^orders\\[0\\]$": { "anyOf": [{ "$ref": "#/$defs/OrderParamsPatch" }, { "type": "null" }] },
         "^orders\\[[1-9][0-9]*\\]$": { "anyOf": [{ "$ref": "#/$defs/OrderParamsLateralPatch" }, { "type": "null" }] },
         "^orders\\[0\\]\\.lengthM$": {
@@ -13420,6 +14106,13 @@
           "minimum": -0.5,
           "maximum": 1.5,
           "default": 0.45
+        },
+        "^orders\\[[0-9]+\\]\\.tropism\\.setOutTowardLight01$": {
+          "description": "Setting Out Toward the Light: below 0.3 g, how far a main stem's first direction (and a sucker's) turns from the vertical toward the light, as a seedling's does when no gravity holds it upright: 1 along the light at 0 g, fading to none at 0.3 g. 0 = upright as on Earth. Order 0's only.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
         },
         "^orders\\[[0-9]+\\]\\.tropism\\.autotropism01$": {
           "description": "Autotropism.",

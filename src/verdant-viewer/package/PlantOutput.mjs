@@ -44,12 +44,23 @@ const AlphaModeNames = ['OPAQUE', 'MASK'];
 const BarkPatternNames = ['Smooth', 'Furrowed', 'Plated', 'Scaly', 'PeelingPapery', 'ExfoliatingPatches', 'Fibrous', 'Lenticellate', 'RingScarred', 'LeafBases'];
 const ColliderTypeNames = ['capsule', 'cylinder'];
 const OrganMaterialNames = ['leaves', 'reproductive'];
+const MediumShapeNames = ['Surface', 'Block'];
+const SubstrateNames = ['Loam', 'Clay', 'Sand', 'Peat', 'Coir', 'Rockwool', 'PineBark', 'Perlite'];
 const SiteLimitNames = ['RootMedium', 'CoolSummer', 'HotSummer', 'Frost', 'MildWinter', 'Drought', 'Waterlogging', 'ThinSoil', 'PoorSoil', 'AcidSoil', 'LimySoil'];
 
 function readPlantResultAt(v, a) {
   const o = {};
   o.plant = readPlantOutputAt(v, a);
-  o.templates = list(v, a + 984, 96, readTemplateAt);
+  o.templates = list(v, a + 992, 96, readTemplateAt);
+  return o;
+}
+
+function readPlantCacheKeyAt(v, a) {
+  const o = {};
+  o.key = hash(v, a);
+  o.version = string(v, a + 8);
+  o.apiVersion = v.getUint32(a + 16, true);
+  o.buildVersion = v.getUint32(a + 20, true);
   return o;
 }
 
@@ -839,6 +850,8 @@ function readPlantOutputAt(v, a) {
   if (x !== null) o.windRig = x;
   o.instanceSets = list(v, a + 332, 208, readInstanceSetAt);
   o.organSets = list(v, a + 340, 8, (v, a) => union(v, a, OrganSetReaders));
+  x = offset(v, a + 348, readGrowingMediumAt);
+  if (x !== null) o.medium = x;
   o.season = v.getFloat64(a + 352, true);
   o.seasonKeys = fixed(v, a + 360, 4, 8, (v, a) => v.getFloat64(a, true));
   o.seasonChanges = list(v, a + 392, 16, (v, a) => fixed(v, a, 2, 8, (v, a) => v.getFloat64(a, true)));
@@ -854,6 +867,53 @@ function readPlantOutputAt(v, a) {
   o.stats = readPlantStatsAt(v, a + 968);
   x = offset(v, a + 980, readMeshStreamAt);
   if (x !== null) o.organMesh = x;
+  x = offset(v, a + 984, readLitterMapAt);
+  if (x !== null) o.litterMap = x;
+  return o;
+}
+
+function readLitterMapAt(v, a) {
+  const o = {};
+  o.center = fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.axisU = fixed(v, a + 24, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.axisV = fixed(v, a + 48, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.up = fixed(v, a + 72, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.texelM = v.getFloat64(a + 96, true);
+  o.size = v.getUint32(a + 104, true);
+  let x;
+  x = offset(v, a + 108, readLitterLayerAt);
+  if (x !== null) o.leaves = x;
+  x = offset(v, a + 112, readLitterLayerAt);
+  if (x !== null) o.fruit = x;
+  return o;
+}
+
+function readLitterLayerAt(v, a) {
+  const o = {};
+  o.keyYears = Array.from(typed(v, a, Float64Array));
+  o.firstYears = v.getFloat64(a + 8, true);
+  o.coverage = typed(v, a + 16, Uint16Array);
+  o.color = typed(v, a + 24, Uint8Array);
+  o.albedoMax = v.getFloat64(a + 32, true);
+  o.fallSeason = typed(v, a + 40, Uint8Array);
+  o.seasonYears = v.getFloat64(a + 48, true);
+  return o;
+}
+
+function readGrowingMediumAt(v, a) {
+  const o = {};
+  o.shape = MediumShapeNames[v.getUint8(a)];
+  o.substrate = SubstrateNames[v.getUint8(a + 1)];
+  o.center = fixed(v, a + 8, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.normal = fixed(v, a + 32, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.radiusM = v.getFloat64(a + 56, true);
+  o.depthM = v.getFloat64(a + 64, true);
+  o.color = fixed(v, a + 72, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.dryColor = fixed(v, a + 96, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.moisture01 = v.getFloat64(a + 120, true);
+  o.wetDarkening01 = v.getFloat64(a + 128, true);
+  o.grainSizeM = v.getFloat64(a + 136, true);
+  o.roughness01 = v.getFloat64(a + 144, true);
   return o;
 }
 
@@ -893,6 +953,11 @@ const OrganSetReaders = [readBladeOrganSetAt, readLinearOrganSetAt, readFrondOrg
 export function readPlantResult(block) {
   const v = blockView(block);
   return readPlantResultAt(v, at(v, 4));
+}
+
+export function readPlantCacheKey(block) {
+  const v = blockView(block);
+  return readPlantCacheKeyAt(v, at(v, 4));
 }
 
 export function readCrown(block) {

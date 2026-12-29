@@ -1,6 +1,7 @@
 {
  "notes": [
   "wood.knotSizeRatio: Scots pine keeps its dead lower branches for years and sheds them as stubs, whorls of knots up the bole (forestry: its knotty timber; the size an estimate)",
+  "growth.twigExtensionYears: Scots pine's lateral branches lengthen by a whorl's increment each year they are lit (Kozlowski and Pallardy, Physiology of Woody Plants); 6 years an estimate from the increments on a crown's lateral shoots",
   "wood.oldBarkFromRadiusM: the thick plated bark gives way to the thin orange flaking bark over a band between 5.8 and 9.1 m up in 84-year Scots pines of 34.5 cm DBH (Wilms, Duppel, Cremer & Berendt 2021, Forests 12:1386), where a Scots pine's taper puts the stem's radius at about 0.15 and 0.13 m (the taper an estimate)",
   "wood.deadBranchYearsPerCm: dead branches stand some years on the bare trunk before they break off; thick ones longest (Mäkinen and Colin 1999; years per cm an estimate)",
   "wood.barkPeelShare01, barkPeelCurl01: Scots pine's upper trunk flaking in thin curling orange papery scales; wood.barkPlateAspectRatio, barkCrackDepth01, barkFurrowToRidgeRatio, barkRidgeFlat01, barkIrregularity01: its lower trunk's long grey-brown plates about 2.5 times as long as wide between deep narrow fissures (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
@@ -75,6 +76,7 @@
   "seed": 64093,
   "growth.yearsToMaturity": 60,
   "growth.foliageSeasons": 4,
+  "growth.twigExtensionYears": 6,
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].phyllotaxis": "Whorled",
   "orders[0].apicalDominance01": 0.6,

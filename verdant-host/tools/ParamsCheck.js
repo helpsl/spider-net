@@ -27,7 +27,9 @@ try {
   // the module's own defaults (Defaults(): every parameter, nested) in the flat form
   const own = P.paramsToFlat(V.core.defaults()), keys = Object.keys(defaults).filter((k) => k !== 'perOrder');
   const missing = keys.filter((k) => !(k in own)), extra = Object.keys(own).filter((k) => k !== 'perOrder' && !(k in defaults));
-  const differ = keys.filter((k) => k in own && !Object.is(own[k], defaults[k]));
+  // (a list, environment.lights or support.capsules and boxes, by its content)
+  const same = (a, b) => Object.is(a, b) || (Array.isArray(a) && JSON.stringify(a) === JSON.stringify(b));
+  const differ = keys.filter((k) => k in own && !same(own[k], defaults[k]));
   if (missing.length || extra.length)
     fault('the module has ' + Object.keys(own).filter((k) => k !== 'perOrder').length + ' parameters, VerdantParams.js DEFAULTS ' + keys.length + (missing.length ? '; not the module\'s: ' + missing.join(', ') : '') + (extra.length ? '; not in DEFAULTS: ' + extra.join(', ') : ''));
   else if (differ.length)
