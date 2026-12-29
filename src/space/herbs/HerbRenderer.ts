@@ -18,7 +18,7 @@ import Verdant, { WithSettings, type Plant } from "../../verdant/VerdantGenerato
 import { DecodeInstances, InstanceFloats } from "../../verdant/Instances";
 import { BendGLSL } from "../trees/TreeTypes";
 import { cellHash } from "../trees/Woods";
-import { LeafLitter, Settings } from "../Settings";
+import { Settings } from "../Settings";
 import { Plants } from "../../verdant/Plants";
 import { HerbCellGLSL, HerbReach, Herbs, HerbSpacing, MaxHerbs } from "./Herbs";
 import HerbMap, { type Trees } from "./HerbMap";
@@ -795,8 +795,8 @@ export default class HerbRenderer {
         rows.push(...new Array<number>(CopyTexels * 4).fill(0));
       }
       for (const set of plant.instanceSets) {
-        // (Verdant's litter, the fallen leaves and fruit on the ground, only with Settings.LeafLitter: see the trees' TreeWorker.)
-        if (set.litter && !LeafLitter)
+        // (Not Verdant's litter, the fallen leaves and fruit on the ground: see the trees' TreeWorker.)
+        if (set.litter)
           continue;
         const template = plant.templates.get(set.template)!;
         const { instances, timeline } = DecodeInstances(set);

@@ -51,7 +51,7 @@ export const StandReach = 320, StandCells = 256, StandSizeMost = 1.5;
  * season (see DetailedReply). Every slot's, or one's (`only`), so a tree
  * can be shown as soon as it's grown.
  */
-export type TreeRequest = { plant: Plant, index: number, species: TreeSpecies } | { season: number, only?: number } | { detailedSeason: number, only?: number, litter: boolean };
+export type TreeRequest = { plant: Plant, index: number, species: TreeSpecies } | { season: number, only?: number } | { detailedSeason: number, only?: number };
 
 /**
  * One tree as it is in a season: its own meshes (meshed leaves, stalks,

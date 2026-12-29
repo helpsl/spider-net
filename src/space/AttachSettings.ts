@@ -25,10 +25,6 @@ const Switches: { key: SwitchKey, label: string, detail: string }[] = [
     detail: 'Keeps the near trees\' leaf pictures compressed on the GPU, about a quarter of the memory, each compressed in the background once made. Off keeps them as made. Takes effect when the game is next loaded.',
   },
   {
-    key: 'LeafLitter', label: 'Leaf litter',
-    detail: 'The fallen leaves and fruit lying under the trees drawn whole and among the small plants, as Verdant grows them. Many triangles under a big tree. Takes effect when the game is next loaded.',
-  },
-  {
     key: 'TreeWind', label: 'Wind in the trees',
     detail: 'The nearest trees\' branches and leaves sway. Off: they stand still, and nothing is worked out for the wind. For comparing speed on a device.',
   },
