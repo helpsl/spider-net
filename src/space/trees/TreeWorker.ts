@@ -97,6 +97,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   const rest: number[] = [];
   const restAt: number[] = [];
   const restThere: boolean[] = [];
+  /** Its leaves' area seen from any side, on average, all it grows (TreeMesh.CrownArea). */
+  let crownArea = 0;
   /** Where leaves (and cones) grow: the points the clusters are fitted to. */
   const foliage: number[] = [];
   let height = 0, radius = 0;
@@ -257,6 +259,14 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     if (!template || set.litter)
       return;
     const scale = FoliageScale(template, leafScale);
+    // (Every copy it grows, whatever the season: the crown at its leafiest.)
+    if (template.parts.some((part) => part.material === 'leaves')) {
+      const { instances: I } = DecodeInstances(set), area = TemplateArea(template);
+      for (let j = 0; j < set.count; j++) {
+        const o = j * LeafInstanceStride;
+        crownArea += area * (Math.hypot(I[o + 3], I[o + 4], I[o + 5]) * scale) ** 2;
+      }
+    }
     template.parts.forEach((part, p) => {
       // The coarsest level there is (a level is null where it wouldn't be coarser).
       const mesh = [...part.lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0);
@@ -400,7 +410,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   };
   return {
     Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Height: height, Radius: radius,
-    Box: [box[0], box[1], box[2], box[3], box[4], box[5]], Clusters: Float32Array.from(clusters), Sets: sets, ...wood,
+    Box: [box[0], box[1], box[2], box[3], box[4], box[5]], Clusters: Float32Array.from(clusters), Sets: sets, ...wood, CrownArea: crownArea,
     LeafThrough: LeafThroughAt(plant, season),
     LeafUnder: [...plant.leafUnder, leaves.doubleSided ? 1 : 0] as [number, number, number, number],
     LeafRough: leaves.pbrMetallicRoughness.roughnessFactor,

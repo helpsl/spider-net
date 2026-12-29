@@ -11,6 +11,7 @@ import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
 import { NearFade, Settings, TreePictures, type GameSettings } from "../Settings";
 import SunShade, { SunShadeGLSL, SunShadeUniformNames } from "./SunShade";
+import type { Stand } from "./Stand";
 import { CoverGLSL, DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { DrawTreeCopies, DrawTreeOwn, DrawTreeTubes, ReleaseTree, ReleaseTreeTemplates, TubeGrids, TubeInputGLSL, TubeTriangles, TubeUniformsOf, UploadTree, UploadTreeTemplates, type TemplatesOnGPU, type TubeUniforms } from "./TreeDraw";
@@ -1288,6 +1289,9 @@ export default class NearTrees {
   private readonly standOf = new Map<number, string>();
   private readonly standNew = new Set<string>();
   private readonly crowns = new Float32Array(Slots * 2);
+  /** By slot, the light its crown lets through (see Stand), and a number for the stand as it is (Stand's Stamp). */
+  private readonly crownLight = new Float32Array(Slots).fill(1);
+  private standStamp = 0;
   /** The censuses asked of the worker and not back yet (see TakeCensus). */
   private readonly censuses = new Map<number, (species: CensusReply['species']) => void>();
   private nextCensus = 1;
@@ -1499,6 +1503,12 @@ export default class NearTrees {
     if (old)
       this.releaseSpecies(old);
     this.species[index] = entry;
+    // The light through its crown at its leafiest (the grass under a tree
+    // that's bare in winter doesn't grow back for it): through its leaves'
+    // area over the crown's disc, as through a cloud.
+    const radius = CrownShare * (tree.Box[3] - tree.Box[0] + tree.Box[5] - tree.Box[2]) / 4;
+    this.crownLight[index] = Math.exp(-tree.CrownArea / (Math.PI * radius * radius + 1e-6));
+    this.standStamp++;
   }
 
   /** Lets go of the tree in slot `index` (another's coming in its place: see TreeCards.grow): not drawn from now on, close up or whole. */
@@ -1507,6 +1517,8 @@ export default class NearTrees {
     if (old)
       this.releaseSpecies(old);
     this.species[index] = undefined;
+    this.crownLight[index] = 1;
+    this.standStamp++;
     const forest = this.forest.get(index);
     if (forest) {
       this.releaseForest(forest);
@@ -2242,6 +2254,7 @@ export default class NearTrees {
       this.standOf.clear();
       this.standNew.clear();
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, StandCells, StandCells, gl.RG, gl.UNSIGNED_BYTE, new Uint8Array(StandCells * StandCells * 2));
+      this.standStamp++;
     }
     // (The trees drawn here, and all that shade the ground the terrain draws their shadows on.)
     const drawn = NearFade()[1] + 6, reach = Math.max(drawn + Prefetch, StandReach), size = PlaceBlock * Spacing;
@@ -2258,6 +2271,7 @@ export default class NearTrees {
         texels[texel * 2 + 1] = Math.round(Math.min(1, tree.size / StandSizeMost) * 255);
       }
       gl.texSubImage2D(gl.TEXTURE_2D, 0, (at % wrap) * PlaceBlock, Math.floor(at / wrap) * PlaceBlock, PlaceBlock, PlaceBlock, gl.RG, gl.UNSIGNED_BYTE, texels);
+      this.standStamp++;
       if (trees)
         this.standOf.set(at, key);
       else
@@ -2402,15 +2416,19 @@ export default class NearTrees {
    * The trees standing round the player, for the terrain to shade the
    * ground under: the stand's texture (see StandReach), and per slot its
    * tree's crown at size 1, as a ball: its middle's height and its radius
-   * (0: none drawn in that slot, so no shade from it either).
+   * (0: none drawn in that slot, so no shade from it either), and the
+   * light it lets through.
    */
-  get Stand(): { Texture: WebGLTexture, Crowns: Float32Array } {
+  get Stand(): Stand {
     for (let slot = 0; slot < Slots; slot++) {
       const kind = this.species[slot];
-      this.crowns[slot * 2] = kind ? kind.crownHeight : 0;
-      this.crowns[slot * 2 + 1] = kind ? CrownShare * (kind.box[3] - kind.box[0] + kind.box[5] - kind.box[2]) / 4 : 0;
+      const height = kind ? kind.crownHeight : 0, radius = kind ? CrownShare * (kind.box[3] - kind.box[0] + kind.box[5] - kind.box[2]) / 4 : 0;
+      if (this.crowns[slot * 2] !== height || this.crowns[slot * 2 + 1] !== radius)
+        this.standStamp++;
+      this.crowns[slot * 2] = height;
+      this.crowns[slot * 2 + 1] = radius;
     }
-    return { Texture: this.stand, Crowns: this.crowns };
+    return { Texture: this.stand, Crowns: this.crowns, Light: this.crownLight, Stamp: this.standStamp, Chart: this.blocksFor };
   }
 
   /** Each species' trees in reach this frame (see Prepare). */
