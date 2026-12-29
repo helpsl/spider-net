@@ -173,6 +173,24 @@ typedef enum VerdantOrganMaterial {
   VerdantOrganMaterialReproductive = 1
 } VerdantOrganMaterial;
 
+/* environment.medium.shape's values but None. */
+typedef enum VerdantMediumShape {
+  VerdantMediumShapeSurface = 0,
+  VerdantMediumShapeBlock = 1
+} VerdantMediumShape;
+
+/* environment.medium.substrate's values. */
+typedef enum VerdantSubstrate {
+  VerdantSubstrateLoam = 0,
+  VerdantSubstrateClay = 1,
+  VerdantSubstrateSand = 2,
+  VerdantSubstratePeat = 3,
+  VerdantSubstrateCoir = 4,
+  VerdantSubstrateRockwool = 5,
+  VerdantSubstratePineBark = 6,
+  VerdantSubstratePerlite = 7
+} VerdantSubstrate;
+
 typedef enum VerdantSiteLimit {
   VerdantSiteLimitRootMedium = 0,
   VerdantSiteLimitCoolSummer = 1,
@@ -187,6 +205,7 @@ typedef enum VerdantSiteLimit {
   VerdantSiteLimitLimySoil = 10
 } VerdantSiteLimit;
 typedef struct VerdantPlantResult VerdantPlantResult;
+typedef struct VerdantPlantCacheKey VerdantPlantCacheKey;
 typedef struct VerdantCrown VerdantCrown;
 typedef struct VerdantPlantMaterials VerdantPlantMaterials;
 typedef struct VerdantFruitSkin VerdantFruitSkin;
@@ -235,6 +254,7 @@ typedef struct VerdantRecordedOrganSet VerdantRecordedOrganSet;
 typedef struct VerdantLinearOrganSet VerdantLinearOrganSet;
 typedef struct VerdantBladeOrganSet VerdantBladeOrganSet;
 typedef struct VerdantPlantOutput VerdantPlantOutput;
+typedef struct VerdantGrowingMedium VerdantGrowingMedium;
 typedef struct VerdantSupports VerdantSupports;
 typedef struct VerdantSupportCapsule VerdantSupportCapsule;
 typedef struct VerdantSupportBox VerdantSupportBox;
@@ -670,12 +690,15 @@ VERDANT_LAYOUT(offsetof(VerdantPlantStats, leaves) == 8);
  * organ sets, and its supports as shapes. */
 struct VerdantPlantOutput {
   /* 16 hex digits; the same key means the same output. Covers every parameter the build
-   * reads (not `view`, not the season, which only changes what's drawn) and the generator
-   * version. Suitable for keying a cache of variants or impostor bakes. */
+   * reads, the host's options among them (not `view`, not the season, which only changes
+   * what's drawn), playback, the generator's version and the interface's (API_VERSION).
+   * Suitable for keying a cache of variants or impostor bakes; PlantKey gives it without
+   * growing the plant. */
   uint64_t key; /* hash64 */
   /* Stakes, trellis wires, walls and an epiphyte's plank the plant grew on (scene props,
    * not the plant; static), as shapes in the plant frame with linear RGB colours and the
-   * `support` material. */
+   * `support` material. Not a Given support's shapes (environment.support.capsules and
+   * boxes), which the caller has. */
   VerdantSupports supports;
   /* The plant's age (years since it began): what the output shows, and the latest
    * time growth playback reaches. */
@@ -698,7 +721,9 @@ struct VerdantPlantOutput {
   VerdantList instanceSets; /* of VerdantInstanceSet */
   /* Parametric organs (API 12): mesh foliage as its inputs over the growth time. */
   VerdantList organSets; /* of VerdantOrganSet */
-  uint8_t padding0[4];
+  /* The growing medium the roots end in (environment.medium.shape not None), a scene prop as
+   * the supports are. Absent: none asked for. */
+  uint32_t medium; /* offset of VerdantGrowingMedium; 0: absent */
   /* The season the plant was asked for (0 = start of spring .. 1 = end of winter): what
    * a viewer shows unless it moves it. */
   double season;
@@ -717,7 +742,8 @@ struct VerdantPlantOutput {
    * going, fruit growing, ripening and falling, and with the fruit the crop's weight) and
    * the leaves' colour ramps (seasonKeys) where some leaf's colour keys differ. */
   VerdantList seasonChanges; /* of 2 × double */
-  /* The light direction the plant grew toward (unit, plant frame). */
+  /* The light direction the plant grew toward (unit, plant frame): environment.lights' mean over
+   * their paths, weighted by their light, from the plant's base. */
   double lightDir[3];
   VerdantCollider collider;
   /* The weight of the crop over the year: 64 steps (season k / 64), each the share of
@@ -731,7 +757,7 @@ struct VerdantPlantOutput {
   VerdantList cropLoad; /* of double; offset 0: absent */
   /* The full crop's mass (kg). */
   uint32_t cropMassKg; /* offset of double; 0: absent */
-  uint8_t padding1[4];
+  uint8_t padding0[4];
   /* Each material's surface, by the names template parts and organ sets use. */
   VerdantPlantMaterials materials;
   /* How the plant fares where it grows. */
@@ -755,6 +781,7 @@ VERDANT_LAYOUT(offsetof(VerdantPlantOutput, tubes) == 40);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, windRig) == 328);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, instanceSets) == 332);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organSets) == 340);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, medium) == 348);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, season) == 352);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, seasonKeys) == 360);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, seasonChanges) == 392);
@@ -778,6 +805,25 @@ struct VerdantPlantResult {
 VERDANT_LAYOUT(sizeof(VerdantPlantResult) == 992);
 VERDANT_LAYOUT(offsetof(VerdantPlantResult, plant) == 0);
 VERDANT_LAYOUT(offsetof(VerdantPlantResult, templates) == 984);
+
+/* The output of VerdantPlantKey: the key a plant grown from the same parameters would carry,
+ * without growing it, and the build that would grow it. */
+struct VerdantPlantCacheKey {
+  /* PlantOutput.key, as Generate gives it for the same parameters, host options and playback. */
+  uint64_t key; /* hash64 */
+  /* The package's version (package.json's, as the release was configured; "0.0.0-local" for a
+   * build of the sources). A cache kept beside a release keys by it with `key`. */
+  VerdantString version;
+  /* The interface's version (API_VERSION). The key holds it. */
+  uint32_t apiVersion;
+  /* The generator's own version, raised whenever a build grows other plants. The key holds it. */
+  uint32_t buildVersion;
+};
+VERDANT_LAYOUT(sizeof(VerdantPlantCacheKey) == 24);
+VERDANT_LAYOUT(offsetof(VerdantPlantCacheKey, key) == 0);
+VERDANT_LAYOUT(offsetof(VerdantPlantCacheKey, version) == 8);
+VERDANT_LAYOUT(offsetof(VerdantPlantCacheKey, apiVersion) == 16);
+VERDANT_LAYOUT(offsetof(VerdantPlantCacheKey, buildVersion) == 20);
 
 /* The output of VerdantFormCrown: a recorded crown's fronds as the frond shader draws
  * them, one set per layout and number of draws. */
@@ -821,8 +867,8 @@ struct VerdantFruitSkin {
   double blushColor[3];
   /* fruit.blushStreaks01. */
   double blushStreaks01;
-  /* The side the blush is on: toward the light (environment.lightAzimuthDeg and
-   * lightElevationDeg), a unit vector in the plant's frame. */
+  /* The side the blush is on: toward the light (environment.lights, their mean over their paths
+   * from the plant's base), a unit vector in the plant's frame. */
   double blushToward[3];
   /* fruit.stripeContrast01. */
   double stripeContrast01;
@@ -2445,6 +2491,62 @@ VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, blade) == 16);
 VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, organCount) == 288);
 VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, organs) == 292);
 
+/* The growing medium under the plant (PlantOutput.medium): where the roots end. Its top is a
+ * disc in the plane through `center` square to `normal` (the soil line: in soil, the ground's
+ * slope, environment.groundSlopeDeg; out of it level at the collar), of radius radiusM about
+ * `center`; a Block is the cylinder from that disc depthM down along -normal (a plug, a root
+ * ball, a pot's fill: the pot itself is not drawn). Every root that reaches the soil line
+ * reaches it within the disc, and every root from a stem's base starts on or in the medium.
+ *
+ * Its surface is described in physical terms, as the plant's are (PlantMaterials.images):
+ * colours linear albedo per sRGB primary, lengths in metres. The substrate's measures are
+ * fixed, from the material dry; a host makes its own texture from them (Verdant bakes none). */
+struct VerdantGrowingMedium {
+  uint8_t shape; /* a VerdantMediumShape */
+  uint8_t substrate; /* a VerdantSubstrate */
+  uint8_t padding0[6];
+  /* The top's centre (plant frame, m): the soil line under the plant's origin. */
+  double center[3];
+  /* Up out of the top (unit). */
+  double normal[3];
+  /* environment.medium.radiusM, or what its null makes of the roots (m). */
+  double radiusM;
+  /* A Block's depth below the top (m); 0 for a Surface. */
+  double depthM;
+  /* The surface's albedo as drawn: dryColor × (1 - wetDarkening01 × moisture01). */
+  double color[3];
+  /* environment.medium.albedo, or the substrate's measured dry albedo: Loam [0.21, 0.15,
+   * 0.095], Clay [0.26, 0.15, 0.085], Sand [0.5, 0.4, 0.27], Peat [0.09, 0.062, 0.04], Coir
+   * [0.2, 0.095, 0.042], Rockwool [0.64, 0.55, 0.31], PineBark [0.115, 0.05, 0.028], Perlite
+   * [0.82, 0.82, 0.77]. */
+  double dryColor[3];
+  /* environment.medium.moisture01, or what its null gives (0 dry .. 1 saturated). */
+  double moisture01;
+  /* The share of its dry albedo the material loses saturated (water filling its pores darkens
+   * it): mineral soils and organic media about 0.5, stone wool 0.25, perlite 0.2. */
+  double wetDarkening01;
+  /* The surface's grains or crumbs, their usual size across (m): Loam 0.003, Clay 0.006 (clods),
+   * Sand 0.0004, Peat 0.004, Coir 0.002, Rockwool 0.00001 (a felt of fibres), PineBark 0.012
+   * (chips), Perlite 0.004. */
+  double grainSizeM;
+  /* Its roughness (glTF's), the wet surface's sheen of water lowering it: 0.95 - 0.3 ×
+   * moisture01 (no measurement: judgement). */
+  double roughness01;
+};
+VERDANT_LAYOUT(sizeof(VerdantGrowingMedium) == 152);
+VERDANT_LAYOUT(offsetof(VerdantGrowingMedium, shape) == 0);
+VERDANT_LAYOUT(offsetof(VerdantGrowingMedium, substrate) == 1);
+VERDANT_LAYOUT(offsetof(VerdantGrowingMedium, center) == 8);
+VERDANT_LAYOUT(offsetof(VerdantGrowingMedium, normal) == 32);
+VERDANT_LAYOUT(offsetof(VerdantGrowingMedium, radiusM) == 56);
+VERDANT_LAYOUT(offsetof(VerdantGrowingMedium, depthM) == 64);
+VERDANT_LAYOUT(offsetof(VerdantGrowingMedium, color) == 72);
+VERDANT_LAYOUT(offsetof(VerdantGrowingMedium, dryColor) == 96);
+VERDANT_LAYOUT(offsetof(VerdantGrowingMedium, moisture01) == 120);
+VERDANT_LAYOUT(offsetof(VerdantGrowingMedium, wetDarkening01) == 128);
+VERDANT_LAYOUT(offsetof(VerdantGrowingMedium, grainSizeM) == 136);
+VERDANT_LAYOUT(offsetof(VerdantGrowingMedium, roughness01) == 144);
+
 /* A plant's vigor on its site (environment.warmestMonthMeanC and the values beside it, against
  * the species' `ecology`) and in its rooting medium (docs/site.md, docs/root-media.md). A world
  * placing plants asks this of each candidate species at a spot, without growing any. */
@@ -2611,6 +2713,10 @@ static inline const VerdantOrganSet* VerdantPlantOutputGetOrganSets(const void* 
   *count = record->organSets.count;
   return (const VerdantOrganSet*)VerdantBlockData(block, record->organSets.offset);
 }
+/* PlantOutput.medium, or null */
+static inline const VerdantGrowingMedium* VerdantPlantOutputGetMedium(const void* block, const VerdantPlantOutput* record) {
+  return (const VerdantGrowingMedium*)VerdantBlockData(block, record->medium);
+}
 /* PlantOutput.seasonChanges: *count elements; each 2 values (null where absent) */
 static inline const double* VerdantPlantOutputGetSeasonChanges(const void* block, const VerdantPlantOutput* record, uint32_t* count) {
   *count = record->seasonChanges.count;
@@ -2637,6 +2743,15 @@ static inline const VerdantTemplate* VerdantPlantResultGetTemplates(const void* 
 /* a block's root, as its call returns it */
 static inline const VerdantPlantResult* VerdantPlantResultOf(const void* block) {
   return (const VerdantPlantResult*)VerdantBlockData(block, ((const VerdantBlock*)block)->root);
+}
+/* PlantCacheKey.version: *length bytes of UTF-8 */
+static inline const char* VerdantPlantCacheKeyGetVersion(const void* block, const VerdantPlantCacheKey* record, uint32_t* length) {
+  *length = record->version.length;
+  return (const char*)VerdantBlockData(block, record->version.offset);
+}
+/* a block's root, as its call returns it */
+static inline const VerdantPlantCacheKey* VerdantPlantCacheKeyOf(const void* block) {
+  return (const VerdantPlantCacheKey*)VerdantBlockData(block, ((const VerdantBlock*)block)->root);
 }
 /* Crown.groups: *count elements (null where absent) */
 static inline const VerdantFrondOrganSet* VerdantCrownGetGroups(const void* block, const VerdantCrown* record, uint32_t* count) {

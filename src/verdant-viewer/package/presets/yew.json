@@ -1,6 +1,7 @@
 {
  "notes": [
   "Common yew (Taxus baccata): a long-lived evergreen conifer 10-20 m with a short, thick, often fluted or several-stemmed trunk and a broad, dense, dark dome of level and ascending limbs from low down; flat, soft, dark green needles spread in two ranks on the side shoots; on female trees single seeds each held in a fleshy, cup-shaped scarlet aril; thin reddish-brown bark flaking in scales and strips",
+  "growth.twigExtensionYears: a shade-tolerant tree of dense flat sprays (Thomas and Polwart, Biological Flora: Taxus baccata), its lateral shoots lengthening a year's increment at a time while lit (Kozlowski and Pallardy, Physiology of Woody Plants); 8 years an estimate from the annual increments on a spray, longer than a pine's for its shade tolerance",
   "orderCount: the shoots ramify into dense flat sprays, the year's shoots 5-20 cm (Mitchell; Thomas & Polwart, Biological Flora: Taxus baccata): six orders, the finest twigs about 0.35 of the twig they leave, not a few long whips",
   "ecology.warmestMonthMinC: its site: oceanic Europe to the Caucasus, the understorey of beech and oak woods, chalk downs and limestone scree; very shade-tolerant",
   "orders[0].lengthM: 10-20 m, rarely to 28 m, the crown often as wide (Stace; Mitchell, Field Guide to the Trees of Britain and Northern Europe)",
@@ -44,6 +45,7 @@
   "wood.disusedPipesPerYear": 0.01,
   "growth.yearsToMaturity": 120,
   "growth.foliageSeasons": 6,
+  "growth.twigExtensionYears": 8,
   "orders[0].branchingHabit": "Sympodial",
   "orders[0].apicalDominance01": 0.45,
   "orderCount": 6,

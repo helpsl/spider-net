@@ -11,7 +11,7 @@
 // result comes back as one block (PlantOutput.vdef). Units: parameters carry theirs in
 // their names; output is in metres and radians, in the plant's own frame, +Y up.
 
-import type { BladeOrganSet, Crown, MeshStream, PlantMaterials, PlantResult, SiteVigor, TemplateId } from './PlantOutput';
+import type { BladeOrganSet, Crown, MeshStream, PlantCacheKey, PlantMaterials, PlantResult, SiteVigor, TemplateId } from './PlantOutput';
 export * from './PlantOutput';
 
 import type { VerdantHostOptions, VerdantPlantParams, VerdantParamsPatch, VerdantPreset } from './PlantParams';
@@ -389,8 +389,43 @@ export type Preset = VerdantPreset;
  * PetalPattern's veins, eye, spots and margin, widthRatio and seed; its texture optional.
  * wood.barkSeed: each plant its own bark (0, the default: the pattern's own layout).
  * wood.oldBarkFurrowTwistDeg .. oldBarkIrregularity01: the old bark's own shape (null, the
- * default: the bark's). */
-export declare const API_VERSION: 39;
+ * default: the bark's).
+ * 40: environment.deadForYears and dryness01: a plant grown to its age and season, then dead
+ * and drying where it stands (0, the default: alive). Its leaves brown, shrink across, fold,
+ * curl and in time break off (litter where growth.leafLitterYears is set, left out at 0 g); its
+ * green stems take wood.deadBarkAlbedo and thin; its petals fall; its fruit falls or shrinks to
+ * its dry mass (fruit.waterContent01) and darkens. Every plant's key changes with the new
+ * parameters.
+ * rosette.startAngleDeg and individuality01: a rosette's first leaf's azimuth, and how far
+ * the seed moves its leaf count, size and pitch plant to plant (0, the default: as before).
+ * environment.lights (Light: kind None, Distant or Point; path Fixed, Sun or Keyframes;
+ * strength, azimuthDeg, elevationDeg, positionM, keyframes) in place of
+ * environment.lightAzimuthDeg and lightElevationDeg (now lights[0].azimuthDeg and elevationDeg;
+ * the default, one Distant Fixed light, is the old light), and environment.latitudeDeg for the
+ * Sun path. PlantOutput.lightDir and FruitSkin.blushToward are toward the lights' mean from the
+ * plant's base. rosette.lightTurn01: a basal rosette's axis turned toward the light.
+ * tropism.setOutTowardLight01: below 0.3 g a main stem sets out from the seed toward the light
+ * (0, the default: upright). Parameters may be fixed arrays (T[N]): a vector of numbers
+ * (positionM) or up to N of a struct (lights), with a default list.
+ * PlantKey(params, playback) and PlantCacheKey: a plant's key without growing it, with the
+ * package's, the interface's and the generator's versions; PlantOutput.key holds the
+ * interface's version (every plant's key changes). environment.medium (shape, substrate,
+ * radiusM, depthM, albedo, moisture01) and PlantOutput.medium (GrowingMedium, MediumShape,
+ * Substrate): the growing medium's surface at the soil line, a disc or a block (a plug, a root
+ * ball, a pot's fill) the roots end in, described by its substrate's measured albedo, wetting,
+ * grain and roughness; absent by default, the output otherwise as before but for the key and
+ * the recorded organ sets' forms, which hold every parameter.
+ * SupportKind.Given: the caller's own supports and obstacles, environment.support.capsules
+ * and boxes (GivenCapsule, GivenBox: PlantOutput's SupportCapsule and SupportBox without
+ * colour), in the plant's frame, climbed and kept out of, and not drawn (PlantOutput.supports
+ * leaves them out). environment.support.reachM: how far an axis held by any support may grow
+ * from it (null: 0.3 m for Given, no limit for the built-in kinds). Parameters may also be
+ * lists (T[]) of a struct of numbers (docs/definitions.md), given whole, packed after the
+ * orders.
+ * growth.twigExtensionYears: the years a fine lateral twig goes on lengthening from its bud, so
+ * lit twigs keep making leafy shoot after the crown's growth front slows (1, the default: as
+ * before, grown in its first year). */
+export declare const API_VERSION: 40;
 export type ApiVersion = typeof API_VERSION;
 
 /** A pass of the build as it starts: its name, and the fraction of the build done. */
@@ -409,6 +444,10 @@ export interface VerdantModule {
    * of the result (the caller holds them: every plant with the same shape refers to the same
    * id). Each argument changes PlantOutput.key but knownTemplates. */
   generate(params: ParamsPatch | string, playback?: boolean, knownTemplates?: readonly TemplateId[], on?: { progress?: ProgressHandler; clusterPool?: ClusterPoolHandler }): PlantResult;
+  /** PlantOutput.key of the plant Generate would grow from these parameters (with their host
+   * options) and playback, without growing it, and the build's versions: a host may look in its
+   * cache before it asks for the plant. */
+  plantKey(params: ParamsPatch | string, playback?: boolean): PlantCacheKey;
   /** The plant's materials, without growing it. */
   materials(params: ParamsPatch | string): PlantMaterials;
   /** The plant's vigor on its site, without growing it: what a world placing plants asks of
@@ -455,6 +494,10 @@ export declare class VerdantClient {
    * of the result (the caller holds them: every plant with the same shape refers to the same
    * id). Each argument changes PlantOutput.key but knownTemplates. */
   generate(params: ParamsPatch | string, playback?: boolean, knownTemplates?: readonly TemplateId[], on?: { progress?: ProgressHandler; clusterPool?: ClusterPoolHandler }): Promise<PlantResult>;
+  /** PlantOutput.key of the plant Generate would grow from these parameters (with their host
+   * options) and playback, without growing it, and the build's versions: a host may look in its
+   * cache before it asks for the plant. */
+  plantKey(params: ParamsPatch | string, playback?: boolean): Promise<PlantCacheKey>;
   /** The plant's materials, without growing it. */
   materials(params: ParamsPatch | string): Promise<PlantMaterials>;
   /** The plant's vigor on its site, without growing it: what a world placing plants asks of
@@ -478,6 +521,7 @@ export declare class CancelledError extends Error {}
  * echoed in the replies. */
 export type ToWorker =
   | { type: 'generate'; id: number; params: ParamsPatch | string; playback?: boolean; knownTemplates?: readonly TemplateId[] }
+  | { type: 'plantKey'; id: number; params: ParamsPatch | string; playback?: boolean }
   | { type: 'materials'; id: number; params: ParamsPatch | string }
   | { type: 'site'; id: number; params: ParamsPatch | string }
   | { type: 'defaults'; id: number }

@@ -19,6 +19,20 @@ export interface PlantResult {
   templates: Template[];
 }
 
+/** The output of VerdantPlantKey: the key a plant grown from the same parameters would carry,
+ * without growing it, and the build that would grow it. */
+export interface PlantCacheKey {
+  /** PlantOutput.key, as Generate gives it for the same parameters, host options and playback. */
+  key: string;
+  /** The package's version (package.json's, as the release was configured; "0.0.0-local" for a
+   * build of the sources). A cache kept beside a release keys by it with `key`. */
+  version: string;
+  /** The interface's version (API_VERSION). The key holds it. */
+  apiVersion: number;
+  /** The generator's own version, raised whenever a build grows other plants. The key holds it. */
+  buildVersion: number;
+}
+
 /** The output of VerdantFormCrown: a recorded crown's fronds as the frond shader draws
  * them, one set per layout and number of draws. */
 export interface Crown {
@@ -104,8 +118,8 @@ export interface FruitSkin {
   blushColor: [number, number, number];
   /** fruit.blushStreaks01. */
   blushStreaks01: number;
-  /** The side the blush is on: toward the light (environment.lightAzimuthDeg and
-   * lightElevationDeg), a unit vector in the plant's frame. */
+  /** The side the blush is on: toward the light (environment.lights, their mean over their paths
+   * from the plant's base), a unit vector in the plant's frame. */
   blushToward: [number, number, number];
   /** fruit.stripeContrast01. */
   stripeContrast01: number;
@@ -1623,12 +1637,15 @@ export interface BladeOrganSet {
  * organ sets, and its supports as shapes. */
 export interface PlantOutput {
   /** 16 hex digits; the same key means the same output. Covers every parameter the build
-   * reads (not `view`, not the season, which only changes what's drawn) and the generator
-   * version. Suitable for keying a cache of variants or impostor bakes. */
+   * reads, the host's options among them (not `view`, not the season, which only changes
+   * what's drawn), playback, the generator's version and the interface's (API_VERSION).
+   * Suitable for keying a cache of variants or impostor bakes; PlantKey gives it without
+   * growing the plant. */
   key: string;
   /** Stakes, trellis wires, walls and an epiphyte's plank the plant grew on (scene props,
    * not the plant; static), as shapes in the plant frame with linear RGB colours and the
-   * `support` material. */
+   * `support` material. Not a Given support's shapes (environment.support.capsules and
+   * boxes), which the caller has. */
   supports: Supports;
   /** The plant's age (years since it began): what the output shows, and the latest
    * time growth playback reaches. */
@@ -1651,6 +1668,9 @@ export interface PlantOutput {
   instanceSets: InstanceSet[];
   /** Parametric organs (API 12): mesh foliage as its inputs over the growth time. */
   organSets: OrganSet[];
+  /** The growing medium the roots end in (environment.medium.shape not None), a scene prop as
+   * the supports are. Absent: none asked for. */
+  medium?: GrowingMedium;
   /** The season the plant was asked for (0 = start of spring .. 1 = end of winter): what
    * a viewer shows unless it moves it. */
   season: number;
@@ -1669,7 +1689,8 @@ export interface PlantOutput {
    * going, fruit growing, ripening and falling, and with the fruit the crop's weight) and
    * the leaves' colour ramps (seasonKeys) where some leaf's colour keys differ. */
   seasonChanges: ([number, number])[];
-  /** The light direction the plant grew toward (unit, plant frame). */
+  /** The light direction the plant grew toward (unit, plant frame): environment.lights' mean over
+   * their paths, weighted by their light, from the plant's base. */
   lightDir: [number, number, number];
   collider: Collider;
   /** The weight of the crop over the year: 64 steps (season k / 64), each the share of
@@ -1696,6 +1717,54 @@ export interface PlantOutput {
   stats: PlantStats;
   /** With the option organsAsMesh (an exporter's): the organ sets built into one mesh. */
   organMesh?: MeshStream;
+}
+
+/** environment.medium.shape's values but None. */
+export type MediumShape = 'Surface' | 'Block';
+
+/** environment.medium.substrate's values. */
+export type Substrate = 'Loam' | 'Clay' | 'Sand' | 'Peat' | 'Coir' | 'Rockwool' | 'PineBark' | 'Perlite';
+
+/** The growing medium under the plant (PlantOutput.medium): where the roots end. Its top is a
+ * disc in the plane through `center` square to `normal` (the soil line: in soil, the ground's
+ * slope, environment.groundSlopeDeg; out of it level at the collar), of radius radiusM about
+ * `center`; a Block is the cylinder from that disc depthM down along -normal (a plug, a root
+ * ball, a pot's fill: the pot itself is not drawn). Every root that reaches the soil line
+ * reaches it within the disc, and every root from a stem's base starts on or in the medium.
+ *
+ * Its surface is described in physical terms, as the plant's are (PlantMaterials.images):
+ * colours linear albedo per sRGB primary, lengths in metres. The substrate's measures are
+ * fixed, from the material dry; a host makes its own texture from them (Verdant bakes none). */
+export interface GrowingMedium {
+  shape: MediumShape;
+  substrate: Substrate;
+  /** The top's centre (plant frame, m): the soil line under the plant's origin. */
+  center: [number, number, number];
+  /** Up out of the top (unit). */
+  normal: [number, number, number];
+  /** environment.medium.radiusM, or what its null makes of the roots (m). */
+  radiusM: number;
+  /** A Block's depth below the top (m); 0 for a Surface. */
+  depthM: number;
+  /** The surface's albedo as drawn: dryColor × (1 - wetDarkening01 × moisture01). */
+  color: [number, number, number];
+  /** environment.medium.albedo, or the substrate's measured dry albedo: Loam [0.21, 0.15,
+   * 0.095], Clay [0.26, 0.15, 0.085], Sand [0.5, 0.4, 0.27], Peat [0.09, 0.062, 0.04], Coir
+   * [0.2, 0.095, 0.042], Rockwool [0.64, 0.55, 0.31], PineBark [0.115, 0.05, 0.028], Perlite
+   * [0.82, 0.82, 0.77]. */
+  dryColor: [number, number, number];
+  /** environment.medium.moisture01, or what its null gives (0 dry .. 1 saturated). */
+  moisture01: number;
+  /** The share of its dry albedo the material loses saturated (water filling its pores darkens
+   * it): mineral soils and organic media about 0.5, stone wool 0.25, perlite 0.2. */
+  wetDarkening01: number;
+  /** The surface's grains or crumbs, their usual size across (m): Loam 0.003, Clay 0.006 (clods),
+   * Sand 0.0004, Peat 0.004, Coir 0.002, Rockwool 0.00001 (a felt of fibres), PineBark 0.012
+   * (chips), Perlite 0.004. */
+  grainSizeM: number;
+  /** Its roughness (glTF's), the wet surface's sheen of water lowering it: 0.95 - 0.3 ×
+   * moisture01 (no measurement: judgement). */
+  roughness01: number;
 }
 
 /** PlantOutput.supports. A capsule is the points within `radius` of the segment start..end
@@ -1737,6 +1806,11 @@ export interface SiteVigor {
  * block's bytes: the block must start at a multiple of 8 bytes, and stays alive while any
  * is kept. Throws if the block is shorter than its header says. */
 export function readPlantResult(block: ArrayBuffer | ArrayBufferView): PlantResult;
+
+/** A block's PlantCacheKey (its root), read into objects. Its arrays are views of the
+ * block's bytes: the block must start at a multiple of 8 bytes, and stays alive while any
+ * is kept. Throws if the block is shorter than its header says. */
+export function readPlantCacheKey(block: ArrayBuffer | ArrayBufferView): PlantCacheKey;
 
 /** A block's Crown (its root), read into objects. Its arrays are views of the
  * block's bytes: the block must start at a multiple of 8 bytes, and stays alive while any

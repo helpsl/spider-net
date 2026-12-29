@@ -203,11 +203,14 @@ export function InitUi(form: HTMLElement) {
     } else if (it.type === 'select') {
       const sel = row.querySelector('select')!;
       sel.addEventListener('change', () => {
-        values[it.k] = it.num ? +sel.value : sel.value;
+        if (it.set)
+          it.set(sel.value);
+        else
+          values[it.k] = it.num ? +sel.value : sel.value;
         if (it.regen !== false)
           Regenerate();
       });
-      uiBindings.push(() => { sel.value = String(values[it.k]); });
+      uiBindings.push(() => { sel.value = it.get ? it.get() : String(values[it.k]); });
     } else if (it.type === 'colors') {
       const wells = [...row.querySelectorAll<HTMLInputElement>('input[type="color"]')];
       const shown = (name: string) => row.querySelector<HTMLOutputElement>(`output[data-for="${name}"]`)!;

@@ -68,10 +68,13 @@ export type ParamRangeItem<K extends NumberKey = NumberKey> = K extends NumberKe
   maxFn?: undefined;
 } : never;
 
-/** A slider bound to a value of the page, not a parameter: Time (scene.timeYears), the sky and the camera (Sky.ts). */
+/** The members of lights 0 and 1 (state.lights) that the Light controls hold. */
+export type LightKey = `light${0 | 1}${'Strength' | 'Azimuth' | 'Elevation' | 'X' | 'Y' | 'Z'}`;
+
+/** A slider bound to a value of the page, not a parameter: Time (scene.timeYears), the sky and the camera (Sky.ts), and a member of light 0 or 1 (state.lights). */
 export interface PageRangeItem extends RangeBase {
   /** The value's name (no key of the state; Time's three sliders refresh together by it). */
-  k: 'timeYears' | 'skyTurbidity' | 'exposureCompensation';
+  k: 'timeYears' | 'skyTurbidity' | 'exposureCompensation' | LightKey;
   /** The value as the readout's text. */
   fmt: (v: number) => string;
   /** A Play / Pause button beside the readout (it runs Time). */
@@ -99,6 +102,8 @@ export type ParamSelectItem<K extends EnumKey = EnumKey> = K extends EnumKey ? {
   /** false: choosing rebuilds nothing. Absent: it rebuilds the plant. */
   regen?: false;
   num?: undefined;
+  get?: undefined;
+  set?: undefined;
 } : never;
 
 /** A drop-down bound to a number of the page's view (the shading mode). */
@@ -114,10 +119,29 @@ export interface PageSelectItem {
   regen?: false;
   /** The value held is the option's number (+value), not its text. */
   num: true;
+  get?: undefined;
+  set?: undefined;
+}
+
+/** A drop-down bound to a member of light 0 or 1 (state.lights): its kind or its path. */
+export interface LightSelectItem {
+  type: 'select';
+  /** The value's name (no key of the state). */
+  k: `light${0 | 1}${'Kind' | 'Path'}`;
+  /** The label over the drop-down. */
+  lbl: string;
+  /** The options in order: the value (the enum's member) and its text. */
+  opts: [value: string, text: string][];
+  /** Reads the value. */
+  get: () => string;
+  /** Writes the value (choosing rebuilds the plant). */
+  set: (v: string) => void;
+  regen?: undefined;
+  num?: undefined;
 }
 
 /** A drop-down. */
-export type SelectItem = ParamSelectItem | PageSelectItem;
+export type SelectItem = ParamSelectItem | PageSelectItem | LightSelectItem;
 
 /** A checkbox: state[k] true or false; a change rebuilds the plant. */
 export interface CheckItem {
@@ -255,6 +279,54 @@ export function RangeText(it: RangeItem, v: number | null): string {
   return (it.fmt as (v: number | null) => string)(v);
 }
 
+// Lights 0 and 1 (environment.lights) for the Light controls: each member as given, else the
+// struct's default (the default list's for light 0), and a Point light's place kept while it
+// has none. Lights past the last that is not None are dropped.
+type Light = ViewerState['lights'][number];
+const lightPlace: [number, number, number][] = [[1, 1, 0], [-1, 1, 0]];
+function LightAt(i: 0 | 1): Light {
+  return state.lights[i] ?? { kind: 'None' };
+}
+function LightPlace(i: 0 | 1, axis: 0 | 1 | 2): number {
+  return LightAt(i).positionM?.[axis] ?? lightPlace[i][axis];
+}
+function SetLight(i: 0 | 1, change: Partial<Light>): void {
+  const lights = state.lights.slice();
+  while (lights.length <= i) lights.push({ kind: 'None' });
+  lights[i] = { ...LightAt(i), ...change };
+  while (lights.length && (lights[lights.length - 1]?.kind ?? 'None') === 'None') lights.pop();
+  state.lights = lights;
+}
+function SetLightPlace(i: 0 | 1, axis: 0 | 1 | 2, v: number): void {
+  const place: [number, number, number] = [LightPlace(i, 0), LightPlace(i, 1), LightPlace(i, 2)];
+  place[axis] = v;
+  lightPlace[i] = place;
+  SetLight(i, { positionM: place });
+}
+function LightControls(i: 0 | 1): ControlItem[] {
+  const on = () => (LightAt(i).kind ?? 'None') !== 'None', point = () => on() && LightAt(i).kind === 'Point' && LightAt(i).path !== 'Sun';
+  const distantFixed = () => on() && !point() && (LightAt(i).path ?? 'Fixed') === 'Fixed';
+  const place = (axis: 0 | 1 | 2, k: LightKey, lbl: string, min: number) => ({
+    type: 'range' as const, k, lbl, min, max: 5, step: 0.05, get: () => LightPlace(i, axis), set: (v: number) => SetLightPlace(i, axis, v), regen: point,
+    fmt: (v: number) => v.toFixed(2) + ' m' });
+  return [
+    { type: 'head', lbl: `Light ${i}`, ...(i === 0 && { note: 'Each light is a parameter (environment.lights): a distant one (the sun) or a point near the plant (a lamp), fixed, on the sun\'s path over the site, or looping through keyframes (set in the Preset box below).' }) },
+    { type: 'select', k: `light${i}Kind`, lbl: 'Kind', opts: [['None', 'None'], ['Distant', 'Distant (Parallel Rays)'], ['Point', 'Point (Inverse Square)']],
+      get: () => LightAt(i).kind ?? 'None', set: (v) => SetLight(i, { kind: v as Light['kind'] }) },
+    { type: 'select', k: `light${i}Path`, lbl: 'Path', opts: [['Fixed', 'Fixed'], ['Sun', 'Sun (Over the Site\'s Days)'], ['Keyframes', 'Keyframes (a Loop)']],
+      get: () => LightAt(i).path ?? 'Fixed', set: (v) => SetLight(i, { path: v as Light['path'] }) },
+    { type: 'range', k: `light${i}Strength`, lbl: 'Strength (Distant: of Full Sun; Point: at 1 m)', min: 0, max: 20, step: 0.05,
+      get: () => LightAt(i).strength ?? 1, set: (v) => SetLight(i, { strength: v }), regen: on, fmt: (v: number) => v.toFixed(2) },
+    { type: 'range', k: `light${i}Azimuth`, lbl: 'Azimuth (Distant, Fixed; 0 North +X, 90 East +Z)', min: 0, max: 360, step: 1,
+      get: () => LightAt(i).azimuthDeg ?? 45, set: (v) => SetLight(i, { azimuthDeg: v }), regen: distantFixed, fmt: (v: number) => Math.round(v) + '°' },
+    { type: 'range', k: `light${i}Elevation`, lbl: 'Elevation (Distant, Fixed)', min: -20, max: 90, step: 1,
+      get: () => LightAt(i).elevationDeg ?? 62, set: (v) => SetLight(i, { elevationDeg: v }), regen: distantFixed, fmt: (v: number) => Math.round(v) + '°' },
+    place(0, `light${i}X`, 'X (Point, Fixed)', -5),
+    place(1, `light${i}Y`, 'Height (Point, Fixed)', -1),
+    place(2, `light${i}Z`, 'Z (Point, Fixed)', -5),
+  ];
+}
+
 /** The drawer's sections. */
 export const Sections: Section[] = [
   {
@@ -262,9 +334,10 @@ export const Sections: Section[] = [
       { type: 'head', lbl: 'Gravity' },
       { type: 'range', k: 'gravity', lbl: 'Gravity (m/s²)', min: 0, max: 15, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'head', lbl: 'Light' },
-      { type: 'range', k: 'lightAz', lbl: 'Light Azimuth', min: 0, max: 360, step: 1, fmt: v => Math.round(v) + '°' },
-      { type: 'range', k: 'lightEl', lbl: 'Light Elevation', min: -20, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'skyLightFraction', lbl: 'Sky Light Share (vs Sun Only)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'latitude', lbl: 'Latitude (Sun Path)', min: -90, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      ...LightControls(0),
+      ...LightControls(1),
       { type: 'head', lbl: 'Wind' },
       { type: 'range', k: 'wind', lbl: 'Wind Strength', min: 0, max: 1, step: 0.02, regen: false, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'windRefSpeed', lbl: 'Wind Speed at Wind 1', min: 1, max: 20, step: 0.5, fmt: v => v.toFixed(1) + ' m/s' },
@@ -277,6 +350,13 @@ export const Sections: Section[] = [
       { type: 'check', k: 'rootsBelowGround', lbl: 'Roots Below Ground (off: cut at the soil, cheaper)' },
       { type: 'range', k: 'groundSlope', lbl: 'Ground Slope (roots)', min: 0, max: 60, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'groundAspect', lbl: 'Ground Aspect (downhill)', min: 0, max: 360, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'head', lbl: 'Growing Medium (drawn, not grown)' },
+      { type: 'select', k: 'mediumShape', lbl: 'Medium Surface', opts: [['none', 'None'], ['surface', 'Surface (Disc at the Soil Line)'], ['block', 'Block (Plug, Root Ball, Pot Fill)']] },
+      { type: 'select', k: 'mediumSubstrate', lbl: 'Medium Substrate', opts: [['loam', 'Loam'], ['clay', 'Clay'], ['sand', 'Sand'], ['peat', 'Peat Compost'], ['coir', 'Coir'], ['rockwool', 'Stone Wool (Rockwool)'], ['pine_bark', 'Pine Bark'], ['perlite', 'Perlite']] },
+      { type: 'range', k: 'mediumRadius', lbl: 'Medium Radius', min: 0.005, max: 40, step: 0.005, fmt: v => v == null ? 'from the roots' : v.toFixed(3) + ' m' },
+      { type: 'range', k: 'mediumDepth', lbl: 'Medium Depth (Block)', min: 0.005, max: 10, step: 0.005, fmt: v => v == null ? 'from the roots' : v.toFixed(3) + ' m' },
+      { type: 'range', k: 'mediumMoisture', lbl: 'Medium Moisture (0 Dry .. 1 Saturated)', min: 0, max: 1, step: 0.01, fmt: v => v == null ? 'from the site' : v.toFixed(2) },
+      { type: 'colors', lbl: 'Medium Albedo (Dry)', k0: 'mediumAlbedo' },
       { type: 'head', lbl: 'Site (not given until moved)' },
       { type: 'range', k: 'warmestMonthC', lbl: 'Warmest Month Mean', min: 0, max: 40, step: 0.5, fmt: v => v == null ? 'not given' : v.toFixed(1) + ' °C' },
       { type: 'range', k: 'coldestMonthC', lbl: 'Coldest Month Mean', min: -50, max: 30, step: 0.5, fmt: v => v == null ? 'not given' : v.toFixed(1) + ' °C' },
@@ -284,6 +364,9 @@ export const Sections: Section[] = [
       { type: 'range', k: 'soilDepth', lbl: 'Soil Depth', min: 0, max: 3, step: 0.05, fmt: v => v == null ? 'not given' : v.toFixed(2) + ' m' },
       { type: 'range', k: 'soilFertility', lbl: 'Soil Fertility (0 Barren .. 1 Rich)', min: 0, max: 1, step: 0.01, fmt: v => v == null ? 'not given' : v.toFixed(2) },
       { type: 'range', k: 'soilPH', lbl: 'Soil pH', min: 3, max: 9, step: 0.1, fmt: v => v == null ? 'not given' : v.toFixed(1) },
+      { type: 'head', lbl: 'Dead and Drying' },
+      { type: 'range', k: 'deadYears', lbl: 'Dead For (Years; 0 Alive)', min: 0, max: 100, step: 0.01, fmt: v => v === 0 ? 'alive' : v.toFixed(2) + ' yr' },
+      { type: 'range', k: 'dryness', lbl: 'Dryness (0 Fresh .. 1 Air-Dry)', min: 0, max: 1, step: 0.01, fmt: v => v == null ? 'from the time' : v.toFixed(2) },
       { type: 'range', k: 'substrateTilt', lbl: 'Epiphyte Substrate Tilt', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' }
     ]
   },
@@ -300,6 +383,7 @@ export const Sections: Section[] = [
       { type: 'range', k: 'season', lbl: 'Season (0 Spring .. 1 End of Winter)', min: 0, max: 1, step: 0.01, regen: false, fmt: v => v.toFixed(2) },   // (live: leaves, flowers, fruit)
       { type: 'head', lbl: 'Leaf Phenology' },
       { type: 'range', k: 'foliageSeasons', lbl: 'Leaf Longevity (Years on the Shoot)', min: 0.5, max: 40, step: 0.5, fmt: v => v.toFixed(1) + ' yr' },
+      { type: 'range', k: 'twigExtensionYears', lbl: 'Twig Extension (Years Lit Twigs Lengthen)', min: 1, max: 20, step: 1, fmt: v => v.toFixed(0) + ' yr' },
       { type: 'range', k: 'leafLitterYears', lbl: 'Leaf Litter (Years on the Ground)', min: 0, max: 10, step: 0.5, fmt: v => v.toFixed(1) + ' yr' },
       { type: 'range', k: 'abscission', lbl: 'Deciduousness (Share of Leaves Shed Each Year)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'deadLeavesKept', lbl: 'Dead Leaves Kept (Bare Lower Nodes)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
@@ -386,6 +470,7 @@ export const Sections: Section[] = [
       { type: 'range', k: 'gravTrop', lbl: 'Gravitropism at 1 g (-Up/+Down)', min: -4, max: 10, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'gravTropOnset', lbl: 'Gravitropism Onset (Elbow)', min: 0, max: 2, step: 0.02, fmt: v => v.toFixed(2) + ' m' },
       { type: 'range', k: 'photo', lbl: 'Phototropism', min: -0.5, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'setOutTowardLight', lbl: 'Setting Out Toward the Light (Below 0.3 g)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'auto', lbl: 'Autotropism', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'head', lbl: 'Nutation & Torsion' },
       { type: 'range', k: 'nutationDegPerM', lbl: 'Nutation Imprint (°/m, left = auto)', min: -1, max: 120, step: 1, fmt: v => (v < 0 ? 'auto' : Math.round(v) + '°/m') },
@@ -416,6 +501,7 @@ export const Sections: Section[] = [
       { type: 'range', k: 'supportWireSpacing', lbl: 'Wire / Rafter Spacing', min: 0.05, max: 1, step: 0.01, fmt: v => v.toFixed(2) + ' m' },
       { type: 'range', k: 'supportWireStart', lbl: 'Lowest Wire', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) + ' m' },
       { type: 'range', k: 'supportRadius', lbl: 'Post Radius', min: 0.005, max: 0.1, step: 0.001, fmt: v => (v * 100).toFixed(1) + ' cm' },
+      { type: 'range', k: 'supportReach', lbl: 'Reach Past a Support (null = No Limit)', min: 0.02, max: 5, step: 0.01, fmt: v => v == null ? 'no limit' : v.toFixed(2) + ' m' },
       { type: 'colors', lbl: 'Support Albedo', k0: 'supportAlbedo' }
     ]
   },
@@ -642,6 +728,9 @@ export const Sections: Section[] = [
       { type: 'range', k: 'pitcherMouthSlope', lbl: 'Pitcher Mouth Slope (x Mouth Width)', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'head', lbl: 'Rosette & Head' },
       { type: 'range', k: 'rosetteHeading', lbl: 'Rosette Heading (Bulb)', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'rosetteLightTurn', lbl: 'Rosette Turn To The Light', min: 0, max: 1, step: 0.02, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'rosetteIndividuality', lbl: 'Rosette Individuality (Seed Spread)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'rosetteStartDeg', lbl: 'Rosette Start Angle (null = from Seed)', min: 0, max: 360, step: 5, fmt: v => v == null ? 'auto' : Math.round(v) + '°' },
       { type: 'range', k: 'headLeaves', lbl: 'Head Leaves (Fraction Closing into a Head)', min: 0, max: 0.9, step: 0.02, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'headElongation', lbl: 'Head Elongation (Height / Width)', min: 0.5, max: 3, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'headWrapDeg', lbl: 'Head Leaf Wrap', min: 60, max: 176, step: 5, fmt: v => v + '°' },
@@ -791,6 +880,7 @@ export const Sections: Section[] = [
       { type: 'range', k: 'fruitRipeNodDeg', lbl: 'Ripe Nod', min: 0, max: 150, step: 1, fmt: v => v.toFixed(0) + '°' },
       { type: 'range', k: 'fruitSizeAtSet', lbl: 'Size at Set (share of full)', min: 0, max: 0.9, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'fruitGroundYears', lbl: 'Fallen Fruit (Years on the Ground)', min: 0, max: 10, step: 0.05, fmt: v => v.toFixed(2) + ' yr' },
+      { type: 'range', k: 'fruitWaterContent', lbl: 'Fruit Water Content (Dries to the Rest)', min: 0, max: 0.98, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'fruitFaceSeeds', lbl: 'Seeds in the Face', min: 0, max: 60, step: 1, fmt: v => v.toFixed(0) },
       { type: 'range', k: 'fruitFaceSeedRadius', lbl: 'Face Seed Radius (m)', min: 0.001, max: 0.05, step: 0.0005, fmt: v => v.toFixed(4) },
       { type: 'range', k: 'fruitFaceSeedSink', lbl: 'Face Seed Sink (in their pits)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
