@@ -1074,8 +1074,9 @@ export interface VerdantGrowth {
   twigExtensionYears: number;
   /** Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies
    * on the ground under the plant before it has rotted away, drawn there as instances in
-   * rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left:
-   * ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5. Range 0 .. 10. Default 0. */
+   * rosette.deadLeafAlbedo (InstanceSet.litter; none at 0 g); 0 none. Measured, to about a
+   * third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles
+   * 3 .. 5. Range 0 .. 10. Default 0. */
   leafLitterYears: number;
   /** How long, as at most this fraction of yearsToMaturity, a young plant's coarse axes carry
    * stand-in leaves (0..1). Default 0.15. */
@@ -2499,6 +2500,11 @@ export interface VerdantHostOptions {
    * LeafVenation, LeafUnderside, FruitSkin, PetalPattern) is the same either way and complete
    * for a host to make its own images from. The leaf cards' masks follow leafCards. Default true. */
   bakeSurfaceImages: boolean;
+  /** The litter map's texel (m): > 0 adds PlantOutput.litterMap, the litter (the fallen leaves
+   * and fruit of InstanceSet.litter) as a map on the floor round the plant's foot, for a host
+   * that draws the ground far off as a texture and the instances up close. Larger where the
+   * map would pass 512 texels a side. 0 (the default): no map, the output otherwise the same. Range 0 .. 10. Default 0. */
+  litterMapTexelM: number;
 }
 
 /** An example parameter set: a patch, and how the page frames it. */

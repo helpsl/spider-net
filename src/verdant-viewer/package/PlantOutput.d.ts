@@ -749,7 +749,8 @@ export interface InstanceSet {
    * fell (never gone, being there at the age); no wind, no timeline: there all year.
    * Fallen fruit (fruit.groundYears) likewise, lying on their sides, each up to 0.1 of its
    * fall (0.3 winged) from under where it hung; ripe, with a fruit timeline from the fall
-   * till it is gone (t0 = t1 = t2 the fall), or there all year when they lie a year or more. */
+   * till it is gone (t0 = t1 = t2 the fall), or there all year when they lie a year or more.
+   * Neither at 0 g, where nothing lands. */
   litter: boolean;
   /** Growth playback: the tube (PlantOutput.tubes, its index) whose growing tip carries
    * each instance, 0xffffffff none: flowers and fruit at an axis's apex. The instance's
@@ -1717,6 +1718,79 @@ export interface PlantOutput {
   stats: PlantStats;
   /** With the option organsAsMesh (an exporter's): the organ sets built into one mesh. */
   organMesh?: MeshStream;
+  /** With HostOptions.litterMapTexelM: the litter as a map on the floor (LitterMap). Absent
+   * without the option, or with no litter (growth.leafLitterYears and fruit.groundYears 0,
+   * at 0 g, or none fallen yet). */
+  litterMap?: LitterMap;
+}
+
+/** The litter (InstanceSet.litter: fallen leaves and fruit) as a map on the floor round the
+ * plant's foot, in the plant frame (HostOptions.litterMapTexelM): for a host that draws the
+ * ground far off as a texture and the instances up close. It is made from the same instances,
+ * with their footprints, colours and times, and leaves them as they are.
+ *
+ * The map is a square of size × size texels of texelM (m) centred on `center`, row j along
+ * axisV, texel i along axisU; texel (i, j)'s middle is center + ((i + 0.5) × texelM - halfM) ×
+ * axisU + ((j + 0.5) × texelM - halfM) × axisV, halfM = size × texelM / 2. Every litter
+ * instance lies inside it. Each layer (leaves, fruit) gives per texel (index j × size + i):
+ *
+ *   coverage   the share of the texel's ground the layer covers, 0 .. 1, at each of its
+ *              keyYears (planes, key-major: key k's plane is size² values from k × size²; unorm16
+ *              code / 65535). Each instance covers its footprint: its template seen from above as
+ *              it lies (a leaf's blade, a fruit's outline), its area at its scale. Instances fall
+ *              independently of each other, so overlapping ones cover 1 - Π(1 - aᵢ / A) of a
+ *              texel of area A (aᵢ each one's area in it); summed over the texels that is the
+ *              covered ground, less than the instances' total area where they overlap.
+ *   color      4 × uint8: R, G, B the covered ground's albedo (linear, (code / 255)² × albedoMax):
+ *              the instances' colours as drawn (template colour × the instance's colour scale; a
+ *              fallen fruit's ripe colour, color2), mean by area; A the instances' ambient
+ *              occlusion (code / 255, theirs times their template's), mean by area. 0 uncovered.
+ *   fallSeason uint8: when in the year the texel's instances fell (season units, code / 256),
+ *              their circular mean by area.
+ *
+ * Over growth time t (playback, InstanceSet.life: an instance shows from the year it fell), a
+ * texel's coverage at keyYears[k] is that of the instances there by then; between keys a viewer
+ * interpolates (linearly, or steps at the texel's fallSeason, when that year's leaves came
+ * down: the keys are whole years apart, at the plant's season), and before keyYears[0] from 0 at
+ * firstYears. At the plant's age (the last key) the map is the instances as drawn. Over the
+ * year: leaf litter lies all year (InstanceSet.litter), so its texels are the same at every
+ * season; fruit that lies less than a year (seasonYears > 0) shows at season s only while
+ * fract(s - fallSeason) < seasonYears, as each fruit's timeline has it. */
+export interface LitterMap {
+  /** The floor under the plant's origin (plant frame, m): where litter lies. */
+  center: [number, number, number];
+  /** The map's axes in the floor (unit, the plant's ground axes) and up out of it. */
+  axisU: [number, number, number];
+  axisV: [number, number, number];
+  up: [number, number, number];
+  /** A texel's side (m): HostOptions.litterMapTexelM, or larger, so size stays at most 512. */
+  texelM: number;
+  /** Texels a side (even, at most 512). */
+  size: number;
+  /** Fallen leaves and needle shoots (growth.leafLitterYears). Absent: none on the ground. */
+  leaves?: LitterLayer;
+  /** Fallen fruit (fruit.groundYears). Absent: none. */
+  fruit?: LitterLayer;
+}
+
+/** One kind of litter on the map (LitterMap: the texels' layout and meaning). */
+export interface LitterLayer {
+  /** The growth times of the coverage keys (years since the plant began, ascending, one year
+   * apart; the last the plant's age, InstanceSet.lifeMax): up to 8, back to the earliest fall. */
+  keyYears: number[];
+  /** The earliest any of the layer's instances fell (years since the plant began). */
+  firstYears: number;
+  /** size² × keyYears' count, key-major (LitterMap). */
+  coverage: Uint16Array;
+  /** size² × 4 (LitterMap). */
+  color: Uint8Array;
+  /** The albedo's scale (color's R, G, B). */
+  albedoMax: number;
+  /** size² (LitterMap). */
+  fallSeason: Uint8Array;
+  /** The years the litter lies each year from its fall: fruit.groundYears for fruit lying less
+   * than a year; 0, there all year (leaves, and fruit that lie a year or more). */
+  seasonYears: number;
 }
 
 /** environment.medium.shape's values but None. */

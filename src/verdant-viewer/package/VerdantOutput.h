@@ -254,6 +254,8 @@ typedef struct VerdantRecordedOrganSet VerdantRecordedOrganSet;
 typedef struct VerdantLinearOrganSet VerdantLinearOrganSet;
 typedef struct VerdantBladeOrganSet VerdantBladeOrganSet;
 typedef struct VerdantPlantOutput VerdantPlantOutput;
+typedef struct VerdantLitterMap VerdantLitterMap;
+typedef struct VerdantLitterLayer VerdantLitterLayer;
 typedef struct VerdantGrowingMedium VerdantGrowingMedium;
 typedef struct VerdantSupports VerdantSupports;
 typedef struct VerdantSupportCapsule VerdantSupportCapsule;
@@ -771,8 +773,13 @@ struct VerdantPlantOutput {
   VerdantPlantStats stats;
   /* With the option organsAsMesh (an exporter's): the organ sets built into one mesh. */
   uint32_t organMesh; /* offset of VerdantMeshStream; 0: absent */
+  /* With HostOptions.litterMapTexelM: the litter as a map on the floor (LitterMap). Absent
+   * without the option, or with no litter (growth.leafLitterYears and fruit.groundYears 0,
+   * at 0 g, or none fallen yet). */
+  uint32_t litterMap; /* offset of VerdantLitterMap; 0: absent */
+  uint8_t padding1[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantOutput) == 984);
+VERDANT_LAYOUT(sizeof(VerdantPlantOutput) == 992);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, key) == 0);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, supports) == 8);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, age) == 24);
@@ -794,6 +801,7 @@ VERDANT_LAYOUT(offsetof(VerdantPlantOutput, site) == 904);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, bounds) == 920);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, stats) == 968);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organMesh) == 980);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, litterMap) == 984);
 
 /* The output of VerdantGenerate: the plant and the templates its instance sets place. */
 struct VerdantPlantResult {
@@ -802,9 +810,9 @@ struct VerdantPlantResult {
    * already holds. */
   VerdantList templates; /* of VerdantTemplate */
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantResult) == 992);
+VERDANT_LAYOUT(sizeof(VerdantPlantResult) == 1000);
 VERDANT_LAYOUT(offsetof(VerdantPlantResult, plant) == 0);
-VERDANT_LAYOUT(offsetof(VerdantPlantResult, templates) == 984);
+VERDANT_LAYOUT(offsetof(VerdantPlantResult, templates) == 992);
 
 /* The output of VerdantPlantKey: the key a plant grown from the same parameters would carry,
  * without growing it, and the build that would grow it. */
@@ -1669,7 +1677,8 @@ struct VerdantInstanceSet {
    * fell (never gone, being there at the age); no wind, no timeline: there all year.
    * Fallen fruit (fruit.groundYears) likewise, lying on their sides, each up to 0.1 of its
    * fall (0.3 winged) from under where it hung; ripe, with a fruit timeline from the fall
-   * till it is gone (t0 = t1 = t2 the fall), or there all year when they lie a year or more. */
+   * till it is gone (t0 = t1 = t2 the fall), or there all year when they lie a year or more.
+   * Neither at 0 g, where nothing lands. */
   uint8_t litter; /* 0 or 1 */
   uint8_t padding1[2];
   /* Growth playback: the tube (PlantOutput.tubes, its index) whose growing tip carries
@@ -2491,6 +2500,93 @@ VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, blade) == 16);
 VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, organCount) == 288);
 VERDANT_LAYOUT(offsetof(VerdantBladeOrganSet, organs) == 292);
 
+/* The litter (InstanceSet.litter: fallen leaves and fruit) as a map on the floor round the
+ * plant's foot, in the plant frame (HostOptions.litterMapTexelM): for a host that draws the
+ * ground far off as a texture and the instances up close. It is made from the same instances,
+ * with their footprints, colours and times, and leaves them as they are.
+ *
+ * The map is a square of size × size texels of texelM (m) centred on `center`, row j along
+ * axisV, texel i along axisU; texel (i, j)'s middle is center + ((i + 0.5) × texelM - halfM) ×
+ * axisU + ((j + 0.5) × texelM - halfM) × axisV, halfM = size × texelM / 2. Every litter
+ * instance lies inside it. Each layer (leaves, fruit) gives per texel (index j × size + i):
+ *
+ *   coverage   the share of the texel's ground the layer covers, 0 .. 1, at each of its
+ *              keyYears (planes, key-major: key k's plane is size² values from k × size²; unorm16
+ *              code / 65535). Each instance covers its footprint: its template seen from above as
+ *              it lies (a leaf's blade, a fruit's outline), its area at its scale. Instances fall
+ *              independently of each other, so overlapping ones cover 1 - Π(1 - aᵢ / A) of a
+ *              texel of area A (aᵢ each one's area in it); summed over the texels that is the
+ *              covered ground, less than the instances' total area where they overlap.
+ *   color      4 × uint8: R, G, B the covered ground's albedo (linear, (code / 255)² × albedoMax):
+ *              the instances' colours as drawn (template colour × the instance's colour scale; a
+ *              fallen fruit's ripe colour, color2), mean by area; A the instances' ambient
+ *              occlusion (code / 255, theirs times their template's), mean by area. 0 uncovered.
+ *   fallSeason uint8: when in the year the texel's instances fell (season units, code / 256),
+ *              their circular mean by area.
+ *
+ * Over growth time t (playback, InstanceSet.life: an instance shows from the year it fell), a
+ * texel's coverage at keyYears[k] is that of the instances there by then; between keys a viewer
+ * interpolates (linearly, or steps at the texel's fallSeason, when that year's leaves came
+ * down: the keys are whole years apart, at the plant's season), and before keyYears[0] from 0 at
+ * firstYears. At the plant's age (the last key) the map is the instances as drawn. Over the
+ * year: leaf litter lies all year (InstanceSet.litter), so its texels are the same at every
+ * season; fruit that lies less than a year (seasonYears > 0) shows at season s only while
+ * fract(s - fallSeason) < seasonYears, as each fruit's timeline has it. */
+struct VerdantLitterMap {
+  /* The floor under the plant's origin (plant frame, m): where litter lies. */
+  double center[3];
+  /* The map's axes in the floor (unit, the plant's ground axes) and up out of it. */
+  double axisU[3];
+  double axisV[3];
+  double up[3];
+  /* A texel's side (m): HostOptions.litterMapTexelM, or larger, so size stays at most 512. */
+  double texelM;
+  /* Texels a side (even, at most 512). */
+  uint32_t size;
+  /* Fallen leaves and needle shoots (growth.leafLitterYears). Absent: none on the ground. */
+  uint32_t leaves; /* offset of VerdantLitterLayer; 0: absent */
+  /* Fallen fruit (fruit.groundYears). Absent: none. */
+  uint32_t fruit; /* offset of VerdantLitterLayer; 0: absent */
+  uint8_t padding0[4];
+};
+VERDANT_LAYOUT(sizeof(VerdantLitterMap) == 120);
+VERDANT_LAYOUT(offsetof(VerdantLitterMap, center) == 0);
+VERDANT_LAYOUT(offsetof(VerdantLitterMap, axisU) == 24);
+VERDANT_LAYOUT(offsetof(VerdantLitterMap, axisV) == 48);
+VERDANT_LAYOUT(offsetof(VerdantLitterMap, up) == 72);
+VERDANT_LAYOUT(offsetof(VerdantLitterMap, texelM) == 96);
+VERDANT_LAYOUT(offsetof(VerdantLitterMap, size) == 104);
+VERDANT_LAYOUT(offsetof(VerdantLitterMap, leaves) == 108);
+VERDANT_LAYOUT(offsetof(VerdantLitterMap, fruit) == 112);
+
+/* One kind of litter on the map (LitterMap: the texels' layout and meaning). */
+struct VerdantLitterLayer {
+  /* The growth times of the coverage keys (years since the plant began, ascending, one year
+   * apart; the last the plant's age, InstanceSet.lifeMax): up to 8, back to the earliest fall. */
+  VerdantList keyYears; /* of double */
+  /* The earliest any of the layer's instances fell (years since the plant began). */
+  double firstYears;
+  /* size² × keyYears' count, key-major (LitterMap). */
+  VerdantList coverage; /* of uint16_t */
+  /* size² × 4 (LitterMap). */
+  VerdantList color; /* of uint8_t */
+  /* The albedo's scale (color's R, G, B). */
+  double albedoMax;
+  /* size² (LitterMap). */
+  VerdantList fallSeason; /* of uint8_t */
+  /* The years the litter lies each year from its fall: fruit.groundYears for fruit lying less
+   * than a year; 0, there all year (leaves, and fruit that lie a year or more). */
+  double seasonYears;
+};
+VERDANT_LAYOUT(sizeof(VerdantLitterLayer) == 56);
+VERDANT_LAYOUT(offsetof(VerdantLitterLayer, keyYears) == 0);
+VERDANT_LAYOUT(offsetof(VerdantLitterLayer, firstYears) == 8);
+VERDANT_LAYOUT(offsetof(VerdantLitterLayer, coverage) == 16);
+VERDANT_LAYOUT(offsetof(VerdantLitterLayer, color) == 24);
+VERDANT_LAYOUT(offsetof(VerdantLitterLayer, albedoMax) == 32);
+VERDANT_LAYOUT(offsetof(VerdantLitterLayer, fallSeason) == 40);
+VERDANT_LAYOUT(offsetof(VerdantLitterLayer, seasonYears) == 48);
+
 /* The growing medium under the plant (PlantOutput.medium): where the roots end. Its top is a
  * disc in the plane through `center` square to `normal` (the soil line: in soil, the ground's
  * slope, environment.groundSlopeDeg; out of it level at the collar), of radius radiusM about
@@ -2734,6 +2830,10 @@ static inline const double* VerdantPlantOutputGetCropMassKg(const void* block, c
 /* PlantOutput.organMesh, or null */
 static inline const VerdantMeshStream* VerdantPlantOutputGetOrganMesh(const void* block, const VerdantPlantOutput* record) {
   return (const VerdantMeshStream*)VerdantBlockData(block, record->organMesh);
+}
+/* PlantOutput.litterMap, or null */
+static inline const VerdantLitterMap* VerdantPlantOutputGetLitterMap(const void* block, const VerdantPlantOutput* record) {
+  return (const VerdantLitterMap*)VerdantBlockData(block, record->litterMap);
 }
 /* PlantResult.templates: *count elements (null where absent) */
 static inline const VerdantTemplate* VerdantPlantResultGetTemplates(const void* block, const VerdantPlantResult* record, uint32_t* count) {
@@ -3154,6 +3254,34 @@ static inline const float* VerdantBladeOrganSetGetOrgans(const void* block, cons
 /* a block's root, as its call returns it */
 static inline const VerdantBladeOrganSet* VerdantBladeOrganSetOf(const void* block) {
   return (const VerdantBladeOrganSet*)VerdantBlockData(block, ((const VerdantBlock*)block)->root);
+}
+/* LitterMap.leaves, or null */
+static inline const VerdantLitterLayer* VerdantLitterMapGetLeaves(const void* block, const VerdantLitterMap* record) {
+  return (const VerdantLitterLayer*)VerdantBlockData(block, record->leaves);
+}
+/* LitterMap.fruit, or null */
+static inline const VerdantLitterLayer* VerdantLitterMapGetFruit(const void* block, const VerdantLitterMap* record) {
+  return (const VerdantLitterLayer*)VerdantBlockData(block, record->fruit);
+}
+/* LitterLayer.keyYears: *count elements (null where absent) */
+static inline const double* VerdantLitterLayerGetKeyYears(const void* block, const VerdantLitterLayer* record, uint32_t* count) {
+  *count = record->keyYears.count;
+  return (const double*)VerdantBlockData(block, record->keyYears.offset);
+}
+/* LitterLayer.coverage: *count elements (null where absent) */
+static inline const uint16_t* VerdantLitterLayerGetCoverage(const void* block, const VerdantLitterLayer* record, uint32_t* count) {
+  *count = record->coverage.count;
+  return (const uint16_t*)VerdantBlockData(block, record->coverage.offset);
+}
+/* LitterLayer.color: *count elements (null where absent) */
+static inline const uint8_t* VerdantLitterLayerGetColor(const void* block, const VerdantLitterLayer* record, uint32_t* count) {
+  *count = record->color.count;
+  return (const uint8_t*)VerdantBlockData(block, record->color.offset);
+}
+/* LitterLayer.fallSeason: *count elements (null where absent) */
+static inline const uint8_t* VerdantLitterLayerGetFallSeason(const void* block, const VerdantLitterLayer* record, uint32_t* count) {
+  *count = record->fallSeason.count;
+  return (const uint8_t*)VerdantBlockData(block, record->fallSeason.offset);
 }
 
 #ifdef __cplusplus

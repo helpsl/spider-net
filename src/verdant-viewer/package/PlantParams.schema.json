@@ -5187,7 +5187,7 @@
           "default": 1
         },
         "leafLitterYears": {
-          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
+          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter; none at 0 g); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
           "type": "number",
           "minimum": 0,
           "maximum": 10,
@@ -5277,7 +5277,7 @@
           "default": 1
         },
         "leafLitterYears": {
-          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
+          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter; none at 0 g); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
           "type": "number",
           "minimum": 0,
           "maximum": 10,
@@ -10758,6 +10758,13 @@
           "type": "boolean",
           "default": true
         },
+        "litterMapTexelM": {
+          "description": "The litter map's texel (m): > 0 adds PlantOutput.litterMap, the litter (the fallen leaves and fruit of InstanceSet.litter) as a map on the floor round the plant's foot, for a host that draws the ground far off as a texture and the instances up close. Larger where the map would pass 512 texels a side. 0 (the default): no map, the output otherwise the same.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "default": 0
+        },
         "environment.gravityMps2": {
           "description": "Gravity (m/s²). 0 orbit, 1.62 the Moon, 3.72 Mars. Weight (sag, droop, the crop's bend, what hangs or falls) is linear in it; what the plant senses of it saturates (gravitySenseHalfG). Below 1 g the main axis follows the light harder (up to 0.3 g, and below it can set out from the seed toward the light: tropism.setOutTowardLight01), laterals stand out toward a right angle, nutation weakens, and roots run shallow, wander and turn from the light: docs/gravity.md.",
           "type": "number",
@@ -11062,7 +11069,7 @@
           "default": 1
         },
         "growth.leafLitterYears": {
-          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
+          "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter; none at 0 g); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
           "type": "number",
           "minimum": 0,
           "maximum": 10,

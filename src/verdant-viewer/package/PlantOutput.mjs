@@ -51,7 +51,7 @@ const SiteLimitNames = ['RootMedium', 'CoolSummer', 'HotSummer', 'Frost', 'MildW
 function readPlantResultAt(v, a) {
   const o = {};
   o.plant = readPlantOutputAt(v, a);
-  o.templates = list(v, a + 984, 96, readTemplateAt);
+  o.templates = list(v, a + 992, 96, readTemplateAt);
   return o;
 }
 
@@ -867,6 +867,36 @@ function readPlantOutputAt(v, a) {
   o.stats = readPlantStatsAt(v, a + 968);
   x = offset(v, a + 980, readMeshStreamAt);
   if (x !== null) o.organMesh = x;
+  x = offset(v, a + 984, readLitterMapAt);
+  if (x !== null) o.litterMap = x;
+  return o;
+}
+
+function readLitterMapAt(v, a) {
+  const o = {};
+  o.center = fixed(v, a, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.axisU = fixed(v, a + 24, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.axisV = fixed(v, a + 48, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.up = fixed(v, a + 72, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.texelM = v.getFloat64(a + 96, true);
+  o.size = v.getUint32(a + 104, true);
+  let x;
+  x = offset(v, a + 108, readLitterLayerAt);
+  if (x !== null) o.leaves = x;
+  x = offset(v, a + 112, readLitterLayerAt);
+  if (x !== null) o.fruit = x;
+  return o;
+}
+
+function readLitterLayerAt(v, a) {
+  const o = {};
+  o.keyYears = Array.from(typed(v, a, Float64Array));
+  o.firstYears = v.getFloat64(a + 8, true);
+  o.coverage = typed(v, a + 16, Uint16Array);
+  o.color = typed(v, a + 24, Uint8Array);
+  o.albedoMax = v.getFloat64(a + 32, true);
+  o.fallSeason = typed(v, a + 40, Uint8Array);
+  o.seasonYears = v.getFloat64(a + 48, true);
   return o;
 }
 

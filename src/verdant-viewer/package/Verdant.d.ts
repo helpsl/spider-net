@@ -424,7 +424,13 @@ export type Preset = VerdantPreset;
  * orders.
  * growth.twigExtensionYears: the years a fine lateral twig goes on lengthening from its bud, so
  * lit twigs keep making leafy shoot after the crown's growth front slows (1, the default: as
- * before, grown in its first year). */
+ * before, grown in its first year).
+ * A twig cluster's fallen leaves are litter of their own leaf's template, each sibling its
+ * share, not all of the commonest; AdoptPool refuses pools baked before (another layout).
+ * HostOptions.litterMapTexelM and PlantOutput.litterMap (LitterMap, LitterLayer): the litter
+ * as a map on the floor round the plant's foot, per texel its coverage at whole years back to
+ * the earliest fall, albedo, occlusion and fall season, leaves and fruit apart (0, the
+ * default: no map). No leaf litter at 0 g, where nothing lands (as fallen fruit). */
 export declare const API_VERSION: 40;
 export type ApiVersion = typeof API_VERSION;
 
