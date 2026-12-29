@@ -19,6 +19,20 @@ export interface PlantResult {
   templates: Template[];
 }
 
+/** The output of VerdantPlantKey: the key a plant grown from the same parameters would carry,
+ * without growing it, and the build that would grow it. */
+export interface PlantCacheKey {
+  /** PlantOutput.key, as Generate gives it for the same parameters, host options and playback. */
+  key: string;
+  /** The package's version (package.json's, as the release was configured; "0.0.0-local" for a
+   * build of the sources). A cache kept beside a release keys by it with `key`. */
+  version: string;
+  /** The interface's version (API_VERSION). The key holds it. */
+  apiVersion: number;
+  /** The generator's own version, raised whenever a build grows other plants. The key holds it. */
+  buildVersion: number;
+}
+
 /** The output of VerdantFormCrown: a recorded crown's fronds as the frond shader draws
  * them, one set per layout and number of draws. */
 export interface Crown {
@@ -104,8 +118,8 @@ export interface FruitSkin {
   blushColor: [number, number, number];
   /** fruit.blushStreaks01. */
   blushStreaks01: number;
-  /** The side the blush is on: toward the light (environment.lightAzimuthDeg and
-   * lightElevationDeg), a unit vector in the plant's frame. */
+  /** The side the blush is on: toward the light (environment.lights, their mean over their paths
+   * from the plant's base), a unit vector in the plant's frame. */
   blushToward: [number, number, number];
   /** fruit.stripeContrast01. */
   stripeContrast01: number;
@@ -735,7 +749,8 @@ export interface InstanceSet {
    * fell (never gone, being there at the age); no wind, no timeline: there all year.
    * Fallen fruit (fruit.groundYears) likewise, lying on their sides, each up to 0.1 of its
    * fall (0.3 winged) from under where it hung; ripe, with a fruit timeline from the fall
-   * till it is gone (t0 = t1 = t2 the fall), or there all year when they lie a year or more. */
+   * till it is gone (t0 = t1 = t2 the fall), or there all year when they lie a year or more.
+   * Neither at 0 g, where nothing lands. */
   litter: boolean;
   /** Growth playback: the tube (PlantOutput.tubes, its index) whose growing tip carries
    * each instance, 0xffffffff none: flowers and fruit at an axis's apex. The instance's
@@ -1623,12 +1638,15 @@ export interface BladeOrganSet {
  * organ sets, and its supports as shapes. */
 export interface PlantOutput {
   /** 16 hex digits; the same key means the same output. Covers every parameter the build
-   * reads (not `view`, not the season, which only changes what's drawn) and the generator
-   * version. Suitable for keying a cache of variants or impostor bakes. */
+   * reads, the host's options among them (not `view`, not the season, which only changes
+   * what's drawn), playback, the generator's version and the interface's (API_VERSION).
+   * Suitable for keying a cache of variants or impostor bakes; PlantKey gives it without
+   * growing the plant. */
   key: string;
   /** Stakes, trellis wires, walls and an epiphyte's plank the plant grew on (scene props,
    * not the plant; static), as shapes in the plant frame with linear RGB colours and the
-   * `support` material. */
+   * `support` material. Not a Given support's shapes (environment.support.capsules and
+   * boxes), which the caller has. */
   supports: Supports;
   /** The plant's age (years since it began): what the output shows, and the latest
    * time growth playback reaches. */
@@ -1651,6 +1669,9 @@ export interface PlantOutput {
   instanceSets: InstanceSet[];
   /** Parametric organs (API 12): mesh foliage as its inputs over the growth time. */
   organSets: OrganSet[];
+  /** The growing medium the roots end in (environment.medium.shape not None), a scene prop as
+   * the supports are. Absent: none asked for. */
+  medium?: GrowingMedium;
   /** The season the plant was asked for (0 = start of spring .. 1 = end of winter): what
    * a viewer shows unless it moves it. */
   season: number;
@@ -1669,7 +1690,8 @@ export interface PlantOutput {
    * going, fruit growing, ripening and falling, and with the fruit the crop's weight) and
    * the leaves' colour ramps (seasonKeys) where some leaf's colour keys differ. */
   seasonChanges: ([number, number])[];
-  /** The light direction the plant grew toward (unit, plant frame). */
+  /** The light direction the plant grew toward (unit, plant frame): environment.lights' mean over
+   * their paths, weighted by their light, from the plant's base. */
   lightDir: [number, number, number];
   collider: Collider;
   /** The weight of the crop over the year: 64 steps (season k / 64), each the share of
@@ -1696,6 +1718,127 @@ export interface PlantOutput {
   stats: PlantStats;
   /** With the option organsAsMesh (an exporter's): the organ sets built into one mesh. */
   organMesh?: MeshStream;
+  /** With HostOptions.litterMapTexelM: the litter as a map on the floor (LitterMap). Absent
+   * without the option, or with no litter (growth.leafLitterYears and fruit.groundYears 0,
+   * at 0 g, or none fallen yet). */
+  litterMap?: LitterMap;
+}
+
+/** The litter (InstanceSet.litter: fallen leaves and fruit) as a map on the floor round the
+ * plant's foot, in the plant frame (HostOptions.litterMapTexelM): for a host that draws the
+ * ground far off as a texture and the instances up close. It is made from the same instances,
+ * with their footprints, colours and times, and leaves them as they are.
+ *
+ * The map is a square of size × size texels of texelM (m) centred on `center`, row j along
+ * axisV, texel i along axisU; texel (i, j)'s middle is center + ((i + 0.5) × texelM - halfM) ×
+ * axisU + ((j + 0.5) × texelM - halfM) × axisV, halfM = size × texelM / 2. Every litter
+ * instance lies inside it. Each layer (leaves, fruit) gives per texel (index j × size + i):
+ *
+ *   coverage   the share of the texel's ground the layer covers, 0 .. 1, at each of its
+ *              keyYears (planes, key-major: key k's plane is size² values from k × size²; unorm16
+ *              code / 65535). Each instance covers its footprint: its template seen from above as
+ *              it lies (a leaf's blade, a fruit's outline), its area at its scale. Instances fall
+ *              independently of each other, so overlapping ones cover 1 - Π(1 - aᵢ / A) of a
+ *              texel of area A (aᵢ each one's area in it); summed over the texels that is the
+ *              covered ground, less than the instances' total area where they overlap.
+ *   color      4 × uint8: R, G, B the covered ground's albedo (linear, (code / 255)² × albedoMax):
+ *              the instances' colours as drawn (template colour × the instance's colour scale; a
+ *              fallen fruit's ripe colour, color2), mean by area; A the instances' ambient
+ *              occlusion (code / 255, theirs times their template's), mean by area. 0 uncovered.
+ *   fallSeason uint8: when in the year the texel's instances fell (season units, code / 256),
+ *              their circular mean by area.
+ *
+ * Over growth time t (playback, InstanceSet.life: an instance shows from the year it fell), a
+ * texel's coverage at keyYears[k] is that of the instances there by then; between keys a viewer
+ * interpolates (linearly, or steps at the texel's fallSeason, when that year's leaves came
+ * down: the keys are whole years apart, at the plant's season), and before keyYears[0] from 0 at
+ * firstYears. At the plant's age (the last key) the map is the instances as drawn. Over the
+ * year: leaf litter lies all year (InstanceSet.litter), so its texels are the same at every
+ * season; fruit that lies less than a year (seasonYears > 0) shows at season s only while
+ * fract(s - fallSeason) < seasonYears, as each fruit's timeline has it. */
+export interface LitterMap {
+  /** The floor under the plant's origin (plant frame, m): where litter lies. */
+  center: [number, number, number];
+  /** The map's axes in the floor (unit, the plant's ground axes) and up out of it. */
+  axisU: [number, number, number];
+  axisV: [number, number, number];
+  up: [number, number, number];
+  /** A texel's side (m): HostOptions.litterMapTexelM, or larger, so size stays at most 512. */
+  texelM: number;
+  /** Texels a side (even, at most 512). */
+  size: number;
+  /** Fallen leaves and needle shoots (growth.leafLitterYears). Absent: none on the ground. */
+  leaves?: LitterLayer;
+  /** Fallen fruit (fruit.groundYears). Absent: none. */
+  fruit?: LitterLayer;
+}
+
+/** One kind of litter on the map (LitterMap: the texels' layout and meaning). */
+export interface LitterLayer {
+  /** The growth times of the coverage keys (years since the plant began, ascending, one year
+   * apart; the last the plant's age, InstanceSet.lifeMax): up to 8, back to the earliest fall. */
+  keyYears: number[];
+  /** The earliest any of the layer's instances fell (years since the plant began). */
+  firstYears: number;
+  /** size² × keyYears' count, key-major (LitterMap). */
+  coverage: Uint16Array;
+  /** size² × 4 (LitterMap). */
+  color: Uint8Array;
+  /** The albedo's scale (color's R, G, B). */
+  albedoMax: number;
+  /** size² (LitterMap). */
+  fallSeason: Uint8Array;
+  /** The years the litter lies each year from its fall: fruit.groundYears for fruit lying less
+   * than a year; 0, there all year (leaves, and fruit that lie a year or more). */
+  seasonYears: number;
+}
+
+/** environment.medium.shape's values but None. */
+export type MediumShape = 'Surface' | 'Block';
+
+/** environment.medium.substrate's values. */
+export type Substrate = 'Loam' | 'Clay' | 'Sand' | 'Peat' | 'Coir' | 'Rockwool' | 'PineBark' | 'Perlite';
+
+/** The growing medium under the plant (PlantOutput.medium): where the roots end. Its top is a
+ * disc in the plane through `center` square to `normal` (the soil line: in soil, the ground's
+ * slope, environment.groundSlopeDeg; out of it level at the collar), of radius radiusM about
+ * `center`; a Block is the cylinder from that disc depthM down along -normal (a plug, a root
+ * ball, a pot's fill: the pot itself is not drawn). Every root that reaches the soil line
+ * reaches it within the disc, and every root from a stem's base starts on or in the medium.
+ *
+ * Its surface is described in physical terms, as the plant's are (PlantMaterials.images):
+ * colours linear albedo per sRGB primary, lengths in metres. The substrate's measures are
+ * fixed, from the material dry; a host makes its own texture from them (Verdant bakes none). */
+export interface GrowingMedium {
+  shape: MediumShape;
+  substrate: Substrate;
+  /** The top's centre (plant frame, m): the soil line under the plant's origin. */
+  center: [number, number, number];
+  /** Up out of the top (unit). */
+  normal: [number, number, number];
+  /** environment.medium.radiusM, or what its null makes of the roots (m). */
+  radiusM: number;
+  /** A Block's depth below the top (m); 0 for a Surface. */
+  depthM: number;
+  /** The surface's albedo as drawn: dryColor × (1 - wetDarkening01 × moisture01). */
+  color: [number, number, number];
+  /** environment.medium.albedo, or the substrate's measured dry albedo: Loam [0.21, 0.15,
+   * 0.095], Clay [0.26, 0.15, 0.085], Sand [0.5, 0.4, 0.27], Peat [0.09, 0.062, 0.04], Coir
+   * [0.2, 0.095, 0.042], Rockwool [0.64, 0.55, 0.31], PineBark [0.115, 0.05, 0.028], Perlite
+   * [0.82, 0.82, 0.77]. */
+  dryColor: [number, number, number];
+  /** environment.medium.moisture01, or what its null gives (0 dry .. 1 saturated). */
+  moisture01: number;
+  /** The share of its dry albedo the material loses saturated (water filling its pores darkens
+   * it): mineral soils and organic media about 0.5, stone wool 0.25, perlite 0.2. */
+  wetDarkening01: number;
+  /** The surface's grains or crumbs, their usual size across (m): Loam 0.003, Clay 0.006 (clods),
+   * Sand 0.0004, Peat 0.004, Coir 0.002, Rockwool 0.00001 (a felt of fibres), PineBark 0.012
+   * (chips), Perlite 0.004. */
+  grainSizeM: number;
+  /** Its roughness (glTF's), the wet surface's sheen of water lowering it: 0.95 - 0.3 ×
+   * moisture01 (no measurement: judgement). */
+  roughness01: number;
 }
 
 /** PlantOutput.supports. A capsule is the points within `radius` of the segment start..end
@@ -1737,6 +1880,11 @@ export interface SiteVigor {
  * block's bytes: the block must start at a multiple of 8 bytes, and stays alive while any
  * is kept. Throws if the block is shorter than its header says. */
 export function readPlantResult(block: ArrayBuffer | ArrayBufferView): PlantResult;
+
+/** A block's PlantCacheKey (its root), read into objects. Its arrays are views of the
+ * block's bytes: the block must start at a multiple of 8 bytes, and stays alive while any
+ * is kept. Throws if the block is shorter than its header says. */
+export function readPlantCacheKey(block: ArrayBuffer | ArrayBufferView): PlantCacheKey;
 
 /** A block's Crown (its root), read into objects. Its arrays are views of the
  * block's bytes: the block must start at a multiple of 8 bytes, and stays alive while any

@@ -25,6 +25,7 @@
   "juvenileFoliage01": 0.4,
   "yearsToMaturity": 40,
   "foliageSeasons": 4,
+  "twigExtensionYears": 6,
   "bloomTimeYears": 0.2,
   "ripeTimeYears": 1.55
  },

@@ -1,5 +1,6 @@
 {
  "notes": [
+  "fruit.waterContent01: raw red tomato 94.5% water (USDA FoodData Central)",
   "material.leafHairLengthM: leaf hairs: glandular and simple hairs, most 0.1-1 mm long (trichome surveys of Solanum lycopersicum) (length an estimate from it)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "orders[0].leaf.pinnaPeak01: the leaflets larger toward the leaf's tip, the lowest pair small, the end leaflet largest",
@@ -45,6 +46,7 @@
   "material.reproductiveRoughness01": 0.25,
   "material.reproductiveTransmittance": [0.131, 0.103, 0.072],
   "fruit.densityKgPerM3": 1000,
+  "fruit.waterContent01": 0.945,
   "wood.disusedPipesPerYear": 0,
   "wood.woodAreaPerLeafArea": 0.0001,
   "orders[0].tipRadiusRatio": 0.15,
