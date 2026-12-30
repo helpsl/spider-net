@@ -12,9 +12,9 @@
 // their names; output is in metres and radians, in the plant's own frame, +Y up.
 
 export * from './PlantOutput.mjs';
-import { readBladeOrganSet, readCrown, readMeshStream, readPlantMaterials, readPlantResult, readSiteVigor } from './PlantOutput.mjs';
+import { readBladeOrganSet, readCrown, readMeshStream, readPlantCacheKey, readPlantMaterials, readPlantResult, readSiteVigor } from './PlantOutput.mjs';
 
-export const API_VERSION = 36;
+export const API_VERSION = 41;
 
 // JSON as JSON.stringify writes it, but -0 keeps its sign (the same plant, bit for bit)
 function jsonOf(value) {
@@ -72,7 +72,13 @@ export async function load(source, { raw = false } = {}) {
   const block = (pointer, read, name, optional) => {
     if (!pointer) return optional ? failed(name) : (failed(name), (() => { throw new Error('Verdant ' + name + ': no result'); })());
     const byteCount = new Uint32Array(W.memory.buffer, pointer, 1)[0];
-    const copy = W.memory.buffer.slice(pointer, pointer + byteCount);
+    // (joined from its parts: a large block is never one span of the module's memory)
+    const copy = new ArrayBuffer(byteCount), joined = new Uint8Array(copy);
+    for (let index = 0, at = 0; at < byteCount; index++) {
+      const part = W.VerdantOutputPart(index, scratch) >>> 0, length = word();
+      joined.set(bytesAt(part, length), at);
+      at += length;
+    }
     W.VerdantOutputFree();
     return raw ? copy : read(copy);
   };
@@ -86,6 +92,15 @@ export async function load(source, { raw = false } = {}) {
         return block(W.VerdantGenerate(paramsAt, paramsBytes.length, (playback ? 1 : 0), knownTemplatesAt, knownTemplates.length) >>> 0, readPlantResult, 'Generate', false);
       } finally {
         on = null; W.VerdantFree(paramsAt); W.VerdantFree(knownTemplatesAt); 
+      }
+    },
+    plantKey(params, playback = true) {
+      const paramsBytes = encoder.encode(typeof params === 'string' ? params : jsonOf(params));
+      const paramsAt = put(paramsBytes);
+      try {
+        return block(W.VerdantPlantKey(paramsAt, paramsBytes.length, (playback ? 1 : 0)) >>> 0, readPlantCacheKey, 'PlantKey', false);
+      } finally {
+        W.VerdantFree(paramsAt); 
       }
     },
     materials(params) {
@@ -206,6 +221,7 @@ export class VerdantClient {
     this.#calls.clear();
   }
   generate(params, playback, knownTemplates, on = null) { return this.#call({ type: 'generate', params, playback, knownTemplates }, readPlantResult, on, { progress: ['pass', 'fraction'], clusterPool: ['key', 'pool'] }); }
+  plantKey(params, playback) { return this.#call({ type: 'plantKey', params, playback }, readPlantCacheKey, null, null); }
   materials(params) { return this.#call({ type: 'materials', params }, readPlantMaterials, null, null); }
   site(params) { return this.#call({ type: 'site', params }, readSiteVigor, null, null); }
   defaults() { return this.#call({ type: 'defaults' }, null, null, null); }

@@ -1,4 +1,45 @@
 {
+ "wood": {
+  "deadBranchYearsPerCm": 2.5,
+  "disusedPipesPerYear": 0.05,
+  "barkAlbedo": [
+   0.2,
+   0.17,
+   0.13
+  ],
+  "barkPattern": "Smooth",
+  "barkPatternScaleM": 0.03,
+  "barkRelief01": 0.4,
+  "oldBarkFromRadiusM": 0.04,
+  "oldBarkPattern": "Scaly",
+  "oldBarkAlbedo": [
+   0.381,
+   0.381,
+   0.342
+  ]
+ },
+ "growth": {
+  "leafLitterYears": 3,
+  "yearsToMaturity": 25,
+  "foliageSeasons": 7,
+  "bloomTimeYears": 0.2,
+  "ripeTimeYears": 0.55
+ },
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "woodRoughness01": 0.6,
+  "leafRoughness01": 0.45,
+  "leafTransmittanceRatio": 0.15,
+  "leafTwoSided": false,
+  "reproductiveRoughness01": 0.85,
+  "reproductiveTransmittance": [
+   0,
+   0,
+   0
+  ]
+ },
  "staminate": {
   "layout": "Catkin",
   "position": "Axillary",
@@ -65,24 +106,6 @@
  "flower": {
   "petalLengthM": 0.038
  },
- "material": {
-  "woodRoughness01": 0.6,
-  "leafRoughness01": 0.45,
-  "leafTransmittanceRatio": 0.15,
-  "leafTwoSided": false,
-  "reproductiveRoughness01": 0.85,
-  "reproductiveTransmittance": [
-   0,
-   0,
-   0
-  ]
- },
- "growth": {
-  "yearsToMaturity": 25,
-  "foliageSeasons": 7,
-  "bloomTimeYears": 0.2,
-  "ripeTimeYears": 0.55
- },
  "orders": [
   {
    "branchingHabit": "Monopodial",
@@ -103,9 +126,9 @@
      0.065
     ],
     "summerAlbedo": [
-     0.022,
-     0.048,
-     0.028
+     0.035,
+     0.075,
+     0.03
     ],
     "complexity": "Needle",
     "sizeM": 0.025,
@@ -180,18 +203,7 @@
  "environment": {
   "season01": 0.5
  },
- "maxAxes": 30000,
- "wood": {
-  "disusedPipesPerYear": 0.05,
-  "barkAlbedo": [
-   0.381,
-   0.381,
-   0.342
-  ],
-  "barkPattern": "Scaly",
-  "barkPatternScaleM": 0.03,
-  "barkRelief01": 0.4
- },
+ "maxAxes": 271000,
  "view": {
   "distanceM": 25.11,
   "targetHeightM": 7.65

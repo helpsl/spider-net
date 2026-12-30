@@ -1,4 +1,21 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Parallel",
+  "leafVeinPairs": 8,
+  "leafVeinRelief01": 0.3,
+  "leafGlaucousness01": 0.45,
+  "leafRoughness01": 0.45,
+  "leafTransmittanceRatio": 0.375,
+  "reproductiveRoughness01": 0.45,
+  "reproductiveTransmittance": [
+   0.3,
+   0.02,
+   0.02
+  ]
+ },
  "ecology": {
   "warmestMonthMinC": 12,
   "warmestMonthMaxC": 28,
@@ -7,17 +24,6 @@
   "soilMoistureMax01": 0.65,
   "soilDepthNeededM": 0.2,
   "soilPHMin": 6
- },
- "material": {
-  "leafGlaucousness01": 0.45,
-  "leafRoughness01": 0.45,
-  "leafTransmittanceRatio": 0.375,
-  "reproductiveRoughness01": 0.45,
-  "reproductiveTransmittance": [
-   0.392,
-   0.309,
-   0.216
-  ]
  },
  "fruit": {
   "densityKgPerM3": 350,
@@ -38,12 +44,12 @@
    },
    "leaf": {
     "complexity": "Simple",
-    "laminaAspect": 0.3,
+    "laminaAspect": 0.36,
     "laminaPeakPos01": 0.35,
     "petioleLengthRatio": 0,
     "laminaCamber": 0.4,
     "bladeArch": 0.3,
-    "leafDensity": 0.25,
+    "leafDensity": 0.12,
     "abscission01": 0,
     "sizeM": 0.25,
     "abaxialAlbedo": [
@@ -75,11 +81,13 @@
  "growth": {
   "bloomTimeYears": 0.1,
   "floweringTimeYears": 0.06,
-  "ripeTimeYears": 0.27
+  "ripeTimeYears": 0.27,
+  "shootDieDownTimeYears": 0.25
  },
  "flower": {
-  "petalCount": 6,
-  "corollaWhorlCount": 1,
+  "petalCount": 3,
+  "corollaWhorlCount": 2,
+  "innerWhorlLengthRatio": 0.95,
   "corollaFusion01": 0,
   "corollaCup": 1.5,
   "petalApexRoundness01": 1,
@@ -94,7 +102,14 @@
    0.102,
    0.254,
    0.061
-  ]
+  ],
+  "petalEyeReach01": 0.2,
+  "petalEyeAlbedo": [
+   0.04,
+   0.03,
+   0.02
+  ],
+  "petalEdgeTranslucency01": 0.3
  },
  "view": {
   "distanceM": 0.9,

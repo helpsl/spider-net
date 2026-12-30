@@ -1,13 +1,24 @@
 {
  "notes": [
+  "wood.barkFurrowTwistDeg, barkRidgeInterlace01, barkFurrowToRidgeRatio: Italian cypress's stringy, braided strips, slightly spiralled (bark descriptions: Vaucher, Tree Bark: A Color Guide, 2003, and Johnson & More, Collins Tree Guide, 2004; sizes and shares estimated from their photographs)",
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
+  "maxAxes: above the 146450 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: Mediterranean hills, dry stony limy soil",
   "orders[0].insertionAngleDeg: every limb held against the trunk: a dark spire",
   "orders[0].needles.scaleShootWidthM: scale leaves pressed to the shoot, drawn as scaly cords",
-  "wood.barkPattern: stringy, in long strips"
+  "wood.barkPattern: stringy, in long strips",
+  "wood.fluteCount: an old cypress's bole shallowly fluted and twisted, as old trees of the cypress family are (estimates from photographs)",
+  "orders[0].needles.scaleBranchletsPerM: the sprays end in crowded, irregularly set ultimate branchlets 1 mm thick and 5 .. 15 mm long, a few mm apart (Farjon, Cupressus sempervirens)"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "orders[0].needles.scaleShootWidthM": 0.004,
   "orders[0].needles.sprayFlatness01": 0.25,
+  "orders[0].needles.scaleBranchletsPerM": 200,
+  "orders[0].needles.scaleBranchletLengthM": 0.01,
+  "orders[0].needles.scaleBranchletAngleDeg": 40,
   "ecology.warmestMonthMinC": 21,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": -10,
@@ -27,13 +38,22 @@
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].apicalDominance01": 0.75,
   "orderCount": 5,
-  "maxAxes": 16000,
+  "maxAxes": 162000,
   "wood.woodAreaPerLeafArea": 0.0001,
   "wood.disusedPipesPerYear": 0.03,
+  "wood.fluteCount": 6,
+  "wood.fluteDepthRatio": 0.08,
+  "wood.fluteTwistDeg": 12,
+  "wood.lumpDepthRatio": 0.04,
+  "wood.oldWoodOnsetRadiusM": 0.05,
+  "wood.oldWoodFullRadiusM": 0.3,
   "wood.barkAlbedo": [0.195, 0.144, 0.107],
   "wood.barkPattern": "Fibrous",
   "wood.barkPatternScaleM": 0.02,
   "wood.barkRelief01": 0.6,
+  "wood.barkFurrowTwistDeg": 12,
+  "wood.barkRidgeInterlace01": 0.6,
+  "wood.barkFurrowToRidgeRatio": 0.6,
   "orders[0].lengthM": 18,
   "orders[0].radiusScaleM": 0.26,
   "orders[0].acrotony01": 0.3,
@@ -86,6 +106,7 @@
   "orders[2].stemChlorophyll01": 0.9,
   "orders[3].stemChlorophyll01": 0.9,
   "orders[4].stemChlorophyll01": 0.9,
-  "wood.greenStemAlbedo": [0.023, 0.049, 0.024]
+  "wood.greenStemAlbedo": [0.023, 0.049, 0.024],
+  "orders[1].tropism.selfWeightSag": 0.05
  }
 }

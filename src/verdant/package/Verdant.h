@@ -20,7 +20,7 @@
 #include "VerdantOutput.h"
 
 /* Bumped whenever a message or the output layout changes incompatibly. (API_VERSION in TypeScript and JavaScript.) */
-#define VERDANT_API_VERSION 36
+#define VERDANT_API_VERSION 41
 
 #ifdef __cplusplus
 extern "C" {
@@ -34,6 +34,9 @@ void VerdantFree(void* memory);
 const char* VerdantError(uint32_t* length);
 /* Frees the last call's output. */
 void VerdantOutputFree(void);
+/* The last call's output block in parts: part index's *bytes, null past the last. Each but the last
+ * holds VERDANT_PART_BYTES; a block in more than one is read once joined. */
+const uint8_t* VerdantOutputPart(uint32_t index, uint32_t* bytes);
 
 /* A pass of the build as it starts: its name, and the fraction of the build done. */
 typedef void (*VerdantProgressCallback)(void* user, const char* pass, uint32_t passLength, double fraction);
@@ -53,6 +56,11 @@ void VerdantSetEvents(VerdantProgressCallback onProgress, VerdantClusterPoolCall
  * Returns a block whose root is a VerdantPlantResult, valid until the next call; null on an error (VerdantError says why).
  * Events: Progress, ClusterPool. */
 const VerdantBlock* VerdantGenerate(const char* params, uint32_t paramsLength, int playback, const uint64_t* knownTemplates, uint32_t knownTemplatesCount);
+/* PlantOutput.key of the plant Generate would grow from these parameters (with their host
+ * options) and playback, without growing it, and the build's versions: a host may look in its
+ * cache before it asks for the plant.
+ * Returns a block whose root is a VerdantPlantCacheKey, valid until the next call; null on an error (VerdantError says why). */
+const VerdantBlock* VerdantPlantKey(const char* params, uint32_t paramsLength, int playback);
 /* The plant's materials, without growing it.
  * Returns a block whose root is a VerdantPlantMaterials, valid until the next call; null on an error (VerdantError says why). */
 const VerdantBlock* VerdantMaterials(const char* params, uint32_t paramsLength);

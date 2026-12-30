@@ -1,4 +1,14 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Parallel",
+  "leafVeinPairs": 8,
+  "leafVeinRelief01": 0.3,
+  "woodRoughness01": 0.35,
+  "leafTransmittanceRatio": 0.675
+ },
  "ecology": {
   "warmestMonthMinC": 16,
   "warmestMonthMaxC": 36,
@@ -15,10 +25,6 @@
   "basalCrownRadiusM": 0.6,
   "basalSpreadAngleDeg": 14
  },
- "material": {
-  "woodRoughness01": 0.35,
-  "leafTransmittanceRatio": 0.675
- },
  "seed": 11842,
  "orders": [
   {
@@ -26,10 +32,10 @@
    "phyllotaxis": "Distichous",
    "apicalDominance01": 0.94,
    "acrotony01": 0.52,
-   "stemChlorophyll01": 0.75,
+   "stemChlorophyll01": 0.9,
    "tropism": {
     "gravitropism": -0.78,
-    "selfWeightSag": 0.3,
+    "selfWeightSag": 0.6,
     "phototropism": 0.3
    },
    "leaf": {
@@ -99,7 +105,7 @@
  "environment": {
   "season01": 0.22
  },
- "maxAxes": 6000,
+ "maxAxes": 15000,
  "view": {
   "distanceM": 9.8,
   "targetHeightM": 2.9

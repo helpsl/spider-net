@@ -1,5 +1,7 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
+  "orders[0].leaf.bladeBullate01: soft, bubbly (bullate) blades",
   "ecology.warmestMonthMaxC: its site: a cool-season annual of rich soil",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
   "fruit.setFraction01: nearly all set seed",
@@ -9,6 +11,13 @@
   "fruit.densityKgPerM3: dry seed heads"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 7,
+  "material.leafVeinAngleDeg": 55,
+  "material.leafVeinRelief01": 0.6,
   "ecology.warmestMonthMaxC": 26,
   "ecology.coldestMonthMinC": null,
   "ecology.soilMoistureMin01": 0.35,
@@ -39,6 +48,9 @@
   "orders[0].leaf.bladeVFoldDeg": 8,
   "orders[0].leaf.laminaCamber": 0.85,
   "orders[0].leaf.marginRuffle01": 0.5,
+  "orders[0].leaf.bladeBullate01": 0.35,
+  "orders[0].leaf.bullaeAlongCount": 6,
+  "orders[0].leaf.bullaeAcrossCount": 2,
   "orders[0].leaf.marginRuffleWaves": 5,
   "orders[0].leaf.laminaApexRoundness01": 0.7,
   "orders[0].leaf.laminaBaseRoundness01": 0.8,
@@ -48,6 +60,8 @@
   "environment.season01": 0.15,
   "orders[0].leaf.normalUpBias01": 0.45,
   "orders[0].leaf.sizeM": 0.17,
+  "orders[0].leaf.springAlbedo": [0.12, 0.2, 0.05],
+  "orders[0].leaf.summerAlbedo": [0.11, 0.19, 0.045],
   "inflorescence.layout": "Raceme",
   "growth.bloomTimeYears": 0.4,
   "growth.floweringTimeYears": 0.04,

@@ -11,6 +11,8 @@ import type DayNight from "../DayNight";
 import { Centre, Position, Radius } from "../Planet";
 import { NearFade, Settings, TreePictures, type GameSettings } from "../Settings";
 import SunShade, { SunShadeGLSL, SunShadeUniformNames } from "./SunShade";
+import type { Stand } from "./Stand";
+import { LitterCells, type TreeLitter } from "./Litter";
 import { CoverGLSL, DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
 import { LogDepthGLSL } from "../TerrainRenderer";
 import { DrawTreeCopies, DrawTreeOwn, DrawTreeTubes, ReleaseTree, ReleaseTreeTemplates, TubeGrids, TubeInputGLSL, TubeTriangles, TubeUniformsOf, UploadTree, UploadTreeTemplates, type TemplatesOnGPU, type TubeUniforms } from "./TreeDraw";
@@ -18,7 +20,7 @@ import { RibbonPixels, RootsAsGrownGLSL, TipBands, TubeGrid, TubeSides, TubeTexe
 import { TreeSpacing } from "./Woods";
 import { FootBelowGround, PlaceBlock, type CensusReply, type CensusRequest, type Placed, type PlaceReply, type PlaceRequest } from "./PlaceTrees";
 import TreePlaceWorkerUrl from "./TreePlaceWorker.ts?worker";
-import { ClusterFloats, MaxClusters, DetailedChunks, LeafChunks, DetailedInstanceBytes, DetailedRank, DetailedRankGLSL, ThinBands, DetailedTemplateBytes, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, TwigSides, Slots, StandReach, StandCells, StandSizeMost, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
+import { ClusterFloats, SubPixel, MaxClusters, DetailedChunks, LeafChunks, DetailedInstanceBytes, DetailedRank, DetailedRankGLSL, ThinBands, DetailedTemplateBytes, NearSwitch, TreeFloatsPerVertex, TreeInstanceGLSL, type TreeTubes, TwigSides, Slots, StandReach, StandCells, StandSizeMost, type TreeTemplate, type DetailedReply, type DetailedSetDecode, type DetailedTemplate, type DetailedTree, type TreeMesh } from "./TreeTypes";
 
 /**
  * Trees close up (within Settings.TreeDistance3D), in 3D, as engines draw them between
@@ -92,8 +94,8 @@ const Background: [number, number, number] = [0.14, 0.24, 0.1];
 const Prefetch = 60, PlaceInFlight = 6;
 /** The ball a crown shades the ground as: its radius over the half-width of the tree's box (a crown doesn't fill its box's corners, nor is it solid out to its edge). */
 const CrownShare = 0.8;
-/** No crown reaches further from its tree than this, metres (for CanopyAt). */
-const CanopyReach = 8;
+/** No crown reaches further from its tree than this, metres (for CanopyAt): a big oak's, at the biggest a tree's drawn (StandSizeMost). */
+const CanopyReach = 18;
 
 /** Grid spacing, metres: as the cards' fine grid (TreeCards FineSpacing). */
 const Spacing = TreeSpacing;
@@ -1288,6 +1290,13 @@ export default class NearTrees {
   private readonly standOf = new Map<number, string>();
   private readonly standNew = new Set<string>();
   private readonly crowns = new Float32Array(Slots * 2);
+  /** By slot, the light its crown lets through (see Stand), and a number for the stand as it is (Stand's Stamp). */
+  private readonly crownLight = new Float32Array(Slots).fill(1);
+  private standStamp = 0;
+  /** Each slot's litter (Litter: its leaves and fruit, two layers each), where it lies (centre x, z, half the side; 0: none) and its fruit's colour and years lying, for the ground under its trees (Stand). */
+  private readonly litter: WebGLTexture;
+  private readonly litterFrames = new Float32Array(Slots * 4);
+  private readonly fruit = new Float32Array(Slots * 4);
   /** The censuses asked of the worker and not back yet (see TakeCensus). */
   private readonly censuses = new Map<number, (species: CensusReply['species']) => void>();
   private nextCensus = 1;
@@ -1419,6 +1428,14 @@ export default class NearTrees {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, StandCells, StandCells, 0, gl.RG, gl.UNSIGNED_BYTE, new Uint8Array(StandCells * StandCells * 2));
     gl.bindTexture(gl.TEXTURE_2D, null);
+    this.litter = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.litter);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(LitterCells) + 1, gl.RGBA8, LitterCells, LitterCells, Slots * 2);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
     // (The trunk and limbs are solid: no discard, so the early depth test works.)
     this.woodProgram = CreateShaderProgram(gl, woodVertexShader, detailFragmentShader);
     this.detailWoodProgram = CreateShaderProgram(gl, detailWoodVertexShader, detailFragmentShader);
@@ -1499,6 +1516,30 @@ export default class NearTrees {
     if (old)
       this.releaseSpecies(old);
     this.species[index] = entry;
+    // The light through its crown at its leafiest (the grass under a tree
+    // that's bare in winter doesn't grow back for it): through its leaves'
+    // area over the crown's disc, as through a cloud.
+    const radius = CrownShare * (tree.Box[3] - tree.Box[0] + tree.Box[5] - tree.Box[2]) / 4;
+    this.crownLight[index] = Math.exp(-tree.CrownArea / (Math.PI * radius * radius + 1e-6));
+    this.standStamp++;
+  }
+
+  /** The fallen leaves under slot `index`'s trees (Litter), or none. */
+  SetLitter(index: number, litter: TreeLitter | null) {
+    const { gl } = this;
+    this.litterFrames.fill(0, index * 4, index * 4 + 4);
+    this.fruit.fill(0, index * 4, index * 4 + 4);
+    if (litter) {
+      const none = new Uint8Array(LitterCells * LitterCells * 4);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.litter);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, index * 2, LitterCells, LitterCells, 1, gl.RGBA, gl.UNSIGNED_BYTE, litter.Leaves ?? none);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, index * 2 + 1, LitterCells, LitterCells, 1, gl.RGBA, gl.UNSIGNED_BYTE, litter.Fruit ?? none);
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+      this.litterFrames.set([litter.Centre[0], litter.Centre[1], litter.Half, 0], index * 4);
+      this.fruit.set([...litter.FruitColour, litter.Fruit ? litter.FruitYears : -1], index * 4);
+    }
+    this.standStamp++;
   }
 
   /** Lets go of the tree in slot `index` (another's coming in its place: see TreeCards.grow): not drawn from now on, close up or whole. */
@@ -1507,6 +1548,10 @@ export default class NearTrees {
     if (old)
       this.releaseSpecies(old);
     this.species[index] = undefined;
+    this.crownLight[index] = 1;
+    this.litterFrames.fill(0, index * 4, index * 4 + 4);
+    this.fruit.fill(0, index * 4, index * 4 + 4);
+    this.standStamp++;
     const forest = this.forest.get(index);
     if (forest) {
       this.releaseForest(forest);
@@ -1650,8 +1695,10 @@ export default class NearTrees {
       for (let cluster = first; cluster < first + n; cluster++) {
         const k = cluster * ClusterFloats;
         const [cx, cy, cz, reach, , , start, count, carrier] = tree.Clusters.subarray(k, k + ClusterFloats);
+        // (Not wood too fine to show in its pictures: Verdant's buds and leaf scars. See SubPixel.)
+        const subPixel = SubPixel(reach, cellDrawn), sets = onGPU.sets.filter((set) => set.reach >= subPixel);
         const triangles = count / 3 + TubeTriangles(onGPU.tubes, cluster + 1)
-          + onGPU.sets.reduce((sum, set) => sum + set.runs[cluster * 2 + 1] * set.indexCount / 3, 0);
+          + sets.reduce((sum, set) => sum + set.runs[cluster * 2 + 1] * set.indexCount / 3, 0);
         const left = (cluster - first) * blockDrawn;
         mat4.ortho(projection, -reach, reach, -reach, reach, 0.05, reach * 8);
         gl.uniform1f(reachLocation, reach);
@@ -1675,7 +1722,7 @@ export default class NearTrees {
             gl.clear(gl.DEPTH_BUFFER_BIT);
             gl.uniform1f(normalUp, 0);
             DrawTreeOwn(gl, onGPU, start, count);
-            for (const set of onGPU.sets) {
+            for (const set of sets) {
               // (Its normals as the part's are turned; leaves each their own green.)
               gl.uniform1f(normalUp, set.normalUp);
               gl.uniform1f(ownGreen, set.leaf ? 1 : 0);
@@ -2240,6 +2287,7 @@ export default class NearTrees {
       this.standOf.clear();
       this.standNew.clear();
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, StandCells, StandCells, gl.RG, gl.UNSIGNED_BYTE, new Uint8Array(StandCells * StandCells * 2));
+      this.standStamp++;
     }
     // (The trees drawn here, and all that shade the ground the terrain draws their shadows on.)
     const drawn = NearFade()[1] + 6, reach = Math.max(drawn + Prefetch, StandReach), size = PlaceBlock * Spacing;
@@ -2256,6 +2304,7 @@ export default class NearTrees {
         texels[texel * 2 + 1] = Math.round(Math.min(1, tree.size / StandSizeMost) * 255);
       }
       gl.texSubImage2D(gl.TEXTURE_2D, 0, (at % wrap) * PlaceBlock, Math.floor(at / wrap) * PlaceBlock, PlaceBlock, PlaceBlock, gl.RG, gl.UNSIGNED_BYTE, texels);
+      this.standStamp++;
       if (trees)
         this.standOf.set(at, key);
       else
@@ -2400,15 +2449,19 @@ export default class NearTrees {
    * The trees standing round the player, for the terrain to shade the
    * ground under: the stand's texture (see StandReach), and per slot its
    * tree's crown at size 1, as a ball: its middle's height and its radius
-   * (0: none drawn in that slot, so no shade from it either).
+   * (0: none drawn in that slot, so no shade from it either), and the
+   * light it lets through.
    */
-  get Stand(): { Texture: WebGLTexture, Crowns: Float32Array } {
+  get Stand(): Stand {
     for (let slot = 0; slot < Slots; slot++) {
       const kind = this.species[slot];
-      this.crowns[slot * 2] = kind ? kind.crownHeight : 0;
-      this.crowns[slot * 2 + 1] = kind ? CrownShare * (kind.box[3] - kind.box[0] + kind.box[5] - kind.box[2]) / 4 : 0;
+      const height = kind ? kind.crownHeight : 0, radius = kind ? CrownShare * (kind.box[3] - kind.box[0] + kind.box[5] - kind.box[2]) / 4 : 0;
+      if (this.crowns[slot * 2] !== height || this.crowns[slot * 2 + 1] !== radius)
+        this.standStamp++;
+      this.crowns[slot * 2] = height;
+      this.crowns[slot * 2 + 1] = radius;
     }
-    return { Texture: this.stand, Crowns: this.crowns };
+    return { Texture: this.stand, Crowns: this.crowns, Light: this.crownLight, Litter: this.litter, LitterFrames: this.litterFrames, Fruit: this.fruit, Stamp: this.standStamp, Chart: this.blocksFor };
   }
 
   /** Each species' trees in reach this frame (see Prepare). */

@@ -1,13 +1,21 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: cold winters, dry summers",
   "fruit.densityKgPerM3: dry capsules",
   "Tulip: a few broad grey-green leaves from a bulb at ground level and one cupped red flower on a bare stalk",
-  "flower.petalCount: 2 x 3 tepals, drawn as one overlapping whorl",
+  "flower.petalCount: 2 x 3 tepals, the inner three inside the outer, about as long (RHS; Flora of North America)",
   "fruit.radiusM: a capsule 4 x 2.2 cm",
-  "fruit.gravitropism: the cup held upright on its stalk"
+  "fruit.gravitropism: the cup held upright on its stalk",
+  "flower.petalEyeReach01: a red garden tulip's tepals with a dark basal blotch over about their lowest fifth (as 'Apeldoorn'); thick waxy tepals, little brighter at their edges against the light"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 8,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 12,
   "ecology.warmestMonthMaxC": 28,
   "ecology.coldestMonthMinC": -25,
@@ -19,7 +27,7 @@
   "material.leafRoughness01": 0.45,
   "material.leafTransmittanceRatio": 0.375,
   "material.reproductiveRoughness01": 0.45,
-  "material.reproductiveTransmittance": [0.392, 0.309, 0.216],
+  "material.reproductiveTransmittance": [0.3, 0.02, 0.02],
   "fruit.densityKgPerM3": 350,
   "seed": 15091,
   "habit.meristemLayout": "BasalRosette",
@@ -27,12 +35,12 @@
   "orders[0].tropism.gravitropism": -0.8,
   "orders[0].tropism.selfWeightSag": 0.1,
   "orders[0].leaf.complexity": "Simple",
-  "orders[0].leaf.laminaAspect": 0.3,
+  "orders[0].leaf.laminaAspect": 0.36,
   "orders[0].leaf.laminaPeakPos01": 0.35,
   "orders[0].leaf.petioleLengthRatio": 0,
   "orders[0].leaf.laminaCamber": 0.4,
   "orders[0].leaf.bladeArch": 0.3,
-  "orders[0].leaf.leafDensity": 0.25,
+  "orders[0].leaf.leafDensity": 0.12,
   "orders[0].leaf.abscission01": 0,
   "environment.season01": 0.1,
   "orders[0].leaf.sizeM": 0.25,
@@ -45,8 +53,9 @@
   "growth.ripeTimeYears": 0.27,
   "inflorescence.peduncleLengthM": 0.35,
   "inflorescence.peduncleGravitropism": -0.95,
-  "flower.petalCount": 6,
-  "flower.corollaWhorlCount": 1,
+  "flower.petalCount": 3,
+  "flower.corollaWhorlCount": 2,
+  "flower.innerWhorlLengthRatio": 0.95,
   "flower.corollaFusion01": 0,
   "flower.corollaCup": 1.5,
   "flower.petalApexRoundness01": 1,
@@ -58,6 +67,10 @@
   "fruit.elongation": 1.8,
   "fruit.gravitropism": 0,
   "view.distanceM": 0.9,
-  "view.targetHeightM": 0.2
+  "view.targetHeightM": 0.2,
+  "growth.shootDieDownTimeYears": 0.25,
+  "flower.petalEyeReach01": 0.2,
+  "flower.petalEyeAlbedo": [0.04, 0.03, 0.02],
+  "flower.petalEdgeTranslucency01": 0.3
  }
 }

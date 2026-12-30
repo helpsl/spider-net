@@ -1,4 +1,16 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Parallel",
+  "leafVeinPairs": 10,
+  "leafVeinRelief01": 0.3,
+  "leafGlaucousness01": 0.55,
+  "leafRoughness01": 0.45,
+  "leafTransmittanceRatio": 0.225,
+  "woodRoughness01": 0.7
+ },
  "ecology": {
   "warmestMonthMinC": 18,
   "warmestMonthMaxC": 36,
@@ -17,7 +29,7 @@
  },
  "wood": {
   "stemWaterStorage01": 0.5,
-  "woodAreaPerLeafArea": 0.0018,
+  "woodAreaPerLeafArea": 0.004,
   "pipeModelExponent": 2,
   "disusedPipesPerYear": 0,
   "rootFlareRatio": 1.4,
@@ -35,12 +47,6 @@
    0.04
   ]
  },
- "material": {
-  "leafGlaucousness01": 0.55,
-  "leafRoughness01": 0.45,
-  "leafTransmittanceRatio": 0.225,
-  "woodRoughness01": 0.7
- },
  "seed": 31447,
  "growth": {
   "yearsToMaturity": 80,
@@ -53,6 +59,7 @@
    "budBreakProb01": 0,
    "lengthM": 3.2,
    "radiusScaleM": 0.45,
+   "minRadiusRatio": 0.16,
    "tropism": {
     "gravitropism": -0.5,
     "selfWeightSag": 0.05,

@@ -1,4 +1,12 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafGlaucousness01": 0.6,
+  "leafRoughness01": 0.5,
+  "leafTransmittanceRatio": 0.225
+ },
  "ecology": {
   "warmestMonthMinC": 14,
   "warmestMonthMaxC": 34,
@@ -35,11 +43,6 @@
   "radiusM": 0.003,
   "elongation": 1.5
  },
- "material": {
-  "leafGlaucousness01": 0.6,
-  "leafRoughness01": 0.5,
-  "leafTransmittanceRatio": 0.225
- },
  "seed": 70771,
  "habit": {
   "meristemLayout": "BasalRosette",
@@ -57,8 +60,8 @@
     "laminaPeakPos01": 0.7,
     "laminaApexRoundness01": 0.85,
     "petioleLengthRatio": 0,
-    "laminaThicknessM": 0.01,
-    "laminaCamber": 0.3,
+    "laminaThicknessM": 0.013,
+    "laminaCamber": 0.45,
     "bladeArch": 0.05,
     "leafDensity": 2,
     "abscission01": 0,

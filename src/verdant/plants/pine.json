@@ -1,14 +1,17 @@
 {
  "wood": {
-  "oldBarkFromRadiusM": 0.1,
+  "deadBranchYearsPerCm": 1.5,
+  "oldBarkFromRadiusM": 0.14,
   "oldBarkPattern": "Plated",
   "oldBarkAlbedo": [
    0.156,
    0.084,
    0.058
   ],
-  "woodAreaPerLeafArea": 0.00009,
-  "disusedPipesPerYear": 0.02,
+  "woodAreaPerLeafArea": 0.00015,
+  "disusedPipesPerYear": 0.017,
+  "disusedPipesAgeExponent": 3,
+  "knotSizeRatio": 0.9,
   "barkAlbedo": [
    0.479,
    0.162,
@@ -16,7 +19,59 @@
   ],
   "barkPattern": "PeelingPapery",
   "barkPatternScaleM": 0.045,
-  "barkRelief01": 0.8
+  "barkRelief01": 0.8,
+  "barkPeelShare01": 0.6,
+  "barkPeelCurl01": 0.6,
+  "barkPlateAspectRatio": 2.5,
+  "barkCrackDepth01": 0.9,
+  "barkFurrowToRidgeRatio": 0.3,
+  "barkRidgeFlat01": 0.4,
+  "barkIrregularity01": 0.6
+ },
+ "fruit": {
+  "groundYears": 3,
+  "variantCount": 3,
+  "asymmetry01": 0.25,
+  "densityKgPerM3": 800,
+  "aggregation": "PackedDrupelets",
+  "radiusM": 0.014,
+  "elongation": 1.8,
+  "distalTaper01": 0.4,
+  "gravitropism": 0.7,
+  "immatureAlbedo": [
+   0.102,
+   0.144,
+   0.042
+  ],
+  "matureAlbedo": [
+   0.195,
+   0.102,
+   0.042
+  ]
+ },
+ "growth": {
+  "leafLitterYears": 3,
+  "juvenileFoliage01": 0.4,
+  "yearsToMaturity": 60,
+  "foliageSeasons": 4,
+  "twigExtensionYears": 6,
+  "bloomTimeYears": 0.2,
+  "ripeTimeYears": 1.55
+ },
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "woodRoughness01": 0.9,
+  "leafRoughness01": 0.45,
+  "leafTransmittanceRatio": 0.15,
+  "leafTwoSided": false,
+  "reproductiveRoughness01": 0.85,
+  "reproductiveTransmittance": [
+   0,
+   0,
+   0
+  ]
  },
  "staminate": {
   "layout": "Catkin",
@@ -52,40 +107,8 @@
  "habit": {
   "clusterMaxSizeRatio": 0.06
  },
- "fruit": {
-  "variantCount": 3,
-  "asymmetry01": 0.25,
-  "densityKgPerM3": 800,
-  "aggregation": "PackedDrupelets",
-  "radiusM": 0.014,
-  "elongation": 1.8,
-  "distalTaper01": 0.4,
-  "gravitropism": 0.7,
-  "immatureAlbedo": [
-   0.102,
-   0.144,
-   0.042
-  ],
-  "matureAlbedo": [
-   0.195,
-   0.102,
-   0.042
-  ]
- },
  "flower": {
   "petalLengthM": 0.0495
- },
- "material": {
-  "woodRoughness01": 0.9,
-  "leafRoughness01": 0.45,
-  "leafTransmittanceRatio": 0.15,
-  "leafTwoSided": false,
-  "reproductiveRoughness01": 0.85,
-  "reproductiveTransmittance": [
-   0,
-   0,
-   0
-  ]
  },
  "orders": [
   {
@@ -112,13 +135,13 @@
    "phyllotaxis": "Whorled",
    "apicalDominance01": 0.6,
    "acrotony01": 0.8,
-   "shadeTolerance01": 0.25,
+   "shadeTolerance01": 0.15,
    "tropism": {
     "gravitropism": -0.35,
     "selfWeightSag": 0.3,
     "phototropism": 0.5
    },
-   "lengthM": 16.5,
+   "lengthM": 17.5,
    "radiusScaleM": 0.3,
    "insertionAngleDeg": 70,
    "needles": {
@@ -136,7 +159,7 @@
    "internodeLengthM": 0.25,
    "budBreakProb01": 0.6,
    "nodeDeflectionDeg": 12,
-   "lengthRatio": 0.5,
+   "lengthRatio": 0.3,
    "tropism": {
     "gravitropism": -0.15,
     "bendLimit": 0.18
@@ -174,16 +197,9 @@
    }
   }
  ],
- "growth": {
-  "juvenileFoliage01": 0.4,
-  "yearsToMaturity": 60,
-  "foliageSeasons": 4,
-  "bloomTimeYears": 0.2,
-  "ripeTimeYears": 1.55
- },
  "seed": 64093,
  "orderCount": 4,
- "maxAxes": 20000,
+ "maxAxes": 25000,
  "inflorescence": {
   "layout": "Strobilus",
   "maxCount": 200,

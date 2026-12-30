@@ -1,4 +1,57 @@
 {
+ "fruit": {
+  "groundYears": 0.1,
+  "variantCount": 4,
+  "asymmetry01": 0.45,
+  "setFraction01": 0.3,
+  "densityKgPerM3": 800,
+  "radiusM": 0.045,
+  "elongation": 1.45,
+  "gravitropism": 0.9,
+  "immatureAlbedo": [
+   0.09,
+   0.2,
+   0.04
+  ],
+  "matureAlbedo": [
+   0.8,
+   0.349,
+   0.029
+  ],
+  "peakPos01": 0.4,
+  "curvature01": 0.15,
+  "blush01": 0.6,
+  "blushAlbedo": [
+   0.34,
+   0.035,
+   0.06
+  ],
+  "lenticelSpacingM": 0.0025,
+  "lenticelRadiusRatio": 0.08,
+  "lenticelAlbedo": [
+   0.62,
+   0.56,
+   0.3
+  ]
+ },
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 25,
+  "leafVeinAngleDeg": 70,
+  "reproductiveCuticleGloss01": 0.6,
+  "leafRoughness01": 0.3,
+  "leafTransmittanceRatio": 0.225,
+  "reproductiveRoughness01": 0.35,
+  "reproductiveTransmittance": [
+   0.131,
+   0.103,
+   0.072
+  ],
+  "leafCuticleGloss01": 0.6
+ },
  "ecology": {
   "warmestMonthMinC": 24,
   "warmestMonthMaxC": 38,
@@ -24,7 +77,6 @@
     "laminaAspect": 0.2,
     "laminaPeakPos01": 0.45,
     "petioleLengthRatio": 0.12,
-    "leafDensity": 1.5,
     "leavesPerCluster": 1,
     "clumpingIndex01": 0.7,
     "abscission01": 0,
@@ -90,27 +142,6 @@
    0.352
   ]
  },
- "fruit": {
-  "variantCount": 4,
-  "asymmetry01": 0.45,
-  "setFraction01": 0.12,
-  "densityKgPerM3": 800,
-  "radiusM": 0.045,
-  "elongation": 1.45,
-  "gravitropism": 0.9,
-  "immatureAlbedo": [
-   0.09,
-   0.2,
-   0.04
-  ],
-  "matureAlbedo": [
-   0.8,
-   0.349,
-   0.029
-  ],
-  "peakPos01": 0.4,
-  "curvature01": 0.15
- },
  "inflorescence": {
   "flowersPerApex": 5,
   "layout": "Solitary",
@@ -119,18 +150,6 @@
   "maxCount": 3000,
   "peduncleLengthM": 0.25,
   "peduncleGravitropism": 0.9
- },
- "material": {
-  "reproductiveCuticleGloss01": 0.6,
-  "leafRoughness01": 0.3,
-  "leafTransmittanceRatio": 0.225,
-  "reproductiveRoughness01": 0.35,
-  "reproductiveTransmittance": [
-   0.131,
-   0.103,
-   0.072
-  ],
-  "leafCuticleGloss01": 0.6
  },
  "growth": {
   "leafOutTimeYears": 0.1,

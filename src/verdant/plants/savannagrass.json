@@ -1,4 +1,14 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Parallel",
+  "leafVeinPairs": 6,
+  "leafVeinRelief01": 0.3,
+  "leafRoughness01": 0.6,
+  "leafTransmittanceRatio": 0.675
+ },
  "ecology": {
   "warmestMonthMinC": 22,
   "warmestMonthMaxC": 40,
@@ -31,10 +41,6 @@
  "flower": {
   "petalLengthM": 0.005
  },
- "material": {
-  "leafRoughness01": 0.6,
-  "leafTransmittanceRatio": 0.675
- },
  "habit": {
   "meristemLayout": "CaespitoseTussock",
   "basalCrownRadiusM": 0.32
@@ -51,7 +57,7 @@
     "bladeVFoldDeg": 42,
     "leafDensity": 8,
     "abscission01": 0.15,
-    "sizeM": 2.4,
+    "sizeM": 0.6,
     "springAlbedo": [
      0.149,
      0.2,
@@ -75,9 +81,12 @@
  },
  "inflorescence": {
   "layout": "Panicle",
+  "culmLeafCount": 5,
+  "culmLeafLengthRatio": 0.75,
   "peduncleGravitropism": -0.2,
-  "scapeHeightRatio": 1.25,
-  "scapeCount": 9
+  "scapeHeightRatio": 4,
+  "scapeCount": 40,
+  "peduncleLengthM": 0.3
  },
  "growth": {
   "bloomTimeYears": 0.27,

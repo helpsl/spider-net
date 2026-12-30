@@ -1,4 +1,10 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafCuticleGloss01": 0.6
+ },
  "ecology": {
   "warmestMonthMinC": 26,
   "warmestMonthMaxC": 45,
@@ -27,7 +33,6 @@
    "leaf": {
     "outlineJitter01": 0.3,
     "petioleLengthRatio": 0.02,
-    "leafDensity": 1.8,
     "abscission01": 0,
     "sizeM": 0.014,
     "leavesPerCluster": 1,
@@ -58,7 +63,7 @@
    "radiusScaleM": 0.025,
    "shortShoots": {
     "share01": 0.4,
-    "leafCount": 4
+    "leafCount": 6
    },
    "branchingStart01": 0.4
   },
@@ -130,8 +135,5 @@
  "view": {
   "distanceM": 4.51,
   "targetHeightM": 0.97
- },
- "material": {
-  "leafCuticleGloss01": 0.6
  }
 }

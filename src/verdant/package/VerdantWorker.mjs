@@ -65,6 +65,7 @@ function run() {
 function answer(message, id) {
   switch (message.type) {
     case 'generate': return module.generate(message.params, message.playback, message.knownTemplates, { progress: (pass, fraction) => self.postMessage({ type: 'progress', id, pass, fraction }), clusterPool: (key, pool) => self.postMessage({ type: 'clusterPool', id, key, pool }, [pool]) });
+    case 'plantKey': return module.plantKey(message.params, message.playback);
     case 'materials': return module.materials(message.params);
     case 'site': return module.site(message.params);
     case 'defaults': return module.defaults();

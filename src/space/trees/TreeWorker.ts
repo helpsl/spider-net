@@ -89,6 +89,9 @@ const BranchRadius = 0.006;
  * looks in the season), once each. Copies whose colour ripens one by one
  * (fruit) are copied into the own meshes instead.
  */
+/** Each plant's TreeMesh.CrownArea, worked out the first season it's merged. */
+const CrownAreas = new WeakMap<Plant, number>();
+
 function Merge(plant: Plant, season: number, leafScale: number, tint: number, trunkOrders: number, templates: Map<string, TreeTemplate>): TreeMesh {
   // (The leaves' material: as DetailedTemplateOf's.)
   const leaves = plant.materials.leaves;
@@ -97,6 +100,9 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   const rest: number[] = [];
   const restAt: number[] = [];
   const restThere: boolean[] = [];
+  /** The shadow its leaves cast seen from any side, on average, all it grows (TreeMesh.CrownArea: see TemplateShadow): the same every season. */
+  const known = CrownAreas.get(plant);
+  let crownArea = known ?? 0;
   /** Where leaves (and cones) grow: the points the clusters are fitted to. */
   const foliage: number[] = [];
   let height = 0, radius = 0;
@@ -178,8 +184,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     }
   };
   /** Each instanced template part's copies: placed, sized for the season (only those there), and where each grows (for the clusters). */
-  const instanced: { key: string, leaf: boolean, normalUp: number, triangles: number, instances: Float32Array, there: Uint8Array, at: Float32Array }[] = [];
-  const addInstanced = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number, key: string, leaf: boolean) => {
+  const instanced: { key: string, leaf: boolean, normalUp: number, triangles: number, instances: Float32Array, there: Uint8Array, at: Float32Array, reach: number }[] = [];
+  const addInstanced = (set: InstanceSet, template: Template, mesh: MeshStream, scale: number, key: string, leaf: boolean, wood: boolean) => {
     const { instances: I, timeline, loadOffset } = DecodeInstances(set), tp = mesh.position;
     const load = crop && loadOffset;
     if (!templates.has(key)) {
@@ -197,6 +203,10 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       templates.set(key, { Id: key, Vertices: templateVertices, Indices: Uint32Array.from(kept) });
     }
     const instances = new Float32Array(set.count * TreeInstanceFloats), there = new Uint8Array(set.count), at = new Float32Array(set.count * 3);
+    // (How far the widest copy reaches: the template's farthest vertex, times the copy's longest axis.)
+    let templateReach = 0, reach = 0;
+    for (let v = 0; v < tp.length; v += 3)
+      templateReach = Math.max(templateReach, Math.hypot(tp[v], tp[v + 1], tp[v + 2]));
     for (let j = 0; j < set.count; j++) {
       let size = 1;
       if (timeline && template.timeline)
@@ -214,6 +224,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
       foliage.push(I[o], I[o + 1], I[o + 2]);
       there[j] = size > 0 ? 1 : 0;
       const s = scale * (size > 0 ? size : 1);
+      reach = Math.max(reach, templateReach * s * Math.max(Math.hypot(I[o + 3], I[o + 4], I[o + 5]), Math.hypot(I[o + 6], I[o + 7], I[o + 8]), Math.hypot(I[o + 9], I[o + 10], I[o + 11])));
       instances.set([
         I[o] + (load ? load[j * 3] * crop : 0), I[o + 1] + (load ? load[j * 3 + 1] * crop : 0), I[o + 2] + (load ? load[j * 3 + 2] * crop : 0), I[o + 16],
         I[o + 3] * s, I[o + 4] * s, I[o + 5] * s, I[o + 18],
@@ -222,7 +233,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
         th, tint, 0, 0,
       ], out);
     }
-    instanced.push({ key, leaf, normalUp: set.normalUp ?? 0, triangles: mesh.index.length / 3, instances, there, at });
+    // (Only wood's, for SubPixel: leaves, flowers and fruit are never left out of a picture for being small.)
+    instanced.push({ key, leaf, normalUp: set.normalUp ?? 0, triangles: mesh.index.length / 3, instances, there, at, reach: wood ? reach : Infinity });
   };
   // The recorded organ sets' meshes (meshed leaves, stalks) as foliage.
   for (const { mesh } of plant.recordedMeshes)
@@ -247,10 +259,18 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   const twigs = twigIndices.map((k) => tubes.Segments[k]);
   plant.instanceSets.forEach((set) => {
     const template = plant.templates.get(set.template);
-    if (!template)
+    // (Fallen leaves and fruit lying under the tree are no part of its crown: see Litter.)
+    if (!template || set.litter)
       return;
-    // Leaves and needles scaled up; clusters (rigid, already full) not.
-    const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
+    const scale = FoliageScale(template, leafScale);
+    // (Every copy it grows, whatever the season: the crown at its leafiest. Once a plant.)
+    if (known === undefined && template.parts.some((part) => part.material === 'leaves')) {
+      const { instances: I } = DecodeInstances(set), area = TemplateShadow(template);
+      for (let j = 0; j < set.count; j++) {
+        const o = j * LeafInstanceStride;
+        crownArea += area * (Math.hypot(I[o + 3], I[o + 4], I[o + 5]) * scale) ** 2;
+      }
+    }
     template.parts.forEach((part, p) => {
       // The coarsest level there is (a level is null where it wouldn't be coarser).
       const mesh = [...part.lods].reverse().find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0);
@@ -263,7 +283,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
         // (Keyed by the plant's season keys too: Verdant's templates are shared
         // by every plant that uses one, but the colours here are baked with the
         // plant's keys, so two plants that turn at different times can't share.)
-        addInstanced(set, template, mesh, scale, `${set.template}/${p}/${seasonKeys.join(',')}`, part.material === 'leaves');
+        addInstanced(set, template, mesh, scale, `${set.template}/${p}/${seasonKeys.join(',')}`, part.material === 'leaves', part.material === 'wood');
     });
   });
 
@@ -347,7 +367,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   // (Where they are and which are drawn, for the tree drawn whole: see Detailed's ChunkClusters.)
   pictureClusters.set(plant, { centres: centres.map((centre) => [...centre]), drawn: Int32Array.from(centres, (_, c) => kept.indexOf(c)) });
   // Each part's copies there now, sorted by cluster (each cluster a run).
-  const sets: TreeSet[] = instanced.map(({ key, leaf, normalUp, instances, there }, i) => {
+  const sets: TreeSet[] = instanced.map(({ key, leaf, normalUp, instances, there, reach }, i) => {
     const runs = new Uint32Array(kept.length * 2);
     const sorted: number[] = [];
     kept.forEach((c, k) => {
@@ -360,7 +380,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     });
     const out = new Float32Array(sorted.length * TreeInstanceFloats);
     sorted.forEach((j, n) => out.set(instances.subarray(j * TreeInstanceFloats, (j + 1) * TreeInstanceFloats), n * TreeInstanceFloats));
-    return { Template: key, Leaf: leaf, NormalUp: normalUp, Instances: out, Runs: runs };
+    return { Template: key, Leaf: leaf, NormalUp: normalUp, Instances: out, Runs: runs, Reach: reach };
   }).filter((set) => set.Instances.length > 0);
   // The tubes' segments and tips in runs: the trunk and limbs, then each cluster's.
   const keptAt = new Map(kept.map((c, k) => [c, k + 1]));
@@ -394,7 +414,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   };
   return {
     Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Height: height, Radius: radius,
-    Box: [box[0], box[1], box[2], box[3], box[4], box[5]], Clusters: Float32Array.from(clusters), Sets: sets, ...wood,
+    Box: [box[0], box[1], box[2], box[3], box[4], box[5]], Clusters: Float32Array.from(clusters), Sets: sets, ...wood, CrownArea: (CrownAreas.set(plant, crownArea), crownArea),
     LeafThrough: LeafThroughAt(plant, season),
     LeafUnder: [...plant.leafUnder, leaves.doubleSided ? 1 : 0] as [number, number, number, number],
     LeafRough: leaves.pbrMetallicRoughness.roughnessFactor,
@@ -573,11 +593,11 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   const found: { set: InstanceSet, template: Template, kept: { j: number, size: number, ripeness: number, at: number[], reach: number, area: number, cluster: number }[], scale: number }[] = [];
   for (const set of plant.instanceSets) {
     const template = plant.templates.get(set.template);
-    if (!template)
+    if (!template || set.litter)
       continue;
     if (!templates.has(set.template))
       templates.set(set.template, DetailedTemplateOf(template, season, plant));
-    const scale = template.kind === 'leaf' || template.kind === 'needles' ? leafScale : 1;
+    const scale = FoliageScale(template, leafScale);
     const reach = TemplateReach(template), area = TemplateArea(template);
     const { instances: I, timeline, loadOffset } = DecodeInstances(set), load = crop && loadOffset;
     const kept: typeof found[number]['kept'] = [];
@@ -736,7 +756,8 @@ function Detailed(plant: Plant, season: number, tint: number, leafScale: number,
   // tip in its tube's last segment's part), as the mesh's triangles: each
   // a run, thickest first (so the thinnest can be left off its end); with
   // the thickest radius in each.
-  const tubeOrders = Math.max(0, ...tubes.Segments.map((segment) => segment.order + 1));
+  // (Not by spreading them into Math.max: a tree has more segments than a call takes arguments.)
+  const tubeOrders = tubes.Segments.reduce((most, segment) => Math.max(most, segment.order + 1), 0);
   const tubeSlot = (order: number, chunk: number) => order * DetailedChunks + chunk;
   const tipChunk = new Map<number, number>();
   tubes.Segments.forEach((segment) => tipChunk.set(segment.ring + 1, woodChunkOf.get(segment)!));
@@ -839,6 +860,23 @@ function Partition(items: { at: number[] }[], from: number, to: number, first: n
 }
 
 /**
+ * Verdant's litter (InstanceSet.litter: growth.leafLitterYears, fruit.groundYears): the
+ * fallen leaves and fruit lying on the ground under a plant, as sets of their own: about
+ * 650k under a full-grown oak, too many to draw one by one. No part of a crown: left out of
+ * the trees (their clusters and pictures, the cards, the trees drawn whole) and the herbs.
+ */
+
+/**
+ * How much a template's copies are scaled (TreeSpecies.leafScale, fewer and bigger
+ * leaves on Low): leaves and needles (a needle shoot with its stem too). Not twig
+ * clusters (rigid, already full), and not Verdant's buds and leaf scars, needles-kind
+ * templates all of wood.
+ */
+function FoliageScale(template: Template, leafScale: number) {
+  return (template.kind === 'leaf' || template.kind === 'needles') && template.parts.some((part) => part.material === 'leaves') ? leafScale : 1;
+}
+
+/**
  * The level a part of a tree drawn whole takes: its coarsest (a level is
  * null where it wouldn't be coarser), but of a flower or fruit no coarser
  * than its hull. Verdant's level after the hull is an octahedron, for one
@@ -869,6 +907,106 @@ function TemplateArea(template: Template) {
     }
   }
   return area;
+}
+
+/** Directions a template's shadow is taken along (TemplateShadow): its axes and the diagonals between them (one of each opposite pair: a shadow's the same from either side). */
+const ShadowDirections = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1], [-1, 1, 1], [1, -1, 1], [1, 1, -1]].map((d) => d.map((x) => x / Math.hypot(...d)));
+/** Cells a side of the grid a template's shadow is gathered on (TemplateShadow). */
+const ShadowCells = 24;
+
+/**
+ * The shadow a template casts, on average over the directions round it
+ * (ShadowDirections), square metres at its instance's size 1: all its
+ * parts at their finest, wood and leaves, as they hide each other. Each
+ * triangle as seen along a direction is cut to the cells of a grid across
+ * the template it lies in (ClippedArea), and in each cell the triangles
+ * there cover it as leaves fall over each other at random (each its share
+ * of the cell, 1 - the product of what each leaves open), so a leaf
+ * thinner than a cell (a needle) still counts, and leaves on top of each
+ * other (a twig cluster's, a needle's own sides) don't count twice. For the light through a crown
+ * (TreeMesh.CrownArea): what its triangles' area alone (TemplateArea) makes
+ * of a dense twig cluster is far more than it hides.
+ */
+function TemplateShadow(template: Template) {
+  const meshes = template.parts.map((part) => part.lods.find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0)).filter((mesh) => !!mesh);
+  if (!meshes.length)
+    return 0;
+  let total = 0;
+  const cells = new Float64Array(ShadowCells * ShadowCells);
+  for (const d of ShadowDirections) {
+    // Two axes square to the direction, and everything's place along them.
+    const a = Math.abs(d[0]) < 0.9 ? [0, d[2], -d[1]] : [-d[2], 0, d[0]], al = Math.hypot(a[0], a[1], a[2]);
+    for (let k = 0; k < 3; k++) a[k] /= al;
+    const b = [d[1] * a[2] - d[2] * a[1], d[2] * a[0] - d[0] * a[2], d[0] * a[1] - d[1] * a[0]];
+    const flat = meshes.map((mesh) => {
+      const p = mesh.position, out = new Float64Array(mesh.vertexCount * 2);
+      for (let v = 0; v < mesh.vertexCount; v++) {
+        out[v * 2] = p[v * 3] * a[0] + p[v * 3 + 1] * a[1] + p[v * 3 + 2] * a[2];
+        out[v * 2 + 1] = p[v * 3] * b[0] + p[v * 3 + 1] * b[1] + p[v * 3 + 2] * b[2];
+      }
+      return out;
+    });
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const f of flat)
+      for (let v = 0; v < f.length; v += 2) {
+        x0 = Math.min(x0, f[v]); x1 = Math.max(x1, f[v]);
+        y0 = Math.min(y0, f[v + 1]); y1 = Math.max(y1, f[v + 1]);
+      }
+    const cell = Math.max(x1 - x0, y1 - y0, 1e-6) / ShadowCells, cellArea = cell * cell;
+    cells.fill(0);
+    const at = (x: number, lo: number) => Math.min(ShadowCells - 1, Math.max(0, Math.floor((x - lo) / cell)));
+    meshes.forEach((mesh, m) => {
+      const f = flat[m], index = mesh.index;
+      for (let t = 0; t + 2 < index.length; t += 3) {
+        const i = index[t] * 2, j = index[t + 1] * 2, k = index[t + 2] * 2;
+        const area = Math.abs((f[j] - f[i]) * (f[k + 1] - f[i + 1]) - (f[k] - f[i]) * (f[j + 1] - f[i + 1])) / 2;
+        if (!(area > 0))
+          continue;
+        const ci0 = at(Math.min(f[i], f[j], f[k]), x0), ci1 = at(Math.max(f[i], f[j], f[k]), x0);
+        const cj0 = at(Math.min(f[i + 1], f[j + 1], f[k + 1]), y0), cj1 = at(Math.max(f[i + 1], f[j + 1], f[k + 1]), y0);
+        const triangle = [f[i], f[i + 1], f[j], f[j + 1], f[k], f[k + 1]];
+        for (let cj = cj0; cj <= cj1; cj++)
+          for (let ci = ci0; ci <= ci1; ci++) {
+            const inside = ci0 === ci1 && cj0 === cj1 ? area : ClippedArea(triangle, x0 + ci * cell, y0 + cj * cell, cell);
+            // (What it leaves open of the cell, as a log: one it covers whole is covered whatever else is there.)
+            if (inside > 0)
+              cells[cj * ShadowCells + ci] += Math.log(Math.max(1e-9, 1 - Math.min(1, inside / cellArea)));
+          }
+      }
+    });
+    for (const c of cells)
+      total += cellArea * (1 - Math.exp(c));
+  }
+  return total / ShadowDirections.length;
+}
+
+/** The area of a triangle (x, y three times) inside the square from (x0, y0), `side` a side: the triangle cut to each of its edges in turn. */
+function ClippedArea(triangle: number[], x0: number, y0: number, side: number) {
+  let poly = triangle;
+  const cut = (inside: (x: number, y: number) => number) => {
+    const out: number[] = [];
+    for (let v = 0; v < poly.length; v += 2) {
+      const w = (v + 2) % poly.length;
+      const ax = poly[v], ay = poly[v + 1], bx = poly[w], by = poly[w + 1], da = inside(ax, ay), db = inside(bx, by);
+      if (da >= 0)
+        out.push(ax, ay);
+      if ((da >= 0) !== (db >= 0)) {
+        const t = da / (da - db);
+        out.push(ax + (bx - ax) * t, ay + (by - ay) * t);
+      }
+    }
+    poly = out;
+  };
+  cut((x) => x - x0);
+  cut((x) => x0 + side - x);
+  cut((_, y) => y - y0);
+  cut((_, y) => y0 + side - y);
+  let twice = 0;
+  for (let v = 0; v < poly.length; v += 2) {
+    const w = (v + 2) % poly.length;
+    twice += poly[v] * poly[w + 1] - poly[w] * poly[v + 1];
+  }
+  return Math.abs(twice) / 2;
 }
 
 /**

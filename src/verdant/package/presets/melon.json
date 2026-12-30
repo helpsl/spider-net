@@ -1,10 +1,18 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: a hot-summer annual of rich light soil",
   "fruit.ribDepth01: trailing stems; round soft leaves; netted, faintly ribbed fruit",
-  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
+  "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
+  "fruit.nettingSpacingM: cantaloupe (muskmelon): a raised grey-tan corky net over the rind, its cells about 5 .. 10 mm across, its ridges 1 .. 2 mm wide"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 4,
+  "material.leafVeinAngleDeg": 50,
   "ecology.warmestMonthMinC": 23,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": 5,
@@ -34,7 +42,8 @@
   "orders[0].branchingHabit": "Sympodial",
   "orders[0].phyllotaxis": "Distichous",
   "orders[0].apicalDominance01": 0.42,
-  "orderCount": 2,
+  "orderCount": 3,
+  "orders[1].budBreakProb01": 0.7,
   "habit.basalStemCount": 3,
   "habit.basalCrownRadiusM": 0.02,
   "habit.basalSpreadAngleDeg": 76,
@@ -61,10 +70,9 @@
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].leaf.laminaBaseRoundness01": 0.9,
   "orders[0].leaf.laminaApexRoundness01": 0.3,
-  "orders[0].leaf.petioleLengthRatio": 0.6,
+  "orders[0].leaf.petioleLengthRatio": 0.4,
   "orders[0].leaf.normalUpBias01": 0.85,
   "orders[0].leaf.bladeArch": 0.15,
-  "orders[0].leaf.leafDensity": 1.6,
   "orders[0].leaf.abscission01": 0.1,
   "environment.season01": 0.62,
   "orders[0].leaf.droopDeg": 35,
@@ -72,7 +80,7 @@
   "orders[0].radiusScaleM": 0.024,
   "orders[0].insertionAngleDeg": 52,
   "orders[0].bifurcationProb01": 0.114,
-  "orders[0].leaf.sizeM": 0.2,
+  "orders[0].leaf.sizeM": 0.24,
   "inflorescence.layout": "Solitary",
   "inflorescence.position": "Axillary",
   "growth.bloomTimeYears": 0.35,
@@ -92,6 +100,8 @@
   "fruit.matureAlbedo": [0.584, 0.479, 0.195],
   "view.distanceM": 5.2,
   "view.targetHeightM": 0.65,
-  "flower.petalAlbedo": [0.85, 0.657, 0.041]
+  "flower.petalAlbedo": [0.85, 0.657, 0.041],
+  "fruit.nettingSpacingM": 0.007,
+  "fruit.nettingAlbedo": [0.45, 0.41, 0.3]
  }
 }

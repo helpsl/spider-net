@@ -1,4 +1,22 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Parallel",
+  "leafVeinPairs": 6,
+  "leafVeinRelief01": 0.3,
+  "leafCuticleGloss01": 0.3,
+  "woodRoughness01": 0.8,
+  "leafRoughness01": 0.4,
+  "leafTransmittanceRatio": 0.45,
+  "reproductiveRoughness01": 0.6,
+  "reproductiveTransmittance": [
+   0,
+   0,
+   0
+  ]
+ },
  "ecology": {
   "warmestMonthMinC": 22,
   "warmestMonthMaxC": 40,
@@ -37,18 +55,6 @@
    0.034
   ]
  },
- "material": {
-  "leafCuticleGloss01": 0.3,
-  "woodRoughness01": 0.8,
-  "leafRoughness01": 0.4,
-  "leafTransmittanceRatio": 0.45,
-  "reproductiveRoughness01": 0.6,
-  "reproductiveTransmittance": [
-   0,
-   0,
-   0
-  ]
- },
  "seed": 88412,
  "habit": {
   "meristemLayout": "ApicalRosette"
@@ -58,7 +64,7 @@
    "branchingHabit": "Monopodial",
    "apicalDominance01": 1,
    "tropism": {
-    "gravitropism": -0.45,
+    "gravitropism": -0.2,
     "selfWeightSag": 0.32,
     "phototropism": 0.4
    },
@@ -79,7 +85,7 @@
     "sizeM": 4.6
    },
    "lengthM": 5.8,
-   "radiusScaleM": 0.24
+   "radiusScaleM": 0.17
   }
  ],
  "orderCount": 1,

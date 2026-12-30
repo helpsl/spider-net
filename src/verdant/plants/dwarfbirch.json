@@ -1,4 +1,12 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 5,
+  "leafVeinAngleDeg": 45
+ },
  "staminate": {
   "layout": "Catkin",
   "position": "Terminal",
@@ -43,7 +51,6 @@
    "leaf": {
     "outlineJitter01": 0.3,
     "petioleLengthRatio": 0.12,
-    "leafDensity": 1.6,
     "abscission01": 0.2,
     "sizeM": 0.012,
     "leavesPerCluster": 1,
@@ -75,11 +82,11 @@
    "acrotony01": 0.12,
    "shadeTolerance01": 0.55,
    "tropism": {
-    "gravitropism": -0.1,
+    "gravitropism": 0,
     "selfWeightSag": 0.3,
     "phototropism": 0.45
    },
-   "lengthM": 0.4,
+   "lengthM": 0.3,
    "radiusScaleM": 0.012,
    "shortShoots": {
     "share01": 0.4,

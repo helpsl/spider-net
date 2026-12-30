@@ -801,7 +801,7 @@ export default class SpaceGame extends Game {
     const around = this.walker?.Position ?? this.ship.Position;
     this.updateCamera(eye);
     this.terrain.UpdateChart(eye);
-    this.grass.Prepare(around, this.dayNight.Season, eye, this.terrain.Chart);
+    this.grass.Prepare(around, this.dayNight.Season, eye, this.terrain.Chart, this.trees.Stand);
     this.trees.Prepare(this.viewProjection, eye, this.terrain.Chart, around, this.dayNight);
     // (After the trees: the small plants grow in the open, or under their crowns.)
     this.herbs.Prepare(around, this.terrain.Chart, this.trees);
@@ -908,7 +908,7 @@ export default class SpaceGame extends Game {
     // Beyond the trees, the ground's woods are their crowns.
     const around = walker?.Position ?? ship.Position, treesReach = this.trees.DrawnReach(around);
     this.terrain.Draw(this.viewProjection, eye, dayNight, logDepthFar,
-      walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null, this.localLights, this.trees.Stand,
+      walker && soilReach ? { Centre: walker.Position, Reach: soilReach } : null, this.localLights, this.trees.Stand, this.grass.GrassMap,
       treesReach && { Around: around, Drawn: treesReach, Stands: this.trees.Stands(around) }, this.trees.LocalWoods(dayNight.Season));
     // Other players out on foot.
     for (const remote of this.VisibleRemoteShips())

@@ -1,4 +1,19 @@
 {
+ "growth": {
+  "leafLitterYears": 1,
+  "leafOutTimeYears": 0.07,
+  "yearsToMaturity": 12,
+  "foliageSeasons": 1
+ },
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 15,
+  "leafVeinAngleDeg": 60,
+  "leafTransmittanceRatio": 0.675
+ },
  "staminate": {
   "layout": "Catkin",
   "position": "Axillary",
@@ -29,7 +44,6 @@
     "outlineJitter01": 0.25,
     "laminaAspect": 0.16,
     "bladeArch": 0.85,
-    "leafDensity": 1.55,
     "sizeM": 0.11,
     "leavesPerCluster": 1,
     "springAlbedo": [
@@ -58,7 +72,7 @@
    },
    "lengthM": 8,
    "radiusScaleM": 0.42,
-   "insertionAngleDeg": 48,
+   "insertionAngleDeg": 60,
    "bifurcationProb01": 0.1824
   },
   {
@@ -80,7 +94,7 @@
     "bendLimit": 4
    },
    "spaceCompetition": 0,
-   "lengthRatio": 1.25,
+   "lengthRatio": 0.9,
    "nutationDegPerM": 3,
    "tipRadiusRatio": 0.004,
    "leaf": {
@@ -89,14 +103,6 @@
    "stemChlorophyll01": 0.7
   }
  ],
- "material": {
-  "leafTransmittanceRatio": 0.675
- },
- "growth": {
-  "leafOutTimeYears": 0.07,
-  "yearsToMaturity": 12,
-  "foliageSeasons": 1
- },
  "wood": {
   "disusedPipesPerYear": 0.35,
   "barkAlbedo": [
@@ -106,7 +112,10 @@
   ],
   "barkPattern": "Furrowed",
   "barkPatternScaleM": 0.04,
-  "barkRelief01": 0.7
+  "barkRelief01": 0.7,
+  "barkRidgeInterlace01": 0.6,
+  "barkRidgeBreak01": 0.3,
+  "barkFurrowToRidgeRatio": 0.8
  },
  "seed": 19408,
  "orderCount": 4,

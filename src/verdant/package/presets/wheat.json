@@ -1,10 +1,17 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: temperate plains; the staple of bread",
   "inflorescence.spikeRowCount: a few tillers from one seed, each a jointed straw ending in a stiff upright ear of two ranks",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 8,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 12,
   "ecology.warmestMonthMaxC": 30,
   "ecology.coldestMonthMinC": -20,
@@ -37,7 +44,7 @@
   "orders[0].tropism.selfWeightSag": 0.12,
   "orders[0].leaf.complexity": "Simple",
   "orders[0].leaf.sizeM": 0.26,
-  "orders[0].leaf.laminaAspect": 0.045,
+  "orders[0].leaf.laminaAspect": 0.05,
   "orders[0].leaf.laminaPeakPos01": 0.35,
   "orders[0].leaf.laminaApexRoundness01": 0,
   "orders[0].leaf.petioleLengthRatio": 0,
@@ -47,7 +54,6 @@
   "orders[0].leaf.marginRuffle01": 0,
   "orders[0].leaf.marginRuffleWaves": 12,
   "orders[0].leaf.leavesPerCluster": 1,
-  "orders[0].leaf.leafDensity": 1,
   "orders[0].leaf.foliageStart01": 0.1,
   "orders[0].leaf.abscission01": 0,
   "orders[0].leaf.summerAlbedo": [0.099, 0.2, 0.04],

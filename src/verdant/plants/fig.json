@@ -1,4 +1,22 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 6,
+  "leafVeinAngleDeg": 50,
+  "reproductiveCuticleGloss01": 0.6,
+  "leafRoughness01": 0.6,
+  "leafTransmittanceRatio": 0.525,
+  "reproductiveRoughness01": 0.35,
+  "reproductiveTransmittance": [
+   0.131,
+   0.103,
+   0.072
+  ],
+  "woodRoughness01": 0.45
+ },
  "ecology": {
   "warmestMonthMinC": 21,
   "warmestMonthMaxC": 36,
@@ -24,12 +42,11 @@
     "laminaAspect": 1,
     "lobing": "Palmate",
     "marginLobeCount": 2,
-    "marginLobeDepth01": 0.6,
+    "marginLobeDepth01": 0.5,
     "palmateHalfSpreadDeg": 85,
     "lobeTaper01": 0.4,
     "laminaPeakPos01": 0.45,
     "petioleLengthRatio": 0.4,
-    "leafDensity": 1.8,
     "leavesPerCluster": 1,
     "clumpingIndex01": 0.7,
     "laminaBaseRoundness01": 0.9,
@@ -47,7 +64,8 @@
      0.578,
      0.434,
      0.042
-    ]
+    ],
+    "laminaApexRoundness01": 0.6
    },
    "branchingHabit": "Sympodial",
    "apicalDominance01": 0.3,
@@ -116,19 +134,14 @@
    0.042,
    0.102
   ],
-  "peakPos01": 0.68
- },
- "material": {
-  "reproductiveCuticleGloss01": 0.6,
-  "leafRoughness01": 0.6,
-  "leafTransmittanceRatio": 0.525,
-  "reproductiveRoughness01": 0.35,
-  "reproductiveTransmittance": [
-   0.131,
-   0.103,
-   0.072
-  ],
-  "woodRoughness01": 0.45
+  "peakPos01": 0.68,
+  "lenticelSpacingM": 0.003,
+  "lenticelRadiusRatio": 0.1,
+  "lenticelAlbedo": [
+   0.3,
+   0.22,
+   0.25
+  ]
  },
  "growth": {
   "leafOutTimeYears": 0.1,
@@ -145,7 +158,9 @@
    0.402,
    0.381,
    0.342
-  ]
+  ],
+  "branchBarkRidge01": 0.5,
+  "branchCollarWrinkles01": 0.9
  },
  "orderCount": 5,
  "maxAxes": 6000,

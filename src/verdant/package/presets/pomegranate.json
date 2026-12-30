@@ -1,10 +1,26 @@
 {
  "notes": [
+  "flower.antherAlbedo: yellow pollen",
+  "flower.stamenLengthRatio: see flower.stamenCount",
+  "flower.stamenCount: very numerous stamens on the calyx tube's inner wall, yellow anthers (Flora of China, Punica)",
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: hot dry summers, cool winters",
   "habit.basalStemCount: a many-stemmed shrubby tree; scarlet flowers; leathery red fruit with a crown",
-  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small"
+  "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
+  "growth.bloomTimeYears: flowers May to July, solitary or a few at the shoot tips",
+  "fruit.blush01: pomegranate: a deeper crimson blush over the sunny side of the red rind, the shaded side paler"
  ],
  "params": {
+  "flower.antherAlbedo": [0.7, 0.45, 0.03],
+  "flower.stamenLengthRatio": 0.35,
+  "flower.stamenCount": 150,
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 12,
+  "material.leafVeinAngleDeg": 60,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 22,
   "ecology.warmestMonthMaxC": 38,
   "ecology.coldestMonthMinC": -10,
@@ -23,7 +39,7 @@
   "flower.petalJitter01": 0.3,
   "fruit.variantCount": 4,
   "fruit.asymmetry01": 0.45,
-  "inflorescence.flowersPerApex": 5,
+  "inflorescence.flowersPerApex": 2,
   "fruit.setFraction01": 0.3,
   "flower.petalLengthM": 0.026,
   "material.reproductiveCuticleGloss01": 0.6,
@@ -54,7 +70,6 @@
   "orders[0].leaf.laminaAspect": 0.3,
   "orders[0].leaf.laminaPeakPos01": 0.5,
   "orders[0].leaf.petioleLengthRatio": 0.08,
-  "orders[0].leaf.leafDensity": 2,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].shortShoots.share01": 0.6,
   "orders[0].shortShoots.leafCount": 6,
@@ -77,7 +92,7 @@
   "inflorescence.apexFlowerProb01": 0.5,
   "inflorescence.maxCount": 3000,
   "environment.season01": 0.6,
-  "growth.bloomTimeYears": 0.13,
+  "growth.bloomTimeYears": 0.2,
   "growth.floweringTimeYears": 0.05,
   "growth.ripeTimeYears": 0.52,
   "inflorescence.peduncleLengthM": 0.04,
@@ -98,6 +113,9 @@
   "orders[0].leaf.summerAlbedo": [0.083, 0.184, 0.037],
   "orders[0].leaf.autumnAlbedo": [0.65, 0.499, 0.04],
   "flower.petalAlbedo": [0.807, 0.051, 0.01],
-  "flower.centerAlbedo": [0.85, 0.514, 0.029]
+  "flower.centerAlbedo": [0.85, 0.514, 0.029],
+  "growth.phenologySpread01": 0.15,
+  "fruit.blush01": 0.55,
+  "fruit.blushAlbedo": [0.3, 0.012, 0.016]
  }
 }

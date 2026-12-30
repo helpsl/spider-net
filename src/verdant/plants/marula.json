@@ -1,4 +1,31 @@
 {
+ "fruit": {
+  "groundYears": 0.1,
+  "radiusM": 0.017,
+  "immatureAlbedo": [
+   0.121,
+   0.2,
+   0.04
+  ],
+  "matureAlbedo": [
+   0.694,
+   0.578,
+   0.068
+  ],
+  "setFraction01": 0.35,
+  "gravitropism": 0.9
+ },
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 10,
+  "leafVeinAngleDeg": 55,
+  "woodRoughness01": 0.9,
+  "leafRoughness01": 0.5,
+  "leafTransmittanceRatio": 0.525
+ },
  "ecology": {
   "warmestMonthMinC": 24,
   "warmestMonthMaxC": 38,
@@ -24,7 +51,6 @@
    "leaf": {
     "outlineJitter01": 0.5,
     "sizeM": 0.22,
-    "leafDensity": 1.1,
     "leavesPerCluster": 1,
     "clumpingIndex01": 0.8,
     "laminaPeakPos01": 0.62,
@@ -63,7 +89,8 @@
    "tropism": {
     "gravitropism": -0.2
    },
-   "branchingStart01": 0.4
+   "branchingStart01": 0.4,
+   "tipRadiusRatio": 0.014
   },
   {
    "budBreakProb01": 0.35,
@@ -78,7 +105,10 @@
   {
    "internodeLengthM": 0.06,
    "lengthRatio": 0.5,
-   "budBreakProb01": 0.5
+   "budBreakProb01": 0.5,
+   "leaf": {
+    "foliageStart01": 0.7
+   }
   },
   {
    "internodeLengthM": 0.04,
@@ -100,16 +130,14 @@
   "barkPattern": "ExfoliatingPatches",
   "barkPatternScaleM": 0.08,
   "barkRelief01": 0.3,
+  "barkPeelShare01": 0.45,
+  "barkPeelCurl01": 0.3,
+  "barkIrregularity01": 0.6,
   "barkSecondaryAlbedo": [
    0.434,
    0.371,
    0.246
   ]
- },
- "material": {
-  "woodRoughness01": 0.9,
-  "leafRoughness01": 0.5,
-  "leafTransmittanceRatio": 0.525
  },
  "growth": {
   "leafOutTimeYears": 0.16,
@@ -137,21 +165,6 @@
    0.102,
    0.102
   ]
- },
- "fruit": {
-  "radiusM": 0.017,
-  "immatureAlbedo": [
-   0.121,
-   0.2,
-   0.04
-  ],
-  "matureAlbedo": [
-   0.694,
-   0.578,
-   0.068
-  ],
-  "setFraction01": 0.35,
-  "gravitropism": 0.9
  },
  "environment": {
   "season01": 0.42

@@ -1,5 +1,10 @@
 {
  "notes": [
+  "fruit.groundYears: about how long a fallen fruit lies under the tree (its cones lie for several years before they rot; an estimate)",
+  "growth.twigExtensionYears: its lateral shoots lengthen a year's increment at a time while lit (Kozlowski and Pallardy, Physiology of Woody Plants); 6 years an estimate, as Scots pine's",
+  "growth.leafLitterYears: about how long its fallen leaves take to rot to a third on the ground (an estimate from field decomposition rates)",
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
+  "maxAxes: above the 27022 axes it grows, so the crown is never cut short",
   "ecology.warmestMonthMinC: its site: the tree line: snow, wind and scree",
   "habit.basalStemCount: several stems that lie out from the base and turn up; never a tall trunk",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
@@ -7,6 +12,11 @@
   "wood.barkPattern: dark, scaly"
  ],
  "params": {
+  "fruit.groundYears": 3,
+  "growth.leafLitterYears": 3,
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
   "staminate.layout": "Catkin",
   "staminate.position": "Axillary",
   "staminate.countPerShoot": 10,
@@ -48,6 +58,7 @@
   "growth.juvenileFoliage01": 0.4,
   "growth.yearsToMaturity": 40,
   "growth.foliageSeasons": 4,
+  "growth.twigExtensionYears": 6,
   "orders[0].branchingHabit": "Monopodial",
   "orders[0].phyllotaxis": "Whorled",
   "orders[0].apicalDominance01": 0.35,
@@ -74,7 +85,7 @@
   "orders[0].leaf.springAlbedo": [0.063, 0.14, 0.056],
   "orders[0].leaf.summerAlbedo": [0.036, 0.08, 0.035],
   "orders[0].leaf.clumpingIndex01": 0.5,
-  "maxAxes": 20000,
+  "maxAxes": 30000,
   "orders[0].branchingStart01": 0.25,
   "orders[0].internodeLengthM": 0.22,
   "orders[0].whorlCount": 4,

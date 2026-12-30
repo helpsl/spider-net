@@ -1,4 +1,13 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 6,
+  "leafVeinAngleDeg": 50,
+  "leafCuticleGloss01": 0.5
+ },
  "staminate": {
   "layout": "Catkin",
   "position": "Terminal",
@@ -35,15 +44,17 @@
  "habit": {
   "clusterMaxSizeRatio": 0.15,
   "basalStemCount": 12,
+  "clonalSpreadM": 0.3,
+  "clonalEdgeEmergence01": 0.6,
   "basalCrownRadiusM": 0.05,
-  "basalSpreadAngleDeg": 78
+  "basalSpreadAngleDeg": 78,
+  "prostrate01": 0.9
  },
  "orders": [
   {
    "leaf": {
     "outlineJitter01": 0.3,
     "petioleLengthRatio": 0.15,
-    "leafDensity": 1.6,
     "abscission01": 0.2,
     "sizeM": 0.014,
     "leavesPerCluster": 1,
@@ -136,10 +147,7 @@
   "season01": 0.45
  },
  "view": {
-  "distanceM": 1.16,
+  "distanceM": 1.5,
   "targetHeightM": 0.11
- },
- "material": {
-  "leafCuticleGloss01": 0.5
  }
 }
