@@ -68,7 +68,7 @@ class Gl {
     };
     const same = (...names) => Object.fromEntries(names.map((name) => [name, (...args) => this.gl[name[0].toLowerCase() + name.slice(1)](...args)]));
     return {
-      ...same('ActiveTexture', 'CheckFramebufferStatus', 'CopyTexSubImage3D', 'DepthFunc', 'Disable', 'DrawArrays', 'DrawArraysInstanced', 'Enable',
+      ...same('ActiveTexture', 'BlendFunc', 'CheckFramebufferStatus', 'CopyTexSubImage3D', 'DepthFunc', 'Disable', 'DrawArrays', 'DrawArraysInstanced', 'Enable',
         'Flush', 'GetError', 'PixelStorei', 'ReadBuffer', 'Scissor', 'TexParameteri', 'Viewport'),
       DepthMask: (on) => this.gl.depthMask(!!on),
       CreateProgram: () => this.add(this.gl.createProgram()),

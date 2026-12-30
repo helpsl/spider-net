@@ -601,7 +601,8 @@ export class MaterialGraph {
     if (this.type(kind).makes === 'layer')
       return [];
     const names = name.split(',').map((n) => n.trim());
-    return kind === 'flow' ? [names[0], `${names[0]}Deposit`] : names;
+    const second = { flow: 'Deposit', branches: 'Cover' }[kind];
+    return second ? [names[0], names[0] + second] : names;
   }
 
   // ---- the graph
