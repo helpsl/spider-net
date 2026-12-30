@@ -1,3 +1,3 @@
-verdant-host/ over @helpsl/verdant 0.14.0: https://github.com/helpsl/verdant/releases/download/v0.14.0/helpsl-verdant-0.14.0.tgz
-sha256 f7558151bac923baaf614037c9f6a2e325bb45c88c46cf0138d48167b8c52699
+verdant-host/ over @helpsl/verdant 0.15.0: https://github.com/helpsl/verdant/releases/download/v0.15.0/helpsl-verdant-0.15.0.tgz
+sha256 af62d299e64e612856336f1f3614af7d156f2d03cb41237157b7ac71f7e0c0a6
 Built by scripts/update-verdant.ts --viewer. Don't edit these files: change verdant-host/, then rerun the script.
