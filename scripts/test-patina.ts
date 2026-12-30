@@ -39,7 +39,13 @@ for (const name of patina.builtins()) {
   // The wires: Patina's, but for what every map reads (the solid), a wire a property (here a pin a name) and the layers' own ids.
   const theirs = patina.materialGraph(name);
   const stageOf = new Map(theirs.nodes.map((n) => [n.id, n.stage < 0 ? n.id : String(n.stage)]));
-  const wanted = new Set(theirs.edges.filter((e) => e.output !== 'solid').map((e) => `${stageOf.get(e.from)}.${e.output}>${stageOf.get(e.to)}`));
+  // (a sub-flow's outputs: there as they are read, NAME and NAME_output; here a pin has the output's own name)
+  const pin = (from: string, output: string) => {
+    const { type, name } = material.stages[Number(stageOf.get(from))] ?? {};
+    const outputs = subflows.find((s) => s.type === type)?.outputs;
+    return !outputs || output === 'look' ? output : output === name ? outputs[0] : output.slice(String(name).length + 1);
+  };
+  const wanted = new Set(theirs.edges.filter((e) => e.output !== 'solid').map((e) => `${stageOf.get(e.from)}.${pin(e.from, e.output)}>${stageOf.get(e.to)}`));
   const { nodes, edges } = graph.graph();
   const specs = new Map(graph.specs().map((s) => [s.type, s]));
   const index = new Map(nodes.filter((n) => n.id !== SurfaceId && n.id !== MaterialId).map((n, i) => [n.id, String(i)]));
