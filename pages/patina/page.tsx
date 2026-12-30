@@ -60,6 +60,11 @@ export function Page() {
           <label className="patina-wide"><span>add</span><select id="patina-add"><option value="">Choose…</option></select></label>
         </form>
         <div id="patina-settings" className="patina-settings"></div>
+        <details id="patina-images">
+          <summary>Images</summary>
+          <p className="text2">One of yours, laid on the front as a decal: a layer you can change like any other. It stays in this browser, and isn&apos;t in the JSON.</p>
+          <form id="patina-images-form" className="patina-parameters" autocomplete="off"></form>
+        </details>
         <details id="patina-conditions" hidden>
           <summary>Conditions</summary>
           <p className="text2">What the part is in. Everything that grows goes by these, but for what it is told itself.</p>
@@ -102,6 +107,7 @@ export function Page() {
       <ul>
         <li>Stone, wood and laminates are solids: their pattern is worked out in 3D, in the order the stuff formed, and runs through edges, holes and breaks. Cut into the sliced block to see inside.</li>
         <li>Some finishes get their colour from a clear film a few hundred millionths of a millimetre thick, so it changes with the angle. Turn the part to see it.</li>
+        <li>For a wall or a floor too large for a texture of its own, a material can be baked as a tile that repeats. Choose a room corner under Part: each side has a tile cut from the same solid.</li>
         <li>Mould, frost, limescale, moss, lichen and dust are sub-flows too. Add as many as you like over any of the materials. Each grows where the conditions let it, and where the mask wired to its <em>where</em> does: what looks up, corners, where water runs.</li>
       </ul>
       <p>

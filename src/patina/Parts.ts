@@ -9,6 +9,8 @@ export interface Part {
   distance: number;
   /** How much coarser its texels are than a hand-sized part's. */
   coarser: number;
+  /** Its three faces, across x, y and z, have a tile each that repeats, metres along a side; its uvs count tiles. */
+  tile?: number;
 }
 
 type V3 = [number, number, number];
@@ -245,6 +247,26 @@ function Rough(x: number, z: number, size = 0.05) {
   return height;
 }
 
+/** A floor and two walls, `size` metres each way, seen from inside. The tiles' uvs are Patina's: x (z, y), y (x, z), z (x, y). */
+function Corner(size: number, tile: number): Part {
+  const h = size / 2;
+  const mesh: Part['mesh'] = { positions: [], normals: [], uvs: [], indices: [], faces: [] };
+  const wall = (normal: V3, corners: V3[], uv: (p: V3) => [number, number]) => {
+    const base = mesh.positions.length / 3;
+    for (const p of corners) {
+      mesh.positions.push(...p);
+      mesh.normals.push(...normal);
+      mesh.uvs.push(...uv(p).map((x) => x / tile));
+    }
+    mesh.faces.push(mesh.indices.length, 6);
+    mesh.indices.push(...[0, 1, 2, 0, 2, 3].map((i) => base + i));
+  };
+  wall([1, 0, 0], [[-h, 0, h], [-h, 0, -h], [-h, size, -h], [-h, size, h]], ([, y, z]) => [z, y]);
+  wall([0, 1, 0], [[-h, 0, h], [h, 0, h], [h, 0, -h], [-h, 0, -h]], ([x, , z]) => [x, z]);
+  wall([0, 0, 1], [[-h, 0, -h], [h, 0, -h], [h, size, -h], [-h, size, -h]], ([x, y]) => [x, y]);
+  return { mesh, contacts: [], distance: 2.3 * size, coarser: 1, tile };
+}
+
 /** By kind. `cut`, 0 to 1, is how far into the solid the sliced block's face is. */
 export const Parts: Record<string, Record<string, (cut: number) => Part>> = {
   'Parts': {
@@ -279,6 +301,11 @@ export const Parts: Record<string, Record<string, (cut: number) => Part>> = {
     'Ball': () => new Solid().ball([0, 0.06, 0], 0.06).as([], 0.36),
     'Thin slab': () => new Solid().box([-0.11, 0.03, -0.075], [0.11, 0.038, 0.075]).as([], 0.42),
     'Two cut side by side': () => new Solid().box([-0.09, 0, -0.06], [-0.0015, 0.03, 0.06]).box([0.0015, 0, -0.06], [0.09, 0.03, 0.06]).as([], 0.4),
+  },
+  'Repeating': {
+    'Room corner, 0.25 m tiles': () => Corner(1, 0.25),
+    'Room corner, 0.5 m tiles': () => Corner(2, 0.5),
+    'Room corner, 1 m tiles': () => Corner(4, 1),
   },
   'Larger': {
     'Rock face, 2 m': () => new Solid().broken([-1, 0, -0.7], [1, 1.2, 0.7], (x, z) => 0.6 + 0.14 * (x + 1) - 0.35 * z + Rough(x, z, 0.6)).as([], 5.6, 4),

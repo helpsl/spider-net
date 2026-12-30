@@ -1,4 +1,4 @@
-import type { BakedPart, Catalogue, Conditions, Definition, InputValue, Material, Presets } from '@helpsl/patina';
+import type { BakedPart, Catalogue, Conditions, Definition, InputImage, InputValue, Material, Presets } from '@helpsl/patina';
 import { createTracer, type Commit, type FlowGraph } from 'flowgraph';
 import { FlowEditor } from 'flowgraph/editor';
 import AttachFullscreenButton from '../../src/core/FullscreenButton';
@@ -6,7 +6,7 @@ import workerUrl from '../../src/patina/Baker.worker.ts?worker';
 import type { BakerAnswer, BakerRequests } from '../../src/patina/Baker.worker';
 import { MaterialGraph, PinColors } from '../../src/patina/Graph';
 import { Parts, type Part } from '../../src/patina/Parts';
-import { PartView, Shown, type Finish } from '../../src/patina/PartView';
+import { PartView, Shown } from '../../src/patina/PartView';
 import wasmUrl from '../../src/patina/package/patina.wasm?url';
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -117,6 +117,13 @@ const Best: Record<string, string> = Object.fromEntries(([
 /** Whether a solid's beds, plies or layers are across its axis, and so lie flat with it up. */
 const Bedded = (name: string, preset: string) => ['Broken block', 'Rock face, 2 m'].includes(Best[name]) || ['laminate', 'printed'].includes(name) || preset.includes('plywood');
 
+/** The material without what grows off its branches, the slowest thing there is to bake. */
+function WithoutFinerGrowth(material: Material): Material {
+  const coarse = <T extends { stages?: Material['stages'] }>(of: T): T =>
+    ({ ...of, stages: of.stages?.map((stage) => stage.type === 'dendrites' ? { ...stage, fine: 0 } : stage) });
+  return { ...coarse(material), ...(material.subflows && { subflows: Object.fromEntries(Object.entries(material.subflows).map(([name, flow]) => [name, coarse(flow)])) }) };
+}
+
 class Editor {
   private view: PartView;
   private why: string;
@@ -124,6 +131,8 @@ class Editor {
   private flow: FlowEditor;
   private part: Part;
   private library: Library;
+  /** The pictures chosen for the names in the material's `images`. */
+  private images: Record<string, InputImage> = {};
   /** The built-in it began as: its light and its presets. */
   private name = '';
   /** The settings that are unfolded, by their nodes' ids. */
@@ -133,6 +142,9 @@ class Editor {
   private at = -1;
   private settling = 0;
   private baking = false;
+  /** Whether a slider is being dragged, and whether the last bake was the quicker one for that. */
+  private dragging = false;
+  private drafted = false;
   private again = false;
   /** What a change says of itself, after its bake. */
   private say = '';
@@ -189,6 +201,13 @@ class Editor {
     $('patina-detail').addEventListener('change', () => void this.bake());
     $('patina-shown').addEventListener('change', () => void this.bake());
     $('patina-material').addEventListener('change', (e) => void this.open((e.target as HTMLSelectElement).value));
+    $('patina-root').addEventListener('pointerdown', (e) => { this.dragging = e.target instanceof HTMLInputElement && e.target.type === 'range'; });
+    for (const end of ['pointerup', 'pointercancel'])
+      window.addEventListener(end, () => {
+        this.dragging = false;
+        if (this.drafted)
+          void this.bake();
+      });
     $('patina-undo').addEventListener('click', () => this.step(-1));
     $('patina-redo').addEventListener('click', () => this.step(1));
     $('patina-arrange').addEventListener('click', () => {
@@ -595,6 +614,51 @@ class Editor {
       $<HTMLTextAreaElement>('patina-json-text').value = JSON.stringify(this.graph.toMaterial(), null, 2);
   }
 
+  /** A file to choose for each image that the material reads, and one more to lay on it. */
+  private imageChoices() {
+    const choose = (text: string, chosen: (file: File) => Promise<void>) => {
+      const label = document.createElement('label'), name = document.createElement('span'), input = document.createElement('input');
+      label.className = 'patina-wide';
+      name.textContent = text;
+      Object.assign(input, { type: 'file', accept: 'image/*' });
+      input.addEventListener('change', () => {
+        const file = input.files?.[0];
+        if (file)
+          chosen(file).catch(() => { status.textContent = `${file.name} can't be read as an image`; });
+      });
+      label.append(name, input);
+      return label;
+    };
+    $('patina-images-form').replaceChildren(
+      ...Object.keys(this.graph.material.images ?? {}).map((name) => choose(name, async (file) => {
+        this.images = { ...this.images, [name]: await PixelsOf(file) };
+        void this.bake();
+      })),
+      choose('add', async (file) => this.layOn(file)));
+  }
+
+  /** An image on the front of the part, over all that is on it: as wide as fits on two thirds of it. */
+  private async layOn(file: File) {
+    const pixels = await PixelsOf(file);
+    const material = this.graph.toMaterial(), taken = new Set([...Object.keys(material.images ?? {}), ...material.stages.map((s) => s.name)]);
+    const base = file.name.replace(/\.[^.]*$/, '').replace(/\W+/g, '_').replace(/^(?=\d|$)/, 'image');
+    let name = base;
+    for (let k = 2; taken.has(name); ++k)
+      name = `${base}_${k}`;
+    const across = (axis: number) => {
+      const all = this.part.mesh.positions.filter((_, i) => i % 3 === axis), least = Math.min(...all), most = Math.max(...all);
+      return { middle: (least + most) / 2, size: most - least };
+    };
+    const x = across(0), y = across(1), short = (n: number) => Number(n.toFixed(4));
+    const width = short(2 / 3 * Math.min(x.size, y.size * pixels.width / pixels.height));
+    const place = `(${name}, position.x - (${short(x.middle)}), position.y - (${short(y.middle)}), ${width})`;
+    const stages = [...material.stages], mask = stages.findIndex((s) => s.type === 'mask');
+    stages.splice(mask < 0 ? stages.length : mask, 0,   // (a mask is drawn last)
+      { type: 'layer', name: `${name}_decal`, albedo: { to: `image${place}`, mask: `imageCover${place} * smooth(0.5, 0.9, normal.z)` } });
+    this.images = { ...this.images, [name]: pixels };
+    this.load({ ...material, images: { ...material.images, [name]: {} }, stages });
+  }
+
   /** A control for each of the material's parameters: a slider, or a colour. */
   private parameters() {
     const { params = {} } = this.graph.about() ? {} : this.graph.material;   // (a sub-flow has inputs)
@@ -610,6 +674,7 @@ class Editor {
     $('patina-parameters').replaceChildren(...Object.entries(params).filter(([name, value]) => colour(name, value)).map(([name, value]) => Control(name, value, (v) => set(name, v), undefined, undefined, '', unit(name))));
     $('patina-description').textContent = this.graph.about() ? '' : this.graph.material.description ?? '';
     this.stock();
+    this.imageChoices();
   }
 
   // ---- the bake
@@ -623,7 +688,9 @@ class Editor {
     this.baking = true;
     this.view.shown = Math.max(0, Shown.indexOf($<HTMLSelectElement>('patina-shown').value as typeof Shown[number]));
     const chosen = $<HTMLSelectElement>('patina-shown').value;
-    const { detail: _, ...material } = this.graph.toMaterial();   // (the runtime detail layer is a renderer's: not shown here)
+    const draft = this.drafted = this.dragging;
+    const { detail: _, ...whole } = this.graph.toMaterial();   // (the runtime detail layer is a renderer's: not shown here)
+    const material: Material = draft ? WithoutFinerGrowth(whole) : whole;
     if (chosen.startsWith('=')) {
       material.debug = [this.graph.valueName(chosen.slice(1))];
       this.view.shown = Shown.indexOf('Value');
@@ -631,12 +698,20 @@ class Editor {
     const { part } = this;
     status.textContent = 'Baking…';
     try {
-      const baked = await Ask('bake', material, part, Math.min(0.003, part.coarser * Number($<HTMLSelectElement>('patina-detail').value)));
+      const texel = Math.min(0.003, part.coarser * Number($<HTMLSelectElement>('patina-detail').value)) * (draft ? 2 : 1);
       const { ior, scatter } = this.library.catalogue.materials?.[this.name] ?? {} as NonNullable<Catalogue['materials']>[string];
-      const finish: Finish = { ior, scatter, film: baked.film };
-      this.view.show(part, baked, finish);
+      let report: string;
+      if (part.tile) {
+        const { tiles, ms, film } = await Ask('bakeTiles', material, part.tile, texel, this.images);
+        this.view.showTiles(part, tiles, { ior, scatter, film });
+        report = `3 tiles of ${this.report({ ...tiles[0], ms })}`;
+      } else {
+        const baked = await Ask('bake', material, part, texel, this.images);
+        this.view.show(part, baked, { ior, scatter, film: baked.film });
+        report = this.report(baked);
+      }
       this.flow.update({ issues: [] });
-      status.textContent = [this.say, this.report(baked)].filter(Boolean).join(' · ');
+      status.textContent = [this.say, report, draft && 'coarser while you drag'].filter(Boolean).join(' · ');
       if (!this.again)
         this.say = '';
     } catch (error) {
@@ -650,9 +725,19 @@ class Editor {
     }
   }
 
-  private report({ images: { albedo }, webgl2, fallbackReason, ms }: BakedPart & { ms: number }) {
+  private report({ images: { albedo }, webgl2, fallbackReason, ms }: Pick<BakedPart, 'images' | 'webgl2' | 'fallbackReason'> & { ms: number }) {
     return `${albedo.width} × ${albedo.height} texels in ${Math.round(ms)} ms, ${webgl2 ? 'WebGL 2' : `on the processor${fallbackReason || this.why ? ` (${fallbackReason || this.why})` : ''}`}`;
   }
+}
+
+/** A picture's pixels, at most 2048 along a side. */
+async function PixelsOf(file: File): Promise<InputImage> {
+  const picture = await createImageBitmap(file, { premultiplyAlpha: 'none' });
+  const shrink = Math.min(1, 2048 / Math.max(picture.width, picture.height));
+  const width = Math.max(1, Math.round(picture.width * shrink)), height = Math.max(1, Math.round(picture.height * shrink));
+  const canvas = new OffscreenCanvas(width, height).getContext('2d')!;
+  canvas.drawImage(picture, 0, 0, width, height);
+  return { width, height, rgba: canvas.getImageData(0, 0, width, height).data };
 }
 
 /** A linear colour as the browser's colour well has it, and back. */

@@ -46,7 +46,8 @@ void main() {
   gl_Position = viewProjection * vec4(position, 1.0);
 }`;
 
-// GGX for a sun, and a studio around it worked out for each roughness: a floor, a wall and two soft boxes.
+// GGX for a sun, and a studio around it worked out for each roughness: a pale floor and walls, for metals to have something
+// to show, a screen behind the camera and two soft boxes.
 const FragmentShader = `#version 300 es
 precision highp float;
 in vec3 vPosition;
@@ -69,8 +70,9 @@ vec3 Encode(vec3 c) { return mix(12.92 * c, 1.055 * pow(max(c, 0.0), vec3(1.0 / 
 
 vec3 Studio(vec3 d, float roughness) {
   float soft = 0.04 + 0.9 * roughness;
-  vec3 c = mix(vec3(0.05, 0.048, 0.045), vec3(0.30, 0.33, 0.38), smoothstep(-soft, soft, d.y));
-  c = mix(c, vec3(0.12, 0.14, 0.17), smoothstep(0.3 - soft, 0.9 + soft, d.y));
+  vec3 c = mix(vec3(0.24, 0.235, 0.225), vec3(0.85, 0.88, 0.92), smoothstep(-soft, soft, d.y));
+  c = mix(c, vec3(0.36, 0.38, 0.41), smoothstep(0.25 - soft, 0.8 + soft, d.y));
+  c += 0.55 * smoothstep(0.55 - soft, 0.8 + soft, 0.8 * d.z + 0.35) * smoothstep(-0.5 - soft, 0.1 + soft, d.y);
   float spread = 1.0 / (1.0 + 9.0 * roughness * roughness);
   vec3 key = normalize(vec3(-0.5, 0.75, 0.6)), fill = normalize(vec3(0.9, 0.35, 0.1));
   c += vec3(4.0, 3.8, 3.5) * spread * smoothstep(0.93 - 0.75 * soft, 0.95 + 0.05 * soft, dot(d, key));
@@ -150,10 +152,18 @@ void main() {
   float a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
   vec2 ab = vec2(-1.04, 1.04) * a004 + r.zw;
   lit += diffuse * Studio(n, 1.0) + (seen * ab.x + ab.y) * Studio(reflect(-v, n), roughness);
-  lit *= 0.62;
+  lit *= 0.44;
   lit = clamp(lit * (2.51 * lit + 0.03) / (lit * (2.43 * lit + 0.59) + 0.14), 0.0, 1.0);
   colour = vec4(Encode(lit), 1.0);
 }`;
+
+/** Triangles with textures of their own. */
+interface Surface {
+  vao: WebGLVertexArrayObject;
+  buffers: WebGLBuffer[];
+  textures: (WebGLTexture | null)[];
+  count: number;
+}
 
 export class PartView {
   shown = 0;
@@ -161,13 +171,10 @@ export class PartView {
   private canvas: HTMLCanvasElement;
   private gl: WebGL2RenderingContext;
   private program: WebGLProgram;
-  private vao: WebGLVertexArrayObject | null = null;
-  private buffers: WebGLBuffer[] = [];
-  private textures: (WebGLTexture | null)[] = [];
+  private surfaces: Surface[] = [];
   private finish: Finish = {};
   private scale: { vao: WebGLVertexArrayObject, count: number };
   private foot: [number, number] = [0, 0.09];
-  private indices = 0;
   private yaw = 0.6;
   private pitch = 0.55;
   private distance = 0.42;
@@ -247,7 +254,6 @@ export class PartView {
   }
 
   show(part: Part, baked: BakedPart, finish: Finish = {}) {
-    const { gl } = this;
     const { positions, normals } = part.mesh;
     const count = positions.length / 3, all = count + baked.copiedFrom.length;
     const vertices = new Float32Array(8 * all);
@@ -255,31 +261,52 @@ export class PartView {
       const from = i < count ? i : baked.copiedFrom[i - count];
       vertices.set([...positions.slice(3 * from, 3 * from + 3), ...normals.slice(3 * from, 3 * from + 3), baked.uvs[2 * i], baked.uvs[2 * i + 1]], 8 * i);
     }
-    this.buffers.forEach((b) => gl.deleteBuffer(b));
-    gl.deleteVertexArray(this.vao);
-    this.vao = gl.createVertexArray()!;
-    this.buffers = this.fill(this.vao, vertices, baked.indices);
-    this.indices = baked.indices.length;
-    let front = 0;
+    this.replace(part, [this.surface(vertices, baked.indices, baked.images)], finish);
+  }
+
+  /** A part whose faces each have a tile of their own, that repeats over it: its uvs count tiles. */
+  showTiles(part: Part, tiles: Pick<BakedPart, 'images'>[], finish: Finish = {}) {
+    const { positions, normals, uvs, indices, faces } = part.mesh;
+    const vertices = new Float32Array(Array.from({ length: positions.length / 3 }, (_, i) =>
+      [...positions.slice(3 * i, 3 * i + 3), ...normals.slice(3 * i, 3 * i + 3), ...uvs.slice(2 * i, 2 * i + 2)]).flat());
+    this.replace(part, tiles.map(({ images }, i) => this.surface(vertices, Uint32Array.from(indices.slice(faces[2 * i], faces[2 * i] + faces[2 * i + 1])), images, true)), finish);
+  }
+
+  private replace(part: Part, surfaces: Surface[], finish: Finish) {
+    const { gl } = this, { positions } = part.mesh;
+    for (const { vao, buffers, textures } of this.surfaces) {
+      buffers.forEach((b) => gl.deleteBuffer(b));
+      textures.forEach((t) => gl.deleteTexture(t));
+      gl.deleteVertexArray(vao);
+    }
+    this.surfaces = surfaces;
+    let front = -Infinity;
     for (let i = 2; i < positions.length; i += 3)
       front = Math.max(front, positions[i]);
     this.foot = [0, front + 0.012];
     this.finish = finish;
-    const { albedo, pbr, normal, masks, film } = baked.images;
-    this.textures.forEach((t) => gl.deleteTexture(t));
-    this.textures = [this.texture(albedo, gl.SRGB8_ALPHA8), this.texture(pbr), normal ? this.texture(normal) : null, this.texture(masks), film ? this.texture(film) : null];
     this.draw();
   }
 
-  private texture(image: Image, format: number = this.gl.RGBA8) {
+  private surface(vertices: Float32Array, indices: Uint32Array, { albedo, pbr, normal, masks, film }: BakedPart['images'], repeats = false): Surface {
+    const { gl } = this, vao = gl.createVertexArray()!;
+    const texture = (image: Image | undefined, format?: number) => image ? this.texture(image, repeats, format) : null;
+    return {
+      vao, buffers: this.fill(vao, vertices, indices), count: indices.length,
+      textures: [texture(albedo, gl.SRGB8_ALPHA8), texture(pbr), texture(normal), texture(masks), texture(film)],
+    };
+  }
+
+  private texture(image: Image, repeats: boolean, format: number = this.gl.RGBA8) {
     const { gl } = this;
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, format, image.width, image.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, image.rgba);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const beyond = repeats ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, beyond);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, beyond);
     const anisotropic = gl.getExtension('EXT_texture_filter_anisotropic');
     if (anisotropic)
       gl.texParameteri(gl.TEXTURE_2D, anisotropic.TEXTURE_MAX_ANISOTROPY_EXT, 8);
@@ -306,7 +333,7 @@ export class PartView {
     gl.viewport(0, 0, width, height);
     gl.clearColor(0.09, 0.095, 0.105, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (!this.indices)
+    if (!this.surfaces.length)
       return;
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
@@ -322,21 +349,23 @@ export class PartView {
     gl.uniform3fv(at('eye'), eye);
     gl.uniform1i(at('shown'), this.shown);
     const { ior = 1.5, scatter = [0, 0, 0], film } = this.finish;
-    gl.uniform1i(at('hasNormal'), this.textures[2] ? 1 : 0);
-    gl.uniform1i(at('hasFilm'), this.textures[4] && film ? 1 : 0);
     gl.uniform1f(at('ior'), ior);
     gl.uniform3fv(at('scatter'), scatter);
     gl.uniform3f(at('film'), film?.index ?? 1, film?.least ?? 0, film?.most ?? 0);
     gl.uniform1fv(at('wavelengths'), Wavelengths);
     gl.uniform3fv(at('wavelengthColours'), WavelengthColours);
     gl.uniform1i(at('ruler'), 0);
-    ['albedoMap', 'pbrMap', 'normalMap', 'maskMap', 'filmMap'].forEach((name, i) => {
-      gl.activeTexture(gl.TEXTURE0 + i);
-      gl.bindTexture(gl.TEXTURE_2D, this.textures[i] ?? this.textures[0]);
-      gl.uniform1i(at(name), i);
-    });
-    gl.bindVertexArray(this.vao);
-    gl.drawElements(gl.TRIANGLES, this.indices, gl.UNSIGNED_INT, 0);
+    for (const { vao, textures, count } of this.surfaces) {
+      gl.uniform1i(at('hasNormal'), textures[2] ? 1 : 0);
+      gl.uniform1i(at('hasFilm'), textures[4] && film ? 1 : 0);
+      ['albedoMap', 'pbrMap', 'normalMap', 'maskMap', 'filmMap'].forEach((name, i) => {
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.bindTexture(gl.TEXTURE_2D, textures[i] ?? textures[0]);
+        gl.uniform1i(at(name), i);
+      });
+      gl.bindVertexArray(vao);
+      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+    }
     if (this.ruler && this.shown === 0) {
       gl.uniform1i(at('ruler'), 1);
       gl.uniformMatrix4fv(at('viewProjection'), false, mat4.translate(mat4.create(), matrix, [this.foot[0], 0, this.foot[1]]));

@@ -2,6 +2,7 @@
 
 const Images = ['albedo', 'pbr', 'normal', 'masks', 'variantAlbedo', 'variantPbr', 'variantNormal', 'placementMask', 'film', 'variantFilm'];
 const Modes = { posed: 0, intrinsic: 1, split: 2 };
+const Facings = ['x', 'y', 'z'];
 const ErrorSize = 1024;
 
 /** The module's "gl" imports over a WebGL2 context: OpenGL ES's names for things are numbers, WebGL's are objects. */
@@ -206,6 +207,15 @@ export class Patina {
         this.exports.free(at);
     }
   }
+  /** The host's images by name, as the module takes them: each its name, width, height and pixels. */
+  inputImages(images, put) {
+    const list = Object.entries(images);
+    return [put(Uint32Array.from(list.flatMap(([name, { width, height, rgba }]) => {
+      if (rgba?.length !== 4 * width * height)
+        throw new Error(`Patina: the image "${name}" is not width x height x 4 bytes`);
+      return [put(name), width, height, put(rgba)];
+    }))), list.length];
+  }
   /** JSON that a function of the module's makes. */
   json(make) {
     return this.using((put, error) => {
@@ -256,7 +266,7 @@ export class Patina {
     });
   }
 
-  bake(mesh, smart, { name = '', mode = 'posed', pose = {}, weathering = {}, contacts = [] } = {}) {
+  bake(mesh, smart, { name = '', mode = 'posed', pose = {}, weathering = {}, contacts = [], images = {} } = {}) {
     const { exports } = this;
     const { rotation = [1, 0, 0, 0, 1, 0, 0, 0, 1], scale = 1, translation = [0, 0, 0] } = pose;
     const { up = [0, 1, 0], rain = [0, 1, 0], sun = [0, 1, 0] } = weathering;
@@ -268,23 +278,23 @@ export class Patina {
         mesh.positions.length / 3, put(Uint32Array.from(mesh.indices)), mesh.indices.length, put(Uint32Array.from(mesh.faces)), mesh.faces.length / 2,
         put(Float64Array.from([...rotation, scale, ...translation, ...up, ...rain, ...sun])),
         put(Float64Array.from(contacts.flatMap((c) => [...c.centre, c.radius, c.strength ?? 1]))), contacts.length,
-        put(asText(smart)), Modes[mode], error, ErrorSize);
+        put(asText(smart)), Modes[mode], ...this.inputImages(images, put), error, ErrorSize);
       if (!at)
         throw new Error(this.read(error) || 'Patina: the bake failed');
       return at;
     });
     return this.baked(baked, smart, before);
   }
-  bakeRepeating(smart, { metres = 1, pixels = 1024 } = {}) {
+  bakeRepeating(smart, { metres = 1, pixels = 1024, facing = 'y', up, images = {} } = {}) {
     const { exports } = this, before = exports.webgl2_bakes();
     const baked = this.using((put, error) => {
-      const at = exports.patina_bake_repeating(put(asText(smart)), 0, metres, pixels, error, ErrorSize);
+      const at = exports.bake_repeating(put(asText(smart)), metres, pixels, Facings.indexOf(facing), up ? put(Float64Array.from(up)) : 0, ...this.inputImages(images, put), error, ErrorSize);
       if (!at)
         throw new Error(this.read(error) || 'Patina: the bake failed');
       return at;
     });
-    const { images, height, mmPerTexel, webgl2, fallbackReason } = this.baked(baked, smart, before);
-    return { images, ...(height && { height }), mmPerTexel, webgl2, fallbackReason };
+    const tile = this.baked(baked, smart, before);
+    return { images: tile.images, ...(tile.height && { height: tile.height }), mmPerTexel: tile.mmPerTexel, webgl2: tile.webgl2, fallbackReason: tile.fallbackReason };
   }
   /** What a bake made, taken out of the module's memory; `before`: how many WebGL2 had done. */
   baked(baked, smart, before) {

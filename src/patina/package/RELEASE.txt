@@ -1,2 +1,2 @@
-@helpsl/patina built from a checkout at commit f87a178 (no release)
+@helpsl/patina built from a checkout at commit 7d86a43 (no release)
 Copied by scripts/update-patina.ts. Don't edit these files: change Patina, then rerun the script.
