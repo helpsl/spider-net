@@ -119,6 +119,7 @@ uniform sampler2D u_grassTexture;   // blades, close up
 uniform vec3 u_grassMean;           // its average colour: dividing by it gives a tint about 1
 uniform sampler2D u_meadowTexture;  // the field of tussocks, further off
 uniform sampler2D u_soilTexture;    // the ground between the 3D tussocks, close to the player
+uniform vec3 u_soilMean;            // its average colour
 const float SoilTile = ${SoilTileMetres.toFixed(1)};
 uniform vec3 u_meadowMean;
 // The meadow's colour overall, against the field drawn all in 3D (matched to renders of it).
@@ -901,6 +902,14 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // The fallen leaves under the trees near (Settings.LeafLitter: OpenMap's crown floor), as Verdant lays them.
   canopy *= 1.0 - rocky;
   float fallen = litter.a * (1.0 - rocky);
+  if (detail && fallen > 0.0) {
+    // Close up: in drifts and gaps (about the same cover on the whole, the
+    // noise's mean a half), and with the ground's grain (the soil's, about 1).
+    float drifts = grassNoise(grassPoint, 0.8, 41) * 0.65 + grassNoise(grassPoint, 0.25, 43) * 0.35;
+    fallen = clamp(fallen * (0.3 + 1.4 * drifts), 0.0, 1.0);
+    vec3 grain = clamp(soilDetail(grassPoint, dpdx, dpdy, up) / u_soilMean, 0.5, 1.6);
+    litter.rgb *= mix(vec3(1.0), grain, 0.7);
+  }
   land = mix(land, litter.rgb, fallen);
   // Under the woods: leaf litter and moss, darker and browner than the open grass (less where the fallen leaves are drawn).
   land = mix(land, vec3(0.16, 0.2, 0.1), canopy * 0.45 * (1.0 - fallen));
@@ -1130,7 +1139,7 @@ export default class TerrainRenderer {
       'u_viewProjection', 'u_camera', 'u_ringOrigin', 'u_ringSpacing', 'u_blendStart', 'u_blendEnd', 'u_chart',
       'u_anchorFromCamera', 'u_anchorBase', 'u_anchorFraction', 'u_radius', 'u_centreFromCamera',
       'u_toSun', 'u_haze', 'u_logDepthFar', 'u_exposure', ...MoonUniformNames, ...LocalLightsUniforms,
-      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_openGrass', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture',
+      'u_eyeGrassPoint', 'u_grassTexture', 'u_grassMean', 'u_grassSeason', 'u_openGrass', 'u_meadowTexture', 'u_meadowMean', 'u_soilTexture', 'u_soilMean',
       'u_soilCentre', 'u_soilReach', 'u_treesAround', 'u_treesReach', 'u_treesShare', 'u_woodsMap', 'u_woodsMapReady', 'u_standsAround', 'u_standsReach', 'u_slotSpecies', 'u_slotWoods', 'u_localWoods', 'u_localAround', 'u_sandTexture', 'u_sandMean', 'u_rockTexture', 'u_rockMean', 'u_snowTexture', 'u_snowMean',
       'u_waterTime', 'u_ring', 'u_coarseOffset', 'u_cover', 'u_canopy', 'u_year', 'u_stand', 'u_crowns', ...OpenMap.FloorUniformNames,
     ].map((name) => [name, uniformLocation(name)]));
@@ -1322,6 +1331,7 @@ export default class TerrainRenderer {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.soilTexture.Texture);
     gl.uniform1i(u.u_soilTexture, 2);
+    gl.uniform3fv(u.u_soilMean, this.soilTexture.Mean);
     ([[this.sandTexture, u.u_sandTexture, u.u_sandMean], [this.rockTexture, u.u_rockTexture, u.u_rockMean], [this.snowTexture, u.u_snowTexture, u.u_snowMean]] as const)
       .forEach(([texture, sampler, mean], i) => {
         gl.activeTexture(gl.TEXTURE3 + i);
