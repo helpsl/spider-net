@@ -211,4 +211,9 @@ export declare class Patina {
    */
   useWebGL2(gl: WebGL2RenderingContext | null): void;
   bake(mesh: Mesh, smart: SmartBlock, options?: BakeOptions): BakedPart;
+  /**
+   * The material as a texture that repeats: a square `metres` along a side (1 unless given), pixels x pixels (1024). Throws
+   * for a material with something that can't repeat, as rings round an axis.
+   */
+  bakeRepeating(smart: SmartBlock, options?: { metres?: number, pixels?: number }): Pick<BakedPart, 'images' | 'height' | 'mmPerTexel' | 'webgl2' | 'why'>;
 }

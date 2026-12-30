@@ -273,6 +273,22 @@ export class Patina {
         throw new Error(this.read(error) || 'Patina: the bake failed');
       return at;
     });
+    return this.baked(baked, smart, before);
+  }
+  bakeRepeating(smart, { metres = 1, pixels = 1024 } = {}) {
+    const { exports } = this, before = exports.webgl2_bakes();
+    const baked = this.using((put, error) => {
+      const at = exports.patina_bake_repeating(put(asText(smart)), 0, metres, pixels, error, ErrorSize);
+      if (!at)
+        throw new Error(this.read(error) || 'Patina: the bake failed');
+      return at;
+    });
+    const { images, height, mmPerTexel, webgl2, why } = this.baked(baked, smart, before);
+    return { images, ...(height && { height }), mmPerTexel, webgl2, why };
+  }
+  /** What a bake made, taken out of the module's memory; `before`: how many WebGL2 had done. */
+  baked(baked, smart, before) {
+    const { exports } = this;
     try {
       return this.using((_, out) => {
         const count = () => new Uint32Array(this.buffer, out, 3);
