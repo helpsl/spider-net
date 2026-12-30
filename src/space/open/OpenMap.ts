@@ -6,6 +6,7 @@ import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
 import { BedrockGLSL, SiteGLSL } from "../trees/Woods";
 import { OpenGLSL } from "./OpenLand";
 import { StandGLSL, type Stand } from "../trees/Stand";
+import { LitterCells } from "../trees/Litter";
 import { Slots, StandSizeMost } from "../trees/TreeTypes";
 import { TreeSpacing } from "../trees/Woods";
 
@@ -124,7 +125,10 @@ void main() {
 // (its yaw as PlaceTrees has it; the frame's z the chart's x across up,
 // u_zSign whether that's the chart's z or against it): where they overlap,
 // covering the ground as Verdant has them (1 - the product of what each
-// leaves open), the colour their mean by cover.
+// leaves open), the colour their mean by cover; read at the floor's own
+// scale (their pictures' mipmaps). Their fruit as well, while it lies
+// (u_fruit: its colour, and the years it lies from its fall; u_season, the
+// season here): where most of it fell up to that long ago.
 const floorFragmentShader = `#version 300 es
 precision highp float;
 precision highp int;
@@ -133,6 +137,8 @@ uniform float u_crownLight[${Slots}];
 uniform int u_span;
 uniform lowp sampler2DArray u_litter;
 uniform vec4 u_litterFrames[${Slots}];
+uniform vec4 u_fruit[${Slots}];
+uniform float u_season;
 uniform float u_zSign;
 layout(location = 0) out vec4 outFloor;
 layout(location = 1) out vec4 outLitter;
@@ -168,10 +174,24 @@ void main() {
     vec2 uv = (local - frame.xy) / (2.0 * frame.z) + 0.5;
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
       continue;
-    vec4 fallen = texture(u_litter, vec3(uv, float(slot)));
+    // (The picture's texels to the floor's: its side 2 frame.z at size 1.)
+    float lod = log2(${FloorCell.toFixed(1)} * ${LitterCells.toFixed(1)} / (2.0 * frame.z * size));
+    vec4 fallen = textureLod(u_litter, vec3(uv, float(2 * slot)), lod);
     open *= 1.0 - fallen.a;
     colour += fallen.rgb * fallen.rgb * fallen.a;
     weight += fallen.a;
+    vec4 fruit = u_fruit[slot];
+    if (fruit.w < 0.0)
+      continue;
+    vec3 lying = textureLod(u_litter, vec3(uv, float(2 * slot + 1)), lod).rgb;
+    vec2 fell = lying.gb * 2.0 - 1.0;
+    // (Lying all year, or since it fell: the season since its fall, 0 to 1, under the years it lies.)
+    float since = fract(u_season - atan(fell.y, fell.x) / 6.2831853);
+    float lies = fruit.w <= 0.0 ? 1.0 : 1.0 - smoothstep(fruit.w * 0.8, fruit.w, since);
+    float fruitCover = lying.r * lies;
+    open *= 1.0 - fruitCover;
+    colour += fruit.rgb * fruitCover;
+    weight += fruitCover;
   }
   float covered = 1.0 - open;
   outFloor = vec4(smoothstep(0.1, 0.5, light), covered, 0.0, 1.0);
@@ -227,7 +247,7 @@ export default class OpenMap {
     const floorProgram = CreateShaderProgram(gl, vertexShader, floorFragmentShader);
     this.floor = {
       texture: floor, framebuffer: floorFramebuffer, program: floorProgram, key: '', centre: vec3.create(),
-      uniforms: Object.fromEntries(['u_firstCell', 'u_stand', 'u_crowns', 'u_crownLight', 'u_span', 'u_litter', 'u_litterFrames', 'u_zSign'].map((name) => [name, gl.getUniformLocation(floorProgram, name)])),
+      uniforms: Object.fromEntries(['u_firstCell', 'u_stand', 'u_crowns', 'u_crownLight', 'u_span', 'u_litter', 'u_litterFrames', 'u_fruit', 'u_season', 'u_zSign'].map((name) => [name, gl.getUniformLocation(floorProgram, name)])),
     };
   }
 
@@ -235,11 +255,11 @@ export default class OpenMap {
   static readonly UniformNames = ['u_openMap', 'u_openMapReady', 'u_crownFloor', 'u_crownFloorReady'] as const;
 
   /** Works it out again round `around` (the player), if they've moved far enough or the land's changed, and the crown floor if the trees standing round them (`stand`) have: before the frame's drawing. */
-  Update(eye: ReadonlyVec3, chart: Chart, around: ReadonlyVec3, stand: Stand) {
+  Update(eye: ReadonlyVec3, chart: Chart, around: ReadonlyVec3, stand: Stand, season: number) {
     const { gl } = this;
     const fromCentre = vec3.sub(Position(), around, Centre);
     const along = vec3.dot(fromCentre, chart.Anchor);
-    this.updateFloor(chart, stand, [vec3.dot(fromCentre, chart.AxisX), vec3.dot(fromCentre, chart.AxisZ)].map((x) => Math.round(Radius * x / along / (FloorCell * Step)) * Step), around);
+    this.updateFloor(chart, stand, [vec3.dot(fromCentre, chart.AxisX), vec3.dot(fromCentre, chart.AxisZ)].map((x) => Math.round(Radius * x / along / (FloorCell * Step)) * Step), around, season);
     if (!chart.Heights?.Ready)
       return;
     const cell = [vec3.dot(fromCentre, chart.AxisX), vec3.dot(fromCentre, chart.AxisZ)].map((x) => Math.round(Radius * x / along / (Cell * Step)) * Step);
@@ -268,9 +288,11 @@ export default class OpenMap {
   }
 
   /** The crown floor round the player's cell (on the floor's grid), worked out again if it or the stand has changed. */
-  private updateFloor(chart: Chart, stand: Stand, cell: number[], around: ReadonlyVec3) {
+  private updateFloor(chart: Chart, stand: Stand, cell: number[], around: ReadonlyVec3, season: number) {
     const { gl, floor } = this;
-    const key = `${cell[0]} ${cell[1]} ${chart.Version} ${stand.Stamp}`;
+    // (Again as the season moves on, for the fruit: by a hundredth of a year, about four days.)
+    season = Math.round(season * 100) / 100;
+    const key = `${cell[0]} ${cell[1]} ${chart.Version} ${stand.Stamp} ${season}`;
     if (key === floor.key)
       return;
     // (Trees placed on another chart (it's just moved): none till they're placed again.)
@@ -294,6 +316,8 @@ export default class OpenMap {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, stand.Litter);
     gl.uniform1i(floor.uniforms.u_litter, 1);
     gl.uniform4fv(floor.uniforms.u_litterFrames, stand.LitterFrames);
+    gl.uniform4fv(floor.uniforms.u_fruit, stand.Fruit);
+    gl.uniform1f(floor.uniforms.u_season, season);
     const across = vec3.cross(vec3.create(), chart.AxisX, chart.Anchor);
     gl.uniform1f(floor.uniforms.u_zSign, vec3.dot(across, chart.AxisZ) < 0 ? -1 : 1);
     // (Cells each way, as far as the widest crown or litter standing reaches: a tree stands at least 0.1 of one in from its cell's edge.)

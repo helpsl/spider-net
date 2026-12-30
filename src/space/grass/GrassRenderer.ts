@@ -715,7 +715,7 @@ export default class GrassRenderer {
     if (HeightAboveGround(around) > MaxHeight)
       return;
     this.startGrowing();
-    this.openMap.Update(eye, chart, around, stand);
+    this.openMap.Update(eye, chart, around, stand, season);
     if (this.ready) {
       this.cards.FollowSeason(season);
       this.build();

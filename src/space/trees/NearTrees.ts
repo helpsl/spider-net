@@ -1293,9 +1293,10 @@ export default class NearTrees {
   /** By slot, the light its crown lets through (see Stand), and a number for the stand as it is (Stand's Stamp). */
   private readonly crownLight = new Float32Array(Slots).fill(1);
   private standStamp = 0;
-  /** Each slot's fallen leaves (Litter: a layer each) and where they lie (centre x, z, half the side; 0: none), for the ground under its trees (Stand). */
+  /** Each slot's litter (Litter: its leaves and fruit, two layers each), where it lies (centre x, z, half the side; 0: none) and its fruit's colour and years lying, for the ground under its trees (Stand). */
   private readonly litter: WebGLTexture;
   private readonly litterFrames = new Float32Array(Slots * 4);
+  private readonly fruit = new Float32Array(Slots * 4);
   /** The censuses asked of the worker and not back yet (see TakeCensus). */
   private readonly censuses = new Map<number, (species: CensusReply['species']) => void>();
   private nextCensus = 1;
@@ -1429,8 +1430,8 @@ export default class NearTrees {
     gl.bindTexture(gl.TEXTURE_2D, null);
     this.litter = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.litter);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, LitterCells, LitterCells, Slots);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(LitterCells) + 1, gl.RGBA8, LitterCells, LitterCells, Slots * 2);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -1527,11 +1528,16 @@ export default class NearTrees {
   SetLitter(index: number, litter: TreeLitter | null) {
     const { gl } = this;
     this.litterFrames.fill(0, index * 4, index * 4 + 4);
+    this.fruit.fill(0, index * 4, index * 4 + 4);
     if (litter) {
+      const none = new Uint8Array(LitterCells * LitterCells * 4);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.litter);
-      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, index, LitterCells, LitterCells, 1, gl.RGBA, gl.UNSIGNED_BYTE, litter.Texels);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, index * 2, LitterCells, LitterCells, 1, gl.RGBA, gl.UNSIGNED_BYTE, litter.Leaves ?? none);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, index * 2 + 1, LitterCells, LitterCells, 1, gl.RGBA, gl.UNSIGNED_BYTE, litter.Fruit ?? none);
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
       this.litterFrames.set([litter.Centre[0], litter.Centre[1], litter.Half, 0], index * 4);
+      this.fruit.set([...litter.FruitColour, litter.Fruit ? litter.FruitYears : -1], index * 4);
     }
     this.standStamp++;
   }
@@ -1544,6 +1550,7 @@ export default class NearTrees {
     this.species[index] = undefined;
     this.crownLight[index] = 1;
     this.litterFrames.fill(0, index * 4, index * 4 + 4);
+    this.fruit.fill(0, index * 4, index * 4 + 4);
     this.standStamp++;
     const forest = this.forest.get(index);
     if (forest) {
@@ -2454,7 +2461,7 @@ export default class NearTrees {
       this.crowns[slot * 2] = height;
       this.crowns[slot * 2 + 1] = radius;
     }
-    return { Texture: this.stand, Crowns: this.crowns, Light: this.crownLight, Litter: this.litter, LitterFrames: this.litterFrames, Stamp: this.standStamp, Chart: this.blocksFor };
+    return { Texture: this.stand, Crowns: this.crowns, Light: this.crownLight, Litter: this.litter, LitterFrames: this.litterFrames, Fruit: this.fruit, Stamp: this.standStamp, Chart: this.blocksFor };
   }
 
   /** Each species' trees in reach this frame (see Prepare). */
