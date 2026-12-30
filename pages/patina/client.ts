@@ -104,6 +104,19 @@ function Control(name: string, value: number | number[], set: (value: number | n
   return label;
 }
 
+/** The part some materials show best on. */
+const Best: Record<string, string> = Object.fromEntries(([
+  ['Broken block', 'granite basalt sandstone limestone travertine marble slate onyx alabaster porphyry gneiss rock mortar sintered ice regolith rubble'],
+  ['Block, corner cut off', 'wood bamboo cork laminate printed'],
+  ['Rock face, 2 m', 'fractured_rock lava_lining'],
+  ['Folded sheet', 'fabric aged_fabric cloth coated_cloth pleather foil quilt foam'],
+  ['Flat plate', 'solar_cells radiator film stainless_heat'],
+  ['Ball', 'nacre nacre_pearl coated_glass'],
+  ['Flanged pipe', 'bare_metal aged_bare old_bare aged_metal casting rubber'],
+] as const).flatMap(([part, names]) => names.split(' ').map((name) => [name, part])));
+/** Whether a solid's beds, plies or layers are across its axis, and so lie flat with it up. */
+const Bedded = (name: string, preset: string) => ['Broken block', 'Rock face, 2 m'].includes(Best[name]) || ['laminate', 'printed'].includes(name) || preset.includes('plywood');
+
 class Editor {
   private view: PartView;
   private why: string;
@@ -211,22 +224,31 @@ class Editor {
     const presets = Object.keys(this.presets());
     $<HTMLSelectElement>('patina-preset').replaceChildren(new Option('As it comes', ''), ...presets.map((p) => new Option(Words(p), p)));
     $('patina-preset-label').hidden = !presets.length;
-    const material = await Ask('material', name);
-    // A solid is best seen on something cut from one, and a film on something curved.
+    const material = this.stand(await Ask('material', name));
+    // Something it shows on; else a solid is best seen on something cut from one, and a film on something curved.
     const part = $<HTMLSelectElement>('patina-part'), kind = (part.selectedOptions[0].parentElement as HTMLOptGroupElement).label;
     const wanted = material.stock ? 'Cut from a solid' : material.film ? 'Sheets' : 'Parts';
-    if (kind !== wanted) {
-      part.value = material.stock ? 'Block, corner cut off' : material.film ? 'Curved strip' : 'Control box';
+    if (Best[name] ? part.value !== Best[name] : kind !== wanted) {
+      part.value = Best[name] ?? (material.stock ? 'Block, corner cut off' : material.film ? 'Curved strip' : 'Control box');
       part.dispatchEvent(new Event('change'));
     }
     this.load(material);
+  }
+
+  /** A solid with its beds, plies or layers lying flat: its axis is the part's z unless turned, and up is y here. */
+  private stand(material: Material, preset = ''): Material {
+    const stock = material.stock as { axis?: number[] } | undefined;
+    if (this.name === 'stainless_heat')   // (its weld along the middle of the plate's top)
+      return { ...material, stock: { ...stock, at: [0, -0.033, 0] } };
+    return !stock || stock.axis || !Bedded(this.name, preset) ? material
+      : { ...material, stock: { ...stock, axis: [0, 1, 0], along: [1, 0, 0] } };
   }
 
   private presets(): Presets { return this.library.catalogue.materials?.[this.name]?.presets ?? {}; }
 
   /** The built-in again, with a preset's parameters. */
   private async preset(name: string) {
-    const material = await Ask('material', this.name);
+    const material = this.stand(await Ask('material', this.name), name);
     const stock: Record<string, unknown> = { ...material.stock as object };
     for (const [key, value] of Object.entries(this.presets()[name]?.params ?? {}))
       if (key.startsWith('stock'))
@@ -609,7 +631,7 @@ class Editor {
     const { part } = this;
     status.textContent = 'Baking…';
     try {
-      const baked = await Ask('bake', material, part, Number($<HTMLSelectElement>('patina-detail').value));
+      const baked = await Ask('bake', material, part, Math.min(0.003, part.coarser * Number($<HTMLSelectElement>('patina-detail').value)));
       const { ior, scatter } = this.library.catalogue.materials?.[this.name] ?? {} as NonNullable<Catalogue['materials']>[string];
       const finish: Finish = { ior, scatter, film: baked.film };
       this.view.show(part, baked, finish);
@@ -628,8 +650,8 @@ class Editor {
     }
   }
 
-  private report({ images: { albedo }, webgl2, ms }: BakedPart & { ms: number }) {
-    return `${albedo.width} × ${albedo.height} texels in ${Math.round(ms)} ms, ${webgl2 ? 'WebGL 2' : `on the processor${this.why ? ` (${this.why})` : ''}`}`;
+  private report({ images: { albedo }, webgl2, why, ms }: BakedPart & { ms: number }) {
+    return `${albedo.width} × ${albedo.height} texels in ${Math.round(ms)} ms, ${webgl2 ? 'WebGL 2' : `on the processor${why || this.why ? ` (${why || this.why})` : ''}`}`;
   }
 }
 

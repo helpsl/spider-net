@@ -171,6 +171,8 @@ export class PartView {
   private yaw = 0.6;
   private pitch = 0.55;
   private distance = 0.42;
+  /** The part's own distance: how near and far to go is by it. */
+  private own = 0.42;
   private target: [number, number, number] = [0, 0.04, 0];
   private wanted = false;
 
@@ -240,7 +242,7 @@ export class PartView {
 
   /** Starts over at the part's own distance. */
   frame(part: Part) {
-    this.distance = part.distance;
+    this.distance = this.own = part.distance;
     this.draw();
   }
 
@@ -313,7 +315,7 @@ export class PartView {
     // (a tall view is as wide as a square one)
     const aspect = width / height, tall = 2 * Math.atan(Math.tan(0.35) / Math.min(1, aspect));
     const matrix = mat4.create();
-    mat4.multiply(matrix, mat4.perspective(mat4.create(), tall, aspect, 0.01, 10), mat4.lookAt(mat4.create(), eye, this.target, [0, 1, 0]));
+    mat4.multiply(matrix, mat4.perspective(mat4.create(), tall, aspect, 0.02 * this.own, 24 * this.own), mat4.lookAt(mat4.create(), eye, this.target, [0, 1, 0]));
     gl.useProgram(program);
     const at = (name: string) => gl.getUniformLocation(program, name);
     gl.uniformMatrix4fv(at('viewProjection'), false, matrix);
@@ -353,7 +355,7 @@ export class PartView {
       this.draw();
     };
     const zoom = (factor: number) => {
-      this.distance = Math.max(0.08, Math.min(1.5, this.distance * factor));
+      this.distance = Math.max(0.2 * this.own, Math.min(4 * this.own, this.distance * factor));
       this.draw();
     };
     const apart = () => {

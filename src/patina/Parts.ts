@@ -7,6 +7,8 @@ export interface Part {
   contacts: NonNullable<BakeOptions['contacts']>;
   /** How far out the view starts, metres. */
   distance: number;
+  /** How much coarser its texels are than a hand-sized part's. */
+  coarser: number;
 }
 
 type V3 = [number, number, number];
@@ -160,7 +162,7 @@ class Solid {
 
   /** A box whose top is broken: `height` over it. */
   broken(lo: V3, hi: V3, height: (x: number, z: number) => number) {
-    const n = 56, x = (i: number) => lo[0] + (hi[0] - lo[0]) * i / n, z = (j: number) => lo[2] + (hi[2] - lo[2]) * j / n;
+    const n = 88, x = (i: number) => lo[0] + (hi[0] - lo[0]) * i / n, z = (j: number) => lo[2] + (hi[2] - lo[2]) * j / n;
     const top = (i: number, j: number): V3 => [x(i), height(x(i), z(j)), z(j)];
     this.grid(n, n, hi[2] - lo[2], hi[0] - lo[0], (i, j) => top(j, i));
     const wall = (normal: V3, along: (i: number) => V3) => {
@@ -217,18 +219,28 @@ class Solid {
     return this;
   }
 
-  as(contacts: Part['contacts'], distance: number): Part {
+  as(contacts: Part['contacts'], distance: number, coarser = 1): Part {
     const { positions, normals, uvs, indices, faces } = this;
-    return { mesh: { positions, normals, uvs, indices, faces }, contacts, distance };
+    return { mesh: { positions, normals, uvs, indices, faces }, contacts, distance, coarser };
   }
 }
 
-/** A few waves of different lengths: a broken face's, the same each time. */
-function Rough(x: number, z: number) {
+/** A number from 0 to 1 for a corner of a grid: the same each time. */
+function Chance(i: number, j: number, salt: number) {
+  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(salt, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1103515245);
+  return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32;
+}
+
+/** A broken face's height: ridges with nothing regular about them, each lot finer and turned from the last. `size`: how far apart the widest are. */
+function Rough(x: number, z: number, size = 0.05) {
   let height = 0;
-  for (let i = 0; i < 9; ++i) {
-    const angle = 2.4 * i + 0.7, long = 24 * 1.55 ** i;
-    height += Math.abs(Math.sin(long * (x * Math.cos(angle) + z * Math.sin(angle)) + 1.3 * i)) * 0.019 / 1.5 ** i;
+  for (let k = 0; k < 4; ++k) {
+    const turn = 0.6 + 1.1 * k, cell = size / 1.9 ** k;
+    const u = (x * Math.cos(turn) + z * Math.sin(turn)) / cell + 40, v = (z * Math.cos(turn) - x * Math.sin(turn)) / cell + 40;
+    const i = Math.floor(u), j = Math.floor(v), ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10), a = ease(u - i), b = ease(v - j);
+    const row = (at: number) => Chance(i, at, k) * (1 - a) + Chance(i + 1, at, k) * a;
+    height += (1 - Math.abs(2 * (row(j) * (1 - b) + row(j + 1) * b) - 1)) * 0.5 * cell;
   }
   return height;
 }
@@ -263,10 +275,13 @@ export const Parts: Record<string, Record<string, (cut: number) => Part>> = {
     'Sliced block': (cut) => new Solid().box([-0.075, 0, -0.06], [0.075, 0.09, 0.06 - 0.112 * cut]).as([], 0.4),
     'Block, corner cut off': () => new Solid().cut([-0.075, 0, -0.06], [0.075, 0.1, 0.06], [[[1, 1, 1], 0.09]]).as([], 0.4),
     'Drilled block': () => new Solid().drilled([-0.075, 0, -0.06], [0.075, 0.08, 0.06], 0.015, 0.01, 0.032).as([], 0.4),
-    'Broken block': () => new Solid().broken([-0.075, 0, -0.06], [0.075, 0.1, 0.06], (x, z) => 0.045 + 0.2 * (x + 0.075) * 0.7 + Rough(x, z) * 0.6).as([], 0.4),
+    'Broken block': () => new Solid().broken([-0.075, 0, -0.06], [0.075, 0.1, 0.06], (x, z) => 0.05 + 0.14 * (x + 0.075) + 0.6 * Rough(x, z)).as([], 0.4),
     'Ball': () => new Solid().ball([0, 0.06, 0], 0.06).as([], 0.36),
     'Thin slab': () => new Solid().box([-0.11, 0.03, -0.075], [0.11, 0.038, 0.075]).as([], 0.42),
     'Two cut side by side': () => new Solid().box([-0.09, 0, -0.06], [-0.0015, 0.03, 0.06]).box([0.0015, 0, -0.06], [0.09, 0.03, 0.06]).as([], 0.4),
+  },
+  'Larger': {
+    'Rock face, 2 m': () => new Solid().broken([-1, 0, -0.7], [1, 1.2, 0.7], (x, z) => 0.6 + 0.14 * (x + 1) - 0.35 * z + Rough(x, z, 0.6)).as([], 5.6, 4),
   },
   'Sheets': {
     'Flat plate': () => new Solid().box([-0.09, 0.03, -0.065], [0.09, 0.033, 0.065]).as([], 0.36),

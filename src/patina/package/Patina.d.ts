@@ -117,6 +117,8 @@ export interface BakedPart {
   mmPerTexel: number;
   /** Whether WebGL2 baked it (else the processor). */
   webgl2: boolean;
+  /** Baked by the processor though there is a WebGL2 context: why ("" else). */
+  why: string;
 }
 
 /** One stage of a material: its type, its name and its properties (StageType says which). */
