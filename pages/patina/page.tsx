@@ -24,7 +24,17 @@ export function Page() {
           <button id="canvas-fullscreen" type="button">Full screen</button>
         </span>
       </form>
-      <div id="patina-flow" className="patina-flow"></div>
+      <div className="patina-graph">
+        <div className="patina-bar patina-path">
+          <nav id="patina-path" aria-label="The graph that is shown"></nav>
+          <span className="patina-buttons">
+            <button id="patina-open" type="button" title="Shows what is inside the sub-flow that is selected (or double-click it)">Open</button>
+            <button id="patina-wrap" type="button" title="Puts the stages that are selected in a sub-flow of their own, to use again">Make sub-flow</button>
+            <button id="patina-separate" type="button" title="Gives the sub-flow that is selected a copy of its own, so that a change to it changes no other">Separate copy</button>
+          </span>
+        </div>
+        <div id="patina-flow" className="patina-flow"></div>
+      </div>
       <div className="patina-side">
         <article className="patina-view" style={{ viewTransitionName: 'project-patina' }}>
           <canvas id="patina-canvas" tabIndex={0} aria-label="The part with the material baked on it, in 3D. Drag or use the arrow keys to turn it; scroll, pinch or use + and - to zoom." />
@@ -44,17 +54,18 @@ export function Page() {
           <p id="patina-stock-about" className="text2"></p>
           <form id="patina-stock-form" className="patina-parameters" autocomplete="off"></form>
         </details>
-        <h2>Growing on it</h2>
+        <form id="patina-subflow" className="patina-subflow" autocomplete="off" hidden></form>
+        <h2>Sub-flows</h2>
         <form className="patina-parameters" autocomplete="off">
-          <label className="patina-wide"><span>growth</span><select id="patina-growth"><option value="">Nothing</option></select></label>
-          <label id="patina-amount-label" hidden title="Drawn over the part as it is: no new bake"><span>amount</span><output></output><input id="patina-amount" type="range" min="0" max="1" step="0.005" value="0" /></label>
+          <label className="patina-wide"><span>add</span><select id="patina-add"><option value="">Choose…</option></select></label>
         </form>
+        <div id="patina-settings" className="patina-settings"></div>
         <details id="patina-conditions" hidden>
-          <summary>Conditions and look</summary>
-          <p id="patina-growth-about" className="text2"></p>
+          <summary>Conditions</summary>
+          <p className="text2">What the part is in. Everything that grows goes by these, but for what it is told itself.</p>
           <form id="patina-conditions-form" className="patina-parameters" autocomplete="off"></form>
         </details>
-        <h2>Parameters</h2>
+        <h2 id="patina-parameters-title">Parameters</h2>
         <form id="patina-parameters" className="patina-parameters" autocomplete="off"></form>
         <details id="patina-json">
           <summary>JSON</summary>
@@ -80,11 +91,18 @@ export function Page() {
         <li>Right-click for new stages. Delete removes what is selected, and Ctrl+Z takes a change back.</li>
         <li>Under Show, choose one of the values to see it on the part.</li>
       </ul>
+      <h2>Sub-flows</h2>
+      <ul>
+        <li>A sub-flow is a graph of its own, with inputs and outputs, that others use as one node. Double-click one to open it; the names above the graph lead back.</li>
+        <li>To make one, select stages (Shift adds another) and press Make sub-flow. What they read becomes its inputs, and what others read of them its outputs.</li>
+        <li>A change to one changes every node that uses it. Separate copy gives a node its own. A built-in one that you change becomes this material&apos;s.</li>
+        <li>Keep it for other materials, and this browser offers it in all of them.</li>
+      </ul>
       <h2>Solids, films and growths</h2>
       <ul>
         <li>Stone, wood and laminates are solids: their pattern is worked out in 3D, in the order the stuff formed, and runs through edges, holes and breaks. Cut into the sliced block to see inside.</li>
         <li>Some finishes get their colour from a clear film a few hundred millionths of a millimetre thick, so it changes with the angle. Turn the part to see it.</li>
-        <li>Mould, frost, limescale and moss grow over any of the materials, where the conditions let them. When they reach each spot is baked once; the amount only moves a threshold over it.</li>
+        <li>Mould, frost, limescale, moss, lichen and dust are sub-flows too. Add as many as you like over any of the materials. Each grows where the conditions let it, and where the mask wired to its <em>where</em> does: what looks up, corners, where water runs.</li>
       </ul>
       <p>
         Everything runs on your own graphics card, in WebGL 2, from one stage to the next; the textures are

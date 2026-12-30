@@ -226,7 +226,7 @@ export class Patina {
   materialGraph(material) { return this.json((put, error) => this.exports.patina_material_graph(put(asText(material)), 0, error, ErrorSize)); }
 
   catalogue() { return JSON.parse(this.read(this.exports.patina_catalogue())); }
-  growths() { return JSON.parse(this.read(this.exports.patina_growths())); }
+  subflows(material = '') { return this.json((put, error) => this.exports.patina_subflows(put(asText(material)), error, ErrorSize)); }
   /** Three numbers that a function of the module's gives of a smart block. */
   numbers(smart, of) {
     return this.using((put, out) => of(put(asText(smart)), 0, out) ? [...new Float64Array(this.buffer, out, 3)] : null);

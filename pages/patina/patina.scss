@@ -45,7 +45,7 @@
     .patina-side > * { order: 3; }
     .patina-side > .patina-view { order: 1; height: 34svh; aspect-ratio: auto; }
     .patina-side > #patina-status { order: 1; }
-    .patina-flow { order: 2; height: 60svh; flex: none; }
+    .patina-graph { order: 2; height: 66svh; flex: none; }
 
     &:fullscreen { overflow-y: auto; }
   }
@@ -88,8 +88,27 @@
   }
 }
 
+.patina-graph {
+  display: flex;
+  flex-direction: column;
+  gap: .5em;
+  min-width: 0;
+  min-height: 0;
+}
+
+.patina-path nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .3em;
+
+  button:not([aria-current]) { text-decoration: underline; }
+  button[aria-current] { font-weight: 600; border-color: transparent; }
+}
+
 .patina-flow {
   display: flex;
+  flex: 1;
   min-width: 0;
   min-height: 0;
 }
@@ -105,6 +124,7 @@
   .cat-is-map { background: hsla(200, 100%, 16%, .88); }
   .cat-is-value { background: hsla(130, 100%, 13%, .88); }
   .cat-is-layer { background: hsla(30, 100%, 17%, .88); }
+  .cat-is-subflow { background: hsla(330, 70%, 20%, .88); }
   .cat-is-end { background: hsla(260, 60%, 22%, .88); }
 
   // Expressions are long.
@@ -124,6 +144,8 @@
     font-size: 0;
 
     &::after { font-size: 11px; }
+    &.cat-event { color: hsl(330, 90%, 78%); }
+    &.cat-event::after { content: 'Sub-flows'; }
     &.cat-flow { color: hsl(200, 90%, 72%); }
     &.cat-flow::after { content: 'Maps'; }
     &.cat-data::after { content: 'Values'; }
@@ -192,8 +214,46 @@
   display: none;
 }
 
-#patina-description, #patina-growth-about, #patina-stock-about {
+#patina-description, #patina-stock-about, #patina-conditions > p, .patina-settings p, .patina-subflow p {
   font-size: .85em;
+}
+
+.patina-settings {
+  display: grid;
+  gap: .4em;
+
+  form { margin: .4em 0 .6em; }
+}
+
+// What is given to a sub-flow, and what it gives: a row for each.
+.patina-subflow {
+  display: grid;
+  gap: .5em;
+  padding: .7em;
+  border: 1px solid var(--patina-line);
+  border-radius: .75em;
+
+  label { display: grid; gap: .2em; }
+
+  .patina-row {
+    display: grid;
+    grid-template-columns: 2fr 3fr auto;
+    gap: .4em;
+  }
+
+  input {
+    font: inherit;
+    color: inherit;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: .25em .5em;
+    border: 1px solid var(--patina-line);
+    border-radius: .5em;
+    background: lch(var(--surface2-light) var(--surface-chroma) var(--surface-hue));
+  }
+
+  .patina-buttons { margin: 0; }
 }
 
 .patina-parameters {

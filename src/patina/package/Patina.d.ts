@@ -33,7 +33,7 @@ export interface SmartBlock {
   texel?: number;
   normals?: boolean;
   detail?: boolean;
-  /** What grows on it (Patina's README, "Growths"), baked in: by name, or with parameters of its own. */
+  /** What grows on it (Patina's README, "Growths"), baked in: a sub-flow by name, or with inputs of its own. */
   growths?: (string | GrowthSettings)[];
   /** A growth baked by itself over the rest: its look everywhere, and `images.growth`, when it reaches each texel. */
   growth?: string | GrowthSettings;
@@ -41,10 +41,18 @@ export interface SmartBlock {
   [parameter: string]: unknown;
 }
 
-export interface GrowthSettings { growth: string | Growth; /** 0 to 1, before what the conditions make of it. */ amount?: number; [parameter: string]: unknown; }
-/** Those that growths() lists, and places where some differ. */
+export interface GrowthSettings { growth: string | Definition; /** 0 to 1, before what the conditions make of it. */ amount?: number; [parameter: string]: unknown; }
+/** Those that subflows() lists, and places where some differ. */
 export interface Conditions { spots?: ({ at: Vector, radius: number } & Record<string, unknown>)[]; [condition: string]: unknown; }
-export interface Growth { name: string; description?: string; params?: Record<string, number | number[]>; [more: string]: unknown; }
+export interface Condition { name: string; description: string; default: number; least: number; most: number; }
+
+/** A sub-flow's input: its default alone, or with what it is and its limits. A string is an expression. */
+export type Input = InputValue | { default: InputValue, description?: string, least?: number, most?: number };
+export type InputValue = number | number[] | string;
+/** A sub-flow: stages, with what they are given and what they give (Patina's README, "Sub-flows"). */
+export interface Definition { name?: string; description?: string; inputs?: Record<string, Input>; outputs?: Record<string, string | number>; stages: Stage[]; }
+/** One as a type of stage: its properties are its inputs. */
+export interface SubflowType extends StageType { outputs: string[]; growth: boolean; builtin: boolean; definition: Definition; }
 
 /** The materials by kind, and what goes with each. Without the library built in: {}. */
 export interface Catalogue {
@@ -119,6 +127,10 @@ export interface Material {
   description?: string;
   params?: Record<string, number | number[]>;
   stages: Stage[];
+  /** Sub-flows of its own, by name: used as stages are, before the built-in ones. */
+  subflows?: Record<string, Definition>;
+  /** What it is in, for what grows on it. */
+  conditions?: Conditions;
   /** Up to three values, shown in the masks image. */
   debug?: string[];
   samples?: number;
@@ -171,7 +183,8 @@ export declare class Patina {
   builtins(): string[];
   stageTypes(): StageType[];
   catalogue(): Catalogue;
-  growths(): { conditions: { name: string, description: string, default: number, least: number, most: number }[], growths: Growth[] };
+  /** The sub-flows a material can use as stages (the built-in ones, and this material's own), and what growths go by. */
+  subflows(material?: MaterialSource): { conditions: Condition[], subflows: SubflowType[] };
   /** The film's index of refraction, and its thickness (nm) where images.film's G is 0 and where it is 1; null: it has none. */
   filmLook(smart: SmartBlock): { index: number, least: number, most: number } | null;
   /**

@@ -1,4 +1,4 @@
-import type { BakedPart, Catalogue, Conditions, GrowthSettings, Material, Presets } from '@helpsl/patina';
+import type { BakedPart, Catalogue, Conditions, Definition, InputValue, Material, Presets } from '@helpsl/patina';
 import { createTracer, type Commit, type FlowGraph } from 'flowgraph';
 import { FlowEditor } from 'flowgraph/editor';
 import AttachFullscreenButton from '../../src/core/FullscreenButton';
@@ -56,8 +56,35 @@ function Group(label: string, options: [text: string, value: string][]) {
   return group;
 }
 type Library = ReturnType<BakerRequests['open']>;
-/** A slider, or a colour, with its name and what it is at. */
-function Control(name: string, value: number | number[], set: (value: number | number[]) => void, least?: number, most?: number, about = '', unit = '') {
+/** The sub-flows kept for any material, in this browser. */
+const Store = 'patina-subflows';
+function Kept(): Record<string, Definition> {
+  try {
+    return JSON.parse(localStorage.getItem(Store) ?? '{}') as Record<string, Definition>;
+  } catch {   // (no storage here, or not ours)
+    return {};
+  }
+}
+function Keep(kept: Record<string, Definition>) {
+  try {
+    localStorage.setItem(Store, JSON.stringify(kept));
+  } catch {
+    throw new Error('This browser keeps nothing for the page');
+  }
+}
+/** What is typed for an input's default: a number, a colour, or an expression. */
+function AsValue(text: string): InputValue {
+  const list = /^\[(.*)\]$/.exec(text)?.[1].split(',').map(Number);
+  if (list?.length === 3 && list.every(Number.isFinite))
+    return list;
+  return text !== '' && Number.isFinite(Number(text)) ? Number(text) : text || 0;
+}
+/** From where to where a condition's slider goes. Days run from hours to decades, more than one slider holds: to four times what it is at. */
+function Reach({ name, least, most }: { name: string, least: number, most: number }, value: number): [number, number] {
+  return name.endsWith('Temperature') ? [-40, 60] : name === 'days' ? [least, 4 * Math.max(100, value)] : name === 'airflow' ? [least, 8] : [least, most];
+}
+/** A slider, or a colour, with its name and what it is at (`unset`: what it says until it is moved). */
+function Control(name: string, value: number | number[], set: (value: number | number[]) => void, least?: number, most?: number, about = '', unit = '', unset?: string) {
   const label = document.createElement('label'), text = document.createElement('span'), input = document.createElement('input'), output = document.createElement('output');
   text.textContent = Words(name);
   label.title = about;
@@ -67,6 +94,8 @@ function Control(name: string, value: number | number[], set: (value: number | n
     const say = () => { output.textContent = String(Number(input.valueAsNumber.toPrecision(3))) + (unit && ` ${unit}`); };
     input.addEventListener('input', () => { say(); set(Number(input.valueAsNumber.toPrecision(6))); });
     say();
+    if (unset)
+      output.textContent = unset;
   } else {
     Object.assign(input, { type: 'color', value: ToHex(value) });
     input.addEventListener('input', () => set(FromHex(input.value)));
@@ -84,21 +113,24 @@ class Editor {
   private library: Library;
   /** The built-in it began as: its light and its presets. */
   private name = '';
-  /** What grows on it, if anything. */
-  private growth: { settings: GrowthSettings, conditions: Conditions } | null = null;
+  /** The settings that are unfolded, by their nodes' ids. */
+  private unfolded = new Set<string>();
   /** Snapshots of the graph, and which of them is shown. */
   private history: string[] = [];
   private at = -1;
   private settling = 0;
   private baking = false;
   private again = false;
+  /** What a change says of itself, after its bake. */
+  private say = '';
 
   constructor(view: PartView, library: Library) {
-    const { types, surface, why } = library;
+    const { types, surface, why, library: { subflows, conditions } } = library;
     this.library = library;
     this.view = view;
     this.why = why;
-    this.graph = new MaterialGraph(types, surface);
+    this.graph = new MaterialGraph(types, surface, subflows, conditions);
+    this.graph.kept = Kept();
     this.flow = new FlowEditor($('patina-flow'), {
       graph: { nodes: [], edges: [] }, specs: [], issues: [], tracer: createTracer(), pinColors: PinColors,
       onChange: (graph, commit) => this.changed(graph, commit),
@@ -123,7 +155,24 @@ class Editor {
       view.draw();
     });
     $('patina-preset').addEventListener('change', (e) => this.preset((e.target as HTMLSelectElement).value));
-    this.growths();
+    $('patina-add').addEventListener('change', (e) => this.add(e.target as HTMLSelectElement));
+    $('patina-open').addEventListener('click', () => this.enter(this.selected()[0]));
+    $('patina-wrap').addEventListener('click', () => this.attempt(() => {
+      const made = this.graph.wrap(this.selected());
+      return `${made} has them now. Open it to name it, its inputs and its outputs.`;
+    }));
+    $('patina-separate').addEventListener('click', () => this.attempt(() => {
+      const made = this.graph.separate(this.selected()[0]);
+      if (!made)
+        throw new Error('Select a sub-flow first');
+      return `It is a sub-flow of its own now: ${made}`;
+    }));
+    // (the editor makes its nodes anew when their pins change: so not on the nodes)
+    this.flow.element.addEventListener('dblclick', (e) => {
+      const target = e.target as Element;
+      if (!target.closest('input, select, [data-pin]'))
+        this.enter(target.closest<HTMLElement>('[data-node-id]')?.dataset.nodeId);
+    });
     $('patina-detail').addEventListener('change', () => void this.bake());
     $('patina-shown').addEventListener('change', () => void this.bake());
     $('patina-material').addEventListener('change', (e) => void this.open((e.target as HTMLSelectElement).value));
@@ -187,59 +236,208 @@ class Editor {
     this.load(material.stock ? { ...material, stock } : material);
   }
 
-  // ---- what grows on it
+  // ---- sub-flows
 
-  private growths() {
-    const { catalogue, growths: { conditions, growths } } = this.library;
-    const picker = $<HTMLSelectElement>('patina-growth'), amount = $<HTMLInputElement>('patina-amount');
-    picker.append(...growths.map(({ name }) => Group(name, Object.keys(catalogue.growths?.[name]?.presets ?? { [name]: 0 }).map((p) => [Words(p), `${name}/${p}`]))));
-    const say = () => { amount.previousElementSibling!.textContent = `${Math.round(100 * amount.valueAsNumber)}%`; };
-    amount.addEventListener('input', () => {
-      say();
-      this.view.amount = amount.valueAsNumber;
-      this.view.draw();
-    });
-    /** The amount to what the conditions make of it. */
-    const reached = (look: { amount: number } | null) => {
-      amount.value = String(look?.amount ?? 0);
-      this.view.amount = amount.valueAsNumber;
-      say();
-    };
-    let settling = 0;
-    const changed = () => {
-      clearTimeout(settling);
-      settling = window.setTimeout(() => {
-        if (!this.growth)
-          return;
-        void Ask('growthLook', this.growth.settings, this.growth.conditions).then(reached);
-        void this.bake();
-      }, 150);
-    };
-    picker.addEventListener('change', () => {
-      const [name, preset] = picker.value.split('/'), known = catalogue.growths?.[name], definition = growths.find((g) => g.name === name);
-      $('patina-amount-label').hidden = $('patina-conditions').hidden = !definition;
-      if (!definition) {
-        this.growth = null;
-        void this.bake();
-        return;
+  private selected() { return [...this.flow.element.querySelectorAll<HTMLElement>('.flow-node.selected')].map((n) => n.dataset.nodeId!); }
+
+  /** A change to the graph that may not be possible: what it says, or why not. */
+  private attempt(change: () => string) {
+    try {
+      this.say = change();
+      this.redraw();
+      this.settle();
+      if (!this.baking && this.say) {   // (nothing to bake)
+        status.textContent = this.say;
+        this.say = '';
       }
-      const settings: GrowthSettings = { growth: name, ...known?.presets[preset]?.params }, now: Conditions = { ...known?.sample };
-      this.growth = { settings, conditions: now };
-      $('patina-growth-about').textContent = definition.description ?? '';
-      $('patina-conditions-form').replaceChildren(
-        ...conditions.map((c) => {
-          // (days run from hours to decades: no slider holds both, so each goes to four times what the sample has)
-          const value = (now[c.name] as number | undefined) ?? c.default, most = c.name === 'days' ? 4 * Math.max(1, value) : c.name === 'airflow' ? 8 : c.name.endsWith('Temperature') ? 60 : c.most;
-          return Control(c.name, value, (v) => { now[c.name] = v; changed(); }, c.name.endsWith('Temperature') ? -40 : c.least, most, c.description);
-        }),
-        ...Object.entries(definition.params ?? {}).map(([key, standard]) => Control(key, (settings[key] as number | undefined) ?? standard, (v) => { settings[key] = v; changed(); })));
-      changed();
+    } catch (error) {
+      status.textContent = (error as Error).message;
+    }
+  }
+
+  private enter(id: string | undefined) {
+    this.settle();
+    if (!id || !this.graph.enter(id)) {
+      status.textContent = 'Select a sub-flow first, or double-click one';
+      return;
+    }
+    this.moved();
+  }
+  /** Another graph is shown: no change to the material. */
+  private moved() {
+    this.history[this.at] = this.graph.snapshot();
+    this.unfolded.clear();
+    this.redraw();
+    this.fit();
+    void this.bake();   // (a value that is shown may be another now)
+  }
+
+  /** What is around the graph: where it is, and what its sub-flows are given. */
+  private redraw() {
+    this.refresh();
+    this.parameters();
+    this.panel();
+    this.settings();
+    this.climate();
+    this.addable();
+    const at = (name: string, path: MaterialGraph['path'], current: boolean) => {
+      const button = document.createElement('button');
+      Object.assign(button, { type: 'button', textContent: name });
+      if (current)
+        button.setAttribute('aria-current', 'page');
+      else
+        button.addEventListener('click', () => { this.settle(); this.graph.show(path); this.moved(); });
+      return button;
+    };
+    const { path } = this.graph;
+    $('patina-path').replaceChildren(at(Words(this.graph.material.name ?? 'material'), [], !path.length),
+      ...path.flatMap((p, i) => ['›', at(`${p.name}: ${Words(p.type)}`, path.slice(0, i + 1), i === path.length - 1)]));
+  }
+
+  /** The sub-flows to choose from, a growth by its presets. */
+  private addable() {
+    const { catalogue } = this.library, types = this.graph.addable();
+    const list = (of: typeof types) => of.map(({ type }): [string, string] => [Words(type), type]);
+    $('patina-add').replaceChildren(new Option('Choose…', ''),
+      Group('Growing on it', types.filter((t) => t.growth).flatMap(({ type }) => Object.keys(catalogue.growths?.[type]?.presets ?? { '': 0 }).map((p): [string, string] => [p && p !== type ? `${Words(type)}: ${Words(p)}` : Words(type), `${type}/${p}`]))),
+      Group('Wear and looks', list(types.filter((t) => !t.growth && (t.makes === 'layer' || t.outputs.length !== 1 || t.properties.some((p) => p.name === 'amount'))))),
+      Group('Masks: where', list(types.filter((t) => !t.growth && t.makes !== 'layer' && t.outputs.length === 1 && !t.properties.some((p) => p.name === 'amount')))));
+  }
+  private add(select: HTMLSelectElement) {
+    const [type, preset] = select.value.split('/');
+    select.value = '';
+    if (!type)
+      return;
+    this.attempt(() => {
+      const known = this.library.catalogue.growths?.[type];
+      const given: Record<string, unknown> = { ...known?.presets[preset]?.params };
+      if (known && !this.graph.about()) {
+        // In what it grows in: the part's conditions if it has none yet, else its own where they differ.
+        const now = this.graph.material.conditions as Conditions | undefined;
+        if (!now)
+          this.graph.material = { ...this.graph.material, conditions: { ...known.sample } };
+        else
+          for (const [name, value] of Object.entries(known.sample))
+            if ((now[name] ?? this.library.library.conditions.find((c) => c.name === name)?.default) !== value)
+              given[name] = value;
+      }
+      this.unfolded.add(this.graph.put(type, given));
+      return '';
     });
+    this.fit();
+  }
+
+  /** What each sub-flow of the graph is given: numbers and colours; what is worked out is in its node. */
+  private settings() {
+    const settle = () => {
+      this.refresh();
+      clearTimeout(this.settling);
+      this.settling = window.setTimeout(() => this.settle(), 120);
+    };
+    $('patina-settings').replaceChildren(...this.graph.settings().map(({ id, name, type, given, conditions }) => {
+      const details = document.createElement('details'), summary = document.createElement('summary'), about = document.createElement('p'), form = document.createElement('form');
+      details.open = this.unfolded.has(id);
+      details.addEventListener('toggle', () => { this.unfolded[details.open ? 'add' : 'delete'](id); });
+      summary.textContent = `${name}: ${Words(type.type)}`;
+      about.className = 'text2';
+      about.textContent = type.description;
+      form.className = 'patina-parameters';
+      form.addEventListener('submit', (e) => e.preventDefault());
+      const part = this.graph.material.conditions as Conditions | undefined;
+      form.append(...type.properties.flatMap((p) => {
+        const value = given[p.name] ?? p.default;
+        if (p.name === 'amount' && typeof value === 'string' && value === p.default)   // (as the conditions have it, until it is told)
+          return [Control('amount', 0.5, (v) => { this.graph.set(id, 'amount', v); settle(); }, 0, 1, p.description, '', 'by the conditions')];
+        if (typeof value === 'string' || (Array.isArray(value) && /^(at|direction)$/.test(p.name)))
+          return [];
+        const least = p.name === 'where' ? 0 : p.least, most = p.name === 'where' ? 1 : p.name === 'seed' ? 20 : p.most;
+        return [Control(p.name, value as number | number[], (v) => { this.graph.set(id, p.name, p.name === 'seed' ? Math.round(v as number) : v); settle(); }, least, most, p.description)];
+      }), ...conditions.flatMap((c) => {
+        const own = given[c.name];
+        if (typeof own === 'string')
+          return [];
+        const at = own as number | undefined ?? part?.[c.name] as number | undefined ?? c.default, [least, most] = Reach(c, at);
+        return [Control(c.name, at, (v) => { this.graph.set(id, c.name, v); settle(); }, least, most, `${c.description}. Its own, in place of the part's (clear the field in its node to go back)`, '', own === undefined ? 'as the part' : undefined)];
+      }));
+      details.append(summary, about, form);
+      return details;
+    }));
+  }
+
+  /** What the part is in, when something grows on it. */
+  private climate() {
+    const { conditions } = this.library.library, now = this.graph.material.conditions as Conditions | undefined;
+    $('patina-conditions').hidden = !this.graph.grows();
+    $('patina-conditions-form').replaceChildren(...conditions.map((c) => {
+      const value = now?.[c.name] as number | undefined ?? c.default, [least, most] = Reach(c, value);
+      return Control(c.name, value, (v) => {
+        this.graph.material = { ...this.graph.material, conditions: { ...this.graph.material.conditions as Conditions, [c.name]: v } };
+        clearTimeout(this.settling);
+        this.settling = window.setTimeout(() => this.settle(), 120);
+      }, least, most, c.description);
+    }));
+  }
+
+  /** The sub-flow that is shown: its name, what it is given and what it gives. */
+  private panel() {
+    const form = $('patina-subflow'), about = this.graph.about();
+    form.hidden = !about;
+    if (!about)
+      return;
+    const input = (value: string, label: string, set: (text: string) => string | void) => {
+      const field = document.createElement('input');
+      Object.assign(field, { value, spellcheck: false });
+      field.setAttribute('aria-label', label);
+      field.addEventListener('change', () => this.attempt(() => {
+        const wrong = set(field.value.trim());
+        if (wrong) {
+          field.value = value;
+          throw new Error(wrong);
+        }
+        return '';
+      }));
+      return field;
+    };
+    const button = (text: string, label: string, run: () => string | void) => {
+      const made = document.createElement('button');
+      Object.assign(made, { type: 'button', textContent: text, title: label });
+      made.setAttribute('aria-label', label);
+      made.addEventListener('click', () => this.attempt(() => run() ?? ''));
+      return made;
+    };
+    const row = (...of: HTMLElement[]) => { const made = document.createElement('div'); made.className = 'patina-row'; made.append(...of); return made; };
+    const title = (text: string) => { const made = document.createElement('h2'); made.textContent = text; return made; };
+    const field = (text: string, of: HTMLElement) => { const made = document.createElement('label'); made.append(text, of); return made; };
+    const say = document.createElement('p'), buttons = document.createElement('span');
+    say.className = 'text2';
+    say.textContent = (about.own ? 'This material’s own' : about.name in this.graph.kept ? 'One you kept' : 'Built in: a change makes it this material’s own') + (about.uses > 1 ? `. ${about.uses} nodes use it, and a change changes them all.` : '.');
+    buttons.className = 'patina-buttons';
+    const kept = about.name in this.graph.kept;
+    buttons.append(kept
+      ? button('Don’t keep', 'Offers it in this material only', () => { this.graph.keep(false); Keep(this.graph.kept); return `${about.name} is this material's only`; })
+      : button('Keep for other materials', 'Offers it in every material, in this browser', () => { this.graph.keep(true); Keep(this.graph.kept); return `${about.name} is kept in this browser, for any material`; }));
+    const free = (like: string, among: { name: string }[]) => { let i = 1; while (among.some((x) => x.name === `${like}${i}`)) ++i; return `${like}${i}`; };
+    form.replaceChildren(
+      field('Sub-flow', input(about.name, 'Its name', (text) => this.graph.renameSubflow(text))), say,
+      field('What it is', input(about.description, 'What it is', (text) => this.graph.describeSubflow(text))),
+      title('Inputs'),
+      ...about.inputs.map((x, i) => row(
+        input(x.name, `The name of input ${i + 1}`, (name) => this.graph.setInput(i, { ...x, name })),
+        input(typeof x.default === 'string' ? x.default : JSON.stringify(x.default).replace(/,/g, ', '), `What ${x.name} is when it isn't given`, (text) => this.graph.setInput(i, { ...x, default: AsValue(text) })),
+        button('×', `Takes the input ${x.name} away`, () => this.graph.setInput(i, undefined)))),
+      button('Add an input', 'Another input', () => this.graph.setInput(about.inputs.length, { name: free('input', about.inputs), default: 1 })),
+      title('Outputs'),
+      ...about.outputs.map((x, i) => row(
+        input(x.name, `The name of output ${i + 1}`, (name) => this.graph.setOutput(i, { ...x, name })),
+        input(x.expression, `What ${x.name} is`, (expression) => this.graph.setOutput(i, { ...x, expression })),
+        button('×', `Takes the output ${x.name} away`, () => this.graph.setOutput(i, undefined)))),
+      button('Add an output', 'Another output', () => this.graph.setOutput(about.outputs.length, { name: free('output', about.outputs), expression: '1' })),
+      buttons);
   }
 
   /** Where a solid's part is in what it was cut from. */
   private stock() {
-    const stock = this.graph.material.stock as { description?: string, at?: number[], axis?: number[], along?: number[], scale?: number } | undefined;
+    const stock = (this.graph.about() ? undefined : this.graph.material.stock) as { description?: string, at?: number[], axis?: number[], along?: number[], scale?: number } | undefined;
     $('patina-stock').hidden = !stock;
     if (!stock)
       return;
@@ -274,8 +472,9 @@ class Editor {
         this.graph.restore(before);
       throw error;
     }
+    this.unfolded.clear();
+    this.redraw();
     this.fit();
-    this.parameters();
     this.settle();
   }
 
@@ -288,6 +487,10 @@ class Editor {
     }
     this.graph.edit(graph);
     this.refresh();
+    if (commit === 'now' || !this.flow.element.contains(document.activeElement))
+      this.redraw();
+    else
+      this.settings();
     clearTimeout(this.settling);
     this.settling = window.setTimeout(() => this.settle(), commit === 'now' ? 0 : 350);
   }
@@ -302,6 +505,8 @@ class Editor {
     if (this.history.length > 200)
       this.history.shift();
     this.at = this.history.length - 1;
+    if (this.graph.keepUp())
+      Keep(this.graph.kept);
     this.settled();
   }
 
@@ -311,8 +516,7 @@ class Editor {
       return;
     this.at += by;
     this.graph.restore(this.history[this.at]);
-    this.refresh();
-    this.parameters();
+    this.redraw();
     this.settled();
   }
 
@@ -371,7 +575,8 @@ class Editor {
 
   /** A control for each of the material's parameters: a slider, or a colour. */
   private parameters() {
-    const { params = {} } = this.graph.material;
+    const { params = {} } = this.graph.about() ? {} : this.graph.material;   // (a sub-flow has inputs)
+    $('patina-parameters-title').hidden = !Object.keys(params).length;
     const set = (name: string, value: number | number[]) => {
       this.graph.material = { ...this.graph.material, params: { ...this.graph.material.params, [name]: value } };
       clearTimeout(this.settling);
@@ -381,7 +586,7 @@ class Editor {
     const colour = (name: string, value: number | number[]) => typeof value === 'number' || !/(At|Size|bent|seam|cold)$/.test(name);
     const unit = (name: string) => this.graph.material.film && /^(thinnest|thickest|thickness)$/.test(name) ? 'nm' : '';
     $('patina-parameters').replaceChildren(...Object.entries(params).filter(([name, value]) => colour(name, value)).map(([name, value]) => Control(name, value, (v) => set(name, v), undefined, undefined, '', unit(name))));
-    $('patina-description').textContent = this.graph.material.description ?? '';
+    $('patina-description').textContent = this.graph.about() ? '' : this.graph.material.description ?? '';
     this.stock();
   }
 
@@ -398,20 +603,20 @@ class Editor {
     const chosen = $<HTMLSelectElement>('patina-shown').value;
     const { detail: _, ...material } = this.graph.toMaterial();   // (the runtime detail layer is a renderer's: not shown here)
     if (chosen.startsWith('=')) {
-      material.debug = [chosen.slice(1)];
+      material.debug = [this.graph.valueName(chosen.slice(1))];
       this.view.shown = Shown.indexOf('Value');
     }
     const { part } = this;
     status.textContent = 'Baking…';
     try {
-      const texel = Number($<HTMLSelectElement>('patina-detail').value), { growth } = this;
-      const baked = await Ask('bake', material, part, texel);
-      const over = growth && await Ask('growth', material, part, texel, growth.settings, growth.conditions);
+      const baked = await Ask('bake', material, part, Number($<HTMLSelectElement>('patina-detail').value));
       const { ior, scatter } = this.library.catalogue.materials?.[this.name] ?? {} as NonNullable<Catalogue['materials']>[string];
-      const finish: Finish = { ior, scatter, film: baked.film, growth: over && { baked: over, soft: over.look.soft } };
+      const finish: Finish = { ior, scatter, film: baked.film };
       this.view.show(part, baked, finish);
       this.flow.update({ issues: [] });
-      status.textContent = this.report({ ...baked, ms: baked.ms + (over?.ms ?? 0) });
+      status.textContent = [this.say, this.report(baked)].filter(Boolean).join(' · ');
+      if (!this.again)
+        this.say = '';
     } catch (error) {
       this.flow.update({ issues: [this.graph.issue((error as Error).message)] });
       status.textContent = `Not baked: ${(error as Error).message}`;

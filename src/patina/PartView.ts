@@ -3,7 +3,7 @@ import { mat4 } from 'gl-matrix';
 import type { Part } from './Parts';
 
 /** What the view shows: the part lit, or one of its textures. */
-export const Shown = ['Lit', 'Colour', 'Roughness', 'Metalness', 'Normals', 'Value', 'Film thickness', 'Growth arrival'] as const;
+export const Shown = ['Lit', 'Colour', 'Roughness', 'Metalness', 'Normals', 'Value', 'Film thickness'] as const;
 
 /** What goes with a baked part beside its textures: Patina's catalogue has the light's, the library itself the rest. */
 export interface Finish {
@@ -12,8 +12,6 @@ export interface Finish {
   /** How far light spreads inside, metres, for red, green and blue. */
   scatter?: [number, number, number];
   film?: { index: number, least: number, most: number } | null;
-  /** A growth over it, baked by itself. */
-  growth?: { baked: BakedPart, soft: number } | null;
 }
 
 /**
@@ -54,9 +52,9 @@ precision highp float;
 in vec3 vPosition;
 in vec3 vNormal;
 in vec2 vUv;
-uniform sampler2D albedoMap, pbrMap, normalMap, maskMap, filmMap, growthAlbedo, growthPbr, growthNormal, growthMap;
-uniform bool hasNormal, hasFilm, hasGrowth, ruler;
-uniform float ior, amount, soft;
+uniform sampler2D albedoMap, pbrMap, normalMap, maskMap, filmMap;
+uniform bool hasNormal, hasFilm, ruler;
+uniform float ior;
 uniform vec3 scatter;     // metres
 uniform vec3 film;        // its index of refraction, and its least and most thickness (nm)
 uniform float wavelengths[24];
@@ -110,21 +108,11 @@ void main() {
   vec4 albedo = texture(albedoMap, vUv);
   vec2 pbr = texture(pbrMap, vUv).gb;
   vec2 filmed = hasFilm ? texture(filmMap, vUv).rg : vec2(0.0);
-  float grown = 0.0, arrival = 1.0;
-  if (hasGrowth) {
-    arrival = texture(growthMap, vUv).r;
-    grown = smoothstep(arrival, arrival + soft, amount);
-    albedo = mix(albedo, texture(growthAlbedo, vUv), grown);
-    pbr = mix(pbr, texture(growthPbr, vUv).gb, grown);
-    filmed.r *= 1.0 - grown;
-  }
   vec3 n = normalize(vNormal);
   vec3 texel = vec3(0.0, 0.0, 1.0);
   if (hasNormal) {
     // Along the texture's u and v over the surface, from how they change over the screen.
     texel = texture(normalMap, vUv).xyz * 2.0 - 1.0;
-    if (hasGrowth)
-      texel = mix(texel, texture(growthNormal, vUv).xyz * 2.0 - 1.0, grown);
     vec3 dx = dFdx(vPosition), dy = dFdy(vPosition);
     vec2 ux = dFdx(vUv), uy = dFdy(vUv);
     vec3 a = cross(dy, n), b = cross(n, dx);
@@ -138,14 +126,13 @@ void main() {
   if (shown == 3) { colour = vec4(vec3(pbr.y), 1.0); return; }
   if (shown == 4) { colour = vec4(texel * 0.5 + 0.5, 1.0); return; }
   if (shown == 6) { colour = vec4(vec3(filmed.g) * filmed.r, 1.0); return; }
-  if (shown == 7) { colour = vec4(vec3(arrival), 1.0); return; }
   if (shown == 5) { colour = vec4(vec3(texture(maskMap, vUv).r), 1.0); return; }
 
   vec3 v = normalize(eye - vPosition), l = normalize(vec3(-0.5, 0.75, 0.6)), h = normalize(v + l);
   float roughness = clamp(pbr.x, 0.045, 1.0), alpha = roughness * roughness, a2 = alpha * alpha;
   float nv = max(dot(n, v), 1e-3), nl = max(dot(n, l), 0.0), nh = max(dot(n, h), 0.0), vh = max(dot(v, h), 0.0);
   float bare = (ior - 1.0) / (ior + 1.0);
-  vec3 f0 = mix(vec3(mix(bare * bare, 0.04, grown)), albedo.rgb, pbr.y), diffuse = albedo.rgb * (1.0 - pbr.y);
+  vec3 f0 = mix(vec3(bare * bare), albedo.rgb, pbr.y), diffuse = albedo.rgb * (1.0 - pbr.y);
   float d = nh * nh * (a2 - 1.0) + 1.0;
   float visible = 0.5 / max(nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2), 1e-4);
   vec3 f = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0), seen = f0;
@@ -156,7 +143,7 @@ void main() {
     seen = mix(f0, Film(max(nv, 0.05), f0, film.x, thickness), filmed.r);
   }
   // Light that spreads inside softens where the shade begins, most in the colour that goes furthest.
-  vec3 wrap = scatter / (scatter + 0.02) * (1.0 - grown), round = max((dot(n, l) + wrap) / ((1.0 + wrap) * (1.0 + wrap)), 0.0);
+  vec3 wrap = scatter / (scatter + 0.02), round = max((dot(n, l) + wrap) / ((1.0 + wrap) * (1.0 + wrap)), 0.0);
   vec3 lit = 2.6 * ((1.0 - f) * diffuse / Pi) * round + 2.6 * nl * (f * min(a2 / (Pi * d * d), 60.0) * visible);
   // The studio's share, with Karis's fit of the environment's BRDF.
   vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
@@ -170,8 +157,6 @@ void main() {
 
 export class PartView {
   shown = 0;
-  /** How far a growth over it has got, 0 to 1. */
-  amount = 0;
   ruler = true;
   private canvas: HTMLCanvasElement;
   private gl: WebGL2RenderingContext;
@@ -278,10 +263,9 @@ export class PartView {
       front = Math.max(front, positions[i]);
     this.foot = [0, front + 0.012];
     this.finish = finish;
-    const { albedo, pbr, normal, masks, film } = baked.images, over = finish.growth?.baked.images;
+    const { albedo, pbr, normal, masks, film } = baked.images;
     this.textures.forEach((t) => gl.deleteTexture(t));
-    this.textures = [this.texture(albedo, gl.SRGB8_ALPHA8), this.texture(pbr), normal ? this.texture(normal) : null, this.texture(masks), film ? this.texture(film) : null,
-      ...over ? [this.texture(over.albedo, gl.SRGB8_ALPHA8), this.texture(over.pbr), over.normal ? this.texture(over.normal) : null, this.texture(over.growth!)] : [null, null, null, null]];
+    this.textures = [this.texture(albedo, gl.SRGB8_ALPHA8), this.texture(pbr), normal ? this.texture(normal) : null, this.texture(masks), film ? this.texture(film) : null];
     this.draw();
   }
 
@@ -335,19 +319,16 @@ export class PartView {
     gl.uniformMatrix4fv(at('viewProjection'), false, matrix);
     gl.uniform3fv(at('eye'), eye);
     gl.uniform1i(at('shown'), this.shown);
-    const { ior = 1.5, scatter = [0, 0, 0], film, growth } = this.finish;
+    const { ior = 1.5, scatter = [0, 0, 0], film } = this.finish;
     gl.uniform1i(at('hasNormal'), this.textures[2] ? 1 : 0);
     gl.uniform1i(at('hasFilm'), this.textures[4] && film ? 1 : 0);
-    gl.uniform1i(at('hasGrowth'), growth ? 1 : 0);
     gl.uniform1f(at('ior'), ior);
     gl.uniform3fv(at('scatter'), scatter);
-    gl.uniform1f(at('amount'), this.amount);
-    gl.uniform1f(at('soft'), growth?.soft ?? 1);
     gl.uniform3f(at('film'), film?.index ?? 1, film?.least ?? 0, film?.most ?? 0);
     gl.uniform1fv(at('wavelengths'), Wavelengths);
     gl.uniform3fv(at('wavelengthColours'), WavelengthColours);
     gl.uniform1i(at('ruler'), 0);
-    ['albedoMap', 'pbrMap', 'normalMap', 'maskMap', 'filmMap', 'growthAlbedo', 'growthPbr', 'growthNormal', 'growthMap'].forEach((name, i) => {
+    ['albedoMap', 'pbrMap', 'normalMap', 'maskMap', 'filmMap'].forEach((name, i) => {
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, this.textures[i] ?? this.textures[0]);
       gl.uniform1i(at(name), i);

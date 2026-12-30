@@ -8,13 +8,14 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Patina, type Material } from '@helpsl/patina';
-import { MaterialGraph, MaterialId, SurfaceId } from '../src/patina/Graph.ts';
+import { ConditionsId, InputsId, MaterialGraph, MaterialId, OutputsId, SurfaceId } from '../src/patina/Graph.ts';
 
 const patina = await Patina.load(await readFile(new URL('../src/patina/package/patina.wasm', import.meta.url)));
 const types = patina.stageTypes();
+const { subflows, conditions } = patina.subflows();
 const surface = patina.materialGraph('worn_paint').nodes[0].outputs.filter((name) => name !== 'solid');
 const open = (material: string | Material) => {
-  const graph = new MaterialGraph(types, surface);
+  const graph = new MaterialGraph(types, surface, subflows, conditions);
   graph.load(patina.materialStages(material));
   return graph;
 };
@@ -98,4 +99,93 @@ assert.throws(() => patina.materialGraph(graph.toMaterial()), (error: Error) => 
   assert.match(issue.message, /no map or let named nothing/);
   return true;
 });
-console.log(`patina OK: ${patina.builtins().length} materials there and back, their wires, and changes to them`);
+
+// ---- sub-flows and growths
+
+const plain = (material: Material) => patina.materialGraph(material);
+const pinsOf = (graph: MaterialGraph, id: string) => graph.specs().find((s) => s.type === id)!;
+// Every built-in one opened, laid out, and unchanged by that; each has its inputs' wires.
+for (const f of subflows) {
+  graph = open({ stages: [{ type: 'layer', name: 'base', albedo: 'vec(0.5, 0.5, 0.5)', roughness: 0.5 }, { type: f.type, name: 'it' }] });
+  assert.equal(pinsOf(graph, node(graph, 'it', f.makes === 'layer').id).outputs.length, f.outputs.length + (f.makes === 'layer' ? 1 : 0));
+  assert(graph.enter(node(graph, 'it', f.makes === 'layer').id));
+  const { nodes, edges } = graph.graph(), specs = new Map(graph.specs().map((s) => [s.type, s]));
+  assert(nodes.some((n) => n.id === InputsId) && nodes.some((n) => n.id === OutputsId));
+  assert.equal(edges.some((e) => e.from.node === ConditionsId) || f.growth, f.growth, `${f.type} and the conditions`);
+  for (const e of edges)
+    assert(specs.get(e.to.node)!.inputs.some((x) => x.name === e.to.pin) && specs.get(e.from.node)!.outputs.some((x) => x.name === e.from.pin), `${f.type}: ${e.id} has its pins`);
+  for (const { name } of f.definition.inputs ? graph.about()!.inputs : [])
+    assert(edges.some((e) => e.from.node === InputsId && specs.get(InputsId)!.outputs.find((x) => x.name === e.from.pin)!.label === name) || graph.about()!.inputs.some((i) => String(i.default).includes(name)), `${f.type}: its ${name} is wired`);
+  assert(!graph.toMaterial().subflows, `${f.type} opened isn't changed`);
+  // Moved about: still the built-in's.
+  edit(graph, (g) => { g.nodes[0].x += 50; });
+  assert(!graph.toMaterial().subflows && !graph.about()!.own);
+  // Written out as the material's own: it bakes the same stages.
+  graph.describeSubflow('mine');
+  assert.deepEqual(Object.keys(graph.toMaterial().subflows!), [f.type]);
+  plain(graph.toMaterial());
+}
+
+// Two growths, each told where; a wire is all of an input, and without one it is the default.
+graph = open({ stages: [{ type: 'layer', name: 'base', albedo: 'vec(0.5, 0.5, 0.5)', roughness: 0.5 }, { type: 'tops', name: 'up' }] });
+const moss = graph.put('moss', { amount: 0.6, colour: [0.1, 0.2, 0.3] }), other = graph.put('moss');
+edit(graph, (g) => { g.edges.push({ id: 'w', from: { node: node(graph, 'up').id, pin: 'out:0' }, to: { node: moss, pin: 'set:where' } }); });
+assert.deepEqual(stage(graph, 'moss1'), { type: 'moss', name: 'moss1', where: 'up', amount: 0.6, colour: [0.1, 0.2, 0.3] });
+assert.deepEqual(stage(graph, 'moss2'), { type: 'moss', name: 'moss2', seed: 1 });
+assert(graph.grows() && graph.settings().length === 3 && graph.settings().find((x) => x.id === moss)!.conditions.some((c) => c.name === 'wetness'));
+edit(graph, (g) => { g.edges.push({ id: 'c', from: { node: ConditionsId, pin: `out:${conditions.findIndex((c) => c.name === 'light')}` }, to: { node: other, pin: 'set:where' } }); });
+assert.equal(stage(graph, 'moss2').where, 'light');
+edit(graph, (g) => { g.edges = g.edges.filter((e) => !(e.to.node === other && e.to.pin === 'set:where')); });
+assert.equal(stage(graph, 'moss2').where, undefined);
+graph.set(other, 'wetness', 0.9);
+assert.equal(stage(graph, 'moss2').wetness, 0.9);
+// A copy of its own for one of them.
+assert.equal(graph.separate(other), 'moss2');
+assert.deepEqual([stage(graph, 'moss1').type, stage(graph, 'moss2').type], ['moss', 'moss2']);
+plain(graph.toMaterial());
+
+// Stages made a sub-flow: the same bake; what the others read of them its outputs, what they read its inputs.
+const mesh = { positions: [0, 0, 0, 0.1, 0, 0, 0.1, 0.1, 0, 0, 0.1, 0, 0, 0, 0.05, 0, 0.1, 0.05], uvs: [0, 0, 0.1, 0, 0.1, 0.1, 0, 0.1, 0, 0, 0, 0.1], indices: [0, 1, 2, 0, 2, 3], faces: [0, 6] };
+const look = (material: Material) => { const { albedo, pbr } = patina.bake(mesh, { material, texel: 0.002 }, { name: 'one' }).images; return Buffer.concat([albedo.rgba, pbr.rgba]); };
+graph = open('worn_paint');
+const first = look(graph.toMaterial()), beforeWrap = graph.snapshot();
+const made = graph.wrap(['grime', 'medium', 'fine'].map((n) => node(graph, n).id));
+assert(look(graph.toMaterial()).equals(first), 'the same with a part of it in a sub-flow');
+const pattern = graph.toMaterial().subflows!.pattern;
+assert(pattern.stages.length === 3 && 'grimeAmount' in pattern.inputs! && 'medium' in pattern.outputs!);
+// With layers in it.
+graph.wrap(['primer', 'metal'].map((n) => node(graph, n, true).id));
+assert(look(graph.toMaterial()).equals(first), 'the same with two of its layers in one');
+// Inside it: an input and an output renamed, what uses it follows; its own name too; and a value of it shown.
+assert(graph.enter(node(graph, made).id));
+assert.equal(graph.about()!.uses, 1);
+const { inputs, outputs } = graph.about()!;
+assert.equal(graph.setInput(inputs.findIndex((i) => i.name === 'grimeAmount'), { ...inputs.find((i) => i.name === 'grimeAmount')!, name: 'dirt' }), '');
+outputs.forEach((o, i) => assert.equal(graph.setOutput(i, { ...o, name: `${o.name}Out` }), ''));
+assert.equal(graph.renameSubflow('soiling'), '');
+assert.match(graph.renameSubflow('moss'), /already/);
+assert.deepEqual(graph.path, [{ name: made, type: 'soiling' }]);
+assert(look(graph.toMaterial()).equals(first), 'the same with its names changed');
+assert(patina.bake(mesh, { material: { ...graph.toMaterial(), debug: [graph.valueName('grime')] }, texel: 0.004 }).images.masks);
+// A new output wired from inside, there for the others.
+edit(graph, (g) => { g.edges.push({ id: 'o', from: { node: SurfaceId, pin: 'out:0' }, to: { node: OutputsId, pin: 'add' } }); });
+graph.show([]);
+assert.equal(pinsOf(graph, node(graph, made).id).outputs.length, outputs.length + 1);
+assert(look(graph.toMaterial()).equals(first));
+// An output taken away: 0 where it was read. Undone, all is as it was.
+graph.enter(node(graph, made).id);
+graph.setOutput(0, undefined);
+graph.show([]);
+plain(graph.toMaterial());
+graph.restore(beforeWrap);
+assert.equal(graph.snapshot(), beforeWrap);
+// What can't be one says why; one kept is there for another material, and goes with it.
+assert.throws(() => graph.wrap([]), /Select/);
+assert.throws(() => graph.wrap(['paint', 'metal'].map((n) => node(graph, n, true).id)), /another layer between/);
+graph = open('granite');
+graph.kept = { half: { inputs: { x: 1 }, stages: [], outputs: { half: '0.5 * x' } } };
+graph.put('half', { x: 'convex' });
+assert.deepEqual(Object.keys(graph.toMaterial().subflows!), ['half']);
+plain(graph.toMaterial());
+
+console.log(`patina OK: ${patina.builtins().length} materials there and back, their wires, and changes to them; ${subflows.length} sub-flows opened, and stages made into one`);
