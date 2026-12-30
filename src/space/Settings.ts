@@ -75,7 +75,7 @@ export interface GameSettings {
    * the player (OpenMap's crown floor). Off: the forest floor bare soil.
    * Taken as the game loads.
    */
-  LeafLitter: boolean;
+  FallenLeaves: boolean;
   /**
    * The nearest trees are drawn whole (NearTrees: every leaf and twig as
    * Verdant grows them, each part of it at the detail its distance needs)
@@ -119,15 +119,18 @@ export const SolidNearDistance = 250;
  */
 const StorageKey = 'space-game-settings-2';
 const OldStorageKey = 'space-game-settings';
-const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeWind: true, TreeBudget: true, TreeDetail: 'Normal', TreeDistance3D: 40, LeafPictureSize: 64, CompressLeafPictures: true, LeafLitter: false,
+const Defaults: GameSettings = { SmoothFoliage: false, FoliagePrepass: true, TreePictures: true, TreeWind: true, TreeBudget: true, TreeDetail: 'Normal', TreeDistance3D: 40, LeafPictureSize: 64, CompressLeafPictures: true, FallenLeaves: true,
   WholeTreesWithin: 1.5, LeavesWithin: 10, GrassDistance: 12 };
 
 function load(): GameSettings {
   try {
-    const old = JSON.parse(localStorage.getItem(OldStorageKey) ?? '{}') as Partial<GameSettings> & { DetailedTrees?: boolean };
+    // (Settings gone since: DetailedTrees; LeafLitter, the litter as instances, now FallenLeaves.)
+    const old = JSON.parse(localStorage.getItem(OldStorageKey) ?? '{}') as Partial<GameSettings> & { DetailedTrees?: boolean, LeafLitter?: boolean };
     delete old.DetailedTrees;
-    const saved = JSON.parse(localStorage.getItem(StorageKey) ?? '{}') as Partial<GameSettings> & { DetailedTrees?: boolean };
+    delete old.LeafLitter;
+    const saved = JSON.parse(localStorage.getItem(StorageKey) ?? '{}') as Partial<GameSettings> & { DetailedTrees?: boolean, LeafLitter?: boolean };
     delete saved.DetailedTrees;
+    delete saved.LeafLitter;
     return { ...Defaults, ...old, ...saved };
   } catch {
     return { ...Defaults };
@@ -140,8 +143,8 @@ export const Settings: GameSettings = load();
 /** Settings.TreePictures as the game loaded. */
 export const TreePictures = Settings.TreePictures;
 
-/** Settings.LeafLitter as the game loaded. */
-export const LeafLitter = Settings.LeafLitter;
+/** Settings.FallenLeaves as the game loaded. */
+export const FallenLeaves = Settings.FallenLeaves;
 
 /** Changes a setting, and keeps it. */
 export function ChangeSetting<K extends keyof GameSettings>(key: K, value: GameSettings[K]) {

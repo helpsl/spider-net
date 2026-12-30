@@ -899,7 +899,7 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // Close to the player, the 3D tussocks are the grass: between them, thatch and the sward's low growth (half soil, half the ground's grass).
   if (soil > 0.0 && grassy > 0.0)
     land = mix(land, soilDetail(grassPoint, dpdx, dpdy, up), soil * grassy);
-  // The fallen leaves under the trees near (Settings.LeafLitter: OpenMap's crown floor), as Verdant lays them.
+  // The fallen leaves under the trees near (Settings.FallenLeaves: OpenMap's crown floor), as Verdant lays them.
   canopy *= 1.0 - rocky;
   float fallen = litter.a * (1.0 - rocky);
   if (detail && fallen > 0.0) {
