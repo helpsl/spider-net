@@ -27,11 +27,13 @@ export interface Mesh {
 /** A material by its name, or itself: what materialStages gives. */
 export type MaterialSource = string | Material;
 
-/** A part's look: "material", "texel" (metres), "normals", "detail", and any of the material's parameters. */
+/** A part's look: "material", "texel" (metres), "normals", "height", "detail", and any of the material's parameters. */
 export interface SmartBlock {
   material?: MaterialSource;
   texel?: number;
   normals?: boolean;
+  /** The heights too (BakedPart.height), if the material sets any. */
+  height?: boolean;
   detail?: boolean;
   /** What grows on it (Patina's README, "Growths"), baked in: a sub-flow by name, or with inputs of its own. */
   growths?: (string | GrowthSettings)[];
@@ -89,6 +91,9 @@ export interface BakeOptions {
 
 export interface Image { width: number; height: number; rgba: Uint8Array<ArrayBuffer>; }
 
+/** Metres along the normal, 16 bits each: least + value / 65535 * (most - least). */
+export interface HeightImage { width: number; height: number; values: Uint16Array<ArrayBuffer>; least: number; most: number; }
+
 export interface BakedPart {
   images: {
     /** sRGB. */
@@ -109,6 +114,9 @@ export interface BakedPart {
     /** With "growth": R when it arrives, G how thick it gets, of the thickest. */
     growth?: Image;
   };
+  /** With "height": what the normals come from; the variant's in the same range. */
+  height?: HeightImage;
+  variantHeight?: HeightImage;
   /** In the atlas, 0 to 1: of the mesh's vertices, then of the copies the layout added. */
   uvs: Float32Array<ArrayBuffer>;
   /** The vertex that each added one copies. */

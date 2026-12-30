@@ -284,6 +284,15 @@ export class Patina {
           if (at)
             images[image] = { width, height, rgba: copy(Uint8Array, at, 4 * width * height) };
         });
+        const heights = {};
+        ['height', 'variantHeight'].forEach((image, variant) => {
+          exports.baked_height(baked, variant, out, out + 16);
+          const [width, height, at] = count();
+          if (at) {
+            const [least, most] = copy(Float64Array, out + 16, 2);
+            heights[image] = { width, height, values: copy(Uint16Array, at, width * height), least, most };
+          }
+        });
         if (typeof smart !== 'string' && smart.growth && images.film) {   // (the same place in the library)
           images.growth = images.film;
           delete images.film;
@@ -291,7 +300,7 @@ export class Patina {
         const uvs = copy(Float32Array, exports.patina_baked_uvs(baked), 2 * exports.patina_baked_vertex_count(baked));
         const from = exports.patina_baked_copied_from(baked, out), copiedFrom = copy(Uint32Array, from, count()[0]);
         const list = exports.patina_baked_indices(baked, out), indices = copy(Uint32Array, list, count()[0]);
-        return { images, uvs, copiedFrom, indices, mmPerTexel: exports.patina_baked_mm_per_texel(baked), webgl2: exports.webgl2_bakes() > before, why: this.read(exports.patina_baked_why(baked)) };
+        return { images, ...heights, uvs, copiedFrom, indices, mmPerTexel: exports.patina_baked_mm_per_texel(baked), webgl2: exports.webgl2_bakes() > before, why: this.read(exports.patina_baked_why(baked)) };
       });
     } finally {
       exports.patina_baked_free(baked);
