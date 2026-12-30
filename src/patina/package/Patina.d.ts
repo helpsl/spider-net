@@ -126,7 +126,7 @@ export interface BakedPart {
   /** Whether WebGL2 baked it (else the processor). */
   webgl2: boolean;
   /** Baked by the processor though there is a WebGL2 context: why ("" else). */
-  why: string;
+  fallbackReason: string;
 }
 
 /** One stage of a material: its type, its name and its properties (StageType says which). */
@@ -215,5 +215,5 @@ export declare class Patina {
    * The material as a texture that repeats: a square `metres` along a side (1 unless given), pixels x pixels (1024). Throws
    * for a material with something that can't repeat, as rings round an axis.
    */
-  bakeRepeating(smart: SmartBlock, options?: { metres?: number, pixels?: number }): Pick<BakedPart, 'images' | 'height' | 'mmPerTexel' | 'webgl2' | 'why'>;
+  bakeRepeating(smart: SmartBlock, options?: { metres?: number, pixels?: number }): Pick<BakedPart, 'images' | 'height' | 'mmPerTexel' | 'webgl2' | 'fallbackReason'>;
 }

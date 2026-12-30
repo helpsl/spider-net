@@ -650,8 +650,8 @@ class Editor {
     }
   }
 
-  private report({ images: { albedo }, webgl2, why, ms }: BakedPart & { ms: number }) {
-    return `${albedo.width} × ${albedo.height} texels in ${Math.round(ms)} ms, ${webgl2 ? 'WebGL 2' : `on the processor${why || this.why ? ` (${why || this.why})` : ''}`}`;
+  private report({ images: { albedo }, webgl2, fallbackReason, ms }: BakedPart & { ms: number }) {
+    return `${albedo.width} × ${albedo.height} texels in ${Math.round(ms)} ms, ${webgl2 ? 'WebGL 2' : `on the processor${fallbackReason || this.why ? ` (${fallbackReason || this.why})` : ''}`}`;
   }
 }
 

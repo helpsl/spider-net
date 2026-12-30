@@ -283,8 +283,8 @@ export class Patina {
         throw new Error(this.read(error) || 'Patina: the bake failed');
       return at;
     });
-    const { images, height, mmPerTexel, webgl2, why } = this.baked(baked, smart, before);
-    return { images, ...(height && { height }), mmPerTexel, webgl2, why };
+    const { images, height, mmPerTexel, webgl2, fallbackReason } = this.baked(baked, smart, before);
+    return { images, ...(height && { height }), mmPerTexel, webgl2, fallbackReason };
   }
   /** What a bake made, taken out of the module's memory; `before`: how many WebGL2 had done. */
   baked(baked, smart, before) {
@@ -316,7 +316,7 @@ export class Patina {
         const uvs = copy(Float32Array, exports.patina_baked_uvs(baked), 2 * exports.patina_baked_vertex_count(baked));
         const from = exports.patina_baked_copied_from(baked, out), copiedFrom = copy(Uint32Array, from, count()[0]);
         const list = exports.patina_baked_indices(baked, out), indices = copy(Uint32Array, list, count()[0]);
-        return { images, ...heights, uvs, copiedFrom, indices, mmPerTexel: exports.patina_baked_mm_per_texel(baked), webgl2: exports.webgl2_bakes() > before, why: this.read(exports.patina_baked_why(baked)) };
+        return { images, ...heights, uvs, copiedFrom, indices, mmPerTexel: exports.patina_baked_mm_per_texel(baked), webgl2: exports.webgl2_bakes() > before, fallbackReason: this.read(exports.patina_baked_fallback_reason(baked)) };
       });
     } finally {
       exports.patina_baked_free(baked);
