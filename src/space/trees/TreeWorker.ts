@@ -89,6 +89,9 @@ const BranchRadius = 0.006;
  * looks in the season), once each. Copies whose colour ripens one by one
  * (fruit) are copied into the own meshes instead.
  */
+/** Each plant's TreeMesh.CrownArea, worked out the first season it's merged. */
+const CrownAreas = new WeakMap<Plant, number>();
+
 function Merge(plant: Plant, season: number, leafScale: number, tint: number, trunkOrders: number, templates: Map<string, TreeTemplate>): TreeMesh {
   // (The leaves' material: as DetailedTemplateOf's.)
   const leaves = plant.materials.leaves;
@@ -97,8 +100,9 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   const rest: number[] = [];
   const restAt: number[] = [];
   const restThere: boolean[] = [];
-  /** The shadow its leaves cast seen from any side, on average, all it grows (TreeMesh.CrownArea: see TemplateShadow). */
-  let crownArea = 0;
+  /** The shadow its leaves cast seen from any side, on average, all it grows (TreeMesh.CrownArea: see TemplateShadow): the same every season. */
+  const known = CrownAreas.get(plant);
+  let crownArea = known ?? 0;
   /** Where leaves (and cones) grow: the points the clusters are fitted to. */
   const foliage: number[] = [];
   let height = 0, radius = 0;
@@ -259,8 +263,8 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     if (!template || set.litter)
       return;
     const scale = FoliageScale(template, leafScale);
-    // (Every copy it grows, whatever the season: the crown at its leafiest.)
-    if (template.parts.some((part) => part.material === 'leaves')) {
+    // (Every copy it grows, whatever the season: the crown at its leafiest. Once a plant.)
+    if (known === undefined && template.parts.some((part) => part.material === 'leaves')) {
       const { instances: I } = DecodeInstances(set), area = TemplateShadow(template);
       for (let j = 0; j < set.count; j++) {
         const o = j * LeafInstanceStride;
@@ -410,7 +414,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   };
   return {
     Vertices: Float32Array.from(vertices), Indices: Uint32Array.from(indices), Height: height, Radius: radius,
-    Box: [box[0], box[1], box[2], box[3], box[4], box[5]], Clusters: Float32Array.from(clusters), Sets: sets, ...wood, CrownArea: crownArea,
+    Box: [box[0], box[1], box[2], box[3], box[4], box[5]], Clusters: Float32Array.from(clusters), Sets: sets, ...wood, CrownArea: (CrownAreas.set(plant, crownArea), crownArea),
     LeafThrough: LeafThroughAt(plant, season),
     LeafUnder: [...plant.leafUnder, leaves.doubleSided ? 1 : 0] as [number, number, number, number],
     LeafRough: leaves.pbrMetallicRoughness.roughnessFactor,

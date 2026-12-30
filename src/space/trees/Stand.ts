@@ -34,6 +34,9 @@ export interface Stand {
   Crowns: Float32Array;
   /** By slot, the share of the sky's light its crown lets through to the ground under its middle (1: none there). */
   Light: Float32Array;
+  /** By slot, its fallen leaves (Litter: a layer each of a texture array), and where they lie in its trees' frame at size 1 (centre x, z, half the side, 0; all 0: none). */
+  Litter: WebGLTexture;
+  LitterFrames: Float32Array;
   /** Another whenever any of that changes. */
   Stamp: number;
   /** The chart's version the trees are placed for (Chart.Version: NaN, none yet). */

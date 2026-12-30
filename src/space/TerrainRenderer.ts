@@ -711,7 +711,7 @@ void main() {
   vec3 extra = u_engineLight.r > 0.0 ? engineLight(v_fromCamera, n) : vec3(0.0);
   vec4 woodsColour = woodsSeen(v_woodsColour, v_fromCamera);
   woodsColour.rgb = mix(woodsColour.rgb, v_stands.rgb, v_stands.a);
-  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, canopy, woodsColour, v_openTint, drawn, u_waterTime, v_relief, v_variety, climate,
+  vec3 lit = litSurface(v_land, n, up, toEye, v_sunLight, true, v_grassPoint, dFdx(v_grassPoint), dFdy(v_grassPoint), soil, litterNear(v_chart, v_fromCamera), canopy, woodsColour, v_openTint, drawn, u_waterTime, v_relief, v_variety, climate,
     shade.x, shade.y, canopy * 0.6 * (1.0 - near) * (0.4 + 0.6 * woodsColour.a), extra);
   // Seen through the air: dimmed, and with the air's own light added.
   outColor = vec4(display(lit * v_transmittance + v_inscatter), 1.0);
@@ -814,6 +814,7 @@ vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient,
 // sunLight: the sun's light reaching this point, after the air (per colour).
 // detail, grassPoint, dpdx, dpdy: whether to draw the grass detail
 // (GrassDetailGLSL), where the point is for it, and how that changes across a pixel.
+// litter: the fallen leaves there (colour, cover: OpenMap's litterNear).
 // soil: how much the ground shows soil instead of grass (between the 3D tussocks near the player, and the forest floor under the trees' crowns).
 // canopy: how wooded it is here (0..1): the forest floor, shaded by the trees.
 // woodsColour: how the woods look from above here (CanopyGLSL's canopyColour: rgb, a the share in leaf).
@@ -825,7 +826,7 @@ vec3 waterSurface(float depth, vec3 up, vec3 toEye, vec3 sunColor, vec3 ambient,
 // it past what's nearby (trees' and the ship's shadows); woodsShade: how
 // much the woods as a whole shade it (where the trees aren't near enough
 // to shade it themselves); extraLight: light from nearby (the engines').
-vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, float canopy, vec4 woodsColour, vec3 openTint, float drawn, float waterTime,
+vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail, vec3 grassPoint, vec3 dpdx, vec3 dpdy, float soil, vec4 litter, float canopy, vec4 woodsColour, vec3 openTint, float drawn, float waterTime,
     float relief, float variety, float climate, float sunShade, float skyShade, float woodsShade, vec3 extraLight) {
   float slope = 1.0 - dot(n, up);
 
@@ -897,9 +898,12 @@ vec3 litSurface(float h, vec3 n, vec3 up, vec3 toEye, vec3 sunLight, bool detail
   // Close to the player, the 3D tussocks are the grass: between them, thatch and the sward's low growth (half soil, half the ground's grass).
   if (soil > 0.0 && grassy > 0.0)
     land = mix(land, soilDetail(grassPoint, dpdx, dpdy, up), soil * grassy);
-  // Under the woods: leaf litter and moss, darker and browner than the open grass.
+  // The fallen leaves under the trees near (Settings.LeafLitter: OpenMap's crown floor), as Verdant lays them.
   canopy *= 1.0 - rocky;
-  land = mix(land, vec3(0.16, 0.2, 0.1), canopy * 0.45);
+  float fallen = litter.a * (1.0 - rocky);
+  land = mix(land, litter.rgb, fallen);
+  // Under the woods: leaf litter and moss, darker and browner than the open grass (less where the fallen leaves are drawn).
+  land = mix(land, vec3(0.16, 0.2, 0.1), canopy * 0.45 * (1.0 - fallen));
   // Where the trees aren't drawn, the woods are their crowns. Seen from
   // straight above they hide most of the ground (NadirCover; bare crowns,
   // where their leaves are down, less); at a slant, more, as the gaps
@@ -1027,7 +1031,7 @@ void main() {
   vec3 up = normalize(v_up);
   vec3 toEye = normalize(-v_fromCamera);
   vec4 woodsColour = woodsSeen(v_woodsColour, v_fromCamera);
-  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, v_canopy, woodsColour, v_openTint, 0.0, 0.0, 0.0, 0.0, v_climate, 1.0, 1.0, v_canopy * 0.6 * (0.4 + 0.6 * woodsColour.a), vec3(0.0));
+  vec3 lit = litSurface(v_land, up, up, toEye, v_sunLight, false, vec3(0.0), vec3(0.0), vec3(0.0), 0.0, vec4(0.0), v_canopy, woodsColour, v_openTint, 0.0, 0.0, 0.0, 0.0, v_climate, 1.0, 1.0, v_canopy * 0.6 * (0.4 + 0.6 * woodsColour.a), vec3(0.0));
   outColor = vec4(display(lit * v_transmittance + v_inscatter), 1.0);
 }`;
 

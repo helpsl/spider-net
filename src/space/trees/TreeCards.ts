@@ -21,7 +21,8 @@ import { BedrockGLSL, KindsGLSL, KindUniformNames, KindUniforms, SeasonSteps, Si
 import { Flora } from "./Flora";
 import NearTrees from "./NearTrees";
 import { DrawCutOut, UniformsOf, type CutOutPass } from "../CutOut";
-import { NearFade, Settings, TreeDetailFactor, TreePictures } from "../Settings";
+import { LeafLitter, NearFade, Settings, TreeDetailFactor, TreePictures } from "../Settings";
+import { LitterOf, LitterTexelM } from "./Litter";
 import type { ParamsPatch } from "../../verdant/package/Verdant";
 
 /**
@@ -924,8 +925,14 @@ export default class TreeCards {
       // and leaves (each bigger or smaller, so the crown's as full).
       const factor = TreeDetailFactor[Settings.TreeDetail] ?? 1;
       const kind = Flora[species];
-      const plant = await Verdant.Generate(AtDetail(WithSettings(Plants[kind.preset],
-        { ...kind.settings, environment: { season01: GrowSeason }, habit: { clusterTemplateCount: ClusterTemplates } }), factor), 1);
+      // (With its fallen leaves as a map on the ground, with Settings.LeafLitter: see Litter.)
+      const plant = await Verdant.Generate({
+        ...AtDetail(WithSettings(Plants[kind.preset], { ...kind.settings, environment: { season01: GrowSeason }, habit: { clusterTemplateCount: ClusterTemplates } }), factor),
+        ...(LeafLitter ? { litterMapTexelM: LitterTexelM } : {}),
+      }, 1);
+      this.near.SetLitter(slot, LeafLitter ? LitterOf(plant.litterMap) : null);
+      // (Not wanted by the tree worker.)
+      delete plant.litterMap;
       worker.postMessage({ plant, index: slot, species: { ...kind, leafScale: kind.leafScale / Math.pow(factor, 0.25) } } satisfies TreeRequest, PlantBuffers(plant));
       // As the others are (the season's step may have moved on since: followSeason then renders them all again).
       const step = Number.isNaN(this.bakedSeason) ? SeasonStep(season) : this.bakedSeason;

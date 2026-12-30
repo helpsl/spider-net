@@ -21,6 +21,10 @@ const Switches: { key: SwitchKey, label: string, detail: string }[] = [
     detail: 'Keeps the near trees within a triangle budget (by Tree detail), leaves out the smallest leaves and twigs as they get further away (the rest drawn larger to fill in), draws the finest twigs of the nearest trees only from inside them, and gives limbs at most six sides. Off lifts all of these: every leaf and twig as far as it shows, many times the work, for a fast GPU.',
   },
   {
+    key: 'LeafLitter', label: 'Leaf litter',
+    detail: 'Fallen leaves on the ground under the trees, as Verdant lays them. Takes effect when the game is next loaded.',
+  },
+  {
     key: 'CompressLeafPictures', label: 'Compress leaf pictures',
     detail: 'Keeps the near trees\' leaf pictures compressed on the GPU, about a quarter of the memory, each compressed in the background once made. Off keeps them as made. Takes effect when the game is next loaded.',
   },
