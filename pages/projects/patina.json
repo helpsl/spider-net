@@ -1,8 +1,10 @@
 {
-  "description": "Smart materials and textures for models.",
+  "description": "Smart materials as flow graphs: wear, grime and scratches worked out from a part's own shape, baked in the browser.",
+  "img": "/patina.webp",
   "tags": [
     "graphics",
     "design"
   ],
-  "title": "Patina"
+  "title": "Patina",
+  "url": "/patina/"
 }
