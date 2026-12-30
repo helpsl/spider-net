@@ -6,7 +6,7 @@ import TerrainHeights, { HeightsGLSL } from "../TerrainHeights";
 import { BedrockGLSL, SiteGLSL } from "../trees/Woods";
 import { OpenGLSL } from "./OpenLand";
 import { StandGLSL, type Stand } from "../trees/Stand";
-import { Slots } from "../trees/TreeTypes";
+import { Slots, StandSizeMost } from "../trees/TreeTypes";
 import { TreeSpacing } from "../trees/Woods";
 
 /**
@@ -90,7 +90,8 @@ void main() {
 }`;
 
 // The grass under the crowns at each texel (OpenMapGLSL's crownFloorAt):
-// each tree in the cells round it (the trees' grid) shades it as CanopyAt
+// each tree in the cells round it (the trees' grid; u_span each way, as far
+// as the widest crown standing reaches) shades it as CanopyAt
 // has its crown (NearTrees: full within 0.6 of its radius, none past it),
 // letting through what its leaves do (u_crownLight: as through a cloud of
 // them, at their leafiest); the grass as thick as that light lets it grow
@@ -100,6 +101,7 @@ precision highp float;
 precision highp int;
 uniform ivec2 u_firstCell;
 uniform float u_crownLight[${Slots}];
+uniform int u_span;
 out vec4 outFloor;
 float cellHash(ivec2 c, int salt) {
   uint h = uint(c.x) * 0x27d4eb2du ^ uint(c.y) * 0x165667b1u ^ uint(salt) * 0x9e3779b9u;
@@ -110,12 +112,13 @@ ${StandGLSL}
 void main() {
   ivec2 id = u_firstCell + ((ivec2(gl_FragCoord.xy) - u_firstCell) & ${FloorCells - 1});
   vec2 w = (vec2(id) + 0.5) * ${FloorCell.toFixed(1)};
-  ivec2 c0 = ivec2(floor(w / ${TreeSpacing.toFixed(1)})) - 1;
+  ivec2 c0 = ivec2(floor(w / ${TreeSpacing.toFixed(1)})) - u_span;
+  int side = 2 * u_span + 1;
   float light = 1.0;
-  for (int k = 0; k < 9; k++) {
+  for (int k = 0; k < side * side; k++) {
     vec2 at, crown;
     int slot;
-    if (!standing(c0 + ivec2(k % 3, k / 3), at, crown, slot))
+    if (!standing(c0 + ivec2(k % side, k / side), at, crown, slot))
       continue;
     float cover = 1.0 - clamp((length(w - at) - 0.6 * crown.y) / (0.4 * crown.y), 0.0, 1.0);
     light *= 1.0 - cover * (1.0 - u_crownLight[slot]);
@@ -169,7 +172,7 @@ export default class OpenMap {
     const floorProgram = CreateShaderProgram(gl, vertexShader, floorFragmentShader);
     this.floor = {
       texture: floor, framebuffer: floorFramebuffer, program: floorProgram, key: '', centre: vec3.create(),
-      uniforms: Object.fromEntries(['u_firstCell', 'u_stand', 'u_crowns', 'u_crownLight'].map((name) => [name, gl.getUniformLocation(floorProgram, name)])),
+      uniforms: Object.fromEntries(['u_firstCell', 'u_stand', 'u_crowns', 'u_crownLight', 'u_span'].map((name) => [name, gl.getUniformLocation(floorProgram, name)])),
     };
   }
 
@@ -232,6 +235,11 @@ export default class OpenMap {
     gl.uniform1i(floor.uniforms.u_stand, 0);
     gl.uniform2fv(floor.uniforms.u_crowns, stand.Crowns);
     gl.uniform1fv(floor.uniforms.u_crownLight, stand.Light);
+    // (Cells each way: a tree stands at least 0.1 of one in from its cell's edge.)
+    let widest = 0;
+    for (let slot = 0; slot < Slots; slot++)
+      widest = Math.max(widest, stand.Crowns[slot * 2 + 1] * StandSizeMost);
+    gl.uniform1i(floor.uniforms.u_span, Math.min(4, Math.ceil(widest / TreeSpacing - 0.1)));
     gl.uniform2i(floor.uniforms.u_firstCell, cell[0] - FloorCells / 2, cell[1] - FloorCells / 2);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);

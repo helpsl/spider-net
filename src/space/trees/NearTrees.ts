@@ -93,8 +93,8 @@ const Background: [number, number, number] = [0.14, 0.24, 0.1];
 const Prefetch = 60, PlaceInFlight = 6;
 /** The ball a crown shades the ground as: its radius over the half-width of the tree's box (a crown doesn't fill its box's corners, nor is it solid out to its edge). */
 const CrownShare = 0.8;
-/** No crown reaches further from its tree than this, metres (for CanopyAt). */
-const CanopyReach = 8;
+/** No crown reaches further from its tree than this, metres (for CanopyAt): a big oak's, at the biggest a tree's drawn (StandSizeMost). */
+const CanopyReach = 18;
 
 /** Grid spacing, metres: as the cards' fine grid (TreeCards FineSpacing). */
 const Spacing = TreeSpacing;

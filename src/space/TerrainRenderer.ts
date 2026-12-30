@@ -34,6 +34,8 @@ const NadirCover = 0.85;
 const CanopyUnit = 13;
 /** ...and the woods' map (WoodsMap). */
 const WoodsMapUnit = 14;
+/** ...and the grass's share under the trees' crowns (OpenMap's crown floor): the last of the 16 every WebGL 2 has. */
+const CrownFloorUnit = 15;
 /** Over how many metres beyond the trees the ground's woods go from the drawn trees' colour (StandsGLSL) to the woods' further off. */
 const StandsBand = 1500;
 /** From how far (metres from where the trees' census was taken) the woods' colour goes from theirs there to the climate's (CanopyTable), and by how far it's that. */
@@ -1339,7 +1341,7 @@ export default class TerrainRenderer {
     gl.bindTexture(gl.TEXTURE_2D, stand.Texture);
     gl.uniform1i(u.u_stand, 8);
     gl.uniform2fv(u.u_crowns, stand.Crowns);
-    grassMap.BindFloor(u, 9, eye);
+    grassMap.BindFloor(u, CrownFloorUnit, eye);
     gl.activeTexture(gl.TEXTURE0);
     if (soil) {
       gl.uniform3f(u.u_soilCentre, soil.Centre[0] - eye[0], soil.Centre[1] - eye[1], soil.Centre[2] - eye[2]);
