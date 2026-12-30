@@ -430,8 +430,12 @@ export type Preset = VerdantPreset;
  * HostOptions.litterMapTexelM and PlantOutput.litterMap (LitterMap, LitterLayer): the litter
  * as a map on the floor round the plant's foot, per texel its coverage at whole years back to
  * the earliest fall, albedo, occlusion and fall season, leaves and fruit apart (0, the
- * default: no map). No leaf litter at 0 g, where nothing lands (as fallen fruit). */
-export declare const API_VERSION: 40;
+ * default: no map). No leaf litter at 0 g, where nothing lands (as fallen fruit).
+ * 41: environment.lights holds up to 8 lights (Light[8]), each with up to 8 keyframes
+ * (LightKeyframe[8]); the default, one Distant Fixed light, is as before. A light on the Sun
+ * path is read toward six directions its hours are gathered into, not each hour's: as fast as
+ * about six fixed lights, its plants a little changed. Every plant's key changes. */
+export declare const API_VERSION: 41;
 export type ApiVersion = typeof API_VERSION;
 
 /** A pass of the build as it starts: its name, and the fraction of the build done. */
