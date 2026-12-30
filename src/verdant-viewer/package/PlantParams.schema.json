@@ -4355,10 +4355,10 @@
           "default": 0.25
         },
         "lights": {
-          "description": "Lights: up to 4, each a parameter (Light): what it is, how strong, and where over time. The light at a point is the sum of theirs, each averaged over its path: the shoots turn to the mean of its directions, weighted by its light there (phototropism), the leaves are lit and shaded by it, shaded shoots are shed by it, and at low gravity a seedling can set out toward it. Directions are in the plant's frame: an azimuth from +X (north) toward +Z (east), a compass bearing, and an elevation above the horizontal. The default is one distant light, fixed, from azimuth 45 and elevation 62: the sun over an open site.",
+          "description": "Lights: up to 8, each a parameter (Light): what it is, how strong, and where over time. The light at a point is the sum of theirs, each averaged over its path: the shoots turn to the mean of its directions, weighted by its light there (phototropism), the leaves are lit and shaded by it, shaded shoots are shed by it, and at low gravity a seedling can set out toward it. Directions are in the plant's frame: an azimuth from +X (north) toward +Z (east), a compass bearing, and an elevation above the horizontal. The default is one distant light, fixed, from azimuth 45 and elevation 62: the sun over an open site.",
           "type": "array",
           "items": { "anyOf": [{ "$ref": "#/$defs/Light" }, { "type": "null" }] },
-          "maxItems": 4,
+          "maxItems": 8,
           "default": [{"kind":"Distant","path":"Fixed","strength":1,"azimuthDeg":45,"elevationDeg":62,"positionM":null,"keyframes":[]}]
         },
         "latitudeDeg": {
@@ -4536,10 +4536,10 @@
           "default": 0.25
         },
         "lights": {
-          "description": "Lights: up to 4, each a parameter (Light): what it is, how strong, and where over time. The light at a point is the sum of theirs, each averaged over its path: the shoots turn to the mean of its directions, weighted by its light there (phototropism), the leaves are lit and shaded by it, shaded shoots are shed by it, and at low gravity a seedling can set out toward it. Directions are in the plant's frame: an azimuth from +X (north) toward +Z (east), a compass bearing, and an elevation above the horizontal. The default is one distant light, fixed, from azimuth 45 and elevation 62: the sun over an open site.",
+          "description": "Lights: up to 8, each a parameter (Light): what it is, how strong, and where over time. The light at a point is the sum of theirs, each averaged over its path: the shoots turn to the mean of its directions, weighted by its light there (phototropism), the leaves are lit and shaded by it, shaded shoots are shed by it, and at low gravity a seedling can set out toward it. Directions are in the plant's frame: an azimuth from +X (north) toward +Z (east), a compass bearing, and an elevation above the horizontal. The default is one distant light, fixed, from azimuth 45 and elevation 62: the sun over an open site.",
           "type": "array",
           "items": { "anyOf": [{ "$ref": "#/$defs/LightPatch" }, { "type": "null" }] },
-          "maxItems": 4,
+          "maxItems": 8,
           "default": [{"kind":"Distant","path":"Fixed","strength":1,"azimuthDeg":45,"elevationDeg":62,"positionM":null,"keyframes":[]}]
         },
         "latitudeDeg": {
@@ -4782,7 +4782,7 @@
           "default": "None"
         },
         "path": {
-          "description": "Where it is over time. Fixed: azimuthDeg and elevationDeg (Distant) or positionM (Point). Sun: the sun's path (a distant light whatever kind is not None): at environment.latitudeDeg, at the hours it is up on days through the growing season (spring to autumn equinox, season01 0 .. 0.5; on the site's hemisphere), dimmed by the air it crosses (air mass, Kasten and Young 1989; Meinel's 0.7^(AM^0.678)) as a share of the overhead sun's and hidden below a sloping ground's horizon (environment.groundSlopeDeg), its light the mean over those hours. Keyframes: a loop through keyframes in the order of their at01, from the last back to the first, moving evenly between them (each a direction for Distant, a position for Point), its light the mean over the loop.",
+          "description": "Where it is over time. Fixed: azimuthDeg and elevationDeg (Distant) or positionM (Point). Sun: the sun's path (a distant light whatever kind is not None): at environment.latitudeDeg, at the hours it is up on days through the growing season (spring to autumn equinox, season01 0 .. 0.5; on the site's hemisphere), dimmed by the air it crosses (air mass, Kasten and Young 1989; Meinel's 0.7^(AM^0.678)) as a share of the overhead sun's and hidden below a sloping ground's horizon (environment.groundSlopeDeg), its light the mean over those hours. The shade of the leaves is read toward six directions the hours are gathered into, each the mean of the nearest hours' directions weighted by their light. Keyframes: a loop through keyframes in the order of their at01, from the last back to the first, moving evenly between them (each a direction for Distant, a position for Point), its light the mean over the loop.",
           "$ref": "#/$defs/LightPath",
           "default": "Fixed"
         },
@@ -4819,7 +4819,7 @@
           "description": "The Keyframes path's keyframes.",
           "type": "array",
           "items": { "anyOf": [{ "$ref": "#/$defs/LightKeyframe" }, { "type": "null" }] },
-          "maxItems": 4,
+          "maxItems": 8,
           "default": []
         }
       },
@@ -4836,7 +4836,7 @@
           "default": "None"
         },
         "path": {
-          "description": "Where it is over time. Fixed: azimuthDeg and elevationDeg (Distant) or positionM (Point). Sun: the sun's path (a distant light whatever kind is not None): at environment.latitudeDeg, at the hours it is up on days through the growing season (spring to autumn equinox, season01 0 .. 0.5; on the site's hemisphere), dimmed by the air it crosses (air mass, Kasten and Young 1989; Meinel's 0.7^(AM^0.678)) as a share of the overhead sun's and hidden below a sloping ground's horizon (environment.groundSlopeDeg), its light the mean over those hours. Keyframes: a loop through keyframes in the order of their at01, from the last back to the first, moving evenly between them (each a direction for Distant, a position for Point), its light the mean over the loop.",
+          "description": "Where it is over time. Fixed: azimuthDeg and elevationDeg (Distant) or positionM (Point). Sun: the sun's path (a distant light whatever kind is not None): at environment.latitudeDeg, at the hours it is up on days through the growing season (spring to autumn equinox, season01 0 .. 0.5; on the site's hemisphere), dimmed by the air it crosses (air mass, Kasten and Young 1989; Meinel's 0.7^(AM^0.678)) as a share of the overhead sun's and hidden below a sloping ground's horizon (environment.groundSlopeDeg), its light the mean over those hours. The shade of the leaves is read toward six directions the hours are gathered into, each the mean of the nearest hours' directions weighted by their light. Keyframes: a loop through keyframes in the order of their at01, from the last back to the first, moving evenly between them (each a direction for Distant, a position for Point), its light the mean over the loop.",
           "$ref": "#/$defs/LightPath",
           "default": "Fixed"
         },
@@ -4873,7 +4873,7 @@
           "description": "The Keyframes path's keyframes.",
           "type": "array",
           "items": { "anyOf": [{ "$ref": "#/$defs/LightKeyframePatch" }, { "type": "null" }] },
-          "maxItems": 4,
+          "maxItems": 8,
           "default": []
         }
       },
@@ -10794,10 +10794,10 @@
           "default": 0.25
         },
         "environment.lights": {
-          "description": "Lights: up to 4, each a parameter (Light): what it is, how strong, and where over time. The light at a point is the sum of theirs, each averaged over its path: the shoots turn to the mean of its directions, weighted by its light there (phototropism), the leaves are lit and shaded by it, shaded shoots are shed by it, and at low gravity a seedling can set out toward it. Directions are in the plant's frame: an azimuth from +X (north) toward +Z (east), a compass bearing, and an elevation above the horizontal. The default is one distant light, fixed, from azimuth 45 and elevation 62: the sun over an open site.",
+          "description": "Lights: up to 8, each a parameter (Light): what it is, how strong, and where over time. The light at a point is the sum of theirs, each averaged over its path: the shoots turn to the mean of its directions, weighted by its light there (phototropism), the leaves are lit and shaded by it, shaded shoots are shed by it, and at low gravity a seedling can set out toward it. Directions are in the plant's frame: an azimuth from +X (north) toward +Z (east), a compass bearing, and an elevation above the horizontal. The default is one distant light, fixed, from azimuth 45 and elevation 62: the sun over an open site.",
           "type": "array",
           "items": { "anyOf": [{ "$ref": "#/$defs/LightPatch" }, { "type": "null" }] },
-          "maxItems": 4,
+          "maxItems": 8,
           "default": [{"kind":"Distant","path":"Fixed","strength":1,"azimuthDeg":45,"elevationDeg":62,"positionM":null,"keyframes":[]}]
         },
         "environment.latitudeDeg": {
@@ -13690,39 +13690,39 @@
         }
       },
       "patternProperties": {
-        "^environment\\.lights\\[[0-3]\\]$": { "anyOf": [{ "$ref": "#/$defs/LightPatch" }, { "type": "null" }] },
-        "^environment\\.lights\\[[0-3]\\]\\.kind$": {
+        "^environment\\.lights\\[[0-7]\\]$": { "anyOf": [{ "$ref": "#/$defs/LightPatch" }, { "type": "null" }] },
+        "^environment\\.lights\\[[0-7]\\]\\.kind$": {
           "description": "What it is. None: no light (the struct's default: an element past the default list, or past a list given whole, is none; one given within the default list starts as its light).",
           "$ref": "#/$defs/LightKind",
           "default": "None"
         },
-        "^environment\\.lights\\[[0-3]\\]\\.path$": {
-          "description": "Where it is over time. Fixed: azimuthDeg and elevationDeg (Distant) or positionM (Point). Sun: the sun's path (a distant light whatever kind is not None): at environment.latitudeDeg, at the hours it is up on days through the growing season (spring to autumn equinox, season01 0 .. 0.5; on the site's hemisphere), dimmed by the air it crosses (air mass, Kasten and Young 1989; Meinel's 0.7^(AM^0.678)) as a share of the overhead sun's and hidden below a sloping ground's horizon (environment.groundSlopeDeg), its light the mean over those hours. Keyframes: a loop through keyframes in the order of their at01, from the last back to the first, moving evenly between them (each a direction for Distant, a position for Point), its light the mean over the loop.",
+        "^environment\\.lights\\[[0-7]\\]\\.path$": {
+          "description": "Where it is over time. Fixed: azimuthDeg and elevationDeg (Distant) or positionM (Point). Sun: the sun's path (a distant light whatever kind is not None): at environment.latitudeDeg, at the hours it is up on days through the growing season (spring to autumn equinox, season01 0 .. 0.5; on the site's hemisphere), dimmed by the air it crosses (air mass, Kasten and Young 1989; Meinel's 0.7^(AM^0.678)) as a share of the overhead sun's and hidden below a sloping ground's horizon (environment.groundSlopeDeg), its light the mean over those hours. The shade of the leaves is read toward six directions the hours are gathered into, each the mean of the nearest hours' directions weighted by their light. Keyframes: a loop through keyframes in the order of their at01, from the last back to the first, moving evenly between them (each a direction for Distant, a position for Point), its light the mean over the loop.",
           "$ref": "#/$defs/LightPath",
           "default": "Fixed"
         },
-        "^environment\\.lights\\[[0-3]\\]\\.strength$": {
+        "^environment\\.lights\\[[0-7]\\]\\.strength$": {
           "description": "Its light: Distant, as a share of what the plant needs to grow as in full sun (1, the overhead sun's on the Sun path); Point, that at 1 m (inverse square: 4 lights a leaf 2 m from it as the sun would; a point nearer than 5 cm is lit as at 5 cm). A point's light past what the plant needs is all it needs.",
           "type": "number",
           "minimum": 0,
           "maximum": 100,
           "default": 1
         },
-        "^environment\\.lights\\[[0-3]\\]\\.azimuthDeg$": {
+        "^environment\\.lights\\[[0-7]\\]\\.azimuthDeg$": {
           "description": "Azimuth (deg) a Distant light comes from on the Fixed path.",
           "type": "number",
           "minimum": 0,
           "maximum": 360,
           "default": 45
         },
-        "^environment\\.lights\\[[0-3]\\]\\.elevationDeg$": {
+        "^environment\\.lights\\[[0-7]\\]\\.elevationDeg$": {
           "description": "Elevation (deg) a Distant light comes from on the Fixed path, above the horizontal.",
           "type": "number",
           "minimum": -20,
           "maximum": 90,
           "default": 62
         },
-        "^environment\\.lights\\[[0-3]\\]\\.positionM$": {
+        "^environment\\.lights\\[[0-7]\\]\\.positionM$": {
           "description": "Where a Point light is on the Fixed path, [x, y, z] (m, the plant's frame: the base at the origin, +Y up). null: nowhere, no light.",
           "items": { "type": "number" },
           "minItems": 3,
@@ -13730,37 +13730,37 @@
           "type": ["array", "null"],
           "default": null
         },
-        "^environment\\.lights\\[[0-3]\\]\\.positionM\\[[0-2]\\]$": { "type": "number" },
-        "^environment\\.lights\\[[0-3]\\]\\.keyframes$": {
+        "^environment\\.lights\\[[0-7]\\]\\.positionM\\[[0-2]\\]$": { "type": "number" },
+        "^environment\\.lights\\[[0-7]\\]\\.keyframes$": {
           "description": "The Keyframes path's keyframes.",
           "type": "array",
           "items": { "anyOf": [{ "$ref": "#/$defs/LightKeyframePatch" }, { "type": "null" }] },
-          "maxItems": 4,
+          "maxItems": 8,
           "default": []
         },
-        "^environment\\.lights\\[[0-3]\\]\\.keyframes\\[[0-3]\\]$": { "anyOf": [{ "$ref": "#/$defs/LightKeyframePatch" }, { "type": "null" }] },
-        "^environment\\.lights\\[[0-3]\\]\\.keyframes\\[[0-3]\\]\\.at01$": {
+        "^environment\\.lights\\[[0-7]\\]\\.keyframes\\[[0-7]\\]$": { "anyOf": [{ "$ref": "#/$defs/LightKeyframePatch" }, { "type": "null" }] },
+        "^environment\\.lights\\[[0-7]\\]\\.keyframes\\[[0-7]\\]\\.at01$": {
           "description": "When, as a share of the loop. null (the default): no keyframe.",
           "type": ["number", "null"],
           "minimum": 0,
           "maximum": 1,
           "default": null
         },
-        "^environment\\.lights\\[[0-3]\\]\\.keyframes\\[[0-3]\\]\\.azimuthDeg$": {
+        "^environment\\.lights\\[[0-7]\\]\\.keyframes\\[[0-7]\\]\\.azimuthDeg$": {
           "description": "Azimuth (deg) a Distant light comes from here.",
           "type": "number",
           "minimum": 0,
           "maximum": 360,
           "default": 45
         },
-        "^environment\\.lights\\[[0-3]\\]\\.keyframes\\[[0-3]\\]\\.elevationDeg$": {
+        "^environment\\.lights\\[[0-7]\\]\\.keyframes\\[[0-7]\\]\\.elevationDeg$": {
           "description": "Elevation (deg) a Distant light comes from here.",
           "type": "number",
           "minimum": -20,
           "maximum": 90,
           "default": 62
         },
-        "^environment\\.lights\\[[0-3]\\]\\.keyframes\\[[0-3]\\]\\.positionM$": {
+        "^environment\\.lights\\[[0-7]\\]\\.keyframes\\[[0-7]\\]\\.positionM$": {
           "description": "Where a Point light is here, [x, y, z] (m). null: not a keyframe of a Point light.",
           "items": { "type": "number" },
           "minItems": 3,
@@ -13768,7 +13768,7 @@
           "type": ["array", "null"],
           "default": null
         },
-        "^environment\\.lights\\[[0-3]\\]\\.keyframes\\[[0-3]\\]\\.positionM\\[[0-2]\\]$": { "type": "number" },
+        "^environment\\.lights\\[[0-7]\\]\\.keyframes\\[[0-7]\\]\\.positionM\\[[0-2]\\]$": { "type": "number" },
         "^orders\\[0\\]$": { "anyOf": [{ "$ref": "#/$defs/OrderParamsPatch" }, { "type": "null" }] },
         "^orders\\[[1-9][0-9]*\\]$": { "anyOf": [{ "$ref": "#/$defs/OrderParamsLateralPatch" }, { "type": "null" }] },
         "^orders\\[0\\]\\.lengthM$": {

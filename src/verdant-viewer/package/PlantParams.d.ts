@@ -844,13 +844,13 @@ export interface VerdantEnvironment {
   gravimorphism: number;
   /** Gravimorphism: Built as in 0 g Below. Range 0.01 .. 1. Default 0.25. */
   gravimorphismFloorG: number;
-  /** Lights: up to 4, each a parameter (Light): what it is, how strong, and where over time. The
+  /** Lights: up to 8, each a parameter (Light): what it is, how strong, and where over time. The
    * light at a point is the sum of theirs, each averaged over its path: the shoots turn to the
    * mean of its directions, weighted by its light there (phototropism), the leaves are lit and
    * shaded by it, shaded shoots are shed by it, and at low gravity a seedling can set out toward
    * it. Directions are in the plant's frame: an azimuth from +X (north) toward +Z (east), a
    * compass bearing, and an elevation above the horizontal. The default is one distant light,
-   * fixed, from azimuth 45 and elevation 62: the sun over an open site. At most 4; each element's members not given take their defaults (the default list's element there, else the struct's), and a list given whole replaces the list: the elements past it take the struct's defaults. Default [{"kind": "Distant"}]. */
+   * fixed, from azimuth 45 and elevation 62: the sun over an open site. At most 8; each element's members not given take their defaults (the default list's element there, else the struct's), and a list given whole replaces the list: the elements past it take the struct's defaults. Default [{"kind": "Distant"}]. */
   lights: VerdantLight[];
   /** Latitude (deg) of the site, north positive: where a light on the Sun path stands. Range -90 .. 90. Default 45. */
   latitudeDeg: number;
@@ -969,7 +969,9 @@ export interface VerdantLight {
    * at the hours it is up on days through the growing season (spring to autumn equinox, season01
    * 0 .. 0.5; on the site's hemisphere), dimmed by the air it crosses (air mass, Kasten and Young
    * 1989; Meinel's 0.7^(AM^0.678)) as a share of the overhead sun's and hidden below a sloping
-   * ground's horizon (environment.groundSlopeDeg), its light the mean over those hours.
+   * ground's horizon (environment.groundSlopeDeg), its light the mean over those hours. The
+   * shade of the leaves is read toward six directions the hours are gathered into, each the mean
+   * of the nearest hours' directions weighted by their light.
    * Keyframes: a loop through keyframes in the order of their at01, from the last back to the
    * first, moving evenly between them (each a direction for Distant, a position for Point), its
    * light the mean over the loop. Default "Fixed". */
@@ -986,7 +988,7 @@ export interface VerdantLight {
   /** Where a Point light is on the Fixed path, [x, y, z] (m, the plant's frame: the base at the
    * origin, +Y up). null: nowhere, no light. Default null. */
   positionM: [number, number, number] | null;
-  /** The Keyframes path's keyframes. At most 4; each element's members not given take their defaults (the default list's element there, else the struct's), and a list given whole replaces the list: the elements past it take the struct's defaults. Default []. */
+  /** The Keyframes path's keyframes. At most 8; each element's members not given take their defaults (the default list's element there, else the struct's), and a list given whole replaces the list: the elements past it take the struct's defaults. Default []. */
   keyframes: VerdantLightKeyframe[];
 }
 
