@@ -69,9 +69,10 @@ export interface TreeMesh extends TreeTubes {
   /** Its copies of each template part there in the season. */
   Sets: TreeSet[];
   /**
-   * Its leaves' area seen from a ray from any side, on average, square
-   * metres (half their sheets', as TreeShade's): all it grows, whatever the
-   * season. For the light through its crown to the ground (NearTrees.Stand).
+   * The shadow its leaves (and the twig clusters they grow in) cast seen
+   * from any side, on average, square metres (TreeWorker's TemplateShadow):
+   * all it grows, whatever the season. For the light through its crown to
+   * the ground (NearTrees.Stand).
    */
   CrownArea: number;
   /** Its leaves' material: the light through a leaf (each of red, green, blue), and its underside's albedo over its upper side's (w: 1 where leaves have two sides). */

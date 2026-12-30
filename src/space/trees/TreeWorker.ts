@@ -97,7 +97,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
   const rest: number[] = [];
   const restAt: number[] = [];
   const restThere: boolean[] = [];
-  /** Its leaves' area seen from any side, on average, all it grows (TreeMesh.CrownArea). */
+  /** The shadow its leaves cast seen from any side, on average, all it grows (TreeMesh.CrownArea: see TemplateShadow). */
   let crownArea = 0;
   /** Where leaves (and cones) grow: the points the clusters are fitted to. */
   const foliage: number[] = [];
@@ -261,7 +261,7 @@ function Merge(plant: Plant, season: number, leafScale: number, tint: number, tr
     const scale = FoliageScale(template, leafScale);
     // (Every copy it grows, whatever the season: the crown at its leafiest.)
     if (template.parts.some((part) => part.material === 'leaves')) {
-      const { instances: I } = DecodeInstances(set), area = TemplateArea(template);
+      const { instances: I } = DecodeInstances(set), area = TemplateShadow(template);
       for (let j = 0; j < set.count; j++) {
         const o = j * LeafInstanceStride;
         crownArea += area * (Math.hypot(I[o + 3], I[o + 4], I[o + 5]) * scale) ** 2;
@@ -903,6 +903,106 @@ function TemplateArea(template: Template) {
     }
   }
   return area;
+}
+
+/** Directions a template's shadow is taken along (TemplateShadow): its axes and the diagonals between them (one of each opposite pair: a shadow's the same from either side). */
+const ShadowDirections = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1], [-1, 1, 1], [1, -1, 1], [1, 1, -1]].map((d) => d.map((x) => x / Math.hypot(...d)));
+/** Cells a side of the grid a template's shadow is gathered on (TemplateShadow). */
+const ShadowCells = 24;
+
+/**
+ * The shadow a template casts, on average over the directions round it
+ * (ShadowDirections), square metres at its instance's size 1: all its
+ * parts at their finest, wood and leaves, as they hide each other. Each
+ * triangle as seen along a direction is cut to the cells of a grid across
+ * the template it lies in (ClippedArea), and in each cell the triangles
+ * there cover it as leaves fall over each other at random (each its share
+ * of the cell, 1 - the product of what each leaves open), so a leaf
+ * thinner than a cell (a needle) still counts, and leaves on top of each
+ * other (a twig cluster's, a needle's own sides) don't count twice. For the light through a crown
+ * (TreeMesh.CrownArea): what its triangles' area alone (TemplateArea) makes
+ * of a dense twig cluster is far more than it hides.
+ */
+function TemplateShadow(template: Template) {
+  const meshes = template.parts.map((part) => part.lods.find((lod): lod is MeshStream => !!lod && lod.vertexCount > 0)).filter((mesh) => !!mesh);
+  if (!meshes.length)
+    return 0;
+  let total = 0;
+  const cells = new Float64Array(ShadowCells * ShadowCells);
+  for (const d of ShadowDirections) {
+    // Two axes square to the direction, and everything's place along them.
+    const a = Math.abs(d[0]) < 0.9 ? [0, d[2], -d[1]] : [-d[2], 0, d[0]], al = Math.hypot(a[0], a[1], a[2]);
+    for (let k = 0; k < 3; k++) a[k] /= al;
+    const b = [d[1] * a[2] - d[2] * a[1], d[2] * a[0] - d[0] * a[2], d[0] * a[1] - d[1] * a[0]];
+    const flat = meshes.map((mesh) => {
+      const p = mesh.position, out = new Float64Array(mesh.vertexCount * 2);
+      for (let v = 0; v < mesh.vertexCount; v++) {
+        out[v * 2] = p[v * 3] * a[0] + p[v * 3 + 1] * a[1] + p[v * 3 + 2] * a[2];
+        out[v * 2 + 1] = p[v * 3] * b[0] + p[v * 3 + 1] * b[1] + p[v * 3 + 2] * b[2];
+      }
+      return out;
+    });
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const f of flat)
+      for (let v = 0; v < f.length; v += 2) {
+        x0 = Math.min(x0, f[v]); x1 = Math.max(x1, f[v]);
+        y0 = Math.min(y0, f[v + 1]); y1 = Math.max(y1, f[v + 1]);
+      }
+    const cell = Math.max(x1 - x0, y1 - y0, 1e-6) / ShadowCells, cellArea = cell * cell;
+    cells.fill(0);
+    const at = (x: number, lo: number) => Math.min(ShadowCells - 1, Math.max(0, Math.floor((x - lo) / cell)));
+    meshes.forEach((mesh, m) => {
+      const f = flat[m], index = mesh.index;
+      for (let t = 0; t + 2 < index.length; t += 3) {
+        const i = index[t] * 2, j = index[t + 1] * 2, k = index[t + 2] * 2;
+        const area = Math.abs((f[j] - f[i]) * (f[k + 1] - f[i + 1]) - (f[k] - f[i]) * (f[j + 1] - f[i + 1])) / 2;
+        if (!(area > 0))
+          continue;
+        const ci0 = at(Math.min(f[i], f[j], f[k]), x0), ci1 = at(Math.max(f[i], f[j], f[k]), x0);
+        const cj0 = at(Math.min(f[i + 1], f[j + 1], f[k + 1]), y0), cj1 = at(Math.max(f[i + 1], f[j + 1], f[k + 1]), y0);
+        const triangle = [f[i], f[i + 1], f[j], f[j + 1], f[k], f[k + 1]];
+        for (let cj = cj0; cj <= cj1; cj++)
+          for (let ci = ci0; ci <= ci1; ci++) {
+            const inside = ci0 === ci1 && cj0 === cj1 ? area : ClippedArea(triangle, x0 + ci * cell, y0 + cj * cell, cell);
+            // (What it leaves open of the cell, as a log: one it covers whole is covered whatever else is there.)
+            if (inside > 0)
+              cells[cj * ShadowCells + ci] += Math.log(Math.max(1e-9, 1 - Math.min(1, inside / cellArea)));
+          }
+      }
+    });
+    for (const c of cells)
+      total += cellArea * (1 - Math.exp(c));
+  }
+  return total / ShadowDirections.length;
+}
+
+/** The area of a triangle (x, y three times) inside the square from (x0, y0), `side` a side: the triangle cut to each of its edges in turn. */
+function ClippedArea(triangle: number[], x0: number, y0: number, side: number) {
+  let poly = triangle;
+  const cut = (inside: (x: number, y: number) => number) => {
+    const out: number[] = [];
+    for (let v = 0; v < poly.length; v += 2) {
+      const w = (v + 2) % poly.length;
+      const ax = poly[v], ay = poly[v + 1], bx = poly[w], by = poly[w + 1], da = inside(ax, ay), db = inside(bx, by);
+      if (da >= 0)
+        out.push(ax, ay);
+      if ((da >= 0) !== (db >= 0)) {
+        const t = da / (da - db);
+        out.push(ax + (bx - ax) * t, ay + (by - ay) * t);
+      }
+    }
+    poly = out;
+  };
+  cut((x) => x - x0);
+  cut((x) => x0 + side - x);
+  cut((_, y) => y - y0);
+  cut((_, y) => y0 + side - y);
+  let twice = 0;
+  for (let v = 0; v < poly.length; v += 2) {
+    const w = (v + 2) % poly.length;
+    twice += poly[v] * poly[w + 1] - poly[w] * poly[v + 1];
+  }
+  return Math.abs(twice) / 2;
 }
 
 /**
