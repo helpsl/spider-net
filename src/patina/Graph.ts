@@ -14,6 +14,9 @@ import type { Category, FlowEdge, FlowGraph, FlowNode, Issue, NodeSpec, ParamDef
  * In others it is one node, with a pin for an input that is worked out rather than set. The
  * graph shows one at a time (`path`: the nodes opened to get there). A built-in one that is
  * changed becomes the material's own.
+ *
+ * A whole material is a node too, over the look below it. Opened, it is a graph as the first
+ * one is, with sub-flows of its own (a Scope): the names in one mean nothing in another.
  */
 
 /** The nodes that aren't stages: what is measured on the part, and the finished material. */
@@ -49,8 +52,19 @@ export interface SubflowOutput { name: string; expression: string; }
 /** One graph: the material's (no `about`), or a sub-flow's. */
 interface Flow { nodes: StageNode[]; ends: FlowNode[]; about?: About; }
 
-/** `open`: the sub-flow that is shown, if it is the material's own. */
-interface Snapshot { material: MaterialHead; own: Record<string, Definition>; root: Flow; open?: Flow; }
+/** A material that is opened: what is shown, or what that is in. */
+interface Scope {
+  /** The material but for its stages. */
+  material: MaterialHead;
+  /** Its library: the sub-flows of its own. */
+  own: Record<string, Definition>;
+  root: Flow;
+  /** How long the path to it is, and what it was when it was opened. */
+  depth: number;
+  opened: string;
+}
+/** `scopes`: the first material, and those opened in it; `open`: the sub-flow that is shown, if it is its material's own. */
+interface Snapshot { scopes: Scope[]; path: MaterialGraph['path']; open?: Flow; }
 /** The sub-flow stages of the graph that is shown, with what each is given. */
 export interface Settings { id: string; name: string; type: SubflowType; given: Record<string, unknown>; conditions: Condition[]; }
 
@@ -70,11 +84,9 @@ export class MaterialGraph {
   private conditions: Condition[];
   /** The names of what is measured on the part. */
   private surface: string[];
-  /** The material but for its stages. */
-  material: MaterialHead = {};
-  /** The material's own sub-flows, without their subflows' insides. */
-  private own: Record<string, Definition> = {};
-  private root: Flow = { nodes: [], ends: [] };
+  private scope: Scope = { material: {}, own: {}, root: { nodes: [], ends: [] }, depth: 0, opened: '' };
+  /** Those that the scope is in, the first material first. */
+  private outer: Scope[] = [];
   /** The one that is shown, and the way to it. */
   private flow: Flow = this.root;
   path: { name: string, type: string }[] = [];
@@ -92,16 +104,35 @@ export class MaterialGraph {
 
   // ---- a material in and out
 
-  load({ stages, subflows, ...material }: Material) {
-    const before = [this.material, this.own] as const;
-    this.material = material;
-    this.own = structuredClone(subflows ?? {});
+  /** The material that is shown, or whose sub-flow is: but for its stages. */
+  get material() { return this.scope.material; }
+  set material(material: MaterialHead) { this.scope.material = material; }
+  private get own() { return this.scope.own; }
+  private get root() { return this.scope.root; }
+  private get first() { return this.outer[0] ?? this.scope; }
+  /** The name of the material that all of this is. */
+  get name() { return this.first.material.name; }
+  /** Whether what is shown is, or is in, a material that is a node of another. */
+  get nested() { return this.outer.length > 0; }
+
+  /** Something done with what the names mean in another material. */
+  private within<T>(scope: Scope, run: () => T): T {
+    const now = this.scope;
+    this.scope = scope;
     try {
-      this.root = this.flowOf(stages, [SurfaceId, ConditionsId, MaterialId]);
-    } catch (error) {
-      [this.material, this.own] = before;
-      throw error;
+      return run();
+    } finally {
+      this.scope = now;
     }
+  }
+  private scopeOf({ stages, library, ...material }: Material, depth: number): Scope {
+    const scope: Scope = { material, own: structuredClone(library ?? {}), root: { nodes: [], ends: [] }, depth, opened: '' };
+    scope.root = this.within(scope, () => this.flowOf(stages, [SurfaceId, ConditionsId, MaterialId]));
+    return scope;
+  }
+  load(material: Material) {
+    this.scope = this.scopeOf(material, 0);
+    this.outer = [];
     this.show([]);
     this.sort();
     this.arrange();
@@ -109,33 +140,59 @@ export class MaterialGraph {
 
   /** The material: with the sub-flows of its own, and those it uses that are kept. */
   toMaterial(): Material {
-    const stages = this.root.nodes.map((n) => this.stageOf(n));
-    const subflows = { ...this.own };
-    const add = (list: Stage[]) => {
-      for (const { type } of list) {
-        const kept = !(type in subflows) && !this.types.has(type) && this.kept[type];
-        if (kept) {
-          subflows[type] = kept;
-          add(kept.stages);
+    let made = this.written(this.scope), { opened, depth } = this.scope;
+    for (const scope of this.outer.toReversed()) {
+      made = this.written(JSON.stringify(made) === opened ? scope : { ...scope, own: { ...scope.own, [this.path[depth - 1].type]: AsNode(made) } });
+      ({ opened, depth } = scope);
+    }
+    return made;
+  }
+  private written(scope: Scope): Material {
+    return this.within(scope, () => {
+      const stages = this.root.nodes.map((n) => this.stageOf(n));
+      const library = { ...this.own };
+      const add = (list: Stage[]) => {
+        for (const { type } of list) {
+          const kept = !(type in library) && !this.types.has(type) && this.kept[type];
+          if (kept) {
+            library[type] = kept;
+            add(kept.stages);
+          }
         }
-      }
-    };
-    [stages, ...Object.values(this.own).map((d) => d.stages)].forEach(add);
-    return { ...this.material, ...Object.keys(subflows).length ? { subflows } : {}, stages };
+      };
+      [stages, ...Object.values(this.own).filter((d) => !IsMaterial(d)).map((d) => d.stages)].forEach(add);
+      return { ...this.material, ...Object.keys(library).length ? { library } : {}, stages };
+    });
   }
 
   snapshot(): string {
     const open = this.flow.about && !this.shared ? this.flow : undefined;
-    return JSON.stringify({ material: this.material, own: this.own, root: this.root, open } satisfies Snapshot);
+    return JSON.stringify({ scopes: [...this.outer, this.scope], path: this.path, open } satisfies Snapshot);
   }
   restore(text: string) {
-    const { material, own, root, open } = JSON.parse(text) as Snapshot;
-    this.material = material;
-    this.own = own;
-    this.root = root;
-    // (still in the one that is shown, if there is such a one)
-    const lost = this.path.findIndex(({ type }) => !this.subflow(type));
-    this.show(lost < 0 ? this.path : this.path.slice(0, lost), open);
+    const { scopes, path, open } = JSON.parse(text) as Snapshot;
+    this.scope = scopes.pop()!;
+    this.outer = scopes;
+    this.path = path;
+    this.show(path, open);
+  }
+
+  /** The material of a node, opened: `path` leads to it. */
+  private openMaterial(path: MaterialGraph['path']) {
+    const scope = this.scopeOf(this.definition(path.at(-1)!.type) as Material, path.length);
+    this.outer.push(this.scope);
+    this.scope = scope;
+    this.flow = this.root;
+    this.sort();
+    this.arrange();
+    scope.opened = JSON.stringify(this.written(scope));
+  }
+  /** Back in what it is a node of, whose own it is if it was changed. */
+  private closeMaterial() {
+    const made = this.written(this.scope), { opened, depth } = this.scope;
+    this.scope = this.outer.pop()!;
+    if (JSON.stringify(made) !== opened)
+      this.own[this.path[depth - 1].type] = AsNode(made);
   }
 
   // ---- sub-flows
@@ -176,18 +233,25 @@ export class MaterialGraph {
       return this.typeOf(type, this.own[type] ?? this.kept[type]);
     return this.builtins.get(type);
   }
-  private typeOf(type: string, { description = '', inputs = {}, outputs = {}, stages }: Definition): SubflowType {
-    const inner = stages.map((s) => ({ s, f: this.types.has(s.type) ? undefined : this.subflow(s.type) }));
-    const growth = inner.some(({ s, f }) => s.type === 'growth' || f?.growth);
-    return {
-      type, description, growth, builtin: false, outputs: Object.keys(outputs), definition: { inputs, outputs, stages },
-      makes: growth || inner.some(({ s, f }) => (f ?? this.types.get(s.type))?.makes === 'layer') ? 'layer' : 'value',
-      properties: Object.entries(inputs).map(([name, input]) => {
-        const { default: standard, description: about = '', least, most } = isObject(input) ? input as Exclude<Input, InputValue> : { default: input as InputValue };
-        return { name, kind: 'expression', description: about, needed: false, default: standard, ...least !== undefined && most !== undefined && { least, most } };
-      }),
-    };
+  private typeOf(type: string, definition: Definition): SubflowType {
+    const { description = '', stages } = definition, material = IsMaterial(definition);
+    const inputs = material ? { where: { default: 1, description: 'where it goes over what is there, 0 to 1' }, ...definition.params } : definition.inputs ?? {};
+    const outputs = material ? ['mask'] : Object.keys(definition.outputs ?? {});
+    return this.within(material ? this.insideOf(definition) : this.scope, () => {
+      const inner = stages.map((s) => ({ s, f: this.types.has(s.type) ? undefined : this.subflow(s.type) }));
+      const growth = inner.some(({ s, f }) => s.type === 'growth' || f?.growth);
+      return {
+        type, description, growth, builtin: false, material, outputs, definition,
+        makes: material || growth || inner.some(({ s, f }) => (f ?? this.types.get(s.type))?.makes === 'layer') ? 'layer' : 'value',
+        properties: Object.entries<Input>(inputs).map(([name, input]) => {
+          const { default: standard, description: about = '', least, most } = isObject(input) ? input as Exclude<Input, InputValue> : { default: input as InputValue };
+          return { name, kind: 'expression', description: about, needed: false, default: standard, ...least !== undefined && most !== undefined && { least, most } };
+        }),
+      };
+    });
   }
+  /** What the names in a material mean, to look at it without opening it. */
+  private insideOf({ library = {} }: Definition): Scope { return { material: {}, own: library, root: { nodes: [], ends: [] }, depth: 0, opened: '' }; }
   private type(kind: string): StageType {
     const type = this.types.get(kind) ?? this.subflow(kind);
     if (!type)
@@ -224,21 +288,29 @@ export class MaterialGraph {
   private conditionsOf(type: SubflowType): Condition[] {
     const text = JSON.stringify(type.definition.stages) + JSON.stringify(type.definition.inputs ?? {});
     const reads = (name: string) => new RegExp(`(?<![\\w"])${name}\\b(?!")|"${name}"(?!:)`).test(text);
-    const inner = type.definition.stages.flatMap((s) => this.types.has(s.type) || s.type === type.type ? [] : this.conditionsOf(this.subflow(s.type)!).map((c) => c.name));
+    const inner = this.within(type.material ? this.insideOf(type.definition) : this.scope, () =>
+      type.definition.stages.flatMap((s) => this.types.has(s.type) || s.type === type.type ? [] : this.conditionsOf(this.subflow(s.type)!).map((c) => c.name)));
     const more = new Set([...inner, ...reads('surfaceHumidity') ? ['humidity', 'airTemperature', 'surfaceTemperature'] : [], ...reads('dewPoint') || reads('frostPoint') ? ['humidity', 'airTemperature'] : []]);
     return this.conditions.filter(({ name }) => !(type.properties.some((p) => p.name === name)) && (more.has(name) || reads(name)));
   }
   /** Whether a sub-flow is, or has in it, another. */
   private holds(type: string, other: string): boolean {
-    return type === other || (!this.types.has(type) && (this.definition(type)?.stages.some((s) => this.holds(s.type, other)) ?? false));
+    const definition = this.types.has(type) ? undefined : this.definition(type);
+    return type === other || (!!definition && !IsMaterial(definition) && definition.stages.some((s) => this.holds(s.type, other)));   // (a material has its own)
   }
   /** Whether anything grows on the material. */
-  grows() { return this.root.nodes.some((n) => n.kind === 'growth' || (!this.types.has(n.kind) && this.subflow(n.kind)?.growth)); }
+  grows() { return !this.nested && this.root.nodes.some((n) => n.kind === 'growth' || (!this.types.has(n.kind) && this.subflow(n.kind)?.growth)); }
 
   /** Shows the graph at the end of a path: the material's, or a sub-flow's (as it was left, if given). */
   show(path: MaterialGraph['path'], left?: Flow) {
+    const isIn = ({ depth }: Scope) => depth <= path.length && this.path.slice(0, depth).every((p, i) => p.name === path[i].name && p.type === path[i].type);
+    while (this.nested && !isIn(this.scope))
+      this.closeMaterial();
     this.path = path;
-    const type = path.at(-1)?.type;
+    for (let at = this.scope.depth + 1; at <= path.length; ++at)
+      if (IsMaterial(this.definition(path[at - 1].type)!))
+        this.openMaterial(path.slice(0, at));
+    const type = path.length > this.scope.depth ? path.at(-1)!.type : undefined;
     this.shared = '';
     if (type === undefined) {
       this.flow = this.root;
@@ -279,7 +351,7 @@ export class MaterialGraph {
     if (this.flow !== this.root)
       change(this.root);
     for (const name of Object.keys(this.own))
-      if (name !== this.flow.about?.name) {
+      if (name !== this.flow.about?.name && !IsMaterial(this.own[name])) {
         const flow = this.open(name);
         if (change(flow))
           this.own[name] = this.definitionOf(flow);
@@ -406,7 +478,8 @@ export class MaterialGraph {
     if (!node || this.types.has(node.kind))
       return undefined;
     const name = this.freeType(node.kind.replace(/\d+$/, ''));
-    this.own[name] = { ...structuredClone(this.definition(node.kind)!), name };
+    const copy = { ...structuredClone(this.definition(node.kind)!), name };
+    this.own[name] = IsMaterial(copy) ? AsNode(copy as Material) : copy;
     node.kind = name;
     this.changed();
     return name;
@@ -712,7 +785,7 @@ export class MaterialGraph {
     return [
       ...[...this.types.values()].filter((t) => t.type !== 'mask' || !hasMask).map((t): NodeSpec =>
         ({ type: t.type, title: capital(t.type), category: MenuCategory[t.makes], description: t.description, ...spec(t.type, [''], []) })),
-      ...this.addable().map((t): NodeSpec => ({ type: t.type, title: capital(t.type), category: MenuCategory.subflow, description: t.description, ...spec(t.type, [''], []) })),
+      ...this.addable().map((t): NodeSpec => ({ type: t.type, title: capital(t.type), category: MenuCategory.subflow, description: t.material ? `The whole material, over what is there: ${t.description}` : t.description, ...spec(t.type, [''], []) })),
       { type: SurfaceId, title: 'The part', category: Hidden('end'), description: 'Measured on the part itself: how convex it is, its creases, how shut in, where hands rest', inputs: [], outputs: this.surface.map((name, i) => value(`out:${i}`, name)), params: [] },
       { type: MaterialId, title: 'Material', category: Hidden('end'), description: 'The finished look, and up to three values for the masks image', inputs: [{ name: 'below', type: 'look', label: 'look' }, ...['red', 'green', 'blue'].map((c, i) => value(`debug:${i}`, `masks: ${c}`))], outputs: [], params: [] },
       { type: ConditionsId, title: 'Conditions', category: Hidden('end'), description: 'What the part is in: what grows goes by them', inputs: [], outputs: [...this.conditions.map((c) => c.name), ...Derived].map((name, i) => value(`out:${i}`, name)), params: [] },
@@ -883,7 +956,7 @@ export class MaterialGraph {
     node.names = names;
   }
 
-  /** What is read before what reads it, then the layers as they are chained; otherwise in the order they were. */
+  /** What is read before what reads it, and the layers as they are chained; otherwise in the order they were. */
   private sort() {
     const known = this.known(), { nodes } = this.flow;
     const makers = new Map(nodes.flatMap((n) => n.names.map((name) => [name, n] as const)));
@@ -901,8 +974,7 @@ export class MaterialGraph {
       layers.slice(0, Math.max(0, layers.indexOf(node))).forEach(visit);   // (a sub-flow that paints and is read: after those below it)
       sorted.push(node);
     };
-    nodes.filter((n) => !layers.includes(n)).forEach(visit);
-    layers.forEach(visit);
+    nodes.forEach(visit);
     this.flow.nodes = sorted;
   }
 
@@ -968,7 +1040,7 @@ export class MaterialGraph {
 
   /** An error of Patina's ("worn_paint: grime.expression: ..."), at the node it is about. */
   issue(message: string): Issue {
-    const text = this.material.name && message.startsWith(`${this.material.name}: `) ? message.slice(this.material.name.length + 2) : message;
+    const text = this.name && message.startsWith(`${this.name}: `) ? message.slice(this.name.length + 2) : message;
     const [, whole = '', rest = text] = /^([^:"]+): ([^]*)$/.exec(text) ?? [];
     const { nodes } = this.flow, inside = this.path.map((p) => `${p.name}_`).join('');
     const where = whole.replace(/^let\./, '').startsWith(inside) ? whole.replace(inside, '') : whole;
@@ -983,6 +1055,10 @@ export class MaterialGraph {
     return { level: 'error', node: node?.id ?? (this.flow.about ? OutputsId : MaterialId), message: node ? rest : text };
   }
 }
+
+/** Whether a sub-flow is a whole material: what others are given is `inputs`, not `params`. */
+function IsMaterial(definition: Definition) { return definition.params !== undefined; }
+function AsNode(material: Material): Definition { return { ...material, params: material.params ?? {} }; }
 
 // ---- fields
 

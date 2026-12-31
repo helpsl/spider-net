@@ -53,10 +53,14 @@ export interface Condition { name: string; description: string; default: number;
 /** A sub-flow's input: its default alone, or with what it is and its limits. A string is an expression. */
 export type Input = InputValue | { default: InputValue, description?: string, least?: number, most?: number };
 export type InputValue = number | number[] | string;
-/** A sub-flow: stages, with what they are given and what they give (Patina's README, "Sub-flows"). */
-export interface Definition { name?: string; description?: string; inputs?: Record<string, Input>; outputs?: Record<string, string | number>; stages: Stage[]; }
+/** A sub-flow: stages, with what they are given and what they give (Patina's README, "Sub-flows"). Or, with `params`, a whole Material, to go over another. */
+export interface Definition {
+  name?: string; description?: string; inputs?: Record<string, Input>; outputs?: Record<string, string | number>; stages: Stage[];
+  params?: Material['params']; library?: Material['library'];
+  [more: string]: unknown;
+}
 /** One as a type of stage: its properties are its inputs. */
-export interface SubflowType extends StageType { outputs: string[]; growth: boolean; builtin: boolean; definition: Definition; }
+export interface SubflowType extends StageType { outputs: string[]; growth: boolean; builtin: boolean; /** A whole material: `where` says where it goes over what is there. */ material: boolean; definition: Definition; }
 
 /** The materials by kind, and what goes with each. Without the library built in: {}. */
 export interface Catalogue {
@@ -148,7 +152,7 @@ export interface Material {
   params?: Record<string, number | number[]>;
   stages: Stage[];
   /** Sub-flows of its own, by name: used as stages are, before the built-in ones. */
-  subflows?: Record<string, Definition>;
+  library?: Record<string, Definition>;
   /** What it is in, for what grows on it. */
   conditions?: Conditions;
   /** Up to three values, shown in the masks image. */
