@@ -104,6 +104,9 @@ function Control(name: string, value: number | number[], set: (value: number | n
   return label;
 }
 
+/** Where a whole material goes until it is told. */
+const Patches = 'smooth(0.45, 0.55, fbm(25, 4, 3))';
+
 /** The part some materials show best on. */
 const Best: Record<string, string> = Object.fromEntries(([
   ['Broken block', 'granite basalt sandstone limestone travertine marble slate onyx alabaster porphyry gneiss rock mortar sintered ice regolith rubble'],
@@ -121,7 +124,7 @@ const Bedded = (name: string, preset: string) => ['Broken block', 'Rock face, 2 
 function WithoutFinerGrowth(material: Material): Material {
   const coarse = <T extends { stages?: Material['stages'] }>(of: T): T =>
     ({ ...of, stages: of.stages?.map((stage) => stage.type === 'dendrites' ? { ...stage, fine: 0 } : stage) });
-  return { ...coarse(material), ...(material.subflows && { subflows: Object.fromEntries(Object.entries(material.subflows).map(([name, flow]) => [name, coarse(flow)])) }) };
+  return { ...coarse(material), ...(material.library && { library: Object.fromEntries(Object.entries(material.library).map(([name, flow]) => [name, coarse(flow)])) }) };
 }
 
 class Editor {
@@ -225,6 +228,10 @@ class Editor {
         this.step(key === 'y' || e.shiftKey ? 1 : -1);
       }
     });
+    $('patina-library-keep').addEventListener('click', () => this.attempt(() => { const name = this.graph.keepMaterial(); return this.shelved(`${name} is in your library, for others to have as a node`); }));
+    $('patina-library-save').addEventListener('click', () => this.saveLibrary());
+    $('patina-library-load').addEventListener('change', (e) => void this.loadLibrary(e.target as HTMLInputElement));
+    this.shelf();
     const json = $<HTMLDetailsElement>('patina-json');
     json.addEventListener('toggle', () => this.writeJson());
     $('patina-json-apply').addEventListener('click', () => {
@@ -299,7 +306,7 @@ class Editor {
   private enter(id: string | undefined) {
     this.settle();
     if (!id || !this.graph.enter(id)) {
-      status.textContent = 'Select a sub-flow first, or double-click one';
+      status.textContent = 'Select a sub-flow or a material’s node first, or double-click one';
       return;
     }
     this.moved();
@@ -331,18 +338,60 @@ class Editor {
       return button;
     };
     const { path } = this.graph;
-    $('patina-path').replaceChildren(at(Words(this.graph.material.name ?? 'material'), [], !path.length),
+    $('patina-path').replaceChildren(at(Words(this.graph.name ?? 'material'), [], !path.length),
       ...path.flatMap((p, i) => ['›', at(`${p.name}: ${Words(p.type)}`, path.slice(0, i + 1), i === path.length - 1)]));
+  }
+
+  /** What is in the library. */
+  private shelf() {
+    const names = Object.keys(this.graph.kept).sort();
+    $<HTMLButtonElement>('patina-library-save').disabled = !names.length;
+    $('patina-library-list').replaceChildren(...names.map((name) => {
+      const item = document.createElement('li'), out = document.createElement('button');
+      Object.assign(out, { type: 'button', textContent: '×', title: `Takes ${name} out of your library` });
+      out.setAttribute('aria-label', out.title);
+      out.addEventListener('click', () => this.attempt(() => { this.graph.dropKept(name); return this.shelved(`${name} is out of your library`); }));
+      item.append(`${Words(name)}${this.graph.kept[name].params ? ' (a material)' : ''}`, out);
+      return item;
+    }));
+  }
+  private shelved(say: string) {
+    Keep(this.graph.kept);
+    this.shelf();
+    return say;
+  }
+  private saveLibrary() {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(this.graph.kept, null, 2)], { type: 'application/json' }));
+    link.download = 'library.json';
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+  private async loadLibrary(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    if (!file)
+      return;
+    const text = await file.text();
+    input.value = '';
+    this.attempt(() => {
+      try {
+        this.graph.takeLibrary(JSON.parse(text));
+      } catch (error) {
+        throw new Error(`${file.name} isn't a library: ${(error as Error).message}`);
+      }
+      return this.shelved(`${file.name} is in your library`);
+    });
   }
 
   /** The sub-flows to choose from, a growth by its presets. */
   private addable() {
-    const { catalogue } = this.library, types = this.graph.addable();
+    const { catalogue } = this.library, all = this.graph.addable(), types = all.filter((t) => !t.material);
     const list = (of: typeof types) => of.map(({ type }): [string, string] => [Words(type), type]);
     $('patina-add').replaceChildren(new Option('Choose…', ''),
       Group('Growing on it', types.filter((t) => t.growth).flatMap(({ type }) => Object.keys(catalogue.growths?.[type]?.presets ?? { '': 0 }).map((p): [string, string] => [p && p !== type ? `${Words(type)}: ${Words(p)}` : Words(type), `${type}/${p}`]))),
       Group('Wear and looks', list(types.filter((t) => !t.growth && (t.makes === 'layer' || t.outputs.length !== 1 || t.properties.some((p) => p.name === 'amount'))))),
-      Group('Masks: where', list(types.filter((t) => !t.growth && t.makes !== 'layer' && t.outputs.length === 1 && !t.properties.some((p) => p.name === 'amount')))));
+      Group('Masks: where', list(types.filter((t) => !t.growth && t.makes !== 'layer' && t.outputs.length === 1 && !t.properties.some((p) => p.name === 'amount')))),
+      Group('Whole materials, in patches', list(all.filter((t) => t.material))));
   }
   private add(select: HTMLSelectElement) {
     const [type, preset] = select.value.split('/');
@@ -352,7 +401,9 @@ class Editor {
     this.attempt(() => {
       const known = this.library.catalogue.growths?.[type];
       const given: Record<string, unknown> = { ...known?.presets[preset]?.params };
-      if (known && !this.graph.about()) {
+      if (this.graph.subflow(type)?.material)   // (everywhere, it would hide what is there)
+        given.where = Patches;
+      if (known && !this.graph.about() && !this.graph.nested) {
         // In what it grows in: the part's conditions if it has none yet, else its own where they differ.
         const now = this.graph.material.conditions as Conditions | undefined;
         if (!now)
@@ -451,12 +502,12 @@ class Editor {
     const field = (text: string, of: HTMLElement) => { const made = document.createElement('label'); made.append(text, of); return made; };
     const say = document.createElement('p'), buttons = document.createElement('span');
     say.className = 'text2';
-    say.textContent = (about.own ? 'This material’s own' : about.name in this.graph.kept ? 'One you kept' : 'Built in: a change makes it this material’s own') + (about.uses > 1 ? `. ${about.uses} nodes use it, and a change changes them all.` : '.');
+    say.textContent = (about.own ? 'This material’s own' : about.name in this.graph.kept ? 'In your library' : 'Built in: a change makes it this material’s own') + (about.uses > 1 ? `. ${about.uses} nodes use it, and a change changes them all.` : '.');
     buttons.className = 'patina-buttons';
     const kept = about.name in this.graph.kept;
     buttons.append(kept
-      ? button('Don’t keep', 'Offers it in this material only', () => { this.graph.keep(false); Keep(this.graph.kept); return `${about.name} is this material's only`; })
-      : button('Keep for other materials', 'Offers it in every material, in this browser', () => { this.graph.keep(true); Keep(this.graph.kept); return `${about.name} is kept in this browser, for any material`; }));
+      ? button('Take out of the library', 'Offers it in this material only', () => { this.graph.keep(false); Keep(this.graph.kept); this.shelf(); return `${about.name} is this material's only`; })
+      : button('Put in your library', 'Offers it in every material, in this browser', () => { this.graph.keep(true); Keep(this.graph.kept); this.shelf(); return `${about.name} is in your library, for any material`; }));
     const free = (like: string, among: { name: string }[]) => { let i = 1; while (among.some((x) => x.name === `${like}${i}`)) ++i; return `${like}${i}`; };
     form.replaceChildren(
       field('Sub-flow', input(about.name, 'Its name', (text) => this.graph.renameSubflow(text))), say,

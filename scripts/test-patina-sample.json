@@ -1,0 +1,371 @@
+{
+  "name": "sample",
+  "description": "Paint worn to its primer and metal, all in stages: what the graph’s tests change.",
+  "params": {
+    "paint": [
+      0.42,
+      0.4,
+      0.35
+    ],
+    "roughness": 0.72,
+    "edge": 1,
+    "grime": 1,
+    "streaks": 0,
+    "contact": 1,
+    "scratches": 1,
+    "primer": [
+      0.115,
+      0.098,
+      0.08
+    ],
+    "metal": [
+      0.86,
+      0.86,
+      0.85
+    ],
+    "metalRoughness": 0.32,
+    "polishedMetalRoughness": 0.16,
+    "soot": [
+      0.075,
+      0.064,
+      0.052
+    ],
+    "dust": 1,
+    "dustColour": [
+      0.36,
+      0.34,
+      0.3
+    ],
+    "paintThickness": 0.00015,
+    "primerThickness": 0.00005
+  },
+  "debug": [
+    "edgeMask",
+    "enclosed",
+    "hand"
+  ],
+  "detail": {
+    "description": "the chips cut finer than the texels: the primer and the metal cut at each pixel from cutCoarse plus the fine noise (fine and grain, as in cut); the specks and hand rims as baked",
+    "noise": [
+      {
+        "frequency": 380,
+        "octaves": 3,
+        "amount": 0.9
+      },
+      {
+        "frequency": 1400,
+        "octaves": 2,
+        "amount": 0.15
+      }
+    ],
+    "layers": [
+      {
+        "layer": "primer",
+        "field": "cutCoarse",
+        "at": 0.64,
+        "bakedMask": "max(speck, 0.6 * handRim)",
+        "albedo": "$primer",
+        "roughness": 0.85,
+        "metalness": 0
+      },
+      {
+        "layer": "metal",
+        "field": "cutCoarse",
+        "at": 0.82,
+        "bakedMask": "max(bigSpeck, handThrough)",
+        "albedo": "$metal * 0.92",
+        "roughness": "$metalRoughness",
+        "metalness": 1
+      }
+    ]
+  },
+  "stages": [
+    {
+      "type": "scratches",
+      "name": "scratch",
+      "description": "thickest where hands rest and along the edges",
+      "amount": "$scratches",
+      "density": "0.125 + 0.9 * contact + 0.25 * smooth(0.08, 0.3, convex)",
+      "width": 0.0005
+    },
+    {
+      "type": "exposure",
+      "name": "skyward",
+      "description": "open above, within 0.6 m: a console's top, not the shelf under it",
+      "direction": "up",
+      "cone": 45,
+      "reach": 0.6,
+      "rays": 24
+    },
+    {
+      "type": "facing",
+      "name": "upFacing",
+      "direction": "up"
+    },
+    {
+      "type": "facing",
+      "name": "upright",
+      "description": "1 on a wall, 0 on a floor or a ceiling (and with no placement)",
+      "direction": "up",
+      "side": true
+    },
+    {
+      "type": "value",
+      "name": "broad",
+      "expression": "fbm(6, 3, 1)"
+    },
+    {
+      "type": "value",
+      "name": "medium",
+      "expression": "fbm(45, 3, 2)"
+    },
+    {
+      "type": "value",
+      "name": "fine",
+      "expression": "fbm(380, 3, 3)"
+    },
+    {
+      "type": "value",
+      "name": "grain",
+      "expression": "fbm(1400, 2, 4)"
+    },
+    {
+      "type": "value",
+      "name": "edgeMask",
+      "expression": "max(smooth(0.08, 0.4, convex), 0.45 * smooth(0.25, 0.5, broadConvex))"
+    },
+    {
+      "type": "value",
+      "name": "creaseAmt",
+      "expression": "smooth(0.04, 0.3, crease)"
+    },
+    {
+      "type": "value",
+      "name": "enclosed",
+      "expression": "smooth(0.02, 0.22, occlusion)"
+    },
+    {
+      "type": "value",
+      "name": "hand",
+      "expression": "contact * $contact"
+    },
+    {
+      "type": "value",
+      "name": "streak",
+      "expression": "$streaks * smooth(0.55, 0.85, fbm(70, 3, 6, 1, 0.08, 1)) * upright"
+    },
+    {
+      "type": "value",
+      "name": "smudge",
+      "expression": "smooth(0.55, 0.85, fbm(14, 4, 8))"
+    },
+    {
+      "type": "value",
+      "name": "grime",
+      "expression": "$grime * clamp01((1.0 * enclosed + 0.7 * creaseAmt) * (0.55 + 1.0 * medium) + 0.3 * smudge + 0.15 * smooth(0.4, 0.8, broad) + 0.5 * streak * (0.4 + broad))"
+    },
+    {
+      "type": "value",
+      "name": "handGrime",
+      "expression": "smooth(0.05, 0.4, hand) * (1 - smooth(0.55, 0.9, hand)) * (0.5 + medium)"
+    },
+    {
+      "type": "value",
+      "name": "cutCoarse",
+      "expression": "$edge * edgeMask * (0.45 + 1.1 * (medium - 0.5) + 0.5) * (0.85 + 0.6 * hand)"
+    },
+    {
+      "type": "value",
+      "name": "cut",
+      "expression": "cutCoarse + (fine - 0.5) * 0.9 + (grain - 0.5) * 0.15"
+    },
+    {
+      "type": "value",
+      "name": "speckDensity",
+      "expression": "$edge * (0.03 + 0.15 * smooth(0.4, 0.75, broad) + 0.35 * edgeMask) + 0.25 * hand * (0.3 + edgeMask)"
+    },
+    {
+      "type": "value",
+      "name": "speck, bigSpeck",
+      "expression": "specks(0.007, speckDensity, 7)"
+    },
+    {
+      "type": "value",
+      "name": "rubbed",
+      "expression": "hand + (medium - 0.5) * 0.6 + (fine - 0.5) * 0.2"
+    },
+    {
+      "type": "value",
+      "name": "handThrough",
+      "expression": "smooth(0.6, 0.8, rubbed)"
+    },
+    {
+      "type": "value",
+      "name": "handRim",
+      "expression": "smooth(0.5, 0.6, rubbed) * (1 - handThrough)"
+    },
+    {
+      "type": "value",
+      "name": "chipPrimer",
+      "expression": "max(smooth(0.62, 0.66, cut), speck, 0.6 * handRim)"
+    },
+    {
+      "type": "value",
+      "name": "chipMetal",
+      "expression": "max(smooth(0.80, 0.84, cut), bigSpeck, handThrough)"
+    },
+    {
+      "type": "value",
+      "name": "rub",
+      "expression": "smooth(0.15, 0.7, hand) * (0.6 + 0.4 * medium)"
+    },
+    {
+      "type": "value",
+      "name": "sc",
+      "expression": "scratch * (0.5 + 0.5 * smooth(0.0, 0.5, hand + edgeMask))"
+    },
+    {
+      "type": "value",
+      "name": "dustPlace",
+      "expression": "smooth(0.55, 0.95, upFacing) * smooth(0.2, 0.9, skyward) * (1 - smooth(0.05, 0.3, hand))"
+    },
+    {
+      "type": "value",
+      "name": "dustNoise",
+      "expression": "0.5 + 0.8 * (medium - 0.5) + 0.4 * (fine - 0.5)"
+    },
+    {
+      "type": "layer",
+      "name": "paint",
+      "albedo": "$paint * (1 + 0.12 * (broad - 0.5) + 0.06 * (medium - 0.5) + 0.03 * (grain - 0.5))",
+      "roughness": "$roughness * (1 + 0.06 * (medium - 0.5))",
+      "height": "$primerThickness + $paintThickness * (1 + 0.08 * (fine - 0.5))"
+    },
+    {
+      "type": "layer",
+      "name": "polished",
+      "description": "rubbed paint, a little lighter",
+      "albedo": {
+        "to": "below * 1.10 + 0.01",
+        "mask": "rub"
+      },
+      "roughness": {
+        "to": 0.45,
+        "mask": "rub"
+      }
+    },
+    {
+      "type": "layer",
+      "name": "dirt",
+      "albedo": {
+        "to": "$soot + below * 0.25",
+        "mask": "clamp01(grime * 0.8)"
+      },
+      "roughness": {
+        "to": 0.88,
+        "mask": "clamp01(grime * 0.8)"
+      }
+    },
+    {
+      "type": "layer",
+      "name": "grease",
+      "description": "the dark, slightly shiny ring round where hands rest",
+      "albedo": {
+        "to": "below * 0.55",
+        "mask": "clamp01(handGrime * 0.7)"
+      },
+      "roughness": {
+        "to": 0.5,
+        "mask": "clamp01(handGrime * 0.6)"
+      }
+    },
+    {
+      "type": "layer",
+      "name": "scratched",
+      "description": "scratched paint shows lighter",
+      "albedo": {
+        "to": "$paint * 1.25 + 0.02",
+        "mask": "sc * 0.55"
+      },
+      "roughness": {
+        "to": 0.6,
+        "mask": "sc * 0.5"
+      },
+      "height": {
+        "to": "below - $paintThickness * 0.5",
+        "mask": "clamp01(sc * 1.5)"
+      }
+    },
+    {
+      "type": "layer",
+      "name": "primer",
+      "description": "chipped to the undercoat",
+      "albedo": {
+        "to": "$primer",
+        "mask": "chipPrimer"
+      },
+      "roughness": {
+        "to": 0.85,
+        "mask": "chipPrimer"
+      },
+      "height": {
+        "to": "$primerThickness",
+        "mask": "chipPrimer"
+      }
+    },
+    {
+      "type": "layer",
+      "name": "metal",
+      "description": "and through it to bare aluminium (its colour is its reflectance), polished smooth where hands rub",
+      "albedo": {
+        "to": "$metal * (0.92 + 0.12 * (grain - 0.5))",
+        "mask": "chipMetal"
+      },
+      "roughness": {
+        "to": "mix($metalRoughness, $polishedMetalRoughness, smooth(0.2, 0.8, hand)) + 0.08 * (fine - 0.5)",
+        "mask": "chipMetal"
+      },
+      "metalness": {
+        "to": 1,
+        "mask": "chipMetal"
+      },
+      "height": {
+        "to": 0,
+        "mask": "chipMetal"
+      }
+    },
+    {
+      "type": "layer",
+      "name": "scratched metal",
+      "description": "deep scratches through to the metal, most where hands are",
+      "albedo": {
+        "to": "$metal * 0.9",
+        "mask": "0.29 * sc * pow(smooth(0.0, 0.5, hand + edgeMask), 2) * 0.6 * (0.3 + hand)"
+      },
+      "roughness": {
+        "to": "$metalRoughness",
+        "mask": "0.29 * sc * pow(smooth(0.0, 0.5, hand + edgeMask), 2) * 0.6 * (0.3 + hand)"
+      },
+      "metalness": {
+        "to": 1,
+        "mask": "0.29 * sc * pow(smooth(0.0, 0.5, hand + edgeMask), 2) * 0.6 * (0.3 + hand)"
+      }
+    },
+    {
+      "type": "mask",
+      "name": "dust",
+      "description": "dust settled on the open tops, wiped away where hands rest: placement wear, drawn by the renderer over the shared bake (the wear split)",
+      "placement": "dustPlace",
+      "noise": "dustNoise",
+      "noiseMax": 1.1,
+      "albedo": "$dustColour",
+      "roughness": 0.95,
+      "metalness": 0,
+      "weight": [
+        "0.45 * $dust",
+        "0.5 * $dust",
+        "0.5 * $dust"
+      ]
+    }
+  ]
+}
