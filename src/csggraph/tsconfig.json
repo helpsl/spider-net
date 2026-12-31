@@ -1,0 +1,6 @@
+{
+  // The CsgGraph page's test (scripts/test-csggraph.ts), which Node.js runs, with the modules it tests.
+  // The page itself is checked by the site's tsconfig.json.
+  "extends": "../patina/tsconfig.json",
+  "include": [ "../../scripts/test-csggraph.ts" ]
+}

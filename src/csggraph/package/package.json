@@ -1,0 +1,14 @@
+{
+  "name": "@helpsl/csggraph",
+  "version": "0.1.0",
+  "description": "Parts described as graphs of solid-modelling operations, evaluated into meshes by a WebAssembly module, with its types.",
+  "license": "Apache-2.0 AND LGPL-2.1-only WITH OCCT-exception-1.0 AND MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/helpsl/CsgGraph.git" },
+  "type": "module",
+  "types": "CsgGraph.d.ts",
+  "exports": {
+    ".": { "types": "./CsgGraph.d.ts", "default": "./CsgGraph.mjs" },
+    "./csggraph.wasm": "./csggraph.wasm"
+  },
+  "files": ["csggraph.wasm", "CsgGraph.mjs", "CsgGraph.d.ts", "README.md", "LICENSE", "THIRD_PARTY.md", "licences"]
+}

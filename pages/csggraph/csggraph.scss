@@ -1,0 +1,278 @@
+// The CsgGraph page: the graph beside the part it makes. Laid out as Patina's.
+@use 'sass:meta';
+
+.csg {
+  @include meta.load-css('../../src/flowgraph/package/dist/editor/flow');
+
+  --csg-line: lch(var(--surface4-light) var(--surface-chroma) var(--surface-hue));
+  --csg-accent: lch(var(--text2-light) var(--brand-chroma) var(--brand-hue));
+
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(17em, 30%, 26em);
+  gap: .75em;
+  height: calc(100svh - 7em);
+  min-height: 520px;
+  accent-color: var(--csg-accent);
+  background: lch(var(--surface1-light) var(--surface-chroma) var(--surface-hue));
+
+  &:fullscreen {
+    height: 100%;
+    padding: .75em;
+  }
+
+  h1, h2 {
+    margin: 0;
+    font-size: 1.3em;
+  }
+
+  h2 {
+    font-size: 1.05em;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--csg-accent);
+    outline-offset: 1px;
+  }
+
+  @media (max-width: 899px) {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    margin: 0 -12px;
+
+    // The part, kept low enough that the graph shows under it, then the rest of the side.
+    .csg-side { display: contents; }
+    .csg-side > * { order: 3; }
+    .csg-side > .csg-view { order: 1; height: 34svh; aspect-ratio: auto; }
+    .csg-side > .csg-working { order: 1; }
+    .csg-flow { order: 2; height: 66svh; flex: none; }
+
+    &:fullscreen { overflow-y: auto; }
+  }
+}
+
+.csg-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5em 1em;
+}
+
+.csg-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4em;
+  margin-left: auto;
+}
+
+.csg-bar, .csg-side {
+  button, select, textarea {
+    font: inherit;
+    border: 1px solid var(--csg-line);
+    border-radius: .5em;
+    padding: .3em .6em;
+  }
+
+  select, textarea {
+    color: inherit;
+    background: lch(var(--surface2-light) var(--surface-chroma) var(--surface-hue));
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: .5;
+  }
+}
+
+.csg-side {
+  display: flex;
+  flex-direction: column;
+  gap: .6em;
+  min-height: 0;
+  overflow-y: auto;
+
+  > * { flex: none; }
+  p { margin: 0; }
+
+  textarea {
+    width: 100%;
+    box-sizing: border-box;
+    margin: .5em 0;
+    font: 12px/1.4 ui-monospace, monospace;
+    resize: vertical;
+  }
+
+  summary { cursor: pointer; }
+}
+
+.csg-view {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  max-height: 45svh;
+  border-radius: .75em;
+  overflow: hidden;
+  background: #17181b;
+
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    outline-offset: -2px;
+    // Drags turn the part; they don't scroll or zoom the page.
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+
+    &:active { cursor: grabbing; }
+  }
+
+  .csg-shown {
+    position: absolute;
+    left: .5em;
+    top: .5em;
+    display: grid;
+    gap: .2em;
+    font-size: .85em;
+    color: #ddd;
+  }
+
+  > button {
+    position: absolute;
+    right: .5em;
+    top: .5em;
+    color: #ddd;
+    background: #0008;
+  }
+}
+
+.csg [hidden] {
+  display: none;
+}
+
+.csg-flow {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.csg .flow-editor {
+  --border: var(--csg-line);
+  --accent: var(--csg-accent);
+
+  border-width: 1px;
+  border-radius: .75em;
+
+  // The operations' own kinds, for the nodes' specs that aren't in the menu (Graph.ts).
+  .cat-is-data { background: hsla(200, 100%, 16%, .88); }
+  .cat-is-event { background: hsla(130, 100%, 13%, .88); }
+  .cat-is-action { background: hsla(30, 100%, 17%, .88); }
+  .cat-is-flow { background: hsla(330, 70%, 20%, .88); }
+  .cat-is-part { background: hsla(260, 60%, 22%, .88); }
+
+  .flow-node input[type=text] {
+    width: 110px;
+    max-width: none;
+
+    &::placeholder { color: #fff; opacity: .4; }
+  }
+
+  // The menu's groups by what the operations work on.
+  .flow-menu-cat {
+    font-size: 0;
+
+    &::after { font-size: 11px; }
+    &.cat-data { color: hsl(200, 90%, 72%); }
+    &.cat-data::after { content: 'Simple shapes'; }
+    &.cat-event { color: hsl(130, 60%, 65%); }
+    &.cat-event::after { content: 'From an outline or a path'; }
+    &.cat-action::after { content: 'Several shapes'; }
+    &.cat-flow { color: hsl(330, 90%, 78%); }
+    &.cat-flow::after { content: 'Change or repeat a shape'; }
+  }
+}
+
+.csg-working {
+  display: flex;
+  gap: .6em;
+  align-items: center;
+  justify-content: space-between;
+
+  > span { min-width: 0; overflow-wrap: anywhere; }
+}
+
+.csg-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .2em .9em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: .85em;
+
+  i {
+    display: inline-block;
+    width: .8em;
+    height: .8em;
+    margin-right: .4em;
+    border-radius: .2em;
+  }
+}
+
+.csg-side input:not([type=range], [type=checkbox]) {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: .25em .5em;
+  border: 1px solid var(--csg-line);
+  border-radius: .5em;
+  background: lch(var(--surface2-light) var(--surface-chroma) var(--surface-hue));
+}
+
+// The selected node.
+.csg-node {
+  display: grid;
+  gap: .5em;
+  padding: .7em;
+  border: 1px solid var(--csg-line);
+  border-radius: .75em;
+
+  p { font-size: .85em; }
+  label { display: grid; gap: .2em; }
+  textarea { margin: 0; }
+  .csg-wrong { color: #e66; }
+}
+
+.csg-parameters {
+  display: grid;
+  gap: .35em;
+
+  div {
+    display: grid;
+    grid-template-columns: 5em minmax(0, 1fr) 5em auto;
+    align-items: center;
+    gap: .5em;
+  }
+
+  // (a parameter that isn't a number has no slider)
+  div > :nth-last-child(2) { grid-column: 3; }
+  div > :nth-last-child(2):nth-child(2) { grid-column: 2 / 4; }
+  input[type=range] { width: 100%; min-width: 0; margin: 0; }
+}
+
+.csg-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .5em;
+}
+
+.csg-about {
+  max-width: 800px;
+  margin: 2em auto 0;
+}
