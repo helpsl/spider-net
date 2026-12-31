@@ -148,6 +148,8 @@ export class Patina {
   /** `source`: the module's bytes, a response with them, or the module compiled. */
   static async load(source, { log = (line) => console.warn(line), env = {} } = {}) {
     const from = await source;
+    if (from.ok === false)
+      throw new Error(`${from.url}: ${from.status} ${from.statusText}`);
     const module = from instanceof WebAssembly.Module ? from
       : await WebAssembly.compile(from instanceof ArrayBuffer || ArrayBuffer.isView(from) ? from : await from.arrayBuffer());
     const patina = new Patina();
@@ -376,6 +378,70 @@ export class Patina {
       proc_exit: (code) => { throw new Error(`Patina stopped (${code})`); },
     };
     return new Proxy(known, { get: (own, name) => own[name] ?? (() => 8) });   // (8: no such file)
+  }
+}
+
+/** The functions that a worker running PatinaWorker.mjs answers. */
+export const WorkerFunctions = ['builtins', 'stageTypes', 'catalogue', 'subflows', 'filmLook', 'growthLook', 'materialStages', 'materialGraph', 'bake', 'bakeRepeating'];
+
+export class CancelledError extends Error {}
+
+export class PatinaClient {
+  #worker; #calls = new Map(); #ids = new WeakMap(); #next = 1;
+  constructor(worker) {
+    this.#worker = worker;
+    this.ready = new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) => {
+        if (data.type === 'ready')
+          resolve(data.webgl2);
+        else if (data.type === 'loadFailed')
+          reject(new Error(`Patina's worker: ${data.message}`));
+        else
+          this.#answered(data);
+      };
+      worker.onerror = (event) => {
+        const error = new Error(`Patina's worker: ${event.message || 'its script did not load'}`);
+        reject(error);
+        this.#rejectAll(error);
+      };
+    });
+    this.ready.catch(() => {});   // (each call says so too)
+  }
+  #answered({ type, id, value, message }) {
+    const call = this.#calls.get(id);
+    this.#calls.delete(id);
+    if (type === 'return')
+      call?.resolve(value);
+    else
+      call?.reject(type === 'cancelled' ? new CancelledError('Patina: cancelled') : new Error(message));
+  }
+  #rejectAll(error) {
+    for (const call of this.#calls.values())
+      call.reject(error);
+    this.#calls.clear();
+  }
+  #call(type, args) {
+    const id = this.#next++;
+    const answer = new Promise((resolve, reject) => {
+      this.#worker.postMessage({ type, id, args });
+      this.#calls.set(id, { resolve, reject });
+    });
+    this.#ids.set(answer, id);
+    return answer;
+  }
+  cancel(call) {
+    const id = this.#ids.get(call);
+    if (this.#calls.has(id))
+      this.#worker.postMessage({ type: 'cancel', id });
+  }
+  terminate() {
+    this.#worker.terminate();
+    this.#rejectAll(new CancelledError('Patina: its worker was stopped'));
+  }
+
+  static {
+    for (const name of WorkerFunctions)
+      this.prototype[name] = function (...args) { return this.#call(name, args); };
   }
 }
 

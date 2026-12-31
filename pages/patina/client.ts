@@ -1,44 +1,42 @@
-import type { BakedPart, Catalogue, Conditions, Definition, InputImage, InputValue, Material, Presets } from '@helpsl/patina';
+import { PatinaClient, type BakedPart, type Catalogue, type Conditions, type Definition, type InputImage, type InputValue, type Material, type Presets } from '@helpsl/patina';
 import { createTracer, type Commit, type FlowGraph } from 'flowgraph';
 import { FlowEditor } from 'flowgraph/editor';
 import AttachFullscreenButton from '../../src/core/FullscreenButton';
-import workerUrl from '../../src/patina/Baker.worker.ts?worker';
-import type { BakerAnswer, BakerRequests } from '../../src/patina/Baker.worker';
 import { MaterialGraph, PinColors } from '../../src/patina/Graph';
 import { Parts, type Part } from '../../src/patina/Parts';
 import { PartView, Shown } from '../../src/patina/PartView';
 import wasmUrl from '../../src/patina/package/patina.wasm?url';
+import workerUrl from '../../src/patina/PatinaWorker.ts?moduleworker';
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
 const status = $('patina-status');
 
-// ---- the worker that bakes
+// ---- Patina, in its worker
 
-const worker = new Worker(workerUrl);
-const waiting = new Map<number, { resolve: (result: never) => void, reject: (error: Error) => void }>();
-let requests = 0;
-function Ask<K extends keyof BakerRequests>(method: K, ...args: Parameters<BakerRequests[K]>): Promise<ReturnType<BakerRequests[K]>> {
-  return new Promise((resolve, reject) => {
-    waiting.set(++requests, { resolve, reject });
-    worker.postMessage({ id: requests, method, args });
-  });
+const patina = new PatinaClient(new Worker(`${workerUrl}?wasm=${encodeURIComponent(new URL(wasmUrl, location.href).href)}`, { type: 'module' }));
+
+/** What the editor offers, whatever the material; `why`: what keeps it from baking in WebGL2. */
+async function ReadLibrary() {
+  const [{ reason }, builtins, types, catalogue, library] = await Promise.all([patina.ready, patina.builtins(), patina.stageTypes(), patina.catalogue(), patina.subflows()]);
+  const { nodes } = await patina.materialGraph(builtins[0]);
+  return { builtins, types, surface: nodes[0].outputs.filter((name) => name !== 'solid'), why: reason, catalogue, library };
 }
-worker.addEventListener('message', ({ data }: MessageEvent<BakerAnswer>) => {
-  const asked = waiting.get(data.id);
-  waiting.delete(data.id);
-  if ('error' in data)
-    asked?.reject(new Error(data.error));
-  else
-    asked?.resolve(data.result as never);
-});
-worker.addEventListener('error', (e) => { status.textContent = `The baker stopped: ${e.message || 'its script did not load'}`; });
+
+type Images = Record<string, InputImage>;
+const BakePart = (material: Material, part: Part, texel: number, images: Images) =>
+  patina.bake(part.mesh, { material, texel, normals: true }, { name: 'preview', contacts: part.contacts, images });
+/** Its three tiles, facing x, y and z, up being y. */
+function BakeTiles(material: Material, metres: number, texel: number, images: Images) {
+  const pixels = 2 ** Math.max(8, Math.min(11, Math.round(Math.log2(metres / texel))));
+  return Promise.all((['x', 'y', 'z'] as const).map((facing) => patina.bakeRepeating({ material, normals: true }, { metres, pixels, facing, up: [0, 1, 0], images })));
+}
 
 // ---- the page
 
 async function Start() {
   const view = new PartView($<HTMLCanvasElement>('patina-canvas'));
   AttachFullscreenButton($<HTMLButtonElement>('canvas-fullscreen'), $('patina-root'), $('patina-canvas'));
-  const library = await Ask('open', new URL(wasmUrl, location.href).href);
+  const library = await ReadLibrary();
   const { builtins, catalogue } = library;
   const picker = $<HTMLSelectElement>('patina-material');
   const groups = catalogue.groups ?? [{ name: 'Materials', materials: builtins }];
@@ -55,7 +53,7 @@ function Group(label: string, options: [text: string, value: string][]) {
   group.append(...options.map(([text, value]) => new Option(text, value)));
   return group;
 }
-type Library = ReturnType<BakerRequests['open']>;
+type Library = Awaited<ReturnType<typeof ReadLibrary>>;
 /** The sub-flows kept for any material, in this browser. */
 const Store = 'patina-subflows';
 function Kept(): Record<string, Definition> {
@@ -250,7 +248,7 @@ class Editor {
     const presets = Object.keys(this.presets());
     $<HTMLSelectElement>('patina-preset').replaceChildren(new Option('As it comes', ''), ...presets.map((p) => new Option(Words(p), p)));
     $('patina-preset-label').hidden = !presets.length;
-    const material = this.stand(await Ask('material', name));
+    const material = this.stand(await patina.materialStages(name));
     // Something it shows on; else a solid is best seen on something cut from one, and a film on something curved.
     const part = $<HTMLSelectElement>('patina-part'), kind = (part.selectedOptions[0].parentElement as HTMLOptGroupElement).label;
     const wanted = material.stock ? 'Cut from a solid' : material.film ? 'Sheets' : 'Parts';
@@ -274,7 +272,7 @@ class Editor {
 
   /** The built-in again, with a preset's parameters. */
   private async preset(name: string) {
-    const material = this.stand(await Ask('material', this.name), name);
+    const material = this.stand(await patina.materialStages(this.name), name);
     const stock: Record<string, unknown> = { ...material.stock as object };
     for (const [key, value] of Object.entries(this.presets()[name]?.params ?? {}))
       if (key.startsWith('stock'))
@@ -751,15 +749,18 @@ class Editor {
     try {
       const texel = Math.min(0.003, part.coarser * Number($<HTMLSelectElement>('patina-detail').value)) * (draft ? 2 : 1);
       const { ior, scatter } = this.library.catalogue.materials?.[this.name] ?? {} as NonNullable<Catalogue['materials']>[string];
+      await patina.materialGraph(material);   // (the error, if there is one, before any work)
+      const film = await patina.filmLook({ material });
+      const start = performance.now();
       let report: string;
       if (part.tile) {
-        const { tiles, ms, film } = await Ask('bakeTiles', material, part.tile, texel, this.images);
+        const tiles = await BakeTiles(material, part.tile, texel, this.images);
+        report = `3 tiles of ${this.report(tiles[0], performance.now() - start)}`;
         this.view.showTiles(part, tiles, { ior, scatter, film });
-        report = `3 tiles of ${this.report({ ...tiles[0], ms })}`;
       } else {
-        const baked = await Ask('bake', material, part, texel, this.images);
-        this.view.show(part, baked, { ior, scatter, film: baked.film });
-        report = this.report(baked);
+        const baked = await BakePart(material, part, texel, this.images);
+        report = this.report(baked, performance.now() - start);
+        this.view.show(part, baked, { ior, scatter, film });
       }
       this.flow.update({ issues: [] });
       status.textContent = [this.say, report, draft && 'coarser while you drag'].filter(Boolean).join(' · ');
@@ -776,7 +777,7 @@ class Editor {
     }
   }
 
-  private report({ images: { albedo }, webgl2, fallbackReason, ms }: Pick<BakedPart, 'images' | 'webgl2' | 'fallbackReason'> & { ms: number }) {
+  private report({ images: { albedo }, webgl2, fallbackReason }: Pick<BakedPart, 'images' | 'webgl2' | 'fallbackReason'>, ms: number) {
     return `${albedo.width} × ${albedo.height} texels in ${Math.round(ms)} ms, ${webgl2 ? 'WebGL 2' : `on the processor${fallbackReason || this.why ? ` (${fallbackReason || this.why})` : ''}`}`;
   }
 }

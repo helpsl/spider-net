@@ -9,7 +9,8 @@
  *   patina.useWebGL2(new OffscreenCanvas(1, 1).getContext('webgl2'));   // optional: else the processor bakes
  *   const { images, uvs, copiedFrom, indices } = patina.bake(mesh, { material: 'worn_paint', texel: 0.001 });
  *
- * All but load answers at once, and a bake takes a while: best in a worker.
+ * All but load answers at once, and a bake takes a while: best in a worker,
+ * which the package has (PatinaClient).
  */
 
 /** A part's triangles, split into its solid's faces. */
@@ -238,3 +239,29 @@ export declare class Patina {
    */
   bakeRepeating(smart: SmartBlock, options?: { metres?: number, pixels?: number, facing?: 'x' | 'y' | 'z', up?: Vector, images?: Record<string, InputImage> }): Pick<BakedPart, 'images' | 'height' | 'mmPerTexel' | 'webgl2' | 'fallbackReason'>;
 }
+
+/** Patina's functions as a worker answers them: later, with what they return or throw. */
+export type WorkerCalls = {
+  [Name in Exclude<keyof Patina, 'useWebGL2'>]: (...args: Parameters<Patina[Name]>) => Promise<ReturnType<Patina[Name]>>;
+};
+
+/**
+ * The package's module worker, called from the page. It has a WebGL2 context of its own, and makes one call at a time,
+ * in order. What a bake is given is copied to it, and what it makes is handed over.
+ *
+ *   const patina = new PatinaClient(new Worker(new URL('@helpsl/patina/worker', import.meta.url), { type: 'module' }));
+ *   const { images } = await patina.bake(mesh, { material: 'worn_paint', texel: 0.001 });
+ *
+ * It loads patina.wasm from beside itself, or from the URL in its ?wasm= query.
+ */
+export interface PatinaClient extends WorkerCalls {}
+export declare class PatinaClient {
+  constructor(worker: Worker);
+  /** Once the module has loaded: whether it bakes in WebGL2, and why not. Rejected if it did not load. */
+  readonly ready: Promise<{ used: boolean, reason: string }>;
+  /** Drops a call (the promise that it gave) not begun yet, which is then rejected with a CancelledError. One begun is finished: to abandon it, terminate. */
+  cancel(call: Promise<unknown>): void;
+  /** Stops the worker. The calls not answered are rejected with a CancelledError. */
+  terminate(): void;
+}
+export declare class CancelledError extends Error {}
