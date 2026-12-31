@@ -14,5 +14,7 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": [ "scripts" ]
+  "include": [ "scripts" ],
+  /* Its modules are the page's, found as the bundler finds them (src/patina/tsconfig.json). */
+  "exclude": [ "scripts/test-patina.ts" ]
 }
