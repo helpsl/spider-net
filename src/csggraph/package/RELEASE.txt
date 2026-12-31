@@ -1,0 +1,2 @@
+@helpsl/csggraph built from a checkout at commit 90009b6 (no release)
+Copied by scripts/update-csggraph.ts. Don't edit these files: change CsgGraph, then rerun the script.

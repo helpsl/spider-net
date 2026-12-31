@@ -17,6 +17,7 @@ import './page.css';
 
 // Newest first.
 const projects = [
+  csgGraph,
   patina,
   mapEditor,
   chat,
@@ -31,7 +32,6 @@ const projects = [
 // Named and under way, but not put up yet.
 const unreleased = [
   anatomica,
-  csgGraph,
   sorrel,
   aiRunner,
   aiModel,

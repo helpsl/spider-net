@@ -1,8 +1,10 @@
 {
-  "description": "An API and schema for building models by constructive solid geometry.",
+  "description": "Solid parts as flow graphs: boxes, outlines, cuts, fillets and patterns wired together, made into exact solids in the browser.",
+  "img": "/csggraph.webp",
   "tags": [
     "graphics",
     "programming"
   ],
-  "title": "CsgGraph"
+  "title": "CsgGraph",
+  "url": "/csggraph/"
 }
