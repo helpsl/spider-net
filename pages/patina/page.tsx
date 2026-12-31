@@ -60,6 +60,18 @@ export function Page() {
           <label className="patina-wide"><span>add</span><select id="patina-add"><option value="">Choose…</option></select></label>
         </form>
         <div id="patina-settings" className="patina-settings"></div>
+        <details id="patina-library">
+          <summary>Your library</summary>
+          <p className="text2">Sub-flows and whole materials of yours, for every material here. It stays in this browser; a file of it goes with Patina anywhere, as its &quot;library&quot;.</p>
+          <ul id="patina-library-list" className="patina-library"></ul>
+          <span className="patina-buttons">
+            <button id="patina-library-keep" type="button" title="Offers this material as a node, to go over others">Put this material in</button>
+            <button id="patina-library-save" type="button" disabled>Save as a file</button>
+          </span>
+          <form className="patina-parameters" autocomplete="off">
+            <label className="patina-wide"><span>load a file</span><input id="patina-library-load" type="file" accept=".json,application/json" /></label>
+          </form>
+        </details>
         <details id="patina-images">
           <summary>Images</summary>
           <p className="text2">One of yours, laid on the front as a decal: a layer you can change like any other. It stays in this browser, and isn&apos;t in the JSON.</p>
@@ -101,7 +113,8 @@ export function Page() {
         <li>A sub-flow is a graph of its own, with inputs and outputs, that others use as one node. Double-click one to open it; the names above the graph lead back.</li>
         <li>To make one, select stages (Shift adds another) and press Make sub-flow. What they read becomes its inputs, and what others read of them its outputs.</li>
         <li>A change to one changes every node that uses it. Separate copy gives a node its own. A built-in one that you change becomes this material&apos;s.</li>
-        <li>Keep it for other materials, and this browser offers it in all of them.</li>
+        <li>A whole material is a node too, over what is under it, where its <em>where</em> says. Double-click it to see its own graph.</li>
+        <li>Put sub-flows or materials in your library, and this browser offers them in all the others. Save it as a file to use them elsewhere.</li>
       </ul>
       <h2>Solids, films and growths</h2>
       <ul>

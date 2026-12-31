@@ -79,7 +79,7 @@ const MenuCategory: Record<string, Category> = { map: 'flow', value: 'data', lay
 export class MaterialGraph {
   private types: Map<string, StageType>;
   private builtins: Map<string, SubflowType>;
-  /** Those kept for any material, by name (the page's own store). */
+  /** The library: sub-flows and whole materials kept for any material, by name (the page's own store). */
   kept: Record<string, Definition> = {};
   private conditions: Condition[];
   /** The names of what is measured on the part. */
@@ -156,7 +156,8 @@ export class MaterialGraph {
           const kept = !(type in library) && !this.types.has(type) && this.kept[type];
           if (kept) {
             library[type] = kept;
-            add(kept.stages);
+            if (!IsMaterial(kept))
+              add(kept.stages);
           }
         }
       };
@@ -275,6 +276,35 @@ export class MaterialGraph {
     this.kept = others;
     this.own[name] = now;
     this.shared = '';
+  }
+  /** The material kept, for others to have as a node; the name it has there. */
+  keepMaterial(): string {
+    const like = (this.name ?? 'material').replace(/\W+/g, '_').replace(/^(?=\d)/, '_');
+    const name = like in this.kept ? like : this.freeType(like);
+    this.kept = { ...this.kept, [name]: AsNode(this.toMaterial()) };
+    return name;
+  }
+  /** Another library's put in, over what has the same names. Throws if it isn't one. */
+  takeLibrary(library: unknown) {
+    if (!isObject(library))
+      throw new Error('it has no sub-flows by name');
+    for (const [name, definition] of Object.entries(library))
+      if (!Name.test(name) || this.types.has(name) || !isObject(definition) || !Array.isArray(definition.stages))
+        throw new Error(`"${name}" isn't a sub-flow or a material of stages`);
+    this.kept = { ...this.kept, ...library as Record<string, Definition> };
+  }
+  /** One of the library's taken out of it. Throws if this material has it from there. */
+  dropKept(name: string) {
+    const { [name]: gone, ...others } = this.kept, before = JSON.stringify(this.toMaterial());
+    this.kept = others;
+    let without = '';
+    try {
+      without = JSON.stringify(this.toMaterial());
+    } catch { /* (a stage of a kind there is no more) */ }
+    if (without !== before) {
+      this.kept = { ...others, [name]: gone };
+      throw new Error(`This material uses ${name}: give those nodes a separate copy first`);
+    }
   }
   /** One that is kept, changed here, is kept as it is now; whether there was one. */
   keepUp(): boolean {

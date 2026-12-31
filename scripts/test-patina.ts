@@ -246,4 +246,24 @@ graph.put('half', { x: 'convex' });
 assert.deepEqual(Object.keys(graph.toMaterial().library!), ['half']);
 plain(graph.toMaterial());
 
+// The library as a host gives it: the same as with what is used of it in the material. A whole material kept is a node of others.
+graph.kept = { ...graph.kept, quarter: { inputs: {}, stages: [{ type: 'half', name: 'a', x: '0.5' }], outputs: { quarter: 'a' } } };
+graph.load({ name: 'mine', params: { grey: 0.4 }, stages: [{ type: 'quarter', name: 'q' }, { type: 'layer', name: 'all', albedo: 'vec($grey, q, q)', roughness: 0.5 }] });
+const mine = graph.toMaterial(), { library: used, ...alone } = mine;
+assert.deepEqual(Object.keys(used!), ['quarter', 'half']);
+assert(look(mine).equals(Buffer.concat(Object.values(patina.bake(mesh, { material: alone, library: graph.kept, texel: 0.002 }, { name: 'one' }).images).slice(0, 2).map((i) => i!.rgba))));
+assert.equal(graph.keepMaterial(), 'mine');
+assert.throws(() => graph.dropKept('half'), /uses half/);
+graph.load({ name: 'other', params: {}, stages: [...base] });
+const mineIn = graph.put('mine', { where: 0.5 });
+assert.deepEqual(Object.keys(graph.toMaterial().library!), ['mine']);
+plain(graph.toMaterial());
+assert(graph.enter(mineIn) && graph.subflow('quarter'));
+graph.show([]);
+graph.dropKept('half');
+assert.throws(() => graph.dropKept('mine'), /uses mine/);
+assert.throws(() => graph.takeLibrary({ bad: 3 }), /"bad"/);
+graph.takeLibrary({ half: { stages: [], outputs: { h: 0.5 } } });
+assert(graph.subflow('half') && graph.subflow('mine')!.material);
+
 console.log(`patina OK: ${patina.builtins().length} materials there and back, their wires, and changes to them; ${subflows.length} sub-flows and materials opened as nodes, and stages made into one`);

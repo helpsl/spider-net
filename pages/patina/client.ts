@@ -228,6 +228,10 @@ class Editor {
         this.step(key === 'y' || e.shiftKey ? 1 : -1);
       }
     });
+    $('patina-library-keep').addEventListener('click', () => this.attempt(() => { const name = this.graph.keepMaterial(); return this.shelved(`${name} is in your library, for others to have as a node`); }));
+    $('patina-library-save').addEventListener('click', () => this.saveLibrary());
+    $('patina-library-load').addEventListener('change', (e) => void this.loadLibrary(e.target as HTMLInputElement));
+    this.shelf();
     const json = $<HTMLDetailsElement>('patina-json');
     json.addEventListener('toggle', () => this.writeJson());
     $('patina-json-apply').addEventListener('click', () => {
@@ -336,6 +340,47 @@ class Editor {
     const { path } = this.graph;
     $('patina-path').replaceChildren(at(Words(this.graph.name ?? 'material'), [], !path.length),
       ...path.flatMap((p, i) => ['›', at(`${p.name}: ${Words(p.type)}`, path.slice(0, i + 1), i === path.length - 1)]));
+  }
+
+  /** What is in the library. */
+  private shelf() {
+    const names = Object.keys(this.graph.kept).sort();
+    $<HTMLButtonElement>('patina-library-save').disabled = !names.length;
+    $('patina-library-list').replaceChildren(...names.map((name) => {
+      const item = document.createElement('li'), out = document.createElement('button');
+      Object.assign(out, { type: 'button', textContent: '×', title: `Takes ${name} out of your library` });
+      out.setAttribute('aria-label', out.title);
+      out.addEventListener('click', () => this.attempt(() => { this.graph.dropKept(name); return this.shelved(`${name} is out of your library`); }));
+      item.append(`${Words(name)}${this.graph.kept[name].params ? ' (a material)' : ''}`, out);
+      return item;
+    }));
+  }
+  private shelved(say: string) {
+    Keep(this.graph.kept);
+    this.shelf();
+    return say;
+  }
+  private saveLibrary() {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(this.graph.kept, null, 2)], { type: 'application/json' }));
+    link.download = 'library.json';
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+  private async loadLibrary(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    if (!file)
+      return;
+    const text = await file.text();
+    input.value = '';
+    this.attempt(() => {
+      try {
+        this.graph.takeLibrary(JSON.parse(text));
+      } catch (error) {
+        throw new Error(`${file.name} isn't a library: ${(error as Error).message}`);
+      }
+      return this.shelved(`${file.name} is in your library`);
+    });
   }
 
   /** The sub-flows to choose from, a growth by its presets. */
@@ -457,12 +502,12 @@ class Editor {
     const field = (text: string, of: HTMLElement) => { const made = document.createElement('label'); made.append(text, of); return made; };
     const say = document.createElement('p'), buttons = document.createElement('span');
     say.className = 'text2';
-    say.textContent = (about.own ? 'This material’s own' : about.name in this.graph.kept ? 'One you kept' : 'Built in: a change makes it this material’s own') + (about.uses > 1 ? `. ${about.uses} nodes use it, and a change changes them all.` : '.');
+    say.textContent = (about.own ? 'This material’s own' : about.name in this.graph.kept ? 'In your library' : 'Built in: a change makes it this material’s own') + (about.uses > 1 ? `. ${about.uses} nodes use it, and a change changes them all.` : '.');
     buttons.className = 'patina-buttons';
     const kept = about.name in this.graph.kept;
     buttons.append(kept
-      ? button('Don’t keep', 'Offers it in this material only', () => { this.graph.keep(false); Keep(this.graph.kept); return `${about.name} is this material's only`; })
-      : button('Keep for other materials', 'Offers it in every material, in this browser', () => { this.graph.keep(true); Keep(this.graph.kept); return `${about.name} is kept in this browser, for any material`; }));
+      ? button('Take out of the library', 'Offers it in this material only', () => { this.graph.keep(false); Keep(this.graph.kept); this.shelf(); return `${about.name} is this material's only`; })
+      : button('Put in your library', 'Offers it in every material, in this browser', () => { this.graph.keep(true); Keep(this.graph.kept); this.shelf(); return `${about.name} is in your library, for any material`; }));
     const free = (like: string, among: { name: string }[]) => { let i = 1; while (among.some((x) => x.name === `${like}${i}`)) ++i; return `${like}${i}`; };
     form.replaceChildren(
       field('Sub-flow', input(about.name, 'Its name', (text) => this.graph.renameSubflow(text))), say,
