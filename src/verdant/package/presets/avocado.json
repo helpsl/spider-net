@@ -1,11 +1,19 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: frost-free uplands, drained soil",
   "fruit.peakPos01: an evergreen with broad leathery leaves; pear-shaped dark fruit hanging in the shade of the crown",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "wood.barkPattern: shallowly furrowed"
+  "wood.barkPattern: shallowly furrowed",
+  "fruit.lenticelSpacingM: avocado: the skin dotted with pale yellowish lenticels a few millimetres apart"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 7,
+  "material.leafVeinAngleDeg": 45,
   "ecology.warmestMonthMinC": 20,
   "ecology.warmestMonthMaxC": 33,
   "ecology.coldestMonthMinC": 2,
@@ -44,9 +52,9 @@
   "orders[0].acrotony01": 0.35,
   "orders[0].shadeTolerance01": 0.6,
   "orders[0].tropism.gravitropism": -0.15,
-  "orders[0].tropism.selfWeightSag": 0.6,
+  "orders[0].tropism.selfWeightSag": 0.3,
   "orders[0].tropism.phototropism": 0.4,
-  "orders[0].lengthM": 3.6,
+  "orders[0].lengthM": 5.5,
   "orders[0].radiusScaleM": 0.24,
   "orders[0].insertionAngleDeg": 68,
   "wood.barkAlbedo": [0.144, 0.117, 0.089],
@@ -57,7 +65,6 @@
   "orders[0].leaf.laminaAspect": 0.48,
   "orders[0].leaf.laminaPeakPos01": 0.5,
   "orders[0].leaf.petioleLengthRatio": 0.18,
-  "orders[0].leaf.leafDensity": 1.3,
   "orders[0].leaf.leavesPerCluster": 1,
   "orders[0].shortShoots.share01": 0.6,
   "orders[0].shortShoots.leafCount": 6,
@@ -98,6 +105,9 @@
   "orders[0].leaf.springAlbedo": [0.2, 0.121, 0.043],
   "orders[0].leaf.summerAlbedo": [0.049, 0.107, 0.022],
   "flower.petalAlbedo": [0.578, 0.687, 0.144],
-  "fruit.peakPos01": 0.68
+  "fruit.peakPos01": 0.68,
+  "fruit.lenticelSpacingM": 0.0025,
+  "fruit.lenticelRadiusRatio": 0.12,
+  "fruit.lenticelAlbedo": [0.12, 0.12, 0.05]
  }
 }

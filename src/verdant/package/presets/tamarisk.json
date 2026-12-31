@@ -1,15 +1,24 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: desert washes, salt flats and coasts with groundwater",
   "orders[0].needles.perM: slender arching rods clothed in tiny grey-green leaves; plumes of pink flowers",
   "orders[0].needles.scaleShootWidthM: minute scale leaves clothing the shoots, drawn as scaly cords",
+  "orders[0].needles.scaleBranchletsPerM: the rods carry slender, deciduous green twiglets 1 .. 3 cm long, crowded and plume-like (Flora of North America, Tamarix)",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
   "habit.clusterMaxSizeRatio: twig clusters where they pay",
-  "wood.barkPattern: ridged and furrowed"
+  "wood.barkPattern: ridged and furrowed",
+  "growth.bloomTimeYears: racemes in dense terminal plumes from late spring through summer, about 30 .. 50 small pink flowers each"
  ],
  "params": {
-  "orders[0].needles.scaleShootWidthM": 0.0025,
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "orders[0].needles.scaleShootWidthM": 0.003,
   "orders[0].needles.sprayFlatness01": 0,
+  "orders[0].needles.scaleBranchletsPerM": 150,
+  "orders[0].needles.scaleBranchletLengthM": 0.02,
+  "orders[0].needles.scaleBranchletAngleDeg": 40,
   "ecology.warmestMonthMinC": 24,
   "ecology.warmestMonthMaxC": 44,
   "ecology.coldestMonthMinC": -12,
@@ -29,7 +38,7 @@
   "flower.petalJitter01": 0.35,
   "fruit.variantCount": 3,
   "fruit.asymmetry01": 0.3,
-  "inflorescence.maxCount": 900,
+  "inflorescence.maxCount": 4000,
   "fruit.setFraction01": 0.7,
   "flower.petalLengthM": 0.003,
   "fruit.densityKgPerM3": 1000,
@@ -55,15 +64,15 @@
   "orders[0].radiusScaleM": 0.06,
   "orders[0].leaf.sizeM": 0.012,
   "orderCount": 4,
-  "maxAxes": 5000,
+  "maxAxes": 15000,
   "orders[1].internodeLengthM": 0.1,
-  "orders[1].budBreakProb01": 0.5,
+  "orders[1].budBreakProb01": 0.9,
   "orders[2].internodeLengthM": 0.05,
   "orders[3].internodeLengthM": 0.03,
   "orders[3].lengthRatio": 0.45,
   "inflorescence.layout": "Raceme",
   "environment.season01": 0.35,
-  "growth.bloomTimeYears": 0.25,
+  "growth.bloomTimeYears": 0.33,
   "growth.ripeTimeYears": 0.9,
   "fruit.radiusM": 0.002,
   "view.distanceM": 8.48,
@@ -83,7 +92,7 @@
   "orders[4].leaf.foliageStart01": 0,
   "orders[0].leaf.springAlbedo": [0.129, 0.2, 0.12],
   "orders[0].leaf.summerAlbedo": [0.118, 0.2, 0.118],
-  "orders[2].budBreakProb01": 0.6,
+  "orders[2].budBreakProb01": 0.9,
   "orders[2].stemChlorophyll01": 0.9,
   "orders[3].stemChlorophyll01": 0.9,
   "wood.greenStemAlbedo": [0.118, 0.2, 0.118],
@@ -96,6 +105,8 @@
   "fruit.immatureAlbedo": [0.18, 0.2, 0.113],
   "fruit.matureAlbedo": [0.254, 0.195, 0.102],
   "inflorescence.peduncleLengthM": 0.06,
-  "inflorescence.peduncleGravitropism": -0.2
+  "inflorescence.peduncleGravitropism": -0.2,
+  "inflorescence.tierCount": 16,
+  "growth.phenologySpread01": 0.15
  }
 }

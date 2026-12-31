@@ -12,7 +12,7 @@ import { TipBands, TubeGrid, UploadRings } from "./Tubes";
 export interface TreeOnGPU {
   own: WebGLVertexArrayObject;
   tubes: TubesOnGPU;
-  sets: { array: WebGLVertexArrayObject, instances: WebGLBuffer, indexCount: number, count: number, runs: Uint32Array, leaf: boolean, normalUp: number }[];
+  sets: { array: WebGLVertexArrayObject, instances: WebGLBuffer, indexCount: number, count: number, runs: Uint32Array, leaf: boolean, normalUp: number, reach: number }[];
   buffers: WebGLBuffer[];
 }
 
@@ -69,7 +69,7 @@ export async function UploadTree(gl: WebGL2RenderingContext, tree: TreeMesh, tem
     bindVertices(gl, template.vertices, template.indices);
     BindTreeInstances(gl, instances);
     gl.bindVertexArray(null);
-    sets.push({ array, instances, indexCount: template.indexCount, count: set.Instances.length / TreeInstanceFloats, runs: set.Runs, leaf: set.Leaf, normalUp: set.NormalUp });
+    sets.push({ array, instances, indexCount: template.indexCount, count: set.Instances.length / TreeInstanceFloats, runs: set.Runs, leaf: set.Leaf, normalUp: set.NormalUp, reach: set.Reach });
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
   return { own, sets, buffers, tubes: UploadTreeTubes(gl, tree) };
@@ -110,9 +110,10 @@ export function DrawTreeOwn(gl: WebGL2RenderingContext, tree: TreeOnGPU, first: 
 /**
  * The whole tree as pieces of at most about `budget` triangles each (its
  * own meshes by ranges of indices, its sets by runs of copies), so it can
- * be drawn a few pieces a frame; each piece's draw, and its triangles.
+ * be drawn a few pieces a frame; each piece's draw, and its triangles. Wood
+ * sets reaching less than `subPixel` are left out (SubPixel).
  */
-export function TreePieces(gl: WebGL2RenderingContext, tree: TreeOnGPU, indexCount: number, budget: number, instanced: WebGLUniformLocation | null, tubeUniforms: TubeUniforms) {
+export function TreePieces(gl: WebGL2RenderingContext, tree: TreeOnGPU, indexCount: number, budget: number, instanced: WebGLUniformLocation | null, tubeUniforms: TubeUniforms, subPixel = 0) {
   const pieces: { draw: () => void, triangles: number }[] = [];
   for (let group = 0; group < tree.tubes.segmentRuns.length / 2; group++)
     pieces.push({ draw: () => DrawTreeTubes(gl, tree.tubes, group, tubeUniforms), triangles: TubeTriangles(tree.tubes, group) });
@@ -122,6 +123,9 @@ export function TreePieces(gl: WebGL2RenderingContext, tree: TreeOnGPU, indexCou
     pieces.push({ draw: () => DrawTreeOwn(gl, tree, first, count), triangles: count / 3 });
   }
   for (const set of tree.sets) {
+    // (Wood too fine to show in the picture: see SubPixel.)
+    if (set.reach < subPixel)
+      continue;
     const triangles = set.indexCount / 3;
     const perRun = Math.max(1, Math.floor(budget / Math.max(1, triangles)));
     for (let first = 0; first < set.count; first += perRun) {

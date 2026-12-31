@@ -1,13 +1,21 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "ecology.warmestMonthMinC: its site: dry subtropical islands",
   "roots.vigorInWaterCulture01: a succulent: rots at the foot in standing water, lasts long dry",
   "material.leafGlaucousness01: stiff waxy leaves, smooth grey bark",
   "Dragon tree (Dracaena draco): a thick trunk forking again and again into a dense upturned umbrella, each fork ending in a tuft of stiff sword leaves and bare below it",
   "seed: forks only",
-  "wood.barkPattern: smooth, with fine leaf scars"
+  "wood.barkPattern: smooth, with fine leaf scars",
+  "wood.woodAreaPerLeafArea, orders[0].minRadiusRatio: a massive trunk (about 0.7 m on a 5 m tree) and limbs about 15 cm thick right up to the leaf tufts (a radius floor of 0.16 x 0.45 m), barely tapering through each fork"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Parallel",
+  "material.leafVeinPairs": 10,
+  "material.leafVeinRelief01": 0.3,
   "ecology.warmestMonthMinC": 18,
   "ecology.warmestMonthMaxC": 36,
   "ecology.coldestMonthMinC": 8,
@@ -33,7 +41,7 @@
   "orderCount": 6,
   "maxAxes": 3000,
   "orders[0].budBreakProb01": 0,
-  "wood.woodAreaPerLeafArea": 0.0018,
+  "wood.woodAreaPerLeafArea": 0.004,
   "wood.pipeModelExponent": 2,
   "wood.disusedPipesPerYear": 0,
   "wood.rootFlareRatio": 1.4,
@@ -44,6 +52,7 @@
   "wood.barkSecondaryAlbedo": [0.068, 0.054, 0.04],
   "orders[0].lengthM": 3.2,
   "orders[0].radiusScaleM": 0.45,
+  "orders[0].minRadiusRatio": 0.16,
   "orders[0].tropism.gravitropism": -0.5,
   "orders[0].tropism.selfWeightSag": 0.05,
   "orders[0].tropism.phototropism": 0.1,

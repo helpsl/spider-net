@@ -1,4 +1,15 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 15,
+  "leafVeinAngleDeg": 60,
+  "woodRoughness01": 0.6,
+  "leafRoughness01": 0.5,
+  "leafTransmittanceRatio": 0.525
+ },
  "ecology": {
   "warmestMonthMinC": 24,
   "warmestMonthMaxC": 36,
@@ -24,7 +35,6 @@
    "leaf": {
     "outlineJitter01": 0.5,
     "sizeM": 0.24,
-    "leafDensity": 0.7,
     "leavesPerCluster": 1,
     "clumpingIndex01": 0.6,
     "laminaAspect": 0.3,
@@ -64,7 +74,7 @@
    "shadeTolerance01": 0.2
   },
   {
-   "budBreakProb01": 0.35,
+   "budBreakProb01": 0.6,
    "lengthRatio": 0.5,
    "nodeDeflectionDeg": 14,
    "tropism": {
@@ -74,7 +84,7 @@
   {
    "internodeLengthM": 0.1,
    "nodeDeflectionDeg": 12,
-   "budBreakProb01": 0.3
+   "budBreakProb01": 0.5
   },
   {
    "internodeLengthM": 0.06,
@@ -91,10 +101,16 @@
   }
  ],
  "wood": {
-  "woodAreaPerLeafArea": 0.00012,
+  "woodAreaPerLeafArea": 0.0003,
   "disusedPipesPerYear": 0.04,
+  "fluteCount": 6,
+  "fluteDepthRatio": 0.05,
+  "lumpDepthRatio": 0.03,
+  "limbLobeRatio": 0.3,
+  "oldWoodOnsetRadiusM": 0.1,
+  "oldWoodFullRadiusM": 0.8,
   "buttressFlangeCount": 6,
-  "buttressReachRatio": 0.75,
+  "buttressReachRatio": 1.4,
   "rootFlareRatio": 1.5,
   "barkAlbedo": [
    0.392,
@@ -102,18 +118,13 @@
    0.314
   ]
  },
- "material": {
-  "woodRoughness01": 0.6,
-  "leafRoughness01": 0.5,
-  "leafTransmittanceRatio": 0.525
- },
  "growth": {
   "leafOutTimeYears": 0.16,
   "yearsToMaturity": 60,
   "foliageSeasons": 1
  },
  "orderCount": 5,
- "maxAxes": 3000,
+ "maxAxes": 241000,
  "view": {
   "distanceM": 53.2,
   "targetHeightM": 16

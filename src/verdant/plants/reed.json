@@ -1,4 +1,14 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Parallel",
+  "leafVeinPairs": 12,
+  "leafVeinRelief01": 0.3,
+  "leafRoughness01": 0.5,
+  "leafTransmittanceRatio": 0.675
+ },
  "ecology": {
   "warmestMonthMinC": 10,
   "warmestMonthMaxC": 38,
@@ -16,10 +26,6 @@
   "vigorInWaterCulture01": 1,
   "vigorInMist01": 1
  },
- "material": {
-  "leafRoughness01": 0.5,
-  "leafTransmittanceRatio": 0.675
- },
  "orders": [
   {
    "branchingHabit": "Monopodial",
@@ -31,7 +37,7 @@
    "tipRadiusRatio": 0.3,
    "internodeLengthM": 0.2,
    "tropism": {
-    "gravitropism": -1.2,
+    "gravitropism": -2,
     "selfWeightSag": 0.15
    },
    "leaf": {
@@ -47,7 +53,6 @@
     "marginRuffle01": 0,
     "marginRuffleWaves": 12,
     "leavesPerCluster": 1,
-    "leafDensity": 1,
     "foliageStart01": 0.2,
     "abscission01": 0,
     "springAlbedo": [
@@ -80,8 +85,8 @@
   "position": "Terminal",
   "maxCount": 16,
   "tierCount": 9,
-  "unitsPerTier": 6,
-  "peduncleLengthM": 0.3,
+  "unitsPerTier": 12,
+  "peduncleLengthM": 0.35,
   "peduncleGravitropism": -0.25
  },
  "flower": {
@@ -103,12 +108,14 @@
   "floweringTimeYears": 0.1
  },
  "view": {
-  "distanceM": 5.08,
+  "distanceM": 6.2,
   "targetHeightM": 1.45
  },
  "habit": {
-  "basalStemCount": 24,
-  "basalCrownRadiusM": 0.55,
+  "basalStemCount": 60,
+  "clonalSpreadM": 0.6,
+  "clonalEdgeEmergence01": 0.5,
+  "basalCrownRadiusM": 0.3,
   "basalSpreadAngleDeg": 4
  }
 }

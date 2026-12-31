@@ -654,7 +654,7 @@ export default class GrassCards {
       gl.uniform3fv(u.u_moonDirection, dayNight.MoonDirection);
       gl.uniform3fv(u.u_climateTint, ClimateTintAt(around, seasonTint));
       gl.uniform1f(u.u_grassTop, GrassTopAt(around));
-      openMap.Bind(u, 6);
+      openMap.Bind(u, 6, 7);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.atlas);
       gl.uniform1i(u.u_atlas, 0);

@@ -68,6 +68,13 @@ export interface TreeMesh extends TreeTubes {
   Indices: Uint32Array;
   /** Its copies of each template part there in the season. */
   Sets: TreeSet[];
+  /**
+   * The shadow its leaves (and the twig clusters they grow in) cast seen
+   * from any side, on average, square metres (TreeWorker's TemplateShadow):
+   * all it grows, whatever the season. For the light through its crown to
+   * the ground (NearTrees.Stand).
+   */
+  CrownArea: number;
   /** Its leaves' material: the light through a leaf (each of red, green, blue), and its underside's albedo over its upper side's (w: 1 where leaves have two sides). */
   LeafThrough: [number, number, number];
   LeafUnder: [number, number, number, number];
@@ -128,6 +135,20 @@ export interface TreeSet {
   Instances: Float32Array;
   /** Per cluster (in Clusters' order): its copies' first, count. */
   Runs: Uint32Array;
+  /** Wood's: how far its widest copy reaches from where it grows (m); a set whose copies are all
+   * under half a pixel in a picture isn't drawn into it (SubPixel; Verdant's buds and leaf scars).
+   * Infinity for leaves, flowers and fruit, never left out for being small. */
+  Reach: number;
+}
+
+/**
+ * The reach (TreeSet.Reach) under which a set of wood is left out of a picture framed `half`
+ * metres either side of its middle, `pixels` across: its copies under half a pixel wide.
+ * (Not leaves, flowers or fruit, whose Reach is Infinity: each is under a pixel at a
+ * distance, and the crown's cover and colour are theirs.)
+ */
+export function SubPixel(half: number, pixels: number) {
+  return 0.25 * 2 * half / pixels;
 }
 
 /** A template's part (its coarsest level) as it looks in a season, TreeFloatsPerVertex a vertex, for every tree that uses it. */

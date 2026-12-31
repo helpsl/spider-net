@@ -1,23 +1,44 @@
 {
- "inflorescence": {
-  "layout": "Solitary",
-  "maxCount": 1500,
-  "peduncleLengthM": 0.02
- },
- "flower": {
-  "petalLengthM": 0.003,
-  "petalAlbedo": [
-   0.254,
-   0.323,
-   0.051
+ "wood": {
+  "budLengthM": 0.02,
+  "budWidthRatio": 0.2,
+  "budAngleDeg": 50,
+  "budAlbedo": [
+   0.25,
+   0.11,
+   0.045
   ],
-  "calyxAlbedo": [
-   0.2,
-   0.113,
-   0.033
-  ]
+  "leafScarRatio": 0.35,
+  "mossCover01": 0.12,
+  "lichenCover01": 0.35,
+  "deadBranchYearsPerCm": 0.5,
+  "woodAreaPerLeafArea": 0.00012,
+  "disusedPipesPerYear": 0.04,
+  "knotSizeRatio": 0.5,
+  "branchScarSizeRatio": 1,
+  "branchScarWidthRatio": 1.3,
+  "branchScarChevronRatio": 2.5,
+  "branchScarChevronDroopDeg": 25,
+  "branchScarAlbedo": [
+   0.1,
+   0.1,
+   0.095
+  ],
+  "lumpDepthRatio": 0.03,
+  "limbLobeRatio": 0.5,
+  "limbLobeLengthRatio": 3,
+  "oldWoodOnsetRadiusM": 0.08,
+  "oldWoodFullRadiusM": 0.4,
+  "barkAlbedo": [
+   0.323,
+   0.323,
+   0.296
+  ],
+  "branchBarkRidge01": 0.8,
+  "branchCollarWrinkles01": 0.8
  },
  "fruit": {
+  "groundYears": 0.4,
   "variantCount": 2,
   "asymmetry01": 0.15,
   "radiusM": 0.009,
@@ -34,6 +55,36 @@
    0.195,
    0.068,
    0.016
+  ]
+ },
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 8,
+  "leafVeinAngleDeg": 45,
+  "leafVeinRelief01": 0.6,
+  "woodRoughness01": 0.5,
+  "leafRoughness01": 0.5,
+  "leafTransmittanceRatio": 0.525
+ },
+ "inflorescence": {
+  "layout": "Solitary",
+  "maxCount": 1500,
+  "peduncleLengthM": 0.02
+ },
+ "flower": {
+  "petalLengthM": 0.003,
+  "petalAlbedo": [
+   0.254,
+   0.323,
+   0.051
+  ],
+  "calyxAlbedo": [
+   0.2,
+   0.113,
+   0.033
   ]
  },
  "growth": {
@@ -68,7 +119,6 @@
    "leaf": {
     "outlineJitter01": 0.5,
     "sizeM": 0.08,
-    "leafDensity": 1.15,
     "leavesPerCluster": 1,
     "clumpingIndex01": 0.6,
     "laminaPeakPos01": 0.5,
@@ -104,10 +154,10 @@
     "gravitropism": -0.2
    },
    "shadeTolerance01": 0.9,
-   "branchingStart01": 0.3
+   "branchingStart01": 0.15
   },
   {
-   "budBreakProb01": 0.35,
+   "budBreakProb01": 0.65,
    "lengthRatio": 0.7,
    "nodeDeflectionDeg": 14,
    "phyllotaxis": "Distichous",
@@ -116,7 +166,7 @@
   {
    "internodeLengthM": 0.1,
    "nodeDeflectionDeg": 12,
-   "budBreakProb01": 0.3
+   "budBreakProb01": 0.6
   },
   {
    "internodeLengthM": 0.06,
@@ -132,22 +182,8 @@
    "lengthRatio": 0.4
   }
  ],
- "wood": {
-  "woodAreaPerLeafArea": 0.00012,
-  "disusedPipesPerYear": 0.04,
-  "barkAlbedo": [
-   0.323,
-   0.323,
-   0.296
-  ]
- },
- "material": {
-  "woodRoughness01": 0.5,
-  "leafRoughness01": 0.5,
-  "leafTransmittanceRatio": 0.525
- },
  "orderCount": 6,
- "maxAxes": 12000,
+ "maxAxes": 305000,
  "view": {
   "distanceM": 34.07,
   "targetHeightM": 10.43

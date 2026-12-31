@@ -1,4 +1,17 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 7,
+  "leafVeinAngleDeg": 55,
+  "leafVeinRelief01": 0.2,
+  "woodRoughness01": 0.6,
+  "leafTransmittanceRatio": 0.225,
+  "leafCuticleGloss01": 0.5,
+  "leafRoughness01": 0.25
+ },
  "ecology": {
   "warmestMonthMinC": 13,
   "warmestMonthMaxC": 25,
@@ -23,14 +36,13 @@
   {
    "leaf": {
     "outlineJitter01": 0.35,
-    "sizeM": 0.065,
+    "sizeM": 0.08,
     "laminaAspect": 0.5,
     "laminaPeakPos01": 0.5,
     "laminaApexRoundness01": 0,
     "marginSerration01": 0.5,
     "marginToothCount": 7,
     "petioleLengthRatio": 0.12,
-    "leafDensity": 2.2,
     "leavesPerCluster": 1,
     "springAlbedo": [
      0.044,
@@ -63,13 +75,13 @@
     "leafCount": 2
    },
    "branchingStart01": 0.1,
-   "budBreakProb01": 0.75,
-   "internodeLengthM": 0.3
+   "budBreakProb01": 0.9,
+   "internodeLengthM": 0.15
   },
   {
    "internodeLengthM": 0.13,
    "budBreakProb01": 0.6,
-   "lengthRatio": 0.3,
+   "lengthRatio": 0.4,
    "insertionAngleDeg": 55,
    "tropism": {
     "gravitropism": -0.3,
@@ -97,13 +109,9 @@
    0.27,
    0.254,
    0.223
-  ]
- },
- "material": {
-  "woodRoughness01": 0.6,
-  "leafTransmittanceRatio": 0.225,
-  "leafCuticleGloss01": 0.7,
-  "leafRoughness01": 0.25
+  ],
+  "branchBarkRidge01": 0.5,
+  "branchCollarWrinkles01": 0.5
  },
  "growth": {
   "leafOutTimeYears": 0.09,
@@ -113,7 +121,7 @@
   "ripeTimeYears": 0.65
  },
  "orderCount": 5,
- "maxAxes": 8000,
+ "maxAxes": 28000,
  "inflorescence": {
   "layout": "Solitary",
   "maxCount": 500,

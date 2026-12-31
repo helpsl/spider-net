@@ -1,4 +1,49 @@
 {
+ "fruit": {
+  "groundYears": 3,
+  "variantCount": 3,
+  "asymmetry01": 0.25,
+  "densityKgPerM3": 800,
+  "aggregation": "PackedDrupelets",
+  "radiusM": 0.011,
+  "elongation": 1.8,
+  "distalTaper01": 0.4,
+  "gravitropism": 0.7,
+  "immatureAlbedo": [
+   0.102,
+   0.144,
+   0.042
+  ],
+  "matureAlbedo": [
+   0.195,
+   0.102,
+   0.042
+  ]
+ },
+ "growth": {
+  "leafLitterYears": 3,
+  "juvenileFoliage01": 0.4,
+  "yearsToMaturity": 40,
+  "foliageSeasons": 4,
+  "twigExtensionYears": 6,
+  "bloomTimeYears": 0.2,
+  "ripeTimeYears": 1.55
+ },
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "woodRoughness01": 0.9,
+  "leafRoughness01": 0.45,
+  "leafTransmittanceRatio": 0.15,
+  "leafTwoSided": false,
+  "reproductiveRoughness01": 0.85,
+  "reproductiveTransmittance": [
+   0,
+   0,
+   0
+  ]
+ },
  "staminate": {
   "layout": "Catkin",
   "position": "Axillary",
@@ -38,26 +83,6 @@
   "basalCrownRadiusM": 0.25,
   "basalSpreadAngleDeg": 68
  },
- "fruit": {
-  "variantCount": 3,
-  "asymmetry01": 0.25,
-  "densityKgPerM3": 800,
-  "aggregation": "PackedDrupelets",
-  "radiusM": 0.011,
-  "elongation": 1.8,
-  "distalTaper01": 0.4,
-  "gravitropism": 0.7,
-  "immatureAlbedo": [
-   0.102,
-   0.144,
-   0.042
-  ],
-  "matureAlbedo": [
-   0.195,
-   0.102,
-   0.042
-  ]
- },
  "wood": {
   "woodAreaPerLeafArea": 0.00009,
   "disusedPipesPerYear": 0.02,
@@ -72,18 +97,6 @@
  },
  "flower": {
   "petalLengthM": 0.03
- },
- "material": {
-  "woodRoughness01": 0.9,
-  "leafRoughness01": 0.45,
-  "leafTransmittanceRatio": 0.15,
-  "leafTwoSided": false,
-  "reproductiveRoughness01": 0.85,
-  "reproductiveTransmittance": [
-   0,
-   0,
-   0
-  ]
  },
  "orders": [
   {
@@ -173,15 +186,8 @@
    }
   }
  ],
- "growth": {
-  "juvenileFoliage01": 0.4,
-  "yearsToMaturity": 40,
-  "foliageSeasons": 4,
-  "bloomTimeYears": 0.2,
-  "ripeTimeYears": 1.55
- },
  "orderCount": 4,
- "maxAxes": 20000,
+ "maxAxes": 30000,
  "inflorescence": {
   "layout": "Strobilus",
   "maxCount": 80,

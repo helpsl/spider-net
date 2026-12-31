@@ -11,7 +11,7 @@
 // result comes back as one block (PlantOutput.vdef). Units: parameters carry theirs in
 // their names; output is in metres and radians, in the plant's own frame, +Y up.
 
-import type { BladeOrganSet, Crown, MeshStream, PlantMaterials, PlantResult, SiteVigor, TemplateId } from './PlantOutput';
+import type { BladeOrganSet, Crown, MeshStream, PlantCacheKey, PlantMaterials, PlantResult, SiteVigor, TemplateId } from './PlantOutput';
 export * from './PlantOutput';
 
 import type { VerdantHostOptions, VerdantPlantParams, VerdantParamsPatch, VerdantPreset } from './PlantParams';
@@ -164,8 +164,278 @@ export type Preset = VerdantPreset;
  * are 0 and TubeSet has no swayMax or phaseRange: PlantOutput.windRig holds each tube's
  * frequency and phase and each point's own turn under a reference wind, and
  * InstanceSet.attachPoint the tube point each instance moves with. An instance's sway byte
- * is its own beyond that point. */
-export declare const API_VERSION: 36;
+ * is its own beyond that point.
+ * 37: seeds set in a face. flower.discFloretPitchM: a capitulum's disc florets (achenes) in a
+ * golden-angle spiral over the disc, which then has a coarse level, the smooth disc.
+ * fruit.distalTruncation01: a fruit cut flat at its far end; faceSeedCount, faceSeedRadiusM
+ * and faceSeedSink01: seeds sunk in pits over that face (a lotus's receptacle). fruit.calyxPersists
+ * false: no calyx under the fruit. Every triangle is wound counter-clockwise seen from the
+ * side its vertex normals face (some leaves and twig clusters' wood were wound the other way).
+ * 38: MeshStream.attachPoint: a flower or fruit stalk's vertices move with the tube point it
+ * stands on, as instances do, and their sway is their own beyond it. fruit.ripeNodDeg and
+ * InstanceSet.ripeNod: fruit that tilts over as it ripens. fruit.sizeAtSet01 and
+ * InstanceSet.sizeAtSet: fruit that sets at a share of its size. A flower culm (a scape) has
+ * the stalk's timeline: it rises before its bud and stands till its fruit falls.
+ * 39: wood.youngBarkToRadiusM and youngBarkAlbedo: young shoots' own bark colour on thin
+ * stems, passed as Material.extras.bark.young (extras.bark is then written for a Smooth
+ * pattern too). leaf.petioleAlbedo: a leaf stalk's own colour, on petiole tubes and a
+ * blade's petiole rows (BladeShape.petioleColor). leaf.bladeBullate01, bullaeAlongCount,
+ * bullaeAcrossCount: a blistered blade (BladeShape.bullate, bullaeAlong, bullaeAcross). A
+ * blade has up to 192 rows (was 96), so a ruffle past 12 waves is drawn smoother.
+ * orders[].minRadiusRatio: a pachycaul stem radius floor over the pipe model.
+ * habit.clonalSpreadM and clonalEdgeEmergence01: basal stems as a clonal stand, younger outward.
+ * inflorescence.culmLeafCount and culmLeafLengthRatio: sheathed stem leaves on scapes (a
+ * Flower-kind instance set whose part takes the leaves material). leaf.pinnaPeak01: where a
+ * frond's longest pinnae stand (FrondShape.pinnaExp, the outline's exponent).
+ * habit.taprootExposed01: a taproot's shoulder above the soil, its rosette on its top.
+ * rosette.crownLeafStagger01: an apical rosette's leaves leave the stem staggered down it.
+ * orders[].leaf.deadLeavesKept01: dead leaves kept, hanging, on an axis's bare lower nodes.
+ * ClimbingMode.Tendril: a stem held off its support by its own tendrils.
+ * material.leafVenation, leafVeinPairs, leafVeinAngleDeg, leafVeinRelief01, leafVeinShade01,
+ * leafVeinNet01: the leaves' veins as a texture (PlantMaterials.images), their relief
+ * Material.normalTexture and the light they hold back
+ * DiffuseTransmission.diffuseTransmissionTexture. A blade's uv v runs along its lamina (0 at
+ * its base and on its petiole; was along the whole leaf). maxAxes: range 20 .. 400000 (was
+ * 40000), as a grown tree's peak memory no longer scales with every axis it ever held.
+ * BarkExtras.texture and OldBark.texture: a bark pattern's maps (BarkTexture: a normal map;
+ * occlusion, second colour, brightness and height), tiling round and along a tube; the
+ * wood's Material.normalTexture and occlusionTexture (OcclusionTextureInfo) take them.
+ * Image.repeat: a tile's wrap. material.leafPigmentSpread01, leafAlbedoSpread01,
+ * leafShadePigment01: each leaf's own chlorophyll and brightness, by chance and by its light;
+ * InstanceSet.pigmentMax and instance byte 23 (was reserved) carry the pigment.
+ * HostOptions.trueNormals: no up-bias baked into twig clusters' and organs' normals.
+ * growth.leafLitterYears: fallen leaves lying under the plant, as instance sets
+ * (InstanceSet.litter). fruit.groundYears: fallen fruit lying under the plant, as litter sets
+ * of the fruit's template that keep a fruit timeline (there from the fall till gone).
+ * An output block longer than PART_BYTES comes in parts (VerdantOutputPart), each but the
+ * last PART_BYTES long, so a large plant's block needs no one span of the module's memory: the
+ * generated module and worker join them; a C host joins them, or reads a block of one part
+ * where it is.
+ * wood.deadBranchYearsPerCm: shoots the shade killed stand on as dead wood, bare tubes in
+ * tintColors[0] (dead bark) that stop thickening at their death and fall years later.
+ * wood.fluteCount, fluteDepthRatio, fluteTwistDeg, lumpDepthRatio, lumpLengthRatio,
+ * limbLobeRatio, limbLobeLengthRatio, oldWoodOnsetRadiusM, oldWoodFullRadiusM: old wood's
+ * irregular cross-section, fluted, twisted, lumpy and lobed under its limbs, growing in with
+ * the stem's radius, on tubes profiled for it (TubeCrossSection.fluteCount, fluteDepth,
+ * fluteTwist, lumpDepth, lumpLength, lobeMax, oldWoodRadius); a tube point's bytes 12..15 (were
+ * 0) hold its two lobes.
+ * wood.stemCornerCount, stemCornerRounding01 and stemCornerRoundRadiusM, orders[].stemCornerCount:
+ * angled stems, a rounded regular polygon in section, an order's own, rounding off as they
+ * thicken; a tube record's byte 12 (was 0) its corners (TubeCrossSection.cornerRounding,
+ * cornerRoundRadius). TubeGrowth point byte 15 (was 0): when the point's lobes begin;
+ * TubeGrowth.shedLobes: the lobes of limbs shed by the age, while they lived and until grown
+ * over. A flute's floor dims the sky its AO sees by its own depth and width (was its colour by 0.6).
+ * orders[].juvenileNodeCount and juvenilePhyllotaxis: an axis's first nodes juvenile
+ * (heteroblasty), their phyllotaxis their own; leaf.juvenileSizeRatio, juvenileLaminaAspect,
+ * juvenilePetioleLengthRatio, juvenileLaminaBaseRoundness01 and juvenileAlbedo: those nodes'
+ * leaves (their own templates).
+ * orders[].whorlCount: range 2 .. 40 (was 8): a horsetail's or a Casuarina's crowded whorls.
+ * orders[].needles.onShortShoots: a spur (shortShoots) bears a tuft of needles, one instance
+ * of its own Needle template (a larch's, a cedar's).
+ * orders[].needles.scaleBranchletsPerM, scaleBranchletLengthM and scaleBranchletAngleDeg: a
+ * scale-leaved shoot's template carries its ultimate branchlets, cords off it (flat strips at
+ * its third level on).
+ * material.leafSori, leafSoriSizeRatio, leafSoriFrom01, leafSoriTo01: a fern's sori, dots or
+ * lines on the secondary veins, raised in the leaves' normal map and dark in its A.
+ * TubeSet's joints: a tube's surface grows out of its parent's by the vertex, not the ring (the
+ * fillet by how its side faces the parent, so an even fork meets in one union and is no longer
+ * held to 0.9 of its parent's width), seated on the parent's surface as its cross-section has
+ * it (a fluted, lobed, polygonal or ribbed parent's, not its radius), and takes the parent's
+ * bark (colour, AO and the pattern placed in the parent's space) over its collar. wood.branchBarkRidge01 and
+ * branchCollarWrinkles01: the branch bark ridge in the crotch and the folds ringing a collar
+ * (TubeSet.barkRidge, collarWrinkles).
+ * wood.barkFurrowTwistDeg, barkRidgeInterlace01, barkRidgeBreak01, barkFurrowToRidgeRatio,
+ * barkRidgeFlat01, barkPlateAspectRatio, barkCrackDepth01, barkLenticelLengthRatio,
+ * barkLenticelSpacingRatio, barkPeelCurl01, barkPeelShare01, barkIrregularity01: the bark
+ * pattern's shape, passed as BarkExtras.shape (BarkShape). BarkExtras.texture's maps are made
+ * for the plant from its pattern and shape, not one set per pattern (the same layout and
+ * meaning; at the shape's defaults, the pattern's maps as they were).
+ * fruit.radiusM: range 0.0003 .. 0.32 (was 0.002), a fruit no longer at least 2 mm across.
+ * flower.capitulumFruitCount, capitulumFruitSpreadDeg, capitulumFruitSink01: a capitulum's
+ * achenes on its receptacle (a seed clock, a ripening sunflower); fruit.beakLengthM,
+ * pappusLengthM, pappusSpreadDeg, pappusAlbedo: a fruit's beak and its parasol of bristles.
+ * inflorescence.flowersPerWhorl: a raceme's flowers in whorls; unitArcDeg below 360 now makes a
+ * raceme secund, its flowers to the side it nods to.
+ * inflorescence.spatheCount, spatheLengthM, spatheWidthRatio, spatheSpreadDeg, spatheAlbedo,
+ * spatheTipAlbedo: spathes and showy bracts with a size, lean and colour of their own.
+ * inflorescence.peduncleBendDeg: a peduncle turning its head off the stalk's line.
+ * inflorescence.umbelRayLengthM, umbelRaySpreadDeg, umbelletRayLengthM: an umbel's rays spread
+ * over a cap, and a compound umbel's secondary rays drawn; unitsPerTier: range 1 .. 200 (was
+ * 20), flowersPerCluster 1 .. 60 (was 40).
+ * fruit.valveCount, valveOpenDeg, seedCount, seedRadiusM, seedAlbedo: a dehiscent fruit split
+ * into valves when ripe, with its seeds bared (two instance sets per fruit, closed then open:
+ * see InstanceSet.timeline).
+ * staminate.stalkLengthM: a bare stalk under each catkin, pollen cone or strobilus.
+ * inflorescence.rachisRadiusM: a rachis's own radius; tierCount: range 1 .. 48 (was 16).
+ * inflorescence.acropetalYears: a raceme's flowers opening in order from its base up, its middle
+ * at bloomTimeYears. inflorescence.scapeHeightRatio: range 0 .. 5 (was 0.1), and a water
+ * rosette's scape follows it (0: the flower floats). flower.petalTipTeeth, petalToothDepth01:
+ * notched, toothed and fringed petal tips. fruit.shortWingCount, shortWingRatio01: short wings
+ * beside the long. inflorescence.cauliflorousMaxOrder: cauliflory on branches (ramiflory).
+ * staminate.lengthM: range 0.004 .. 0.8 (was 0.3), radiusM 0.0008 .. 0.2 (was 0.02): a cycad's
+ * cone; an apical rosette's crown (a cycad's, a palm's) now bears catkins and cones too.
+ * InflorescenceLayout.Cyme, CymeForm, inflorescence.cymeForm, cymeFlowerCount: dichasial and
+ * scorpioid cymes. flower.hoodBractRatio: a hooded bract over each flower. acropetalYears also
+ * opens a flowering spike's flowers from its base up, and a cyme's from its first.
+ * staminate.tipLeanDeg: how far a terminal catkin leans off its shoot's line.
+ * inflorescence.cauliflorousClusterCount: cauliflorous flowers in fascicles.
+ * inflorescence.cauliflorousNodeShare01: how many of the old wood's nodes flower.
+ * inflorescence.axillaryLeafNodes: axillary flowers in leaf axils, not only at branches.
+ * inflorescence.spikeFlowerCount: a flowering spike's flowers (was at most 60).
+ * flower.calyxAlbedo: range 0.01 .. 0.85, any hue (was green, 0.01 .. 0.2).
+ * fruit.blush01, blushAlbedo, blushStreaks01, stripeCount, stripeContrast01,
+ * lenticelSpacingM, lenticelRadiusRatio, lenticelAlbedo, oilGlandSpacingM, russet01,
+ * russetAlbedo, nettingSpacingM, nettingAlbedo: a fruit's skin pattern (PlantMaterials.fruitSkin,
+ * FruitSkin: a blush toward the light as it ripens, its pattern and relief maps).
+ * flower.petalVeinCount, petalVeinReach01, petalVeinAlbedo, petalEyeReach01, petalEyeAlbedo,
+ * petalSpotCount, petalSpotReach01, petalSpotAlbedo, petalEdgeTranslucency01: the petals'
+ * pattern (PlantMaterials.petals, PetalPattern). On a plant with either, a flower or fruit
+ * template's patterned surfaces are parts of their own (PartMaterial fruitSkin, petals), each
+ * with its glTF material (FruitSkin.material, PetalPattern.material: MaterialName fruitSkin,
+ * petals; PbrMetallicRoughness.baseColorTexture, metallicRoughnessTexture,
+ * Clearcoat.clearcoatTexture), its base colour the surface's own albedo drawn on
+ * FruitSkin.skinColor or PetalPattern.baseColor and tipColor, the skin's with its blush.
+ * HostOptions.leafCards: leaf and twig-cluster templates' coarse levels as cards whose outline
+ * is a mask (TemplatePart.cards: LeafCards), drawn with PlantMaterials.leafCards (AlphaMode
+ * MASK, Material.alphaCutoff); the mask's RGB the leaves' normal map, and a twig cluster's
+ * cards in up to four groups by when their leaves fall, never more triangles than the level
+ * they stand in for.
+ * Scale branchlets no longer add to the shoot's leaf area: the pipe model and the crown's
+ * growth are as without them (juniper, whose preset is now common juniper's needles).
+ * material.leafSoriAlbedo, Material.underside (LeafUnderside: its own image and soriColor): the
+ * sori are the underside's only; the leaves' normalTexture has none.
+ * inflorescence.spurFlowerShare01: flower clusters, and their fruit, at the tips of short shoots
+ * (fruiting spurs) on wood a year old or more.
+ * orders[].leaf.laminaFalcateRatio and BladeShape.falcate: a sickle-shaped blade, its midrib
+ * swept to one side in the blade's plane (falcate × length × u²).
+ * orders[].climbing.alongWires01: shoots trained along a trellis's wires or a pergola's beams,
+ * turned up at a wire's end and back along the top one, not up the posts.
+ * leaf.marginLobeSweepDeg: a simple blade's lobes leaning toward its apex or its base
+ * (runcinate); such a blade is a recorded organ set, not a BladeOrganSet.
+ * leaf.basalLobeLengthRatio, basalLobeAngleDeg and basalLobeWidthRatio: a blade's two basal
+ * lobes (cordate, sagittate, hastate), each a blade of its own beside the petiole's top; such
+ * a blade is a recorded organ set.
+ * leaf.lobing Palmate on a peltate blade: a pad lobed round its rim, veins to the lobes' tips.
+ * A peltate leaf on a stem (leaf.petioleInsertion01 > 0.32 off the ground) is drawn; it was left out.
+ * leaf.laminaRollDeg: a blade turned edge-on about its midrib (equitant); such a blade is a
+ * recorded organ set.
+ * flower.outerWhorlAngleDeg, innerWhorlAngleDeg, innerWhorlLengthRatio, innerWhorlWidthRatio,
+ * innerWhorlApexRoundness01 and innerWhorlAlbedo: a perianth's outer and inner whorls apart
+ * (an iris's falls and standards).
+ * leaf.laminaApexNotch01: a notched (emarginate, obcordate) blade tip. leaf.laminaBaseOblique01:
+ * a lopsided blade base. leaf.laminaKeel01: a thick lamina's underside keeled, its section
+ * three-angled. Such blades are recorded organ sets.
+ * armature.stipularSpineHookDeg, secondSpineLengthRatio and secondSpineHookDeg: a node's stipular
+ * spines unequal (one straight, one short and hooked) or single; a hooked spine's template a
+ * curved cone.
+ * leaf.fanNotch01: a fan leaf's web cut back between its middle two segments (two-lobed).
+ * LeafVenation Dichotomous: veins forking in two from the base, no midrib.
+ * A rosette's palmate compound leaves (leaf.complexity Palmate: wood sorrel) are drawn, as
+ * recorded organ sets; they were left out. leaf.laminaApexNotch01's sinus narrower.
+ * leaf.submergedLeafShare01, submergedSizeRatio, submergedLaminaAspect, submergedSegmentPairs,
+ * submergedBuoyancy and submergedAlbedo: leaves formed under water in their submerged form
+ * (heterophylly), a ribbon or cut into thread-like segments; a rosette's are recorded organ sets.
+ * leaf.marginSerration01 and marginToothCount on a peltate pad: its rim toothed (each lobe's).
+ * A dichotomously veined fan (LeafVenation Dichotomous) textured across its web, its veins
+ * running on from the segments'.
+ * Knots and burls in growth playback: a knot comes when its branch is shed and shrinks as the
+ * stem grows over it, then leaves a low bulge of bark (its own set); a burl grows with its
+ * stem; each a run of instances seated on the stem as it thickens (instance sets' life).
+ * wood.branchScarSizeRatio, branchScarWidthRatio, branchScarChevronRatio,
+ * branchScarChevronDroopDeg and branchScarAlbedo: the eye-shaped scar a shed branch leaves in
+ * the bark and the chevron over it, as wood instance sets.
+ * wood.mossCover01, mossAlbedo, mossUpward01, mossShade01, lichenCover01, lichenAlbedo,
+ * lichenUpward01, lichenShade01: moss and lichen over the bark, BarkExtras.moss and lichen
+ * (BarkEpiphyte), favouring the upper and the shaded side (extras.bark is then written for a
+ * Smooth pattern too).
+ * wood.mossFurrowToRidgeRatio, mossHalfHeightM, mossPatchiness01, lichenFurrowToRidgeRatio,
+ * lichenHalfHeightM, lichenPatchiness01: BarkEpiphyte.furrowToRidgeRatio, halfHeightM and
+ * patchiness01: moss and lichen kept to the furrows or the ridges, thinning up the stem, and
+ * in patches or one film; the defaults as before.
+ * flower.antherAlbedo and filamentAlbedo: the stamens' anthers and filaments in colours of
+ * their own.
+ * wood.budLengthM, budWidthRatio, budAngleDeg, budAlbedo, leafScarRatio, leafScarAlbedo:
+ * winter buds in the leaf axils and at the shoot tips, and leaf scars under them: two more
+ * wood templates and their instance sets.
+ * material.leafHairLengthM, reproductivePubescence01, reproductiveHairLengthM,
+ * reproductiveHairAlbedo: hairs on leaves, fruit and flowers for a viewer to draw close up
+ * (Material.hairs), and a sheen in their colour on fruit and flowers.
+ * wood.barkOuterAlbedo (BarkExtras.outer, OuterBark): the outer bark's own colour where the
+ * pattern is drawn, thinner stems keeping barkAlbedo. wood.barkCrackSpacingRatio
+ * (BarkShape.crackSpacingRatio): a Furrowed ridge's cross-cracks at a set spacing.
+ * wood.disusedPipesAgeExponent: a stem's disused pipes gathering in its old wood, so its bole
+ * tapers toward the top.
+ * leaf.rachillaRadiusRatio and FrondShape.rachillaRadius: a twice-pinnate leaf's pinnae on
+ * rachillae, tubes from the rachis out to their last pinnules (a FrondOrganSet's vertices
+ * after the rachis tube).
+ * leaf.capillaryForkCount, capillaryForkAngleDeg and submergedForkCount: a blade dissected by
+ * repeated forking into thread-like segments (capillary leaves), a recorded organ.
+ * leaf.floatingFormShare01, floatingFormSizeRatio and floatingFormLaminaAspect: a rosette's
+ * floating leaves in water, plain blades flat on the surface on petioles run up to it, between
+ * its submerged and aerial leaves; recorded organ sets.
+ * wood.barkSecondaryAlbedo's default is [0.069, 0.051, 0.051] (was [0.027, 0.02, 0.02], below the
+ * range measured for bark): the furrows of a patterned bark that sets no colour of its own lighter.
+ * Every textured surface described in botanical terms, so a host may make its own images in
+ * place of Verdant's (HostOptions.bakeSurfaceImages, true by default: false leaves out
+ * PlantMaterials.images and every index into them, the descriptions the same). BarkExtras.color,
+ * deadColor, furrowDepthM, patternFromRadiusRatio, patternFullRadiusRatio and seed;
+ * BarkShape.measures (BarkMeasures: each pattern's own sizes, depths and spreads); OldBark.shape
+ * and its band (bandFromRatio, bandToRatio, bandRaggedRatio, bandRaggedSizeRatio); YoungBark's
+ * band; BarkEpiphyte.detailM. BarkShape's controls clamped as the maps read them. Material.venation
+ * (LeafVenation: the veins' parameters, measures and meanLightPassed01) on the leaves;
+ * Material.underside on every leaves material (abaxialColor, roughness01, sori, soriSizeRatio,
+ * soriFrom01, soriTo01, soriRiseRatio, soriShade01; its texture optional). FruitSkin's outline
+ * (skinLengthM, arcM, girthM), its pattern's parameters and measures, corkRoughness01 and seed.
+ * PetalPattern's veins, eye, spots and margin, widthRatio and seed; its texture optional.
+ * wood.barkSeed: each plant its own bark (0, the default: the pattern's own layout).
+ * wood.oldBarkFurrowTwistDeg .. oldBarkIrregularity01: the old bark's own shape (null, the
+ * default: the bark's).
+ * 40: environment.deadForYears and dryness01: a plant grown to its age and season, then dead
+ * and drying where it stands (0, the default: alive). Its leaves brown, shrink across, fold,
+ * curl and in time break off (litter where growth.leafLitterYears is set, left out at 0 g); its
+ * green stems take wood.deadBarkAlbedo and thin; its petals fall; its fruit falls or shrinks to
+ * its dry mass (fruit.waterContent01) and darkens. Every plant's key changes with the new
+ * parameters.
+ * rosette.startAngleDeg and individuality01: a rosette's first leaf's azimuth, and how far
+ * the seed moves its leaf count, size and pitch plant to plant (0, the default: as before).
+ * environment.lights (Light: kind None, Distant or Point; path Fixed, Sun or Keyframes;
+ * strength, azimuthDeg, elevationDeg, positionM, keyframes) in place of
+ * environment.lightAzimuthDeg and lightElevationDeg (now lights[0].azimuthDeg and elevationDeg;
+ * the default, one Distant Fixed light, is the old light), and environment.latitudeDeg for the
+ * Sun path. PlantOutput.lightDir and FruitSkin.blushToward are toward the lights' mean from the
+ * plant's base. rosette.lightTurn01: a basal rosette's axis turned toward the light.
+ * tropism.setOutTowardLight01: below 0.3 g a main stem sets out from the seed toward the light
+ * (0, the default: upright). Parameters may be fixed arrays (T[N]): a vector of numbers
+ * (positionM) or up to N of a struct (lights), with a default list.
+ * PlantKey(params, playback) and PlantCacheKey: a plant's key without growing it, with the
+ * package's, the interface's and the generator's versions; PlantOutput.key holds the
+ * interface's version (every plant's key changes). environment.medium (shape, substrate,
+ * radiusM, depthM, albedo, moisture01) and PlantOutput.medium (GrowingMedium, MediumShape,
+ * Substrate): the growing medium's surface at the soil line, a disc or a block (a plug, a root
+ * ball, a pot's fill) the roots end in, described by its substrate's measured albedo, wetting,
+ * grain and roughness; absent by default, the output otherwise as before but for the key and
+ * the recorded organ sets' forms, which hold every parameter.
+ * SupportKind.Given: the caller's own supports and obstacles, environment.support.capsules
+ * and boxes (GivenCapsule, GivenBox: PlantOutput's SupportCapsule and SupportBox without
+ * colour), in the plant's frame, climbed and kept out of, and not drawn (PlantOutput.supports
+ * leaves them out). environment.support.reachM: how far an axis held by any support may grow
+ * from it (null: 0.3 m for Given, no limit for the built-in kinds). Parameters may also be
+ * lists (T[]) of a struct of numbers (docs/definitions.md), given whole, packed after the
+ * orders.
+ * growth.twigExtensionYears: the years a fine lateral twig goes on lengthening from its bud, so
+ * lit twigs keep making leafy shoot after the crown's growth front slows (1, the default: as
+ * before, grown in its first year).
+ * A twig cluster's fallen leaves are litter of their own leaf's template, each sibling its
+ * share, not all of the commonest; AdoptPool refuses pools baked before (another layout).
+ * HostOptions.litterMapTexelM and PlantOutput.litterMap (LitterMap, LitterLayer): the litter
+ * as a map on the floor round the plant's foot, per texel its coverage at whole years back to
+ * the earliest fall, albedo, occlusion and fall season, leaves and fruit apart (0, the
+ * default: no map). No leaf litter at 0 g, where nothing lands (as fallen fruit).
+ * 41: environment.lights holds up to 8 lights (Light[8]), each with up to 8 keyframes
+ * (LightKeyframe[8]); the default, one Distant Fixed light, is as before. A light on the Sun
+ * path is read toward six directions its hours are gathered into, not each hour's: as fast as
+ * about six fixed lights, its plants a little changed. Every plant's key changes. */
+export declare const API_VERSION: 41;
 export type ApiVersion = typeof API_VERSION;
 
 /** A pass of the build as it starts: its name, and the fraction of the build done. */
@@ -184,6 +454,10 @@ export interface VerdantModule {
    * of the result (the caller holds them: every plant with the same shape refers to the same
    * id). Each argument changes PlantOutput.key but knownTemplates. */
   generate(params: ParamsPatch | string, playback?: boolean, knownTemplates?: readonly TemplateId[], on?: { progress?: ProgressHandler; clusterPool?: ClusterPoolHandler }): PlantResult;
+  /** PlantOutput.key of the plant Generate would grow from these parameters (with their host
+   * options) and playback, without growing it, and the build's versions: a host may look in its
+   * cache before it asks for the plant. */
+  plantKey(params: ParamsPatch | string, playback?: boolean): PlantCacheKey;
   /** The plant's materials, without growing it. */
   materials(params: ParamsPatch | string): PlantMaterials;
   /** The plant's vigor on its site, without growing it: what a world placing plants asks of
@@ -230,6 +504,10 @@ export declare class VerdantClient {
    * of the result (the caller holds them: every plant with the same shape refers to the same
    * id). Each argument changes PlantOutput.key but knownTemplates. */
   generate(params: ParamsPatch | string, playback?: boolean, knownTemplates?: readonly TemplateId[], on?: { progress?: ProgressHandler; clusterPool?: ClusterPoolHandler }): Promise<PlantResult>;
+  /** PlantOutput.key of the plant Generate would grow from these parameters (with their host
+   * options) and playback, without growing it, and the build's versions: a host may look in its
+   * cache before it asks for the plant. */
+  plantKey(params: ParamsPatch | string, playback?: boolean): Promise<PlantCacheKey>;
   /** The plant's materials, without growing it. */
   materials(params: ParamsPatch | string): Promise<PlantMaterials>;
   /** The plant's vigor on its site, without growing it: what a world placing plants asks of
@@ -253,6 +531,7 @@ export declare class CancelledError extends Error {}
  * echoed in the replies. */
 export type ToWorker =
   | { type: 'generate'; id: number; params: ParamsPatch | string; playback?: boolean; knownTemplates?: readonly TemplateId[] }
+  | { type: 'plantKey'; id: number; params: ParamsPatch | string; playback?: boolean }
   | { type: 'materials'; id: number; params: ParamsPatch | string }
   | { type: 'site'; id: number; params: ParamsPatch | string }
   | { type: 'defaults'; id: number }

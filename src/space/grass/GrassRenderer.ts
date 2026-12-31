@@ -19,6 +19,7 @@ import type { BladeOrganSet, MeshStream } from "../../verdant/package/Verdant";
 import Verdant, { WithSettings } from "../../verdant/VerdantGenerator";
 import { Settings } from "../Settings";
 import OpenMap, { OpenMapGLSL } from "../open/OpenMap";
+import type { Stand } from "../trees/Stand";
 import { Plants } from "../../verdant/Plants";
 import { ColourAt, GrowSeason } from "../../verdant/Season";
 import { HerbCellGLSL, HerbSpacing, MaxHerbs } from "../herbs/Herbs";
@@ -503,6 +504,10 @@ export default class GrassRenderer {
   readonly SeasonTint = vec3.fromValues(1, 1, 1);
   /** How much of the ground is grass round the player (OpenMap): the tussocks and cards grown, of all there'd be. */
   private readonly openMap: OpenMap;
+  /** The grass's share of the ground round the player, under the trees' crowns too (OpenMap): for the terrain's ground under it. */
+  get GrassMap() {
+    return this.openMap;
+  }
 
   /** Works out SeasonTint for `season` (DayNight.Season), every frame, before anything grassy is drawn. */
   UpdateSeason(season: number) {
@@ -703,13 +708,14 @@ export default class GrassRenderer {
    * Starts growing the tussocks (the first time grass could be seen), and
    * renders the cards' pictures for the season: before the frame's drawing
    * begins (see Game.PrepareDraw). (The tussocks themselves are placed on
-   * the GPU as they're drawn.)
+   * the GPU as they're drawn.) `stand`: the trees round the player, the
+   * grass thinning under their crowns (OpenMap).
    */
-  Prepare(around: ReadonlyVec3, season: number, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number, Heights?: TerrainHeights }) {
+  Prepare(around: ReadonlyVec3, season: number, eye: ReadonlyVec3, chart: { Anchor: ReadonlyVec3, AxisX: ReadonlyVec3, AxisZ: ReadonlyVec3, Version: number, Heights?: TerrainHeights }, stand: Stand) {
     if (HeightAboveGround(around) > MaxHeight)
       return;
     this.startGrowing();
-    this.openMap.Update(eye, chart, around);
+    this.openMap.Update(eye, chart, around, stand, season);
     if (this.ready) {
       this.cards.FollowSeason(season);
       this.build();
@@ -751,7 +757,7 @@ export default class GrassRenderer {
     gl.uniform3fv(u.u_seasonTint, this.SeasonTint);
     gl.uniform3fv(u.u_climateTint, ClimateTintAt(around, this.SeasonTint));
     gl.uniform1f(u.u_grassTop, GrassTopAt(around));
-    this.openMap.Bind(u, 5);
+    this.openMap.Bind(u, 5, 6);
     gl.uniform1f(u.u_season, dayNight.Season);
     gl.uniform4fv(u.u_seasonKeys, this.seasonKeys);
     gl.uniform1f(u.u_logDepthFar, logDepthFar);

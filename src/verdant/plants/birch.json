@@ -1,6 +1,21 @@
 {
  "wood": {
-  "oldBarkFromRadiusM": 0.15,
+  "budLengthM": 0.006,
+  "budWidthRatio": 0.4,
+  "budAngleDeg": 35,
+  "budAlbedo": [
+   0.12,
+   0.06,
+   0.03
+  ],
+  "leafScarRatio": 0.4,
+  "oldBarkFromRadiusM": 0.165,
+  "youngBarkToRadiusM": 0.01,
+  "youngBarkAlbedo": [
+   0.06,
+   0.03,
+   0.022
+  ],
   "oldBarkPattern": "Furrowed",
   "oldBarkAlbedo": [
    0.027,
@@ -9,20 +24,56 @@
   ],
   "woodAreaPerLeafArea": 0.00009,
   "pipeModelExponent": 2.4,
-  "disusedPipesPerYear": 0.01,
+  "disusedPipesPerYear": 0.011,
+  "disusedPipesAgeExponent": 3,
+  "branchScarSizeRatio": 1.2,
+  "branchScarWidthRatio": 2.5,
+  "branchScarChevronRatio": 1.5,
+  "branchScarChevronDroopDeg": 35,
+  "branchScarAlbedo": [
+   0.025,
+   0.022,
+   0.02
+  ],
   "barkAlbedo": [
    0.723,
    0.687,
    0.624
   ],
+  "branchBarkRidge01": 0.9,
+  "branchCollarWrinkles01": 0.3,
   "barkPattern": "PeelingPapery",
   "barkPatternScaleM": 0.05,
   "barkRelief01": 0.5,
+  "barkPeelShare01": 0.3,
+  "barkPeelCurl01": 0.6,
+  "barkLenticelLengthRatio": 0.3,
+  "barkLenticelSpacingRatio": 0.4,
+  "barkRidgeBreak01": 0.75,
+  "barkFurrowToRidgeRatio": 1.2,
+  "barkIrregularity01": 0.5,
   "barkSecondaryAlbedo": [
    0.023,
    0.02,
    0.02
   ]
+ },
+ "growth": {
+  "leafLitterYears": 1.5,
+  "leafOutTimeYears": 0.09,
+  "juvenileFoliage01": 0.4,
+  "yearsToMaturity": 40,
+  "foliageSeasons": 1
+ },
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 8,
+  "leafVeinAngleDeg": 40,
+  "woodRoughness01": 0.6,
+  "leafTransmittanceRatio": 0.675
  },
  "staminate": {
   "layout": "Catkin",
@@ -69,7 +120,6 @@
     "marginSerration01": 0.25,
     "marginToothCount": 16,
     "petioleLengthRatio": 0.25,
-    "leafDensity": 1.3,
     "leavesPerCluster": 1,
     "springAlbedo": [
      0.095,
@@ -121,7 +171,7 @@
    "internodeLengthM": 0.04,
    "budBreakProb01": 0.4,
    "tropism": {
-    "gravitropism": 1.5,
+    "gravitropism": 0.8,
     "autotropism01": 0
    },
    "lengthRatio": 0.9
@@ -129,25 +179,15 @@
   {
    "internodeLengthM": 0.025,
    "tropism": {
-    "gravitropism": 2,
+    "gravitropism": 1,
     "autotropism01": 0,
     "phototropism": 0
    }
   }
  ],
- "material": {
-  "woodRoughness01": 0.6,
-  "leafTransmittanceRatio": 0.675
- },
- "growth": {
-  "leafOutTimeYears": 0.09,
-  "juvenileFoliage01": 0.4,
-  "yearsToMaturity": 40,
-  "foliageSeasons": 1
- },
  "seed": 52811,
  "orderCount": 5,
- "maxAxes": 8000,
+ "maxAxes": 19000,
  "inflorescence": {
   "layout": "None"
  },

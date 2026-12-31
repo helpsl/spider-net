@@ -1,4 +1,14 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Parallel",
+  "leafVeinPairs": 6,
+  "leafVeinRelief01": 0.3,
+  "leafRoughness01": 0.6,
+  "leafTransmittanceRatio": 0.675
+ },
  "ecology": {
   "warmestMonthMinC": 6,
   "warmestMonthMaxC": 35,
@@ -29,10 +39,6 @@
  "flower": {
   "petalLengthM": 0.005
  },
- "material": {
-  "leafRoughness01": 0.6,
-  "leafTransmittanceRatio": 0.675
- },
  "seed": 31044,
  "habit": {
   "meristemLayout": "CaespitoseTussock",
@@ -59,6 +65,9 @@
  },
  "inflorescence": {
   "layout": "Panicle",
+  "culmLeafCount": 3,
+  "culmLeafLengthRatio": 0.3,
+  "peduncleLengthM": 0.25,
   "peduncleGravitropism": -0.2
  },
  "growth": {

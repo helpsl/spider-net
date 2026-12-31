@@ -1,4 +1,27 @@
 {
+ "growth": {
+  "leafLitterYears": 1,
+  "yearsToMaturity": 6,
+  "foliageSeasons": 1,
+  "bloomTimeYears": 0.36,
+  "floweringTimeYears": 0.08,
+  "ripeTimeYears": 0.65
+ },
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 9,
+  "leafVeinAngleDeg": 50,
+  "leafRoughness01": 0.45,
+  "leafTransmittanceRatio": 0.375,
+  "reproductiveTransmittance": [
+   0.348,
+   0.274,
+   0.192
+  ]
+ },
  "ecology": {
   "warmestMonthMinC": 12,
   "coldestMonthMinC": -25,
@@ -33,7 +56,6 @@
     "marginLobeCount": 7,
     "marginLobeDepth01": 0.65,
     "petioleLengthRatio": 0.15,
-    "leafDensity": 1,
     "leavesPerCluster": 1,
     "springAlbedo": [
      0.044,
@@ -41,9 +63,9 @@
      0.03
     ],
     "summerAlbedo": [
-     0.018,
-     0.01,
-     0.01
+     0.04,
+     0.015,
+     0.03
     ],
     "autumnAlbedo": [
      0.068,
@@ -118,23 +140,7 @@
    0.01
   ]
  },
- "material": {
-  "leafRoughness01": 0.45,
-  "leafTransmittanceRatio": 0.375,
-  "reproductiveTransmittance": [
-   0.348,
-   0.274,
-   0.192
-  ]
- },
  "seed": 60917,
- "growth": {
-  "yearsToMaturity": 6,
-  "foliageSeasons": 1,
-  "bloomTimeYears": 0.36,
-  "floweringTimeYears": 0.08,
-  "ripeTimeYears": 0.65
- },
  "wood": {
   "disusedPipesPerYear": 0.06,
   "barkAlbedo": [
@@ -145,6 +151,9 @@
   "barkPattern": "Furrowed",
   "barkPatternScaleM": 0.02,
   "barkRelief01": 0.7,
+  "barkFurrowToRidgeRatio": 0.8,
+  "barkRidgeBreak01": 0.6,
+  "barkIrregularity01": 0.7,
   "woodAreaPerLeafArea": 0.0001
  },
  "orderCount": 3,
@@ -152,8 +161,8 @@
  "inflorescence": {
   "layout": "Umbel",
   "position": "Terminal",
-  "unitsPerTier": 18,
-  "flowersPerCluster": 9,
+  "unitsPerTier": 20,
+  "flowersPerCluster": 15,
   "peduncleLengthM": 0.16,
   "maxCount": 70,
   "stalkAlbedo": [

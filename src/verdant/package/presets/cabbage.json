@@ -1,12 +1,21 @@
 {
  "notes": [
+  "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
+  "orders[0].leaf.bladeBullate01: wrappers puckered between the raised veins",
   "ecology.warmestMonthMaxC: its site: a cool-season crop of rich, limy soil",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
   "material.leafGlaucousness01: waxy leaves, thick",
   "A closed head of overlapping leaves inside a ring of broad, waxy, blue-green wrapper leaves cupped upward (Brassica oleracea var. capitata)",
-  "rosette.innerLeafAngleDeg: wrappers cupped round a round head"
+  "rosette.innerLeafAngleDeg: wrappers cupped round a round head",
+  "orders[0].leaf.midribAlbedo: a thick pale midrib and pale veins on the wrappers"
  ],
  "params": {
+  "material.leafPigmentSpread01": 1,
+  "material.leafAlbedoSpread01": 0.1,
+  "material.leafShadePigment01": 0.4,
+  "material.leafVenation": "Pinnate",
+  "material.leafVeinPairs": 8,
+  "material.leafVeinAngleDeg": 55,
   "ecology.warmestMonthMaxC": 26,
   "ecology.coldestMonthMinC": null,
   "ecology.soilMoistureMin01": 0.35,
@@ -33,6 +42,9 @@
   "orders[0].leaf.bladeVFoldDeg": 4,
   "orders[0].leaf.laminaCamber": 0.5,
   "orders[0].leaf.marginRuffle01": 0.18,
+  "orders[0].leaf.bladeBullate01": 0.3,
+  "orders[0].leaf.bullaeAlongCount": 8,
+  "orders[0].leaf.bullaeAcrossCount": 3,
   "orders[0].leaf.marginRuffleWaves": 7,
   "orders[0].leaf.laminaApexRoundness01": 0.85,
   "orders[0].leaf.springAlbedo": [0.09, 0.2, 0.124],
@@ -49,9 +61,11 @@
   "rosette.headPeel": 0.4,
   "rosette.headBlanch01": 0.5,
   "rosette.innerLeafAngleDeg": 40,
-  "rosette.outerLeafAngleDeg": 74,
+  "rosette.outerLeafAngleDeg": 50,
   "inflorescence.layout": "None",
   "view.distanceM": 1.1,
-  "view.targetHeightM": 0.14
+  "view.targetHeightM": 0.14,
+  "orders[0].leaf.midribRadiusRatio": 0.015,
+  "orders[0].leaf.midribAlbedo": [0.3, 0.4, 0.28]
  }
 }

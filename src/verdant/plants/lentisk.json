@@ -1,4 +1,14 @@
 {
+ "material": {
+  "leafPigmentSpread01": 1,
+  "leafAlbedoSpread01": 0.1,
+  "leafShadePigment01": 0.4,
+  "leafVenation": "Pinnate",
+  "leafVeinPairs": 7,
+  "leafVeinAngleDeg": 50,
+  "leafRoughness01": 0.35,
+  "leafTransmittanceRatio": 0.15
+ },
  "ecology": {
   "warmestMonthMinC": 21,
   "warmestMonthMaxC": 36,
@@ -79,7 +89,6 @@
    },
    "leaf": {
     "petioleLengthRatio": 0.15,
-    "leafDensity": 1.5,
     "abscission01": 0,
     "sizeM": 0.08,
     "leavesPerCluster": 1,
@@ -108,7 +117,7 @@
   },
   {
    "internodeLengthM": 0.06,
-   "budBreakProb01": 0.3
+   "budBreakProb01": 0.6
   },
   {
    "internodeLengthM": 0.035
@@ -132,9 +141,5 @@
  "view": {
   "distanceM": 5.84,
   "targetHeightM": 1.19
- },
- "material": {
-  "leafRoughness01": 0.35,
-  "leafTransmittanceRatio": 0.15
  }
 }
