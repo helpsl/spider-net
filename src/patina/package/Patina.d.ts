@@ -34,6 +34,8 @@ export interface SmartBlock {
   normals?: boolean;
   /** The heights too (BakedPart.height), if the material sets any. */
   height?: boolean;
+  /** The light it lets through too (images.transmission). */
+  transmission?: boolean;
   detail?: boolean;
   /** What grows on it (Patina's README, "Growths"), baked in: a sub-flow by name, or with inputs of its own. */
   growths?: (string | GrowthSettings)[];
@@ -116,6 +118,9 @@ export interface BakedPart {
     /** The material's clear film, if it has one: R how much, G its thickness, from filmLook's least to its most. */
     film?: Image;
     variantFilm?: Image;
+    /** With "transmission": how much of the light behind it goes straight on (R), and how much goes on scattered (G). */
+    transmission?: Image;
+    variantTransmission?: Image;
     /** With "growth": R when it arrives, G how thick it gets, of the thickest. */
     growth?: Image;
   };

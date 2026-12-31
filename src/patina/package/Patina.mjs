@@ -1,6 +1,6 @@
 // Patina in JavaScript: the WebAssembly module, and what it asks of the browser. See Patina.d.ts.
 
-const Images = ['albedo', 'pbr', 'normal', 'masks', 'variantAlbedo', 'variantPbr', 'variantNormal', 'placementMask', 'film', 'variantFilm'];
+const Images = ['albedo', 'pbr', 'normal', 'masks', 'variantAlbedo', 'variantPbr', 'variantNormal', 'placementMask', 'film', 'variantFilm', 'transmission', 'variantTransmission'];
 const Modes = { posed: 0, intrinsic: 1, split: 2 };
 const Facings = ['x', 'y', 'z'];
 const ErrorSize = 1024;
