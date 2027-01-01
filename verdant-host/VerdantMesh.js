@@ -261,8 +261,12 @@
       const { underside, ...leaves } = plant.materials.leaves;
       materials[matNames.indexOf('leaves')] = { ...leaves, doubleSided: false };
       matNames.push('leavesUnderside');
-      materials.push({ ...leaves, name: 'leavesUnderside', doubleSided: false, normalTexture: { index: imageCount, scale: underside.texture.scale },
-        pbrMetallicRoughness: { ...leaves.pbrMetallicRoughness, baseColorTexture: { index: imageCount + 1 } } });
+      // (its normal map and colour from the underside's image, where the leaves' images were
+      // baked: LeafUnderside.texture; without, the leaves' own material on the back faces)
+      materials.push(underside.texture
+        ? { ...leaves, name: 'leavesUnderside', doubleSided: false, normalTexture: { index: imageCount, scale: underside.texture.scale },
+          pbrMetallicRoughness: { ...leaves.pbrMetallicRoughness, baseColorTexture: { index: imageCount + 1 } } }
+        : { ...leaves, name: 'leavesUnderside', doubleSided: false });
     }
     for (const k of ['fruitSkin', 'petals']) if (plant.materials[k]) { matNames.push(k); materials.push(plant.materials[k].material); }
     const extensionsUsed = new Set();
@@ -339,7 +343,7 @@
     }
     // the materials' images (their textures index them)
     const sources = (plant.materials.images || []).slice();
-    if (under) {
+    if (under?.texture) {
       // the underside's image as glTF reads it on a back face: a normal map (its RG turned with
       // the face, B out of it) and a base colour toward the sori's (over the leaves' mean colour)
       const im = sources[under.texture.index], px = im.pixels, normal = new Uint8Array(px.length), tone = new Uint8Array(px.length);
