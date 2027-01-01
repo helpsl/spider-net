@@ -127,6 +127,8 @@ rule('bullaeAlong bullaeAcross', (s) => s.bladeBullate > 0, 'No blisters (Bliste
 rule('youngBarkAlbedo', (s) => s.youngBarkToRadius > 0, 'No young bark (its radius is 0)');
 rule('fruitWingLength fruitWingWidth fruitWingSpreadDeg', Both(Flowers, Pos('fruitWingCount')), 'No wings');
 rule('fruitCupuleSpines', Both(Flowers, Pos('fruitCupuleCover')), 'No cupule');
+rule('fruitCalyxSepals', (s) => Flowers(s) && s.fruitSet > 0 && s.fruitCalyxPersists === true, 'No calyx under the fruit (Calyx Persists off, or no fruit)');
+rule('fruitCalyxSepalLength fruitCalyxSepalWidth', (s) => Flowers(s) && s.fruitSet > 0 && s.fruitCalyxPersists === true && s.fruitCalyxSepals >= 1, 'No calyx sepals (Calyx Sepals 0, Calyx Persists off, or no fruit)');
 rule('fruitFaceSeeds', Both(Flowers, Pos('fruitTruncation')), 'No flat face (Distal Truncation 0)');
 rule('openFloretShare', Both(Flowers, Both(IsSet('inflorescenceType', 'capitulum'), Pos('discPitch'))), 'Only for a disc of florets (Disc Floret Spacing)');
 rule('stamenLength', Both(Flowers, Pos('stamenCount')), 'No stamens');

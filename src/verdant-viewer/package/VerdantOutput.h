@@ -814,11 +814,13 @@ struct VerdantPlantOutput {
    * width). Of the blades built as meshes: the organ mesh's (organsAsMesh) and a still organ
    * set's (LinearOrganSet); not the leaf templates', whose levels are all there, nor organs
    * built from their sets' inputs. A host that grows the plant at several levels draws a finer
-   * one while this is over about a pixel. Level 1 keeps every margin lobe (a row at each sinus
-   * and each crest, widened to the blade's area), a lobed blade's teeth left out; from level 2
-   * a lobe needs 6 rows (12 swept) to be kept and tears and holes go, from level 4 palmate and
-   * basal lobes. A coarse level's inner rows are widened to keep its blade's outline area (at 4
-   * and 5 the one blade's that stands for palmate or basal lobes, not theirs). */
+   * one while this is over about a pixel. Levels 1 and 2 keep every margin lobe (a row at each
+   * sinus and each crest, widened to the blade's area; at 2 with 8 rows' share of them and the
+   * margins alone, flat across: about half level 1's triangles), a lobed blade's teeth left out;
+   * from level 3 a lobe needs 6 rows (12 swept) to be kept, from level 2 tears and holes go,
+   * from level 4 palmate and basal lobes. A coarse level's inner rows are widened to keep its
+   * blade's outline area (at 4 and 5 the one blade's that stands for palmate or basal lobes, not
+   * theirs). */
   double bladeFeatureDroppedM;
   /* With HostOptions.litterMapTexelM: the litter as a map on the floor (LitterMap). Absent
    * without the option, or with no litter (growth.leafLitterYears and fruit.groundYears 0,
@@ -1471,10 +1473,13 @@ struct VerdantTemplate {
   uint8_t padding0[3];
   /* One material per part: a blade or shoot has one ('leaves'); a cluster has 'wood'
    * and 'leaves'. Each part at levels of detail, finest first: lods[0] is the full
-   * shape; a level may be null where it would not be coarser than the one before. */
+   * shape; a level may be null where it would not be coarser than the one before. With
+   * lodDeviationM, its first n levels (n its length) are each the full shape, drawn to one of
+   * HostOptions.outlineToleranceM's tolerances, and the coarse levels below follow them. */
   VerdantList parts; /* of VerdantTemplatePart */
-  /* How a viewer picks a level. "rows": a blade, drawn at the coarsest level whose rows
-   * (lodRows[level], 0 = all; 1 is a two-triangle kite) are a few pixels apart. Levels past
+  /* How a viewer picks a coarse level (those after the full ones: from lods[n], n
+   * lodDeviationM's length, else 1). "rows": a blade, drawn at the coarsest level whose rows
+   * (lodRows[level], 0 = all, as at each full level; 1 is a two-triangle kite) are a few pixels apart. Levels past
    * the kite have a share of a row (0.5, 0.25), drawn where the kite's one row would be that
    * share of those pixels: a compound leaf as one blade as wide as keeps its area, and a
    * cluster of blades keeping every 2nd then every 4th leaf, each grown to keep the area.
@@ -1487,21 +1492,34 @@ struct VerdantTemplate {
    * level picked for the foliage
    * (from the third level on its twigs keep only the rings their line needs to stay within
    * half a pixel where that level is picked, with half the sides at the last two; the
-   * second is null). "hull": a flower or fruit, drawn at lods[1] where it is a few pixels
-   * across (lodSize; the reference viewer: under 12) and at lods[2], if there, where it
-   * is smaller still (under 4). A fruit's lods[1] is its hull: four rings of six sides
+   * second is null). "hull": a flower or fruit, drawn at lods[n] where it is a few pixels
+   * across (lodSize; the reference viewer: under 12) and at lods[n + 1], if there, where it
+   * is smaller still (under 4). A fruit's lods[n] is its hull: four rings of six sides
    * along +Z closed to a point at each end, each ring an ellipse fitted to the fruit's
    * vertices in that quarter of its length and coloured as their mean (both colour keys).
-   * Its lods[2] is an octahedron: the hull's two ends and the four ends of its widest
+   * Its lods[n + 1] is an octahedron: the hull's two ends and the four ends of its widest
    * ring's axes, grown about its middle to the hull's surface area, so it covers as many
-   * pixels on average. A flower's lods[1] is a six-sided cone from its base to the height
+   * pixels on average. A flower's lods[n] is a six-sided cone from its base to the height
    * of its outer whorl's petal tips, as wide as those petals reach (drawn in to the
    * petals' area where they cover less), coloured as they are from base to tip. "none":
-   * one level (a flower or fruit of no more triangles than these; a ray, a spikelet, a
+   * no coarse level (a flower or fruit of no more triangles than these; a ray, a spikelet, a
    * disc, a terminal bud). "distance": reserved. */
   uint8_t lodKind; /* a VerdantLodKind */
   uint8_t padding1[3];
   VerdantList lodRows; /* of double; offset 0: absent */
+  /* With HostOptions.outlineToleranceM (a tolerance > 0, or a list of them), a template it
+   * shapes (a blade's leaf, a fruit with a body or calyx): how far each of its full levels,
+   * lods[0] .. lods[n - 1], lies from the shape it stands for, one a tolerance in its order
+   * (m; a leaf's at its longest instance, a fruit's at its full size): the greatest distance of
+   * its blades' outlines (teeth and lobes too) and arches from the chords between their rows,
+   * or of its fruit bodies' profiles, bends and sections and its calyces from their rings,
+   * sides, stacks and slices. At most the tolerance where that is > 0, but where a blade turns
+   * sharper than its rows can follow (its spans stop at 1/2048 of it, its rows at 768: a
+   * rounded tip's); a 0's is its level as without the option. A viewer draws the coarsest full
+   * level whose distance is under about a pixel, lods[0] nearer, and from lods[n] on picks as
+   * lodKind says. Absent otherwise (lods[0] the only full level, as it is for a template the
+   * tolerance doesn't shape: a flower, needles, a twig cluster). */
+  VerdantList lodDeviationM; /* of double; offset 0: absent */
   uint32_t needleWidth; /* offset of double; 0: absent */
   /* In template units, times the instance's scale to pick a level. A cluster: one leaf's
    * length ("rows") or one needle's width ("needles"). A
@@ -1525,24 +1543,25 @@ struct VerdantTemplate {
    * or the size of a card that stands in for it. */
   VerdantBounds bounds;
 };
-VERDANT_LAYOUT(sizeof(VerdantTemplate) == 96);
+VERDANT_LAYOUT(sizeof(VerdantTemplate) == 104);
 VERDANT_LAYOUT(offsetof(VerdantTemplate, id) == 0);
 VERDANT_LAYOUT(offsetof(VerdantTemplate, kind) == 8);
 VERDANT_LAYOUT(offsetof(VerdantTemplate, parts) == 12);
 VERDANT_LAYOUT(offsetof(VerdantTemplate, lodKind) == 20);
 VERDANT_LAYOUT(offsetof(VerdantTemplate, lodRows) == 24);
-VERDANT_LAYOUT(offsetof(VerdantTemplate, needleWidth) == 32);
-VERDANT_LAYOUT(offsetof(VerdantTemplate, lodSize) == 36);
-VERDANT_LAYOUT(offsetof(VerdantTemplate, timeline) == 40);
-VERDANT_LAYOUT(offsetof(VerdantTemplate, collider) == 44);
-VERDANT_LAYOUT(offsetof(VerdantTemplate, bounds) == 48);
+VERDANT_LAYOUT(offsetof(VerdantTemplate, lodDeviationM) == 32);
+VERDANT_LAYOUT(offsetof(VerdantTemplate, needleWidth) == 40);
+VERDANT_LAYOUT(offsetof(VerdantTemplate, lodSize) == 44);
+VERDANT_LAYOUT(offsetof(VerdantTemplate, timeline) == 48);
+VERDANT_LAYOUT(offsetof(VerdantTemplate, collider) == 52);
+VERDANT_LAYOUT(offsetof(VerdantTemplate, bounds) == 56);
 
 /* A template's part in one material. */
 struct VerdantTemplatePart {
   uint8_t material; /* a VerdantPartMaterial */
   uint8_t padding0[3];
   /* Its levels of detail, finest first: lods[0] is the full shape; a level is null where it
-   * would not be coarser than the one before. */
+   * would not be coarser than the one before (Template.lodDeviationM: the full levels). */
   VerdantList lods; /* of offsets (0: absent) of VerdantTemplateMesh */
   /* With HostOptions.leafCards, a leaves part of a "rows" template (a blade, a compound
    * leaf, a twig cluster's foliage): its coarse levels as cards. Absent otherwise. */
@@ -3118,6 +3137,11 @@ static inline const VerdantTemplatePart* VerdantTemplateGetParts(const void* blo
 static inline const double* VerdantTemplateGetLodRows(const void* block, const VerdantTemplate* record, uint32_t* count) {
   *count = record->lodRows.count;
   return (const double*)VerdantBlockData(block, record->lodRows.offset);
+}
+/* Template.lodDeviationM: *count elements (null where absent) */
+static inline const double* VerdantTemplateGetLodDeviationM(const void* block, const VerdantTemplate* record, uint32_t* count) {
+  *count = record->lodDeviationM.count;
+  return (const double*)VerdantBlockData(block, record->lodDeviationM.offset);
 }
 /* Template.needleWidth, or null */
 static inline const double* VerdantTemplateGetNeedleWidth(const void* block, const VerdantTemplate* record) {

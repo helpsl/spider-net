@@ -51,7 +51,7 @@ const SiteLimitNames = ['RootMedium', 'CoolSummer', 'HotSummer', 'Frost', 'MildW
 function readPlantResultAt(v, a) {
   const o = {};
   o.plant = readPlantOutputAt(v, a);
-  o.templates = list(v, a + 1008, 96, readTemplateAt);
+  o.templates = list(v, a + 1008, 104, readTemplateAt);
   return o;
 }
 
@@ -330,15 +330,17 @@ function readTemplateAt(v, a) {
   let x;
   x = (v.getUint32(a + 24, true) ? Array.from(typed(v, a + 24, Float64Array)) : null);
   if (x !== null) o.lodRows = x;
-  x = offset(v, a + 32, (v, a) => v.getFloat64(a, true));
+  x = (v.getUint32(a + 32, true) ? Array.from(typed(v, a + 32, Float64Array)) : null);
+  if (x !== null) o.lodDeviationM = x;
+  x = offset(v, a + 40, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.needleWidth = x;
-  x = offset(v, a + 36, (v, a) => v.getFloat64(a, true));
+  x = offset(v, a + 44, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.lodSize = x;
-  x = offset(v, a + 40, (v, a) => TimelineKindNames[v.getUint8(a)]);
+  x = offset(v, a + 48, (v, a) => TimelineKindNames[v.getUint8(a)]);
   if (x !== null) o.timeline = x;
-  x = offset(v, a + 44, readFruitColliderAt);
+  x = offset(v, a + 52, readFruitColliderAt);
   if (x !== null) o.collider = x;
-  o.bounds = readBoundsAt(v, a + 48);
+  o.bounds = readBoundsAt(v, a + 56);
   return o;
 }
 

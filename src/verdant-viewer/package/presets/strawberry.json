@@ -9,7 +9,8 @@
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
   "Garden strawberry: a low crown of long-stalked trifoliate leaves of toothed leaflets; reddish runners creep out over the ground, each rooting a daughter plant at its tip",
   "orders[0].leaf.sizeM: leaflets broader than life, for a full leaf",
-  "inflorescence.scapeHeightRatio: fruit hangs among the leaves"
+  "inflorescence.scapeHeightRatio: fruit hangs among the leaves",
+  "fruit.calyxSepals: 5 sepals with 5 epicalyx bracts between, ovate-lanceolate, persistent under the fruit (Flora of North America, Fragaria × ananassa) (length and width over the fruit's radius an estimate from it)"
  ],
  "params": {
   "flower.antherAlbedo": [0.7, 0.45, 0.03],
@@ -81,6 +82,9 @@
   "fruit.elongation": 1.25,
   "fruit.immatureAlbedo": [0.167, 0.2, 0.094],
   "fruit.matureAlbedo": [0.658, 0.017, 0.023],
+  "fruit.calyxSepals": 10,
+  "fruit.calyxSepalLength01": 0.75,
+  "fruit.calyxSepalWidth01": 0.3,
   "view.distanceM": 1.4,
   "view.targetHeightM": 0.06
  }

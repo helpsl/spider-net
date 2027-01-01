@@ -4,7 +4,8 @@
   "ecology.warmestMonthMinC: its site: a hot-season crop, frost-tender",
   "fruit.peakPos01: a stout branching herb; broad felted leaves; violet flowers; heavy glossy purple-black fruit",
   "roots.vigorInWaterCulture01: a crop grown in hydroponics and aeroponics",
-  "growth.phenologySpread01: flowers and fruit together from midsummer to autumn, each flower opening as the shoot grows on"
+  "growth.phenologySpread01: flowers and fruit together from midsummer to autumn, each flower opening as the shoot grows on",
+  "fruit.calyxSepals: fruiting calyx enlarged, 5-lobed, the lobes triangular, clasping the fruit's base (Flora of China, Solanum melongena) (length and width over the fruit's radius an estimate from it)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -86,6 +87,9 @@
   "fruit.curvature01": 0.08,
   "fruit.immatureAlbedo": [0.102, 0.042, 0.144],
   "fruit.matureAlbedo": [0.023, 0.01, 0.03],
+  "fruit.calyxSepals": 5,
+  "fruit.calyxSepalLength01": 0.45,
+  "fruit.calyxSepalWidth01": 0.5,
   "view.distanceM": 2.2,
   "view.targetHeightM": 0.56,
   "orders[0].leaf.marginRuffle01": 0.2,
