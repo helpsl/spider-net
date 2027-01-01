@@ -1,6 +1,6 @@
 {
   "name": "@helpsl/patina",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Textures baked from a part's geometry with materials made of stages: a WebAssembly module that bakes with WebGL2, with its types.",
   "license": "Apache-2.0",
   "repository": { "type": "git", "url": "git+https://github.com/helpsl/Patina.git" },
@@ -8,7 +8,8 @@
   "types": "Patina.d.ts",
   "exports": {
     ".": { "types": "./Patina.d.ts", "default": "./Patina.mjs" },
+    "./worker": "./PatinaWorker.mjs",
     "./patina.wasm": "./patina.wasm"
   },
-  "files": ["patina.wasm", "Patina.mjs", "Patina.d.ts", "README.md", "LICENSE"]
+  "files": ["patina.wasm", "Patina.mjs", "PatinaWorker.mjs", "Patina.d.ts", "README.md", "LICENSE"]
 }
