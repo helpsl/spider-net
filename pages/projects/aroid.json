@@ -1,0 +1,10 @@
+{
+  "description": "Runs Android apps on Linux, each in an ordinary Wayland window: no emulator, container or virtual machine, just Android's own runtime on Linux's libraries.",
+  "site": "GitHub",
+  "tags": [
+    "systems",
+    "programming"
+  ],
+  "title": "Aroid",
+  "url": "https://github.com/helpsl/Aroid"
+}
