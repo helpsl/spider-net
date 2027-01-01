@@ -1072,15 +1072,22 @@ export interface VerdantObstacles {
  * intersect, the plant inside all), above the ground (roots in the soil are not held): every
  * axis, leaf, flower, fruit and organ above the ground. A shoot reaching a bound turns along it
  * or stops there, as a grower trains or pinches one, and keeps its width inside it as it
- * thickens after (moved in, with what grows on it); a leaf, flower or fruit that would reach
- * past it is grown smaller (its instance scaled about its base) until it fits, and a leaf,
- * frond or runner organ shorter; a stored organ's mesh (a linear set's) and what is built as a
- * mesh outside the templates is pressed in to the bound's surface. A flower or fruit stalk that
- * would reach past it is turned about its base by the least angle that keeps it inside, its
- * length kept (shortened only if no turn does), and what it bears moved with it; tendrils keep
- * their length. Under the full crop (PlantOutput.cropLoad) what a bearing shoot carries sags no
- * further than keeps it inside, its fruit, flowers, stalks and leaves by one share, so fruit
- * stays on its stalk. With none: the plant grows as it would in the open. */
+ * thickens after (moved in, with what grows on it); a row of stems (habit.stemRowLengthM) is
+ * laid along the stretch of it inside them, and a stem's or sucker's foot is set inside. A
+ * leaf, flower or fruit that would reach past it is grown smaller (its instance scaled about
+ * its base) until it fits, a twig cluster too (its twigs and the sites it bears), and a leaf,
+ * frond or runner organ shorter (its sheath with it), its base first moved in where it lies
+ * outside; a stored organ's mesh (a linear set's) and what is built as a mesh outside the
+ * templates is pressed in to the bound's surface. A flower or fruit stalk, a scape or culm, a
+ * tendril and a short shoot (a spur) that would reach past it is turned about its base by the
+ * least angle that keeps it inside, its length kept (shortened only if no turn does), its base
+ * first moved in where it has less room than its radius, and what it bears moved with it; a
+ * flower's or fruit's site off its node is drawn in toward it, and one the ground would lift
+ * off its stalk is grown smaller instead; roots above the ground move with the stem they leave
+ * and keep inside as it does. The sag the past crops set in the wood, and under the full crop
+ * (PlantOutput.cropLoad) the further sag, carry what a bearing shoot carries no further than
+ * keeps it inside, its fruit, flowers, stalks and leaves by one share, so fruit stays on its
+ * stalk. With none: the plant grows as it would in the open. */
 export interface VerdantGrowingSpace {
   /** Default [] (none); a patch gives the list whole. */
   primitives: VerdantPrimitive[];
@@ -2315,6 +2322,14 @@ export interface VerdantFruit {
   /** The calyx stays under the fruit as it ripens (a rose hip's, a tomato's); false: it falls
    * with the petals (a lotus's sepals). Default true. */
   calyxPersists: boolean;
+  /** Calyx Sepals: the persistent calyx as a star of this many sepals laid over the fruit's
+   * shoulder (a tomato's 5 or 6, a persimmon's 4, a strawberry's 5 with as many epicalyx
+   * lobes between); 0 = a lens. Range 0 .. 12. Default 0. */
+  calyxSepals: number;
+  /** A calyx sepal's length over the fruit's radius. Range 0.1 .. 0.95. Default 0.6. */
+  calyxSepalLength01: number;
+  /** A calyx sepal's width over its length (a tomato's narrow 0.2 .. a persimmon's 0.8). Range 0.05 .. 1. Default 0.3. */
+  calyxSepalWidth01: number;
   /** Distal truncation: the share of the outline cut from the fruit's far end, leaving a flat
    * face (0 closed to a point; a lotus's obconic receptacle about 0.2). Range 0 .. 0.6. Default 0. */
   distalTruncation01: number;
@@ -2603,11 +2618,16 @@ export interface VerdantHostOptions {
    * from the shape it stands for, where the plant draws it largest, for a host that looks at
    * organs up close: > 0 places a blade's rows along it where its outline and arch curve (each
    * leaf template judged at its longest instance), and gives a fruit's body the rings and sides
-   * and its calyx the stacks and slices that keep within it at the fruit's full size (its
-   * calyx then turned to the fruit's axis). The coarser levels, the instances and the rest of
+   * and its calyx the stacks and slices (and a star's sepals the rows) that keep within it at
+   * the fruit's full size. The coarser levels, the instances and the rest of
    * the plant are as at 0. 0 (the default): the finest level as before. Blades with tears or
-   * holes, tubular blades and the organ sets' meshes keep their rows. Range 0 .. 0.01. Default 0. */
-  outlineToleranceM: number;
+   * holes, tubular blades and the organ sets' meshes keep their rows. A list, finest first
+   * ([0.00025, 0.001, 0]), gives such a template a full level for each, lods[0] .. lods[n - 1],
+   * then its coarse levels: a 0 in it the finest level as without the option, a level no
+   * coarser than the one before null; Template.lodDeviationM says how far each lies from the
+   * shape, so a host picks among them by distance, in one build. A template the tolerance
+   * doesn't shape (a flower) keeps one full level, drawn to the first. A number, or a list of 1 to 4 of them. Range 0 .. 0.01. Default 0. */
+  outlineToleranceM: number | number[];
 }
 
 /** An example parameter set: a patch, and how the page frames it. */

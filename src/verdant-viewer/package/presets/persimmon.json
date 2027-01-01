@@ -12,7 +12,8 @@
   "maxAxes: above the axes it grows, so the crown is never cut short (checked: three times the cap grows the same plant)",
   "material.leafPigmentSpread01: leaf tone estimates (each leaf's chlorophyll about ±15% of the crown's mean, shade leaves the darker)",
   "roots.vigorInWaterCulture01: a woody plant out of soil: slow and small",
-  "habit.clusterMaxSizeRatio: twig clusters where they pay"
+  "habit.clusterMaxSizeRatio: twig clusters where they pay",
+  "fruit.calyxSepals: fruiting calyx 4-lobed, the lobes broad, ovate, persistent and enlarged under the fruit (Flora of China, Diospyros kaki) (length and width over the fruit's radius an estimate from it)"
  ],
  "params": {
   "growth.leafLitterYears": 1,
@@ -131,6 +132,9 @@
   "fruit.ribCount": 4,
   "fruit.ribDepth01": 0.04,
   "fruit.groundYears": 0.15,
+  "fruit.calyxSepals": 4,
+  "fruit.calyxSepalLength01": 0.5,
+  "fruit.calyxSepalWidth01": 0.8,
   "growth.fruitFallTimeYears": 0.97,
   "growth.leafFallTimeYears": 0.68
  }

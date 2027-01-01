@@ -600,6 +600,12 @@ export interface FlatParams {
   fruitCupuleSpines: number;
   /** The calyx stays under the fruit as it ripens (a rose hip's, a tomato's); false: it falls with the petals (a lotus's sepals). Default true. */
   fruitCalyxPersists: boolean;
+  /** Calyx Sepals: the persistent calyx as a star of this many sepals laid over the fruit's shoulder (a tomato's 5 or 6, a persimmon's 4, a strawberry's 5 with as many epicalyx lobes between); 0 = a lens. Range 0 .. 12. Default 0. */
+  fruitCalyxSepals: number;
+  /** A calyx sepal's length over the fruit's radius. Range 0.1 .. 0.95. Default 0.6. */
+  fruitCalyxSepalLength: number;
+  /** A calyx sepal's width over its length (a tomato's narrow 0.2 .. a persimmon's 0.8). Range 0.05 .. 1. Default 0.3. */
+  fruitCalyxSepalWidth: number;
   /** Distal truncation: the share of the outline cut from the fruit's far end, leaving a flat face (0 closed to a point; a lotus's obconic receptacle about 0.2). Range 0 .. 0.6. Default 0. */
   fruitTruncation: number;
   /** Ripe Nod: how far the fruit tilts off its stalk's line as it ripens, from none when its colour breaks to this when ripe (a lotus's drying receptacle bends over; 0 stays upright). Range 0 .. 150. Default 0. */

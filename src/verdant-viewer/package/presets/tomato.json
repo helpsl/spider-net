@@ -13,7 +13,8 @@
   "material.leafPubescence01: hairy leaves, glossy fruit",
   "Tomato: a sprawling herb tied to a stake, compound leaves, trusses of yellow flowers and red round fruit",
   "orders[0].forkShootCount: one bud carries the stem on past each truss, tied like it",
-  "orders[0].leaf.complexity: leaflets broader than life, for a full leaf"
+  "orders[0].leaf.complexity: leaflets broader than life, for a full leaf",
+  "fruit.calyxSepals: calyx 5- or 6-lobed, the lobes linear-lanceolate, persistent and spreading under the fruit (Flora of China, Solanum lycopersicum) (length and width over the fruit's radius an estimate from it)"
  ],
  "params": {
   "material.leafHairLengthM": 0.0005,
@@ -110,6 +111,9 @@
   "fruit.gravitropism": 0.9,
   "fruit.immatureAlbedo": [0.09, 0.2, 0.04],
   "fruit.matureAlbedo": [0.687, 0.019, 0.013],
+  "fruit.calyxSepals": 5,
+  "fruit.calyxSepalLength01": 0.55,
+  "fruit.calyxSepalWidth01": 0.2,
   "view.distanceM": 3,
   "view.targetHeightM": 0.8
  }

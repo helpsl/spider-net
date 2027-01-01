@@ -537,8 +537,66 @@ export type Preset = VerdantPreset;
  * (rosette.rhizomeLengthM) cover its round tip too, the youngest at its apex, evenly over the tip
  * and rhizomeLeafSpan01 of its side, so the fern's fronds meet in a crown, not round a bare dome.
  * The plants with those inflorescences, and the fern, change.
- * Every plant's key changes. */
-export declare const API_VERSION: 45;
+ * Every plant's key changes.
+ * 46: every part of a plant grown in a growing space (environment.bounds) stays inside it, as
+ * grown and under the full crop. A row of stems (habit.stemRowLengthM) is laid along the
+ * stretch of the row inside the bounds, and each stem's and sucker's foot is set inside, its
+ * radius included (a hedgerow's 8 m row left its roots 3.7 m out of a box its stems were moved
+ * into). A scape or culm (an agave's 6 m mast, a grass's) is turned or shortened to stay
+ * inside, what it bears placed on the kept one; a tendril and a spur are turned about their
+ * base, else shortened (a pumpkin's tendrils passed by 186 mm); an organ whose base lies
+ * outside (an axis leaf on bark at the bound: a lemon's passed by 72 mm) is moved in before it
+ * is shortened, and a sheathed leaf (a banana's) is shortened with its sheath; a twig cluster
+ * is grown smaller till its twigs and the sites it bears fit; a stalk whose base has less room
+ * than its radius is moved in first, and none is turned into the ground; a flower's or fruit's
+ * site off its node is drawn in toward it, and one the ground would lift off its stalk is
+ * grown smaller instead; the sag the past crops set in the wood carries what a shoot bears
+ * only as far as keeps it inside, all of it by one share, so fruit stays on its stalks (an
+ * apple's were 65 of 264 off them, by up to 65 mm). Roots above the ground (aerial, prop and
+ * lateral roots) move with the stem they leave and keep inside too, and a jointed stem keeps
+ * its nodal rings inside. Without bounds nothing changes; plants grown in bounds change.
+ * HostOptions.outlineToleranceM may be a list of up to 4 tolerances, finest first
+ * ([0.00025, 0.001, 0]): each leaf or fruit template it shapes gets a full level for each,
+ * lods[0] .. lods[n - 1] (a 0 the full level as without the option; one no coarser than the one
+ * before null), then its coarse levels, in one build; Template.lodDeviationM says how far each
+ * full level lies from the shape (m: a blade's outline and arch from its rows, a fruit body's
+ * and calyx's from its rings, sides, stacks and slices), so a host draws the coarsest under
+ * about a pixel. lodRows has a 0 for each full level; a "hull" template's coarse levels start at
+ * lods[n]. A single number, or 0, is as before (lodDeviationM then given for a tolerance > 0); a
+ * template the tolerance doesn't shape (a flower) keeps one full level, drawn to the first.
+ * A lobed blade's second coarse level (HostOptions.bladeLod 2, and leaf templates' lods[2]) keeps
+ * its margin's lobes as the first does: a row at each sinus and each crest (with 8 rows' share),
+ * the margins alone (two columns), flat across, widened to the blade's area: the fern's leaflets
+ * keep their 12 lobes a side at 86,400 triangles (57,240 without them, 160,920 at level 1), and
+ * bladeFeatureDroppedM at 2 is level 1's. Plants with lobed leaves (margin lobes, not palmate)
+ * change in those templates' second coarse levels. Every plant's key changes.
+ * A fruit's persistent calyx lies round the fruit's own axis at every outline tolerance
+ * (HostOptions.outlineToleranceM 0 flattened it along the vertical, whichever way the fruit
+ * hung, so in a fruit template it stood on edge, a knob beside the fruit). fruit.calyxSepals:
+ * the calyx as a star of that many sepals laid over the fruit's shoulder along its body as
+ * drawn, each calyxSepalLength01 of the fruit's radius long and calyxSepalWidth01 of that wide,
+ * over a small disc of receptacle; 0 (the default) the lens. Tomato (5), persimmon (4),
+ * aubergine (5) and strawberry (10, its sepals with the epicalyx) have one. The plants with a
+ * persistent calyx change in their fruit templates. A panicle on a scape starts as thick as
+ * the scape's top (it started at 7 mm or more whatever the scape: a buttercup's, 1 mm, stepped
+ * out sevenfold, a grass's panicle too), and a panicle's branch is no thicker than 0.8 of the
+ * rachis where it leaves it; the plants with such panicles change in their stalk sets.
+ * Leaves don't cut through each other: after the foliage is placed, a live leaf instance
+ * that cuts through an older one (by more than 0.5 mm) is turned about its base, about the
+ * axis that lifts it off the other or its own width, normal or length axis, in steps of 12
+ * degrees till it clears it (at most 36; the older one turns too where that is not enough), its
+ * brightness taken again for its new lie (a tomato's 4 pairs of crossing leaves, 89 mm of
+ * crossing in all, now none; a rose's 1367 pairs, 26 m, now 114, 0.32 m). Leaves drawn as one
+ * mesh (a rosette's, a frond's pinnae, organsAsMesh) are not turned, nor the leaves of a plant
+ * of more than 20,000 (a dense crown's: most cross, and the pass's cost grows with them). A scape
+ * (inflorescence.scapeCount) and the axis it carries (a raceme's, panicle's or tiered whorl's
+ * rachis, a scorpioid cyme's axis) are one stalk: the scape's curve, then the axis from its
+ * top going on along it (bending away over its first 4 steps, not at once: the joint turned 3 to
+ * 15 degrees, now 3 to 9, as its other rings), the rings shared at the joint and the radius
+ * carried on, with the scape's sway
+ * anchor, its culm leaves, and the site's timeline (its phenology offset included). The plants
+ * with leaf instances that crossed, and those with such scapes, change. */
+export declare const API_VERSION: 46;
 export type ApiVersion = typeof API_VERSION;
 
 /** A pass of the build as it starts: its name, and the fraction of the build done. */
