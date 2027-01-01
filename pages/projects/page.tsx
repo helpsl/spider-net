@@ -2,6 +2,7 @@ import PortfolioPreview from './PortfolioPreview';
 import aiModel from './ai-model.json';
 import aiRunner from './ai-runner.json';
 import anatomica from './anatomica.json';
+import aroid from './aroid.json';
 import csgGraph from './csg-graph.json';
 import openxrSim from './openxr-sim.json';
 import patina from './patina.json';
@@ -17,6 +18,7 @@ import './page.css';
 
 // Newest first.
 const projects = [
+  aroid,
   csgGraph,
   patina,
   mapEditor,
