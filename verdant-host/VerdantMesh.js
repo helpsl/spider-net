@@ -9,7 +9,8 @@
 //       norm, col, ao, idx }, tris, lod }: the plant at its age and season, its tubes meshed,
 //       every instance alive then placed from its template's level `lod` (or coarser to stay
 //       under maxTris), and its organs from `plant.organMesh` (a build with the internal flag
-//       organsAsMesh) when there is one
+//       organsAsMesh) when there is one, its triangles from organMeshReproductiveFirstIndex
+//       on in repro
 //   plantGlb(plant, templates, name)                 Uint8Array: glTF 2.0 binary. Materials as
 //       PlantOutput.materials (and a patterned fruit skin's and petals': FruitSkin.material,
 //       PetalPattern.material; with Material.underside the leaves single-sided and a
@@ -108,6 +109,32 @@
     return c;
   }
 
+  /**
+   * The organ mesh (PlantOutput.organMesh) as its two materials' meshes: its triangles before
+   * organMeshReproductiveFirstIndex the leaves', from there the reproductive's (the flower and
+   * fruit stalks, storage organs), each with only the vertices its triangles use.
+   */
+  function organMeshParts(plant) {
+    const m = plant.organMesh;
+    if (!m || !m.vertexCount) return { leaves: null, reproductive: null };
+    const I = m.index, first = Math.min(I.length, Math.max(0, plant.organMeshReproductiveFirstIndex || 0));
+    const part = (from, to) => {
+      if (to <= from) return null;
+      const remap = new Int32Array(m.vertexCount).fill(-1), used = [];
+      const index = new Uint32Array(to - from);
+      for (let i = from; i < to; i++) { const v = I[i]; if (remap[v] < 0) { remap[v] = used.length; used.push(v); } index[i - from] = remap[v]; }
+      const out = { vertexCount: used.length, index };
+      for (const [k, a] of Object.entries(m)) {
+        if (k === 'vertexCount' || k === 'index' || !ArrayBuffer.isView(a) || a.length % m.vertexCount) continue;
+        const per = a.length / m.vertexCount, o = new a.constructor(used.length * per);
+        used.forEach((v, j) => o.set(a.subarray(v * per, v * per + per), j * per));
+        out[k] = o;
+      }
+      return out;
+    };
+    return { leaves: part(0, first), reproductive: part(first, I.length) };
+  }
+
   /** each instance alive at the plant's age, decoded */
   function liveInstances(plant, templates) {
     const O = output(), age = plant.age;
@@ -136,7 +163,9 @@
       for (let i = 0; i < I.length; i++) M.idx.push(base + I[i]);
     };
     if (plant.tubes) add(tubesToMesh(plant.tubes, { time: age }), 'wood');
-    add(plant.organMesh, 'leaves');
+    const organs = organMeshParts(plant);
+    add(organs.leaves, 'leaves');
+    add(organs.reproductive, 'reproductive');
     add(supportMesh(plant.supports, plant.medium), 'support');
     const live = liveInstances(plant, templates), O = output();
     // a part at level k: the one before where it is null (no coarser than that one)
@@ -280,7 +309,9 @@
     };
     const barkMaps = plant.materials.wood.extras && plant.materials.wood.extras.bark && plant.materials.wood.extras.bark.texture;
     addMesh('wood', [plant.tubes ? primitive(tubesToMesh(plant.tubes, { barkTile: barkMaps ? barkMaps.tileM : undefined }), 'wood') : null]);
-    addMesh('leaves', [primitive(plant.organMesh, 'leaves')]);
+    const organs = organMeshParts(plant);
+    addMesh('leaves', [primitive(organs.leaves, 'leaves')]);
+    addMesh('reproductive', [primitive(organs.reproductive, 'reproductive')]);
     addMesh('support', [primitive(supportMesh(plant.supports, plant.medium), 'support')]);
     liveInstances(plant, templates).forEach(({ t, d }, si) => {
       if (!t || !d.length) return;

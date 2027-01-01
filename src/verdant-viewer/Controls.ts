@@ -384,6 +384,7 @@ export const Sections: Section[] = [
       { type: 'head', lbl: 'Leaf Phenology' },
       { type: 'range', k: 'foliageSeasons', lbl: 'Leaf Longevity (Years on the Shoot)', min: 0.5, max: 40, step: 0.5, fmt: v => v.toFixed(1) + ' yr' },
       { type: 'range', k: 'twigExtensionYears', lbl: 'Twig Extension (Years Lit Twigs Lengthen)', min: 1, max: 20, step: 1, fmt: v => v.toFixed(0) + ' yr' },
+      { type: 'range', k: 'foliageRenewalYears', lbl: 'Foliage Renewal (Years Shoots Stay Leafy Past Leaf Longevity)', min: 0, max: 200, step: 1, fmt: v => v.toFixed(0) + ' yr' },
       { type: 'range', k: 'leafLitterYears', lbl: 'Leaf Litter (Years on the Ground)', min: 0, max: 10, step: 0.5, fmt: v => v.toFixed(1) + ' yr' },
       { type: 'range', k: 'abscission', lbl: 'Deciduousness (Share of Leaves Shed Each Year)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'deadLeavesKept', lbl: 'Dead Leaves Kept (Bare Lower Nodes)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
@@ -457,7 +458,12 @@ export const Sections: Section[] = [
       { type: 'range', k: 'stolonLength', lbl: 'Stolon Length (m)', min: 0.05, max: 2, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'stolonEmergence', lbl: 'First Stolon Emerges (x Time to Maturity)', min: 0, max: 0.95, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'stolonInterval', lbl: 'Between Stolons (x Time to Maturity)', min: 0, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) },
-      { type: 'range', k: 'stolonRadius', lbl: 'Stolon Radius (m)', min: 0.0005, max: 0.01, step: 0.0005, fmt: v => v.toFixed(4) }
+      { type: 'range', k: 'stolonRadius', lbl: 'Stolon Radius (m)', min: 0.0005, max: 0.01, step: 0.0005, fmt: v => v.toFixed(4) },
+      { type: 'head', lbl: 'Rhizome (Basal Rosette)' },
+      { type: 'range', k: 'rhizomeLength', lbl: 'Rhizome Length (m; 0 = None)', min: 0, max: 1, step: 0.005, fmt: v => v > 0 ? v.toFixed(3) + ' m' : 'none' },
+      { type: 'range', k: 'rhizomeRadius', lbl: 'Rhizome Radius (m)', min: 0.002, max: 0.2, step: 0.001, fmt: v => (v * 1000).toFixed(0) + ' mm' },
+      { type: 'range', k: 'rhizomeLeanDeg', lbl: 'Rhizome Lean (0 Erect .. 90 Creeping)', min: 0, max: 90, step: 1, fmt: v => Math.round(v) + '°' },
+      { type: 'range', k: 'rhizomeLeafSpan', lbl: 'Rhizome Leaf Span (of Its Length, from the Tip)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) }
     ]
   },
   {
@@ -703,6 +709,7 @@ export const Sections: Section[] = [
       { type: 'range', k: 'pinnaApexSweepDeg', lbl: 'Pinna Sweep toward Apex', min: 0, max: 60, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'pinnaDroopDeg', lbl: 'Pinna Droop below Frond', min: -40, max: 70, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'rachisRadiusFrac', lbl: 'Rachis / Stipe Radius (of Frond)', min: 0.001, max: 0.02, step: 0.0005, fmt: v => v.toFixed(4) },
+      { type: 'range', k: 'rachisTipRatio', lbl: 'Rachis Tip Radius (of Its Radius at the Blade; 0 = a Point)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'range', k: 'rachillaRadiusFrac', lbl: 'Rachilla Radius (Bipinnate, 0 = None)', min: 0, max: 0.01, step: 0.0001, fmt: v => v.toFixed(4) },
       { type: 'range', k: 'palmateSpreadDeg', lbl: 'Palmate Fan Half-Spread', min: 15, max: 175, step: 1, fmt: v => Math.round(v) + '°' },
       { type: 'range', k: 'palmateFusion', lbl: 'Fan Leaf: Segments Joined (Fan Palm)', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) },
@@ -858,6 +865,7 @@ export const Sections: Section[] = [
       { type: 'select', k: 'fruitAggregation', lbl: 'Fruit Structure', opts: [['simple', 'Simple'], ['packed_drupelets', 'Aggregate of Drupelets']] },
       { type: 'range', k: 'subunitCount', lbl: 'Drupelets (Fruitlets)', min: 4, max: 200, step: 1, fmt: v => String(Math.round(v)) },
       { type: 'range', k: 'fruitSet', lbl: 'Fruit Set (share of flowers)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+      { type: 'range', k: 'pedicelAbscission', lbl: 'Pedicel Abscission Zone (Unset Flower Falls Here, of Stalk)', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2) },
       { type: 'head', lbl: 'Size & Shape' },
       { type: 'range', k: 'fruitScale', lbl: 'Fruit Radius (m)', min: 0.0003, max: 0.32, step: 0.0001, fmt: v => v.toFixed(4) },
       { type: 'range', k: 'fruitElongation', lbl: 'Fruit Elongation (L/W)', min: 0.45, max: 16, step: 0.05, fmt: v => v.toFixed(2) },
@@ -1045,6 +1053,7 @@ export const Sections: Section[] = [
   {
     title: 'Instancing & Limits (Engine)', items: [
       { type: 'range', k: 'maxBranches', lbl: 'Max Axes (Safety Cap)', min: 20, max: 400000, step: 10, log: true, fmt: v => String(Math.round(v)) },
+      { type: 'check', k: 'axesThinnedEvenly', lbl: 'Axes Thinned Evenly at the Cap (off: grown in their parents\' order)' },
       { type: 'range', k: 'clusterSizeRatio', lbl: 'Twig Clusters: Max Size (of the Main Axis; 0 = Off)', min: 0, max: 0.5, step: 0.005, fmt: v => v > 0 ? v.toFixed(3) : 'off' },
       { type: 'range', k: 'clusterTemplates', lbl: 'Twig Clusters: Templates', min: 4, max: 64, step: 1, fmt: v => String(Math.round(v)) },
       { type: 'range', k: 'clusterAgeStep', lbl: 'Twig Clusters: Age Step', min: 0.02, max: 1, step: 0.02, fmt: v => v.toFixed(2) },

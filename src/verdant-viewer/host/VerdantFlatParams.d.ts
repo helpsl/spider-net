@@ -22,7 +22,7 @@ export interface Light {
   keyframes?: ({ at01?: number | null; azimuthDeg?: number; elevationDeg?: number; positionM?: [number, number, number] | null } | null)[];
 }
 
-export type SupportMode = 'none' | 'stake' | 'trellis' | 'mesh' | 'pergola' | 'pillar' | 'wall' | 'pod' | 'given';
+export type SupportMode = 'none' | 'stake' | 'trellis' | 'mesh' | 'pergola' | 'pillar' | 'wall' | 'pod';
 export type MeristemLayout = 'branching_axes' | 'basal_rosette' | 'apical_rosette' | 'caespitose_tussock';
 export type Habit = 'monopodial' | 'sympodial' | 'dichotomous';
 export type Phyllo = 'spiral' | 'distichous' | 'decussate' | 'whorled';
@@ -86,12 +86,20 @@ export interface FlatParams {
   supportRadius: number;
   /** Albedo of the support (post, wires, wall). Weathered wood about 0.1 .. 0.3, galvanised wire and painted posts up to 0.85. Range 0.02 .. 0.85 each channel. Default [0.254, 0.171, 0.093], "#8a7356". */
   supportAlbedo: HexColor;
-  /** Reach Past a Support (m): how far an axis that has come within this of a support may grow from it; there it turns back to it, or hangs where gravity pulls, and goes no further. Held from its first point within reach. null: 0.3 for Given, no limit for the built-in kinds. Range 0.02 .. 5. Default null. */
+  /** Shapes the plant keeps out of but does not climb (as supportPrimitives). No control: given whole. Default []. */
+  obstaclePrimitives: { center: [number, number, number]; halfAxes: [[number, number, number], [number, number, number], [number, number, number]]; radiusM: number }[];
+  /** Half-spaces the plant keeps out of (as supportHalfSpaces). No control: given whole. Default []. */
+  obstacleHalfSpaces: { point: [number, number, number]; normal: [number, number, number] }[];
+  /** The growing space (as supportPrimitives; several intersect): every axis, leaf, flower, fruit and organ above the ground kept inside, shoots turned or stopped at the surface, instances grown smaller to fit, organ meshes pressed in. No control: given whole. Default []. */
+  boundPrimitives: { center: [number, number, number]; halfAxes: [[number, number, number], [number, number, number], [number, number, number]]; radiusM: number }[];
+  /** Half-spaces the plant keeps inside, behind the plane (as supportHalfSpaces). No control: given whole. Default []. */
+  boundHalfSpaces: { point: [number, number, number]; normal: [number, number, number] }[];
+  /** Reach Past a Support (m): how far an axis that has come within this of a support may grow from it; there it turns back to it, or hangs where gravity pulls, and goes no further. Held from its first point within reach. null: 0.3 with the caller's supports (supportPrimitives, supportHalfSpaces), else no limit. Range 0.02 .. 5. Default null. */
   supportReach: number | null;
-  /** With supportMode 'given': the caller's posts, pipes, rails and wires, each the points within radius (m) of the segment start..end (m, plant frame); climbed and kept out of, not drawn. No control: given whole. Default []. */
-  supportCapsules: { start: [number, number, number]; end: [number, number, number]; radius: number }[];
-  /** With supportMode 'given': the caller's walls, fences, shelves and planks, each center ± its three perpendicular half axes (m, plant frame); held and kept out of, not drawn. No control: given whole. Default []. */
-  supportBoxes: { center: [number, number, number]; halfAxes: [[number, number, number], [number, number, number], [number, number, number]] }[];
+  /** The caller's supports, with any supportMode: each the points within radiusM (m) of center ± a share of each half axis (m, plant frame; a box: three half axes and radiusM 0; a capsule: one half axis along it; a ball: none); climbed, held and kept out of, not drawn. No control: given whole. Default []. */
+  supportPrimitives: { center: [number, number, number]; halfAxes: [[number, number, number], [number, number, number], [number, number, number]]; radiusM: number }[];
+  /** The caller's supports as half-spaces: the points p with (p - point) · normal <= 0 (m, plant frame); the plant grows on the normal's side. No control: given whole. Default []. */
+  supportHalfSpaces: { point: [number, number, number]; normal: [number, number, number] }[];
   /** Ontogenetic Age. Range 0.08 .. 1. Default 1. */
   ontogenyAge: number;
   /** Years To Maturity. Range 1 .. 200. Default 1. */
@@ -100,6 +108,8 @@ export interface FlatParams {
   foliageSeasons: number;
   /** Twig Extension (Years): how many years a fine lateral twig goes on lengthening from its terminal bud, so lit twigs keep making leafy shoot after the crown's growth front slows (shaded ones still die at the shade checks); 1 grown in its first year. Range 1 .. 20. Default 1. */
   twigExtensionYears: number;
+  /** Foliage Renewal (Years): how many years past foliageSeasons a lateral axis (a limb, spray or twig; not the main stem) keeps foliage at its nodes, renewed from its buds as its needles fall, so it stays leafy, and a twig alive, that much longer (shaded ones still die at the shade checks); 0 none, bare once its needles fall. Range 0 .. 200. Default 0. */
+  foliageRenewalYears: number;
   /** Leaf Litter (Years on the Ground): how long a fallen leaf lies under the plant before it has rotted; 0 none. Range 0 .. 10. Default 0. */
   leafLitterYears: number;
   /** Water Surface Y (m). Range 0 .. 8. Default 0. */
@@ -499,6 +509,8 @@ export interface FlatParams {
   fruitElongation: number;
   fruitDensity: number;
   fruitSet: number;
+  /** Pedicel Abscission Zone: where along its stalk (pedicel) a flower that sets no fruit falls, as a share of the stalk's length from its base; the stalk past it falls with the flower, the stub before it stays, closed. 0: the whole stalk falls with the flower (apple, citrus); a jointed pedicel (tomato and other Solanaceae) about 0.5; 1: the whole stalk stays, closed. Range 0 .. 1. Default 0. */
+  pedicelAbscission: number;
   fruitVariants: number;
   fruitAsymmetry: number;
   woodRoughness: number;
@@ -722,6 +734,8 @@ export interface FlatParams {
   perOrder: (OrderOverride | null)[];
   /** Max Axes (Safety Cap): rounded, at least 1, no upper limit in the core. Range 20 .. 400000. Default 240. */
   maxBranches: number;
+  /** Axes Thinned Evenly at the Cap: the axes grow an order at a time; true: the first order that would pass maxBranches is thinned at random, evenly over the whole plant, to what fits; false: its axes grow in the order their parents grew until the cap (a tree's lowest limbs' shoots first, the upper crown's none). Default false. */
+  axesThinnedEvenly: boolean;
   /** Shared Templates Across Seeds: instanced shapes from the settings, not the seed. Default false. */
   /** Twig Clusters: Max Size (of the main axis; 0 = off). Default 0. */
   clusterSizeRatio: number;
@@ -883,6 +897,8 @@ export interface FlatParams {
   circinateCoil: number;
   /** Rachis / Stipe Radius (of Frond). Range 0.001 .. 0.02. Default 0.008. */
   rachisRadiusFrac: number;
+  /** Rachis Tip: the rachis's radius at the frond's tip, of its radius where the blade begins (it tapers between); 0 closes it to a point. A fern's rachis thins to the last pinna's midrib, a fraction of a millimetre. Range 0 .. 1. Default 0.35. */
+  rachisTipRatio: number;
   /** Rachilla Radius (of Frond): a twice-pinnate leaf's secondary stalks, each pinna's own rachis carrying its pinnules, tapering to half at its last pinnules. 0: none drawn. Measured: jacaranda about 0.0012, tree fern 0.0008, carrot 0.002, acacia 0.003. Range 0 .. 0.01. Default 0. */
   rachillaRadiusFrac: number;
   /** Rosette: Emerging Leaves (Inner). Range 0 .. 0.6. Default 0. */
@@ -915,6 +931,14 @@ export interface FlatParams {
   stolonRadius: number;
   /** A stolon's albedo. Measured, roots, tubers and runners: about 0.1 .. 0.6 (velamen whitish when dry). Range 0.02 .. 0.7 each channel. Default [0.323, 0.102, 0.058], "#9a5a44". */
   stolonAlbedo: HexColor;
+  /** Rhizome Length (m, at maturity): a basal rosette's short stem, the stock or rhizome its leaves rise from (a fern's, an iris's, a primrose's), a tube in the bark's colour from just under the soil line, its leaf bases set into its round tip and rhizomeLeafSpan of its length back from there, the youngest at its apex. 0: none, the leaves on the ground round the plant's base. Range 0 .. 1. Default 0. */
+  rhizomeLength: number;
+  /** Rhizome Radius (m, at maturity), its old leaf bases included. Range 0.002 .. 0.2. Default 0.015. */
+  rhizomeRadius: number;
+  /** Rhizome Lean (degrees from upright): 0 an erect stock, 90 a rhizome creeping along the ground, half sunk in it. Range 0 .. 90. Default 0. */
+  rhizomeLeanDeg: number;
+  /** Rhizome Leaf Span: the share of the rhizome's length, back from its tip, its leaf bases are spread over. Range 0 .. 1. Default 0.3. */
+  rhizomeLeafSpan: number;
   /** Albedo: senescent. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw. Range 0.02 .. 0.6 each channel. Default [0.254, 0.147, 0.047], "#8a6b3d". */
   senescentAlbedo: HexColor;
   /** Albedo: stipe. Measured, dead and dry tissue (straw, dead leaves, old wood): about 0.1 .. 0.5, palest in straw. Range 0.02 .. 0.6 each channel. Default [0.147, 0.102, 0.042], "#6b5a3a". */

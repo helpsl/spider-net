@@ -27,7 +27,7 @@ try {
   // the module's own defaults (Defaults(): every parameter, nested) in the flat form
   const own = P.paramsToFlat(V.core.defaults()), keys = Object.keys(defaults).filter((k) => k !== 'perOrder');
   const missing = keys.filter((k) => !(k in own)), extra = Object.keys(own).filter((k) => k !== 'perOrder' && !(k in defaults));
-  // (a list, environment.lights or support.capsules and boxes, by its content)
+  // (a list, environment.lights or the primitives and halfSpaces, by its content)
   const same = (a, b) => Object.is(a, b) || (Array.isArray(a) && JSON.stringify(a) === JSON.stringify(b));
   const differ = keys.filter((k) => k in own && !same(own[k], defaults[k]));
   if (missing.length || extra.length)

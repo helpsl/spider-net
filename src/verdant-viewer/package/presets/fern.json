@@ -7,7 +7,9 @@
   "material.leafSori: round sori about 1 mm across in two rows beneath each pinna segment, near its midvein, under kidney-shaped indusia (Page, Ferns of Britain and Ireland, Dryopteris filix-mas)",
   "Fronds: a bare stipe for the lowest quarter, ~26 pairs of narrow lobed pinnae swept toward the tip, arching outward",
   "A crown of mixed ages: croziers in the centre, a few dead fronds outside",
-  "orders[0].leaf.marginLobeCount: Dryopteris pinnae are cut into 15 to 25 pairs of round-tipped segments; 12 is the most the blade draws"
+  "orders[0].leaf.marginLobeCount: Dryopteris pinnae are cut into 15 to 25 pairs of round-tipped segments; 12 is the most the blade draws",
+  "rosette.rhizomeLengthM: the fronds rise in a shuttlecock from a stout, erect to ascending rhizome clothed in old stipe bases (Page, Ferns of Britain and Ireland; Flora of North America vol. 2, Dryopteris filix-mas): about 8 cm of stock from just under the soil line, 5 cm across with its stipe bases (estimates from those descriptions); the living fronds from its top third, croziers at the tip",
+  "orders[0].leaf.rachisTipRatio: the rachis thins from 3 to 4 mm at the blade's base to the last segment's midrib, a few tenths of a millimetre (estimate)"
  ],
  "params": {
   "material.leafPigmentSpread01": 1,
@@ -57,6 +59,10 @@
   "orders[0].leaf.pinnaDroopDeg": 8,
   "orders[0].leaf.bladeArch": 0.55,
   "orders[0].leaf.rachisRadiusRatio": 0.0035,
+  "orders[0].leaf.rachisTipRatio": 0.08,
+  "rosette.rhizomeLengthM": 0.08,
+  "rosette.rhizomeRadiusM": 0.025,
+  "rosette.rhizomeLeafSpan01": 0.3,
   "rosette.emergingLeaves01": 0.14,
   "orders[0].leaf.circinateCoil": 7,
   "rosette.deadLeaves01": 0.1

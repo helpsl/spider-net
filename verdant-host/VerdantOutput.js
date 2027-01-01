@@ -65,7 +65,9 @@
   };
   /**
    * Reference decoder (what a viewer's shader does): instance i as plain numbers; X, Y, Z are
-   * the template's axes, scaled.
+   * the template's axes, scaled. loadOffset its move under the full crop and loadTurn its turn
+   * then (InstanceSet.loadTurn: axis × angle, radians; a flower's or fruit's), which at the
+   * crop's weight c turn it about its position by c × loadTurn (PlantOutput.cropLoad).
    * @param {InstanceSet} set @param {number} i
    */
   function decodeInstance(set, i) {
@@ -85,7 +87,7 @@
       order: dv.getUint8(b + 22) / 20, normalUp: set.normalUp,
       // the exponent of its colour x (colour / its greatest channel)^pigment
       pigment: set.pigmentMax ? Math.max(-1, dv.getInt8(b + 23) / 127) * set.pigmentMax : 0,
-      /** @type {number[] | null} */ timeline: null, bend: [0, 0, 0], loadOffset: [0, 0, 0], life: lifeYears(set, i),
+      /** @type {number[] | null} */ timeline: null, bend: [0, 0, 0], loadOffset: [0, 0, 0], loadTurn: [0, 0, 0], life: lifeYears(set, i),
       anchorTube: set.anchorTube && set.anchorTube[i] !== 0xffffffff ? set.anchorTube[i] : -1,
       attachPoint: set.attachPoint && set.attachPoint[i] !== 0xffffffff ? set.attachPoint[i] : -1
     };
@@ -102,6 +104,7 @@
       out.bend = [Math.max(-1, bv.getInt8(i * 4) / 127), Math.max(-1, bv.getInt8(i * 4 + 1) / 127), bv.getUint16(i * 4 + 2, true) / 65535 * set.bendMax];
     }
     if (set.loadOffset && set.loadOffsetMax) { const lo = set.loadOffset, m = set.loadOffsetMax; out.loadOffset = [0, 1, 2].map((k) => Math.max(-1, lo[i * 3 + k] / 32767) * m); }
+    if (set.loadTurn && set.loadTurnMax) { const lt = set.loadTurn, m = set.loadTurnMax; out.loadTurn = [0, 1, 2].map((k) => Math.max(-1, lt[i * 3 + k] / 32767) * m); }
     return out;
   }
 

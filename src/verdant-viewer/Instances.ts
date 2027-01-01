@@ -10,9 +10,9 @@ import { CullFrustum, InFrustum, TubeTip, ViewMoved, type View } from './Tubes';
  * over frames), pruned where small, and in growth playback drawn by their years.
  */
 
-/** An instance stream's array (InstanceSet's instances, bend, timeline; loadOffset; life). */
+/** An instance stream's array (InstanceSet's instances, bend, timeline; loadOffset, loadTurn; life). */
 export type StreamArray = Uint8Array | Int16Array | Uint16Array | Uint32Array;
-export type InstStreamKey = 'rec' | 'bend' | 'load' | 'time' | 'life' | 'attach';
+export type InstStreamKey = 'rec' | 'bend' | 'load' | 'turn' | 'time' | 'life' | 'attach';
 
 /** An InstanceSet with its template's levels and settings (the renderer's form: applyPlant makes it). */
 export type InstSet = InstanceSet & {
@@ -38,6 +38,7 @@ export interface InstData {
   rec: Uint8Array;
   bend?: Uint8Array | null;
   load?: Int16Array | null;
+  turn?: Int16Array | null;
   time?: Uint8Array | null;
   life?: Uint16Array | null;
   anchor?: Uint32Array;
@@ -69,6 +70,8 @@ export interface InstUniforms {
   pigmentMax: number;
   bendMax: number;
   loadMax: number;
+  /** InstanceSet.loadTurnMax (0: no turn under the crop). */
+  turnMax: number;
   tMin: number[];
   tRange: number[];
   tStream: number;
@@ -239,15 +242,17 @@ const sameKind = <T extends StreamArray | Uint32Array>(a: T, length: number) => 
  * A set's instances as the instances' texture holds them (VsInst): each its 24-byte record
  * (InstanceSet.instances), then its bend (or in growth playback, for a set with no bend,
  * its years: lifeMode 1) and its times, in 4 words; then, for a set with a crop move, that
- * (snorm16 x 3) in a third texel. 0 where a stream is absent. The tube point each instance
- * rides (InstanceSet.attachPoint) in a word its set leaves free, so most sets keep two
- * texels an instance: `attachIn` (AttachIn) says which.
+ * (snorm16 x 3) in a third texel, with its turn under the crop (InstanceSet.loadTurn, snorm16
+ * x 3) in the rest of it: x in the move's z word's high half, y and z in the fourth word. 0
+ * where a stream is absent. The tube point each instance rides (InstanceSet.attachPoint) in
+ * a word its set leaves free, so most sets keep two texels an instance: `attachIn` (AttachIn)
+ * says which.
  */
 export function InstanceTexels(d: InstData, n: number): { words: Uint32Array; stride: number; attachIn: number } {
   const view = (a: ArrayBufferView | null | undefined) => (a ? new DataView(a.buffer, a.byteOffset, a.byteLength) : null);
-  const rec = view(d.rec) as DataView, slot = view(d.bend || d.life), time = view(d.time), load = d.load || null, attach = d.attach || null;
+  const rec = view(d.rec) as DataView, slot = view(d.bend || d.life), time = view(d.time), load = d.load || null, turn = d.turn || null, attach = d.attach || null;
   const attachIn = !attach ? AttachIn.None : !time ? AttachIn.Time : !slot ? AttachIn.Bend : AttachIn.Third;
-  const stride = load || attachIn === AttachIn.Third ? 3 : 2, W = stride * 4, words = new Uint32Array(n * W), at = [0, 7, 6, 10][attachIn];
+  const stride = load || turn || attachIn === AttachIn.Third ? 3 : 2, W = stride * 4, words = new Uint32Array(n * W), at = [0, 7, 6, 10][attachIn];
   for (let j = 0; j < n; j++) {
     const o = j * W;
     for (let k = 0; k < 6; k++) words[o + k] = rec.getUint32(j * 24 + k * 4, true);
@@ -256,6 +261,10 @@ export function InstanceTexels(d: InstData, n: number): { words: Uint32Array; st
     if (load) {
       words[o + 8] = (load[j * 3] & 0xffff) | ((load[j * 3 + 1] & 0xffff) << 16);
       words[o + 9] = load[j * 3 + 2] & 0xffff;
+    }
+    if (turn) {
+      words[o + 9] |= (turn[j * 3] & 0xffff) << 16;
+      words[o + 11] = (turn[j * 3 + 1] & 0xffff) | ((turn[j * 3 + 2] & 0xffff) << 16);
     }
     if (attach) words[o + at] = attach[j];
   }
@@ -304,8 +313,8 @@ export function SetUniforms(set: InstSet): InstUniforms {
   const tm = set.timelineMin || [0, 0, 0, 0], tr = set.timelineRange || [0, 0, 0, 0];
   return {
     posMin: set.positionMin, posRange: set.positionRange, colRange: set.colorRange, phRange: set.phaseRange,
-    // (bendMax, loadOffsetMax: there with their streams)
-    swayMax: set.swayMax, normalUp: set.normalUp, pigmentMax: set.pigmentMax || 0, bendMax: set.bend ? set.bendMax as number : 0, loadMax: set.loadOffset ? set.loadOffsetMax as number : 0, tMin: tm, tRange: tr, tStream: set.timeline ? 1 : 0,
+    // (bendMax, loadOffsetMax, loadTurnMax: there with their streams)
+    swayMax: set.swayMax, normalUp: set.normalUp, pigmentMax: set.pigmentMax || 0, bendMax: set.bend ? set.bendMax as number : 0, loadMax: set.loadOffset ? set.loadOffsetMax as number : 0, turnMax: set.loadTurn ? set.loadTurnMax || 0 : 0, tMin: tm, tRange: tr, tStream: set.timeline ? 1 : 0,
     lifeMode: LifeMode(set), lifeMax: set.lifeMax || 0, foliage: set.tkind === 'leaf' && !set.litter, cluster: set.tkind === 'cluster', swells: !!set.swells, ripeNod: set.ripeNod || 0, sizeAtSet: set.sizeAtSet || 0,   // (a needle instance is a shoot's segment: scaled, its shoot would gap; it keeps its size)
   };
 }
@@ -464,7 +473,7 @@ export function UploadLods(set: InstSet): InstLodSet {
   const lods: (InstLod | null)[] = set.lods.map((t, L) => lodOf(set, t, L));
   const n = set.count, { P, Sc } = decodePlaces(set);
   // each stream: the set's array, its share per instance, and the sorted copy
-  const all: [InstStreamKey, StreamArray | null | undefined, number][] = [['rec', withAppearByte(set), 24], ['bend', set.bend, 4], ['load', set.loadOffset, 3], ['time', set.timeline, 4], ['life', lifeStream(set), 2], ['attach', attachOf(set), 1]];
+  const all: [InstStreamKey, StreamArray | null | undefined, number][] = [['rec', withAppearByte(set), 24], ['bend', set.bend, 4], ['load', set.loadOffset, 3], ['turn', set.loadTurn, 3], ['time', set.timeline, 4], ['life', lifeStream(set), 2], ['attach', attachOf(set), 1]];
   const streams = all
     .filter((s): s is [InstStreamKey, StreamArray, number] => !!s[1]).map(([k, a, per]) => ({ k, src: a, per }));
   // growth playback: each instance's years (la appear, lg gone), and every stream put in
@@ -499,7 +508,7 @@ export function UploadLods(set: InstSet): InstLodSet {
   }
   // (packed as the texture holds them: copied an instance at a time in the sort)
   const by = (k: InstStreamKey) => { const st = streams.find(x => x.k === k); return st ? st.src : null; };
-  const { words: src, stride, attachIn } = InstanceTexels({ rec: by('rec') as Uint8Array, bend: by('bend') as Uint8Array | null, life: by('life') as Uint16Array | null, load: by('load') as Int16Array | null, time: by('time') as Uint8Array | null, attach: by('attach') as Uint32Array | null }, n);
+  const { words: src, stride, attachIn } = InstanceTexels({ rec: by('rec') as Uint8Array, bend: by('bend') as Uint8Array | null, life: by('life') as Uint16Array | null, load: by('load') as Int16Array | null, turn: by('turn') as Int16Array | null, time: by('time') as Uint8Array | null, attach: by('attach') as Uint32Array | null }, n);
   // (and each instance's lifespan class: LifeClass)
   let lc: Uint8Array | null = null;
   if (la && lg) {
@@ -843,7 +852,7 @@ export function UploadInstanced(set: InstSet): InstMesh | null {
   const m: InstSingle = { lvl, count: lvl.count, u: SetUniforms(set), instances: set.count, pk: new Uint32Array(0), stride: 2, attachIn: 0, base: 0 };
   // growth playback: in the order they appear, so those there by the growth time are a
   // prefix, drawn alone (the vertex shader hides the gone among them)
-  let data: InstData = { rec: withAppearByte(set), bend: set.bend, load: set.loadOffset, time: set.timeline, life: set.life, attach: attachOf(set) };
+  let data: InstData = { rec: withAppearByte(set), bend: set.bend, load: set.loadOffset, turn: set.loadTurn, time: set.timeline, life: set.life, attach: attachOf(set) };
   if (LifeMode(set)) {
     // (LifeMode: it has its years)
     const life = set.life as Uint16Array, lifeMax = set.lifeMax as number;
@@ -855,7 +864,7 @@ export function UploadInstanced(set: InstSet): InstMesh | null {
       ord.forEach((j, k) => o.set(arr.subarray(j * per, j * per + per), k * per));
       return o;
     };
-    data = { rec: perm(data.rec, 24) as Uint8Array, bend: perm(data.bend, 4), load: perm(data.load, 3), time: perm(data.time, 4), life: perm(data.life, 2), anchor: perm(set.anchorTube, 1) || undefined, attach: perm(data.attach, 1) };
+    data = { rec: perm(data.rec, 24) as Uint8Array, bend: perm(data.bend, 4), load: perm(data.load, 3), turn: perm(data.turn, 3), time: perm(data.time, 4), life: perm(data.life, 2), anchor: perm(set.anchorTube, 1) || undefined, attach: perm(data.attach, 1) };
     m.appear = Float32Array.from(ord, (j) => a(j) / 65534 * lifeMax);
   }
   if (LifeMode(set) !== 1) data.life = null;
@@ -1206,6 +1215,7 @@ export function DrawInstances(prog: WebGLProgram, meshes: (InstMesh | null)[], P
         table[f + 52] = u.ripeNod; table[f + 53] = u.sizeAtSet; table[f + 54] = u.pigmentMax;
         const card = (d.m as InstLod).card;
         table[f + 55] = card !== undefined ? card : -1;
+        table[f + 56] = u.turnMax;
         run.push({ lvl: l, n: d.n, fine: d.fine, u });
       });
       runs.push({ mat, chunk: c, list: run });

@@ -51,7 +51,7 @@ const SiteLimitNames = ['RootMedium', 'CoolSummer', 'HotSummer', 'Frost', 'MildW
 function readPlantResultAt(v, a) {
   const o = {};
   o.plant = readPlantOutputAt(v, a);
-  o.templates = list(v, a + 992, 96, readTemplateAt);
+  o.templates = list(v, a + 1008, 96, readTemplateAt);
   return o;
 }
 
@@ -66,7 +66,7 @@ function readPlantCacheKeyAt(v, a) {
 
 function readCrownAt(v, a) {
   const o = {};
-  o.groups = list(v, a, 464, readFrondOrganSetAt);
+  o.groups = list(v, a, 472, readFrondOrganSetAt);
   return o;
 }
 
@@ -400,15 +400,19 @@ function readInstanceSetAt(v, a) {
   if (x !== null) o.loadOffset = x;
   x = offset(v, a + 172, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.loadOffsetMax = x;
-  x = (v.getUint32(a + 176, true) ? typed(v, a + 176, Uint16Array) : null);
-  if (x !== null) o.life = x;
+  x = (v.getUint32(a + 176, true) ? typed(v, a + 176, Int16Array) : null);
+  if (x !== null) o.loadTurn = x;
   x = offset(v, a + 184, (v, a) => v.getFloat64(a, true));
+  if (x !== null) o.loadTurnMax = x;
+  x = (v.getUint32(a + 188, true) ? typed(v, a + 188, Uint16Array) : null);
+  if (x !== null) o.life = x;
+  x = offset(v, a + 196, (v, a) => v.getFloat64(a, true));
   if (x !== null) o.lifeMax = x;
-  o.swells = v.getUint8(a + 188) !== 0;
-  o.litter = v.getUint8(a + 189) !== 0;
-  x = (v.getUint32(a + 192, true) ? typed(v, a + 192, Uint32Array) : null);
+  o.swells = v.getUint8(a + 200) !== 0;
+  o.litter = v.getUint8(a + 201) !== 0;
+  x = (v.getUint32(a + 204, true) ? typed(v, a + 204, Uint32Array) : null);
   if (x !== null) o.anchorTube = x;
-  x = (v.getUint32(a + 200, true) ? typed(v, a + 200, Uint32Array) : null);
+  x = (v.getUint32(a + 212, true) ? typed(v, a + 212, Uint32Array) : null);
   if (x !== null) o.attachPoint = x;
   return o;
 }
@@ -771,12 +775,13 @@ function readFrondShapeAt(v, a) {
   o.droopDeg = v.getFloat64(a + 64, true);
   o.circinateCoil = v.getFloat64(a + 72, true);
   o.rachisRadius = v.getFloat64(a + 80, true);
-  o.rachillaRadius = v.getFloat64(a + 88, true);
-  o.aspect = v.getFloat64(a + 96, true);
-  o.stipe = v.getFloat64(a + 104, true);
-  o.segments = v.getFloat64(a + 112, true);
-  o.stipeEnd = v.getFloat64(a + 120, true);
-  o.stipeColor = fixed(v, a + 128, 3, 8, (v, a) => v.getFloat64(a, true));
+  o.rachisTip = v.getFloat64(a + 88, true);
+  o.rachillaRadius = v.getFloat64(a + 96, true);
+  o.aspect = v.getFloat64(a + 104, true);
+  o.stipe = v.getFloat64(a + 112, true);
+  o.segments = v.getFloat64(a + 120, true);
+  o.stipeEnd = v.getFloat64(a + 128, true);
+  o.stipeColor = fixed(v, a + 136, 3, 8, (v, a) => v.getFloat64(a, true));
   return o;
 }
 
@@ -787,11 +792,11 @@ function readFrondOrganSetAt(v, a) {
   o.years = v.getFloat64(a, true);
   o.blade = readBladeShapeAt(v, a + 8);
   o.frond = readFrondShapeAt(v, a + 280);
-  o.blades = list(v, a + 432, 24, readFrondBladeAt);
-  o.organCount = v.getUint32(a + 440, true);
-  o.organs = typed(v, a + 444, Float32Array);
-  o.drawCount = v.getUint32(a + 452, true);
-  o.draws = typed(v, a + 456, Float32Array);
+  o.blades = list(v, a + 440, 24, readFrondBladeAt);
+  o.organCount = v.getUint32(a + 448, true);
+  o.organs = typed(v, a + 452, Float32Array);
+  o.drawCount = v.getUint32(a + 460, true);
+  o.draws = typed(v, a + 464, Float32Array);
   return o;
 }
 
@@ -848,7 +853,7 @@ function readPlantOutputAt(v, a) {
   let x;
   x = offset(v, a + 328, readWindRigAt);
   if (x !== null) o.windRig = x;
-  o.instanceSets = list(v, a + 332, 208, readInstanceSetAt);
+  o.instanceSets = list(v, a + 332, 224, readInstanceSetAt);
   o.organSets = list(v, a + 340, 8, (v, a) => union(v, a, OrganSetReaders));
   x = offset(v, a + 348, readGrowingMediumAt);
   if (x !== null) o.medium = x;
@@ -867,7 +872,9 @@ function readPlantOutputAt(v, a) {
   o.stats = readPlantStatsAt(v, a + 968);
   x = offset(v, a + 980, readMeshStreamAt);
   if (x !== null) o.organMesh = x;
-  x = offset(v, a + 984, readLitterMapAt);
+  o.organMeshReproductiveFirstIndex = v.getUint32(a + 984, true);
+  o.bladeFeatureDroppedM = v.getFloat64(a + 992, true);
+  x = offset(v, a + 1000, readLitterMapAt);
   if (x !== null) o.litterMap = x;
   return o;
 }

@@ -333,7 +333,7 @@ export const SkinUnit = 8, SkinNormalUnit = 9, PetalUnit = 10;
 export const UScale = 64;
 /** The draw table's binding point (InstanceDraws), and its vec4s an entry. */
 export const DrawsBinding = 1;
-export const DrawVec4s = 14;
+export const DrawVec4s = 15;
 
 /**
  * Instances (InstanceSet, quantised), every set of a material in one multi-draw (or a run of
@@ -365,6 +365,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
   vec4 iPhOrd;                         // bytes: phase (unorm16, low byte first), order x 20, 0
   vec4 iBend;                          // bytes: direction (int8 x 2), curvature (unorm16); or its years (uLifeMode 1)
   vec3 iLoad;                          // snorm16 x 3 (x uLoadMax); 0 when absent
+  vec3 iTurn;                          // its turn under the full crop (InstanceSet.loadTurn): axis x angle, snorm16 x 3 (x uTurnMax); 0 when absent
   vec4 iTime;                          // unorm8 x 4 over uTMin + uTRange; 0 when absent
   uint iAttach;                        // the tube point it moves with (InstanceSet.attachPoint); none: 0xffffffff
   ${FrameGlsl}
@@ -376,7 +377,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
   float uKind;                         // the instances' timelines: 0 none, 1 organ, 2 fruit (by season)
   vec3 uPosMin, uPosRange;             // the set's ranges (InstanceSet)
   vec2 uColRange, uPhRange;
-  float uSwayMax, uNormalUp, uBendMax, uLoadMax;
+  float uSwayMax, uNormalUp, uBendMax, uLoadMax, uTurnMax;
   float uPigmentMax;                   // InstanceSet.pigmentMax: byte 23's scale (0: none)
   vec4 uTMin, uTRange;
   float uTStream;                      // 1: per-instance times (iTime), 0: the set's (uTMin)
@@ -440,6 +441,7 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
     uTplFlutter = d11.xy; uKind = d11.z; uDrawKeys = d11.w;
     uCullBound = d12.xy;
     uRipeNod = uD[e + 13].x; uSizeAtSet = uD[e + 13].y; uPigmentMax = uD[e + 13].z; uCardLayer = uD[e + 13].w;
+    uTurnMax = uD[e + 14].x;
     // the instance: its record (24 bytes), its bend or years and its times, its crop move
     int packed = int(d12.w), stride = packed & 3, attachIn = packed >> 2, t = int(d12.z) + gl_InstanceID * stride;
     uvec4 a = texel(t), b = texel(t + 1);
@@ -450,8 +452,8 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
     iPhOrd = bytes(b.y);
     iBend = uLifeMode > 0.5 && uLifeMode < 1.5 ? vec4(float(b.z & 65535u), float(b.z >> 16), 0.0, 1.0) : bytes(b.z);
     iTime = bytes(b.w) / 255.0;
-    iLoad = vec3(0.0); iAttach = attachIn == 1 ? b.w : attachIn == 2 ? b.z : 0xffffffffu;
-    if (stride > 2) { uvec4 c = texel(t + 2); iLoad = vec3(unpackSnorm2x16(c.x), unpackSnorm2x16(c.y).x); if (attachIn == 3) iAttach = c.z; }
+    iLoad = vec3(0.0); iTurn = vec3(0.0); iAttach = attachIn == 1 ? b.w : attachIn == 2 ? b.z : 0xffffffffu;
+    if (stride > 2) { uvec4 c = texel(t + 2); iLoad = vec3(unpackSnorm2x16(c.x), unpackSnorm2x16(c.y).x); iTurn = vec3(unpackSnorm2x16(c.y).y, unpackSnorm2x16(c.w)) * uTurnMax; if (attachIn == 3) iAttach = c.z; }
   }
   void main() {
     entry();
@@ -495,6 +497,13 @@ export const VsInstOf = (cap: number, multi: boolean) => `#version 300 es
       n = vec3(n.x, n.y * c + n.z * s, n.z * c - n.y * s);
     }
     vec4 qt = normalize(iQuat);
+    // a flower's or fruit's turn under the crop (InstanceSet.loadTurn: the wood's that carries
+    // it, about its position, by the crop's weight; PlantOutput.cropLoad)
+    float ta = length(iTurn) * uCrop;
+    if (ta > 1e-6) {
+      vec4 r = vec4(normalize(iTurn) * sin(0.5 * ta), cos(0.5 * ta));   // (q' = r q)
+      qt = normalize(vec4(r.w * qt.xyz + qt.w * r.xyz + cross(r.xyz, qt.xyz), r.w * qt.w - dot(r.xyz, qt.xyz)));
+    }
     vec3 p = uPosMin + iPos * uPosRange + iLoad * (uLoadMax * uCrop) + qrot(qt, q) * (iScale * size);
     vec3 wn = normalize(qrot(qt, n));
     // carried by its tube point as the wind bends the wood (WindTubes), then its own sway
@@ -677,12 +686,12 @@ export const TubeFuncs = `
 export const VsTube = `#version 300 es
   precision highp float; precision highp int;
   precision highp usampler2D; precision highp isampler2D; precision highp sampler2D;
-  layout(location=0) in uvec2 iSeg;        // a segment: its first point, its tube; a tip: its tube
+  layout(location=0) in uvec2 iSeg;        // a segment: its first point, its tube; a tip: its tube, and 1 for a round start's dome (its first point's, facing back)
   uniform usampler2D uTubes;               // tube records
   uniform usampler2D uSel;                 // a tube: its class + 1 (0: not drawn), the points its segments span, its tip (0, 1), its points now (FsTubeSel)
   uniform usampler2D uBorne;               // a ribbed tube's point near a branch's base: the branch's tube + 1
   uniform sampler2D uBakeA, uBakeB;        // baked (FsTubeBake): position and radius; AO and the lobes grown in
-  uniform sampler2D uLen;                  // each point's length along its tube from the tube's base (m)
+  uniform sampler2D uLen;                  // each point's length along its tube from the tube's base (m), and its bark's place along it (a fork's shoot's running on from its parent's)
   uniform int uSides, uTip, uClass, uCone, uRings;
   uniform float uJunction, uRootJunction;  // TubeSet.junctionSwell, rootJunctionSwell
   uniform vec4 uRib;                       // TubeSet.crossSection: ribCount, ribDepth, buttressCount, buttressReach
@@ -705,6 +714,7 @@ export const VsTube = `#version 300 es
   out vec4 vJoint;                         // at a joint: how far out of the parent's bark (0 at it, 1 the collar's end and beyond), the crotch side, its base radius, how squarely it faces out from the parent's axis
   ${TubeFuncs}
   float bLen(uint i) { return texelFetch(uLen, at(i), 0).x; }
+  float bBark(uint i) { return texelFetch(uLen, at(i), 0).y; }
   vec3 bPos(uint i) { vec4 R; vec3 d; windAt(at(i), R, d); return texelFetch(uBakeA, at(i), 0).xyz + d; }   // (bent by the wind, WindTubes)
   float bRadius(uint i) { return texelFetch(uBakeA, at(i), 0).w; }
   float bAO(uint i) { return texelFetch(uBakeB, at(i), 0).x; }
@@ -830,7 +840,8 @@ export const VsTube = `#version 300 es
     int ring = gl_VertexID / around, side = gl_VertexID - ring * around;
     if (uCone == 1 && ring == 1) ring = 3;   // (a small tube's tip: a cone, its rings 0 and 3)
     uint k = last, k0 = iSeg.x;
-    if (uTip == 1) k0 = k;
+    bool startCap = uTip == 1 && iSeg.y == 1u;
+    if (uTip == 1) { if (startCap) k = first; k0 = k; }
     else if (k0 >= last) { hide(); return; }   // (a segment spans its tube's step: a small tube far off is drawn over fewer points)
     // its seat on its parent, where it leaves the parent's bark (TubeSet.junctionSwell): the
     // parent's point and axis there, the bark's radius, its own base radius
@@ -881,6 +892,7 @@ export const VsTube = `#version 300 es
     if (s <= 0.0 || s >= 1.0) {
       c = bPos(kp); r = bRadius(kp);
       tan = normalize(bPos(min(kp + 1u, last)) - bPos(kp > first ? kp - 1u : kp) + vec3(0.0, 1e-9, 0.0));
+      if (startCap) tan = -tan;   // (a start's dome: as a tip's of the tube run the other way)
     } else {
       // a Catmull-Rom curve through its points k0 and k
       vec3 m0 = (pk - bPos(k0 > first ? k0 - 1u : k0)) * 0.5, m1 = (bPos(min(k + 1u, last)) - a) * 0.5;
@@ -989,10 +1001,10 @@ export const VsTube = `#version 300 es
     gl_Position = uVP * vec4(p, 1.0);
     float tint = mix(float(b.z >> 24), float(b1.z >> 24), w) / 255.0;
     vC = barkTint(tint) * shade;
-    // (each tube's pattern starts at its own place; bark and dead bark, not green stems)
+    // (each tube's pattern starts at its own place, a fork's shoot's at its parent's; bark and dead bark, not green stems)
     float along = 0.0;   // (three sides or fewer: no pattern to place, progTubeFar)
-    if (uSides > 3) along = mix(bLen(kp), bLen(k), w);
-    vBark = vec4(ct * rx, st * ry, along + float(tube % 89u) * 0.731, 1.0 - smoothstep(0.38, 0.6, tint));
+    if (uSides > 3) along = mix(bBark(kp), bBark(k), w) + (uTip == 1 ? (startCap ? -1.0 : 1.0) * sin(phi) * max(rx, ry) * 0.65 : 0.0);   // (up a tip's dome, as far as it leans along)
+    vBark = vec4(ct * rx, st * ry, along, 1.0 - smoothstep(0.38, 0.6, tint));
     vW = vec3(0.0); vOrd = float((T.w >> 16) & 0xffu);
     vAO = mix(bAO(kp), bAO(k), w) * sky;
     vGroove = sky;
@@ -1014,7 +1026,7 @@ export const VsTube = `#version 300 es
       vJoint = vec4(x, crotch, seatRadius, facing);
       if (share > 0.0) {
         float parentTint = float(P(seatPoint).z >> 24) / 255.0;
-        vBarkP = vec4(dot(q, seatNormal), dot(q, cross(seatAxis, seatNormal)), bLen(seatPoint) + past + float(parent % 89u) * 0.731, 1.0 - smoothstep(0.38, 0.6, parentTint));
+        vBarkP = vec4(dot(q, seatNormal), dot(q, cross(seatAxis, seatNormal)), bBark(seatPoint) + past, 1.0 - smoothstep(0.38, 0.6, parentTint));
         vC = mix(vC, barkTint(parentTint), share);
         vAO = mix(vAO, bAO(seatPoint), share);
       }
@@ -1322,7 +1334,7 @@ export const VsFrond = `#version 300 es
   precision highp float; precision highp int;
   uniform highp sampler2D uOrg, uLay;
   uniform int uPairs, uBip, uSubPairs, uSegs, uStipeEnd, uEntries;
-  uniform float uPinLen, uPinExp, uPinAng, uSweep, uDroop, uCirc, uRachR, uRachilR, uAspect, uStipe;
+  uniform float uPinLen, uPinExp, uPinAng, uSweep, uDroop, uCirc, uRachR, uRachTip, uRachilR, uAspect, uStipe;   // (uRachTip: FrondShape.rachisTip)
   uniform vec3 uStipeCol;
   ${BladeGlsl}
   vec4 R(int j) { return texelFetch(uOrg, ivec2(j, gl_InstanceID), 0); }
@@ -1439,7 +1451,7 @@ export const VsFrond = `#version 300 es
       if (m + 2 <= last) { rstep(stepped, p, d, side, up, arch, ageF, coil, du, ds); stepped++; cp = p; }
     }
     float t = float(ring) / float(last), R0 = max(0.0015, sz * uRachR);
-    float r = type == 2 ? mix(R0 * 1.15, R0, t) : mix(R0, R0 * 0.35, t);
+    float r = type == 2 ? mix(R0 * 1.15, R0, t) : mix(R0, R0 * uRachTip, t);   // (the rachis to its tip's share, FrondShape.rachisTip)
     float th = float(j) / 5.0 * 2.0 * PI;
     vec3 nr = nn * cos(th) + cross(tan, nn) * sin(th);
     vec3 g1 = k1 * 0.8, g2 = k2 * 0.8, g3 = k3 * 0.8;

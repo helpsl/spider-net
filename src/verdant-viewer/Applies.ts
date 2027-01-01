@@ -79,7 +79,7 @@ rule('aerialRootSpread', Pos('aerialRootDensity', 0.02), 'No aerial roots');
 rule('needlesPerM needleAngleDeg fascicleSize needleSegmentLength scaleShootWidth', LcIs('needle'), 'Only for needle foliage');
 rule('sprayFlatness', Both(LcIs('needle'), Pos('scaleShootWidth')), 'Only for scale leaves (Shoot Width above 0)');
 rule('pinnaePairs', LcIs('pinnate', 'palmate'), 'Only for compound (pinnate or palmate) leaves');
-rule('compoundOrder pinnaTerminal pinnaLengthFrac pinnaAngleDeg pinnaApexSweepDeg pinnaDroopDeg rachisRadiusFrac subPinnaePairs', LcIs('pinnate'), 'Only for pinnate leaves');
+rule('compoundOrder pinnaTerminal pinnaLengthFrac pinnaAngleDeg pinnaApexSweepDeg pinnaDroopDeg rachisRadiusFrac rachisTipRatio subPinnaePairs', LcIs('pinnate'), 'Only for pinnate leaves');
 rule('interjectedLeafletRatio', (s) => LcIs('pinnate')(s) && s.meristemLayout === 'branching_axes' && AnyOrder(s, 'compoundOrder', x => Math.round(x || 1) < 2),
   'Only for once-pinnate leaves on branching axes');
 rule('palmateSpreadDeg', (s) => LcIs('palmate')(s) || IsSet('lobing', 'palmate')(s), 'Only for palmate leaves or palmate lobing');
@@ -101,6 +101,9 @@ rule('laminaTearDepth laminaTearDroop laminaTearGap', Both(Blades, Pos('laminaTe
 rule('midribRadius', Blades, 'No leaf blades (needles or spines)');
 rule('stolonLength stolonEmergence stolonInterval stolonRadius', (s) => s.stolonCount > 0, 'No stolons');
 rule('stolonCount', (s) => s.meristemLayout === 'basal_rosette', 'Only for a basal rosette');
+rule('rhizomeLength', (s) => s.meristemLayout === 'basal_rosette', 'Only for a basal rosette');
+rule('rhizomeRadius rhizomeLeanDeg rhizomeLeafSpan', (s) => s.meristemLayout === 'basal_rosette' && s.rhizomeLength > 0, 'No rhizome (Rhizome Length 0)');
+rule('pedicelAbscission', (s) => Flowers(s) && s.fruitSet < 1, 'Every flower sets fruit (Fruit Set 1)');
 rule('scapeHeightRatio scapeRadius scapeCount', (s) => s.meristemLayout === 'basal_rosette' || s.meristemLayout === 'caespitose_tussock', 'Only for a ground rosette');
 rule('rosetteLightTurn', (s) => s.meristemLayout === 'basal_rosette' || s.meristemLayout === 'caespitose_tussock', 'Only for a ground rosette (and a tussock)');
 rule('furledLeaves deadLeafCollapse suckerCount suckerEmergence suckerInterval suckerSpacing suckerLeanDeg', (s) => s.meristemLayout === 'apical_rosette', 'Only for an apical rosette (a crown on a trunk)');

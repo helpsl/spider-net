@@ -116,7 +116,7 @@ export interface TubeGl {
   /** A ribbed tube's points near a branch's base: the branch. */
   borneTex: WebGLTexture | null;
   shedTex: WebGLTexture | null;            // a point's lobes of limbs shed (TubeGrowth.shedLobes): RG32UI, the lobes' word and the times'
-  /** Each point's length along its tube. */
+  /** Each point's length along its tube, and its bark's place along it. */
   lenTex: WebGLTexture;
   bake: TubeBake;
   /** The wind (PlantOutput.windRig) and, without it, each point's rotation and move: none. */
@@ -323,12 +323,22 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
     }
     tDev[i * NL + l - 1] = Math.sqrt(worst);
   }
-  // each point's length along its tube, for the bark's pattern (BarkGlsl)
-  const along = new Float32Array(pr * W);
-  for (let i = 0; i < nt; i++) for (let q = tFirst[i] + 1; q < tFirst[i] + tCount[i]; q++) {
-    along[q] = along[q - 1] + Math.hypot(pts[q * 3] - pts[q * 3 - 3], pts[q * 3 + 1] - pts[q * 3 - 2], pts[q * 3 + 2] - pts[q * 3 - 1]);
+  // each point's length along its tube (old wood's shape, VsTube) and its bark's place along it
+  // (BarkGlsl): each tube's pattern from a place of its own, a fork's shoot's (a tube leaving its
+  // parent's last point) running on from its parent's there (TubeSet, "A fork")
+  const along = new Float32Array(pr * W * 2);
+  for (let i = 0; i < nt; i++) {
+    if (!tCount[i]) continue;
+    const parent = tv.getUint32(i * 16 + 6, true), seat = tv.getUint16(i * 16 + 10, true);
+    const fromParent = parent !== 0xffffffff && tCount[parent] > 1 && seat === tCount[parent] - 1;
+    along[tFirst[i] * 2 + 1] = fromParent ? along[(tFirst[parent] + seat) * 2 + 1] : (i % 89) * 0.731;
+    for (let q = tFirst[i] + 1; q < tFirst[i] + tCount[i]; q++) {
+      const step = Math.hypot(pts[q * 3] - pts[q * 3 - 3], pts[q * 3 + 1] - pts[q * 3 - 2], pts[q * 3 + 2] - pts[q * 3 - 1]);
+      along[q * 2] = along[q * 2 - 2] + step;
+      along[q * 2 + 1] = along[q * 2 - 1] + step;
+    }
   }
-  const lenTex = tex(gl.R32F, gl.RED, gl.FLOAT, along, pr);
+  const lenTex = tex(gl.RG32F, gl.RG, gl.FLOAT, along, pr);
   // the wind's inputs (Wind.ts): a tube's frequency, phase, and its frequency's multiple of
   // the rig's least; a point's turn and free
   const hasRig = !!rig && rig.tubes.length >= nt * 4 && rig.points.length >= np * 4;
@@ -454,7 +464,13 @@ export function UploadTubes(ts: TubeSet | null | undefined, rig?: WindRig | null
     if (child && tCount[tube] > 1) out.push(tFirst[tube], (tube | 0x80000000) >>> 0, tFirst[tube], tube);
     for (let j = child ? 1 : 0; j + 1 < tCount[tube]; j += step) out.push(tFirst[tube] + j, tube);
   };
-  const tips = (c: TubeClass) => (tube: number, out: number[]) => { if (eligible(tube, c) && ((ts.tubes[tube * 16 + 15] >> 2) & 3) === 2) out.push(tube, 0); };
+  // (a round end's dome, (tube, 0); a round start's, (tube, 1): a stem whose foot stands above the soil line, TubeSet's caps)
+  const tips = (c: TubeClass) => (tube: number, out: number[]) => {
+    if (!eligible(tube, c)) return;
+    const caps = ts.tubes[tube * 16 + 15];
+    if (((caps >> 2) & 3) === 2) out.push(tube, 0);
+    if ((caps & 3) === 2) out.push(tube, 1);
+  };
   const grid = (S: number, rings: number) => {   // quads between consecutive rings of S + 1 vertices (a ribbon: of its two)
     if (S === TubeRibbon) return new Uint16Array([0, 1, 3, 0, 3, 2]);
     const idx: number[] = [];

@@ -434,8 +434,111 @@ export type Preset = VerdantPreset;
  * 41: environment.lights holds up to 8 lights (Light[8]), each with up to 8 keyframes
  * (LightKeyframe[8]); the default, one Distant Fixed light, is as before. A light on the Sun
  * path is read toward six directions its hours are gathered into, not each hour's: as fast as
- * about six fixed lights, its plants a little changed. Every plant's key changes. */
-export declare const API_VERSION: 41;
+ * about six fixed lights, its plants a little changed. Every plant's key changes.
+ * 42: a tube leaving its parent's last point (a fork's shoots) carries on its parent's bark:
+ * its frame normals turned to run on from the parent's there, and its bark's place along it
+ * starting at the parent's (TubeSet), so the pattern has no seam across a fork. Plants with such
+ * tubes change in their tube points' normals only. A twig cluster's wood takes the young bark
+ * (Material.extras.bark.young) below its toRadiusM, as hosts draw the tubes as thin: plants
+ * with wood.youngBarkToRadiusM and twig clusters change in those templates' colours.
+ * growth.foliageRenewalYears: the years past foliageSeasons a lateral axis keeps foliage at
+ * its nodes, renewed from its buds as its needles fall (0, the default: as before, bare once
+ * its needles fall). Every plant's key changes.
+ * Roots start at or below the soil and stay under it; flowers, fruit and their stalks are
+ * kept above the ground (turned up, or lifted, just enough). Plants whose roots rose or organs
+ * sank change in their keys, and in their stalks' forms where those are recorded.
+ * 43: supports, obstacles and bounds as primitives with roles. environment.support.primitives
+ * and halfSpaces (Primitive: a box swept by a ball, so a box, capsule or ball; HalfSpace)
+ * replace support.capsules, support.boxes and SupportKind.Given: the caller's supports, climbed,
+ * held and kept out of, with any kind. environment.obstacles (kept out of, not climbed) and
+ * environment.bounds (kept inside, several intersecting: every axis, leaf, flower, fruit and
+ * organ above the ground; shoots turned or stopped, instances grown smaller to fit, organs
+ * shorter, organ meshes pressed in) take the same shapes. The built-in kinds are made of the
+ * same shapes, so plants on a pillar (a capsule as drawn, 4.5 m) or a mesh (its upright wires
+ * posts) change, and every support, built-in or the caller's, is kept out of (the pod kept
+ * inside), so the plants on any support kind change. support.reachM null: 0.3 m with the caller's supports, else no limit.
+ * axesThinnedEvenly: the first order of axes that would pass maxAxes thinned at random,
+ * evenly over the whole plant, to what fits (false, the default: grown in their parents' order
+ * until the cap, as before). Every plant's key changes with the new parameter.
+ * HostOptions.outlineToleranceM: the greatest distance (m) a leaf or fruit template's finest
+ * level may lie from its shape, for a host that draws organs up close. > 0 places a blade's rows
+ * where its outline and arch curve, judged at the template's longest instance, and gives a fruit
+ * the rings and sides (half the tolerance each) and its calyx the stacks and slices that keep
+ * within it at its full size, the calyx then turned to the fruit's axis; 0, the default, keeps
+ * the finest level as before. The coarser levels, the instances and the rest of the plant are
+ * as at 0. Every plant's key changes.
+ * rosette.rhizomeLengthM, rhizomeRadiusM, rhizomeLeanDeg and rhizomeLeafSpan01: a basal
+ * rosette's rhizome, a stem tube (both ends rounded) from just under the soil line, erect to
+ * creeping, its leaf bases set into it (0, the default: none, the leaves on the ground as before).
+ * leaf.rachisTipRatio and FrondShape.rachisTip: the rachis's radius at a frond's tip, of its own
+ * where the blade begins (0.35, the default, as before; 0 closes it). The fern's fronds rise from
+ * a rhizome and their rachises thin to their tips.
+ * A stem whose foot stands above the soil line (a creeping stem held off the ground) has its
+ * start rounded (TubeSet's caps), so its open end no longer shows: clubmoss, dwarf willow,
+ * iceplant, melon, pumpkin, sweet potato and watermelon change in those tubes' caps.
+ * Leaves, needle sets, catkins and twig clusters stay above the ground, as flowers and
+ * fruit do: one that would reach under it is turned up about its base toward plumb, and lifted
+ * if that is not enough, to 4 mm over it (a leaf whose base is on or under the ground is
+ * left as it is); a cluster is also held there as its limb sags under the crop. A twig cluster's
+ * template is baked from its base where the reference tree's crops left it, so a drooping limb's
+ * sag is not applied twice. Plants with such leaves or clusters change in their instances.
+ * With organsAsMesh, PlantOutput.organMesh holds every organ set's organs: the flower and fruit
+ * stalks, taproots and other storage organs too (organMeshReproductiveFirstIndex: where its
+ * triangles of material reproductive begin), the stolons, and the leaves on axes and tendrils
+ * as their organ sets bend them under the crop. A flower or fruit stalk on a site or a node bends
+ * under the crop with its flower or fruit (it stood still while they moved): plants with crop
+ * motion and such stalks change in their stalk forms.
+ * InstanceSet.loadTurn and loadTurnMax: each flower's and fruit's turn under the full crop,
+ * with loadOffset its loaded frame (PlantOutput.cropLoad says how a host applies the sag).
+ * A part on a site (a flower or fruit, its stalk, an organ) moves as its site's wood does,
+ * turn and all, not only by the site's move: plants with crop motion change in their
+ * instances' places and their stalk forms.
+ * A fork's one shoot (forkShootCount 1) carries the axis on: it leaves in line with its parent,
+ * turning to its fork's direction as it grows, as thick as its parent ends (junctionCap01 does
+ * not cap it), so a sympodial stem has no step at each unit. Plants with such forks change.
+ * 44: a blade's first coarse level (HostOptions.bladeLod 1, and leaf templates' lods[1]) keeps
+ * a lobed margin its 16 even rows can't hold (more than 6 rows a lobe, 12 swept): a row at each
+ * sinus and each crest past the petiole, each its own width without teeth, the lamina widened
+ * by its area over that of the straight margins between the rows, so it keeps every lobe and
+ * its area (the fern's leaflets their 12 lobes a side). Plants with such lobed leaves change in
+ * those templates' levels. Levels 2 to 5 keep the blade's area too: the inner rows (past the
+ * petiole) of a blade that is not tubular widened, with no more triangles, so the lamina between
+ * straight margins holds its outline's area (a fern at level 4 lost 22%, a palm 25%); the leaf
+ * templates' coarse levels change with them. PlantOutput.bladeFeatureDroppedM: the largest feature of a blade's
+ * outline the blades built at bladeLod leave out (m; 0 at level 0), for a host that keeps a
+ * finer level while it is over a pixel. Every plant's key changes.
+ * 45: in a growing space (environment.bounds) a built-in support (environment.support.kind)
+ * ends inside it, its radius or thickness included, and the plant climbs it so: its posts no
+ * taller than the room above them, each post, wire, beam and wall cut to its stretch inside,
+ * a pod shrunk, a part with none inside left out (a 2.2 m stake in a 0.44 m box stood 1.77 m
+ * out of its top); the caller's shapes stay as given. A stem kept inside the bounds keeps its
+ * width inside them as it thickens after growing (its nodes moved in: a sweet potato's stems
+ * passed a box by 5.5 mm, its leaves on them by 2.2 mm). fruit.pedicelAbscissionAt01: where
+ * along its stalk a flower that sets no fruit (fruit.setFraction01 < 1) falls; the stalk past
+ * it falls with the flower, as it would wilt, and the stub before it stays with a closed end
+ * (StalkShape's stretch and closed end, in the recorded stalk sets' forms). Its default 0:
+ * unset flowers' stalks now fall with them, whole (they stayed bare to the season's end), so
+ * plants with fruit.setFraction01 below 1 change in their stalk sets; an axis that bears others
+ * and ends under an unset flower (a panicle's rachis) keeps its end, closed. Tomato's pedicel
+ * is jointed at 0.5.
+ * In a growing space a flower or fruit stalk that would reach past it turns
+ * about its base to stay inside (length kept), what it bears moved with it, and under the full
+ * crop what a shoot carries sags only as far as stays inside (a tomato's stalks on a Trellis
+ * passed a box by 85 mm as grown and its fruit by 22 mm under load).
+ * An inflorescence's axis is one stalk (RecordedOrganSet, material reproductive): a raceme's,
+ * a panicle's, a tiered whorl's or a spike's rachis, and a scorpioid cyme's axis with its
+ * peduncle, each one tube through its points with shared rings (each square to the mean
+ * direction of the segments either side), one side count along it and its flutter rising along
+ * the whole, in place of a tube a step that kinked and gapped at each joint; closed at its tip.
+ * A raceme's (with no terminal organ) ends 4 of its radii past its last flower, tapering to a
+ * point (an indeterminate raceme's apex), not at 1 past its last flower's 0.94; a cyme's ends,
+ * flat, at its youngest flower (each of a cyme's axes ends in a flower), not a step past it. The
+ * form bytes change (read only by the same build, as before). A rosette's leaves on a rhizome
+ * (rosette.rhizomeLengthM) cover its round tip too, the youngest at its apex, evenly over the tip
+ * and rhizomeLeafSpan01 of its side, so the fern's fronds meet in a crown, not round a bare dome.
+ * The plants with those inflorescences, and the fern, change.
+ * Every plant's key changes. */
+export declare const API_VERSION: 45;
 export type ApiVersion = typeof API_VERSION;
 
 /** A pass of the build as it starts: its name, and the fraction of the build done. */
