@@ -2600,6 +2600,12 @@ export interface VerdantHostOptions {
    * level (TemplatePart.cards; PlantMaterials.leafCards, alphaMode MASK), for a viewer that
    * alpha-tests them. false: those levels are meshes of the simplified outline. Default false. */
   leafCards: boolean;
+  /** true: a leaf placed cutting through an older one is turned about its base, a little, till
+   * it clears it, where there is room to (a leaf among more of its neighbours' triangles or
+   * crossings than turning can clear is left as placed, as is the rest of a plant once the
+   * pass has done so much work, counted in tests, not time). false: every leaf as placed, for a
+   * host that grows plants crowded on purpose or wants them soonest. Default true. */
+  leavesApart: boolean;
   /** true: Verdant bakes its own images of the textured surfaces (PlantMaterials.images: the
    * bark's and old bark's maps, the leaves' veins and underside, the fruit skin's and the
    * petals'), and the materials index them. false: none of those images, nor the indices

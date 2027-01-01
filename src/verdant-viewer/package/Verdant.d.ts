@@ -595,8 +595,17 @@ export type Preset = VerdantPreset;
  * 15 degrees, now 3 to 9, as its other rings), the rings shared at the joint and the radius
  * carried on, with the scape's sway
  * anchor, its culm leaves, and the site's timeline (its phenology offset included). The plants
- * with leaf instances that crossed, and those with such scapes, change. */
-export declare const API_VERSION: 46;
+ * with leaf instances that crossed, and those with such scapes, change.
+ * 47: keeping leaves apart (46) no longer takes minutes where a plant grows crowded, as in a
+ * tight growing space: a leaf whose neighbours' triangles about it are more than 16 times its
+ * own, or that crosses more of theirs than it has, is left as placed and marks none of them
+ * (turning it seldom cleared it); a leaf tries no further turn after 50,000 triangle tests and
+ * triangles gathered, and the pass ends after 60,000 a leaf, all told (work, not time, so a
+ * plant comes out the same each time). A pear in a 0.59 x 0.88 x 1.25 m box grew in 221 s,
+ * 4.3 s without the pass; now 10 s. New HostOptions.leavesApart (true): false leaves every leaf
+ * as placed, for a host that grows plants crowded on purpose. The plants whose leaves were
+ * turned change a little. */
+export declare const API_VERSION: 47;
 export type ApiVersion = typeof API_VERSION;
 
 /** A pass of the build as it starts: its name, and the fraction of the build done. */

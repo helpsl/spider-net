@@ -10995,6 +10995,11 @@
           "type": "boolean",
           "default": false
         },
+        "leavesApart": {
+          "description": "true: a leaf placed cutting through an older one is turned about its base, a little, till it clears it, where there is room to (a leaf among more of its neighbours' triangles or crossings than turning can clear is left as placed, as is the rest of a plant once the pass has done so much work, counted in tests, not time). false: every leaf as placed, for a host that grows plants crowded on purpose or wants them soonest.",
+          "type": "boolean",
+          "default": true
+        },
         "bakeSurfaceImages": {
           "description": "true: Verdant bakes its own images of the textured surfaces (PlantMaterials.images: the bark's and old bark's maps, the leaves' veins and underside, the fruit skin's and the petals'), and the materials index them. false: none of those images, nor the indices into them (BarkExtras.texture, OldBark.texture, Material.normalTexture and occlusionTexture, LeafUnderside.texture, FruitSkin.pattern and normal, PetalPattern.texture, the patterned surfaces' glTF textures); each surface's description (BarkExtras, LeafVenation, LeafUnderside, FruitSkin, PetalPattern) is the same either way and complete for a host to make its own images from. The leaf cards' masks follow leafCards.",
           "type": "boolean",
