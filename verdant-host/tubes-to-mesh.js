@@ -22,7 +22,7 @@
 //          adds each point's loadOffset times it
 //   sides  (radius m, order) => sides around a ring (default: 12 on the trunk, 8 on its
 //          branches, 6 beyond, as the reference renderer; an engine would pick by size)
-//   caps   true (default): round ends where a tube's record asks for them
+//   caps   true (default): round or flat ends and starts where a tube's record asks for them
 'use strict';
 
 (function (root) {
@@ -98,7 +98,7 @@
       const ring = [];   // { c, tan, n, r, j (its point) }
       const tangentAt = (j) => norm(sub(R.pos(Math.min(j + 1, last), crop), R.pos(j > first ? j - 1 : j, crop)));
       // (every ring of one shape: n, b, r, v, m, lobes set below; d, near for a seated tube)
-      const ringAt = (c, tan, j, collar) => ({ c, tan, j, collar, n: null, b: null, r: NaN, v: NaN, m: null, lobes: null, d: NaN, near: false });   // (NaN: its numbers held as doubles from the start)
+      const ringAt = (c, tan, j, collar) => ({ c, tan, j, collar, n: null, b: null, r: NaN, v: NaN, bv: NaN, m: null, lobes: null, d: NaN, near: false });   // (NaN: its numbers held as doubles from the start)
       for (let j = first; j <= last; j++) ring.push(ringAt(R.pos(j, crop), tangentAt(j), j, false));
       const order = tb.order, cs = set.crossSection || {};
       const round = tile ? Math.max(1, Math.round(2 * Math.PI * R.radius(first) / tile[0])) : 1, alongTile = tile ? tile[1] : 1;
@@ -176,7 +176,11 @@
         }
         return { rx, ry, slope, slopeAlong, shade, sky };
       };
-      // each ring's frame: the point's frame normal made square to the tangent
+      // each ring's frame: the point's frame normal made square to the tangent; v its arc length
+      // (old wood's shape) and bv its bark's place along it, a fork's shoot's running on from its
+      // parent's (TubeSet, "A fork")
+      const fromParent = tb.parent >= 0 && drawn[tb.parent] && tb.parentPoint === drawn[tb.parent].count - 1 && drawn[tb.parent].ring[tb.parentPoint];
+      const barkStart = fromParent ? fromParent.bv : 0;
       let arc = 0;
       for (let q = 0; q < ring.length; q++) {
         const g = ring[q];
@@ -184,7 +188,7 @@
         let n = R.frameNormal(g.j);
         n = sub(n, g.tan.map((v) => v * dot(n, g.tan)));
         n = dot(n, n) > 1e-8 ? norm(n) : norm(cross(g.tan, Math.abs(g.tan[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
-        g.n = n; g.b = cross(g.tan, n); g.r = R.radius(g.j); g.v = arc; g.m = R.misc(g.j); g.lobes = R.lobes(g.j);
+        g.n = n; g.b = cross(g.tan, n); g.r = R.radius(g.j); g.v = arc; g.bv = barkStart + arc; g.m = R.misc(g.j); g.lobes = R.lobes(g.j);
       }
       // (kept for its children: only the rings they leave from)
       const kept = seats.get(i);
@@ -221,7 +225,7 @@
         const g0 = ring[0], g1 = ring[1];
         ring.splice(1, 0, ...extra.map(({ u }) => {
           const g = ringAt(lerp(g0.c, g1.c, u), out, g0.j, true);
-          g.n = g0.n; g.b = g0.b; g.r = g0.r + (g1.r - g0.r) * u; g.v = g0.v + (g1.v - g0.v) * u; g.m = g0.m; g.lobes = g0.lobes;
+          g.n = g0.n; g.b = g0.b; g.r = g0.r + (g1.r - g0.r) * u; g.v = g0.v + (g1.v - g0.v) * u; g.bv = g0.bv + (g1.bv - g0.bv) * u; g.m = g0.m; g.lobes = g0.lobes;
           return g;
         }));
         // (the rings whose rims may reach the collar's end)
@@ -248,7 +252,7 @@
           const th = Math.atan2(ex * pg.b[0] + ey * pg.b[1] + ez * pg.b[2], ex * pg.n[0] + ey * pg.n[1] + ez * pg.n[2]);
           jv.grow = grow; jv.x = x; jv.share = 1 - x * x * (3 - 2 * x); jv.crotch = sd * sd * (3 - 2 * sd);
           jv.blendN = phi ? 0 : 0.85 * (1 - e * e * (3 - 2 * e)); jv.tx = q[0] * inv; jv.ty = q[1] * inv; jv.tz = q[2] * inv;
-          jv.u = (th < 0 ? th + TAU : th) / TAU * pd.round; jv.v = (pg.v + q[3]) / pd.alongTile;
+          jv.u = (th < 0 ? th + TAU : th) / TAU * pd.round; jv.v = (pg.bv + q[3]) / pd.alongTile;
         };
       }
       // a ring of S + 1 vertices (the seam doubled for uvs); dome rings lean along the tangent
@@ -272,7 +276,7 @@
           let nn = phi ? norm(rad.map((v, a) => v * Math.cos(phi) + g.tan[a] * Math.sin(phi))) : rad;
           if (blendN > 0) nn = norm([nn[0] + (jv.tx - nn[0]) * blendN, nn[1] + (jv.ty - nn[1]) * blendN, nn[2] + (jv.tz - nn[2]) * blendN]);
           N.push(nn[0], nn[1], nn[2]);
-          UV.push(s / S * round, (g.v + along) / alongTile);
+          UV.push(s / S * round, (g.bv + along) / alongTile);
           if (share > 0) {
             // toward the parent's colour and AO; the crotch's ridge and the collar's folds as shade
             // (the folds' mean: too fine for its rings), as the viewer's far tubes
@@ -293,14 +297,18 @@
         for (let c = 1; c <= 3; c++) { const phi = c / 3 * Math.PI / 2, cur = emit(tip, phi, Math.sin(phi) * tip.r * 0.65); band(prev, cur); prev = cur; }
       } else if (caps && tb.capEnd === 1) {   // flat: a fan to the centre
         const centre = P.length / 3;
-        P.push(...tip.c); N.push(...tip.tan); UV.push(0.5 * round, tip.v / alongTile); C.push(...tintColour(set.tintColors, tip.m.tint)); AO.push(tip.m.ao); WD.push(tip.m.sway, tip.m.flutter, tip.m.phase); OR.push(order); JUV.push(0, 0); JT.push(0, 0);
+        P.push(...tip.c); N.push(...tip.tan); UV.push(0.5 * round, tip.bv / alongTile); C.push(...tintColour(set.tintColors, tip.m.tint)); AO.push(tip.m.ao); WD.push(tip.m.sway, tip.m.flutter, tip.m.phase); OR.push(order); JUV.push(0, 0); JT.push(0, 0);
         const rimBase = emit({ ...tip });
         for (let s = 0; s < S; s++) I.push(rimBase + s, rimBase + s + 1, centre);
         for (let s = 0; s <= S; s++) N.splice((rimBase + s) * 3, 3, ...tip.tan);
       }
-      if (caps && tb.capStart === 1) {
+      if (caps && tb.capStart === 2) {   // a round start (a stem's foot above the soil line): a round end's dome, facing back
+        const g0 = ring[0], g = { ...g0, tan: g0.tan.map((v) => -v), b: g0.b.map((v) => -v), near: false };
+        let back = emit(g);
+        for (let c = 1; c <= 3; c++) { const phi = c / 3 * Math.PI / 2, cur = emit(g, phi, Math.sin(phi) * g.r * 0.65); band(back, cur); back = cur; }
+      } else if (caps && tb.capStart === 1) {
         const g = ring[0], centre = P.length / 3, back = g.tan.map((v) => -v);
-        P.push(...g.c); N.push(...back); UV.push(0.5, 0); C.push(...tintColour(set.tintColors, g.m.tint)); AO.push(g.m.ao); WD.push(g.m.sway, g.m.flutter, g.m.phase); OR.push(order); JUV.push(0, 0); JT.push(0, 0);
+        P.push(...g.c); N.push(...back); UV.push(0.5, g.bv / alongTile); C.push(...tintColour(set.tintColors, g.m.tint)); AO.push(g.m.ao); WD.push(g.m.sway, g.m.flutter, g.m.phase); OR.push(order); JUV.push(0, 0); JT.push(0, 0);
         const rimBase = emit({ ...g });
         for (let s = 0; s < S; s++) I.push(rimBase + s + 1, rimBase + s, centre);
         for (let s = 0; s <= S; s++) N.splice((rimBase + s) * 3, 3, ...back);

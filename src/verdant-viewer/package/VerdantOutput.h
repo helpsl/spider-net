@@ -347,7 +347,7 @@ VERDANT_LAYOUT(offsetof(VerdantTubeCrossSection, oldWoodRadius) == 128);
  * | 12     | uint8 | corners: a polygonal stem's (TubeSet.crossSection; 0 round) |
  * | 13     | | 0 |
  * | 14     | uint8 | branch order (0 trunk) |
- * | 15     | uint8 | caps: bits 0..1 the start's, bits 2..3 the end's: 0 none, 1 flat, 2 round; bit 4: a root; bit 5: profiled (TubeSet.crossSection) |
+ * | 15     | uint8 | caps: bits 0..1 the start's, bits 2..3 the end's: 0 none, 1 flat, 2 round (a stem's start where its foot stands above the soil line); bit 4: a root; bit 5: profiled (TubeSet.crossSection) |
  *
  * Point records, 16 bytes each (a tube's points are consecutive, base first; every field
  * lies within one 32-bit word, for shaders reading words):
@@ -355,7 +355,7 @@ VERDANT_LAYOUT(offsetof(VerdantTubeCrossSection, oldWoodRadius) == 128);
  * | bytes | type | meaning |
  * |---|---|---|
  * | 0..5   | unorm16 × 3 | position: positionMin + value × positionRange (m) |
- * | 6..7   | snorm8 × 2 | frame normal, octahedral: a unit vector across the tube where u = 0 (orthogonalise against the curve's tangent) |
+ * | 6..7   | snorm8 × 2 | frame normal, octahedral: a unit vector across the tube where u = 0 (orthogonalise against the curve's tangent); on a fork's shoot run on from its parent's (A fork, below) |
  * | 8..9   | unorm16 | radius: value / 65535 × radiusMax (m) |
  * | 10     | unorm8 | ambient occlusion |
  * | 11     | unorm8 | tint: 0..1 along tintColors (stops evenly spaced) |
@@ -372,7 +372,17 @@ struct VerdantTubeSet {
   double positionMin[3];
   double positionRange[3];
   double radiusMax;
-  /* A joint. A tube whose base lies within 0.75 of its parent's radius of the parent's point (a
+  /* A fork: a tube whose parent point is its parent's last (its parent's points drawn, or with
+   * `growth` all it has, less one) carries on its parent's bark, the shoots of a fork running on
+   * from the axis they end. Its frame normals are the parent's carried on: the parent's at that
+   * point, made square to the parent's tangent there and carried onto the tube's first tangent by
+   * the least turn, is the tube's first; each of its points' is turned about its tangent by that
+   * same angle, so u = 0 runs on across the fork and does not twist along the tube. Its bark's
+   * place along it starts where the parent's is at that point: its v (the arc length a host lays
+   * the bark's pattern by) is the parent's v there plus its own arc length, so a host that starts
+   * each tube's pattern at a place of its own starts a fork's shoot at its parent's. Its shape
+   * (old wood's flutes and lumps, which go by its own length) is its own.
+   * A joint. A tube whose base lies within 0.75 of its parent's radius of the parent's point (a
    * branch, or a lateral root from its stem's base) is seated there: P that point, a the parent's
    * axis at it (its tangent), r the tube's base radius and t its first segment's direction (all
    * at the time drawn). The parent's bark there is its surface: R(N) its radius at P in the
@@ -699,8 +709,9 @@ struct VerdantPlantOutput {
   uint64_t key; /* hash64 */
   /* Stakes, trellis wires, walls and an epiphyte's plank the plant grew on (scene props,
    * not the plant; static), as shapes in the plant frame with linear RGB colours and the
-   * `support` material. Not a Given support's shapes (environment.support.capsules and
-   * boxes), which the caller has. */
+   * `support` material: the built-in kind's shapes (environment.support.kind). Not the
+   * caller's own (environment.support, obstacles and bounds primitives and halfSpaces), which
+   * the caller has. */
   VerdantSupports supports;
   /* The plant's age (years since it began): what the output shows, and the latest
    * time growth playback reaches. */
@@ -753,7 +764,14 @@ struct VerdantPlantOutput {
    * when it falls), read with wrap-around and linear in between. The branches bend
    * under it: a viewer draws every vertex and instance moved by loadOffset × this at the
    * season. Present (with loadOffset) when the plant bears hanging fruit and there is
-   * gravity. The bend is a
+   * gravity. Applying the sag at the crop's weight c (this at the season, 0 .. 1): every tube
+   * point, mesh vertex (the organ meshes', a template's after its instance's placing) and
+   * instance position p goes to p + c × loadOffset, and a flower's or fruit's instance also
+   * turns about its position by c × InstanceSet.loadTurn. At c = 1 that is the full crop's
+   * state: what the drawn plant is with each part in its loaded frame (a stalk's vertices on its
+   * site's turn and move, its flower or fruit where its end goes, turned as it is); in between
+   * it is linear, off the arc by about length × turn² / 8 at c = 0.5 (0.5 mm for a 0.1 m stalk
+   * turned 0.2 rad). The bend is a
    * beam's (orders.tropism.stemModulusGpa) under each fruit's weight (fruit mass ×
    * gravity), small-turn, at most 0.6 rad an axis. */
   VerdantList cropLoad; /* of double; offset 0: absent */
@@ -771,15 +789,44 @@ struct VerdantPlantOutput {
    * its own margin. What an impostor's views are framed to (docs/impostors.md). */
   VerdantBounds bounds;
   VerdantPlantStats stats;
-  /* With the option organsAsMesh (an exporter's): the organ sets built into one mesh. */
+  /* With the option organsAsMesh (an exporter's): the plant's organs at its age built into one
+   * mesh, for a host that draws them in place of its organ sets (organSets still holds them
+   * all). Every organ set's organs are in it, none left out: each blade, frond, linear and
+   * recorded set's (stolons, tendrils and the leaves on axes as their sets give them at the
+   * plant's age, bent under the crop as the sets are), the flower and fruit stalks, a taproot's
+   * or other storage organ's flesh, and what no organ set takes (a palmate crown's leaves, what
+   * flowers and fruit build on the plant outside their templates). Its triangles of material
+   * leaves come first and those of material reproductive from organMeshReproductiveFirstIndex
+   * on. Its vertices stand as the tubes' and instances' do, and each one's loadOffset is its
+   * move to the loaded state, where the organs ride their stems: a stalk built on its site's
+   * loaded frame, its end where its flower or fruit's loaded origin is (PlantOutput.cropLoad).
+   * A vertex with a timeline grows from its origin as MeshStream says. Present with the
+   * option, with no vertices where the plant has none. */
   uint32_t organMesh; /* offset of VerdantMeshStream; 0: absent */
+  /* The first of organMesh's index entries whose triangles are of material reproductive (those
+   * before it are of material leaves); 0 without the option. */
+  uint32_t organMeshReproductiveFirstIndex;
+  uint8_t padding1[4];
+  /* The largest feature of a blade's outline that the blades built at HostOptions.bladeLod
+   * leave out (m, at the plant's age; 0 where none is, as at level 0, the full blades). A
+   * feature: a margin lobe, a palmate or basal lobe, a tooth, a notched tip, a tear or a hole;
+   * its size the lesser of its spacing along the lamina and its depth (a hole's: its length and
+   * width). Of the blades built as meshes: the organ mesh's (organsAsMesh) and a still organ
+   * set's (LinearOrganSet); not the leaf templates', whose levels are all there, nor organs
+   * built from their sets' inputs. A host that grows the plant at several levels draws a finer
+   * one while this is over about a pixel. Level 1 keeps every margin lobe (a row at each sinus
+   * and each crest, widened to the blade's area), a lobed blade's teeth left out; from level 2
+   * a lobe needs 6 rows (12 swept) to be kept and tears and holes go, from level 4 palmate and
+   * basal lobes. A coarse level's inner rows are widened to keep its blade's outline area (at 4
+   * and 5 the one blade's that stands for palmate or basal lobes, not theirs). */
+  double bladeFeatureDroppedM;
   /* With HostOptions.litterMapTexelM: the litter as a map on the floor (LitterMap). Absent
    * without the option, or with no litter (growth.leafLitterYears and fruit.groundYears 0,
    * at 0 g, or none fallen yet). */
   uint32_t litterMap; /* offset of VerdantLitterMap; 0: absent */
-  uint8_t padding1[4];
+  uint8_t padding2[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantOutput) == 992);
+VERDANT_LAYOUT(sizeof(VerdantPlantOutput) == 1008);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, key) == 0);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, supports) == 8);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, age) == 24);
@@ -801,7 +848,9 @@ VERDANT_LAYOUT(offsetof(VerdantPlantOutput, site) == 904);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, bounds) == 920);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, stats) == 968);
 VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organMesh) == 980);
-VERDANT_LAYOUT(offsetof(VerdantPlantOutput, litterMap) == 984);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, organMeshReproductiveFirstIndex) == 984);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, bladeFeatureDroppedM) == 992);
+VERDANT_LAYOUT(offsetof(VerdantPlantOutput, litterMap) == 1000);
 
 /* The output of VerdantGenerate: the plant and the templates its instance sets place. */
 struct VerdantPlantResult {
@@ -810,9 +859,9 @@ struct VerdantPlantResult {
    * already holds. */
   VerdantList templates; /* of VerdantTemplate */
 };
-VERDANT_LAYOUT(sizeof(VerdantPlantResult) == 1000);
+VERDANT_LAYOUT(sizeof(VerdantPlantResult) == 1016);
 VERDANT_LAYOUT(offsetof(VerdantPlantResult, plant) == 0);
-VERDANT_LAYOUT(offsetof(VerdantPlantResult, templates) == 992);
+VERDANT_LAYOUT(offsetof(VerdantPlantResult, templates) == 1008);
 
 /* The output of VerdantPlantKey: the key a plant grown from the same parameters would carry,
  * without growing it, and the build that would grow it. */
@@ -1647,9 +1696,18 @@ struct VerdantInstanceSet {
   uint32_t sizeAtSet; /* offset of double; 0: absent */
   /* count × 3 snorm16 × loadOffsetMax: each instance's move under the full crop (as
    * MeshStream.loadOffset, metres), added to its position times the crop's weight at the
-   * season; the shape keeps its turn. Present when some instance in the set moves. */
+   * season. Present when some instance in the set moves. */
   VerdantList loadOffset; /* of int16_t; offset 0: absent */
   uint32_t loadOffsetMax; /* offset of double; 0: absent */
+  /* Flowers and fruit: count × 3 snorm16 × loadTurnMax, each instance's turn under the full
+   * crop beyond its rotation as drawn, as an axis times its angle (radians, plant frame), the
+   * turn of the wood that carries it: with its loadOffset, its frame in the loaded state, so it
+   * stays on its stalk's end and turns as the stalk's end does. At the crop's weight c a host
+   * turns it about its position by c × loadTurn (q' = rotation(c × loadTurn) q), as
+   * PlantOutput.cropLoad says. Absent: the set's instances keep their turn (leaves, needle
+   * shoots and twig clusters, and sets nothing turns). */
+  VerdantList loadTurn; /* of int16_t; offset 0: absent */
+  uint32_t loadTurnMax; /* offset of double; 0: absent */
   /* Growth playback (as TubeGrowth): the years each instance shows, [appear, gone), in years
    * since the plant began. count × 2 unorm16: appear = code / 65534 × lifeMax; gone the
    * same, or 65535 for "still there at the plant's age". lifeMax is the plant's age (the
@@ -1691,8 +1749,9 @@ struct VerdantInstanceSet {
    * as the wood bends (WindRig, or an engine's own), an instance is carried by its point's
    * move and turn, and sways on its own only by its sway byte. Absent: none has one. */
   VerdantList attachPoint; /* of uint32_t; offset 0: absent */
+  uint8_t padding2[4];
 };
-VERDANT_LAYOUT(sizeof(VerdantInstanceSet) == 208);
+VERDANT_LAYOUT(sizeof(VerdantInstanceSet) == 224);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, templateId) == 0);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, count) == 8);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, instances) == 12);
@@ -1712,12 +1771,14 @@ VERDANT_LAYOUT(offsetof(VerdantInstanceSet, ripeNod) == 156);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, sizeAtSet) == 160);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, loadOffset) == 164);
 VERDANT_LAYOUT(offsetof(VerdantInstanceSet, loadOffsetMax) == 172);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, life) == 176);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, lifeMax) == 184);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, swells) == 188);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, litter) == 189);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, anchorTube) == 192);
-VERDANT_LAYOUT(offsetof(VerdantInstanceSet, attachPoint) == 200);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, loadTurn) == 176);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, loadTurnMax) == 184);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, life) == 188);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, lifeMax) == 196);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, swells) == 200);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, litter) == 201);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, anchorTube) == 204);
+VERDANT_LAYOUT(offsetof(VerdantInstanceSet, attachPoint) == 212);
 
 /* How a plant's tubes sway in the wind, tube for tube and point for point with its TubeSet.
  * The wood is a beam (orders.tropism.stemModulusGpa) under the wind's pressure on its bark
@@ -1999,7 +2060,8 @@ struct VerdantBarkExtras {
    * over a ragged band about that radius. */
   uint32_t old; /* offset of VerdantOldBark; 0: absent */
   /* With wood.youngBarkToRadiusM: the colour of stems thinner than toRadiusM (a tube's radius
-   * there), in place of the point's bark colour; the two meet over a band about that radius. */
+   * there), in place of the point's bark colour; the two meet over a band about that radius.
+   * A twig cluster's wood (its template's wood part) has it in its colours already. */
   uint32_t young; /* offset of VerdantYoungBark; 0: absent */
   /* With wood.barkOuterAlbedo: the outer bark's colour where the pattern is drawn (in place
    * of the point's bark colour, by the pattern's share: full on stems wider than 0.8 scaleM,
@@ -2349,6 +2411,9 @@ struct VerdantFrondShape {
   double circinateCoil;
   /* The rachis's radius (× the frond's length; at least 1.5 mm). */
   double rachisRadius;
+  /* The rachis tube's radius at the frond's tip, of its radius where the blade begins
+   * (leaf.rachisTipRatio): it tapers between. */
+  double rachisTip;
   /* Bipinnate: each pinna's rachilla's radius at the rachis (× the frond's length; 0 none),
    * tapering to half at its last pinnules. */
   double rachillaRadius;
@@ -2361,7 +2426,7 @@ struct VerdantFrondShape {
   double stipeEnd;
   double stipeColor[3];
 };
-VERDANT_LAYOUT(sizeof(VerdantFrondShape) == 152);
+VERDANT_LAYOUT(sizeof(VerdantFrondShape) == 160);
 VERDANT_LAYOUT(offsetof(VerdantFrondShape, pairs) == 0);
 VERDANT_LAYOUT(offsetof(VerdantFrondShape, bipinnate) == 8);
 VERDANT_LAYOUT(offsetof(VerdantFrondShape, subPairs) == 16);
@@ -2373,12 +2438,13 @@ VERDANT_LAYOUT(offsetof(VerdantFrondShape, apexSweepDeg) == 56);
 VERDANT_LAYOUT(offsetof(VerdantFrondShape, droopDeg) == 64);
 VERDANT_LAYOUT(offsetof(VerdantFrondShape, circinateCoil) == 72);
 VERDANT_LAYOUT(offsetof(VerdantFrondShape, rachisRadius) == 80);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, rachillaRadius) == 88);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, aspect) == 96);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, stipe) == 104);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, segments) == 112);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, stipeEnd) == 120);
-VERDANT_LAYOUT(offsetof(VerdantFrondShape, stipeColor) == 128);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, rachisTip) == 88);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, rachillaRadius) == 96);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, aspect) == 104);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, stipe) == 112);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, segments) == 120);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, stipeEnd) == 128);
+VERDANT_LAYOUT(offsetof(VerdantFrondShape, stipeColor) == 136);
 
 /* Fronds (pinnate leaves of a rosette, leaf.leafComplexity pinnate): each a rachis
  * walk bearing pinnae, each pinna a blade (BladeShape), with the stipe and rachis as
@@ -2407,15 +2473,15 @@ struct VerdantFrondOrganSet {
   uint32_t drawCount;
   VerdantList draws; /* of float */
 };
-VERDANT_LAYOUT(sizeof(VerdantFrondOrganSet) == 464);
+VERDANT_LAYOUT(sizeof(VerdantFrondOrganSet) == 472);
 VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, years) == 0);
 VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, blade) == 8);
 VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, frond) == 280);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, blades) == 432);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, organCount) == 440);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, organs) == 444);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, drawCount) == 452);
-VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, draws) == 456);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, blades) == 440);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, organCount) == 448);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, organs) == 452);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, drawCount) == 460);
+VERDANT_LAYOUT(offsetof(VerdantFrondOrganSet, draws) == 464);
 
 /* One of a frond's blade grids. */
 struct VerdantFrondBlade {
@@ -2442,7 +2508,9 @@ VERDANT_LAYOUT(offsetof(VerdantFrondBlade, cols) == 20);
  * leaf.petioleInsertion > 0.32; torn or holed; a round petiole; over water), and the
  * leaves of an apical rosette (habit.meristemLayout ApicalRosette), which ride the trunk
  * tip; and the flower and fruit stalks (material 'reproductive': each a Bézier tube from
- * its flowering on, with its season's timeline and its site's sway). `form` is the core's organ set as bytes (inputs as a + b x, each leaf's random
+ * its flowering on, with its season's timeline and its site's sway; an inflorescence's axis,
+ * a raceme's or a panicle's rachis or a scorpioid cyme's, one tube through its points, closed
+ * at its tip). `form` is the core's organ set as bytes (inputs as a + b x, each leaf's random
  * draws, a crown's anchor: the trunk's nodes, and its light field between node times),
  * read only by the same build of the library: VerdantFormLoad takes it, VerdantFormEvaluate gives
  * its mesh at any age fraction (a MeshStream), and for leaves on axes or a crown's fronds
@@ -3119,6 +3187,15 @@ static inline const int16_t* VerdantInstanceSetGetLoadOffset(const void* block, 
 /* InstanceSet.loadOffsetMax, or null */
 static inline const double* VerdantInstanceSetGetLoadOffsetMax(const void* block, const VerdantInstanceSet* record) {
   return (const double*)VerdantBlockData(block, record->loadOffsetMax);
+}
+/* InstanceSet.loadTurn: *count elements (null where absent) */
+static inline const int16_t* VerdantInstanceSetGetLoadTurn(const void* block, const VerdantInstanceSet* record, uint32_t* count) {
+  *count = record->loadTurn.count;
+  return (const int16_t*)VerdantBlockData(block, record->loadTurn.offset);
+}
+/* InstanceSet.loadTurnMax, or null */
+static inline const double* VerdantInstanceSetGetLoadTurnMax(const void* block, const VerdantInstanceSet* record) {
+  return (const double*)VerdantBlockData(block, record->loadTurnMax);
 }
 /* InstanceSet.life: *count elements (null where absent) */
 static inline const uint16_t* VerdantInstanceSetGetLife(const void* block, const VerdantInstanceSet* record, uint32_t* count) {

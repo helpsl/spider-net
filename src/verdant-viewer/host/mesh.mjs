@@ -80,7 +80,9 @@ globalThis.VerdantConstants = Object.freeze({
   };
   /**
    * Reference decoder (what a viewer's shader does): instance i as plain numbers; X, Y, Z are
-   * the template's axes, scaled.
+   * the template's axes, scaled. loadOffset its move under the full crop and loadTurn its turn
+   * then (InstanceSet.loadTurn: axis × angle, radians; a flower's or fruit's), which at the
+   * crop's weight c turn it about its position by c × loadTurn (PlantOutput.cropLoad).
    * @param {InstanceSet} set @param {number} i
    */
   function decodeInstance(set, i) {
@@ -100,7 +102,7 @@ globalThis.VerdantConstants = Object.freeze({
       order: dv.getUint8(b + 22) / 20, normalUp: set.normalUp,
       // the exponent of its colour x (colour / its greatest channel)^pigment
       pigment: set.pigmentMax ? Math.max(-1, dv.getInt8(b + 23) / 127) * set.pigmentMax : 0,
-      /** @type {number[] | null} */ timeline: null, bend: [0, 0, 0], loadOffset: [0, 0, 0], life: lifeYears(set, i),
+      /** @type {number[] | null} */ timeline: null, bend: [0, 0, 0], loadOffset: [0, 0, 0], loadTurn: [0, 0, 0], life: lifeYears(set, i),
       anchorTube: set.anchorTube && set.anchorTube[i] !== 0xffffffff ? set.anchorTube[i] : -1,
       attachPoint: set.attachPoint && set.attachPoint[i] !== 0xffffffff ? set.attachPoint[i] : -1
     };
@@ -117,6 +119,7 @@ globalThis.VerdantConstants = Object.freeze({
       out.bend = [Math.max(-1, bv.getInt8(i * 4) / 127), Math.max(-1, bv.getInt8(i * 4 + 1) / 127), bv.getUint16(i * 4 + 2, true) / 65535 * set.bendMax];
     }
     if (set.loadOffset && set.loadOffsetMax) { const lo = set.loadOffset, m = set.loadOffsetMax; out.loadOffset = [0, 1, 2].map((k) => Math.max(-1, lo[i * 3 + k] / 32767) * m); }
+    if (set.loadTurn && set.loadTurnMax) { const lt = set.loadTurn, m = set.loadTurnMax; out.loadTurn = [0, 1, 2].map((k) => Math.max(-1, lt[i * 3 + k] / 32767) * m); }
     return out;
   }
 
@@ -300,7 +303,7 @@ globalThis.VerdantConstants = Object.freeze({
 //          adds each point's loadOffset times it
 //   sides  (radius m, order) => sides around a ring (default: 12 on the trunk, 8 on its
 //          branches, 6 beyond, as the reference renderer; an engine would pick by size)
-//   caps   true (default): round ends where a tube's record asks for them
+//   caps   true (default): round or flat ends and starts where a tube's record asks for them
 'use strict';
 
 (function (root) {
@@ -376,7 +379,7 @@ globalThis.VerdantConstants = Object.freeze({
       const ring = [];   // { c, tan, n, r, j (its point) }
       const tangentAt = (j) => norm(sub(R.pos(Math.min(j + 1, last), crop), R.pos(j > first ? j - 1 : j, crop)));
       // (every ring of one shape: n, b, r, v, m, lobes set below; d, near for a seated tube)
-      const ringAt = (c, tan, j, collar) => ({ c, tan, j, collar, n: null, b: null, r: NaN, v: NaN, m: null, lobes: null, d: NaN, near: false });   // (NaN: its numbers held as doubles from the start)
+      const ringAt = (c, tan, j, collar) => ({ c, tan, j, collar, n: null, b: null, r: NaN, v: NaN, bv: NaN, m: null, lobes: null, d: NaN, near: false });   // (NaN: its numbers held as doubles from the start)
       for (let j = first; j <= last; j++) ring.push(ringAt(R.pos(j, crop), tangentAt(j), j, false));
       const order = tb.order, cs = set.crossSection || {};
       const round = tile ? Math.max(1, Math.round(2 * Math.PI * R.radius(first) / tile[0])) : 1, alongTile = tile ? tile[1] : 1;
@@ -454,7 +457,11 @@ globalThis.VerdantConstants = Object.freeze({
         }
         return { rx, ry, slope, slopeAlong, shade, sky };
       };
-      // each ring's frame: the point's frame normal made square to the tangent
+      // each ring's frame: the point's frame normal made square to the tangent; v its arc length
+      // (old wood's shape) and bv its bark's place along it, a fork's shoot's running on from its
+      // parent's (TubeSet, "A fork")
+      const fromParent = tb.parent >= 0 && drawn[tb.parent] && tb.parentPoint === drawn[tb.parent].count - 1 && drawn[tb.parent].ring[tb.parentPoint];
+      const barkStart = fromParent ? fromParent.bv : 0;
       let arc = 0;
       for (let q = 0; q < ring.length; q++) {
         const g = ring[q];
@@ -462,7 +469,7 @@ globalThis.VerdantConstants = Object.freeze({
         let n = R.frameNormal(g.j);
         n = sub(n, g.tan.map((v) => v * dot(n, g.tan)));
         n = dot(n, n) > 1e-8 ? norm(n) : norm(cross(g.tan, Math.abs(g.tan[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
-        g.n = n; g.b = cross(g.tan, n); g.r = R.radius(g.j); g.v = arc; g.m = R.misc(g.j); g.lobes = R.lobes(g.j);
+        g.n = n; g.b = cross(g.tan, n); g.r = R.radius(g.j); g.v = arc; g.bv = barkStart + arc; g.m = R.misc(g.j); g.lobes = R.lobes(g.j);
       }
       // (kept for its children: only the rings they leave from)
       const kept = seats.get(i);
@@ -499,7 +506,7 @@ globalThis.VerdantConstants = Object.freeze({
         const g0 = ring[0], g1 = ring[1];
         ring.splice(1, 0, ...extra.map(({ u }) => {
           const g = ringAt(lerp(g0.c, g1.c, u), out, g0.j, true);
-          g.n = g0.n; g.b = g0.b; g.r = g0.r + (g1.r - g0.r) * u; g.v = g0.v + (g1.v - g0.v) * u; g.m = g0.m; g.lobes = g0.lobes;
+          g.n = g0.n; g.b = g0.b; g.r = g0.r + (g1.r - g0.r) * u; g.v = g0.v + (g1.v - g0.v) * u; g.bv = g0.bv + (g1.bv - g0.bv) * u; g.m = g0.m; g.lobes = g0.lobes;
           return g;
         }));
         // (the rings whose rims may reach the collar's end)
@@ -526,7 +533,7 @@ globalThis.VerdantConstants = Object.freeze({
           const th = Math.atan2(ex * pg.b[0] + ey * pg.b[1] + ez * pg.b[2], ex * pg.n[0] + ey * pg.n[1] + ez * pg.n[2]);
           jv.grow = grow; jv.x = x; jv.share = 1 - x * x * (3 - 2 * x); jv.crotch = sd * sd * (3 - 2 * sd);
           jv.blendN = phi ? 0 : 0.85 * (1 - e * e * (3 - 2 * e)); jv.tx = q[0] * inv; jv.ty = q[1] * inv; jv.tz = q[2] * inv;
-          jv.u = (th < 0 ? th + TAU : th) / TAU * pd.round; jv.v = (pg.v + q[3]) / pd.alongTile;
+          jv.u = (th < 0 ? th + TAU : th) / TAU * pd.round; jv.v = (pg.bv + q[3]) / pd.alongTile;
         };
       }
       // a ring of S + 1 vertices (the seam doubled for uvs); dome rings lean along the tangent
@@ -550,7 +557,7 @@ globalThis.VerdantConstants = Object.freeze({
           let nn = phi ? norm(rad.map((v, a) => v * Math.cos(phi) + g.tan[a] * Math.sin(phi))) : rad;
           if (blendN > 0) nn = norm([nn[0] + (jv.tx - nn[0]) * blendN, nn[1] + (jv.ty - nn[1]) * blendN, nn[2] + (jv.tz - nn[2]) * blendN]);
           N.push(nn[0], nn[1], nn[2]);
-          UV.push(s / S * round, (g.v + along) / alongTile);
+          UV.push(s / S * round, (g.bv + along) / alongTile);
           if (share > 0) {
             // toward the parent's colour and AO; the crotch's ridge and the collar's folds as shade
             // (the folds' mean: too fine for its rings), as the viewer's far tubes
@@ -571,14 +578,18 @@ globalThis.VerdantConstants = Object.freeze({
         for (let c = 1; c <= 3; c++) { const phi = c / 3 * Math.PI / 2, cur = emit(tip, phi, Math.sin(phi) * tip.r * 0.65); band(prev, cur); prev = cur; }
       } else if (caps && tb.capEnd === 1) {   // flat: a fan to the centre
         const centre = P.length / 3;
-        P.push(...tip.c); N.push(...tip.tan); UV.push(0.5 * round, tip.v / alongTile); C.push(...tintColour(set.tintColors, tip.m.tint)); AO.push(tip.m.ao); WD.push(tip.m.sway, tip.m.flutter, tip.m.phase); OR.push(order); JUV.push(0, 0); JT.push(0, 0);
+        P.push(...tip.c); N.push(...tip.tan); UV.push(0.5 * round, tip.bv / alongTile); C.push(...tintColour(set.tintColors, tip.m.tint)); AO.push(tip.m.ao); WD.push(tip.m.sway, tip.m.flutter, tip.m.phase); OR.push(order); JUV.push(0, 0); JT.push(0, 0);
         const rimBase = emit({ ...tip });
         for (let s = 0; s < S; s++) I.push(rimBase + s, rimBase + s + 1, centre);
         for (let s = 0; s <= S; s++) N.splice((rimBase + s) * 3, 3, ...tip.tan);
       }
-      if (caps && tb.capStart === 1) {
+      if (caps && tb.capStart === 2) {   // a round start (a stem's foot above the soil line): a round end's dome, facing back
+        const g0 = ring[0], g = { ...g0, tan: g0.tan.map((v) => -v), b: g0.b.map((v) => -v), near: false };
+        let back = emit(g);
+        for (let c = 1; c <= 3; c++) { const phi = c / 3 * Math.PI / 2, cur = emit(g, phi, Math.sin(phi) * g.r * 0.65); band(back, cur); back = cur; }
+      } else if (caps && tb.capStart === 1) {
         const g = ring[0], centre = P.length / 3, back = g.tan.map((v) => -v);
-        P.push(...g.c); N.push(...back); UV.push(0.5, 0); C.push(...tintColour(set.tintColors, g.m.tint)); AO.push(g.m.ao); WD.push(g.m.sway, g.m.flutter, g.m.phase); OR.push(order); JUV.push(0, 0); JT.push(0, 0);
+        P.push(...g.c); N.push(...back); UV.push(0.5, g.bv / alongTile); C.push(...tintColour(set.tintColors, g.m.tint)); AO.push(g.m.ao); WD.push(g.m.sway, g.m.flutter, g.m.phase); OR.push(order); JUV.push(0, 0); JT.push(0, 0);
         const rimBase = emit({ ...g });
         for (let s = 0; s < S; s++) I.push(rimBase + s + 1, rimBase + s, centre);
         for (let s = 0; s <= S; s++) N.splice((rimBase + s) * 3, 3, ...back);
@@ -607,7 +618,8 @@ globalThis.VerdantConstants = Object.freeze({
 //       norm, col, ao, idx }, tris, lod }: the plant at its age and season, its tubes meshed,
 //       every instance alive then placed from its template's level `lod` (or coarser to stay
 //       under maxTris), and its organs from `plant.organMesh` (a build with the internal flag
-//       organsAsMesh) when there is one
+//       organsAsMesh) when there is one, its triangles from organMeshReproductiveFirstIndex
+//       on in repro
 //   plantGlb(plant, templates, name)                 Uint8Array: glTF 2.0 binary. Materials as
 //       PlantOutput.materials (and a patterned fruit skin's and petals': FruitSkin.material,
 //       PetalPattern.material; with Material.underside the leaves single-sided and a
@@ -706,6 +718,32 @@ globalThis.VerdantConstants = Object.freeze({
     return c;
   }
 
+  /**
+   * The organ mesh (PlantOutput.organMesh) as its two materials' meshes: its triangles before
+   * organMeshReproductiveFirstIndex the leaves', from there the reproductive's (the flower and
+   * fruit stalks, storage organs), each with only the vertices its triangles use.
+   */
+  function organMeshParts(plant) {
+    const m = plant.organMesh;
+    if (!m || !m.vertexCount) return { leaves: null, reproductive: null };
+    const I = m.index, first = Math.min(I.length, Math.max(0, plant.organMeshReproductiveFirstIndex || 0));
+    const part = (from, to) => {
+      if (to <= from) return null;
+      const remap = new Int32Array(m.vertexCount).fill(-1), used = [];
+      const index = new Uint32Array(to - from);
+      for (let i = from; i < to; i++) { const v = I[i]; if (remap[v] < 0) { remap[v] = used.length; used.push(v); } index[i - from] = remap[v]; }
+      const out = { vertexCount: used.length, index };
+      for (const [k, a] of Object.entries(m)) {
+        if (k === 'vertexCount' || k === 'index' || !ArrayBuffer.isView(a) || a.length % m.vertexCount) continue;
+        const per = a.length / m.vertexCount, o = new a.constructor(used.length * per);
+        used.forEach((v, j) => o.set(a.subarray(v * per, v * per + per), j * per));
+        out[k] = o;
+      }
+      return out;
+    };
+    return { leaves: part(0, first), reproductive: part(first, I.length) };
+  }
+
   /** each instance alive at the plant's age, decoded */
   function liveInstances(plant, templates) {
     const O = output(), age = plant.age;
@@ -734,7 +772,9 @@ globalThis.VerdantConstants = Object.freeze({
       for (let i = 0; i < I.length; i++) M.idx.push(base + I[i]);
     };
     if (plant.tubes) add(tubesToMesh(plant.tubes, { time: age }), 'wood');
-    add(plant.organMesh, 'leaves');
+    const organs = organMeshParts(plant);
+    add(organs.leaves, 'leaves');
+    add(organs.reproductive, 'reproductive');
     add(supportMesh(plant.supports, plant.medium), 'support');
     const live = liveInstances(plant, templates), O = output();
     // a part at level k: the one before where it is null (no coarser than that one)
@@ -878,7 +918,9 @@ globalThis.VerdantConstants = Object.freeze({
     };
     const barkMaps = plant.materials.wood.extras && plant.materials.wood.extras.bark && plant.materials.wood.extras.bark.texture;
     addMesh('wood', [plant.tubes ? primitive(tubesToMesh(plant.tubes, { barkTile: barkMaps ? barkMaps.tileM : undefined }), 'wood') : null]);
-    addMesh('leaves', [primitive(plant.organMesh, 'leaves')]);
+    const organs = organMeshParts(plant);
+    addMesh('leaves', [primitive(organs.leaves, 'leaves')]);
+    addMesh('reproductive', [primitive(organs.reproductive, 'reproductive')]);
     addMesh('support', [primitive(supportMesh(plant.supports, plant.medium), 'support')]);
     liveInstances(plant, templates).forEach(({ t, d }, si) => {
       if (!t || !d.length) return;

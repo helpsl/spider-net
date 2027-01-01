@@ -96,8 +96,8 @@
       "enum": ["Fixed", "Sun", "Keyframes"]
     },
     "SupportKind": {
-      "description": "What the plant grows on: none; one of the built-in props, drawn with it (meshes.support); or Given, the caller's own shapes (support.capsules and support.boxes), not drawn.",
-      "enum": ["None", "Stake", "Trellis", "Mesh", "Pergola", "Pillar", "Wall", "Pod", "Given"]
+      "description": "What the plant grows on: none, or one of the built-in props, drawn with it (meshes.support). Each is made of shapes as the caller's are (support.primitives), climbed, held and kept out of as theirs are: posts, wires and beams are capsules, a wall a box; the pod a ball the plant grows inside, climbs and is kept inside (a bound).",
+      "enum": ["None", "Stake", "Trellis", "Mesh", "Pergola", "Pillar", "Wall", "Pod"]
     },
     "MediumShape": {
       "description": "The growing medium's own surface in the output (PlantOutput.medium): none; its surface at the soil line, a disc; or a block of it under that line, a cylinder (a plug, a root ball, a pot's fill).",
@@ -138,6 +138,11 @@
           "minimum": 20,
           "maximum": 400000,
           "default": 240
+        },
+        "axesThinnedEvenly": {
+          "description": "Axes Thinned Evenly at the cap. The axes grow an order at a time (the stems, then every lateral they bear, then every lateral those bear ...). true: the first order that would pass maxAxes is thinned at random, evenly over the whole plant, to what fits; false: its axes grow in the order their parents grew until the cap (a tree's lowest limbs' shoots first, and the upper crown's none).",
+          "type": "boolean",
+          "default": false
         },
         "orders": {
           "description": "Axis orders: orders[0] complete; orders[k] (k >= 1) only what differs from the order below (null: nothing), inherited by the orders above. A lateral (k >= 1) whose tropism.gravitropism is left unset derives its own from order 0's.",
@@ -186,7 +191,7 @@
           "$ref": "#/$defs/Material"
         }
       },
-      "required": ["seed", "age01", "orderCount", "maxAxes", "orders", "environment", "growth", "habit", "wood", "roots", "ecology", "tubers", "staminate", "rosette", "inflorescence", "flower", "fruit", "material"],
+      "required": ["seed", "age01", "orderCount", "maxAxes", "axesThinnedEvenly", "orders", "environment", "growth", "habit", "wood", "roots", "ecology", "tubers", "staminate", "rosette", "inflorescence", "flower", "fruit", "material"],
       "additionalProperties": false
     },
     "PlantParamsPatch": {
@@ -216,6 +221,11 @@
           "minimum": 20,
           "maximum": 400000,
           "default": 240
+        },
+        "axesThinnedEvenly": {
+          "description": "Axes Thinned Evenly at the cap. The axes grow an order at a time (the stems, then every lateral they bear, then every lateral those bear ...). true: the first order that would pass maxAxes is thinned at random, evenly over the whole plant, to what fits; false: its axes grow in the order their parents grew until the cap (a tree's lowest limbs' shoots first, and the upper crown's none).",
+          "type": "boolean",
+          "default": false
         },
         "orders": {
           "description": "Axis orders: orders[0] complete; orders[k] (k >= 1) only what differs from the order below (null: nothing), inherited by the orders above. A lateral (k >= 1) whose tropism.gravitropism is left unset derives its own from order 0's.",
@@ -565,7 +575,7 @@
           "default": null
         },
         "junctionCap01": {
-          "description": "A lateral's base radius at most this fraction of its parent's radius there.",
+          "description": "A lateral's base radius at most this fraction of its parent's radius there (not a fork's one shoot, which carries the axis on as thick).",
           "type": "number",
           "default": 0.88
         },
@@ -906,7 +916,7 @@
           "default": null
         },
         "junctionCap01": {
-          "description": "A lateral's base radius at most this fraction of its parent's radius there.",
+          "description": "A lateral's base radius at most this fraction of its parent's radius there (not a fork's one shoot, which carries the axis on as thick).",
           "type": "number",
           "default": 0.88
         },
@@ -1231,7 +1241,7 @@
           "default": null
         },
         "junctionCap01": {
-          "description": "A lateral's base radius at most this fraction of its parent's radius there.",
+          "description": "A lateral's base radius at most this fraction of its parent's radius there (not a fork's one shoot, which carries the axis on as thick).",
           "type": "number",
           "default": 0.88
         },
@@ -2162,6 +2172,13 @@
           "maximum": 0.02,
           "default": 0.008
         },
+        "rachisTipRatio": {
+          "description": "Rachis Tip: the rachis's radius at the frond's tip, of its radius where the blade begins (it tapers between); 0 closes it to a point. A fern's rachis thins to the last pinna's midrib, a fraction of a millimetre.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.35
+        },
         "rachillaRadiusRatio": {
           "description": "Rachilla Radius (of the frond): a twice-pinnate leaf's (compoundOrder 2) secondary stalks, each pinna's own rachis carrying its pinnules out from the main rachis, a tube tapering to half this at its last pinnules. 0: none drawn, the pinnules standing free of the rachis. Measured (from the leaves' proportions): about 1 mm across on a jacaranda's 30 .. 50 cm leaf (0.0012); 3 .. 4 mm on a tree fern's 2 .. 3 m frond (0.0008); 1 .. 2 mm on a carrot's 20 .. 40 cm leaf (0.002); a fraction of a millimetre on an acacia's 3 .. 7 cm leaf (0.003).",
           "type": "number",
@@ -2299,7 +2316,7 @@
           "default": null
         }
       },
-      "required": ["bearsLeaves", "foliageStart01", "leavesPerCluster", "leafDensity", "sizeM", "sizeAtTipRatio", "juvenileSizeRatio", "juvenileLaminaAspect", "juvenilePetioleLengthRatio", "juvenileLaminaBaseRoundness01", "juvenileAlbedo", "submergedLeafShare01", "submergedSizeRatio", "submergedLaminaAspect", "submergedSegmentPairs", "submergedBuoyancy", "submergedAlbedo", "submergedForkCount", "floatingFormShare01", "floatingFormSizeRatio", "floatingFormLaminaAspect", "complexity", "compoundOrder", "laminaAspect", "laminaPeakPos01", "laminaApexRoundness01", "laminaApexNotch01", "laminaBaseRoundness01", "laminaBaseOblique01", "basalLobeLengthRatio", "basalLobeAngleDeg", "basalLobeWidthRatio", "laminaFalcateRatio", "laminaThicknessM", "laminaKeel01", "laminaClosure01", "laminaCamber", "laminaBendDeg", "bladeArch", "bladeVFoldDeg", "laminaRollDeg", "capillaryForkCount", "capillaryForkAngleDeg", "petioleLengthRatio", "petioleThicknessRatio", "petioleInsertion01", "marginSerration01", "marginToothCount", "marginRuffle01", "marginRuffleWaves", "bladeBullate01", "bullaeAlongCount", "bullaeAcrossCount", "marginLobeCount", "marginLobeDepth01", "marginLobeSweepDeg", "lobing", "lobeTaper01", "palmateFusion01", "fanNotch01", "plicationDeg", "variantCount", "outlineJitter01", "holeCount", "holeSize01", "holePos01", "tearCount", "tearDepth01", "tearDroop01", "tearGap01", "midribRadiusRatio", "laminaSag", "droopDeg", "angleJitterDeg", "normalUpBias01", "abscission01", "deadLeavesKept01", "clumpingIndex01", "variegation01", "pinnaPairCount", "subPinnaPairCount", "pinnaLengthRatio", "pinnaPeak01", "terminalLeaflet", "pinnaAngleDeg", "pinnaApexSweepDeg", "pinnaDroopDeg", "interjectedLeafletRatio", "palmateHalfSpreadDeg", "circinateCoil", "rachisRadiusRatio", "rachillaRadiusRatio", "cladodeWidthRatio", "cladodeThicknessRatio", "cladodeOvalProfile01", "padSinusDeg", "padVeinCount", "pitcherHoodRatio", "pitcherWingRatio", "pitcherLipRatio", "pitcherMouthSlopeRatio", "nodeSheathRatio", "nodeSheathExtent01", "abaxialAlbedo", "springAlbedo", "summerAlbedo", "autumnAlbedo", "variegationAlbedo", "sheathAlbedo", "stipeAlbedo", "midribAlbedo", "petioleAlbedo"],
+      "required": ["bearsLeaves", "foliageStart01", "leavesPerCluster", "leafDensity", "sizeM", "sizeAtTipRatio", "juvenileSizeRatio", "juvenileLaminaAspect", "juvenilePetioleLengthRatio", "juvenileLaminaBaseRoundness01", "juvenileAlbedo", "submergedLeafShare01", "submergedSizeRatio", "submergedLaminaAspect", "submergedSegmentPairs", "submergedBuoyancy", "submergedAlbedo", "submergedForkCount", "floatingFormShare01", "floatingFormSizeRatio", "floatingFormLaminaAspect", "complexity", "compoundOrder", "laminaAspect", "laminaPeakPos01", "laminaApexRoundness01", "laminaApexNotch01", "laminaBaseRoundness01", "laminaBaseOblique01", "basalLobeLengthRatio", "basalLobeAngleDeg", "basalLobeWidthRatio", "laminaFalcateRatio", "laminaThicknessM", "laminaKeel01", "laminaClosure01", "laminaCamber", "laminaBendDeg", "bladeArch", "bladeVFoldDeg", "laminaRollDeg", "capillaryForkCount", "capillaryForkAngleDeg", "petioleLengthRatio", "petioleThicknessRatio", "petioleInsertion01", "marginSerration01", "marginToothCount", "marginRuffle01", "marginRuffleWaves", "bladeBullate01", "bullaeAlongCount", "bullaeAcrossCount", "marginLobeCount", "marginLobeDepth01", "marginLobeSweepDeg", "lobing", "lobeTaper01", "palmateFusion01", "fanNotch01", "plicationDeg", "variantCount", "outlineJitter01", "holeCount", "holeSize01", "holePos01", "tearCount", "tearDepth01", "tearDroop01", "tearGap01", "midribRadiusRatio", "laminaSag", "droopDeg", "angleJitterDeg", "normalUpBias01", "abscission01", "deadLeavesKept01", "clumpingIndex01", "variegation01", "pinnaPairCount", "subPinnaPairCount", "pinnaLengthRatio", "pinnaPeak01", "terminalLeaflet", "pinnaAngleDeg", "pinnaApexSweepDeg", "pinnaDroopDeg", "interjectedLeafletRatio", "palmateHalfSpreadDeg", "circinateCoil", "rachisRadiusRatio", "rachisTipRatio", "rachillaRadiusRatio", "cladodeWidthRatio", "cladodeThicknessRatio", "cladodeOvalProfile01", "padSinusDeg", "padVeinCount", "pitcherHoodRatio", "pitcherWingRatio", "pitcherLipRatio", "pitcherMouthSlopeRatio", "nodeSheathRatio", "nodeSheathExtent01", "abaxialAlbedo", "springAlbedo", "summerAlbedo", "autumnAlbedo", "variegationAlbedo", "sheathAlbedo", "stipeAlbedo", "midribAlbedo", "petioleAlbedo"],
       "additionalProperties": false
     },
     "LeafPatch": {
@@ -2926,6 +2943,13 @@
           "minimum": 0.001,
           "maximum": 0.02,
           "default": 0.008
+        },
+        "rachisTipRatio": {
+          "description": "Rachis Tip: the rachis's radius at the frond's tip, of its radius where the blade begins (it tapers between); 0 closes it to a point. A fern's rachis thins to the last pinna's midrib, a fraction of a millimetre.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.35
         },
         "rachillaRadiusRatio": {
           "description": "Rachilla Radius (of the frond): a twice-pinnate leaf's (compoundOrder 2) secondary stalks, each pinna's own rachis carrying its pinnules out from the main rachis, a tube tapering to half this at its last pinnules. 0: none drawn, the pinnules standing free of the rachis. Measured (from the leaves' proportions): about 1 mm across on a jacaranda's 30 .. 50 cm leaf (0.0012); 3 .. 4 mm on a tree fern's 2 .. 3 m frond (0.0008); 1 .. 2 mm on a carrot's 20 .. 40 cm leaf (0.002); a fraction of a millimetre on an acacia's 3 .. 7 cm leaf (0.003).",
@@ -3683,6 +3707,13 @@
           "minimum": 0.001,
           "maximum": 0.02,
           "default": 0.008
+        },
+        "rachisTipRatio": {
+          "description": "Rachis Tip: the rachis's radius at the frond's tip, of its radius where the blade begins (it tapers between); 0 closes it to a point. A fern's rachis thins to the last pinna's midrib, a fraction of a millimetre.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.35
         },
         "rachillaRadiusRatio": {
           "description": "Rachilla Radius (of the frond): a twice-pinnate leaf's (compoundOrder 2) secondary stalks, each pinna's own rachis carrying its pinnules out from the main rachis, a tube tapering to half this at its last pinnules. 0: none drawn, the pinnules standing free of the rachis. Measured (from the leaves' proportions): about 1 mm across on a jacaranda's 30 .. 50 cm leaf (0.0012); 3 .. 4 mm on a tree fern's 2 .. 3 m frond (0.0008); 1 .. 2 mm on a carrot's 20 .. 40 cm leaf (0.002); a fraction of a millimetre on an acacia's 3 .. 7 cm leaf (0.003).",
@@ -4496,11 +4527,17 @@
         "support": {
           "$ref": "#/$defs/Support"
         },
+        "obstacles": {
+          "$ref": "#/$defs/Obstacles"
+        },
+        "bounds": {
+          "$ref": "#/$defs/GrowingSpace"
+        },
         "medium": {
           "$ref": "#/$defs/Medium"
         }
       },
-      "required": ["gravityMps2", "gravitySenseHalfG", "gravimorphism", "gravimorphismFloorG", "lights", "latitudeDeg", "season01", "skyLight01", "lightExtinctionK", "windStrength01", "windSpeedAtFullMps", "waterSurfaceHeightM", "fluidCurrent01", "substrateTiltDeg", "groundSlopeDeg", "groundAspectDeg", "rootMedium", "warmestMonthMeanC", "coldestMonthMeanC", "soilMoisture01", "soilDepthM", "soilFertility01", "soilPH", "deadForYears", "dryness01", "support", "medium"],
+      "required": ["gravityMps2", "gravitySenseHalfG", "gravimorphism", "gravimorphismFloorG", "lights", "latitudeDeg", "season01", "skyLight01", "lightExtinctionK", "windStrength01", "windSpeedAtFullMps", "waterSurfaceHeightM", "fluidCurrent01", "substrateTiltDeg", "groundSlopeDeg", "groundAspectDeg", "rootMedium", "warmestMonthMeanC", "coldestMonthMeanC", "soilMoisture01", "soilDepthM", "soilFertility01", "soilPH", "deadForYears", "dryness01", "support", "obstacles", "bounds", "medium"],
       "additionalProperties": false
     },
     "EnvironmentPatch": {
@@ -4676,6 +4713,12 @@
         },
         "support": {
           "$ref": "#/$defs/SupportPatch"
+        },
+        "obstacles": {
+          "$ref": "#/$defs/ObstaclesPatch"
+        },
+        "bounds": {
+          "$ref": "#/$defs/GrowingSpacePatch"
         },
         "medium": {
           "$ref": "#/$defs/MediumPatch"
@@ -4957,7 +5000,7 @@
       "type": "object",
       "properties": {
         "kind": {
-          "description": "Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod, Given (the caller's capsules and boxes).",
+          "description": "Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod (SupportKind): a built-in prop, drawn; with or without the caller's shapes below. In a growing space (environment.bounds) it ends inside it, its radius or thickness included, and the plant climbs it so: its posts no taller than the room above where they stand (with none standing in it, than the room above the plant's base; below heightM's 0.3 m too), then each post, wire, beam and wall cut to the stretch of it inside, a pod shrunk about its lowest point, and a part with none inside left out (a Pillar outside a narrow space, a Trellis's posts beyond its sides, leaving the wires between them). The caller's shapes stay as given.",
           "$ref": "#/$defs/SupportKind",
           "default": "None"
         },
@@ -5009,27 +5052,26 @@
           "items": { "minimum": 0.02, "maximum": 0.85 },
           "default": [0.254, 0.171, 0.093]
         },
-        "capsules": {
-          "description": "With kind Given: posts, pipes, rails, wires and beams, each the points within its radius of a segment (PlantOutput's SupportCapsule without its colour). Climbers climb them and every axis keeps out of them, turned aside or stopped at their surface. Not drawn: the caller has them.",
+        "primitives": {
+          "description": "The caller's supports (posts, pipes, rails, wires, walls, shelves, planks), with any kind: climbers climb them and are held by them, and every axis keeps out of them, turned aside or stopped at their surface. Not drawn: the caller has them.",
           "type": "array",
-          "items": { "$ref": "#/$defs/GivenCapsule" },
+          "items": { "$ref": "#/$defs/Primitive" },
           "default": []
         },
-        "boxes": {
-          "description": "With kind Given: walls, fences, shelves and planks, each a box (PlantOutput's SupportBox without its colour), held and kept out of as the capsules are. Not drawn.",
+        "halfSpaces": {
           "type": "array",
-          "items": { "$ref": "#/$defs/GivenBox" },
+          "items": { "$ref": "#/$defs/HalfSpace" },
           "default": []
         },
         "reachM": {
-          "description": "Reach Past a Support (m): how far an axis that has come within this of a support may grow from it; there it turns back to it, or hangs where gravity pulls, and goes no further. Held from its first point within reach (a stem rooted further off grows to the support freely). null: 0.3 for Given, no limit for the built-in kinds.",
+          "description": "Reach Past a Support (m): how far an axis that has come within this of a support may grow from it; there it turns back to it, or hangs where gravity pulls, and goes no further. Held from its first point within reach (a stem rooted further off grows to the support freely). null: 0.3 with the caller's supports (primitives, halfSpaces), else no limit.",
           "type": ["number", "null"],
           "minimum": 0.02,
           "maximum": 5,
           "default": null
         }
       },
-      "required": ["kind", "heightM", "offsetM", "spanM", "wireSpacingM", "lowestWireM", "postRadiusM", "albedo", "capsules", "boxes", "reachM"],
+      "required": ["kind", "heightM", "offsetM", "spanM", "wireSpacingM", "lowestWireM", "postRadiusM", "albedo", "primitives", "halfSpaces", "reachM"],
       "additionalProperties": false
     },
     "SupportPatch": {
@@ -5037,7 +5079,7 @@
       "type": "object",
       "properties": {
         "kind": {
-          "description": "Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod, Given (the caller's capsules and boxes).",
+          "description": "Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod (SupportKind): a built-in prop, drawn; with or without the caller's shapes below. In a growing space (environment.bounds) it ends inside it, its radius or thickness included, and the plant climbs it so: its posts no taller than the room above where they stand (with none standing in it, than the room above the plant's base; below heightM's 0.3 m too), then each post, wire, beam and wall cut to the stretch of it inside, a pod shrunk about its lowest point, and a part with none inside left out (a Pillar outside a narrow space, a Trellis's posts beyond its sides, leaving the wires between them). The caller's shapes stay as given.",
           "$ref": "#/$defs/SupportKind",
           "default": "None"
         },
@@ -5089,20 +5131,19 @@
           "items": { "minimum": 0.02, "maximum": 0.85 },
           "default": [0.254, 0.171, 0.093]
         },
-        "capsules": {
-          "description": "With kind Given: posts, pipes, rails, wires and beams, each the points within its radius of a segment (PlantOutput's SupportCapsule without its colour). Climbers climb them and every axis keeps out of them, turned aside or stopped at their surface. Not drawn: the caller has them.",
+        "primitives": {
+          "description": "The caller's supports (posts, pipes, rails, wires, walls, shelves, planks), with any kind: climbers climb them and are held by them, and every axis keeps out of them, turned aside or stopped at their surface. Not drawn: the caller has them.",
           "type": "array",
-          "items": { "$ref": "#/$defs/GivenCapsule" },
+          "items": { "$ref": "#/$defs/Primitive" },
           "default": []
         },
-        "boxes": {
-          "description": "With kind Given: walls, fences, shelves and planks, each a box (PlantOutput's SupportBox without its colour), held and kept out of as the capsules are. Not drawn.",
+        "halfSpaces": {
           "type": "array",
-          "items": { "$ref": "#/$defs/GivenBox" },
+          "items": { "$ref": "#/$defs/HalfSpace" },
           "default": []
         },
         "reachM": {
-          "description": "Reach Past a Support (m): how far an axis that has come within this of a support may grow from it; there it turns back to it, or hangs where gravity pulls, and goes no further. Held from its first point within reach (a stem rooted further off grows to the support freely). null: 0.3 for Given, no limit for the built-in kinds.",
+          "description": "Reach Past a Support (m): how far an axis that has come within this of a support may grow from it; there it turns back to it, or hangs where gravity pulls, and goes no further. Held from its first point within reach (a stem rooted further off grows to the support freely). null: 0.3 with the caller's supports (primitives, halfSpaces), else no limit.",
           "type": ["number", "null"],
           "minimum": 0.02,
           "maximum": 5,
@@ -5111,36 +5152,78 @@
       },
       "additionalProperties": false
     },
-    "GivenCapsule": {
-      "description": "A capsule of support.capsules, in the plant's frame (m, +Y up, the plant's base at the origin).",
+    "Obstacles": {
+      "description": "Shapes the plant keeps out of but does not climb (furniture, a neighbour's trunk, the glass of a cabinet seen from outside): every axis turns aside or stops at their surface, as at a support's.",
       "type": "object",
       "properties": {
-        "start": {
-          "description": "The segment's start (m).",
-          "items": { "type": "number" },
-          "minItems": 3,
-          "maxItems": 3,
-          "type": "array"
+        "primitives": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Primitive" },
+          "default": []
         },
-        "end": {
-          "description": "The segment's end (m); the start again for a ball.",
-          "items": { "type": "number" },
-          "minItems": 3,
-          "maxItems": 3,
-          "type": "array"
-        },
-        "radius": {
-          "description": "Its radius (m): a 40 mm pipe's 0.02.",
-          "type": "number",
-          "minimum": 0.001,
-          "maximum": 5
+        "halfSpaces": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HalfSpace" },
+          "default": []
         }
       },
-      "required": ["start", "end", "radius"],
+      "required": ["primitives", "halfSpaces"],
       "additionalProperties": false
     },
-    "GivenBox": {
-      "description": "A box of support.boxes, in the plant's frame (m): the points center ± a share of each half axis.",
+    "ObstaclesPatch": {
+      "description": "Shapes the plant keeps out of but does not climb (furniture, a neighbour's trunk, the glass of a cabinet seen from outside): every axis turns aside or stops at their surface, as at a support's. (a patch: any of the values)",
+      "type": "object",
+      "properties": {
+        "primitives": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Primitive" },
+          "default": []
+        },
+        "halfSpaces": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HalfSpace" },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "GrowingSpace": {
+      "description": "Shapes the plant keeps inside (a growing space: a grow box, a shelf's height, a cabinet; several intersect, the plant inside all), above the ground (roots in the soil are not held): every axis, leaf, flower, fruit and organ above the ground. A shoot reaching a bound turns along it or stops there, as a grower trains or pinches one, and keeps its width inside it as it thickens after (moved in, with what grows on it); a leaf, flower or fruit that would reach past it is grown smaller (its instance scaled about its base) until it fits, and a leaf, frond or runner organ shorter; a stored organ's mesh (a linear set's) and what is built as a mesh outside the templates is pressed in to the bound's surface. A flower or fruit stalk that would reach past it is turned about its base by the least angle that keeps it inside, its length kept (shortened only if no turn does), and what it bears moved with it; tendrils keep their length. Under the full crop (PlantOutput.cropLoad) what a bearing shoot carries sags no further than keeps it inside, its fruit, flowers, stalks and leaves by one share, so fruit stays on its stalk. With none: the plant grows as it would in the open.",
+      "type": "object",
+      "properties": {
+        "primitives": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Primitive" },
+          "default": []
+        },
+        "halfSpaces": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HalfSpace" },
+          "default": []
+        }
+      },
+      "required": ["primitives", "halfSpaces"],
+      "additionalProperties": false
+    },
+    "GrowingSpacePatch": {
+      "description": "Shapes the plant keeps inside (a growing space: a grow box, a shelf's height, a cabinet; several intersect, the plant inside all), above the ground (roots in the soil are not held): every axis, leaf, flower, fruit and organ above the ground. A shoot reaching a bound turns along it or stops there, as a grower trains or pinches one, and keeps its width inside it as it thickens after (moved in, with what grows on it); a leaf, flower or fruit that would reach past it is grown smaller (its instance scaled about its base) until it fits, and a leaf, frond or runner organ shorter; a stored organ's mesh (a linear set's) and what is built as a mesh outside the templates is pressed in to the bound's surface. A flower or fruit stalk that would reach past it is turned about its base by the least angle that keeps it inside, its length kept (shortened only if no turn does), and what it bears moved with it; tendrils keep their length. Under the full crop (PlantOutput.cropLoad) what a bearing shoot carries sags no further than keeps it inside, its fruit, flowers, stalks and leaves by one share, so fruit stays on its stalk. With none: the plant grows as it would in the open. (a patch: any of the values)",
+      "type": "object",
+      "properties": {
+        "primitives": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Primitive" },
+          "default": []
+        },
+        "halfSpaces": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HalfSpace" },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "Primitive": {
+      "description": "A shape of the caller's, in the plant's frame (m, +Y up, the plant's base at the origin): the points within radiusM of the box center ± a share of each half axis (a box swept by a ball). A box: its three half axes and radiusM 0. A capsule (a post, a wire, a pipe): one half axis along it, half its segment (start center - it, end center + it), the other two 0, and its radius. A ball: all three 0 and its radius. A capsule lying more than 45° off upright is a beam or wire climbers run along; an upright one a post they climb.",
       "type": "object",
       "properties": {
         "center": {
@@ -5151,14 +5234,42 @@
           "type": "array"
         },
         "halfAxes": {
-          "description": "Its three half axes (m), each a direction and half the box's length along it, at right angles to each other.",
+          "description": "Its three half axes (m), each a direction and half the box's length along it, at right angles to each other; 0 for an axis it has no length along.",
           "items": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+          "minItems": 3,
+          "maxItems": 3,
+          "type": "array"
+        },
+        "radiusM": {
+          "description": "How far round the box it reaches (m): 0 for a box, a capsule's or ball's radius.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5
+        }
+      },
+      "required": ["center", "halfAxes", "radiusM"],
+      "additionalProperties": false
+    },
+    "HalfSpace": {
+      "description": "A half-space of the caller's, in the plant's frame: the points behind a plane, those p with (p - point) · normal <= 0 (a floor, a wall's face, a ceiling: as a support or obstacle the plant grows on the side the normal points to, as a bound behind it).",
+      "type": "object",
+      "properties": {
+        "point": {
+          "description": "A point on the plane (m).",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3,
+          "type": "array"
+        },
+        "normal": {
+          "description": "Out of the half-space (unit length or not; only its direction counts).",
+          "items": { "type": "number" },
           "minItems": 3,
           "maxItems": 3,
           "type": "array"
         }
       },
-      "required": ["center", "halfAxes"],
+      "required": ["point", "normal"],
       "additionalProperties": false
     },
     "Growth": {
@@ -5185,6 +5296,13 @@
           "minimum": 1,
           "maximum": 20,
           "default": 1
+        },
+        "foliageRenewalYears": {
+          "description": "Foliage Renewal (Years): how many years past foliageSeasons a lateral axis (a limb, a spray or a twig; not the main stem) keeps foliage at each of its nodes: as its first needles fall, the node's buds put out new leafy shoot in their place, so the axis stays clothed back from its tip over its last foliageSeasons plus this many years of growth, and a fine twig stays leafy and alive that much longer. Each needle still falls after foliageSeasons (the litter as before); an axis in too deep a shade for its order's shadeTolerance01 still loses its leaves and dies at the shade checks. 0 = none (an axis bare once its needles fall). A conifer whose foliage is borne on short-lived shoots its limbs keep putting out anew, as the coast redwood's sprays, the shoot systems shed whole and replaced from buds on the woody shoots behind them.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 200,
+          "default": 0
         },
         "leafLitterYears": {
           "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter; none at 0 g); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
@@ -5248,7 +5366,7 @@
           "default": null
         }
       },
-      "required": ["yearsToMaturity", "foliageSeasons", "twigExtensionYears", "leafLitterYears", "juvenileFoliage01", "phenologySpread01", "bloomTimeYears", "floweringTimeYears", "ripeTimeYears", "fruitFallTimeYears", "leafOutTimeYears", "leafAutumnTimeYears", "leafFallTimeYears", "shootDieDownTimeYears"],
+      "required": ["yearsToMaturity", "foliageSeasons", "twigExtensionYears", "foliageRenewalYears", "leafLitterYears", "juvenileFoliage01", "phenologySpread01", "bloomTimeYears", "floweringTimeYears", "ripeTimeYears", "fruitFallTimeYears", "leafOutTimeYears", "leafAutumnTimeYears", "leafFallTimeYears", "shootDieDownTimeYears"],
       "additionalProperties": false
     },
     "GrowthPatch": {
@@ -5275,6 +5393,13 @@
           "minimum": 1,
           "maximum": 20,
           "default": 1
+        },
+        "foliageRenewalYears": {
+          "description": "Foliage Renewal (Years): how many years past foliageSeasons a lateral axis (a limb, a spray or a twig; not the main stem) keeps foliage at each of its nodes: as its first needles fall, the node's buds put out new leafy shoot in their place, so the axis stays clothed back from its tip over its last foliageSeasons plus this many years of growth, and a fine twig stays leafy and alive that much longer. Each needle still falls after foliageSeasons (the litter as before); an axis in too deep a shade for its order's shadeTolerance01 still loses its leaves and dies at the shade checks. 0 = none (an axis bare once its needles fall). A conifer whose foliage is borne on short-lived shoots its limbs keep putting out anew, as the coast redwood's sprays, the shoot systems shed whole and replaced from buds on the woody shoots behind them.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 200,
+          "default": 0
         },
         "leafLitterYears": {
           "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter; none at 0 g); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
@@ -7599,6 +7724,34 @@
           "maximum": 0.5,
           "default": 0.1
         },
+        "rhizomeLengthM": {
+          "description": "Rhizome: the length (m, at maturity) of a basal rosette's short stem, the stock or rhizome its leaves rise from (a fern's, an iris's, a primrose's), drawn as a tube (PlantOutput.tubes, in the bark's colour, both ends rounded) from just under the soil line, with the rosette's leaf bases set into its surface over its round tip and rhizomeLeafSpan01 of its length back from there, evenly over it: the youngest at its apex, the older further out and down, so its tip is the crown the leaves meet in. It grows with the plant, 0.38 of its length and girth when young. Not a stolon's daughter rosette's. 0 (the default): none, the leaves set on the ground round the plant's base (habit.basalCrownRadiusM) as before.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "rhizomeRadiusM": {
+          "description": "The rhizome's radius (m, at maturity), its old leaf bases included.",
+          "type": "number",
+          "minimum": 0.002,
+          "maximum": 0.2,
+          "default": 0.015
+        },
+        "rhizomeLeanDeg": {
+          "description": "The rhizome's lean from upright (degrees): 0 an erect stock, 90 a rhizome creeping along the ground, half sunk in it (toward an azimuth from the seed).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 90,
+          "default": 0
+        },
+        "rhizomeLeafSpan01": {
+          "description": "The share of the rhizome's length, back from its tip, its leaf bases are spread over.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.3
+        },
         "stolonRadiusM": {
           "description": "A stolon's radius (m).",
           "type": "number",
@@ -7680,7 +7833,7 @@
           "default": [0.254, 0.147, 0.047]
         }
       },
-      "required": ["heading01", "emergingLeaves01", "deadLeaves01", "innerLeafAngleDeg", "outerLeafAngleDeg", "startAngleDeg", "individuality01", "crownDroopDeg", "furledLeaves", "deadLeafCollapse01", "suckerCount", "suckerEmergence01", "suckerInterval01", "suckerSpacingRatio", "suckerLeanDeg", "stolonCount", "stolonLengthM", "stolonEmergence01", "stolonInterval01", "stolonRadiusM", "stolonAlbedo", "floatingLeaves01", "headLeaves01", "headElongation", "headWrapDeg", "headPeel", "headBlanch01", "lightTurn01", "leafSheathRatio", "crownLeafStagger01", "deadLeafAlbedo"],
+      "required": ["heading01", "emergingLeaves01", "deadLeaves01", "innerLeafAngleDeg", "outerLeafAngleDeg", "startAngleDeg", "individuality01", "crownDroopDeg", "furledLeaves", "deadLeafCollapse01", "suckerCount", "suckerEmergence01", "suckerInterval01", "suckerSpacingRatio", "suckerLeanDeg", "stolonCount", "stolonLengthM", "stolonEmergence01", "stolonInterval01", "rhizomeLengthM", "rhizomeRadiusM", "rhizomeLeanDeg", "rhizomeLeafSpan01", "stolonRadiusM", "stolonAlbedo", "floatingLeaves01", "headLeaves01", "headElongation", "headWrapDeg", "headPeel", "headBlanch01", "lightTurn01", "leafSheathRatio", "crownLeafStagger01", "deadLeafAlbedo"],
       "additionalProperties": false
     },
     "RosettePatch": {
@@ -7813,6 +7966,34 @@
           "minimum": 0,
           "maximum": 0.5,
           "default": 0.1
+        },
+        "rhizomeLengthM": {
+          "description": "Rhizome: the length (m, at maturity) of a basal rosette's short stem, the stock or rhizome its leaves rise from (a fern's, an iris's, a primrose's), drawn as a tube (PlantOutput.tubes, in the bark's colour, both ends rounded) from just under the soil line, with the rosette's leaf bases set into its surface over its round tip and rhizomeLeafSpan01 of its length back from there, evenly over it: the youngest at its apex, the older further out and down, so its tip is the crown the leaves meet in. It grows with the plant, 0.38 of its length and girth when young. Not a stolon's daughter rosette's. 0 (the default): none, the leaves set on the ground round the plant's base (habit.basalCrownRadiusM) as before.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "rhizomeRadiusM": {
+          "description": "The rhizome's radius (m, at maturity), its old leaf bases included.",
+          "type": "number",
+          "minimum": 0.002,
+          "maximum": 0.2,
+          "default": 0.015
+        },
+        "rhizomeLeanDeg": {
+          "description": "The rhizome's lean from upright (degrees): 0 an erect stock, 90 a rhizome creeping along the ground, half sunk in it (toward an azimuth from the seed).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 90,
+          "default": 0
+        },
+        "rhizomeLeafSpan01": {
+          "description": "The share of the rhizome's length, back from its tip, its leaf bases are spread over.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.3
         },
         "stolonRadiusM": {
           "description": "A stolon's radius (m).",
@@ -9431,11 +9612,18 @@
           "default": 1000
         },
         "setFraction01": {
-          "description": "Fruit Set: the share of flowers that set fruit; the others bloom and bear none (each flower's own draw from the seed). About 0.1 for an apple, 0.6 for a tomato, 1 for a cone.",
+          "description": "Fruit Set: the share of flowers that set fruit; the others bloom, bear none and fall (each flower's own draw from the seed). About 0.1 for an apple, 0.6 for a tomato, 1 for a cone.",
           "type": "number",
           "minimum": 0,
           "maximum": 1,
           "default": 1
+        },
+        "pedicelAbscissionAt01": {
+          "description": "Pedicel Abscission Zone: where along its stalk (pedicel) a flower that sets no fruit falls, as a share of the stalk's length from its base; the stalk past it falls with the flower, when the flower would wilt, and the stub before it stays, healed over (a closed end), as long as the plant's other stalks. 0: the whole stalk falls with the flower, as in apple and citrus, whose unset flowers shed at the stalk's base. A jointed pedicel, as in tomato and other Solanaceae, about 0.5 (its \"knuckle\"). 1: the whole stalk stays, closed.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
         },
         "variantCount": {
           "description": "Fruit Variants: how many fruit templates the plant's fruit share; each fruit takes one by its own draw (a few for apples or tomatoes, 1 for a cone or grain). Range 1 .. 16.",
@@ -9797,7 +9985,7 @@
           "default": [0.42, 0.37, 0.25]
         }
       },
-      "required": ["aggregation", "subunitCount", "radiusM", "elongation", "densityKgPerM3", "setFraction01", "variantCount", "asymmetry01", "peakPos01", "distalTaper01", "endBluntness01", "polarIndent01", "ribCount", "ribDepth01", "flatness01", "locularBulge01", "gravitropism", "curvature01", "wingCount", "wingLengthRatio", "wingWidthRatio", "wingSpreadDeg", "shortWingCount", "shortWingRatio01", "cupuleCover01", "cupuleSpines01", "calyxPersists", "distalTruncation01", "ripeNodDeg", "sizeAtSet01", "groundYears", "waterContent01", "beakLengthM", "pappusLengthM", "pappusSpreadDeg", "pappusAlbedo", "valveCount", "valveOpenDeg", "seedCount", "seedRadiusM", "seedAlbedo", "faceSeedCount", "faceSeedRadiusM", "faceSeedSink01", "immatureAlbedo", "matureAlbedo", "blush01", "blushAlbedo", "blushStreaks01", "stripeCount", "stripeContrast01", "lenticelSpacingM", "lenticelRadiusRatio", "lenticelAlbedo", "oilGlandSpacingM", "russet01", "russetAlbedo", "nettingSpacingM", "nettingAlbedo"],
+      "required": ["aggregation", "subunitCount", "radiusM", "elongation", "densityKgPerM3", "setFraction01", "pedicelAbscissionAt01", "variantCount", "asymmetry01", "peakPos01", "distalTaper01", "endBluntness01", "polarIndent01", "ribCount", "ribDepth01", "flatness01", "locularBulge01", "gravitropism", "curvature01", "wingCount", "wingLengthRatio", "wingWidthRatio", "wingSpreadDeg", "shortWingCount", "shortWingRatio01", "cupuleCover01", "cupuleSpines01", "calyxPersists", "distalTruncation01", "ripeNodDeg", "sizeAtSet01", "groundYears", "waterContent01", "beakLengthM", "pappusLengthM", "pappusSpreadDeg", "pappusAlbedo", "valveCount", "valveOpenDeg", "seedCount", "seedRadiusM", "seedAlbedo", "faceSeedCount", "faceSeedRadiusM", "faceSeedSink01", "immatureAlbedo", "matureAlbedo", "blush01", "blushAlbedo", "blushStreaks01", "stripeCount", "stripeContrast01", "lenticelSpacingM", "lenticelRadiusRatio", "lenticelAlbedo", "oilGlandSpacingM", "russet01", "russetAlbedo", "nettingSpacingM", "nettingAlbedo"],
       "additionalProperties": false
     },
     "FruitPatch": {
@@ -9838,11 +10026,18 @@
           "default": 1000
         },
         "setFraction01": {
-          "description": "Fruit Set: the share of flowers that set fruit; the others bloom and bear none (each flower's own draw from the seed). About 0.1 for an apple, 0.6 for a tomato, 1 for a cone.",
+          "description": "Fruit Set: the share of flowers that set fruit; the others bloom, bear none and fall (each flower's own draw from the seed). About 0.1 for an apple, 0.6 for a tomato, 1 for a cone.",
           "type": "number",
           "minimum": 0,
           "maximum": 1,
           "default": 1
+        },
+        "pedicelAbscissionAt01": {
+          "description": "Pedicel Abscission Zone: where along its stalk (pedicel) a flower that sets no fruit falls, as a share of the stalk's length from its base; the stalk past it falls with the flower, when the flower would wilt, and the stub before it stays, healed over (a closed end), as long as the plant's other stalks. 0: the whole stalk falls with the flower, as in apple and citrus, whose unset flowers shed at the stalk's base. A jointed pedicel, as in tomato and other Solanaceae, about 0.5 (its \"knuckle\"). 1: the whole stalk stays, closed.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
         },
         "variantCount": {
           "description": "Fruit Variants: how many fruit templates the plant's fruit share; each fruit takes one by its own draw (a few for apples or tomatoes, 1 for a cone or grain). Range 1 .. 16.",
@@ -10679,6 +10874,11 @@
           "maximum": 400000,
           "default": 240
         },
+        "axesThinnedEvenly": {
+          "description": "Axes Thinned Evenly at the cap. The axes grow an order at a time (the stems, then every lateral they bear, then every lateral those bear ...). true: the first order that would pass maxAxes is thinned at random, evenly over the whole plant, to what fits; false: its axes grow in the order their parents grew until the cap (a tree's lowest limbs' shoots first, and the upper crown's none).",
+          "type": "boolean",
+          "default": false
+        },
         "orders": {
           "description": "Axis orders: orders[0] complete; orders[k] (k >= 1) only what differs from the order below (null: nothing), inherited by the orders above. A lateral (k >= 1) whose tropism.gravitropism is left unset derives its own from order 0's.",
           "type": "array",
@@ -10734,12 +10934,12 @@
           "type": "number"
         },
         "organsAsMesh": {
-          "description": "true: leaves and other organs also come as one mesh, for an exporter.",
+          "description": "true: the organs also come as one mesh (PlantOutput.organMesh, its triangles by material), for an exporter or a host that draws no organ sets.",
           "type": "boolean",
           "default": false
         },
         "bladeLod": {
-          "description": "The blade organs' level of detail (null: the core's own).",
+          "description": "The blade organs' level of detail (null: the core's own); PlantOutput.bladeFeatureDroppedM says what it leaves out.",
           "type": ["number", "null"],
           "default": null
         },
@@ -10763,6 +10963,13 @@
           "type": "number",
           "minimum": 0,
           "maximum": 10,
+          "default": 0
+        },
+        "outlineToleranceM": {
+          "description": "The greatest distance (m) the finest level (lods[0]) of a leaf or fruit template may lie from the shape it stands for, where the plant draws it largest, for a host that looks at organs up close: > 0 places a blade's rows along it where its outline and arch curve (each leaf template judged at its longest instance), and gives a fruit's body the rings and sides and its calyx the stacks and slices that keep within it at the fruit's full size (its calyx then turned to the fruit's axis). The coarser levels, the instances and the rest of the plant are as at 0. 0 (the default): the finest level as before. Blades with tears or holes, tubular blades and the organ sets' meshes keep their rows.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.01,
           "default": 0
         },
         "environment.gravityMps2": {
@@ -10936,7 +11143,7 @@
           "$ref": "#/$defs/SupportPatch"
         },
         "environment.support.kind": {
-          "description": "Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod, Given (the caller's capsules and boxes).",
+          "description": "Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod (SupportKind): a built-in prop, drawn; with or without the caller's shapes below. In a growing space (environment.bounds) it ends inside it, its radius or thickness included, and the plant climbs it so: its posts no taller than the room above where they stand (with none standing in it, than the room above the plant's base; below heightM's 0.3 m too), then each post, wire, beam and wall cut to the stretch of it inside, a pod shrunk about its lowest point, and a part with none inside left out (a Pillar outside a narrow space, a Trellis's posts beyond its sides, leaving the wires between them). The caller's shapes stay as given.",
           "$ref": "#/$defs/SupportKind",
           "default": "None"
         },
@@ -10988,24 +11195,49 @@
           "items": { "minimum": 0.02, "maximum": 0.85 },
           "default": [0.254, 0.171, 0.093]
         },
-        "environment.support.capsules": {
-          "description": "With kind Given: posts, pipes, rails, wires and beams, each the points within its radius of a segment (PlantOutput's SupportCapsule without its colour). Climbers climb them and every axis keeps out of them, turned aside or stopped at their surface. Not drawn: the caller has them.",
+        "environment.support.primitives": {
+          "description": "The caller's supports (posts, pipes, rails, wires, walls, shelves, planks), with any kind: climbers climb them and are held by them, and every axis keeps out of them, turned aside or stopped at their surface. Not drawn: the caller has them.",
           "type": "array",
-          "items": { "$ref": "#/$defs/GivenCapsule" },
+          "items": { "$ref": "#/$defs/Primitive" },
           "default": []
         },
-        "environment.support.boxes": {
-          "description": "With kind Given: walls, fences, shelves and planks, each a box (PlantOutput's SupportBox without its colour), held and kept out of as the capsules are. Not drawn.",
+        "environment.support.halfSpaces": {
           "type": "array",
-          "items": { "$ref": "#/$defs/GivenBox" },
+          "items": { "$ref": "#/$defs/HalfSpace" },
           "default": []
         },
         "environment.support.reachM": {
-          "description": "Reach Past a Support (m): how far an axis that has come within this of a support may grow from it; there it turns back to it, or hangs where gravity pulls, and goes no further. Held from its first point within reach (a stem rooted further off grows to the support freely). null: 0.3 for Given, no limit for the built-in kinds.",
+          "description": "Reach Past a Support (m): how far an axis that has come within this of a support may grow from it; there it turns back to it, or hangs where gravity pulls, and goes no further. Held from its first point within reach (a stem rooted further off grows to the support freely). null: 0.3 with the caller's supports (primitives, halfSpaces), else no limit.",
           "type": ["number", "null"],
           "minimum": 0.02,
           "maximum": 5,
           "default": null
+        },
+        "environment.obstacles": {
+          "$ref": "#/$defs/ObstaclesPatch"
+        },
+        "environment.obstacles.primitives": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Primitive" },
+          "default": []
+        },
+        "environment.obstacles.halfSpaces": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HalfSpace" },
+          "default": []
+        },
+        "environment.bounds": {
+          "$ref": "#/$defs/GrowingSpacePatch"
+        },
+        "environment.bounds.primitives": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Primitive" },
+          "default": []
+        },
+        "environment.bounds.halfSpaces": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HalfSpace" },
+          "default": []
         },
         "environment.medium": {
           "$ref": "#/$defs/MediumPatch"
@@ -11067,6 +11299,13 @@
           "minimum": 1,
           "maximum": 20,
           "default": 1
+        },
+        "growth.foliageRenewalYears": {
+          "description": "Foliage Renewal (Years): how many years past foliageSeasons a lateral axis (a limb, a spray or a twig; not the main stem) keeps foliage at each of its nodes: as its first needles fall, the node's buds put out new leafy shoot in their place, so the axis stays clothed back from its tip over its last foliageSeasons plus this many years of growth, and a fine twig stays leafy and alive that much longer. Each needle still falls after foliageSeasons (the litter as before); an axis in too deep a shade for its order's shadeTolerance01 still loses its leaves and dies at the shade checks. 0 = none (an axis bare once its needles fall). A conifer whose foliage is borne on short-lived shoots its limbs keep putting out anew, as the coast redwood's sprays, the shoot systems shed whole and replaced from buds on the woody shoots behind them.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 200,
+          "default": 0
         },
         "growth.leafLitterYears": {
           "description": "Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies on the ground under the plant before it has rotted away, drawn there as instances in rosette.deadLeafAlbedo (InstanceSet.litter; none at 0 g); 0 none. Measured, to about a third left: ash, alder, maple about 1; oak, beech, chestnut 2 .. 3; pine and spruce needles 3 .. 5.",
@@ -12276,6 +12515,34 @@
           "maximum": 0.5,
           "default": 0.1
         },
+        "rosette.rhizomeLengthM": {
+          "description": "Rhizome: the length (m, at maturity) of a basal rosette's short stem, the stock or rhizome its leaves rise from (a fern's, an iris's, a primrose's), drawn as a tube (PlantOutput.tubes, in the bark's colour, both ends rounded) from just under the soil line, with the rosette's leaf bases set into its surface over its round tip and rhizomeLeafSpan01 of its length back from there, evenly over it: the youngest at its apex, the older further out and down, so its tip is the crown the leaves meet in. It grows with the plant, 0.38 of its length and girth when young. Not a stolon's daughter rosette's. 0 (the default): none, the leaves set on the ground round the plant's base (habit.basalCrownRadiusM) as before.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "rosette.rhizomeRadiusM": {
+          "description": "The rhizome's radius (m, at maturity), its old leaf bases included.",
+          "type": "number",
+          "minimum": 0.002,
+          "maximum": 0.2,
+          "default": 0.015
+        },
+        "rosette.rhizomeLeanDeg": {
+          "description": "The rhizome's lean from upright (degrees): 0 an erect stock, 90 a rhizome creeping along the ground, half sunk in it (toward an azimuth from the seed).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 90,
+          "default": 0
+        },
+        "rosette.rhizomeLeafSpan01": {
+          "description": "The share of the rhizome's length, back from its tip, its leaf bases are spread over.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.3
+        },
         "rosette.stolonRadiusM": {
           "description": "A stolon's radius (m).",
           "type": "number",
@@ -13123,11 +13390,18 @@
           "default": 1000
         },
         "fruit.setFraction01": {
-          "description": "Fruit Set: the share of flowers that set fruit; the others bloom and bear none (each flower's own draw from the seed). About 0.1 for an apple, 0.6 for a tomato, 1 for a cone.",
+          "description": "Fruit Set: the share of flowers that set fruit; the others bloom, bear none and fall (each flower's own draw from the seed). About 0.1 for an apple, 0.6 for a tomato, 1 for a cone.",
           "type": "number",
           "minimum": 0,
           "maximum": 1,
           "default": 1
+        },
+        "fruit.pedicelAbscissionAt01": {
+          "description": "Pedicel Abscission Zone: where along its stalk (pedicel) a flower that sets no fruit falls, as a share of the stalk's length from its base; the stalk past it falls with the flower, when the flower would wilt, and the stub before it stays, healed over (a closed end), as long as the plant's other stalks. 0: the whole stalk falls with the flower, as in apple and citrus, whose unset flowers shed at the stalk's base. A jointed pedicel, as in tomato and other Solanaceae, about 0.5 (its \"knuckle\"). 1: the whole stalk stays, closed.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
         },
         "fruit.variantCount": {
           "description": "Fruit Variants: how many fruit templates the plant's fruit share; each fruit takes one by its own draw (a few for apples or tomatoes, 1 for a cone or grain). Range 1 .. 16.",
@@ -14067,7 +14341,7 @@
           "default": null
         },
         "^orders\\[[0-9]+\\]\\.junctionCap01$": {
-          "description": "A lateral's base radius at most this fraction of its parent's radius there.",
+          "description": "A lateral's base radius at most this fraction of its parent's radius there (not a fork's one shoot, which carries the axis on as thick).",
           "type": "number",
           "default": 0.88
         },
@@ -14830,6 +15104,13 @@
           "minimum": 0.001,
           "maximum": 0.02,
           "default": 0.008
+        },
+        "^orders\\[[0-9]+\\]\\.leaf\\.rachisTipRatio$": {
+          "description": "Rachis Tip: the rachis's radius at the frond's tip, of its radius where the blade begins (it tapers between); 0 closes it to a point. A fern's rachis thins to the last pinna's midrib, a fraction of a millimetre.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.35
         },
         "^orders\\[[0-9]+\\]\\.leaf\\.rachillaRadiusRatio$": {
           "description": "Rachilla Radius (of the frond): a twice-pinnate leaf's (compoundOrder 2) secondary stalks, each pinna's own rachis carrying its pinnules out from the main rachis, a tube tapering to half this at its last pinnules. 0: none drawn, the pinnules standing free of the rachis. Measured (from the leaves' proportions): about 1 mm across on a jacaranda's 30 .. 50 cm leaf (0.0012); 3 .. 4 mm on a tree fern's 2 .. 3 m frond (0.0008); 1 .. 2 mm on a carrot's 20 .. 40 cm leaf (0.002); a fraction of a millimetre on an acacia's 3 .. 7 cm leaf (0.003).",

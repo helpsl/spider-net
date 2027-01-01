@@ -87,9 +87,11 @@ export type VerdantLightKind = 'None' | 'Distant' | 'Point';
  * circling the plant, an orbit). */
 export type VerdantLightPath = 'Fixed' | 'Sun' | 'Keyframes';
 
-/** What the plant grows on: none; one of the built-in props, drawn with it (meshes.support);
- * or Given, the caller's own shapes (support.capsules and support.boxes), not drawn. */
-export type VerdantSupportKind = 'None' | 'Stake' | 'Trellis' | 'Mesh' | 'Pergola' | 'Pillar' | 'Wall' | 'Pod' | 'Given';
+/** What the plant grows on: none, or one of the built-in props, drawn with it (meshes.support).
+ * Each is made of shapes as the caller's are (support.primitives), climbed, held and kept out
+ * of as theirs are: posts, wires and beams are capsules, a wall a box; the pod a ball the plant
+ * grows inside, climbs and is kept inside (a bound). */
+export type VerdantSupportKind = 'None' | 'Stake' | 'Trellis' | 'Mesh' | 'Pergola' | 'Pillar' | 'Wall' | 'Pod';
 
 /** The growing medium's own surface in the output (PlantOutput.medium): none; its surface at the
  * soil line, a disc; or a block of it under that line, a cylinder (a plug, a root ball, a pot's fill). */
@@ -114,6 +116,12 @@ export interface VerdantPlantParams {
   /** Safety cap on axes grown. Rounded, at least 1; the core sets no upper limit. Herbs and shrubs
    * take hundreds, trees with full crowns 15000 .. 300000. Range 20 .. 400000. Default 240. */
   maxAxes: number;
+  /** Axes Thinned Evenly at the cap. The axes grow an order at a time (the stems, then every
+   * lateral they bear, then every lateral those bear ...). true: the first order that would pass
+   * maxAxes is thinned at random, evenly over the whole plant, to what fits; false: its axes grow
+   * in the order their parents grew until the cap (a tree's lowest limbs' shoots first, and the
+   * upper crown's none). Default false. */
+  axesThinnedEvenly: boolean;
   /** Axis orders: orders[0] complete; orders[k] (k >= 1) only what differs from the order
    * below (null: nothing), inherited by the orders above. A lateral (k >= 1) whose
    * tropism.gravitropism is left unset derives its own from order 0's. */
@@ -270,7 +278,8 @@ export interface VerdantOrderParams {
   nutationWavelengthM: number | null;
   /** Mesh rings per metre of axis. null = auto. Default null. */
   segmentsPerM: number | null;
-  /** A lateral's base radius at most this fraction of its parent's radius there. Default 0.88. */
+  /** A lateral's base radius at most this fraction of its parent's radius there (not a fork's one
+   * shoot, which carries the axis on as thick). Default 0.88. */
   junctionCap01: number;
   /** Radius factor at an axis's tip. Default 0.35. */
   tipTaper01: number;
@@ -639,6 +648,10 @@ export interface VerdantLeaf {
   circinateCoil: number;
   /** Rachis / Stipe Radius (of the frond). Range 0.001 .. 0.02. Default 0.008. */
   rachisRadiusRatio: number;
+  /** Rachis Tip: the rachis's radius at the frond's tip, of its radius where the blade begins
+   * (it tapers between); 0 closes it to a point. A fern's rachis thins to the last pinna's
+   * midrib, a fraction of a millimetre. Range 0 .. 1. Default 0.35. */
+  rachisTipRatio: number;
   /** Rachilla Radius (of the frond): a twice-pinnate leaf's (compoundOrder 2) secondary stalks,
    * each pinna's own rachis carrying its pinnules out from the main rachis, a tube tapering to
    * half this at its last pinnules. 0: none drawn, the pinnules standing free of the rachis.
@@ -932,6 +945,8 @@ export interface VerdantEnvironment {
    * 1 - exp(-years / its time)). Range 0 .. 1. Default null. */
   dryness01: number | null;
   support: VerdantSupport;
+  obstacles: VerdantObstacles;
+  bounds: VerdantGrowingSpace;
   medium: VerdantMedium;
 }
 
@@ -1006,8 +1021,14 @@ export interface VerdantLightKeyframe {
 
 /** A support the plant grows on (a scene prop, meshes.support), or the caller's own shapes. */
 export interface VerdantSupport {
-  /** Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod, Given (the
-   * caller's capsules and boxes). Default "None". */
+  /** Support / Obstacle. None, Stake, Trellis, Mesh, Pergola, Pillar, Wall, Pod (SupportKind):
+   * a built-in prop, drawn; with or without the caller's shapes below. In a growing space
+   * (environment.bounds) it ends inside it, its radius or thickness included, and the plant
+   * climbs it so: its posts no taller than the room above where they stand (with none standing
+   * in it, than the room above the plant's base; below heightM's 0.3 m too), then each post, wire,
+   * beam and wall cut to the stretch of it inside, a pod shrunk about its lowest point, and a part
+   * with none inside left out (a Pillar outside a narrow space, a Trellis's posts beyond its
+   * sides, leaving the wires between them). The caller's shapes stay as given. Default "None". */
   kind: VerdantSupportKind;
   /** Support Height. Range 0.3 .. 5. Default 2. */
   heightM: number;
@@ -1024,38 +1045,73 @@ export interface VerdantSupport {
   /** Albedo of the support (post, wires, wall).
    * Weathered wood about 0.1 .. 0.3, galvanised wire and painted posts up to 0.85. Range 0.02 .. 0.85 each. Default [0.254, 0.171, 0.093]. */
   albedo: VerdantAlbedo;
-  /** With kind Given: posts, pipes, rails, wires and beams, each the points within its radius
-   * of a segment (PlantOutput's SupportCapsule without its colour). Climbers climb them and
-   * every axis keeps out of them, turned aside or stopped at their surface. Not drawn: the
-   * caller has them. Default [] (none); a patch gives the list whole. */
-  capsules: VerdantGivenCapsule[];
-  /** With kind Given: walls, fences, shelves and planks, each a box (PlantOutput's SupportBox
-   * without its colour), held and kept out of as the capsules are. Not drawn. Default [] (none); a patch gives the list whole. */
-  boxes: VerdantGivenBox[];
+  /** The caller's supports (posts, pipes, rails, wires, walls, shelves, planks), with any kind:
+   * climbers climb them and are held by them, and every axis keeps out of them, turned aside or
+   * stopped at their surface. Not drawn: the caller has them. Default [] (none); a patch gives the list whole. */
+  primitives: VerdantPrimitive[];
+  /** Default [] (none); a patch gives the list whole. */
+  halfSpaces: VerdantHalfSpace[];
   /** Reach Past a Support (m): how far an axis that has come within this of a support may
    * grow from it; there it turns back to it, or hangs where gravity pulls, and goes no
    * further. Held from its first point within reach (a stem rooted further off grows to the
-   * support freely). null: 0.3 for Given, no limit for the built-in kinds. Range 0.02 .. 5. Default null. */
+   * support freely). null: 0.3 with the caller's supports (primitives, halfSpaces), else no limit. Range 0.02 .. 5. Default null. */
   reachM: number | null;
 }
 
-/** A capsule of support.capsules, in the plant's frame (m, +Y up, the plant's base at the origin). */
-export interface VerdantGivenCapsule {
-  /** The segment's start (m). */
-  start: [number, number, number];
-  /** The segment's end (m); the start again for a ball. */
-  end: [number, number, number];
-  /** Its radius (m): a 40 mm pipe's 0.02. Range 0.001 .. 5. */
-  radius: number;
+/** Shapes the plant keeps out of but does not climb (furniture, a neighbour's trunk, the
+ * glass of a cabinet seen from outside): every axis turns aside or stops at their surface, as at
+ * a support's. */
+export interface VerdantObstacles {
+  /** Default [] (none); a patch gives the list whole. */
+  primitives: VerdantPrimitive[];
+  /** Default [] (none); a patch gives the list whole. */
+  halfSpaces: VerdantHalfSpace[];
 }
 
-/** A box of support.boxes, in the plant's frame (m): the points center ± a share of each half axis. */
-export interface VerdantGivenBox {
+/** Shapes the plant keeps inside (a growing space: a grow box, a shelf's height, a cabinet; several
+ * intersect, the plant inside all), above the ground (roots in the soil are not held): every
+ * axis, leaf, flower, fruit and organ above the ground. A shoot reaching a bound turns along it
+ * or stops there, as a grower trains or pinches one, and keeps its width inside it as it
+ * thickens after (moved in, with what grows on it); a leaf, flower or fruit that would reach
+ * past it is grown smaller (its instance scaled about its base) until it fits, and a leaf,
+ * frond or runner organ shorter; a stored organ's mesh (a linear set's) and what is built as a
+ * mesh outside the templates is pressed in to the bound's surface. A flower or fruit stalk that
+ * would reach past it is turned about its base by the least angle that keeps it inside, its
+ * length kept (shortened only if no turn does), and what it bears moved with it; tendrils keep
+ * their length. Under the full crop (PlantOutput.cropLoad) what a bearing shoot carries sags no
+ * further than keeps it inside, its fruit, flowers, stalks and leaves by one share, so fruit
+ * stays on its stalk. With none: the plant grows as it would in the open. */
+export interface VerdantGrowingSpace {
+  /** Default [] (none); a patch gives the list whole. */
+  primitives: VerdantPrimitive[];
+  /** Default [] (none); a patch gives the list whole. */
+  halfSpaces: VerdantHalfSpace[];
+}
+
+/** A shape of the caller's, in the plant's frame (m, +Y up, the plant's base at the origin): the
+ * points within radiusM of the box center ± a share of each half axis (a box swept by a ball).
+ * A box: its three half axes and radiusM 0. A capsule (a post, a wire, a pipe): one half axis
+ * along it, half its segment (start center - it, end center + it), the other two 0, and its
+ * radius. A ball: all three 0 and its radius. A capsule lying more than 45° off upright is a
+ * beam or wire climbers run along; an upright one a post they climb. */
+export interface VerdantPrimitive {
   /** Its centre (m). */
   center: [number, number, number];
   /** Its three half axes (m), each a direction and half the box's length along it, at right
-   * angles to each other. */
+   * angles to each other; 0 for an axis it has no length along. */
   halfAxes: [[number, number, number], [number, number, number], [number, number, number]];
+  /** How far round the box it reaches (m): 0 for a box, a capsule's or ball's radius. Range 0 .. 5. */
+  radiusM: number;
+}
+
+/** A half-space of the caller's, in the plant's frame: the points behind a plane, those p with
+ * (p - point) · normal <= 0 (a floor, a wall's face, a ceiling: as a support or obstacle the
+ * plant grows on the side the normal points to, as a bound behind it). */
+export interface VerdantHalfSpace {
+  /** A point on the plane (m). */
+  point: [number, number, number];
+  /** Out of the half-space (unit length or not; only its direction counts). */
+  normal: [number, number, number];
 }
 
 /** Time: years to maturity, seasons of foliage. */
@@ -1074,6 +1130,17 @@ export interface VerdantGrowth {
    * bud each year it is lit, a spray holding several years' increments (Kozlowski and Pallardy,
    * Physiology of Woody Plants); a short shoot or spur likewise for years. Range 1 .. 20. Default 1. */
   twigExtensionYears: number;
+  /** Foliage Renewal (Years): how many years past foliageSeasons a lateral axis (a limb, a
+   * spray or a twig; not the main stem) keeps foliage at each of its nodes: as its first
+   * needles fall, the node's buds put out new leafy shoot in their place, so the axis stays
+   * clothed back from its tip over its last foliageSeasons plus this many years of growth, and
+   * a fine twig stays leafy and alive that much longer. Each needle still falls after
+   * foliageSeasons (the litter as before); an axis in too deep a shade for its order's
+   * shadeTolerance01 still loses its leaves and dies at the shade checks. 0 = none (an axis
+   * bare once its needles fall). A conifer whose foliage is borne on short-lived shoots its
+   * limbs keep putting out anew, as the coast redwood's sprays, the shoot systems shed whole
+   * and replaced from buds on the woody shoots behind them. Range 0 .. 200. Default 0. */
+  foliageRenewalYears: number;
   /** Leaf Litter (Years on the Ground): how long a leaf (or needle shoot) that has fallen lies
    * on the ground under the plant before it has rotted away, drawn there as instances in
    * rosette.deadLeafAlbedo (InstanceSet.litter; none at 0 g); 0 none. Measured, to about a
@@ -1728,6 +1795,22 @@ export interface VerdantRosette {
   stolonEmergence01: number;
   /** Time between successive stolons' emergence, as a fraction of the time to maturity. Range 0 .. 0.5. Default 0.1. */
   stolonInterval01: number;
+  /** Rhizome: the length (m, at maturity) of a basal rosette's short stem, the stock or rhizome
+   * its leaves rise from (a fern's, an iris's, a primrose's), drawn as a tube (PlantOutput.tubes,
+   * in the bark's colour, both ends rounded) from just under the soil line, with the rosette's
+   * leaf bases set into its surface over its round tip and rhizomeLeafSpan01 of its length back
+   * from there, evenly over it: the youngest at its apex, the older further out and down, so its
+   * tip is the crown the leaves meet in. It grows with the plant, 0.38 of its length and girth when young. Not
+   * a stolon's daughter rosette's. 0 (the default): none, the leaves set on the ground round the
+   * plant's base (habit.basalCrownRadiusM) as before. Range 0 .. 1. Default 0. */
+  rhizomeLengthM: number;
+  /** The rhizome's radius (m, at maturity), its old leaf bases included. Range 0.002 .. 0.2. Default 0.015. */
+  rhizomeRadiusM: number;
+  /** The rhizome's lean from upright (degrees): 0 an erect stock, 90 a rhizome creeping along the
+   * ground, half sunk in it (toward an azimuth from the seed). Range 0 .. 90. Default 0. */
+  rhizomeLeanDeg: number;
+  /** The share of the rhizome's length, back from its tip, its leaf bases are spread over. Range 0 .. 1. Default 0.3. */
+  rhizomeLeafSpan01: number;
   /** A stolon's radius (m). Range 0.0005 .. 0.01. Default 0.002. */
   stolonRadiusM: number;
   /** A stolon's albedo.
@@ -2173,10 +2256,17 @@ export interface VerdantFruit {
    * the volume its template encloses (Template.collider.massKg): about 800 for an
    * apple, 1000 for a tomato, 450 for a ripe cone. Range 50 .. 1200. Default 1000. */
   densityKgPerM3: number;
-  /** Fruit Set: the share of flowers that set fruit; the others bloom and bear none
+  /** Fruit Set: the share of flowers that set fruit; the others bloom, bear none and fall
    * (each flower's own draw from the seed). About 0.1 for an apple, 0.6 for a tomato,
    * 1 for a cone. Range 0 .. 1. Default 1. */
   setFraction01: number;
+  /** Pedicel Abscission Zone: where along its stalk (pedicel) a flower that sets no fruit falls,
+   * as a share of the stalk's length from its base; the stalk past it falls with the flower, when
+   * the flower would wilt, and the stub before it stays, healed over (a closed end), as long as
+   * the plant's other stalks. 0: the whole stalk falls with the flower, as in apple and citrus,
+   * whose unset flowers shed at the stalk's base. A jointed pedicel, as in tomato and other
+   * Solanaceae, about 0.5 (its "knuckle"). 1: the whole stalk stays, closed. Range 0 .. 1. Default 0. */
+  pedicelAbscissionAt01: number;
   /** Fruit Variants: how many fruit templates the plant's fruit share; each fruit takes
    * one by its own draw (a few for apples or tomatoes, 1 for a cone or grain). Range
    * 1 .. 16. Default 1. */
@@ -2479,9 +2569,11 @@ export interface VerdantView {
 
 /** A host's options, read beside the parameters: not part of a plant's description. */
 export interface VerdantHostOptions {
-  /** true: leaves and other organs also come as one mesh, for an exporter. Default false. */
+  /** true: the organs also come as one mesh (PlantOutput.organMesh, its triangles by material),
+   * for an exporter or a host that draws no organ sets. Default false. */
   organsAsMesh: boolean;
-  /** The blade organs' level of detail (null: the core's own). Default null. */
+  /** The blade organs' level of detail (null: the core's own); PlantOutput.bladeFeatureDroppedM
+   * says what it leaves out. Default null. */
   bladeLod: number | null;
   /** true: every normal is its surface's own, none leant toward the plant's +Y in a twig
    * cluster's template or an organ's mesh (for an engine that lights foliage physically;
@@ -2507,6 +2599,15 @@ export interface VerdantHostOptions {
    * that draws the ground far off as a texture and the instances up close. Larger where the
    * map would pass 512 texels a side. 0 (the default): no map, the output otherwise the same. Range 0 .. 10. Default 0. */
   litterMapTexelM: number;
+  /** The greatest distance (m) the finest level (lods[0]) of a leaf or fruit template may lie
+   * from the shape it stands for, where the plant draws it largest, for a host that looks at
+   * organs up close: > 0 places a blade's rows along it where its outline and arch curve (each
+   * leaf template judged at its longest instance), and gives a fruit's body the rings and sides
+   * and its calyx the stacks and slices that keep within it at the fruit's full size (its
+   * calyx then turned to the fruit's axis). The coarser levels, the instances and the rest of
+   * the plant are as at 0. 0 (the default): the finest level as before. Blades with tears or
+   * holes, tubular blades and the organ sets' meshes keep their rows. Range 0 .. 0.01. Default 0. */
+  outlineToleranceM: number;
 }
 
 /** An example parameter set: a patch, and how the page frames it. */
